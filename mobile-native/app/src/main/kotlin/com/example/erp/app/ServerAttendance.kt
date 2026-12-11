@@ -22,8 +22,6 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.platform.LocalContext
 import com.example.erp.face.FaceKit
 import com.example.erp.face.FaceRegister
-import androidx.activity.compose.LocalActivity
-import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.AppSettings
 import com.example.erp.core.CueAnswer
 import com.example.erp.core.Attendance
@@ -292,26 +290,17 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
 
 /**
  * P172: the signed own check-in in a real build: the step from the server, and the app's own sign-in key (the confirmed
- * key of this phone, `AppKey.sign` with the CHECK_IN purpose, after one fingerprint). Nothing about the key changes here.
+ * key of this phone, the CHECK_IN purpose, after one fingerprint). b97: both the check-in's and an offline check-out's
+ * key question go through [keys] (MainActivity's one guard); none here: nothing is signed. Nothing about the key changes.
  */
 @Composable
-private fun rememberCheckInKey(server: ServerAttendance): CheckInKey {
+private fun rememberCheckInKey(server: ServerAttendance, keys: KeyQuestions?): CheckInKey {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val activity = LocalActivity.current as? FragmentActivity
-    return remember(server, activity) {
-        val appKey = AppKey(context)
+    return remember(server, keys) {
         CheckInKey(
             cue = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.cue() }) } },
-            sign = { signed, done ->
-                if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
-                else appKey.sign(activity, AppKey.Purpose.CHECK_IN, signed, SIGN_CHECK_IN, done)
-            },
-            // b97: an offline check-out's one fingerprint signs its late document too (BG-S6), so the job may send it.
-            signLate = { late, signed, what, plain, done ->
-                if (activity == null) plain(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
-                else appKey.signLate(activity, late, signed, what, plain, done)
-            },
+            sign = { signed, done -> keys?.checkIn?.invoke(signed, done) ?: done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint.")) },
+            signLate = keys?.late,
         )
     }
 }
@@ -322,7 +311,7 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 
 /** My attendance, from the server. */
 @Composable
-fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) {
+fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings, keys: KeyQuestions? = null) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
     // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
@@ -341,7 +330,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     // b42: no connection, or the sites or days not read: read again by itself, never beside a reading on its way.
     AutoRecover(!reading && facts?.let { !it.online || it.sites == null || it.days == null } == true) { version++ }
     val senses = rememberPhoneSenses()
-    val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server))
+    val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server, keys))
     Box {
         when (val shown = facts) {
             null -> Reading("your attendance")

@@ -550,26 +550,55 @@ class MainActivity : FragmentActivity() {
     private fun decide(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = true, done)
 
     /** One question at a time: nothing is confirmed while another question is open. */
-    private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) {
+    private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) =
+        guarded({ answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) }) { result ->
+            // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
+            done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: missWords())
+        }
+
+    private fun missWords(): String? = LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses)
+
+    /** Every question of the app goes through here: one at a time, answered once, closed when its page goes. */
+    private fun guarded(open: (answer: (LockResult) -> Unit) -> () -> Unit, done: (LockResult) -> Unit) {
         // Another question is open: this one is answered at once, so no screen waits for ever with its button switched off.
-        if (asking) { done(false, "Another fingerprint question is open. Try again."); return }
+        if (asking) { done(LockResult.Trouble("Another fingerprint question is open. Try again.")); return }
         asking = true
         DECISIONS.disarm() // S10: a signature unlocked for an earlier question never signs this one
         // b77 (askOnce): one answer per question; one that fails to open frees the app and tells the page, and one the
         // page left is closed by it (FingerprintQuestion). A throw while the lock erases its key is passed on as before.
-        val close = askOnce<LockResult>(
-            open = { answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) },
-            notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing },
-        ) { result ->
+        val close = askOnce(open = open, notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing }) { result ->
             asking = false
             FingerprintQuestion.close = {}
             // The misses allowed (a setting, 3 to 10) erase the key here too; the app is then locked and shows why.
             if (result is LockResult.Erased) readLock()
-            // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
-            done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))
+            done(result)
         }
         if (asking) FingerprintQuestion.close = close
     }
+
+    /**
+     * b97: one question in which the app key signs [document] under [purpose] ([askSigned]), through the same guard as
+     * every other question. [plainIfNoKey]: where the key cannot sign before asking, the lock's plain question instead.
+     */
+    private fun keySigned(title: String, what: String?, purpose: AppKey.Purpose, document: String, plainIfNoKey: Boolean, done: (KeyOutcome<ByteArray>?, LockResult) -> Unit) {
+        var outcome: KeyOutcome<ByteArray>? = null
+        guarded({ answer ->
+            askSigned(
+                { ask, signed -> appKey.sign(purpose, document, ask, title, signed) },
+                { t, signature, answered, onMatch -> lock.sign(this, t, signature, answered, onMatch, what = what) },
+                if (plainIfNoKey) { answered -> lock.confirm(this, what ?: title, answered) } else null,
+                { outcome = it }, answer,
+            )
+        }) { result -> done(outcome, result) }
+    }
+
+    /** b97: the app key's questions for the screens (the signed check-in; a save kept to send later). */
+    private val keyQuestions = KeyQuestions(
+        checkIn = { signed, done -> keySigned(SIGN_CHECK_IN, null, AppKey.Purpose.CHECK_IN, signed, plainIfNoKey = false) { o, r -> done(checkInOutcome(o, r)) } },
+        late = { what, late, document, done ->
+            keySigned(PhoneLock.CONFIRM, what, AppKey.Purpose.of(late), document, plainIfNoKey = true) { o, r -> done(lateAnswer(o, r, ::missWords)) }
+        },
+    )
 
     /** S10 (SD4, [askDecision]): the decision's one question is the app key's; without an app key, the lock's. */
     private fun decisionQuestion(what: String, answer: (LockResult) -> Unit): () -> Unit = askDecision(
@@ -745,6 +774,7 @@ class MainActivity : FragmentActivity() {
                     ),
                     sign = ::sign,
                     decide = ::decide,
+                    keys = keyQuestions,
                     alertActions = AlertActions(
                         fix = ::fixAlerts,
                         openKind = { kind ->

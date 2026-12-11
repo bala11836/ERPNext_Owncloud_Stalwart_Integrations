@@ -191,10 +191,10 @@ class CheckInKey(
     val cue: (done: (CueAnswer) -> Unit) -> Unit,
     val sign: (signed: String, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
     /**
-     * b97: the one fingerprint of a save kept to send later (`AppKey.signLate`): the late document signed under its
-     * kind, or, where the key cannot sign, the plain question given ([LateAnswer.Confirmed]). Null: the plain question only.
+     * b97: the one fingerprint of a save kept to send later ([KeyQuestions.late]): the late document signed under its
+     * kind, or, where the key cannot sign, the plain question ([LateAnswer.Confirmed]). Null: the plain question only.
      */
-    val signLate: ((late: LateSave, signed: String, what: String, plain: (String, (Boolean, String?) -> Unit) -> Unit, done: (LateAnswer) -> Unit) -> Unit)? = null,
+    val signLate: ((what: String, late: LateSave, document: String, done: (LateAnswer) -> Unit) -> Unit)? = null,
 )
 
 /** O35: what the key's answer says when nothing was signed. */
@@ -757,7 +757,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             val late = BackgroundSend.lateSigned(LateSave.SELF_CHECK_OUT, fields, user)
             val signer = checkInKey?.signLate
             if (late != null && signer != null) {
-                signer(LateSave.SELF_CHECK_OUT, late, what, actions.sign) { answer ->
+                signer(what, LateSave.SELF_CHECK_OUT, late) { answer ->
                     when (answer) {
                         is LateAnswer.Signed -> after(true, null, BackgroundSend.lateFields(late, answer.signature))
                         LateAnswer.Confirmed -> after(true, null, emptyMap())

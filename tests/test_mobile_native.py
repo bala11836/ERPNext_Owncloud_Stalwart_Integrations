@@ -257,7 +257,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['CHAT'])
         # A real build has Inbox, Tasks and Cockpit only with the server's part: without it, never the stand-in.
         self.assertIn('val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }', frame)
-        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it })', frame)
+        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it }, keys = keys)', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -1156,8 +1156,12 @@ class MobileNativeTests(unittest.TestCase):
         once = main.split('internal fun <T> askOnce(')[1].split('\n}\n')[0]
         self.assertIn('open { result -> if (answered.compareAndSet(false, true)) done(result) }', once)
         self.assertIn('if (erasing() || !answered.compareAndSet(false, true)) throw e', once)
-        signing = main.split('private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertIn('open = { answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) }', signing)
+        # b97: every question, the app key's too, goes through the one guard (`guarded`).
+        signing = main.split('private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) =')[1].split('    /**\n     * b97: one question in which')[0]
+        self.assertIn('guarded({ answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) })', signing)
+        self.assertIn('guarded({ answer ->\n            askSigned(', main)
+        self.assertEqual(main.count('askOnce(open = '), 1)
+        self.assertNotIn('appKey.sign(activity, AppKey.Purpose.CHECK_IN', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         self.assertIn('DECISIONS.disarm()', signing)
         # S10 (SD4): only a decision screen's question is the app key's (it arms one decision signature); the others the lock's.
         self.assertIn('private fun sign(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = false, done)', main)
@@ -1714,7 +1718,8 @@ class MobileNativeTests(unittest.TestCase):
         for late in ('SELF_CORRECT', 'SELF_CHECK_OUT', 'TASK_ADD', 'TASK_ACT'):
             prefix = late.lower().replace('_', '-')
             self.assertIn(f'LATE_{late}("unformat-late-{prefix}-v1\\n")', key)
-        self.assertEqual(key.count('-v1\\n"),'), 6)
+        # S10 (b95): and the decision's own purpose.
+        self.assertEqual(key.count('-v1\\n"),'), 7)
         self.assertNotIn('fun signBytes', key)
         # CI-2 (sir, 6 Dec): every purpose signs its prefix and the JSON bytes `signed` decodes to, never its ASCII.
         self.assertIn('val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))', key)

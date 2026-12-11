@@ -174,12 +174,23 @@ class AppKeyTest {
 
     private var plainAsked = 0
     private var plainMatches = true
-    private val plain: (String, (Boolean, String?) -> Unit) -> Unit = { title, done -> plainAsked++; titles += title; done(plainMatches, if (plainMatches) null else "Not recognised.") }
+    private var missWords: String? = null
 
-    private fun late(document: String, ask: AskFingerprint = touch, kind: com.example.erp.core.LateSave = com.example.erp.core.LateSave.SELF_CHECK_OUT): LateAnswer {
+    /** What MainActivity's `keySigned` does for a late save: askOnce around askSigned, then lateAnswer. Null: not answered yet. */
+    private var leave: () -> Unit = {}
+
+    private fun late(document: String, ask: AskFingerprint = touch, kind: com.example.erp.core.LateSave = com.example.erp.core.LateSave.SELF_CHECK_OUT): LateAnswer? {
         var result: LateAnswer? = null
-        key.signLate(kind, document, ask, "Check out at Site A, without signal", plain) { result = it }
-        return result!!
+        var outcome: KeyOutcome<ByteArray>? = null
+        leave = askOnce<LockResult>({ answer ->
+            askSigned(
+                { a, signed -> key.sign(AppKey.Purpose.of(kind), document, a, PhoneLock.CONFIRM, signed) },
+                { t, signature, done, onMatch -> ask(t, signature, done, onMatch); {} },
+                { done -> plainAsked++; done(if (plainMatches) LockResult.Confirmed else LockResult.Trouble("Not recognised.")); {} },
+                { outcome = it }, answer,
+            )
+        }, LockResult.Trouble(FINGERPRINT_NOT_OPENED), LockResult.Cancelled, { false }) { r -> result = lateAnswer(outcome, r) { missWords } }
+        return result
     }
 
     /** The offline check-out as the screen keeps it, and its late document (core `BackgroundSend.lateSigned`). */
@@ -201,7 +212,7 @@ class AppKeyTest {
         val answer = late(checkOutDocument) as LateAnswer.Signed
         assertEquals("exactly one fingerprint question", 1, asked)
         assertEquals("never the plain question beside it", 0, plainAsked)
-        assertEquals("Check out at Site A, without signal", titles.last())
+        assertEquals("the plain question's title; the save's sentence is its second line", PhoneLock.CONFIRM, titles.last())
         val raw = java.util.Base64.getUrlDecoder().decode(checkOutDocument)
         assertTrue(verify(pair, "unformat-late-self-check-out-v1\n".toByteArray() + raw, answer.signature))
         assertFalse("never under the check-in's prefix", verify(pair, "unformat-check-in-v1\n".toByteArray() + raw, answer.signature))
@@ -239,9 +250,44 @@ class AppKeyTest {
         asked = 0
         assertEquals(NOT_SIGNED, (late(checkOutDocument, cancel) as LateAnswer.No).why)
         val missed: AskFingerprint = { _, _, done, _ -> asked++; done(LockResult.Trouble("missed")) }
-        assertTrue((late(checkOutDocument, missed) as LateAnswer.No).why.startsWith("missed"))
-        assertEquals(2, asked)
+        assertEquals("missed", (late(checkOutDocument, missed) as LateAnswer.No).why)
+        // Review 3: closed after misses: the tries left, as the plain question says them, never the check-in's "no key".
+        missWords = "Not signed. 4 tries left."
+        assertEquals("Not signed. 4 tries left.", (late(checkOutDocument, cancel) as LateAnswer.No).why)
+        val erased: AskFingerprint = { _, _, done, _ -> asked++; done(LockResult.Erased) }
+        assertEquals("Not signed. 4 tries left.", (late(checkOutDocument, erased) as LateAnswer.No).why)
+        assertEquals(4, asked)
         assertEquals(0, plainAsked)
+    }
+
+    /** b97, review 1: the page left while the key's question is open: closed at once, and a later match saves nothing. */
+    @Test
+    fun b97APageLeftDuringTheKeyQuestionSavesNothing() {
+        registered()
+        var match: (() -> Unit)? = null
+        val held: AskFingerprint = { _, signature, done, onMatch -> match = { done(onMatch(signature)) } }
+        var result: LateAnswer? = null
+        var outcome: KeyOutcome<ByteArray>? = null
+        leave = askOnce<LockResult>({ answer ->
+            askSigned({ a, signed -> key.sign(AppKey.Purpose.LATE_SELF_CHECK_OUT, checkOutDocument, a, PhoneLock.CONFIRM, signed) }, { t, s, d, m -> held(t, s, d, m); {} }, null, { outcome = it }, answer)
+        }, LockResult.Trouble(FINGERPRINT_NOT_OPENED), LockResult.Cancelled, { false }) { r -> result = lateAnswer(outcome, r) { null } }
+        assertNull("still open", result)
+        leave() // FingerprintQuestion.left: the page went
+        assertEquals(NOT_SIGNED, (result as LateAnswer.No).why)
+        match!!()
+        assertTrue("the late match is dropped", result is LateAnswer.No)
+    }
+
+    /** b97, review 1: the signed check-in through the same guard: no key is said as before; a page left is Cancelled. */
+    @Test
+    fun b97TheSignedCheckInsOutcomeThroughTheGuard() {
+        assertEquals(KeyOutcome.Gone, checkInOutcome(KeyOutcome.Gone, LockResult.Cancelled))
+        assertEquals(KeyOutcome.Cancelled, checkInOutcome(null, LockResult.Cancelled))
+        assertEquals(KeyOutcome.Cancelled, checkInOutcome(KeyOutcome.Done(byteArrayOf(1)), LockResult.Cancelled))
+        assertEquals("Another fingerprint question is open. Try again.", (checkInOutcome(null, LockResult.Trouble("Another fingerprint question is open. Try again.")) as KeyOutcome.Trouble).sentence)
+        assertEquals(KeyOutcome.Gone, checkInOutcome(KeyOutcome.Gone, LockResult.Erased))
+        val done = KeyOutcome.Done(byteArrayOf(2))
+        assertEquals(done, checkInOutcome(done, LockResult.Confirmed))
     }
 
     /** N1: a damaged count file does not stop a new key; the new key counts from its own start, the old key never restarts. */

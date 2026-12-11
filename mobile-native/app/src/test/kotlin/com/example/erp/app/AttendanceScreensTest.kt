@@ -203,8 +203,9 @@ class AttendanceScreensTest {
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
                 sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
-                signLate = { late, text, what, plain, done ->
-                    if (!lateKey) plain(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
+                // b97: MainActivity's late question: the key's where it can sign ([lateKey]), else the plain one (as `askSigned`).
+                signLate = { what, late, text, done ->
+                    if (!lateKey) sign(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
                     else { lateSigned += late to text; onFingerprint(); done(LateAnswer.Signed(byteArrayOf(1, 2, 3))) }
                 },
             ),

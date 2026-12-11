@@ -1,6 +1,5 @@
 package com.example.erp.app
 
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,11 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.AppSettings
 import com.example.erp.core.BackgroundSend
 import com.example.erp.core.FinishedPage
@@ -232,6 +229,29 @@ class ServerTasks(
     private fun keeps(result: TaskResult) = result is TaskResult.Lost || result == TaskResult.NoConnection
 }
 
+/**
+ * b97: Tasks' one question for a write that may be kept to send later: its late document planned here (on the main
+ * thread, before the question opens, so a page left meanwhile has no question left open) and signed with that one
+ * fingerprint through [keys] (MainActivity's guard); signed: held for that write ([ServerTasks.hold]). Nothing to plan:
+ * the plain question [sign]. [own]: whether the task is the person's own.
+ */
+internal fun lateSign(
+    server: ServerTasks, keys: KeyQuestions, sign: (String, (Boolean, String?) -> Unit) -> Unit, own: (String) -> Boolean,
+): (String, TaskSave, (Boolean, String?) -> Unit) -> Unit = { what, save, done ->
+    val plan = when (save) {
+        is TaskSave.Act -> server.planAct(save.name, save.revision, save.action, save.input, own(save.name))
+        is TaskSave.Add -> server.planAdd(save.task)
+    }
+    if (plan == null) sign(what, done)
+    else keys.late(what, plan.kind, plan.document) { answer ->
+        when (answer) {
+            is LateAnswer.Signed -> { server.hold(plan, answer.signature); done(true, null) }
+            LateAnswer.Confirmed -> done(true, null)
+            is LateAnswer.No -> done(false, answer.why)
+        }
+    }
+}
+
 /** b97: a task write's late document as signed at its fingerprint ([ServerTasks.planAct], [ServerTasks.planAdd]). */
 class LatePlan internal constructor(
     val kind: LateSave,
@@ -281,7 +301,7 @@ internal fun forgetServerTasks() {
  * @param onCount the number on the bar (B51), from the lists the server sent.
  */
 @Composable
-fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, onCount: (Int) -> Unit) {
+fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, keys: KeyQuestions? = null, onCount: (Int) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     // The last book read stays on screen while it is read again; [online] says whether the last reading worked.
@@ -325,9 +345,6 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // The bar's number never from a kept copy (the frame's rule: never an older number).
     LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
     val scope = rememberCoroutineScope()
-    val activity = LocalActivity.current as? FragmentActivity
-    val context = LocalContext.current
-    val appKey = remember(context) { AppKey(context) }
     // The proof photo's camera (2.63a): one ask at a time; its answer goes on once, to the page that asked.
     var asking by remember { mutableStateOf<((String?) -> Unit)?>(null) }
     asking?.let { ask -> ProofCamera { photo -> if (asking === ask) { asking = null; ask(photo) } } }
@@ -355,25 +372,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
             val actions = TasksActions(
                 sign = sign,
                 // b97: the write's one fingerprint signs its late document too (BG-S6), so the job may send it if kept.
-                signLate = { what, save, done ->
-                    scope.launch {
-                        val plan = withContext(Dispatchers.IO) {
-                            when (save) {
-                                is TaskSave.Act -> server.planAct(save.name, save.revision, save.action, save.input, ownTask(shown.lists, save.name, user))
-                                is TaskSave.Add -> server.planAdd(save.task)
-                            }
-                        }
-                        val held = activity
-                        if (plan == null || held == null) sign(what, done)
-                        else appKey.signLate(held, plan.kind, plan.document, what, sign) { answer ->
-                            when (answer) {
-                                is LateAnswer.Signed -> { server.hold(plan, answer.signature); done(true, null) }
-                                LateAnswer.Confirmed -> done(true, null)
-                                is LateAnswer.No -> done(false, answer.why)
-                            }
-                        }
-                    }
-                },
+                signLate = keys?.let { lateSign(server, it, sign) { name -> ownTask(shown.lists, name, user) } },
                 act = { name, revision, action, input, done ->
                     val task = shown.lists.all().firstOrNull { it.name == name }
                     scope.launch {

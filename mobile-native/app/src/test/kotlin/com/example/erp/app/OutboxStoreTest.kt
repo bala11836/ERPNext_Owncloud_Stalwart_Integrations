@@ -23,6 +23,7 @@ import com.example.erp.core.Transport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -583,6 +584,71 @@ class OutboxStoreTest {
         assertNull(kept.args[BackgroundSend.LATE_SIGNED])
         assertEquals("40", kept.args["clock_offset_s"])
         assertFalse("left to the open app", BackgroundSend.may(kept, kept.user))
+    }
+
+    /** b97, review 2: a held late signature is used only for the same request and person; else kept as before, for the open app. */
+    @Test
+    fun b97_aLateSignatureForAnotherRequestOrPersonIsNotUsed() {
+        store().keepClock(0)
+        val tasks = tasks()
+        val step = tasks.planAct("TT-1", 2, TaskAction.START, TaskInput(), own = true)!!
+        tasks.hold(step, byteArrayOf(1))
+        // The same task step under a new request ID (its ID was given up): other arguments.
+        TaskIds.forget(Tasks.actKey("TT-1", 2, TaskAction.START, TaskInput()))
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks.act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate"))
+        val other = store().waiting.single()
+        assertNotEquals(step.document, other.args[BackgroundSend.LATE_SIGNED])
+        assertNull(other.args[BackgroundSend.LATE_SIGNED])
+        assertFalse(BackgroundSend.may(other, other.user))
+        // Another person signed in between the fingerprint and the keep.
+        val wait = tasks.planAct("TT-2", 2, TaskAction.WAIT, TaskInput(reason = "rain"), own = true)!!
+        tasks.hold(wait, byteArrayOf(2))
+        me = "b@example.com"
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks.act("TT-2", 2, TaskAction.WAIT, TaskInput(reason = "rain"), emptyMap(), title = "Fix the roof"))
+        val theirs = store().waiting.single()
+        assertEquals("b@example.com", theirs.user)
+        assertNull(theirs.args[BackgroundSend.LATE_SIGNED])
+        assertFalse(BackgroundSend.may(theirs, theirs.user))
+    }
+
+    /** b97, review 5: a done step's proof photo is signed as the server hashes it: SHA-256 of the bytes after the comma. */
+    @Test
+    fun b97_aDoneStepsProofPhotoIsSignedAsItsDigest() {
+        store().keepClock(0)
+        val bytes = ByteArray(600) { (it * 7).toByte() }
+        val photo = "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+        val step = tasks().planAct("TT-1", 2, TaskAction.DONE, TaskInput(hasFile = true, photo = photo), own = true)!!
+        val signed = org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(step.document), Charsets.UTF_8))
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        assertEquals(digest, signed.getString("photo_sha256"))
+        assertFalse("the photo itself is never in the document", signed.has("photo"))
+    }
+
+    /** b97, review 5: Tasks' wiring: nothing to plan: the plain question; signed: held for the write; confirmed plainly: nothing held. */
+    @Test
+    fun b97_tasksWiringAsksOneQuestion() {
+        store().keepClock(0)
+        val tasks = tasks()
+        var plain = 0
+        val late = mutableListOf<com.example.erp.core.LateSave>()
+        var give: LateAnswer = LateAnswer.Signed(byteArrayOf(9))
+        val keys = KeyQuestions(checkIn = { _, _ -> }, late = { _, kind, _, done -> late += kind; done(give) })
+        val ask = lateSign(tasks, keys, { _, done -> plain++; done(true, null) }) { true }
+        val answers = mutableListOf<Pair<Boolean, String?>>()
+        ask("Confirm the task", TaskSave.Act("TT-1", 2, TaskAction.CONFIRM, TaskInput())) { ok, why -> answers += ok to why }
+        assertEquals("a decision: never kept, so the plain question", listOf(1, 0), listOf(plain, late.size))
+        ask("Start", TaskSave.Act("TT-1", 2, TaskAction.START, TaskInput())) { ok, why -> answers += ok to why }
+        assertEquals(listOf(1, 1), listOf(plain, late.size))
+        tasks.act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate")
+        assertEquals("CQ", store().waiting.single().args[BackgroundSend.LATE_SIGNATURE])
+        give = LateAnswer.Confirmed
+        ask("Wait", TaskSave.Act("TT-2", 2, TaskAction.WAIT, TaskInput(reason = "rain"))) { ok, why -> answers += ok to why }
+        tasks.act("TT-2", 2, TaskAction.WAIT, TaskInput(reason = "rain"), emptyMap(), title = "Fix the roof")
+        assertNull(store().waiting.single { it.args["name"] == "TT-2" }.args[BackgroundSend.LATE_SIGNED])
+        give = LateAnswer.No("Not signed. 4 tries left.")
+        ask("Done", TaskSave.Act("TT-3", 2, TaskAction.START, TaskInput())) { ok, why -> answers += ok to why }
+        assertEquals(listOf(true to null, true to null, true to null, false to "Not signed. 4 tries left."), answers)
+        assertEquals("never a second question", 1, plain)
     }
 
     @Test

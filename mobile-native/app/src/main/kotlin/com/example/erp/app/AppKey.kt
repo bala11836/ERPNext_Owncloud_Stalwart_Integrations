@@ -78,7 +78,67 @@ internal interface KeyChip {
 /** One strong-fingerprint question around a signature: [PhoneLock.sign] on the phone, a stand-in in the tests. */
 internal typealias AskFingerprint = (title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult) -> Unit
 
-/** b97: what the one fingerprint of a save kept to send later gave ([AppKey.signLate]). */
+/**
+ * b97: the app key's questions, each asked through MainActivity's one guard (the app-wide "a question is open" flag,
+ * `askOnce`, `FingerprintQuestion.close`: a page left closes its question and nothing is saved from it). [checkIn]:
+ * the signed check-in of P172, its key's outcome. [late]: the one question of a save kept to send later: the late
+ * document signed with it where the key can sign, else the plain question ([askSigned]).
+ */
+class KeyQuestions(
+    val checkIn: (signed: String, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    val late: (what: String, late: LateSave, document: String, done: (LateAnswer) -> Unit) -> Unit,
+)
+
+/**
+ * b97 (MD: one fingerprint per save, never a second touch), as `askDecision`: [sign] has the app key sign through the
+ * question [question] opens; its outcome goes to [signed], then [answer] gets the question's answer once. Where the key
+ * cannot sign before any question is opened (no confirmed key, no lock key, another sign-in service, the chip not
+ * answering), [plain] is asked instead (null: [answer] gets Cancelled and [signed] says why). Once the key's question
+ * was opened, its answer is the answer: never a second question. Gives back how to close the open question.
+ */
+internal fun askSigned(
+    sign: (ask: AskFingerprint, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    question: (title: String, signature: java.security.Signature, done: (LockResult) -> Unit, onMatch: (java.security.Signature) -> LockResult) -> () -> Unit,
+    plain: ((done: (LockResult) -> Unit) -> () -> Unit)?,
+    signed: (KeyOutcome<ByteArray>) -> Unit,
+    answer: (LockResult) -> Unit,
+): () -> Unit {
+    var close: () -> Unit = {}
+    var opened = false
+    sign({ title, signature, done, onMatch -> opened = true; close = question(title, signature, done, onMatch) }) { outcome ->
+        signed(outcome)
+        when {
+            outcome is KeyOutcome.Done -> answer(LockResult.Confirmed)
+            !opened && plain != null -> close = plain(answer)
+            !opened || outcome is KeyOutcome.Cancelled -> answer(LockResult.Cancelled)
+            outcome is KeyOutcome.Trouble -> answer(LockResult.Trouble(outcome.sentence))
+            else -> answer(LockResult.Erased)
+        }
+    }
+    return { close() }
+}
+
+/**
+ * b97: a late save's answer from the key's [outcome] and the guarded question's [result]: signed only when both say so;
+ * the plain question confirmed: kept without a late signature; else the words the plain question gives ([missWords]:
+ * the tries left, as MainActivity's own question says them), never the check-in's "no key" sentence.
+ */
+internal fun lateAnswer(outcome: KeyOutcome<ByteArray>?, result: LockResult, missWords: () -> String?): LateAnswer = when {
+    result is LockResult.Confirmed && outcome is KeyOutcome.Done -> LateAnswer.Signed(outcome.value)
+    result is LockResult.Confirmed -> LateAnswer.Confirmed
+    else -> LateAnswer.No((result as? LockResult.Trouble)?.sentence ?: missWords() ?: NOT_SIGNED)
+}
+
+/** b97: the signed check-in's outcome from the key's [outcome] and the guarded question's [result] (a page left: Cancelled). */
+internal fun checkInOutcome(outcome: KeyOutcome<ByteArray>?, result: LockResult): KeyOutcome<ByteArray> = when {
+    result is LockResult.Confirmed && outcome is KeyOutcome.Done -> outcome
+    result is LockResult.Cancelled -> outcome?.takeIf { it !is KeyOutcome.Done } ?: KeyOutcome.Cancelled
+    result is LockResult.Trouble -> outcome?.takeIf { it is KeyOutcome.Trouble } ?: KeyOutcome.Trouble(result.sentence)
+    result is LockResult.Erased -> KeyOutcome.Gone
+    else -> KeyOutcome.Cancelled
+}
+
+/** b97: what the one fingerprint of a save kept to send later gave ([KeyQuestions.late]). */
 sealed interface LateAnswer {
     /** The key signed the late document: sent with the record, so the background job may send it. Never logged. */
     class Signed(val signature: ByteArray) : LateAnswer
@@ -192,28 +252,6 @@ class AppKey internal constructor(
     }
 
     /**
-     * b97 (MD: one fingerprint per save, never a second touch): the one question of a save kept to be sent later. Where
-     * this phone's key can sign, that one fingerprint signs the late document [document] (core `BackgroundSend.lateSigned`)
-     * under the save's purpose: [LateAnswer.Signed], so the background job may send it. Where the key cannot sign before
-     * any question is asked (no confirmed key, no lock key, another sign-in service, the chip not answering), the save's
-     * own plain question [plain] is asked instead: [LateAnswer.Confirmed], kept without a late signature and sent by the
-     * open app. Once the key's question was asked, its failure is the answer ([LateAnswer.No]): never a second question.
-     */
-    internal fun signLate(activity: FragmentActivity, late: LateSave, document: String, title: String, plain: (String, (Boolean, String?) -> Unit) -> Unit, done: (LateAnswer) -> Unit) =
-        signLate(late, document, asker(activity), title, plain, done)
-
-    internal fun signLate(late: LateSave, document: String, ask: AskFingerprint, title: String, plain: (String, (Boolean, String?) -> Unit) -> Unit, done: (LateAnswer) -> Unit) {
-        var asked = false
-        sign(Purpose.of(late), document, { t, signature, answered, onMatch -> asked = true; ask(t, signature, answered, onMatch) }, title) { outcome ->
-            when {
-                outcome is KeyOutcome.Done -> done(LateAnswer.Signed(outcome.value))
-                asked -> done(LateAnswer.No(keyTrouble(outcome)))
-                else -> plain(title) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
-            }
-        }
-    }
-
-    /**
      * PK35: the app key signs the [purpose]'s prefix followed by the JSON bytes that [document] (a document's `signed`
      * part, base64url without padding) decodes to (CI-2, sir 6 Dec; core `Attendance.signatureInput`), ECDSA P-256 with SHA-256, after
      * one strong fingerprint match whose question says [title] (the signed check-in of P172 names what is signed). The
@@ -225,25 +263,10 @@ class AppKey internal constructor(
 
     internal fun sign(purpose: Purpose, document: String, ask: AskFingerprint, title: String, done: (KeyOutcome<ByteArray>) -> Unit) {
         val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))
-        val rp = scope()?.rpId ?: return done(KeyOutcome.Trouble(WRONG_SERVICE))
-        if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
-        val held = stored().filter { !it.damaged && !it.fresh && it.rpId == rp }
-        val record = when {
-            held.isEmpty() -> return done(KeyOutcome.Gone)
-            held.size > 1 -> return done(KeyOutcome.Trouble(MANY))
-            else -> held.single()
-        }
-        val signer = try {
-            chip.signer(PREFIX + record.name)
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            null
-        } catch (e: Exception) {
-            Log.e(TAG, "the chip did not answer", e)
-            return done(KeyOutcome.Trouble(CHIP))
-        }
-        if (signer == null) {
-            forgetOne(record.name)
-            return done(KeyOutcome.Gone)
+        val signer = when (val chosen = chosenSigner()) {
+            is KeyOutcome.Done -> chosen.value
+            is KeyOutcome.Trouble -> return done(chosen)
+            else -> return done(KeyOutcome.Gone)
         }
         var signed: ByteArray? = null
         ask(title, signer, { result ->
@@ -254,6 +277,71 @@ class AppKey internal constructor(
             signed = matched.sign()
             LockResult.Confirmed
         }
+    }
+
+    /**
+     * S10 (core `SignedDecision` SD4): the decision's one fingerprint question ([title]) unlocks the key for one
+     * signature, made right after by [Armed.sign] once the call's exact body is known (the screen builds it after the
+     * question). The same key and checks as [sign]; what it signs always starts with the DECISION prefix.
+     */
+    internal fun arm(activity: FragmentActivity, title: String, done: (KeyOutcome<Armed>) -> Unit) = arm(asker(activity), title, done)
+
+    internal fun arm(ask: AskFingerprint, title: String, done: (KeyOutcome<Armed>) -> Unit) {
+        val signer = when (val chosen = chosenSigner()) {
+            is KeyOutcome.Done -> chosen.value
+            is KeyOutcome.Trouble -> return done(chosen)
+            else -> return done(KeyOutcome.Gone)
+        }
+        var held: Signature? = null
+        ask(title, signer, { result ->
+            val value = held
+            done(if (result is LockResult.Confirmed && value != null) KeyOutcome.Done(Armed(value)) else outcome(result))
+        }) { matched ->
+            held = matched
+            LockResult.Confirmed
+        }
+    }
+
+    /** One unlocked signature (SD4): signs one decision document, once; a second use, or a document not made here, signs nothing. */
+    internal class Armed(private val signature: Signature) {
+        private val used = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun sign(document: String): ByteArray? {
+            val bytes = Attendance.signatureInput(document, Purpose.DECISION.prefix) ?: return null
+            if (!used.compareAndSet(false, true)) return null
+            return try {
+                signature.update(bytes)
+                signature.sign()
+            } catch (e: Exception) { // the key store throws more kinds than it documents (a pruned operation: ProviderException)
+                Log.e(TAG, "a decision could not be signed (${e.javaClass.simpleName})")
+                null
+            }
+        }
+    }
+
+    /** The confirmed key's signer, as [sign] chooses it: Done, Gone (none, or destroyed), or Trouble. */
+    private fun chosenSigner(): KeyOutcome<Signature> {
+        val rp = scope()?.rpId ?: return KeyOutcome.Trouble(WRONG_SERVICE)
+        if (!lockReady()) return KeyOutcome.Trouble(NO_LOCK)
+        val held = stored().filter { !it.damaged && !it.fresh && it.rpId == rp }
+        val record = when {
+            held.isEmpty() -> return KeyOutcome.Gone
+            held.size > 1 -> return KeyOutcome.Trouble(MANY)
+            else -> held.single()
+        }
+        val signer = try {
+            chip.signer(PREFIX + record.name)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "the chip did not answer", e)
+            return KeyOutcome.Trouble(CHIP)
+        }
+        if (signer == null) {
+            forgetOne(record.name)
+            return KeyOutcome.Gone
+        }
+        return KeyOutcome.Done(signer)
     }
 
     /** P173: what a sign-in's counter says (contract section 3). */

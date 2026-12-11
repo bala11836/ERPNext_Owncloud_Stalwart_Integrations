@@ -125,7 +125,7 @@ class ServerTasks(
         val result = saver.save(id, action.label, Tasks.ACT, args)
         val nested = ServerAttendance.nested(result.fields["task"])
         val answer = Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }
-        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own) else answer
+        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own, result.paused) else answer
         return late.also { if (!keeps(it)) TaskIds.forget(key) }
     }
 
@@ -136,7 +136,7 @@ class ServerTasks(
         val args = Tasks.addArgs(task)
         val result = saver.save(task.requestId, "Add a task", Tasks.ADD, args)
         val answer = Tasks.written(result, codes.take(task.requestId), null) { Tasks.added(task, names) }
-        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key)
+        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key, paused = result.paused)
     }
 
     /**
@@ -145,7 +145,8 @@ class ServerTasks(
      * Asked `request_status` first (`tried`): it may have arrived. Without an outbox, a server time or a sign-in: the
      * answer as it was (Try again).
      */
-    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true): TaskResult {
+    /** [paused] (P216): the server does not take this app for now; kept the same way, and said so. */
+    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true, paused: Boolean = false): TaskResult {
         if (!keeps(answer)) return answer
         val box = outbox ?: return answer
         // Damaged and left as it is (never written over): said in its own words, not as a lost answer.
@@ -164,7 +165,7 @@ class ServerTasks(
         // `clock_offset_s` under the same ID, sent only after `request_status` said it never arrived (`tried`).
         val late = args + Outbox.lateFields(made, ZoneId.systemDefault(), offset)
         val item = Pending(id, method, late, what, doc, key, me, made, lateDays() * Outbox.ONE_DAY_MS, tried = true, own = own, offsetS = offset)
-        return if (box.keep(item)) TaskResult.Lost(Outbox.KEPT, kept = true) else answer
+        return if (box.keep(item)) TaskResult.Lost(if (paused) Outbox.PAUSED_KEPT else Outbox.KEPT, kept = true) else answer
     }
 
     /** I6: the task writes waiting on this phone. */

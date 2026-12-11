@@ -154,6 +154,9 @@ object Outbox {
     const val WAITING = "Waiting to send"
 
     /** I5, I6: said when an item is kept. */
+    /** P216 (`client_revoked`): kept in the outbox while the server does not take this app (attendance, team, tasks). */
+    const val PAUSED_KEPT = "The company has paused this app for now. It will be sent by itself when the pause ends."
+
     const val KEPT = "Saved on this phone. It is sent by itself when there is signal, and done only once. It counts only when the company system answers."
 
     /** The safe could not take it: locked, or the phone's storage is full. */

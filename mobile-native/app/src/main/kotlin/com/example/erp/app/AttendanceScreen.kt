@@ -339,9 +339,10 @@ internal fun sendOnce(
     onlineLimitMs: Long = Outbox.onlineLimitMs(null),
     /**
      * b56 review S2: kept on this phone to be sent by itself (a slow-down, or a refusal without a lasting code): the
-     * screen says so ([Outbox.KEPT]) instead of "no answer". Null: shown as an unanswered request (the team's marks).
+     * screen says so ([Outbox.KEPT]) instead of "no answer"; its words, when not the screen's own (P216: paused). Null:
+     * shown as an unanswered request (the team's marks).
      */
-    onKept: (() -> Unit)? = null,
+    onKept: ((String?) -> Unit)? = null,
     /** b78: true while this request's fingerprint question is open, so a page left closes it (FingerprintQuestion). */
     onAsking: (Boolean) -> Unit = {},
     /** b78: this page's question is open now; a second tap asks nothing (and so never clears the flag of the first). */
@@ -361,7 +362,7 @@ internal fun sendOnce(
                 draft.noAnswer(request, kept)
             }
             // S2: kept and said so; the outbox looks again in a second, so the send is timed by itself (S1, OB12).
-            val keep = { tried: Boolean, why: String? ->
+            val keep = { tried: Boolean, why: String?, words: String? ->
                 val box = actions.outbox
                 val item = box?.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true) }
                 if (onKept != null && box != null && item != null && box.keep(item)) {
@@ -369,7 +370,7 @@ internal fun sendOnce(
                     // I1: the outbox holds its ID now.
                     draft.forget(request.key)
                     box.sendIn(com.example.erp.core.Spread.MIN_MS)
-                    onKept()
+                    onKept(words)
                 } else {
                     lost(tried)
                     onTrouble(why)
@@ -388,27 +389,32 @@ internal fun sendOnce(
                 }
                 // Refused as not safe: nothing left the phone, so it is no unanswered request ("may already have arrived"):
                 // the person reads why; the request keeps its ID for the next try.
-                // P216: paused by the server: nothing was done either; its own sentence, the ID kept.
-                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (answer.unsafe || answer.paused) onTrouble(answer.sentence) else {
-                    lost(true)
-                    onTrouble(NO_ANSWER)
+                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> when {
+                    answer.unsafe -> onTrouble(answer.sentence)
+                    // P216: paused by the server (a refused renewal: nothing was done): kept, not tried, sent by itself, and
+                    // said so. Where nothing keeps it (My team's marks have no outbox): "Try again later", the ID kept.
+                    answer.paused -> keep(false, answer.sentence, Outbox.PAUSED_KEPT)
+                    else -> {
+                        lost(true)
+                        onTrouble(NO_ANSWER)
+                    }
                 }
                 // P157: the first call with this ID still runs. "Try again" resends this request exactly as it was, since
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
                 Outcome.REFUSED -> when {
                     // b56 (review B1, S2): asked to slow down (a 429, or the phone's own hold): kept as waiting, sent later.
-                    answer.slowDown -> keep(false, answer.sentence)
+                    answer.slowDown -> keep(false, answer.sentence, null)
                     code == "in_progress" -> {
                         lost(true)
                         onTrouble(com.example.erp.core.Requests.sentence(code))
                     }
-                    waits -> keep(true, Outbox.NOT_TAKEN_YET)
+                    waits -> keep(true, Outbox.NOT_TAKEN_YET, null)
                     else -> {
                         actions.outbox?.remove(request.id)
                         refused(draft, request, answer, code, onRefused)
                     }
                 }
-                Outcome.NOT_ALLOWED -> if (waits) keep(true, Outbox.NOT_TAKEN_YET) else {
+                Outcome.NOT_ALLOWED -> if (waits) keep(true, Outbox.NOT_TAKEN_YET, null) else {
                     actions.outbox?.remove(request.id)
                     refused(draft, request, answer, code, onRefused)
                 }
@@ -547,10 +553,10 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             // A retry of an unanswered request ([at] null) is sent exactly as it was.
             stillGood = { at == null || !tooOld(at) },
             onlineLimitMs = Outbox.onlineLimitMs(settings.locationMaxAgeMinutes),
-            onKept = {
+            onKept = { words ->
                 trouble = null
                 // Kept online: only its minutes, and only while the app is open (OB12); Outbox.KEPT stays for offline items.
-                result = Outbox.KEPT_ONLINE
+                result = words ?: Outbox.KEPT_ONLINE
                 resultKind = StatusKind.WAIT
                 // OB13: once the outbox sent it, this page says so (with the time it was made).
                 followed = request

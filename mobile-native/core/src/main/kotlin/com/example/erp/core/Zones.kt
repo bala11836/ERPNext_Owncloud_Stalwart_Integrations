@@ -129,7 +129,7 @@ object Zones {
     const val NOT_SENT = "Nothing was sent. Try again when there is signal."
 
     /** P216 (`client_revoked`): the form stays; nothing was done. Zone steps are never sent again by themselves. */
-    const val PAUSED = "Nothing was sent. The company has paused this app for now. Try again later."
+    const val PAUSED = "Nothing was sent. " + SignIn.PAUSED
 
     // ---- Reading.
 

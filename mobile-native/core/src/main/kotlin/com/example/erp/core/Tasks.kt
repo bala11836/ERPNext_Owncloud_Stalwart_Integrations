@@ -683,7 +683,8 @@ object Tasks {
         }
         // The Saver says NO_ANSWER only when the request had left the phone whole.
         Outcome.NO_CONNECTION -> if (result.sentence == NO_ANSWER) TaskResult.Lost(NO_ANSWER) else TaskResult.NoConnection
-        Outcome.SERVER_FAILED -> TaskResult.Lost(if (result.unsafe) result.sentence else NO_ANSWER)
+        // P216: paused by the server: nothing was done, so never "no answer".
+        Outcome.SERVER_FAILED -> TaskResult.Lost(if (result.unsafe || result.paused) result.sentence else NO_ANSWER)
         Outcome.REFUSED -> when {
             // b56 (review S3, S4): asked to slow down: nothing was done; as a lost answer, it keeps its ID and is kept on
             // this phone as a late save (ServerTasks.later), sent by itself.

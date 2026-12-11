@@ -446,7 +446,7 @@ object SignIn {
     const val CLIENT_REVOKED = "client_revoked"
 
     /** `client_revoked` (P216): what a call says instead of "no connection" while the server does not take this app. */
-    const val PAUSED = "The company has paused this app for now. It will try again by itself."
+    const val PAUSED = "The company has paused this app for now. Try again later."
 
     /** The sentence for a 401's code: an ending code's own, else the plain [SignInFailure.ENDED]. */
     fun endedBy(code: String?): SignInFailure = ENDING_CODES[code] ?: SignInFailure.ENDED

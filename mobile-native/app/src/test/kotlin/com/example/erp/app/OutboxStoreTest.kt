@@ -633,6 +633,43 @@ class OutboxStoreTest {
         assertTrue("nothing told as done or refused", store().told.isEmpty())
     }
 
+    /** P216 (S9): what sendOnce does with a paused answer; [outbox] null as on My team. */
+    private fun sendPaused(request: Unsent, outbox: OutboxStore?): Triple<AttendanceDraft, String?, String?> {
+        val paused = com.example.erp.core.SaveResult(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, com.example.erp.core.Trace("t", "x", 0, emptyList()), paused = true)
+        val actions = AttendanceActions(
+            sign = { _, done -> done(true, null) },
+            save = { _, _, _, _, done -> done(paused, com.example.erp.core.SignIn.CLIENT_REVOKED) },
+            place = { _ -> }, photo = { _, done -> done(null) }, refresh = {}, phoneSettings = null, outbox = outbox,
+        )
+        var made = 0 // the first ID is the request's; any later one would be a new request
+        val draft = AttendanceDraft { if (made++ == 0) request.id else "req-a-new-one-000000" }.apply { id(request.key) }
+        var trouble: String? = null
+        var kept: String? = null
+        sendOnce(draft, actions, request, sign = false, {}, { trouble = it }, { _, _ -> }, {}, onKept = if (outbox == null) null else { words -> kept = words })
+        return Triple(draft, trouble, kept)
+    }
+
+    @Test
+    fun aCheckInTappedDuringAPauseIsKeptInTheOutboxNotTriedAndSaysSo() {
+        val request = Unsent("check-in|SITE-A", "req-0000000000000001", "Check in", Attendance.CHECK_IN, mapOf("payload" to "{}"), "Check in at Site A", doc = "own|SITE-A|2026-12-06")
+        val (_, trouble, kept) = sendPaused(request, store())
+        val item = store().waiting.single()
+        assertEquals("the same request ID", request.id, item.id)
+        assertFalse("nothing was done: not tried", item.tried)
+        assertEquals(Outbox.PAUSED_KEPT, kept)
+        assertNull(trouble)
+    }
+
+    @Test
+    fun aTeamMarkTappedDuringAPauseKeepsItsIdAndSaysTryAgainLater() {
+        val request = Unsent("mark|E1", "req-0000000000000002", "Mark attendance", Attendance.SAVE_CAPTURE, mapOf("payload" to "{}"), "Worker One")
+        val (draft, trouble, _) = sendPaused(request, null)
+        assertEquals("My team keeps no outbox: the screen's Try again, the same ID", request.id, draft.id(request.key))
+        assertNotNull("kept as unanswered, so Try again resends it", draft.unanswered)
+        assertEquals(com.example.erp.core.SignIn.PAUSED, trouble)
+        assertTrue(store().waiting.isEmpty())
+    }
+
     @Test
     fun pp3_aDamagedOrMissingPhotoIsNeverSentAndSaysSo() {
         store().keepClock(0)

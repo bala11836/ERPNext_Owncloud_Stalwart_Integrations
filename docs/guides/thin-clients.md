@@ -284,7 +284,11 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 - Thin clients never reach SMB shares or the office network: files reach them through Drive, where people already have
   their department's space (owner, 11 December 2026).
 - One window, never a tab; a site may open one second window, only to an allowed address (payment pages); it shows on
-  the Web workspace beside the first, and closing it goes back to the first (owner, 10 December 2026). A page cannot go
+  the Web workspace beside the first, and closing it goes back to the first (owner, 10 December 2026).
+- Our own extensions (the Web browser's window rules, the kiosk's consent prompt and the Desk's token) load from the
+  image's folders; no extension comes from outside the image (`BlockExternalExtensions`), and the Web Store and the
+  extensions page are behind the URL filter. There is no "block every extension" entry, because Chromium then refuses
+  our own extensions too (owner, 11 December 2026; with P194's pull request #325). A page cannot go
   full screen, so the bar stays reachable (design).
 - PDFs are downloaded (and saved to Drive), not opened (owner, 10 December 2026; `web.pdf_download`).
 - Saved downloads stay in the folder until Close or the wipe, so a site can take a file back (owner, 10 December 2026).

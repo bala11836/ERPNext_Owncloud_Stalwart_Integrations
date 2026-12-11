@@ -113,6 +113,11 @@ class Settings(unittest.TestCase):
         self.assertFalse(policy['PrintingEnabled'])
         self.assertTrue(policy['ForceEphemeralProfiles'])
         self.assertEqual(policy['ExtensionInstallAllowlist'], [tcsettings.WEB_EXTENSION_ID])
+        # Owner, 11 December 2026: no "*" extension blocklist, or Chromium refuses our own unpacked extension (seen
+        # on the virtual PC); nothing from outside the image, and the extensions page stays behind the URL filter.
+        self.assertNotIn('ExtensionInstallBlocklist', policy)
+        self.assertTrue(policy['BlockExternalExtensions'])
+        self.assertIn('chrome://*', policy['URLBlocklist'])
         self.assertEqual(policy['LoopbackNetworkBlockedForUrls'], ['*'])
         self.assertEqual(policy['DeveloperToolsAvailability'], 2)
 

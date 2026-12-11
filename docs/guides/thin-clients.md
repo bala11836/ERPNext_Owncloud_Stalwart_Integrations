@@ -151,6 +151,13 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   "We're having trouble connecting to the login service"). With the sign-in gate (P193) the sign-in host has a
   private-network address on a thin client, and Chromium blocks a public page's call to a private address unless a
   policy allows that page. The browser policy allows exactly the allowed hosts; no other site.
+- **The Desk's frames may use that allowance too** (owner's laptop, 11 December 2026: in the Desk, the Drive showed
+  "We're having trouble connecting to the login service" and the DMS "The connection is blocked because it was
+  initiated by a public page…"; before: only a page shown on its own could call the gate). The Drive and the DMS run
+  in frames of the Desk, and Chromium 156 lets a frame use the allowance only when its parent passes it on. The policy
+  `LocalNetworkAccessPermissionsPolicyDefaultEnabled` makes frames of the listed sites count as allowed; a site not on
+  the list stays blocked, in a frame or not. Chromium's switch that turns the check off for every site
+  (`LocalNetworkAccessRestrictionsTemporaryOptOut`) is not used.
 - **A support report reaches the server, through the gate only** (owner, 10 December 2026: "the Wi-Fi start log sent to
   the settings server", because the HP's note was on its stick, out of reach). It holds the thin client's own state
   and log lines, never a password or a Wi-Fi network name; the server takes it only from the gate's address and never

@@ -53,6 +53,9 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    with UEFI Secure Boot on (Microsoft keys enrolled, as a real PC ships); `--no-secure-boot` repeats it without.
 2. Pass when `summary.txt` shows the stick starting as a USB disk, the system loaded into memory, the kiosk started and
    both printer queues listed, and `screen.png` shows the browser full-screen with no other window.
+   On a real thin client with the sign-in gate (the virtual PC is not on the private network), sign in and open the
+   Drive and the DMS from the Desk: both show their own pages, not "trouble connecting to the login service" or "The
+   connection is blocked … local network" (P193, 11 December 2026).
 3. Record the boot time, the sizes and the memory line (`thinclient report`) in the release record.
 4. Delete the test output and the build's large files once the version is published (the test VM's disk cleanup
    starts at 80 percent).
@@ -410,7 +413,8 @@ every message, including the kiosk's own errors. Photograph the screen where it 
 | The browser's "This site can't be reached" | Network, DNS or time | Check the office network; wait a minute (the clock); the address is in the private profile. |
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
 | "error: file `/live/vmlinuz` not found" on a desktop | A desktop set up before 10 December 2026 found a plugged-in stick's TC_DATA | Take the stick out and restart; then upgrade the desktop ("Upgrade a desktop set up before"). |
-| A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address | Update the thin client (the update or a new stick). |
+| A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address. On an image of 10 or 11 December: the same, for the Drive shown in the Desk's frame | Update the thin client (the update or a new stick). |
+| "The connection is blocked because it was initiated by a public page to connect to devices or servers on your local network" (the DMS in the Desk) | An image before the P193 fix of 11 December 2026: the Desk's frame was not allowed to reach the gate's private address | Update the thin client (the update or a new stick). |
 | A printer "has not answered yet" | The printer was asleep or off at start-up | Switch it on; the PC tries again every `printer_retry_seconds`. If it never works, check the printer's address (DHCP reservation) and that IPP is on in its settings. |
 
 If several PCs fail after an update, **roll back first**, then look for the cause.

@@ -3011,11 +3011,15 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   So signing in worked, but the Drive's own sign-in page, which fetches the sign-in service's discovery document in the
   background, showed "We're having trouble connecting to the login service". The managed policy
   `LocalNetworkAccessAllowedForUrls` lists our allowed hosts (`https://[*.]<host>`), and nothing else.
+  Chromium 156 also blocks a frame of an allowed site unless its parent page delegates the permission (the Drive and
+  the DMS are frames of the Desk, 11 December 2026); `LocalNetworkAccessPermissionsPolicyDefaultEnabled: true` makes
+  those frames count as allowed, still only for the listed sites.
 - **How:** `tcsettings.chromium_policy` (`integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py`).
 - **Upgrade:** **re-check** after every Chromium update in the image, on a thin client with the gate: the Drive's
   sign-in page opens the sign-in service. **Silent** if Chromium renames the policy (the Drive shows the error again):
   look for the policy in `chrome://policy` on a test boot. If Chromium starts to treat 100.64/10 as public, the policy
-  is no longer needed but stays harmless.
+  is no longer needed but stays harmless. The same for `LocalNetworkAccessPermissionsPolicyDefaultEnabled`: the Drive
+  and the DMS opened in the Desk show the errors again if Chromium drops it.
 - **Tests:** `tests/test_thinclient.py` (the policy's list); the Drive's sign-in through the gate on the test site.
 
 ### THINCLIENT-6 Debian's signed grub reads and writes the desktop's boot state on its FAT32 partition

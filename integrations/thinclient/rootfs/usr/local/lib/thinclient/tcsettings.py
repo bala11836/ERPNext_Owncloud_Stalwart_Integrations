@@ -321,6 +321,10 @@ def chromium_policy(s, wifi=False, consent=True):
         'URLBlocklist': ['*'],
         'URLAllowlist': allow,
         'LocalNetworkAccessAllowedForUrls': local_network,
+        # The Desk shows the Drive and the DMS in frames. Chromium 156 lets a frame use the allowance above only when
+        # its parent page passes it on, which the Desk does not; this makes frames of the listed sites count as
+        # allowed too. It widens nothing: a site not in the list above stays blocked (owner's laptop, 11 December 2026).
+        'LocalNetworkAccessPermissionsPolicyDefaultEnabled': True,
         'DeveloperToolsAvailability': 2,
         'BrowserSignin': 0,
         'SyncDisabled': True,

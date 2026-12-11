@@ -7714,7 +7714,32 @@ check themselves in keep their existing workflows.
   `chrome://print` and `chrome-untrusted://print` (print preview and its pane) and the PDF viewer. Our consent
   extension has no pages of its own to keep.
 - **Left as they are (not pages):** Shift+Esc shows the browser's task manager (a list; "End task" is already off by
-  policy) and Ctrl+N opens a second browser window with an address bar, where only the allowed hosts open.
+  policy). ~~Ctrl+N opens a second browser window with an address bar, where only the allowed hosts open.~~ Replaced
+  the same day: see "Thin client: no second ordinary browser window".
 - **Where:** `tcsettings.py` (`INTERNAL_SCHEMES`, `INTERNAL_PAGES`, `KIOSK_BROWSER_PAGES`, `chromium_policy`);
   `tests/test_thinclient.py`; register THINCLIENT-1; guide `docs/guides/thin-clients.md` section 4; SOP
   `docs/sop/thin-client-image.md` (the try step, the failure table); the module README. AI-assisted by Claude Code.
+
+### Thin client: no second ordinary browser window (P194, 11 December 2026)
+
+- **Why:** Ctrl+N opened a second, ordinary browser window with an address bar (only the allowed hosts opened in it).
+  Owner, told that the consent extension can close such windows while keeping the Desk's own: "block it".
+- **Decision (owner: "block it", go of 11 December 2026):** the kiosk's consent extension closes a new "normal" window
+  none of whose tabs a page opened (no opener tab), unless it is the only normal window. The Desk's own windows stay.
+  No new permission (the windows API needs none; the extension already has "tabs").
+- **Checked on the test VM:**
+  - What Chromium 156 reports:
+    - Ctrl+N: a "normal" window whose tab has no opener;
+    - `window.open` with a size (print view, sign-in): a "popup" window opened by the page;
+    - a `target=_blank` link, or `window.open` without a size: a tab in the same window, opened by the page;
+    - Ctrl+Shift+N: nothing (private windows are off).
+  - With the rule: Ctrl+N leaves no window; the Desk's pop-ups and links behave as before.
+- **Found at the same check (not changed here):** under the kiosk policy's `ExtensionInstallBlocklist ["*"]`,
+  Chromium 156 refuses to load the consent extension from the command line. Its log says "Loading of unpacked
+  extensions is disabled by the administrator". `ExtensionSettings` with "*" blocked and `ExtensionAllowedTypes` gave
+  the same refusal; the extension loaded only without the "*" entry. Until that is settled, this rule, the consent
+  prompt and the return to the Desk from a refused page do not run on the kiosk. The rule above was checked with the
+  extension loading.
+- **Where:** `rootfs/usr/share/thinclient/consent-extension/background.js`; tests `tests/test_thinclient_consent.py`
+  (`KeyboardWindows`); register THINCLIENT-1; guide `docs/guides/thin-clients.md` section 4; SOP
+  `docs/sop/thin-client-image.md` (the try step); the module README. AI-assisted by Claude Code.

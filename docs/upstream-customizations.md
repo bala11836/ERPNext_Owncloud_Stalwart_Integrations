@@ -2966,7 +2966,8 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `devtools://*`, `view-source:*`) and the shortcuts' pages by name, and allow `chrome://print`,
   `chrome-untrusted://print` and the PDF viewer by name. At every Chromium move, re-check on the test VM with the
   kiosk's policy (the internal-pages check: Ctrl+H, Ctrl+J, Ctrl+Shift+Delete, Ctrl+Shift+O and `chrome://settings`
-  must show "This page is blocked"; Ctrl+P must show the preview). A later Chromium that narrows the scheme entries,
+  must show "This page is blocked"; Ctrl+P must show the preview; Ctrl+N must leave no second window, while a Desk
+  pop-up stays: the consent extension tells them apart by `chrome.windows` type "normal" with no opener tab). A later Chromium that narrows the scheme entries,
   or renames the print preview pane, would reopen the pages or break printing without an error.
 - **Tests:** `tests/test_thinclient.py`; the virtual-machine boot in `qemu_stick_test.sh`.
 

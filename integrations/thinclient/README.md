@@ -269,7 +269,9 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   network-booted PC). The prompt is our own browser extension (`/usr/share/thinclient/consent-extension`, a fixed
   identity, allowed by policy as the only extension); it reaches the gate only through Chromium's native messaging
   (`thinclient-consent-host`, allowed for that extension only) and a socket only the kiosk user's group opens, and its
-  buttons count only for a real click (`isTrusted`), so a web page can neither see nor press them.
+  buttons count only for a real click (`isTrusted`), so a web page can neither see nor press them. The same extension
+  closes a second ordinary window opened from the keyboard (Ctrl+N: a "normal" window no page opened; P194,
+  11 December 2026); the Desk's own pop-up windows and links stay. It needs no further permission.
 - **The signed settings file** (owner, 7 December 2026): the image holds only `settings.url` and the key that signs
   it. `thinclient-settings once` (before the kiosk and the private network) applies the last good copy and fetches;
   `thinclient-settings-watch` fetches again every `settings_interval_minutes`. A file is applied only when gpgv accepts

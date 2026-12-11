@@ -54,7 +54,8 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 2. Pass when `summary.txt` shows the stick starting as a USB disk, the system loaded into memory, the kiosk started and
    both printer queues listed, and `screen.png` shows the browser full-screen with no other window.
    On the first PC with a new Chromium, also press Ctrl+H and Ctrl+J: each must show "This page is blocked"
-   (the browser's own pages, P194), and Ctrl+P must show the print preview with the page in it.
+   (the browser's own pages, P194), and Ctrl+P must show the print preview with the page in it. Ctrl+N must open
+   no second window (it may flash and close), and the Desk's print view must still open.
 3. Record the boot time, the sizes and the memory line (`thinclient report`) in the release record.
 4. Delete the test output and the build's large files once the version is published (the test VM's disk cleanup
    starts at 80 percent).

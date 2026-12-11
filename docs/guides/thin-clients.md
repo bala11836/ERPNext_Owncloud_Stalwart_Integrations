@@ -68,8 +68,12 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   The preview pane (`chrome-untrusted://print`) is now allowed by name: before, `*` refused it and print preview
   stayed on "Loading preview" (seen on the test VM).
   Developer tools stay off (`DeveloperToolsAvailability` 2). Not a page, and still there: Shift+Esc shows the
-  browser's task manager (a list only; "End task" is off by policy), and Ctrl+N opens a second browser window, where
-  only the allowed hosts open.
+  browser's task manager (a list only; "End task" is off by policy).
+- **No second ordinary browser window** (P194, owner, 11 December 2026: "block it"). Ctrl+N opened a normal window
+  with an address bar. The consent extension now closes a new normal window that no page opened (Chromium 156
+  reports Ctrl+N's window as "normal" with no opener tab). The Desk's own windows stay: `window.open` with a size
+  (print view, sign-in) opens a "popup" window that its page opened, and a link or `window.open` without a size
+  opens in the same window. Ctrl+Shift+N opens nothing (private windows are off by policy).
 - ~~At the office the PCs start from the **phone system's server**; a **proxy-DHCP** answers only the boot request and
   the **ISP's router stays untouched** (owner, 2 December 2026). Branches use their router's boot server (P48).~~
   (2 December 2026), **replaced on 7 December 2026: network boot was built, tried out and retired.** An image was built

@@ -37,3 +37,24 @@ chrome.webNavigation.onErrorOccurred.addListener((e) => {
   backs.set(e.tabId, recent);
   chrome.tabs.update(e.tabId, {url: desk});
 });
+
+// No second ordinary browser window (P194; owner, 11 December 2026: "block it"). On Chromium 156 Ctrl+N opens a
+// "normal" window whose tab no page opened (no openerTabId); the Desk's own windows are "popup" windows opened by its
+// page (window.open with a size: print view, sign-in), and a link or window.open without a size opens a tab in the same
+// window. So a new normal window none of whose tabs a page opened is closed, unless it is the only normal window (the
+// kiosk's own, at start). Its tabs may not be listed yet when the event comes: then it is looked at once more.
+function closeKeyboardWindow(id, tries) {
+  chrome.windows.getAll({populate: true}, (all) => {
+    if (chrome.runtime.lastError || !all) return;
+    const win = all.find((w) => w.id === id);
+    if (!win || win.type !== 'normal' || all.filter((w) => w.type === 'normal').length < 2) return;
+    const tabs = win.tabs || [];
+    if (!tabs.length) {
+      if (tries > 0) setTimeout(() => closeKeyboardWindow(id, tries - 1), 300);
+      return;
+    }
+    if (tabs.some((t) => t.openerTabId !== undefined)) return;
+    chrome.windows.remove(id, () => void chrome.runtime.lastError);
+  });
+}
+chrome.windows.onCreated.addListener((w) => { if (w.type === 'normal') closeKeyboardWindow(w.id, 3); });

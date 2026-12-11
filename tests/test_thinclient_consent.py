@@ -6,7 +6,9 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -186,6 +188,73 @@ class Consent(unittest.TestCase):
         der = base64.b64decode(manifest['key'])
         ident = ''.join(chr(ord('a') + int(c, 16)) for c in hashlib.sha256(der).hexdigest()[:32])
         self.assertEqual(host['allowed_origins'], [f'chrome-extension://{ident}/'])
+
+
+# Runs the consent extension's background.js with a fake chrome API: one window event, the windows Chromium lists
+# then, and which windows the script removes. The window shapes are those Chromium 156 reported on the test VM.
+WINDOW_HARNESS = r"""
+const fs = require('fs'); const vm = require('vm');
+const [script, caseJson] = process.argv.slice(1);
+const c = JSON.parse(caseJson);
+const removed = []; let created = null; let calls = 0;
+const ev = () => ({addListener: () => {}});
+const chrome = {
+  runtime: {connectNative: () => ({onMessage: ev(), onDisconnect: ev(), postMessage: () => {}}), onMessage: ev(),
+            getURL: (x) => x, id: 'x', lastError: undefined},
+  tabs: {query: () => {}, sendMessage: () => {}, update: () => {}},
+  webNavigation: {onErrorOccurred: ev()},
+  windows: {onCreated: {addListener: (f) => { created = f; }},
+            getAll: (opts, cb) => { calls += 1; cb(calls === 1 && c.first ? c.first : c.all); },
+            remove: (id, cb) => { removed.push(id); if (cb) cb(); }},
+};
+const sandbox = {chrome, fetch: () => Promise.reject(new Error('no')), setTimeout: (f) => f(), Map, Date, console};
+vm.runInNewContext(fs.readFileSync(script, 'utf-8'), sandbox);
+created(c.event);
+setImmediate(() => process.stdout.write(JSON.stringify({removed, listed: calls})));
+"""
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node is not installed')
+class KeyboardWindows(unittest.TestCase):
+    """P194 (owner, 11 December 2026: "block it"): a second ordinary window opened from the keyboard (Ctrl+N) is
+    closed; the Desk's own windows (window.open popups, links) and the kiosk's first window stay."""
+
+    KIOSK = {'id': 1, 'type': 'normal', 'tabs': [{'id': 10}]}
+
+    def run_case(self, **case):
+        out = subprocess.run(['node', '-e', WINDOW_HARNESS, str(EXTENSION / 'background.js'), json.dumps(case)],
+                             capture_output=True, text=True, check=True, timeout=30).stdout
+        return json.loads(out)
+
+    def test_ctrl_n_window_is_closed(self):
+        new = {'id': 2, 'type': 'normal', 'tabs': [{'id': 20, 'pendingUrl': 'chrome://newtab/'}]}
+        self.assertEqual(self.run_case(event=new, all=[self.KIOSK, new])['removed'], [2])
+
+    def test_the_desks_popup_and_sign_in_windows_stay(self):
+        popup = {'id': 3, 'type': 'popup', 'tabs': [{'id': 30, 'openerTabId': 10}]}
+        self.assertEqual(self.run_case(event=popup, all=[self.KIOSK, popup])['removed'], [])
+
+    def test_a_normal_window_a_page_opened_stays(self):
+        opened = {'id': 4, 'type': 'normal', 'tabs': [{'id': 40, 'openerTabId': 10}]}
+        self.assertEqual(self.run_case(event=opened, all=[self.KIOSK, opened])['removed'], [])
+
+    def test_the_kiosks_own_first_window_stays(self):
+        self.assertEqual(self.run_case(event=self.KIOSK, all=[self.KIOSK])['removed'], [])
+
+    def test_a_window_whose_tabs_are_not_listed_yet_is_looked_at_again(self):
+        early = {'id': 5, 'type': 'normal', 'tabs': []}
+        later = {'id': 5, 'type': 'normal', 'tabs': [{'id': 50}]}
+        result = self.run_case(event=early, first=[self.KIOSK, early], all=[self.KIOSK, later])
+        self.assertEqual(result['removed'], [5])
+        self.assertEqual(result['listed'], 2)
+        popup_later = {'id': 6, 'type': 'normal', 'tabs': [{'id': 60, 'openerTabId': 10}]}
+        self.assertEqual(self.run_case(event={'id': 6, 'type': 'normal', 'tabs': []},
+                                       first=[self.KIOSK, {'id': 6, 'type': 'normal', 'tabs': []}],
+                                       all=[self.KIOSK, popup_later])['removed'], [])
+
+    def test_no_new_permission(self):
+        manifest = json.loads((EXTENSION / 'manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual(sorted(manifest['permissions']), ['nativeMessaging', 'tabs', 'webNavigation'])
 
 
 if __name__ == '__main__':

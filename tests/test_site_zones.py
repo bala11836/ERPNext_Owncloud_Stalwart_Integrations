@@ -300,7 +300,7 @@ def stand_ins(boundary):
     def refuse(code):
         frappe = sys.modules['frappe']
         frappe.local.response['code'] = code
-        raise frappe.PermissionError(code)
+        raise (frappe.AuthenticationError if code in ('away_today', 'key_suspended') else frappe.PermissionError)(code)
 
     def guard(action, *_):
         World.guarded.append(action)
@@ -500,6 +500,16 @@ class Service(Faked):
         self.assertEqual(answer['status'], 'Approved', 'the key phone, a reason, and the guard passed')
         self.assertEqual([a.subject for a in World.activity], [f'site-zone: {answer["zone"]} approved at once'])
         self.assertEqual([n[1] for n in World.notices], ['decide'] * 3 + ['inform'])
+
+    def test_add_zone_by_someone_away_or_suspended_is_refused_and_nothing_is_kept(self):
+        self.as_user(PM)
+        for code in ('away_today', 'key_suspended'):
+            World.guard_code = code
+            self.frappe.local.response = {}
+            with self.subTest(code=code), self.assertRaises(self.frappe.AuthenticationError):
+                self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
+            self.assertEqual((self.frappe.local.response.get('code'), World.zones, World.activity, World.notices),
+                             (code, {}, [], []))
 
     def test_a_zone_far_from_the_site_is_refused(self):
         self.refused(self.z.propose_circle('S1', 'Far', 17.90, 78.4, 150, reason=WHY), 'zone_too_far')  # about 51 km

@@ -43,6 +43,7 @@ LABEL_MAX = 60
 PEOPLE_LIMIT = 20
 PEOPLE_READ = 100  # rows read for one search, so `more` is right after accounts that are not enabled are dropped
 RECORD = 'site-zone'  # the Activity Log subject of zone decisions
+NOT_NOW = ('no_check_in', 'send_only')  # guard refusals that only mean "not approvable now" (add_zone)
 
 
 def values():
@@ -199,14 +200,18 @@ def _on_key_phone(reason):
 
 
 def _may_approve_now(reason):
-    """Whether this request meets the key-phone rule for an approval at once (`add_zone`); a refusal is no error here:
-    the zone then waits as `Proposed`, so proposing from a computer still works."""
+    """Whether this request meets the key-phone rule for an approval at once (`add_zone`). Only "not approvable now"
+    (`NOT_NOW`: no check-in yet, a send-only token) leaves the zone waiting as `Proposed`, so proposing from a
+    computer still works; any other refusal (`away_today`, which has already ended the sessions, `key_suspended`, ...)
+    refuses the whole request, rolled back as everywhere else."""
     from erpnext_drive_integrations.custom_hr import presence, presence_rules
     if presence.request_device() != presence_rules.PHONE or presence_rules.reason_problem(str(reason or '').strip()):
         return False  # checked first: the guard is asked only for a request that could pass
     try:
         _guard()
     except (frappe.PermissionError, frappe.AuthenticationError, frappe.ValidationError):
+        if frappe.local.response.get('code') not in NOT_NOW:
+            raise
         frappe.clear_messages()
         frappe.local.response.pop('code', None)
         return False

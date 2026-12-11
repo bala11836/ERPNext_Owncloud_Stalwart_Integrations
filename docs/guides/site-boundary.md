@@ -54,7 +54,8 @@
   (`phone_only`), each with a reason of 5 to 1,000 characters (`reason`; `reason_needed`), and each is recorded in the
   Activity Log (subject `site-zone`). A zone proposed by someone who may decide it is approved at once only when the
   proposal meets the same rule (`propose_circle` and a zone walk's `close` take an optional `reason`); otherwise it
-  waits as `Proposed`, so proposing from a computer still works.
+  waits as `Proposed`, so proposing from a computer still works (the guard's `no_check_in` and `send_only` leave it
+  waiting; `away_today` and `key_suspended` refuse the proposal).
 
 ## Setup checklist
 1. Give each site's project manager the Approver role on the site.

@@ -7748,18 +7748,24 @@ check themselves in keep their existing workflows.
     compared with the document's `revision` field, or its `modified` when it has none), still current, else
     `stale_decision` (never over newer server data); after the fourth review a late resend of a call that names no
     document is refused `decision_too_old` ("Open it again and decide again"), never accepted on any string; the
-    calls that decide one document name it (`presence.decides`, the list in API.md); the payment apps'
+    calls that decide one document name it (`presence.decides`, the table in API.md, which a test reads); after the
+    fifth review the value is compared as a moment (the lists' `rules.stamp` form and Frappe's alike) and a face
+    decision against what its list handed out (`face_queue_pending` `version`, `registrations_to_confirm` `version`); the payment apps'
     paying calls run under `request_log.once`, so a pay carried out whose answer was lost gets its first answer; a pay
     without an outside payout is released after a rollback; one with a RazorpayX payout keeps its mark (the app does
     not pay yet, the payment apps are not cleared, PAYMENT-2) unless the owner's `pay_resend_after_rollback` (no) is
     yes and RazorpayX still keys the payout by the Payment Entry's name (`X-Payout-Idempotency`, checked in its source
     at run time, PAYMENT-3); a Payment Entry made in the same request (inserted, or inserted then submitted) always
     keeps it (`keep_mark_for`), since a rollback gives its name back to the naming series;
-  - after the fourth review (1, 2): the watch of an undone new phone never ends early; it spares only the key of a
-    later new phone of the person that a person confirmed after the Undo (a project manager's or HR's confirmation,
-    never the automatic one, never one still waiting or approved before the Undo; `confirmed_after_undo`), and removes
-    nothing while such a phone is approved but not yet enrolled; when two new keys appear while the watch is open,
-    nothing is enrolled and the admin is alerted;
+  - after the fourth and fifth reviews: the watch of an undone new phone never ends early. While it is open, a new
+    phone of the person is enrolled only with the key it proved (`prove_key`: `status` with `key_pk` and
+    `key_proof`, a signature by that key over its `signup_id` and the key's pk, kind `new-phone-key`, checked against
+    the public key the sign-in service keeps), so a late key of the undone phone is never taken for it; any other new
+    key is removed at that enrolment, or by the watch: at once when no confirmed phone waits, else after
+    `rekey_prove_minutes` (15, owner only, 5 to 60) unproven. Spared are only the proven keys of a later new phone
+    that a person confirmed after the Undo (never the automatic accept, never one still waiting or approved before
+    it), and the watch goes on past its hours while such a phone, confirmed inside it, has not enrolled or expired.
+    An Undo is never stale: a late automatic resend of it goes through (fifth review, Q);
   - after the recheck (M2): the sweep keeps checking an undone new phone until its invitation's end and
     `rekey_undo_watch_hours` (24, owner only, 1 to 72), removes any key enrolled meanwhile and alerts the admin; the
     Undo's alert says so instead of "removed" (Q2): when the sign-in service lists no session to end, the Undo answers

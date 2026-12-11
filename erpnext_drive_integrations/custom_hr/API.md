@@ -1819,7 +1819,20 @@ disabled user or an employee who left count as nobody.
 
 ### `status` (POST, open)
 
-`signup_id`, `install_id`. **Answer:** `{signup_id, state, check_code, expires_at}` and, once, `invitation_url`.
+`signup_id`, `install_id`, and after the enrolment `key_pk`, `key_proof`. **Answer:** `{signup_id, state, check_code, expires_at}` and, once, `invitation_url`.
+
+**The new phone proves its key (P217, S10, fifth review).** Right after the enrolment flow made the passkey, the app
+calls `status` again with `key_pk` (the new key's pk, as the enrolment flow's `app_keys` record names it) and
+`key_proof` = `<signed>.<signature>`, built as `X-Signed-Decision` is: `signed` is the base64url (padding optional) of
+the UTF-8 JSON `{"signup_id": "<this request's signup_id>", "key_pk": "<key_pk>"}`; `signature` is the base64url
+ECDSA P-256 / SHA-256 signature (DER, or the 64-byte r||s form) by the new key over the bytes
+`unformat-new-phone-key-v1\n` followed by those JSON bytes (kind `new-phone-key`). The server checks it against the
+public key the sign-in service keeps for that key (`app_keys[key_pk].public_key_spki`, kind `phone`), records the key
+as the request's own and looks for the enrolment at once. While an earlier new phone of the person is undone and still
+watched, only a proven key is enrolled; any other new key is removed by the watch (after `rekey_prove_minutes`, 15, while
+a confirmed new phone still waits). Refused `key_proof_invalid` (not readable, other fields, a key from before the
+approval, no such key, a wrong signature) or `signin_service_error` (the app sends it again by itself). The app sends the
+proof on every enrolment; it is harmless when no watch is open. Sent with the request in any other state, it is ignored.
 
 | `state` | What it means for the app |
 |:--|:--|
@@ -2282,7 +2295,41 @@ decision and payment through the Desk or REST), and of every submit:
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
 | `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
-| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `stale_decision`, `decision_too_old` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) ahead of the server's clock or behind it, except the app's resend of the same request up to `decision_resend_hours` (24, owner only, 1-72) after it (MD, 11 December 2026: after a lost answer or no signal the app sends the signed request again by itself, no second fingerprint) (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds`, the resend time and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. A pay without an outside payout too; a pay with a RazorpayX payout keeps its mark unless the owner's `pay_resend_after_rollback` (no) is yes and RazorpayX still keys the payout by the Payment Entry's name; a Payment Entry made in the same request always keeps it. The payment apps' paying calls take `request_id` and answer a repeat with the first answer. A resend older than `decision_signature_seconds` (a late resend) must name the revision of what it decides, still current, else `stale_decision`; a late resend of a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The field each call sends on a late resend: `version` or `revision` = the document's `revision` where it has that field, else its `modified` (`modified` is accepted too): `phone_app.signup` `approve`, `confirm_identity`, `refuse_request`, `confirm_rekey`, `rekey_undo` (Phone Signup Request), `custom_hr.teams.decide` (Field Team Request), `custom_hr.service` `verify_entry`, `hr_confirm`, `review_entry` (Field Attendance Entry), `custom_hr.attendance_exception.review`, `custom_hr.face_queue` `resolve`, `reject`, `custom_hr.face_service.confirm_registration` (the face enrolment), `custom_hr.pay_privacy.review_request`, `onboarding.vendor` `approve`, `reject`, `onboarding.amendment.approve`, `notifications.approvals.decide` (the named document), the payment apps' pay with a `docname` (Payment Entry). No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay. Owner-only switches: `decision_signature` (`yes`; `no` is refused outside a test site, `test_site_only`), `decision_apple_unsigned` (O2: `no`, the stricter, by default: an Apple sign-in cannot sign, so its decisions are refused `signature_needed`; `yes` lets them through unsigned as before) and `decision_web_view_unsigned` (O3: `no`, the stricter, by default: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; `yes` lets it through unsigned) |
+| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `stale_decision`, `decision_too_old` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) ahead of the server's clock or behind it, except the app's resend of the same request up to `decision_resend_hours` (24, owner only, 1-72) after it (MD, 11 December 2026: after a lost answer or no signal the app sends the signed request again by itself, no second fingerprint) (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds`, the resend time and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. A pay without an outside payout too; a pay with a RazorpayX payout keeps its mark unless the owner's `pay_resend_after_rollback` (no) is yes and RazorpayX still keys the payout by the Payment Entry's name; a Payment Entry made in the same request always keeps it. The payment apps' paying calls take `request_id` and answer a repeat with the first answer. A resend older than `decision_signature_seconds` (a late resend) must name the revision of what it decides, still current, else `stale_decision`; a late resend of a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The field each call sends on a late resend is in the table below ("Late resends of signed decisions"). Owner-only switches: `decision_signature` (`yes`; `no` is refused outside a test site, `test_site_only`), `decision_apple_unsigned` (O2: `no`, the stricter, by default: an Apple sign-in cannot sign, so its decisions are refused `signature_needed`; `yes` lets them through unsigned as before) and `decision_web_view_unsigned` (O3: `no`, the stricter, by default: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; `yes` lets it through unsigned) |
+
+#### Late resends of signed decisions
+
+(P217, S10, fourth and fifth reviews.) A signed decision sent again later than `decision_signature_seconds` is carried
+out only when it sends the revision of the document it decides and that is still the current one (`stale_decision`
+otherwise); a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The value
+is compared as a moment (any form Frappe or the lists give, to the microsecond) or as text. A test reads this table and
+fails when a call in it stops naming its document (`presence.decides`).
+
+| Call | Document | Send on a late resend |
+|:--|:--|:--|
+| `phone_app.signup.approve` | Phone Sign-up Request | `version` (the request's `version`, its `modified`) |
+| `phone_app.signup.confirm_identity` | Phone Sign-up Request | `version` |
+| `phone_app.signup.refuse_request` | Phone Sign-up Request | `version` |
+| `phone_app.signup.confirm_rekey` | Phone Sign-up Request | `version` |
+| `phone_app.signup.rekey_undo` | Phone Sign-up Request | nothing: an Undo only takes access away and is never stale (fifth review, Q) |
+| `custom_hr.teams.decide` | Field Team Request | `version` (its `revision`) |
+| `custom_hr.service.verify_entry` | Field Attendance Entry | `revision` |
+| `custom_hr.service.hr_confirm` | Field Attendance Entry | `revision` |
+| `custom_hr.service.review_entry` | Field Attendance Entry | `revision` |
+| `custom_hr.attendance_exception.review` | Field Attendance Exception | `revision` |
+| `custom_hr.face_queue.resolve` | the waiting capture | `version` as `face_queue_pending` gives it |
+| `custom_hr.face_queue.reject` | the waiting capture | `version` as `face_queue_pending` gives it |
+| `custom_hr.face_service.confirm_registration` | the face enrolment | `version` as `registrations_to_confirm` gives it (the registration's time) |
+| `custom_hr.pay_privacy.review_request` | the named request | `modified` (as its page gives it) |
+| `onboarding.vendor.approve` | Vendor Onboarding | `modified` (the Desk form sends it) |
+| `onboarding.vendor.reject` | Vendor Onboarding | `modified` (the Desk form sends it) |
+| `onboarding.amendment.approve` | KYC Amendment | `modified` (the Desk form sends it) |
+| `notifications.approvals.decide` | the named document | `version` as the approvals list gives it |
+| `custom_hr.presence._pay_app_call` | Payment Entry (`docname`) | `modified` of the Payment Entry |
+
+No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face
+lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay.
+
 
 **A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for
 `second_device_idle_minutes`), `session_expired` (`second_device_max_hours` from its sign-in) or `network_mismatch`

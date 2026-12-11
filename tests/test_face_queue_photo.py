@@ -366,12 +366,14 @@ class PhotoForTheProjectManager(unittest.TestCase):
 
     def test_the_queue_rows_carry_no_file_address(self):
         rows = [Bag(name='FFC-1', state='Needs review', photo='/private/f.jpg', candidates='[]',
-                    suggested_employee=None)]
+                    suggested_employee=None, modified='2026-12-02 10:00:00.120000')]
         fake.get_all = lambda *a, **k: rows
         stubs['service'].with_names = lambda r: r
         out = face_queue._rows({}, 10)
         self.assertNotIn('photo', out[0])
         self.assertTrue(out[0]['has_photo'])
+        # Fifth review, 4: the revision a late resend of resolve or reject sends back.
+        self.assertEqual((out[0]['version'], 'modified' in out[0]), ('2026-12-02 10:00:00.120000', False))
 
 
 if __name__ == '__main__':

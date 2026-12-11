@@ -163,6 +163,10 @@ SETTINGS = (
     #   undone re-key until the invitation's end plus this many hours (the sign-in flow's session lifetime).
     {'key': 'rekey_undo_watch_hours', 'label': 'Re-key: hours after the invitation\'s end in which an undone new phone '
      'is still watched for a late key', 'default': 24, 'low': 1, 'high': 72, 'owner_only': True},
+    # rekey_prove_minutes (P217, S10 fifth review 1): while a later new phone of the person waits to prove its key,
+    #   an undone phone's watch leaves a new key alone this long after it first saw it, then removes it unproven.
+    {'key': 'rekey_prove_minutes', 'label': 'Re-key: minutes a new key may wait for its phone\'s proof while an undone '
+     'new phone is watched', 'default': 15, 'low': 5, 'high': 60, 'owner_only': True},
     {'key': 'rekey_auto_cooldown_days', 'label': 'Re-key: days after an Undo in which a new phone always waits for the '
      'project manager', 'default': 30, 'low': 1, 'high': 365, 'owner_only': True},
     # link_refetch_minutes (owner, 2 December 2026, P1): the same install may fetch a lost answer's link once more

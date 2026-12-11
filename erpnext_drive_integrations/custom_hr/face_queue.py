@@ -268,11 +268,14 @@ def _rows(filters, limit):
               # A capture synced from a field attendance phone (P135): what the phone said and why it is here.
               'source', 'claimed_employee', 'phone_how', 'phone_score', 'server_score', 'result', 'reason', 'hr_told',
               'alignment']
-    rows = frappe.get_all(QUEUE, filters=filters, fields=fields + ['suggested_employee', 'photo'],
+    rows = frappe.get_all(QUEUE, filters=filters, fields=fields + ['suggested_employee', 'photo', 'modified'],
                           order_by='captured_at asc', limit=limit)
     for row in rows:
         # P217 (S10): no file address; the photo is streamed by `face_queue_photo` to the deciding project manager.
         row.has_photo = bool(row.pop('photo', None))
+        # Fifth review, 4: what a late resend of `resolve` or `reject` sends back as `version`.
+        modified = row.pop('modified', None)
+        row.version = str(modified) if modified else None
         row.candidates = json.loads(row.candidates or '[]')
         # Owner, 1 December 2026: the project manager approves the server's suggestion or rejects; nothing else.
         row.suggested_employee = suggestion(row)

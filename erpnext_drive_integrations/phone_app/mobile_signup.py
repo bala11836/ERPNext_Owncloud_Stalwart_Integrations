@@ -52,10 +52,11 @@ def request(email=None, mobile=None, first_name=None, surname=None, photo=None, 
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
-def status(signup_id=None, install_id=None):
+def status(signup_id=None, install_id=None, key_pk=None, key_proof=None):
     """Answers {signup_id, state, check_code, expires_at} and, once, invitation_url (the invitation is made at that
-    moment). Refusals: not_available, install_id_invalid, rate_limited, not_found."""
-    return signup.status(signup_id=signup_id, install_id=install_id)
+    moment). With `key_pk` and `key_proof` the new phone proves the key it enrolled (P217, fifth review). Refusals:
+    not_available, install_id_invalid, rate_limited, not_found, key_proof_invalid, signin_service_error."""
+    return signup.status(signup_id=signup_id, install_id=install_id, key_pk=key_pk, key_proof=key_proof)
 
 
 @frappe.whitelist(methods=['GET'])

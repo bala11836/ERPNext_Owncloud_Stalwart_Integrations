@@ -1322,6 +1322,72 @@ class SignedDecisions(Site):
         fake.local.form_dict['version'] = '3'
         self.refused('decision_too_old', presence.require_signed_decision, 'approve')
 
+    def late(self, **form):
+        # A signed decision sent again four hours after the fingerprint: past decision_signature_seconds.
+        NOW[0] = datetime.datetime(2026, 12, 2, 15, 0)
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        self.app_request(header=self.header())
+        fake.local.form_dict.update(form)
+
+    def stored(self, values):
+        # Documents without a `revision` field; `values` answers per field asked for.
+        meta = types.SimpleNamespace(has_field=lambda field: False)
+        for patch in (mock.patch.object(fake, 'get_meta', create=True, new=lambda doctype: meta),
+                      mock.patch.object(fake.db, 'exists', side_effect=lambda *a, **k: True),
+                      mock.patch.object(fake.db, 'get_value', side_effect=lambda doctype, name, field='name', *a, **k:
+                                        values[field])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_late_resend_compares_modified_as_the_app_got_it_fifth_review_5(self):
+        moment = datetime.datetime(2026, 12, 2, 10, 0)  # str() drops the zero microseconds; rules.stamp keeps them
+        self.stored({'modified': moment})
+        for doctype in ('Phone Sign-up Request', 'Vendor Onboarding', 'Payment Entry'):
+            for form in ({'version': '2026-12-02 10:00:00.000000'}, {'modified': '2026-12-02 10:00:00.000000'},
+                         {'modified': '2026-12-02T10:00:00'}, {'version': str(moment)}):
+                self.late(**form)
+                presence.decides(doctype, 'DOC-1')
+                presence.require_signed_decision('approve')
+            self.late(modified='2026-12-02 10:00:00.000001')
+            presence.decides(doctype, 'DOC-1')
+            self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_a_late_face_decision_compares_what_its_list_handed_out_fifth_review_4(self):
+        registered = datetime.datetime(2026, 12, 1, 9, 30, 5, 120000)
+        self.stored({'pending_enrolled_at': registered, 'modified': datetime.datetime(2026, 12, 2, 10, 0)})
+        self.late(version=str(registered))  # what registrations_to_confirm hands out
+        presence.decides('Face Enrolment', 'EMP-1', field='pending_enrolled_at')
+        presence.require_signed_decision('approve')
+        self.late(version=str(registered + datetime.timedelta(seconds=1)))  # registered again since
+        presence.decides('Face Enrolment', 'EMP-1', field='pending_enrolled_at')
+        self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_a_late_undo_is_never_stale_fifth_review_Q(self):
+        self.stored({'modified': datetime.datetime(2026, 12, 2, 14, 0)})
+        self.late()  # no revision at all: the request changed since, as an Undo's request does
+        presence.decides('Phone Sign-up Request', 'PSU-1', protective=True)
+        presence.require_signed_decision('approve')
+        self.late()
+        presence.decides('Phone Sign-up Request', 'PSU-1')
+        self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_every_call_in_the_late_resend_table_names_its_document_fifth_review_6(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        api = (root / 'erpnext_drive_integrations/custom_hr/API.md').read_text(encoding='utf-8')
+        section = api.split('#### Late resends of signed decisions', 1)[1].split('\nNo late resend', 1)[0]
+        rows = re.findall(r'^\| `([a-z_.]+)` \| [^|]+ \| ([^|]+) \|$', section, re.M)
+        self.assertGreaterEqual(len(rows), 19)
+        for path, send in rows:
+            module, name = path.rsplit('.', 1)
+            source = (root / 'erpnext_drive_integrations' / (module.replace('.', '/') + '.py')).read_text(
+                encoding='utf-8')
+            found = re.search(rf'^def {name}\(.*?(?=^def |\Z)', source, re.M | re.S)
+            self.assertTrue(found, path)
+            self.assertIn('decides(', found.group(0), path)
+            if send.startswith('nothing'):
+                self.assertIn('protective=True', found.group(0), path)
+
     def test_the_one_use_mark_lasts_the_resend_time_too(self):
         kept = []
         real = fake.cache.set

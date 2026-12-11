@@ -508,10 +508,27 @@ NO_RELEASE_LOCAL = 'p217_no_release'
 DECIDES_LOCAL = 'p217_decides'
 
 
-def decides(doctype, name):
+def decides(doctype, name, field=None, protective=False):
     """The document this request decides, for the late-resend check (`stale_check`), set by the call before its guard.
-    Kept apart from the guard's own document, which also routes a computer's request to the phone (P183)."""
-    _set_local(DECIDES_LOCAL, (doctype, name))
+    Kept apart from the guard's own document, which also routes a computer's request to the phone (P183). `field`: the
+    document's field whose value the call's list hands out as `version` (fifth review, 4), else `revision` or
+    `modified`. `protective`: a call that only takes access away (an Undo) is never stale, so a late automatic resend
+    of it always goes through (fifth review, Q; the signature, its one use and the resend window still apply)."""
+    _set_local(DECIDES_LOCAL, (doctype, name, field, protective))
+
+
+def same_value(sent, current):
+    """Whether the revision the app sent is the document's current one: a number as text, a moment in any of the forms
+    Frappe and `rules.stamp` give it (fifth review, 5)."""
+    if sent in (None, '') or current in (None, ''):
+        return False
+    if str(sent).strip() == str(current):
+        return True
+    from frappe.utils import get_datetime
+    try:
+        return get_datetime(str(sent).strip()) == get_datetime(current)
+    except (TypeError, ValueError):
+        return False
 
 
 def stale_check(form, doctype=None, name=None):
@@ -520,8 +537,11 @@ def stale_check(form, doctype=None, name=None):
     (`version` or `revision`, or the document's `modified` as the Desk and REST send it), and only while that is still
     the document's current one; a call that names none is refused `decision_too_old`, a changed one
     `stale_decision`. Never over newer server data."""
+    field = protective = None
     if not (doctype and name):
-        doctype, name = _local(DECIDES_LOCAL) or (None, None)
+        doctype, name, field, protective = _local(DECIDES_LOCAL) or (None, None, None, False)
+    if protective:
+        return
     if not (doctype and name):
         refuse(_('This was approved some time ago. Open it again and decide again.'), 'decision_too_old',
                frappe.ValidationError)
@@ -535,10 +555,12 @@ def stale_check(form, doctype=None, name=None):
     version = form.get('version') or form.get('revision')
     fresh = False
     if (version or modified) and frappe.db.exists(doctype, name):
-        if frappe.get_meta(doctype).has_field('revision'):
-            fresh = version not in (None, '') and str(frappe.db.get_value(doctype, name, 'revision')) == str(version)
+        if field:
+            fresh = same_value(version, frappe.db.get_value(doctype, name, field))
+        elif frappe.get_meta(doctype).has_field('revision'):
+            fresh = same_value(version, frappe.db.get_value(doctype, name, 'revision'))
         else:
-            fresh = str(frappe.db.get_value(doctype, name, 'modified')) == str(modified or version)
+            fresh = same_value(modified or version, frappe.db.get_value(doctype, name, 'modified'))
     if not fresh:
         refuse(_('This was approved some time ago and the record changed since. Open it again and decide again.'),
                'stale_decision', frappe.ValidationError)

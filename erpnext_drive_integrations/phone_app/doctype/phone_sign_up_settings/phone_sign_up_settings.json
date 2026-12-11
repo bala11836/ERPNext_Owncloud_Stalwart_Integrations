@@ -37,6 +37,7 @@
   "rekey_auto_passkey",
   "rekey_auto_cooldown_days",
   "rekey_undo_watch_hours",
+  "rekey_prove_minutes",
   "link_refetch_minutes",
   "number_check_section",
   "number_check_code_minutes",
@@ -316,6 +317,14 @@
    "default": "24",
    "reqd": 1,
    "description": "1 to 72; default 24. Owner only."
+  },
+  {
+   "fieldname": "rekey_prove_minutes",
+   "fieldtype": "Int",
+   "label": "Re-key: minutes a new key may wait for its phone's proof while an undone new phone is watched",
+   "default": "15",
+   "reqd": 1,
+   "description": "5 to 60; default 15. Owner only."
   }
  ],
  "permissions": [

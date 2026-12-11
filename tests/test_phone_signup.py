@@ -40,7 +40,7 @@ fake.clear_messages = lambda: None
 NOW = [datetime(2026, 12, 2, 10, 0, 0)]
 utils = types.ModuleType('frappe.utils')
 utils.now_datetime = lambda: NOW[0]
-utils.add_to_date = lambda value, hours=0, **_: value + timedelta(hours=hours)
+utils.add_to_date = lambda value, hours=0, minutes=0, days=0, **_: value + timedelta(days=days, hours=hours, minutes=minutes)
 utils.add_days = lambda value, days: value + timedelta(days=days)
 utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 utils.cint = lambda value: int(value or 0) if str(value or '0').lstrip('-').isdigit() else (1 if value is True else 0)
@@ -323,7 +323,9 @@ class FakeService:
             user = next((u for u in self.users.values() if str(u['pk']) == pk), None)
             if not user:
                 return 404, b''
-            accepted = {k['pk']: {'signed': True} for k in self.keys if k.get('accepted') and str(k['user']['pk']) == pk}
+            accepted = {k['pk']: dict({'signed': True}, **({'kind': 'phone', 'public_key_spki': k['spki']}
+                                                            if k.get('spki') else {}))
+                        for k in self.keys if k.get('accepted') and str(k['user']['pk']) == pk}
             return 200, json.dumps(dict(user, attributes={'app_keys': accepted})).encode()
         if path.startswith('authenticators/admin/all/') and method == 'GET':
             pk = path.split('user=')[1].split('&')[0]
@@ -348,8 +350,28 @@ class FakeService:
             return (204 if len(self.keys) < before else 404), b''
         return 404, b''
 
-    def key(self, pk, user_pk, aaguid=AAGUID, accepted=True):
-        self.keys.append({'pk': pk, 'user': {'pk': user_pk}, 'aaguid': aaguid, 'accepted': accepted})
+    def key(self, pk, user_pk, aaguid=AAGUID, accepted=True, spki=None):
+        self.keys.append({'pk': pk, 'user': {'pk': user_pk}, 'aaguid': aaguid, 'accepted': accepted, 'spki': spki})
+
+
+def phone_key():
+    # A new phone's own EC P-256 key, as the sign-in service keeps its public half (SubjectPublicKeyInfo).
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    private = ec.generate_private_key(ec.SECP256R1())
+    spki = base64.b64encode(private.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+    return private, spki
+
+
+def key_proof(private, signup_id, key_pk):
+    # API.md, `status`: the new phone signs {signup_id, key_pk} with the key it enrolled (kind new-phone-key).
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    raw = json.dumps({'signup_id': signup_id, 'key_pk': key_pk}).encode()
+    signature = private.sign(b'unformat-new-phone-key-v1\n' + raw, ec.ECDSA(hashes.SHA256()))
+    text = lambda data: base64.urlsafe_b64encode(data).decode().rstrip('=')
+    return text(raw) + '.' + text(signature)
 
 
 TOKEN = 'token-for-tests-0123456789abcdef'
@@ -1872,39 +1894,85 @@ class AutoAccept(Rekey):
         for key in ('auto-key', 'wait-key', 'early-key'):
             self.assertNotIn(key, keys, key)
 
-    def test_a_later_new_phone_confirmed_by_the_project_manager_keeps_only_its_own_key_fourth_review_2(self):
-        undone = self.undone_and_watched()
+    def confirmed_later(self):
+        # The person's next new phone, confirmed by the project manager after the Undo, inside its watch; its phone has
+        # fetched the invitation.
         answer, again = self.started(install=OTHER_INSTALL)
         self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'face_matched')  # waits (S8)
         NOW[0] += timedelta(minutes=2)
         as_user('pm@example.com')
         signup.confirm_rekey(again, TABLES['Phone Sign-up Request'][again]['modified'])
         fake.session.user = 'Guest'
-        mobile_signup.status(signup_id=answer['signup_id'], install_id=OTHER_INSTALL)  # the phone gets its invitation
-        SERVICE[0].key('confirmed-key', 7)  # the confirmed new phone enrols, inside the undone one's watch
-        signup.sweep()
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=OTHER_INSTALL)
+        return answer, again
+
+    def prove(self, answer, private, key_pk):
+        fake.session.user = 'Guest'
+        return mobile_signup.status(signup_id=answer['signup_id'], install_id=OTHER_INSTALL, key_pk=key_pk,
+                                    key_proof=key_proof(private, answer['signup_id'], key_pk))
+
+    def test_a_late_key_is_never_taken_for_the_waiting_new_phones_own_fifth_review_1(self):
+        undone = self.undone_and_watched()
+        answer, again = self.confirmed_later()
+        late, late_spki = phone_key()
+        SERVICE[0].key('late-key', 7, spki=late_spki)  # the undone phone's flow finishes while B waits
+        signup.check_enrolment(signup.lock(again))
         row = TABLES['Phone Sign-up Request'][again]
-        self.assertEqual((row['state'], row['new_key']), (rules.ENROLLED, 'confirmed-key'))
-        SERVICE[0].key('late-key', 7)  # and the undone phone's flow finishes afterwards
+        self.assertEqual((row['state'], row.get('new_key')), (rules.APPROVED, None), 'an unproven key is not B\'s')
+        own, own_spki = phone_key()
+        SERVICE[0].key('own-key', 7, spki=own_spki)
+        # Neither the late key's proof made with another key, nor its own proof for a key of another phone, counts.
+        self.assertEqual(code_of(lambda: self.prove(answer, own, 'late-key'))[0], 'key_proof_invalid')
+        bad = key_proof(own, 'another-signup-id', 'own-key')
+        self.assertEqual(code_of(lambda: mobile_signup.status(signup_id=answer['signup_id'], install_id=OTHER_INSTALL,
+                                                              key_pk='own-key', key_proof=bad))[0],
+                         'key_proof_invalid')
+        self.assertEqual(code_of(lambda: self.prove(answer, own, 'old-key'))[0], 'key_proof_invalid')
+        self.assertEqual(self.prove(answer, own, 'own-key')['state'], 'enrolled')
+        row = TABLES['Phone Sign-up Request'][again]
+        self.assertEqual((row['state'], row['new_key']), (rules.ENROLLED, 'own-key'))
+        NOW[0] += timedelta(minutes=1)
         signup.sweep()
         keys = [k['pk'] for k in SERVICE[0].keys]
-        self.assertIn('confirmed-key', keys)
-        self.assertNotIn('late-key', keys, 'the watch of the undone one goes on')
+        self.assertIn('own-key', keys)
+        self.assertNotIn('late-key', keys, 'once B enrolled its proven key, the late one goes at once')
         self.assertEqual(TABLES['Phone Sign-up Request'][undone]['state'], rules.UNDONE)
 
-    def test_two_new_keys_during_an_open_watch_enrol_nothing_fourth_review_2(self):
+    def test_two_new_keys_in_an_open_watch_keep_only_the_proven_one_fifth_review_2(self):
         raised = self.alerts()
+        undone = self.undone_and_watched()
+        answer, again = self.confirmed_later()
+        late, late_spki = phone_key()
+        own, own_spki = phone_key()
+        SERVICE[0].key('late-key', 7, spki=late_spki)
+        SERVICE[0].key('own-key', 7, spki=own_spki)
+        # Past the undone phone's watch: it goes on while the confirmed phone still waits for its enrolment.
+        expires = TABLES['Phone Sign-up Request'][undone]['invitation_expires_at']
+        NOW[0] = max(NOW[0], expires + timedelta(hours=24, seconds=1))
+        TABLES['Phone Sign-up Request'][again]['invitation_expires_at'] = NOW[0] + timedelta(hours=2)
+        self.assertTrue(signup.undone_watch_open(signup.lock(again)))
+        self.assertEqual(self.prove(answer, own, 'own-key')['state'], 'enrolled')
+        self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['own-key'], 'the late key goes; the old phone\'s '
+                         'key is removed by the enrolment as for every new phone')
+        self.assertTrue([t for t, _ in raised if 'after a new phone was undone' in t])
+        self.assertFalse(signup.undone_watch_open(signup.lock(again)), 'the watch ends once B has enrolled')
+
+    def test_while_the_confirmed_phone_waits_an_unproven_key_is_left_its_minutes_fifth_review_3(self):
         self.undone_and_watched()
-        answer, again = self.started(install=OTHER_INSTALL)
-        self.face(answer, install=OTHER_INSTALL)
-        NOW[0] += timedelta(minutes=2)
-        as_user('pm@example.com')
-        signup.confirm_rekey(again, TABLES['Phone Sign-up Request'][again]['modified'])
-        SERVICE[0].key('one-key', 7)
-        SERVICE[0].key('two-key', 7)
-        signup.check_enrolment(signup.lock(again))
+        answer, again = self.confirmed_later()
+        own, own_spki = phone_key()
+        SERVICE[0].key('own-key', 7, spki=own_spki)  # enrolled; its phone has not sent the proof yet
+        signup.sweep()
+        self.assertIn('own-key', [k['pk'] for k in SERVICE[0].keys], 'its phone may still prove it')
+        NOW[0] += timedelta(minutes=14)
+        signup.sweep()
+        self.assertIn('own-key', [k['pk'] for k in SERVICE[0].keys])
+        NOW[0] += timedelta(minutes=2)  # rekey_prove_minutes (15) passed without a proof
+        signup.sweep()
+        self.assertNotIn('own-key', [k['pk'] for k in SERVICE[0].keys])
         self.assertEqual(TABLES['Phone Sign-up Request'][again]['state'], rules.APPROVED)
-        self.assertTrue([t for t, _ in raised if 'Two new phone keys' in t])
+        found = rules.SETTING['rekey_prove_minutes']
+        self.assertEqual((found['default'], found['low'], found['high'], found.get('owner_only')), (15, 5, 60, True))
 
     def test_no_session_listed_is_not_taken_as_ended_Q2(self):
         raised = self.alerts()

@@ -759,7 +759,8 @@ class AccountTest {
 
     /**
      * P216 (S9): the server ended the sign-in at the renewal (`refresh_reused`, `sign_in_ended`, `sign_in_expired`): signed
-     * out with its own plain sentence, the tokens gone, the unsent check-in kept sealed on the phone.
+     * out with its own plain sentence, the tokens gone, the unsent check-in kept sealed on the phone. b93 (MD, 11 Dec
+     * 2026): a sign-out for safety, so the downloaded workers' faces go too.
      */
     @Test
     fun p216ARenewalTheServerEndedSignsOutWithItsReasonAndKeepsTheUnsentWork() {
@@ -767,6 +768,8 @@ class AccountTest {
             OutboxStoreTest.newStore()
             val account = signedInAndOpen(server)
             until("the start answer is used") { account.door is Door.In }
+            val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+            val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
             OutboxStore.of(app).keep(waitingCheckIn()) // false after the first round: the same item waits already
             assertNotNull(code, Safe(app).sealed(OutboxStore.NAME))
             server.requests.clear()
@@ -778,7 +781,49 @@ class AccountTest {
             assertEquals(code, listOf(ping, SignIn.TOKEN), server.asked)
             assertNull(code, stored(Account.TOKENS))
             assertNotNull("$code: the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            assertFalse("$code: the downloaded faces go", faces.exists())
             assertTrue(code, PhoneLock.hasKey(app))
+            held.deleteRecursively()
+        }
+    }
+
+    /** b93: `refresh_reused` on the call after a good renewal also takes the faces and keeps the unsent work. */
+    @Test
+    fun b93AReusedPairAfterARenewalTakesTheFacesAndKeepsTheOutbox() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            server.valid.clear()
+            server.acceptsWhatItIssues = false
+            server.tokenCode = "refresh_reused"
+            assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertEquals(Door.Out(SignInFailure.REUSED.sentence), account.door)
+            assertFalse("the downloaded faces go", faces.exists())
+            assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+        } finally {
+            held.deleteRecursively()
+        }
+    }
+
+    /** b93: a bare 401 after a good renewal still keeps the faces (only the ending codes take them). */
+    @Test
+    fun b93ABare401AfterARenewalKeepsTheFaces() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            server.valid.clear()
+            server.acceptsWhatItIssues = false
+            assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertTrue("the faces stay", faces.exists())
+        } finally {
+            held.deleteRecursively()
         }
     }
 

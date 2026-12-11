@@ -396,7 +396,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer, kept in the safe.
   - Every call carries the token; a token about to run out is renewed first; a 401 gets **one** renewal and the
     call once more; a refused renewal (or a second 401) means signed out: the tokens go, the person's other data
-    stays for them, the workers' faces too. A 401 with `account_disabled` (DA-1; in the body, or in an `X-Unformat-Code` (S2, DA-2),
+    stays for them, the workers' faces too. A sign-out for safety by the server's ending codes (`refresh_reused`,
+    `sign_in_ended`, `sign_in_expired`; b93, MD 11 Dec 2026), at the renewal or on the call after it, takes the
+    downloaded workers' faces as well (the existing withdrawal, `FaceKit.withdraw`); unsent check-ins and other unsent
+    work stay. A 401 with `account_disabled` (DA-1; in the body, or in an `X-Unformat-Code` (S2, DA-2),
     `X-Error-Code` or `WWW-Authenticate` header; a header only on a 401), first or after the renewal, gets no renewal: the account is switched off, and its
     copies, grants, faces and unsent work go (while locked, the unsent work at the next opening, counted). A write's
     401 without a code is checked once with a read of the start, whose code decides. No answer to a renewal keeps the sign-in. One
@@ -1225,7 +1228,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1185), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1681, one of them skipped) and a
+runs the rules module's unit tests (1185), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1683, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

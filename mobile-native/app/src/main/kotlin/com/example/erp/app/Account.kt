@@ -369,7 +369,7 @@ class Account(
         val again = http.callAs(second.access, method, args, trackingId, read)
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
-        if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else ended(mine, SignIn.endedBy(it)) }
+        if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
         return again
     }
 
@@ -395,7 +395,7 @@ class Account(
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) got else (instead as? Reply.Unsafe)?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
         val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
-        if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else ended(mine, SignIn.endedBy(again.code))
+        if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, again.code)
         return again
     }
 
@@ -471,7 +471,8 @@ class Account(
             return tokens()?.takeIf { generation == mine && it.access != old.access }
         }
         if (mineToRun == null) {
-            // Nothing to renew with: the sign-in ends; the faces stay (only `account_disabled` takes them, DA-1).
+            // Nothing to renew with: the sign-in ends; the faces stay (only `account_disabled` and the server's ending
+            // codes take them, DA-1, b93).
             ended(mine, serverSaid = serverSaid)
             return null
         }
@@ -515,8 +516,9 @@ class Account(
             }
             is TokenAnswer.Ended -> {
                 // P216 (S9): the server ended this sign-in (`refresh_reused`, `sign_in_ended`, `sign_in_expired`). As S13,
-                // with the server's reason; the unsent work stays sealed on the phone for the next sign-in.
-                ended(mine, answer.why)
+                // with the server's reason; the unsent work stays sealed on the phone for the next sign-in. b93 (MD, 11 Dec):
+                // a sign-out for safety takes the downloaded workers' faces too.
+                ended(mine, answer.why, faces = true)
                 null
             }
             is TokenAnswer.NoAnswer -> {
@@ -546,9 +548,19 @@ class Account(
     private fun eraseOutbox(): Int = outbox.forget() ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
 
     /**
+     * b93 (MD, 11 Dec 2026): a 401 after a renewal, by its code: a server's ending code ([SignIn.ENDING_CODES],
+     * `refresh_reused`, `sign_in_ended`, `sign_in_expired`) is a sign-out for safety and takes the workers' faces too; a
+     * bare 401 or another code keeps them. The unsent work stays either way.
+     */
+    private fun endedBy(of: Int, code: String?) = ended(of, SignIn.endedBy(code), faces = code in SignIn.ENDING_CODES)
+
+    /**
      * The sign-in ended. The tokens go; the person's other data stays for when they sign in again. The workers' faces
      * (P135: face numbers, face key, registration) go only with [faces]: the account switched off (DA-1, sir, PR #286;
-     * P172: `account_disabled`). A bare 401 (a gateway, a token refusal, a module without the code) keeps them.
+     * P172: `account_disabled`) and, since b93 (MD, 11 Dec 2026), the server's ending codes (a sign-out for safety:
+     * `refresh_reused`, `sign_in_ended`, `sign_in_expired`). [faces] uses the existing withdrawal
+     * ([com.example.erp.face.FaceKit.withdraw]): the team's unsent marks and every other unsent work stay (rule 7).
+     * A bare 401 (a gateway, a token refusal, a module without the code) keeps them.
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
@@ -567,7 +579,8 @@ class Account(
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
         // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
         MailLink.wipe(app)
-        // Only the account's switch-off ends face work on this phone (P135, DA-1). Never a bare 401 or the phone's own
+        // Only the account's switch-off and the server's ending codes end face work on this phone (P135, DA-1, b93).
+        // Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
         if (faces) com.example.erp.face.FaceKit.withdraw(app)

@@ -28,6 +28,8 @@ import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import com.example.erp.core.Why
+import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -150,8 +152,8 @@ class WalkScreenTest {
         Recover.clock = android.os.SystemClock::elapsedRealtime
     }
 
-    private fun show(zone: Boolean = false) = compose.setContent {
-        ErpTheme(Palettes.LIGHT) { WalkPage(server, "SITE-A", "Site A", zone, place, onBack = {}) }
+    private fun show(zone: Boolean = false, mayDecide: Boolean = false) = compose.setContent {
+        ErpTheme(Palettes.LIGHT) { WalkPage(server, "SITE-A", "Site A", zone, place, mayDecide = mayDecide, onBack = {}) }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -301,7 +303,7 @@ class WalkScreenTest {
     @Test
     fun aZoneWalksReasonIsCheckedBeforeSigningAndSentWithTheClose() {
         contract = "89bdaff6678a"
-        show(zone = true)
+        show(zone = true, mayDecide = true)
         type("Name of the zone", "Camp")
         fixes += listOf(fix(0), fix(1), fix(2))
         tap("Start the walk")
@@ -318,6 +320,44 @@ class WalkScreenTest {
         tap("Save with your fingerprint")
         shown(BoundaryWalk.ZONE_APPROVED)
         assertEquals("New camp opened", sent.single { it.method == BoundaryWalk.CLOSE }.args["reason"])
+    }
+
+    /** b92 follow-up: only a person who may approve zones is asked for a reason; others see that it waits. */
+    @Test
+    fun aZoneWalkOfSomeoneWhoMayNotDecideSaysItWaits() {
+        contract = "89bdaff6678a"
+        show(zone = true)
+        type("Name of the zone", "Camp")
+        fixes += listOf(fix(0), fix(1), fix(2))
+        tap("Start the walk")
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        shown(Zones.WAITS)
+        absent("Why?")
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "zone" to "FSZ-3", "zone_status" to "Proposed"))
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.ZONE_PROPOSED)
+        assertTrue("reason" !in sent.single { it.method == BoundaryWalk.CLOSE }.args)
+    }
+
+    /** b92 follow-up: a guard refusal as 401 (Frappe's AuthenticationError) is said by its code, never as signed out. */
+    @Test
+    fun aZoneCloseRefusedByTheGuardWith401IsSaidInItsWords() {
+        contract = "89bdaff6678a"
+        show(zone = true, mayDecide = true)
+        type("Name of the zone", "Camp")
+        fixes += listOf(fix(0), fix(1), fix(2))
+        tap("Start the walk")
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        type("Why?", "New camp opened")
+        answers += Reply.Answer(401, "away", mapOf("ok" to "false", "code" to "away_today", "message" to "Server words."))
+        tap("Save with your fingerprint")
+        shown(Presence.refusal("away_today")!!)
+        absent(Why.SIGNED_OUT.sentence)
+        absent("Server words")
     }
 
     @Test

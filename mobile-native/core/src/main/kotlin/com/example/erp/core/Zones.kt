@@ -252,9 +252,15 @@ object Zones {
     const val REASON_LABEL = "Why? (at least 5 letters)"
 
     /** Z13: the words beside the optional reason of a new zone, for a person who may approve it. */
-    const val REASON_OPTIONAL = "Why? (at least 5 letters). With a reason the zone is in use at once; without one it waits for approval."
+    const val REASON_OPTIONAL = "Why? (at least 5 letters). With a reason the zone can be in use at once; without one it waits for approval."
 
-    /** Z13: said on the circle page to a person who may not approve zones. */
+    /**
+     * Z13: the key-phone rule's codes (`presence.guard`, `phone_only`). Frappe answers some with 401 (its
+     * AuthenticationError), so a zone step reads these before taking a 401 as signed out.
+     */
+    val GUARD = setOf("phone_only", "no_check_in", "away_today", "key_suspended", "send_only")
+
+    /** Z13: said on the circle page and the zone walk to a person who may not approve zones. */
     const val WAITS = "The new zone waits for approval."
 
     /** Z13: an optional reason: blank is none; typed, it follows [Presence.reasonProblem]. */

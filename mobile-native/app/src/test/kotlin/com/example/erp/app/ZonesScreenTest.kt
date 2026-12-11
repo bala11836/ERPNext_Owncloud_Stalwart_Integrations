@@ -347,7 +347,7 @@ class ZonesScreenTest {
         answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "reason_needed", "message" to "Server words B."))
         tap("Approve with your fingerprint")
         shown(Presence.REASON_SHORT)
-        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "away_today", "message" to "Server words C."))
+        answers += Reply.Answer(401, fields = mapOf("ok" to "false", "code" to "away_today", "message" to "Server words C."))
         tap("Approve with your fingerprint")
         shown(Presence.refusal("away_today")!!)
         absent("Server words")

@@ -309,6 +309,8 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) Next.Stop(Why.SIGNED_OUT.sentence) else null
 
     private fun start() {
+        // A new walk (nothing held) starts without the reason of an earlier one.
+        if (points.isEmpty() && heldSession == null) reason = ""
         // The server's contract first (`bootstrap`): only an S5 server takes `seq` and names an open walk.
         if (seq == null) return call({ server.read(ServerAttendance.BOOTSTRAP, emptyMap()) }) { reply ->
             if (lost(reply)) {
@@ -373,7 +375,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
             // b91 review 3: a refused close (a signature refusal leaves the walk open) offers to cancel it and walk again.
             // Recheck C (W19): a close sent again refused `session_closed` may have been accepted the first time: no cancel.
             val mayCancel = reply is Reply.Answer && reply.status in 400..499 && !(reply.fields["code"] == "session_closed" && sentAs != BoundaryWalk.CloseSend.FIRST)
-            answered(reply, signedOut(reply) ?: if (n is Next.Stop && n.cancel == null && mayCancel) n.copy(cancel = s) else n, ::close)
+            // b92 follow-up: a guard refusal may come as 401 (Frappe's AuthenticationError): said by its code, not as signed out.
+            val guarded = zoneWalk && reply is Reply.Answer && reply.fields["code"] in Zones.GUARD
+            answered(reply, (if (guarded) null else signedOut(reply)) ?: if (n is Next.Stop && n.cancel == null && mayCancel) n.copy(cancel = s) else n, ::close)
         }
     }
 
@@ -438,6 +442,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
 
     private fun done(sentence: String) {
         next = Next.Done(sentence)
+        reason = ""
         server.keep(null)
         points = emptyList()
         session = null
@@ -533,10 +538,11 @@ internal const val WALK_WHAT = "Walk or ride along the edge with the walk page o
 /**
  * One walk at [site] (b91): start (the edge, or with [zoneWalk] a new zone by its name), points recorded from the
  * phone's place while this page is open, sent in order by themselves, the walk kept on the phone so it goes on after
- * the app was stopped, finish with one fingerprint, cancel. No map (cleanup 3.56 e).
+ * the app was stopped, finish with one fingerprint, cancel. No map (cleanup 3.56 e). [mayDecide]: the person may approve
+ * the site's zones (`zones`' `may_decide`), so a zone walk asks for its optional reason (W26); others see it waits.
  */
 @Composable
-internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk: Boolean, place: PlaceReader, onBack: () -> Unit) {
+internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk: Boolean, place: PlaceReader, mayDecide: Boolean = false, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val activity = LocalActivity.current as? FragmentActivity
     val run = remember(site, zoneWalk) { WalkRun(server, scope, site, label, zoneWalk) }
@@ -642,7 +648,8 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
             Status(StatusKind.WAIT, "Signed. Saving the walk.")
         } else if (run.allSent && !run.busy && !run.failing) {
             // W26 (b92): with a reason, a walker who may approve zones has the zone in use at once; otherwise it waits.
-            if (zoneWalk) ReasonField(run.reason, { run.reason = Presence.limit(it) }, Zones.REASON_OPTIONAL)
+            if (zoneWalk && mayDecide) ReasonField(run.reason, { run.reason = Presence.limit(it) }, Zones.REASON_OPTIONAL)
+            else if (zoneWalk) Text(Zones.WAITS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             MainButton("Save with your fingerprint", { run.signAndClose(activity) })
             OutlineButton("Record more points", { run.finishing = false })
         } else {

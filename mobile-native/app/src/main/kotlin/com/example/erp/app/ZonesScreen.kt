@@ -233,7 +233,7 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
             open == ZonePage.Circle -> CirclePage(site, zones.mayDecide, place, sending, back, again)
             open is ZonePage.Step -> StepPage(site, open, sending, back, again)
             open == ZonePage.Invite -> InvitePage(server, site, sending, back, again)
-            open is ZonePage.Walk -> walk?.let { WalkPage(it, site.name, site.label, open.zone, place, onBack = again) }
+            open is ZonePage.Walk -> walk?.let { WalkPage(it, site.name, site.label, open.zone, place, mayDecide = zones.mayDecide, onBack = again) }
         }
         return
     }

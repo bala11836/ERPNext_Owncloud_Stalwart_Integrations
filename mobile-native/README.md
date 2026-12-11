@@ -667,7 +667,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Why? (at least 5 letters)", too short is said on the phone and nothing is sent) and is taken only from the key phone
   under the presence guard: `phone_only`, `reason_needed`, `no_check_in`, `away_today`, `key_suspended` and `send_only`
   are said in the words of the other signed decisions. A person who may approve zones may give a reason with a new
-  circle or zone walk (Z13, W26), and the zone is then in use at once; without one, or for anyone else, it waits for
+  circle or zone walk (Z13, W26), and the zone can then be in use at once (the server may still leave it waiting); without one, or for anyone else, it waits for
   approval, and the page says so. The admin sees the open
   walk invitations and cancels one, and invites someone found by name (`people`, at least 2 letters; `issue_token`,
   b91, cleanup 3.56 f; the department tells people of the same name apart; a second open invitation is refused
@@ -1225,7 +1225,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1185), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1679, one of them skipped) and a
+runs the rules module's unit tests (1185), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1681, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

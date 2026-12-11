@@ -173,7 +173,7 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('rm -rf "$profile_dir"', launcher)
         self.assertNotIn('--kiosk-printing', flags)
         policy = json.loads(files['rootfs/etc/chromium/policies/managed/thinclient.json'])
-        self.assertEqual(policy['URLBlocklist'], ['*'])
+        self.assertEqual(policy['URLBlocklist'][0], '*')
         self.assertIn('example.com', policy['URLAllowlist'])
         self.assertIn('desk.example.com', policy['URLAllowlist'])
         other = tc.chromium_policy(tc.check_profile({'desk_url': 'https://desk.example.org/', 'allowed_hosts': ['sso.example.net']}))
@@ -204,6 +204,28 @@ class RenderedFiles(unittest.TestCase):
             self.assertIn(unit, customize)
         self.assertIn('--shell /usr/sbin/nologin', customize)
         self.assertIn('usermod --lock', customize)
+
+    def test_the_browsers_own_pages_are_blocked_by_scheme_and_by_name(self):
+        # P194, 11 December 2026: since Chromium 147 "*" no longer covers the browser's own pages; on Chromium 156
+        # Ctrl+H, Ctrl+J, Ctrl+Shift+Delete and Ctrl+Shift+O opened them until each scheme was listed.
+        _, folder = render()
+        policy = json.loads(texts(folder)['rootfs/etc/chromium/policies/managed/thinclient.json'])
+        block, allow = policy['URLBlocklist'], policy['URLAllowlist']
+        for scheme in ('chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*'):
+            self.assertIn(scheme, block)
+        for page in ('chrome://history', 'chrome://downloads', 'chrome://settings', 'chrome://bookmarks',
+                     'chrome://policy', 'chrome://flags', 'chrome://inspect', 'chrome://task-manager'):
+            self.assertIn(page, block, 'the shortcuts\' pages are also blocked by name')
+        # Printing needs print preview, its preview pane and the PDF viewer: allowed by their exact names, which
+        # win over the scheme entries because they are more specific.
+        for page in ('chrome://print', 'chrome-untrusted://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai'):
+            self.assertIn(page, allow)
+            self.assertNotIn(page, block)
+        self.assertFalse([u for u in allow if u in block])
+        self.assertFalse([u for u in allow if u.startswith(('chrome://', 'chrome-untrusted://')) and u.endswith('*')],
+                         'no whole internal scheme is ever allowed')
+        self.assertFalse([u for u in allow if u.startswith(('devtools:', 'view-source:'))])
+        self.assertEqual(policy['DeveloperToolsAvailability'], 2, 'developer tools: never')
 
     def test_build_env_is_shell_quoted_and_pinned(self):
         _, folder = render()

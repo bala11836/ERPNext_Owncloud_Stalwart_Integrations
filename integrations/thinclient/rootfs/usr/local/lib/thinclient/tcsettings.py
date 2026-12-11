@@ -137,6 +137,18 @@ SITE_ID = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
 SITE_NAME = re.compile(r'^[\w][\w .,()&/-]{0,39}$')
 ICON = re.compile(r'^data:image/(png|svg\+xml|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$')
 ICON_MAX = 16 * 1024
+# The browser's own pages (P194, 11 December 2026). Since Chromium 147 the blocklist's "*" no longer covers them: on the
+# kiosk's Chromium 156, Ctrl+H, Ctrl+J, Ctrl+Shift+Delete and Ctrl+Shift+O opened history, downloads, "clear browsing
+# data" and bookmarks, and chrome://settings, policy and flags opened as well (checked on the test VM). Chromium 156
+# honours an entry per scheme; the pages the shortcuts and the menu open are also listed by name, so they stay blocked
+# if a later Chromium narrows the scheme entries as it narrowed "*".
+INTERNAL_SCHEMES = ['chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*']
+INTERNAL_PAGES = ['chrome://history', 'chrome://downloads', 'chrome://settings', 'chrome://bookmarks',
+                  'chrome://policy', 'chrome://flags', 'chrome://extensions', 'chrome://inspect', 'chrome://version',
+                  'chrome://about', 'chrome://chrome-urls', 'chrome://net-internals', 'chrome://task-manager',
+                  'chrome://newtab', 'chrome://password-manager', 'chrome://management']
+# The browser pages the kiosk itself needs: print preview, its preview pane and the PDF viewer (printing needs them).
+KIOSK_BROWSER_PAGES = ['chrome://print', 'chrome-untrusted://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai']
 
 
 class SettingsError(ValueError):
@@ -451,10 +463,11 @@ def chromium_policy(s, wifi=False, consent=True):
     if wifi:
         allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
     allow.append('http://127.0.0.1:8767')       # the administrator-approval page (thinclient-tailnet)
-    # Print preview and the PDF viewer are browser pages; blocking them breaks printing.
-    allow += ['chrome://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai', 'about:blank']
+    # Print preview and the PDF viewer are browser pages; blocking them breaks printing. An allowed entry wins over a
+    # blocked one when it is the more specific (chrome://print over chrome://*).
+    allow += KIOSK_BROWSER_PAGES + ['about:blank']
     policy = {
-        'URLBlocklist': ['*'],
+        'URLBlocklist': ['*'] + INTERNAL_SCHEMES + INTERNAL_PAGES,
         'URLAllowlist': allow,
         'LocalNetworkAccessAllowedForUrls': local_network,
         'DeveloperToolsAvailability': 2,

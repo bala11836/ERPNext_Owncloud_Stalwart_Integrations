@@ -46,6 +46,13 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   Managed policy (`/etc/chromium/policies/managed/thinclient.json`): only the allowed hosts open
   (`URLBlocklist *`, `URLAllowlist`), no developer tools, extensions, password manager, sign-in to Chromium, guest
   or extra profiles. Print preview and the PDF viewer stay allowed (printing needs them).
+  The browser's own pages are blocked as well (P194, 11 December 2026): since Chromium 147 `*` no longer covers them,
+  so each internal scheme is listed (`chrome://*`, `chrome-untrusted://*`, `devtools://*`, `view-source:*`), and the
+  pages the shortcuts and the menu open by name (`chrome://history`, `downloads`, `settings`, `bookmarks`, `policy`,
+  `flags`, `extensions`, `inspect`, `task-manager` and the rest in `tcsettings.INTERNAL_PAGES`). Only the pages the
+  kiosk needs stay open, by their exact names: `chrome://print`, `chrome-untrusted://print` (the preview pane) and
+  the PDF viewer (`tcsettings.KIOSK_BROWSER_PAGES`). Before, `*` refused the preview pane and print preview stayed on
+  "Loading preview".
   `LocalNetworkAccessAllowedForUrls` lists the same hosts (`https://[*.]<host>`; owner's HP, 10 December 2026): the
   sign-in host is reached through the sign-in gate's private-network address (P193), and Chromium blocks a page on a
   public address (the Drive's own sign-in page) from calling a private address unless the policy allows that page.

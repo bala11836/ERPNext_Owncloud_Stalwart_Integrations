@@ -2963,6 +2963,13 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   administrator". A cage release that changes its console default would open a way out: read cage's release
   notes for `-s` and VT handling. **Replaced 11 December 2026 (P219):** cage is retired; the console lock and the
   kiosk window now rely on sway (THINCLIENT-10).
+  **Silent (P194, 11 December 2026):** since Chromium 147 the blocklist's `*` no
+  longer covers the browser's own pages; we block each internal scheme (`chrome://*`, `chrome-untrusted://*`,
+  `devtools://*`, `view-source:*`) and the shortcuts' pages by name, and allow `chrome://print`,
+  `chrome-untrusted://print` and the PDF viewer by name. At every Chromium move, re-check on the test VM with the
+  kiosk's policy (the internal-pages check: Ctrl+H, Ctrl+J, Ctrl+Shift+Delete, Ctrl+Shift+O and `chrome://settings`
+  must show "This page is blocked"; Ctrl+P must show the preview). A later Chromium that narrows the scheme entries,
+  or renames the print preview pane, would reopen the pages or break printing without an error.
 - **Tests:** `tests/test_thinclient.py`; the virtual-machine boot in `qemu_stick_test.sh`.
 
 ### THINCLIENT-2 dnsmasq answers only the network boot, never with addresses (retired 7 December 2026)

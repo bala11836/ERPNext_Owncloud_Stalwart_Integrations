@@ -71,6 +71,7 @@ object SendSafe {
      * K1-K3: the open app makes the key and its data key once. False when this phone cannot keep a send key (made in
      * software only, or no answer): nothing is sent in the background then; the open app sends as before.
      */
+    @SuppressLint("UseKtx") // the suggested form hides whether the write succeeded
     @Synchronized
     fun ready(context: Context): Boolean {
         val prefs = prefs(context)

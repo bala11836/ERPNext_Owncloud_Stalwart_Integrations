@@ -212,7 +212,14 @@ def fake_frappe():
             return row and Bag({k: row.get(k) for k in fields})
         return None
 
-    def get_values(doctype, filters, fields, as_dict=False, for_update=False):
+    def get_values(doctype, filters, fields, as_dict=False, for_update=False, pluck=False):
+        if doctype == SESSION:  # S5's locking reads (the idle end, the tries per invitation), since the S4-S9 join
+            World.locked.append((SESSION, for_update))
+            rows = [x for x in World.sessions.values() if matches(x, filters)]
+            names = [fields] if isinstance(fields, str) else list(fields)
+            if pluck:
+                return [r.get(names[0]) for r in rows]
+            return [Bag({k: r.get(k) for k in names}) if as_dict else tuple(r.get(k) for k in names) for r in rows]
         assert doctype == ZONE and as_dict
         World.locked.append((ZONE, for_update))
         return [Bag({k: z.get(k) for k in fields}) for z in World.zones.values() if matches(z, filters)]
@@ -293,6 +300,21 @@ def stand_ins(boundary):
         any(matches(m, {'parent': site, 'user': user, 'team_role': role, 'enabled': 1}) for m in World.members))
     service = types.ModuleType('erpnext_drive_integrations.custom_hr.service')
     service.person_name = lambda user: {PM: 'Asha Rao', ENG: 'Ravi Kumar'}.get(user)
+
+    def role_word(user, site=None):
+        # S4's service.role_word (P211) has its own tests; this stand-in gives the words S8's lists show, as S8's
+        # own helper did before the S4-S9 join (site_zones.role_word now calls the service's).
+        import frappe
+        from erpnext_drive_integrations.custom_hr import app_start
+        if not user or user in ('Guest', 'Administrator'):
+            return None
+        held = set(frappe.get_roles(user))
+        mine = set(frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site', 'user': user,
+                                                                'enabled': 1}, pluck='team_role')) if site else set()
+        words = app_start.role_words(held, approver='Approver' in mine, engineer='Verifier' in mine,
+                                     supervisor='Supervisor' in mine)
+        return words[0] if words else None
+    service.role_word = role_word
     # P172: the key-phone rule, as presence and admin_tools answer it (presence_rules runs for real).
     presence = types.ModuleType('erpnext_drive_integrations.custom_hr.presence')
     presence.request_device = lambda: World.device

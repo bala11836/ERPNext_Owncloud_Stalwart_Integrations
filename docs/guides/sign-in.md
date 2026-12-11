@@ -136,8 +136,11 @@ it takes two people besides the person.
    (never the phone). With a match at `rekey_auto_match_percent` and a sign-in that counts under
    `rekey_auto_passkey`, the new phone is accepted without waiting: the person is told by mail, the project managers
    in their bell. Otherwise it waits for the project manager as in 6 (`face_mismatch_review`). For `rekey_undo_hours`
-   (72) those told can **Undo** it with a reason: the new key goes, the person's sessions and send-only token end, HR
-   is told (and decides on any suspension). The straight photo is kept privately for that window, then deleted.
+   (72) those told can **Undo** it with a reason: every new key goes (also one enrolled a moment before), the person's
+   sessions end in the ERP and at the sign-in service, and their send-only token; HR is told (and decides on any
+   suspension). For `rekey_auto_cooldown_days` (30) after an Undo, the person's next new phone waits for the project
+   manager. The `amr` mark `hybrid` is what the browser reported to the sign-in service, not something the passkey
+   signs: it says how the sign-in was made, not that the old phone was there. The straight photo is kept privately for that window, then deleted.
    The old key is removed when the new one enrols.
 
 The steps for people are in the SOP [onboarding to UNformat ERP](../sop/onboarding-identity-and-biometrics.md); the
@@ -252,6 +255,7 @@ activity.
 | `rekey_undo_hours` (owner only) | 72 | 1 to 168 |
 | `rekey_signin_minutes` (owner only) | 10 | 1 to 30 |
 | `rekey_auto_passkey` (owner only; O5, with the owner) | 1 (only a cross-device passkey sign-in, `amr` `hybrid`) | 1 to 2 (2: any passkey sign-in) |
+| `rekey_auto_cooldown_days` (owner only) | 30 | 1 to 365 (after an Undo, the person's next new phone waits for the project manager) |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):
 `not_available`, `install_id_invalid`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`,

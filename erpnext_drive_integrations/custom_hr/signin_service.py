@@ -14,6 +14,9 @@ are the sign-in service's `integrations/authentik/app-keys/CONTRACT.md` section 
 * **The phone key's public key** (8.3): `GET /api/v3/core/users/<pk>/`, `attributes.app_keys[<key pk>]` with
   `kind` `phone`: `public_key_spki` (DER, standard base64), kept in the cache for `KEY_CACHE_SECONDS` and forgotten
   on a suspension or a lift.
+* **Every session of the person** (P217, S10, an undone new phone): `end_all_signin_sessions(user)` lists
+  `GET /api/v3/core/authenticated_sessions/?user__username=` and deletes each of the person's rows
+  (`DELETE .../authenticated_sessions/<uuid>/`); authentik's own API, not yet in CONTRACT.md section 8.
 
 The person is found by user name (`GET /api/v3/core/users/?username=`), their mail address in small letters (P82,
 `signup.username`). No token, key or link is ever put into an error or a log line.
@@ -148,6 +151,31 @@ def end_other_sessions(user, reason='kill-switch'):
     service's policy knows the action (its CONTRACT.md section 8): the caller then ends the second devices only and
     says so."""
     return command(user, 'end_other_sessions', reason)
+
+
+def end_all_signin_sessions(user):
+    """P217 (S10, M4): every session of the person at the sign-in service ends (an undone new phone), through the
+    sign-in service's own sessions list (`core/authenticated_sessions/`, authentik's API): each listed session of this
+    person is deleted, a row of anyone else is never touched. Unavailable when it cannot be read or a delete fails;
+    the ERP token needs the sign-in service's permission to view and delete authenticated sessions."""
+    from erpnext_drive_integrations.phone_app import signup_authentik
+    pk = person_pk(user)
+    try:
+        service = client()
+        rows = service.pages('core/authenticated_sessions/?' + urllib.parse.urlencode({'user__username':
+                                                                                        username(user)}))
+        ended = 0
+        for row in rows:
+            owner = row.get('user')
+            owner = owner.get('pk') if isinstance(owner, dict) else owner
+            if owner != pk or not row.get('uuid'):
+                continue
+            service.call('DELETE', f'core/authenticated_sessions/{urllib.parse.quote(str(row["uuid"]), safe="")}/',
+                         ok=(200, 204, 404))
+            ended += 1
+    except signup_authentik.SigninServiceError as error:
+        raise Unavailable(str(error)) from None
+    return ended
 
 
 def allow_tablet(user, reason):

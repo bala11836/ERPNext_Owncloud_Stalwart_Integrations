@@ -1312,13 +1312,19 @@ false): the supervisor may not record that worker.
 
 ### `face_queue_photo` (GET; P217, S10; owner, 11 December 2026)
 
-Takes `name`. Answers the waiting capture's photo itself (`image/jpeg`, inline, `Cache-Control: no-store, private`,
+The capture's file is never opened as a file (`/private/files/...` and the File record refuse every user; Frappe's
+built-in Administrator account aside), and its `photo` field is at a level no role reads, so the Desk and
+`/api/resource` never show the address.
+
+Takes `name`. Answers the waiting capture's photo itself (its own type by its first bytes, `image/jpeg`, `image/png` or
+`image/webp`; anything else `no_photo`; inline, `Cache-Control: no-store, private`,
 `X-Content-Type-Options: nosniff`): a direct stream over the app's own session, never a file address or a signed
 link (O11). The app keeps it in memory only. Only on the key phone (`phone_only`), while approving on the phone is on
 (`face_approve_on_phone`; `approve_off`), for the site's project manager who did not take it, while it is `Needs
 review` (`not_allowed`, also for a capture that does not exist), and while its copy is kept (`no_photo`); at most
 `queue_photo_per_hour` an hour per person (120, 10 to 600; `limit_reached`). Each view is written as a comment on the
-capture and in the Access Log, and lets that person approve it: `face_queue_resolve` refuses `photo_not_seen` (403) to
+capture and in the Access Log, and lets that person approve it: while approving on the phone is on, `face_queue_resolve`
+refuses `photo_not_seen` (403) to
 a project manager who has not opened the photo (O10).
 
 ### `face_queue_resolve` and `face_queue_reject` (POST)
@@ -1326,7 +1332,7 @@ a project manager who has not opened the photo (O10).
 **The project manager approves the server's suggestion, or rejects the capture** (owner, 1 December 2026): never
 another worker by name. `face_queue_resolve` takes `name`, and optionally `employee` (when sent, it must be the
 suggested worker: otherwise 403, `not_suggested`; and since 11 December 2026 only after the approver opened the
-photograph with `face_queue_photo`: otherwise 403, `photo_not_seen`), `work_mode`, `asset`, `remarks`; it records and submits the
+photograph with `face_queue_photo` while approving on the phone is on: otherwise 403, `photo_not_seen`), `work_mode`, `asset`, `remarks`; it records and submits the
 attendance for the suggested worker, as the server's match (`face_chosen_by: matched`), under the same rules as
 `save_capture` and `submit`. A capture without a suggestion is refused with `no_suggestion` (417): reject it.
 `face_queue_reject` takes `name` and `reason` (needed); it opens an attendance exception for HR and the admin (P156,
@@ -2026,17 +2032,22 @@ used.
    `rekey_match_percent` + 5, never below `rekey_match_percent`), and the sign-in counts under `rekey_auto_passkey`
    (O5, owner only; **1, the stricter, by default**: only a sign-in whose `amr` names the cross-device passkey
    (`hybrid`) counts; 2: any passkey sign-in). Its answer is then `{signup_id, state: "approved"}`, the person is told
-   by mail, and the project managers who would have confirmed it are told in their bell ("moved to a new phone"). When
-   a check does not hold, the answer is `{signup_id, state: "face_mismatch_review"}` (not a refusal) and the request
+   by mail, and the project managers who would have confirmed it are told in their bell, with no name ("A person on
+   your team moved to a new phone: check it in the app"). Never at once within `rekey_auto_cooldown_days` (30, owner
+   only, 1-365) of an Undo of the same person's new phone. When a check does not hold, the answer is `{signup_id, state: "face_mismatch_review"}` (not a refusal) and the request
    waits for `confirm_rekey` as above. The front photo is kept privately for the Undo window (O9), then deleted.
 3. `rekey_undo` (POST, a **signed decision**, see "a signed decision" in the refusals of every verify, approve and pay): `name`, `reason`, `request_id`. Who: the ones
    who were told (the project managers of the person's sites, or the fallback confirmers), never the person; within
-   `rekey_undo_hours` (72, owner only, 1-168) of the acceptance. It removes the new key (or the invitation, if not yet
-   enrolled), ends the person's sessions and their send-only token, sets the request `Undone` (app state `undone`)
+   `rekey_undo_hours` (72, owner only, 1-168) of the acceptance. It removes the invitation, then every key of the app
+   on the person's account that was not there at the approval (also one enrolled while the request still said
+   `Approved`; nothing changes when the keys cannot be listed, `signin_service_error`), ends the person's ERP
+   sessions, app tokens and send-only token, and their sessions at the sign-in service (its
+   `core/authenticated_sessions/`; when that fails the Undo still stands, the admin is alerted, and the answer says
+   `signin_sessions_ended: false`), sets the request `Undone` (app state `undone`)
    with `undone_by`, `undone_at` and `undo_reason`, deletes the kept photo, writes the Activity Log, and tells HR (bell
    and admin alert) and the person (mail). Suspending the key stays HR's own choice (O7). The request's `detail`
    shows the kept photo and `undo_until` to those who may undo. **Answer:** `{code: "done", name, state: "Undone",
-   ...}`. **Refusals:** the signed decision's (`phone_only`, `signature_*`), `not_found`, `not_allowed`,
+   keys_removed, signin_sessions_ended}`. **Refusals:** the signed decision's (`phone_only`, `signature_*`), `not_found`, `not_allowed`,
    `own_request`, `decided`, `undo_window_over`, `reason_needed`, `signin_service_not_configured`,
    `signin_service_error`, `request_id_needed`, `request_id_mismatch`, `busy`.
 
@@ -2267,7 +2278,7 @@ decision and payment through the Desk or REST), and of every submit:
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
 | `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
-| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) from the server's clock (`signature_expired`), or when the same signature was used before for a request that was not carried out (`signature_used`; a resend of a carried-out request gets its first answer). Owner-only switches: `decision_signature` (`yes`; `no` is refused outside a test site, `test_site_only`), `decision_apple_unsigned` (O2: `no`, the stricter, by default: an Apple sign-in cannot sign, so its decisions are refused `signature_needed`; `yes` lets them through unsigned as before) and `decision_web_view_unsigned` (O3: `no`, the stricter, by default: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; `yes` lets it through unsigned) |
+| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) from the server's clock (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds` and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. Owner-only switches: `decision_signature` (`yes`; `no` is refused outside a test site, `test_site_only`), `decision_apple_unsigned` (O2: `no`, the stricter, by default: an Apple sign-in cannot sign, so its decisions are refused `signature_needed`; `yes` lets them through unsigned as before) and `decision_web_view_unsigned` (O3: `no`, the stricter, by default: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; `yes` lets it through unsigned) |
 
 **A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for
 `second_device_idle_minutes`), `session_expired` (`second_device_max_hours` from its sign-in) or `network_mismatch`

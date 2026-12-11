@@ -268,8 +268,9 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
     presence.guard('verify')
     user = require_user()
     doc = _decide(name, user)
-    # P217 (S10), O10: the project manager approves only a capture whose photo they opened on the phone.
-    if presence.applies() and not photo_seen(doc.name, user):
+    # P217 (S10), O10: the project manager approves only a capture whose photo they opened on the phone; while
+    # approving on the phone is off (or S1 is not on this site) the photo cannot be opened, so it is not asked (M3).
+    if presence.applies() and approve_on_phone() and not photo_seen(doc.name, user):
         face_service.refuse('Open the photo first, then approve.', 'photo_not_seen', frappe.PermissionError)
     suggested = suggestion(doc)
     if not suggested:
@@ -371,16 +372,41 @@ def photo(name):
     if not file or not file.is_private:
         face_service.refuse('This capture has no photo any more.', 'no_photo', frappe.DoesNotExistError)
     content = file.get_content()
+    if isinstance(content, str):
+        content = content.encode('latin-1')
+    kind = image_type(content)
+    if not kind:
+        face_service.refuse('This capture\'s photo cannot be shown.', 'no_photo', frappe.DoesNotExistError)
     frappe.cache().set_value(_seen_key(doc.name, user), 1, expires_in_sec=int(RETENTION_DAYS) * 86400)
     frappe.enqueue('erpnext_drive_integrations.custom_hr.face_queue.record_photo_view', queue='short',
                    enqueue_after_commit=False, name=doc.name, viewer=user)
     from werkzeug.wrappers import Response
-    response = Response(content, status=200, mimetype='image/jpeg')
-    response.headers['Content-Disposition'] = f'inline; filename="{doc.name}.jpg"'
+    response = Response(content, status=200, mimetype=kind)
+    response.headers['Content-Disposition'] = f'inline; filename="{doc.name}.{kind.rsplit("/", 1)[1]}"'
     response.headers['Cache-Control'] = 'no-store, private'
     response.headers['Pragma'] = 'no-cache'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
+
+
+def image_type(content):
+    """The photo's type by its first bytes (S9): JPEG, PNG or WebP; None for anything else."""
+    head = bytes(content[:12]) if content else b''
+    if head.startswith(b'\xff\xd8\xff'):
+        return 'image/jpeg'
+    if head.startswith(b'\x89PNG\r\n\x1a\n'):
+        return 'image/png'
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'image/webp'
+    return None
+
+
+def file_permission(doc, ptype=None, user=None):
+    """The `has_permission` hook of File (B2): a queued capture's photo is never opened as a file, by anyone
+    (Frappe's built-in Administrator account aside, which no hook can stop); `face_queue_photo` streams it to its
+    project manager. Every other file: no opinion."""
+    attached = doc.get('attached_to_doctype') if isinstance(doc, dict) else getattr(doc, 'attached_to_doctype', None)
+    return False if attached == QUEUE else None
 
 
 def record_photo_view(name, viewer):

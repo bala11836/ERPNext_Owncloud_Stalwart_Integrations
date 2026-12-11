@@ -289,7 +289,7 @@ class FakeService:
     """The sign-in service: flows, invitations, users and keys, with every call recorded."""
 
     def __init__(self):
-        self.calls, self.invitations, self.users, self.keys = [], {}, {}, []
+        self.calls, self.invitations, self.users, self.keys, self.sessions = [], {}, {}, [], []
         self.fail, self.made = None, 0
 
     def send(self, method, url, headers, body, timeout):
@@ -332,6 +332,14 @@ class FakeService:
             pk = path.split('/')[3]
             key = next((k for k in self.keys if str(k['pk']) == pk), None)
             return (200, json.dumps(key).encode()) if key else (404, b'')
+        if path.startswith('core/authenticated_sessions/?') and method == 'GET':
+            # Every row, whatever the filter: the ERP must itself keep to the person's own sessions.
+            return 200, json.dumps({'results': self.sessions}).encode()
+        if path.startswith('core/authenticated_sessions/') and method == 'DELETE':
+            uuid = path.split('/')[2]
+            before = len(self.sessions)
+            self.sessions = [r for r in self.sessions if r['uuid'] != uuid]
+            return (204 if len(self.sessions) < before else 404), b''
         if path.startswith('authenticators/admin/webauthn/') and method == 'DELETE':
             pk = path.split('/')[3]
             before = len(self.keys)
@@ -412,6 +420,7 @@ def reset():
 
 INSTALL = 'install-' + 'a' * 40
 OTHER_INSTALL = 'install-' + 'b' * 40
+THIRD_INSTALL = 'install-' + 'c' * 40
 
 
 def ask(email='ravi@example.com', mobile='9876543210', install=INSTALL, request_id=None, **more):
@@ -1679,8 +1688,9 @@ class AutoAccept(Rekey):
         self.assertEqual((row['state'], row['rekey_confirmer_role'], row['rekey_confirmed_by']),
                          (rules.APPROVED, 'auto', None))
         self.assertEqual(row['rekey_undo_until'], NOW[0] + timedelta(hours=72))
-        moved = [r for r in TABLES['Notification Log'].values() if r.get('subject') == 'Ravi moved to a new phone']
+        moved = [r for r in TABLES['Notification Log'].values() if r.get('subject') == signup.MOVED]
         self.assertEqual([r['for_user'] for r in moved], ['pm@example.com'])
+        self.assertNotIn('Ravi', signup.MOVED, 'S7: no name in a notice')
         self.assertTrue([f for f in TABLES['File'].values() if f.get('attached_to_name') == name],
                         'the straight photo is kept for the Undo window')
         fake.session.user = 'Guest'
@@ -1774,6 +1784,62 @@ class AutoAccept(Rekey):
         self.assertEqual([f for f in TABLES['File'].values() if f.get('attached_to_name') == name], [])
         self.assertEqual(code_of(lambda: self.undo(name))[0], 'decided')
 
+    def handed(self):
+        answer, name = self.started()
+        self.face(answer)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        return answer, name
+
+    def test_undo_removes_a_key_enrolled_while_the_request_still_says_approved_B1(self):
+        _, name = self.handed()
+        SERVICE[0].key('new-key', 7)  # the new phone enrolled; the ERP has not looked yet
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.APPROVED)
+        out = self.undo(name)
+        self.assertEqual((out['state'], out['keys_removed']), (rules.UNDONE, 1))
+        self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['old-key'],
+                         'the enrolled new key does not survive the Undo; a key from before the approval stays')
+        self.assertEqual(SERVICE[0].invitations, {})
+
+    def test_undo_changes_nothing_when_the_keys_cannot_be_listed(self):
+        _, name = self.handed()
+        SERVICE[0].key('new-key', 7)
+        SERVICE[0].fail = 'authenticators'
+        self.assertEqual(code_of(lambda: self.undo(name))[0], 'signin_service_error')
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.APPROVED)
+        self.assertEqual(self.ended, [])
+
+    def test_undo_ends_the_persons_sessions_at_the_sign_in_service_M4(self):
+        _, name = self.handed()
+        SERVICE[0].sessions = [{'uuid': 'sess-ravi-1', 'user': 7}, {'uuid': 'sess-ravi-2', 'user': {'pk': 7}},
+                               {'uuid': 'sess-asha-1', 'user': 8}]
+        out = self.undo(name)
+        self.assertTrue(out['signin_sessions_ended'])
+        self.assertEqual(SERVICE[0].sessions, [{'uuid': 'sess-asha-1', 'user': 8}], "never another person's")
+
+    def test_undo_is_done_and_says_so_when_the_sign_in_service_sessions_cannot_end(self):
+        _, name = self.handed()
+        SERVICE[0].sessions = [{'uuid': 'sess-ravi-1', 'user': 7}]
+        SERVICE[0].fail = 'authenticated_sessions'
+        out = self.undo(name)
+        self.assertEqual((out['state'], out['signin_sessions_ended']), (rules.UNDONE, False))
+        self.assertEqual(self.ended, ['ravi@example.com'], 'the ERP sessions end whatever the sign-in service says')
+
+    def test_after_an_undo_the_next_new_phone_waits_for_the_project_manager_S8(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_install_day': 20,
+                                                                       'requests_per_person_day': 10}}
+        _, name = self.handed()
+        self.undo(name)
+        answer, again = self.started(install=OTHER_INSTALL)
+        self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'face_matched')
+        self.assertEqual(TABLES['Phone Sign-up Request'][again]['state'], rules.FACE_MATCHED)
+        NOW[0] += timedelta(days=31)
+        answer, later = self.started(install=THIRD_INSTALL)
+        self.assertEqual(self.face(answer, install=THIRD_INSTALL)['state'], 'approved')
+        found = rules.SETTING['rekey_auto_cooldown_days']
+        self.assertEqual((found['default'], found['low'], found['high'], found.get('owner_only')), (30, 1, 365, True))
+        self.assertEqual(rules.auto_problem(True, 1, 0.6, True, True), 'undone_recently')
+
     def test_undo_before_enrolment_removes_the_invitation(self):
         answer, name = self.started()
         self.face(answer)
@@ -1834,6 +1900,72 @@ class AutoAccept(Rekey):
         self.assertFalse(rules.signin_fresh(939, 1000, 1))
         self.assertFalse(rules.signin_fresh(1100, 1000, 1), 'a sign-in from the future is no sign-in')
         self.assertIn(rules.UNDONE, rules.CLOSED)
+
+
+class SignInRecord(unittest.TestCase):
+    """The real `_sign_in` (P217, S10): the new phone's passkey sign-in is read from the sign-in registry's own record
+    (a temporary SQLite registry here, made by portal.sso itself). These fail if a missing, revoked or ended record,
+    or someone else's, counts as a sign-in, or if its time or its `amr` are not the record's."""
+
+    def setUp(self):
+        import tempfile
+        if 'frappe.utils.oauth' not in sys.modules:
+            oauth = types.ModuleType('frappe.utils.oauth')
+            for name in ('get_oauth2_authorize_url', 'get_oauth2_flow', 'get_oauth_keys', 'get_oauth2_providers',
+                         'get_redirect_uri', 'login_oauth_user', 'consume_oauth_state', 'create_oauth_state'):
+                setattr(oauth, name, None)
+            sys.modules['frappe.utils.oauth'] = oauth
+        from erpnext_drive_integrations.portal import mobile, sso
+        self.sso, self.mobile = sso, mobile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        kept = sso.STATE_PATH
+        sso.STATE_PATH = str(Path(folder.name) / 'sessions.sqlite3')
+        self.addCleanup(setattr, sso, 'STATE_PATH', kept)
+        sso.init_state()
+        fake.local.site = 'site1'
+        fake.session.user, fake.session.sid = 'ravi@example.com', 'sid-ravi'
+        fake.local.cloud_native_binding = None
+        self.addCleanup(setattr, fake.local, 'cloud_native_binding', None)
+        with sso.registry() as db:
+            db.execute('INSERT INTO browsers(id,user,revoked,created) VALUES(?,?,0,?)', ('br-1', 'ravi@example.com', 900))
+            db.execute('INSERT INTO sessions(site,hash,browser,oidc_sid,user,created,auth_time,amr) VALUES(?,?,?,?,?,?,?,?)',
+                       ('site1', sso.digest('sid-ravi'), 'br-1', 'oidc-1', 'ravi@example.com', 990, 950,
+                        '["hybrid"]'))
+
+    def sql(self, statement, *args):
+        with self.sso.registry() as db:
+            db.execute(statement, args)
+
+    def test_a_browser_session_gives_its_own_sign_in(self):
+        self.assertEqual(signup._sign_in(), (950, ['hybrid']))
+        self.sql('UPDATE sessions SET auth_time=NULL, amr=NULL')
+        self.assertEqual(signup._sign_in(), (990, []), 'no auth_time: the session\'s start; no amr: nothing counts')
+
+    def test_the_apps_token_gives_the_browser_sign_in_it_came_from(self):
+        fake.local.cloud_native_binding = {'browser': 'br-1', 'oidc_sid': 'oidc-1', 'signed_in': 100, 'created': 100}
+        fake.session.sid = 'a-token-request'
+        self.assertEqual(signup._sign_in(), (950, ['hybrid']))
+        fake.local.cloud_native_binding = {'browser': 'br-1', 'oidc_sid': 'oidc-other', 'signed_in': 100,
+                                           'created': 100}
+        self.assertIsNone(signup._sign_in(), 'a token whose sign-in has no record proves nothing')
+
+    def test_no_record_a_revoked_one_or_someone_elses_is_no_sign_in(self):
+        fake.session.sid = 'sid-unknown'
+        self.assertIsNone(signup._sign_in())
+        fake.session.sid = 'sid-ravi'
+        self.sql('UPDATE browsers SET revoked=1')
+        self.assertIsNone(signup._sign_in())
+        self.sql('UPDATE browsers SET revoked=0')
+        self.sql('INSERT INTO revoked_oidc(sid,created) VALUES(?,?)', 'oidc-1', 1000)
+        self.assertIsNone(signup._sign_in(), 'the sign-in service logged it out')
+        self.sql('DELETE FROM revoked_oidc')
+        fake.session.user = 'asha@example.com'
+        self.assertIsNone(signup._sign_in(), "another person's record")
+        fake.session.user = 'ravi@example.com'
+        fake.local.cloud_native_binding = {'browser': 'br-1', 'oidc_sid': 'oidc-1', 'signed_in': 100, 'created': 100}
+        self.sql('UPDATE browsers SET revoked=1')
+        self.assertIsNone(signup._sign_in(), "a token from a revoked browser's sign-in")
 
 
 class Settings(unittest.TestCase):

@@ -274,6 +274,7 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `rekey_undo_hours`: hours in which the confirmers may undo a new phone accepted at once (**owner only**; O6) | 72 | 1 to 168 | covers a weekend and a confirmer away for a day |
 | `rekey_signin_minutes`: minutes the passkey sign-in on the new phone stays fresh for `rekey_start` (**owner only**) | 10 | 1 to 30 | the person starts the re-key right after signing in |
 | `rekey_auto_passkey`: which passkey sign-in counts for the automatic accept (O5, with the owner; **owner only**): 1 only a sign-in through the old phone's QR code (the ID token's `amr` holds `hybrid`), 2 any passkey, a synced one too | 1 | 1 or 2 | the stricter choice until the owner decides: a synced passkey alone could be an account takeover; until the sign-in service sends `amr`, every new phone goes to the project manager |
+| `rekey_auto_cooldown_days` (owner only) | 30 | 1 to 365 | P217 (S10, review S8): after an Undo of a person's new phone, their next new phone always waits for the project manager for this many days. |
 | `number_check_code_minutes`: minutes a number check's code stays valid (P184) | 10 | 5 to 30 | an SMS usually arrives within a minute; ten leaves room for a weak signal |
 | `number_check_tries_day`: number checks a person may start in a day, each a new code; after them the project manager verifies in person (**owner only**) | 5 | 3 to 10 | the owner's five |
 | `number_check_inbound_per_sender_hour`: messages read from one sending number in an hour; the rest are dropped unread | 10 | 3 to 60 | a person needs one or two; a phone trying codes is stopped |
@@ -285,9 +286,9 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `vendor_check_token_minutes`: minutes after the match in which the verified number may be attached to an onboarding record | 60 | 10 to 1440 | long enough to fill the first form; then the vendor verifies again |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
-The thirteen security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
+The fourteen security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
 `rekey_face_tries_day`, `rekey_fallback_hours`, `link_refetch_minutes`, `number_check_tries_day`, `rekey_auto`,
-`rekey_auto_match_percent`, `rekey_undo_hours`, `rekey_signin_minutes`, `rekey_auto_passkey`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+`rekey_auto_match_percent`, `rekey_undo_hours`, `rekey_signin_minutes`, `rekey_auto_passkey`, `rekey_auto_cooldown_days`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
 Fixed in code (P172): the re-key's cues are head turns only (the server cannot check a blink from its detector's five
 points); both photos must reach the face engine's live line `live_ok` and never less than 0.80 (`REKEY_LIVE_FLOOR`,
 which the site config cannot lower); the turned photo must reach the crowd search's match line; a re-key is only for

@@ -1689,7 +1689,8 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
             amr = []
         auto_line = max(values['rekey_auto_match_percent'] / 100, line)
         review = rules.auto_problem(bool(values['rekey_auto']), score, auto_line,
-                                    rules.passkey_counts(values['rekey_auto_passkey'], amr))
+                                    rules.passkey_counts(values['rekey_auto_passkey'], amr),
+                                    undone_recently(doc, values['rekey_auto_cooldown_days']))
         accepted = review is None and bool(found) and _accept_at_once(doc, values)
     save(doc)
     settle(doc)
@@ -1817,8 +1818,8 @@ def _approve_rekey(doc, user, role):
 # The person signs in on the new phone with a passkey and starts the re-key from that signed-in session
 # (`rekey_start`, the session's own person: no lookup by mail or mobile). The face check is the same (`rekey_cue`,
 # `rekey_face`); a match at the automatic line approves it at once, recorded as confirmed by `auto`, and the
-# confirmers are told "<person> moved to a new phone" with Undo for `rekey_undo_hours`. Anything less waits for the
-# project manager, as before.
+# confirmers are told (no name) that a person moved to a new phone, with Undo for `rekey_undo_hours`. Anything less
+# waits for the project manager, as before.
 
 def undo_open(doc):
     """Whether this new phone was accepted at once and may still be undone."""
@@ -1833,30 +1834,28 @@ def recorded_confirmers(doc):
 
 
 def _sign_in():
-    """(auth_time, amr) of this request's passkey sign-in: for the app's token, the browser sign-in it came from
-    (portal.mobile); for a browser, its own session. None when there is no verified sign-in."""
+    """(auth_time, amr) of this request's passkey sign-in, from the sign-in registry's own record of it: for the app's
+    token, the browser sign-in it came from (portal.mobile's binding: its browser and sign-in session); for a browser,
+    its own session. None, so no proof, when there is no such record, it was revoked or ended, or it is someone
+    else's."""
     from erpnext_drive_integrations.portal import mobile, sso
     user = frappe.session.user
     try:
         binding = mobile.token_binding_now()
         if binding is not None:
             with sso.registry() as db:
-                row = db.execute('SELECT * FROM sessions WHERE site=? AND browser=? AND oidc_sid=? ORDER BY created '
-                                 'DESC LIMIT 1', (frappe.local.site, binding['browser'],
-                                                  binding['oidc_sid'])).fetchone()
-            fallback = int(mobile.signed_in_at(binding))
+                row = db.execute('SELECT s.*, b.revoked FROM sessions s JOIN browsers b ON b.id=s.browser WHERE '
+                                 's.site=? AND s.browser=? AND s.oidc_sid=? ORDER BY s.created DESC LIMIT 1',
+                                 (frappe.local.site, binding['browser'], binding['oidc_sid'])).fetchone()
         else:
             row = sso.current_record()
-            if row is None or sso.revoked(row):
-                return None
-            fallback = int(row['created'])
+        if row is None or row['user'] != user or sso.revoked(row):
+            return None
     except Exception:  # noqa: BLE001 - no registry: no proof of a sign-in
         quiet()
         return None
-    if row is not None and row['user'] != user:
-        return None
-    keys = row.keys() if row is not None else ()
-    at = int(row['auth_time']) if 'auth_time' in keys and row['auth_time'] else fallback
+    keys = row.keys()
+    at = int(row['auth_time']) if 'auth_time' in keys and row['auth_time'] else int(row['created'])
     try:
         amr = json.loads(row['amr']) if 'amr' in keys and row['amr'] else []
     except ValueError:
@@ -1939,13 +1938,26 @@ def _accept_at_once(doc, values):
     return True
 
 
+MOVED = 'A person on your team moved to a new phone: check it in the app'
+
+
+def undone_recently(doc, days):
+    """Whether a new phone of this person was undone within `days` (S8): then the next one waits for the project
+    manager."""
+    person = erp_user(doc)
+    return bool(person) and bool(frappe.get_all(DOCTYPE, filters={
+        'kind': rules.REKEY, 'state': rules.UNDONE, 'account': person,
+        'undone_at': ['>=', add_to_date(now_datetime(), days=-int(days))]}, pluck='name', limit=1))
+
+
 def tell_moved(users, doc):
-    """The confirmers hear "<person> moved to a new phone", with Undo in the app (a bell notice, which their phone
-    gets as a push). No other data in the text."""
+    """The confirmers hear that a person on their team moved to a new phone, with Undo in the app (a bell notice,
+    which their phone gets as a push). No name and no other data in the text (CLAUDE rule 6): the app shows the
+    request after the fingerprint."""
     for user in users:
         try:
             frappe.get_doc(dict(doctype='Notification Log', for_user=user, type='Alert',
-                                subject=f'{doc.person_name} moved to a new phone', document_type=DOCTYPE,
+                                subject=MOVED, document_type=DOCTYPE,
                                 document_name=doc.name)).insert(ignore_permissions=True)
         except Exception:  # noqa: BLE001 - telling never fails the accept
             quiet()
@@ -1974,15 +1986,19 @@ def rekey_undo(name, reason):
         refuse('The time to undo this new phone is over. HR can suspend the key instead.', 'undo_window_over')
     if presence_rules.reason_problem(reason):
         refuse('Say why (at least 5 characters).', 'reason_needed')
-    if doc.state == rules.ENROLLED and doc.get('new_key'):
-        try:
-            client(config()).delete_key(doc.new_key)
-        except authentik.SigninServiceError as error:
-            refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')
-    elif not remove_invitation(doc):
+    # The invitation first, so it cannot be used from now on ("already used" counts as removed), then every key of the
+    # app the person did not have at the approval: the new phone may have enrolled while the request still says
+    # Approved (B1). Nothing is changed here when the keys cannot be listed.
+    if doc.state == rules.APPROVED and not remove_invitation(doc):
         refuse('The new phone\'s invitation could not be removed yet. Try again in a moment.', 'signin_service_error')
+    try:
+        removed = remove_new_keys(doc)
+    except (authentik.SigninServiceError, SignupError, frappe.ValidationError) as error:
+        quiet()
+        refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')
     person = erp_user(doc)
-    presence.end_all_sessions(person)  # also the send-only token
+    presence.end_all_sessions(person)  # ERP sessions, app tokens and the send-only token
+    signin_ended = end_signin_sessions(person)  # M4: and the person's sessions at the sign-in service
     doc.state, doc.undone_by, doc.undone_at = rules.UNDONE, user, now_datetime()
     doc.undo_reason = str(reason).strip()
     drop_photo(doc)
@@ -2007,7 +2023,38 @@ def rekey_undo(name, reason):
           f'Re-key {doc.name} was undone by a confirmer. The new key was removed and the person\'s sessions ended. HR '
           'reviews it with the person and decides whether to suspend the key.')
     tell_person(doc, 'rekey_undone')
-    return {'code': 'done', 'name': doc.name, 'state': doc.state}
+    return {'code': 'done', 'name': doc.name, 'state': doc.state, 'keys_removed': removed,
+            'signin_sessions_ended': signin_ended}
+
+
+def remove_new_keys(doc):
+    """Delete every key of the app on the person's account that was not there at the approval (`keys_before`), and
+    answer how many. Raises SigninServiceError when the keys cannot be listed or one cannot be deleted."""
+    cfg = config()
+    service = client(cfg)
+    account = service.user(username(doc))
+    if not account:
+        return 0
+    before = set(json.loads(doc.get('keys_before') or '[]'))
+    new = [key for key in rules.mobile_keys(service.keys(account['pk']), cfg['aaguid']) if key not in before]
+    for key in new:
+        service.delete_key(key)
+    return len(new)
+
+
+def end_signin_sessions(user):
+    """The person's every session at the sign-in service ends (M4), so the new phone cannot sign in to the ERP again
+    from it. False, and the admin is alerted, when the sign-in service could not do it."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    try:
+        signin_service.end_all_signin_sessions(user)
+        return True
+    except signin_service.Unavailable:
+        quiet()
+        alert('rekey-undo-sessions-' + str(user), 'The sign-in service sessions of an undone new phone did not end',
+              'A new phone was undone and its key removed, but the sign-in service could not end the person\'s '
+              'sessions. End them there (the person\'s Sessions tab).')
+        return False
 
 
 def drop_undo_photos():

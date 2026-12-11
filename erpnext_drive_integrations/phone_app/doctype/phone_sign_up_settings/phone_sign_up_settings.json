@@ -35,6 +35,7 @@
   "rekey_undo_hours",
   "rekey_signin_minutes",
   "rekey_auto_passkey",
+  "rekey_auto_cooldown_days",
   "link_refetch_minutes",
   "number_check_section",
   "number_check_code_minutes",
@@ -298,6 +299,14 @@
    "default": "1",
    "reqd": 1,
    "description": "1 or 2; default 1. 1: only a sign-in through the old phone's QR code (the stricter choice, until the owner decides; the sign-in service marks it in the ID token's amr claim as \"hybrid\"); 2: any passkey, a synced one too. Owner only."
+  },
+  {
+   "fieldname": "rekey_auto_cooldown_days",
+   "fieldtype": "Int",
+   "label": "Re-key: days after an Undo in which a new phone always waits for the project manager",
+   "default": "30",
+   "reqd": 1,
+   "description": "1 to 365; default 30. Owner only."
   }
  ],
  "permissions": [

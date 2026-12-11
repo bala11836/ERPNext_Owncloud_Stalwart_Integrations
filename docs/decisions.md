@@ -7720,13 +7720,23 @@ check themselves in keep their existing workflows.
     otherwise the project manager confirms as before; `rekey_undo` within `rekey_undo_hours` (72, 1 to 168; O6)
     removes the new key and ends the sessions and the send-only token, HR is told and decides on any suspension (O7);
     the old key goes at enrolment (O8); the straight photo is kept privately for the Undo window, then deleted (O9);
-    `rekey_auto` switches the whole path off;
+    `rekey_auto` switches the whole path off; after the second review (B1, M4, S7, S8): the Undo removes every key
+    not there at the approval, also one enrolled while the request still said Approved, and ends the person's
+    sessions at the sign-in service too; the bell notice names nobody; within `rekey_auto_cooldown_days` (30, owner
+    only) of an Undo the next new phone waits for the project manager;
   - `face_queue_photo` streams a waiting capture's photo to its project manager on the key phone (no file address, no
     signed link, `no-store`; O11), each view in the Access Log and on the capture, rate limited
-    (`queue_photo_per_hour`, 120); `face_queue_resolve` refuses `photo_not_seen` before a view (O10).
+    (`queue_photo_per_hour`, 120); `face_queue_resolve` refuses `photo_not_seen` before a view (O10), while
+    approving on the phone is on (M3); the file is refused to every user as a file and the record's `photo` field is
+    at a level no role reads (B2); the photo goes with its own type, JPEG, PNG or WebP only (S9);
+  - a signature's one-use mark lasts twice `decision_signature_seconds` and a minute (M5), and is released when the
+    decision is refused and rolled back, so the app's automatic resend needs no second fingerprint (S10).
 - **Replaces:** decisions proven by the session alone; the check-in signature next to a late correction's; "every new
   phone waits for the project manager"; the photo address in `face_queue_pending`.
-- **Limits:** older apps send no `X-Signed-Decision`: the minimum app version is raised when this is released; until
+- **Limits:** the `amr` mark `hybrid` is reported by the browser to the sign-in service and is not signed by the
+  passkey, so O5 = 1 says how the sign-in was made, not that the old phone was there; ending the sign-in service's
+  sessions needs the ERP token's permission to view and delete authenticated sessions there; older apps send no
+  `X-Signed-Decision`: the minimum app version is raised when this is released; until
   the sign-in service sends `amr`, every new phone goes to the project manager (O5's default); approving a capture
   also needs S1's `face_approve_on_phone` (absent, it stays off).
 - **Where:** `custom_hr/presence.py` (`require_signed_decision`, `once_only`, `check_in_proof`),

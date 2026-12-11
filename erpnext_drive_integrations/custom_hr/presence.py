@@ -503,8 +503,17 @@ def once_only(signature, user, request_id, window):
     from erpnext_drive_integrations.custom_hr import request_log
     key = 'p217:decision:' + hashlib.sha256(str(signature).encode()).hexdigest()
     cache = frappe.cache
-    first = cache.set(cache.make_key(key), request_id, ex=window + 60, nx=True)
-    if first or frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
+    # Kept until the signature can no longer pass the time check anywhere: signed_at lies at most `window` from the
+    # server's clock at its first use, so it is valid until at most 2 x window after that (M5).
+    first = cache.set(cache.make_key(key), request_id, ex=2 * int(window) + 60, nx=True)
+    if first:
+        # S10: a decision refused after its signature passed keeps nothing (the request is rolled back), so its mark is
+        # released with it, and the app's automatic resend of the same request passes without a second fingerprint.
+        after_rollback = getattr(frappe.db, 'after_rollback', None)
+        if after_rollback is not None and hasattr(after_rollback, 'add'):
+            after_rollback.add(lambda: cache.delete_value(key))
+        return
+    if frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
         return
     refuse(_('This fingerprint was already used for another request. Do it again.'), 'signature_used',
            frappe.ValidationError)

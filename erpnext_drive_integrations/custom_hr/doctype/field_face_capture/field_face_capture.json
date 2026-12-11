@@ -111,7 +111,9 @@
       "fieldname": "photo",
       "label": "Photograph",
       "fieldtype": "Attach Image",
-      "read_only": 1
+      "read_only": 1,
+      "permlevel": 1,
+      "description": "P217 (S10): no role reads this level, so the file address never leaves the server; the project manager opens the photo in the app (face_queue_photo)."
     },
     {
       "fieldname": "latitude",

@@ -69,7 +69,9 @@ class Cache:
         self.data[key] = value
 
     def delete_value(self, key):
+        # As Frappe's: the key is made (site prefix) before it is deleted; a key kept unmade is dropped too.
         self.data.pop(key, None)
+        self.data.pop(self.make_key(key), None)
 
     def make_key(self, key):
         return 'site1|' + key
@@ -1195,6 +1197,34 @@ class SignedDecisions(Site):
         self.app_request(header=value)
         presence.guard('verify')
         presence.guard('approve')  # one check per request: the same signature covers every action in it
+        self.app_request(header=value)
+        self.refused('signature_used', presence.guard, 'verify')
+
+    def test_the_one_use_mark_outlives_every_time_the_signature_could_still_pass_M5(self):
+        kept = []
+        real = fake.cache.set
+        with mock.patch.object(fake.cache, 'set', side_effect=lambda key, value, ex=None, nx=False:
+                               kept.append(ex) or real(key, value, ex=ex, nx=nx)):
+            self.app_request(header=self.header())
+            presence.guard('verify')
+        self.assertEqual(kept, [2 * 120 + 60], 'signed_at may lie a window ahead: twice the window, and a minute')
+
+    def test_a_decision_refused_after_its_signature_passed_may_be_sent_again_S10(self):
+        class Callbacks(list):
+            add = list.append
+
+            def run(self):
+                while self:
+                    self.pop(0)()
+        fake.db.after_rollback = Callbacks()
+        self.addCleanup(delattr, fake.db, 'after_rollback')
+        value = self.header()
+        self.app_request(header=value)
+        presence.guard('verify')
+        fake.db.after_rollback.run()  # the decision was refused: the request is rolled back, nothing kept
+        self.app_request(header=value)
+        presence.guard('verify')  # the app's automatic resend, the same fingerprint
+        fake.db.after_rollback.clear()  # this time it was carried out (committed): the mark stays
         self.app_request(header=value)
         self.refused('signature_used', presence.guard, 'verify')
 

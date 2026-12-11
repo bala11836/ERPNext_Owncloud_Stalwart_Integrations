@@ -156,6 +156,10 @@ SETTINGS = (
      'default': 10, 'low': 1, 'high': 30, 'owner_only': True},
     {'key': 'rekey_auto_passkey', 'label': 'Re-key: passkey that counts for the automatic accept (1 only a QR sign-in '
      'through the old phone, 2 any passkey) (O5)', 'default': 1, 'low': 1, 'high': 2, 'owner_only': True},
+    # rekey_auto_cooldown_days (P217, S10 review S8): after an Undo, the person's next new phone waits for the project
+    #   manager for this many days, however well it matches.
+    {'key': 'rekey_auto_cooldown_days', 'label': 'Re-key: days after an Undo in which a new phone always waits for the '
+     'project manager', 'default': 30, 'low': 1, 'high': 365, 'owner_only': True},
     # link_refetch_minutes (owner, 2 December 2026, P1): the same install may fetch a lost answer's link once more
     #   within this many minutes of the first; the owner's 10. A security number: how long a link may be shown again.
     {'key': 'link_refetch_minutes', 'label': 'Minutes in which the same app install may fetch a lost link once more',
@@ -744,11 +748,14 @@ def passkey_counts(rule, amr):
     return isinstance(amr, (list, tuple)) and QR_SIGN_IN_AMR in amr
 
 
-def auto_problem(auto_on, score, auto_line, passkey_ok):
-    """Why a re-key started from a fresh sign-in is not accepted at once, or None: `auto_off`, `passkey` (O5) or
-    `face` (its match below the automatic line; it then waits for the project manager)."""
+def auto_problem(auto_on, score, auto_line, passkey_ok, undone_recently=False):
+    """Why a re-key started from a fresh sign-in is not accepted at once, or None: `auto_off`, `undone_recently` (an
+    Undo of this person within `rekey_auto_cooldown_days`), `passkey` (O5) or `face` (its match below the automatic
+    line; it then waits for the project manager)."""
     if not auto_on:
         return 'auto_off'
+    if undone_recently:
+        return 'undone_recently'
     if not passkey_ok:
         return 'passkey'
     if score < auto_line:

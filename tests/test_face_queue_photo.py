@@ -41,8 +41,8 @@ utils.cint = int
 utils.now_datetime = lambda: 'now'
 
 PKG = 'erpnext_drive_integrations.custom_hr.'
-stubs = {name: types.ModuleType(PKG + name) for name in ('domain', 'service', 'access', 'teams', 'admin_tools',
-                                                         'presence')}
+# admin_tools (the key phone's rule) is the real one, over the presence stand-in's `request_device`.
+stubs = {name: types.ModuleType(PKG + name) for name in ('domain', 'service', 'access', 'teams', 'presence')}
 stubs['access'].refuse_project_manager = stubs['access'].require_site = stubs['access'].site_access = None
 stubs['access'].supervised_users = None
 stubs['access'].require_user = lambda: fake.session.user
@@ -73,7 +73,11 @@ def refuse(message, code, exc=None):
 face_service.refuse = refuse
 sys.modules[PKG + 'face_service'] = face_service
 
-from erpnext_drive_integrations.custom_hr import app_settings, face_queue  # noqa: E402
+stubs['presence'].refuse = lambda message, code, exc=None: refuse(message, code, exc or fake.PermissionError)
+fake.clear_messages = lambda: None
+from erpnext_drive_integrations.custom_hr import admin_tools, app_settings, face_queue  # noqa: E402
+
+JPEG = b'\xff\xd8\xff\xe0' + b'jpeg'
 
 
 class Refused(Exception):
@@ -86,7 +90,8 @@ class Site:
     def __init__(self):
         self.capture = Bag(name='FFC-1', site='S1', state='Needs review', captured_by='sup@x', photo='/private/f.jpg',
                            candidates='[]', suggested_employee='EMP-9')
-        self.file = Bag(is_private=1, get_content=lambda: b'\xff\xd8jpeg')
+        self.content = JPEG
+        self.file = Bag(is_private=1, get_content=lambda: self.content)
         self.comments, self.jobs, self.cache = [], [], {}
         self.device, self.approve, self.pms = 'phone', 'yes', {'pm@x'}
 
@@ -107,10 +112,7 @@ class PhotoForTheProjectManager(unittest.TestCase):
                                           any(all(c.get(k) == v for k, v in what.items()) for c in site.comments)),
             get_value=lambda *a, **k: None)
 
-        def require_phone():
-            if site.device != 'phone':
-                refuse('Only your phone can do this.', 'phone_only')
-        stubs['admin_tools'].require_phone = require_phone
+        stubs['presence'].request_device = lambda: site.device
         stubs['teams'].is_project_manager = lambda s, user: s == 'S1' and user in site.pms
         stubs['presence'].setting = lambda key: site.approve
         stubs['presence'].applies = lambda: True
@@ -128,7 +130,7 @@ class PhotoForTheProjectManager(unittest.TestCase):
 
     def test_the_project_manager_gets_the_photo_streamed_and_never_cached(self):
         answer = face_queue.photo('FFC-1')
-        self.assertEqual(answer.get_data(), b'\xff\xd8jpeg')
+        self.assertEqual(answer.get_data(), JPEG)
         self.assertEqual(answer.mimetype, 'image/jpeg')
         self.assertEqual(answer.headers['Cache-Control'], 'no-store, private')
         self.assertEqual(answer.headers['X-Content-Type-Options'], 'nosniff')
@@ -140,8 +142,9 @@ class PhotoForTheProjectManager(unittest.TestCase):
         self.assertFalse(face_queue.photo_seen('FFC-1', 'other@x'), 'the mark is per person')
 
     def test_everyone_else_is_refused(self):
-        self.site.device = 'tablet'
-        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'phone_only')
+        for device in ('tablet', 'qr', 'apple', None):  # the real key-phone rule (admin_tools.require_phone)
+            self.site.device = device
+            self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'phone_only', device)
         self.site.device = 'phone'
         self.site.approve = 'no'
         self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'approve_off')
@@ -200,6 +203,46 @@ class PhotoForTheProjectManager(unittest.TestCase):
             out = face_queue.resolve('FFC-1')
         self.assertEqual((out['state'], out['employee']), ('Resolved', 'EMP-9'))
         self.assertEqual(len(decided), 1)
+
+    def test_the_photo_is_sent_as_what_it_is_S9(self):
+        for content, kind in ((b'\x89PNG\r\n\x1a\n' + b'x' * 8, 'image/png'),
+                              (b'RIFF\x10\x00\x00\x00WEBPVP8 ', 'image/webp'), (JPEG, 'image/jpeg')):
+            self.site.content = content
+            answer = face_queue.photo('FFC-1')
+            self.assertEqual(answer.mimetype, kind)
+            self.assertEqual(answer.headers['X-Content-Type-Options'], 'nosniff')
+        for content in (b'<html><script>', b'GIF89a......', b''):
+            self.site.content = content
+            self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'no_photo', content)
+
+    def test_while_approving_on_the_phone_is_off_approving_does_not_ask_for_the_photo_M3(self):
+        # Merged before S1 (no `face_approve_on_phone` on the site), approvals work as before.
+        with mock.patch.object(face_queue, '_decide', lambda name, user: self.site.capture), \
+                mock.patch.object(face_queue, '_record', lambda *a, **k: 'FAE-1'), \
+                mock.patch.object(face_queue, '_drop_photo', lambda doc: None), \
+                mock.patch.object(face_queue, '_save', lambda doc: doc), mock.patch.dict(app_settings.BY_KEY):
+            app_settings.BY_KEY.pop('face_approve_on_phone', None)
+            self.assertEqual(face_queue.resolve('FFC-1')['state'], 'Resolved')
+
+    def test_the_photo_is_never_a_file_anyone_opens_B2(self):
+        for user in ('pm@x', 'admin@x', 'hr@x'):
+            for kind in ('read', 'write', None):
+                self.assertIs(face_queue.file_permission(Bag(attached_to_doctype='Field Face Capture'), kind, user),
+                              False)
+        self.assertIsNone(face_queue.file_permission(Bag(attached_to_doctype='Field Attendance Entry'), 'read', 'x'))
+        # Registered beside the sign-up photo's rule, both kept (Frappe asks each File rule in turn).
+        source = (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8')
+        rule = source[source.index('has_permission["File"] ='):].split('\n\n', 1)[0]
+        for name in ('phone_app.signup.file_permission', 'custom_hr.face_queue.file_permission'):
+            self.assertIn(name, rule)
+        self.assertNotIn('has_permission.setdefault("File"', source)
+        # Over REST and the Desk the address is not read: its field is at a level no role reads.
+        import json
+        definition = json.loads((ROOT / 'erpnext_drive_integrations/custom_hr/doctype/field_face_capture/'
+                                         'field_face_capture.json').read_text(encoding='utf-8'))
+        photo = next(f for f in definition['fields'] if f['fieldname'] == 'photo')
+        self.assertEqual(photo.get('permlevel'), 1)
+        self.assertFalse([p for p in definition['permissions'] if p.get('permlevel', 0) >= 1])
 
     def test_the_queue_rows_carry_no_file_address(self):
         rows = [Bag(name='FFC-1', state='Needs review', photo='/private/f.jpg', candidates='[]',

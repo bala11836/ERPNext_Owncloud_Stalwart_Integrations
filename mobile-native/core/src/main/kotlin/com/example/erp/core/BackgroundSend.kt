@@ -24,6 +24,10 @@ package com.example.erp.core
  * | J3  | another person's item                       | never sent by the job                                                |
  * | J18 | an own check-in or check-out made online    | waits for the open app (the token takes only offline ones)           |
  * | L3  | a late save without its late signature      | waits for the open app (the session needs none)                      |
+ * | L7  | the late signature's fingerprint (b97)      | the save's one fingerprint signs the late document (app              |
+ * |     |                                             | `AppKey.signLate`: an offline check-out, a task `add` or own step);  |
+ * |     |                                             | a key that cannot sign: the plain question, no late signature (L3);  |
+ * |     |                                             | never two questions. No screen makes a correction (C3)              |
  * | L2  | the late signature's document (BG-S6)       | every field sent but `signed`, `signature`, the two late fields and  |
  * |     |                                             | `photo`; plus `photo_sha256` (null without a photo), `user`,         |
  * |     |                                             | `request_id` and the save time; base64url of its UTF-8 JSON; the key |

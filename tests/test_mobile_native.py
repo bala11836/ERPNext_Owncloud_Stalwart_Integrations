@@ -483,8 +483,10 @@ class MobileNativeTests(unittest.TestCase):
         # unsigned; every other step, and every one on someone else's task, is signed whatever the setting says.
         tasks = kotlin['TasksScreen.kt']
         self.assertIn('val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }', tasks)
-        signed = tasks.split('fun signed(what: String, small: Boolean, go: () -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }'))
+        signed = tasks.split('fun signed(what: String, small: Boolean, save: TaskSave, go: () -> Unit) {')[1].split('\n    }\n')[0]
+        self.assertIn('val answered = { signed: Boolean, why: String? -> busy = false; if (signed) go() else trouble = why }', signed)
+        # b97: one question either way (the late signature's, else the plain one), only after the setting's check.
+        self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('if (late != null) late(what, save, answered) else actions.sign(what, answered)'))
         # A second tap while the fingerprint is asked, or while a request is on its way, asks nothing more.
         self.assertLess(signed.index('if (busy || sending) return'), signed.index('if (!signs(small)) return go()'))
         self.assertEqual(tasks.count('actions.sign('), 1)

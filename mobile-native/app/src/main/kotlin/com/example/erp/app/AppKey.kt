@@ -16,6 +16,7 @@ import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
 import com.example.erp.core.GetRequest
 import com.example.erp.core.KeyScope
+import com.example.erp.core.LateSave
 import com.example.erp.core.WebAuthn
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
@@ -76,6 +77,18 @@ internal interface KeyChip {
 
 /** One strong-fingerprint question around a signature: [PhoneLock.sign] on the phone, a stand-in in the tests. */
 internal typealias AskFingerprint = (title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult) -> Unit
+
+/** b97: what the one fingerprint of a save kept to send later gave ([AppKey.signLate]). */
+sealed interface LateAnswer {
+    /** The key signed the late document: sent with the record, so the background job may send it. Never logged. */
+    class Signed(val signature: ByteArray) : LateAnswer
+
+    /** The plain question was answered (the key could not sign): kept without a late signature, for the open app. */
+    data object Confirmed : LateAnswer
+
+    /** Nothing signed or confirmed; [why] for the person. Nothing is kept. */
+    class No(val why: String) : LateAnswer
+}
 
 /**
  * The app's own sign-in key (P82, sir 2 Dec 2026): one key per account, made in the phone's chip (StrongBox where the
@@ -162,6 +175,39 @@ class AppKey internal constructor(
         LATE_SELF_CHECK_OUT("unformat-late-self-check-out-v1\n"),
         LATE_TASK_ADD("unformat-late-task-add-v1\n"),
         LATE_TASK_ACT("unformat-late-task-act-v1\n"),
+        ;
+
+        companion object {
+            /** b97: a late save's purpose (core `LateSave` names the same four prefixes; AppKeyTest holds them equal). */
+            fun of(late: LateSave): Purpose = when (late) {
+                LateSave.SELF_CORRECT -> LATE_SELF_CORRECT
+                LateSave.SELF_CHECK_OUT -> LATE_SELF_CHECK_OUT
+                LateSave.TASK_ADD -> LATE_TASK_ADD
+                LateSave.TASK_ACT -> LATE_TASK_ACT
+            }
+        }
+    }
+
+    /**
+     * b97 (MD: one fingerprint per save, never a second touch): the one question of a save kept to be sent later. Where
+     * this phone's key can sign, that one fingerprint signs the late document [document] (core `BackgroundSend.lateSigned`)
+     * under the save's purpose: [LateAnswer.Signed], so the background job may send it. Where the key cannot sign before
+     * any question is asked (no confirmed key, no lock key, another sign-in service, the chip not answering), the save's
+     * own plain question [plain] is asked instead: [LateAnswer.Confirmed], kept without a late signature and sent by the
+     * open app. Once the key's question was asked, its failure is the answer ([LateAnswer.No]): never a second question.
+     */
+    internal fun signLate(activity: FragmentActivity, late: LateSave, document: String, title: String, plain: (String, (Boolean, String?) -> Unit) -> Unit, done: (LateAnswer) -> Unit) =
+        signLate(late, document, asker(activity), title, plain, done)
+
+    internal fun signLate(late: LateSave, document: String, ask: AskFingerprint, title: String, plain: (String, (Boolean, String?) -> Unit) -> Unit, done: (LateAnswer) -> Unit) {
+        var asked = false
+        sign(Purpose.of(late), document, { t, signature, answered, onMatch -> asked = true; ask(t, signature, answered, onMatch) }, title) { outcome ->
+            when {
+                outcome is KeyOutcome.Done -> done(LateAnswer.Signed(outcome.value))
+                asked -> done(LateAnswer.No(keyTrouble(outcome)))
+                else -> plain(title) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
+            }
+        }
     }
 
     /**

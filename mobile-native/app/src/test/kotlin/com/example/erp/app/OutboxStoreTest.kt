@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
+import com.example.erp.core.BackgroundSend
+import com.example.erp.core.LateSave
 import com.example.erp.core.NewTask
 import com.example.erp.core.Outbox
 import com.example.erp.core.Palettes
@@ -530,6 +532,57 @@ class OutboxStoreTest {
         assertEquals("exactly what was kept", kept.args, back.calls.last().second)
         assertTrue(store().waiting.isEmpty())
         assertTrue(store().told.single().ok)
+    }
+
+    /** b97: the late document says exactly what the late copy sends, as sir's `signed_content` reads it. */
+    private fun assertSignedAsSent(kept: Pending, document: String) {
+        val signed = org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(document), Charsets.UTF_8))
+        val sent = kept.args - setOf(BackgroundSend.LATE_SIGNED, BackgroundSend.LATE_SIGNATURE)
+        assertEquals(sent.keys + setOf("photo_sha256", "user"), signed.keys().asSequence().toSet())
+        for ((field, value) in sent) assertEquals(field, value, signed.opt(field).takeUnless { it == org.json.JSONObject.NULL }?.toString())
+        assertEquals(kept.user, signed.getString("user"))
+        assertEquals(kept.id, signed.getString("request_id"))
+        assertTrue("its save time", signed.getString("made_at").isNotEmpty())
+    }
+
+    /** b97: a task step and a new task whose one fingerprint signed their late documents are kept with them, for the job. */
+    @Test
+    fun b97_aTaskWriteSignedAtItsFingerprintIsKeptWithItsLateSignature() {
+        store().keepClock(-3)
+        val tasks = tasks()
+        val step = tasks.planAct("TT-1", 2, TaskAction.START, TaskInput(), own = true)!!
+        assertEquals(LateSave.TASK_ACT, step.kind)
+        tasks.hold(step, byteArrayOf(1, 2, 3))
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks.act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate"))
+        val kept = store().waiting.single()
+        assertEquals(step.document, kept.args[BackgroundSend.LATE_SIGNED])
+        assertEquals("AQID", kept.args[BackgroundSend.LATE_SIGNATURE])
+        assertSignedAsSent(kept, step.document)
+        assertTrue("the job may send it", BackgroundSend.may(kept, kept.user))
+        val task = NewTask("Fix the gate", null, me, requestId = "req-0000000000000009")
+        val add = tasks.planAdd(task)!!
+        assertEquals(LateSave.TASK_ADD, add.kind)
+        tasks.hold(add, byteArrayOf(4))
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks.add(task, emptyMap()))
+        val added = store().waiting.single { it.method == Tasks.ADD }
+        assertSignedAsSent(added, add.document)
+        assertTrue(BackgroundSend.may(added, added.user))
+        assertNull("a decision is never planned", tasks.planAct("TT-1", 2, TaskAction.CONFIRM, TaskInput(), own = true))
+    }
+
+    /** b97: the server's offset changed between the fingerprint and the keep: kept as before, without the late signature. */
+    @Test
+    fun b97_aLateSignatureForAnotherOffsetIsNotUsed() {
+        store().keepClock(-3)
+        val tasks = tasks()
+        val step = tasks.planAct("TT-1", 2, TaskAction.START, TaskInput(), own = true)!!
+        tasks.hold(step, byteArrayOf(1, 2, 3))
+        store().keepClock(40)
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks.act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate"))
+        val kept = store().waiting.single()
+        assertNull(kept.args[BackgroundSend.LATE_SIGNED])
+        assertEquals("40", kept.args["clock_offset_s"])
+        assertFalse("left to the open app", BackgroundSend.may(kept, kept.user))
     }
 
     @Test

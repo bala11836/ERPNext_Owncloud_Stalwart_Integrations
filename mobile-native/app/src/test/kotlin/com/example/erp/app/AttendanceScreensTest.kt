@@ -140,6 +140,9 @@ class AttendanceScreensTest {
         var at = now
         var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
         val keySigned = mutableListOf<String>()
+        /** b97: true: the key signs a late document with the save's fingerprint; false: it cannot (the plain question). */
+        var lateKey = false
+        val lateSigned = mutableListOf<Pair<com.example.erp.core.LateSave, String>>()
         val answers = ArrayDeque(replies.toList())
         val sent = mutableListOf<Sent>()
         var place: PlaceRead = inside
@@ -200,6 +203,10 @@ class AttendanceScreensTest {
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
                 sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
+                signLate = { late, text, what, plain, done ->
+                    if (!lateKey) plain(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
+                    else { lateSigned += late to text; onFingerprint(); done(LateAnswer.Signed(byteArrayOf(1, 2, 3))) }
+                },
             ),
             status = if (!asks) null else { key -> asked += key; status },
             outbox = outbox,
@@ -2308,6 +2315,50 @@ class AttendanceScreensTest {
             shown(NO_SERVER_TIME)
             assertEquals("no selfie taken", 0, script.photos)
             assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b97: an offline check-out's one fingerprint also signs its late document (BG-S6), so the background job may send it. */
+    @Test
+    fun b97_anOfflineCheckOutsOneFingerprintSignsItsLateDocument() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box).apply { lateKey = true }
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            assertEquals("exactly one fingerprint question", 1, script.lateSigned.size)
+            assertEquals("never the plain question beside it", 0, signed.size)
+            val (late, document) = script.lateSigned.single()
+            assertEquals(com.example.erp.core.LateSave.SELF_CHECK_OUT, late)
+            val item = box.waiting.single()
+            val payload = JSONObject(item.args.getValue("payload")!!)
+            assertEquals("kept with the document signed", document, payload.getString("late_signed"))
+            assertEquals("AQID", payload.getString("late_signature"))
+            assertTrue("offline", payload.getBoolean("offline"))
+            assertTrue("the job may send it", com.example.erp.core.BackgroundSend.may(item, item.user))
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b97: where the key cannot sign, the one plain question: kept without a late signature, for the open app (L3). */
+    @Test
+    fun b97_withoutAKeyThatSignsTheCheckOutIsKeptForTheOpenApp() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            assertEquals("exactly one fingerprint question", 1, signed.size)
+            val item = box.waiting.single()
+            assertFalse("no late signature", "late_signed" in JSONObject(item.args.getValue("payload")!!).keys().asSequence().toList())
+            assertFalse("the job leaves it to the open app", com.example.erp.core.BackgroundSend.may(item, item.user))
         } finally {
             box.forget()
             Session.lock()

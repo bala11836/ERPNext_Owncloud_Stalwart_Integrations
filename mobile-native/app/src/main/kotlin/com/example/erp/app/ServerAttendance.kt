@@ -307,6 +307,11 @@ private fun rememberCheckInKey(server: ServerAttendance): CheckInKey {
                 if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
                 else appKey.sign(activity, AppKey.Purpose.CHECK_IN, signed, SIGN_CHECK_IN, done)
             },
+            // b97: an offline check-out's one fingerprint signs its late document too (BG-S6), so the job may send it.
+            signLate = { late, signed, what, plain, done ->
+                if (activity == null) plain(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
+                else appKey.signLate(activity, late, signed, what, plain, done)
+            },
         )
     }
 }

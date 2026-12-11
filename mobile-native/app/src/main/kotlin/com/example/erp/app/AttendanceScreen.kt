@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.After
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
+import com.example.erp.core.BackgroundSend
 import com.example.erp.core.AttendanceRefusal
 import com.example.erp.core.Doing
 import com.example.erp.core.Capture
@@ -41,6 +42,7 @@ import com.example.erp.core.People
 import com.example.erp.core.Unanswered
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
+import com.example.erp.core.LateSave
 import com.example.erp.core.LostNext
 import com.example.erp.core.NoPlace
 import com.example.erp.core.OwnAction
@@ -188,6 +190,11 @@ class AttendanceActions(
 class CheckInKey(
     val cue: (done: (CueAnswer) -> Unit) -> Unit,
     val sign: (signed: String, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    /**
+     * b97: the one fingerprint of a save kept to send later (`AppKey.signLate`): the late document signed under its
+     * kind, or, where the key cannot sign, the plain question given ([LateAnswer.Confirmed]). Null: the plain question only.
+     */
+    val signLate: ((late: LateSave, signed: String, what: String, plain: (String, (Boolean, String?) -> Unit) -> Unit, done: (LateAnswer) -> Unit) -> Unit)? = null,
 )
 
 /** O35: what the key's answer says when nothing was signed. */
@@ -719,26 +726,46 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     }
 
     /** O33 (b35): an own check-out without signal: the phone's times, kept in the outbox; the fingerprint as online (B33). */
-    fun offlineCheckOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead, box: OutboxStore) {
+    fun offlineCheckOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead, box: OutboxStore, checkInKey: CheckInKey?) {
         val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
         // OB9: the phone's time is what the check-out says, so a changed clock (or a restart) keeps nothing.
         val offset = offsetNow(box) ?: return
         val taken = actions.now()
         val key = "out|${entry.name}"
         val id = draft.id(key)
-        val request = Unsent(
-            key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(Attendance.offlineCheckOutFields(entry.name, at, id, offset, taken)),
-            "Check out at ${target.label}, without signal", noLocation = at is PlaceRead.Missing, doc = Outbox.ownDoc(target.name, entry.attendanceDate),
-        )
-        val keep = { pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) } }
+        val fields = Attendance.offlineCheckOutFields(entry.name, at, id, offset, taken)
+        val what = "Check out at ${target.label}, without signal"
+        val keep = { extra: Map<String, Any?> ->
+            val request = Unsent(
+                key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields + extra), what,
+                noLocation = at is PlaceRead.Missing, doc = Outbox.ownDoc(target.name, entry.attendanceDate),
+            )
+            pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) }
+        }
         trouble = null
         // OB9 again after the fingerprint, just before it is kept with the time read above; before the place's age, as for
         // a check-in, so a changed clock is said as such.
+        val after = { ok: Boolean, why: String?, extra: Map<String, Any?> ->
+            asking = false
+            if (!ok) trouble = why ?: NOT_SIGNED else if (sameClock(box, offset) && !tooOld(at)) keep(extra)
+        }
         if (fingerprint) {
             if (asking) return
             asking = true
-            actions.sign(request.what) { ok, why -> asking = false; if (!ok) trouble = why ?: NOT_SIGNED else if (sameClock(box, offset) && !tooOld(at)) keep() }
-        } else if (sameClock(box, offset)) keep()
+            // b97: that one fingerprint also signs the late document (BG-S6), so the background job may send it; without
+            // a key that can sign, the plain question, and the open app sends it (L3). Never two questions.
+            val late = BackgroundSend.lateSigned(LateSave.SELF_CHECK_OUT, fields, user)
+            val signer = checkInKey?.signLate
+            if (late != null && signer != null) {
+                signer(LateSave.SELF_CHECK_OUT, late, what, actions.sign) { answer ->
+                    when (answer) {
+                        is LateAnswer.Signed -> after(true, null, BackgroundSend.lateFields(late, answer.signature))
+                        LateAnswer.Confirmed -> after(true, null, emptyMap())
+                        is LateAnswer.No -> after(false, answer.why, emptyMap())
+                    }
+                }
+            } else actions.sign(what) { ok, why -> after(ok, why, emptyMap()) }
+        } else if (sameClock(box, offset)) keep(emptyMap())
     }
 
     fun checkIn(target: CheckInSite, at: PlaceRead) {
@@ -786,7 +813,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     fun checkOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead) {
         if (tooOld(at)) return
         if (!facts.online) {
-            actions.outbox?.takeIf { actions.key != null }?.let { offlineCheckOut(target, entry, at, it) }
+            actions.outbox?.takeIf { actions.key != null }?.let { offlineCheckOut(target, entry, at, it, actions.key) }
             return
         }
         val key = "out|${entry.name}"

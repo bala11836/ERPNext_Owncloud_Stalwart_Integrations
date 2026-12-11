@@ -161,6 +161,85 @@ class AppKeyTest {
         }
     }
 
+    /** b97: each late save's purpose is core `LateSave`'s prefix (sir's LATE_KINDS: `unformat-<kind>-v1\n`). */
+    @Test
+    fun b97EachLateSaveSignsUnderItsOwnPrefix() {
+        for (late in com.example.erp.core.LateSave.entries) assertEquals(late.name, late.prefix, AppKey.Purpose.of(late).prefix)
+        assertEquals(4, com.example.erp.core.LateSave.entries.map { AppKey.Purpose.of(it) }.toSet().size)
+    }
+
+    private var plainAsked = 0
+    private var plainMatches = true
+    private val plain: (String, (Boolean, String?) -> Unit) -> Unit = { title, done -> plainAsked++; titles += title; done(plainMatches, if (plainMatches) null else "Not recognised.") }
+
+    private fun late(document: String, ask: AskFingerprint = touch, kind: com.example.erp.core.LateSave = com.example.erp.core.LateSave.SELF_CHECK_OUT): LateAnswer {
+        var result: LateAnswer? = null
+        key.signLate(kind, document, ask, "Check out at Site A, without signal", plain) { result = it }
+        return result!!
+    }
+
+    /** The offline check-out as the screen keeps it, and its late document (core `BackgroundSend.lateSigned`). */
+    private val checkOut = com.example.erp.core.Attendance.offlineCheckOutFields(
+        "FAE-1", com.example.erp.core.PlaceRead.Fix(17.0, 78.0, 8.0, java.time.LocalDateTime.of(2026, 12, 6, 17, 55)),
+        "req-0000000000000009", -3, java.time.LocalDateTime.of(2026, 12, 6, 18, 0),
+    )
+    private val checkOutDocument = com.example.erp.core.BackgroundSend.lateSigned(com.example.erp.core.LateSave.SELF_CHECK_OUT, checkOut, "a@example.com")!!
+
+    /**
+     * b97: with a confirmed key, the save's one fingerprint signs the late document: one question, never the plain one,
+     * and the signature verifies as sir's `_late_check` verifies it (prefix, newline, the exact bytes of `late_signed`).
+     */
+    @Test
+    fun b97TheSavesOneFingerprintSignsItsLateDocument() {
+        val made = registered()
+        val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
+        asked = 0
+        val answer = late(checkOutDocument) as LateAnswer.Signed
+        assertEquals("exactly one fingerprint question", 1, asked)
+        assertEquals("never the plain question beside it", 0, plainAsked)
+        assertEquals("Check out at Site A, without signal", titles.last())
+        val raw = java.util.Base64.getUrlDecoder().decode(checkOutDocument)
+        assertTrue(verify(pair, "unformat-late-self-check-out-v1\n".toByteArray() + raw, answer.signature))
+        assertFalse("never under the check-in's prefix", verify(pair, "unformat-check-in-v1\n".toByteArray() + raw, answer.signature))
+        // Sir's signed_content: every field sent but NOT_SIGNED, plus `photo_sha256` (null) and `user`; the request ID and
+        // `device_captured_at` present (else `signature_mismatch`).
+        val document = org.json.JSONObject(String(raw, Charsets.UTF_8))
+        val sent = org.json.JSONObject(com.example.erp.core.Attendance.json(checkOut))
+        assertEquals(sent.keys().asSequence().toSet() + setOf("photo_sha256", "user"), document.keys().asSequence().toSet())
+        for (field in sent.keys()) assertEquals(field, sent.get(field).toString(), document.get(field).toString())
+        assertTrue(document.isNull("photo_sha256"))
+        assertEquals("a@example.com", document.getString("user"))
+        assertEquals("req-0000000000000009", document.getString("request_id"))
+        assertTrue(document.getString("device_captured_at").isNotEmpty())
+    }
+
+    /** b97: no key that can sign (none, no lock key): the plain question once, no key question; kept without a late signature. */
+    @Test
+    fun b97WithoutAKeyThatSignsThePlainQuestionOnce() {
+        assertEquals(LateAnswer.Confirmed, late(checkOutDocument))
+        assertEquals(0, asked)
+        assertEquals(1, plainAsked)
+        registered()
+        asked = 0
+        lockKey = false
+        plainMatches = false
+        assertEquals("Not recognised.", (late(checkOutDocument) as LateAnswer.No).why)
+        assertEquals("no key question", 0, asked)
+        assertEquals(2, plainAsked)
+    }
+
+    /** b97: the key's question asked and cancelled or missed: that is the answer; never a second (plain) question. */
+    @Test
+    fun b97AFailedKeyQuestionIsNeverAskedAgainPlainly() {
+        registered()
+        asked = 0
+        assertEquals(NOT_SIGNED, (late(checkOutDocument, cancel) as LateAnswer.No).why)
+        val missed: AskFingerprint = { _, _, done, _ -> asked++; done(LockResult.Trouble("missed")) }
+        assertTrue((late(checkOutDocument, missed) as LateAnswer.No).why.startsWith("missed"))
+        assertEquals(2, asked)
+        assertEquals(0, plainAsked)
+    }
+
     /** N1: a damaged count file does not stop a new key; the new key counts from its own start, the old key never restarts. */
     @Test
     fun pk34ANewKeyReplacesADamagedCountFileAndTheOldKeyStaysWithoutACount() {

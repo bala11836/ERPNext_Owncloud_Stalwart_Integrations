@@ -133,7 +133,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
-        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE'])
+        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE', 'RECEIVE_SMS'])
         # Photos stay in memory; the one provider removed is a library's. The one provider of our own hands a project
         # file opened from Drive to another app (test_drive_files_never_leave_the_apps_private_storage).
         self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer'])
@@ -150,7 +150,33 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('<pin digest="SHA-256">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</pin>', security)
         senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
         self.assertIn('securePolicy = SecureFlagPolicy.SecureOn', senses)
-        self.assertEqual(manifest.count('android:exported="true"'), 1, 'only the launcher screen is open to other apps')
+        # The launcher screen, and the number-check receiver's SMS listener, which only the phone's telephony can reach.
+        self.assertEqual(manifest.count('android:exported="true"'), 2, 'only the launcher screen and the SMS listener are open')
+
+    def test_the_number_receiver_hears_only_through_the_system_and_keeps_nothing_else(self):
+        # S6 (b88; plan native-app-number-receiver-plan-2026-12-06 section 3): RECEIVE_SMS only; never reading older
+        # messages, never sending one, never the default SMS app; the listener is off unless the server lists the phone,
+        # only telephony reaches it, and the action is checked in code.
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        for never in ('READ_SMS', 'SEND_SMS', 'RECEIVE_MMS', 'RECEIVE_WAP_PUSH', 'WRITE_SMS', 'BROADCAST_SMS"', 'READ_PHONE_NUMBERS', 'READ_PHONE_STATE', 'READ_CALL_LOG'):
+            self.assertNotIn(f'uses-permission android:name="android.permission.{never}', manifest)
+        for role in ('android.provider.Telephony.SMS_DELIVER', 'android.intent.action.SENDTO', 'WAP_PUSH_DELIVER', 'RESPOND_VIA_MESSAGE'):
+            self.assertNotIn(role, manifest, 'never the default SMS app')
+        self.assertIn('<receiver\n            android:name=".SmsIn"\n            android:enabled="false"\n            android:exported="true"\n            android:permission="android.permission.BROADCAST_SMS">', manifest)
+        inbox = (KOTLIN / 'ReceiverInbox.kt').read_text(encoding='utf-8')
+        self.assertIn('if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return', inbox)
+        # No log, no trace, no plain file: a message is sealed in the safe or in memory, until the server's ok.
+        for word in ('Log.', 'Tracer', 'tracer', 'getSharedPreferences', 'openFileOutput', 'File(', 'println', 'SmsManager', 'Telephony.Sms.Inbox', 'contentResolver', 'RoleManager'):
+            self.assertNotIn(word, inbox, word)
+        self.assertIn('Safe(context, FILE).put(NAME, encode(items))', inbox)
+        # Switched by the server's answers only: every assignment of `granted` tells the listener; every wipe turns it off.
+        self.assertIn('ReceiverInbox.follow(app, value)', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+        self.assertIn('ReceiverInbox.forget(context)', (KOTLIN / 'ReceiverScreen.kt').read_text(encoding='utf-8'))
+        self.assertEqual((KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8').count('ReceiverChip.forget(app)'), 2)
+        # Asked only on the receiver screen, by a tap.
+        for path in (APP / 'kotlin').rglob('*.kt'):
+            if 'RECEIVE_SMS' in path.read_text(encoding='utf-8'):
+                self.assertIn(path.name, ('ReceiverScreen.kt', 'ReceiverInbox.kt'), path.name)
 
     def test_drive_files_never_leave_the_apps_private_storage(self):
         # Drive door A (core DriveFiles DF9 to DF15): a file opened lives in a random folder of the app's private

@@ -150,4 +150,51 @@ class NumberReceiverTest {
             assertFalse(said(code).words.contains('_'))
         }
     }
+
+    @Test
+    fun nr10OnlyOurMessageIsKeptExactly() {
+        val one = NumberReceiver.heard("+919876543210", listOf("VERIFY ABCD", "2345 is your code"), "VERIFY", 0, id)!!
+        assertEquals(Heard("+919876543210", "VERIFY ABCD2345 is your code", "1970-01-01T00:00:00Z", id, 0), one)
+        assertNull(NumberReceiver.heard("+91", listOf("Your bank: verify ABCD2345"), "VERIFY", 0, id))
+        assertNull(NumberReceiver.heard(null, listOf("VERIFY ABCD2345"), "VERIFY", 0, id))
+        assertNull(NumberReceiver.heard("", listOf("VERIFY ABCD2345"), "VERIFY", 0, id))
+        assertNull(NumberReceiver.heard("+91", emptyList(), "VERIFY", 0, id))
+        assertNull(NumberReceiver.heard("+91", listOf("VERIFY ABCD2345", null), "VERIFY", 0, id))
+        assertNull(NumberReceiver.heard("+91", listOf("VERIFY ABCD2345"), "VERIFY", 0, "bad id"))
+    }
+
+    @Test
+    fun nr11AtMostTwentyNoneOlderThanADay() {
+        fun at(ms: Long) = Heard("+91", "VERIFY ABCD2345", NumberReceiver.utc(ms), "req-$ms-000000000000", ms)
+        val many = (1L..21L).fold(emptyList<Heard>()) { kept, n -> NumberReceiver.keep(kept, at(n), 100) }
+        assertEquals(20, many.size)
+        assertEquals(2L, many.first().heardMs) // the oldest went
+        assertEquals(listOf(5L, 9L), NumberReceiver.keep(listOf(at(9)), at(5), 100).map { it.heardMs })
+        assertTrue(NumberReceiver.keep(listOf(at(0)), null, NumberReceiver.KEEP_MS).isEmpty())
+        assertEquals(1, NumberReceiver.keep(listOf(at(1)), null, NumberReceiver.KEEP_MS).size)
+        // The clock is behind the time the messages were heard (a restart, a clock set back): every one is kept.
+        assertEquals(listOf(50L, 60L), NumberReceiver.keep(listOf(at(50), at(60)), null, 10).map { it.heardMs })
+    }
+
+    @Test
+    fun nr12WhatEachAnswerMeansForTheMessage() {
+        fun code(c: String, status: Int = 417) = Reply.Answer(status, fields = mapOf("code" to c))
+        assertEquals(Handed.SENT, NumberReceiver.handed(Reply.Answer(200, fields = mapOf("ok" to "true", "request_id" to id))))
+        assertEquals(Handed.KEEP, NumberReceiver.handed(Reply.Answer(200)))
+        for (reply in listOf(Reply.NoConnection("timeout"), Reply.Unsafe("pin"), Reply.Answer(502), Reply.Answer(429), code("in_progress", 409), Reply.Answer(408))) {
+            assertEquals(reply.toString(), Handed.KEEP, NumberReceiver.handed(reply))
+        }
+        assertEquals(Handed.REGISTER, NumberReceiver.handed(code("receiver_key_needed", 403)))
+        assertEquals(Handed.REGISTER, NumberReceiver.handed(code("receiver_signature_bad", 403)))
+        assertEquals(Handed.STOP, NumberReceiver.handed(code("not_allowed", 403)))
+        assertEquals(Handed.STOP, NumberReceiver.handed(Reply.Answer(401)))
+        for (c in listOf("receiver_signature_needed", "request_id_mismatch", "request_id_needed")) assertEquals(c, Handed.DROP, NumberReceiver.handed(code(c)))
+    }
+
+    @Test
+    fun nr13OnlyTheCount() {
+        assertNull(NumberReceiver.waitingWords(0))
+        assertEquals("1 message waits to be handed over.", NumberReceiver.waitingWords(1))
+        assertEquals("3 messages wait to be handed over.", NumberReceiver.waitingWords(3))
+    }
 }

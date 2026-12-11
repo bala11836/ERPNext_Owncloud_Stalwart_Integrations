@@ -29,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -186,7 +187,37 @@ class ReceiverScreenTest {
         compose.onNodeWithText(text, substring = true).also { runCatching { it.performScrollTo() } }.assertIsDisplayed()
     }
 
-    private fun show(palette: Palette = Palettes.LIGHT, on: ServerReceiver = server) = compose.setContent { ErpTheme(palette) { ReceiverScreen(on, onLeave = { left.incrementAndGet() }) } }
+    private fun show(palette: Palette = Palettes.LIGHT, on: ServerReceiver = server, allowed: Boolean = false) =
+        compose.setContent { ErpTheme(palette) { ReceiverScreen(on, onLeave = { left.incrementAndGet() }, allowedNow = { allowed }) } }
+
+    @Test
+    fun withoutThePermissionTheTapAndTheRestrictedStepsAreShown() {
+        show()
+        shown(NumberReceiver.NOT_ALLOWED)
+        shown("send and view SMS messages")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(NumberReceiver.ALLOW) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        shown(NumberReceiver.RESTRICTED_STEPS[2])
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(NumberReceiver.OPEN_SETTINGS) and hasClickAction()).fetchSemanticsNodes().size == 1 }
+    }
+
+    @Test
+    fun withThePermissionNothingIsAskedAndOnlyTheCountIsShown() {
+        ReceiverInbox.canSend = { false }
+        ReceiverInbox.now = { 1_000_000L }
+        ReceiverInbox.word = { "VERIFY" }
+        ReceiverInbox.follow(RuntimeEnvironment.getApplication(), listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
+        ReceiverInbox.heard(RuntimeEnvironment.getApplication(), "+919876543210", listOf("VERIFY ABCD2345"))
+        try {
+            show(allowed = true)
+            shown(NumberReceiver.TESTING)
+            shown("1 message waits to be handed over.")
+            assertEquals(0, compose.onAllNodesWithText(NumberReceiver.ALLOW).fetchSemanticsNodes().size)
+            assertEquals(0, compose.onAllNodesWithText("+919876543210", substring = true).fetchSemanticsNodes().size)
+            assertEquals(0, compose.onAllNodesWithText("ABCD2345", substring = true).fetchSemanticsNodes().size)
+        } finally {
+            ReceiverInbox.forget(RuntimeEnvironment.getApplication())
+        }
+    }
 
     private fun checkAgainShown() = compose.onAllNodes(hasText("Check again") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
 

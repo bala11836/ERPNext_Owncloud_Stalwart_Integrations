@@ -35,6 +35,15 @@ import java.util.Base64
  * |      |                     | any case (ASCII only), at most 500 characters                  | letter outside the alphabet: not ours, never sent   |
  * | NR9  | refusals            | each receiver code its plain words and what the app does next  | an unknown code: the general answer's words         |
  * |      |                     | by itself (set the key up again, wait, stop and read again)    | (`HrRead.why`), never a guess                       |
+ * | NR10 | an SMS heard        | one sender, its parts joined in order, ours ([ours]): kept     | no sender, no text, not ours: dropped on the spot,  |
+ * |      |                     | with its own request ID and the time it arrived                | nothing kept or counted                             |
+ * | NR11 | what waits          | at most 20, none older than 24 hours (the server matches late  | the 21st: the oldest goes; past 24 h: gone          |
+ * |      |                     | messages up to 24 h); oldest first; the same ID on every try;  |                                                     |
+ * |      |                     | a clock now behind the time heard (a restart): kept            |                                                     |
+ * | NR12 | a hand-over answer  | 2xx ok: sent (gone); no connection, 5xx, 429, in_progress, an  | a refusal no resend can mend (an old app, a request |
+ * |      |                     | unsafe connection: kept, sent again by itself with the same ID;| ID refused): dropped; not a receiver now: kept      |
+ * |      |                     | an unknown key: set up again, then the same message again      | until the grant goes (then everything goes)         |
+ * | NR13 | the screen's count  | "1 message waits to be handed over." / "2 messages wait ..."   | 0: nothing said; never a sender or a text           |
  */
 
 /** What the app does by itself after an answer (no person taps "Try again" where sending again is safe). */
@@ -54,6 +63,12 @@ enum class ReceiverNext {
     /** Stop: only a person can change this (update the app, another phone). */
     STOP,
 }
+
+/** NR10: one SMS of ours waiting to be handed over: exactly as it arrived, its own request ID, and when it arrived (ms). */
+data class Heard(val sender: String, val text: String, val receivedAt: String, val requestId: String, val heardMs: Long)
+
+/** NR12: what one hand-over's answer means for the message. */
+enum class Handed { SENT, KEEP, DROP, REGISTER, STOP }
 
 /** One answer in the person's words, and what the app does next by itself. */
 data class ReceiverSaid(val ok: Boolean, val words: String, val next: ReceiverNext)
@@ -211,7 +226,61 @@ object NumberReceiver {
         return !(after in 'A'..'Z' || after in 'a'..'z' || after in '0'..'9')
     }
 
-    const val ON = "This phone receives number checks and checks in by itself."
+    /** The server's fixed word (`WORD`), used until a check-in answer gives it. */
+    const val WORD = "VERIFY"
+    const val MOST_WAITING = 20
+    const val KEEP_MS = 24 * 3_600_000L
+
+    /**
+     * NR10: one broadcast's message: one [sender] and its [parts] in order. Kept only when it is ours ([ours]); every
+     * other message is dropped here, never kept, logged or counted. [requestId] is the message's own, for every try.
+     */
+    fun heard(sender: String?, parts: List<String?>, word: String, nowMs: Long, requestId: String): Heard? {
+        if (sender.isNullOrEmpty() || parts.isEmpty() || parts.any { it == null }) return null
+        val text = parts.joinToString("")
+        if (!ours(text, word) || !Requests.valid(requestId)) return null
+        return Heard(sender, text, utc(nowMs), requestId, nowMs)
+    }
+
+    /** NR11: what waits, oldest first: [new] added, at most [MOST_WAITING], none older than [KEEP_MS]. */
+    fun keep(waiting: List<Heard>, new: Heard?, nowMs: Long): List<Heard> =
+        // A clock now behind the time heard (a negative age) keeps them.
+        (waiting + listOfNotNull(new)).filter { nowMs - it.heardMs < KEEP_MS }.sortedBy { it.heardMs }.takeLast(MOST_WAITING)
+
+    /** NR12: a hand-over's answer. */
+    fun handed(reply: Reply): Handed {
+        if (reply is Reply.Answer && reply.status in 200..299) return if (reply.fields["ok"] == "true") Handed.SENT else Handed.KEEP
+        if (reply is Reply.Unsafe || reply is Reply.NoConnection) return Handed.KEEP
+        if ((reply as Reply.Answer).fields["code"] == "in_progress" || reply.status == 408 || reply.status == 409) return Handed.KEEP
+        return when (refused(reply).next) {
+            ReceiverNext.REGISTER -> Handed.REGISTER
+            ReceiverNext.LATER, ReceiverNext.NONE -> Handed.KEEP
+            ReceiverNext.REREAD -> Handed.STOP
+            ReceiverNext.STOP -> Handed.DROP
+        }
+    }
+
+    /** NR13: how many wait, never what. */
+    fun waitingWords(count: Int): String? = when {
+        count <= 0 -> null
+        count == 1 -> "1 message waits to be handed over."
+        else -> "$count messages wait to be handed over."
+    }
+
+    const val ANDROID_WORDS = "Android's question says \"send and view SMS messages\". This app never sends a message and never reads your older ones."
+    const val ALLOW = "Allow messages"
+    const val NOT_ALLOWED = "This phone cannot hand over any message yet: the app may not receive text messages."
+    const val RESTRICTED_TITLE = "If Android says \"Restricted setting\""
+    val RESTRICTED_STEPS = listOf(
+        "Tap Allow messages once. If Android says \"Restricted setting\", tap OK.",
+        "Tap Open this app's settings.",
+        "Tap the three dots at the top right, then Allow restricted settings, and confirm with your PIN or fingerprint.",
+        "Come back here and tap Allow messages again. Tap Allow.",
+    )
+    const val OPEN_SETTINGS = "Open this app's settings"
+
+    // Plain truth until the background check-in exists (cleanup 3.58 b): nothing goes while the app is closed or locked.
+    const val ON = "Switched on. Keep this app open on this phone: messages are handed over while it is open."
     const val TESTING = "Switched on. The admin still sends this phone its test message."
     const val KEY_AGAIN = "The company system did not know this phone's receiver key. The app is setting up a new one by itself."
     const val CLOCK = "This phone's clock is wrong. Open the phone's Settings, then Date and time, and switch on automatic date and time. The app checks in again by itself."

@@ -168,7 +168,11 @@ class Account(
      */
     @Volatile
     var granted: List<Grant> = emptyList()
-        private set
+        private set(value) {
+            field = value
+            // S6 (b88): the SMS listener follows every start answer, wipe and ending of the sign-in (ReceiverInbox).
+            ReceiverInbox.follow(app, value)
+        }
 
     /** Goes up with every start answer that set [granted]: a reading on an alert that began before one is dropped. */
     private var grantedBy = 0L

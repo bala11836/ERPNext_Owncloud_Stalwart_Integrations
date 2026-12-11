@@ -8,8 +8,11 @@ under `example.com` (tools/prepare_runtime.py rewrites that to the deployment's 
 accepting any other domain. A Frappe upgrade that changes either check: copy the new text here and run this again.
 """
 import ast
+import json
 import pathlib
 import re
+import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -37,19 +40,19 @@ def validate_email_domain(name, email, in_test=False):
         raise InvalidEmailAddressError(f"{email} is not a valid email address.")
 
 
-def qa_domain():
+def qa_domain(folder=HR):
     """face_phone.QA_DOMAIN, read from the source (face_phone needs Frappe to import)."""
-    tree = ast.parse((HR / 'face_phone.py').read_text(encoding='utf-8'))
+    tree = ast.parse((folder / 'face_phone.py').read_text(encoding='utf-8'))
     return next(node.value.value for node in tree.body if isinstance(node, ast.Assign)
                 and any(getattr(t, 'id', None) == 'QA_DOMAIN' for t in node.targets))
 
 
-def made_addresses():
+def made_addresses(folder=HR):
     """Every test-account address our code makes on a site, one example of each."""
-    domain = qa_domain()
+    domain = qa_domain(folder)
     found = {'load test': f'fake-load-supervisor01@{domain}', 'seed': f'fake-staff01@{domain}'}
     for module in ('integration_tests.py', 'face_queue_integration_tests.py'):
-        text = (HR / module).read_text(encoding='utf-8')
+        text = (folder / module).read_text(encoding='utf-8')
         domains = re.findall(r"\{label\}@([a-z0-9.-]+)'", text)
         assert domains, module
         found.update({f'{module} {i}': f'ft0123456789-a@{d}' for i, d in enumerate(domains)})
@@ -69,11 +72,28 @@ class TestAccountDomain(unittest.TestCase):
                 self.assertEqual(EMAIL_MATCH_PATTERN.fullmatch(address).group(0), address)
 
     def test_no_test_account_is_rewritten_by_the_runtime_render(self):
-        render = (ROOT / 'tools/prepare_runtime.py').read_text(encoding='utf-8')
-        self.assertIn("replacements = {'example.com':profile['domain']}", render, 'the render rewrites example.com')
+        """tools/render_runtime.render on a temporary copy, with each example profile moved to a sample domain and its
+        host names (the replacements tools/prepare_runtime.py passes): the test domains come out unchanged."""
+        sys.path.insert(0, str(ROOT / 'tools'))
+        from render_runtime import render
+        rewritten = next(p for p in sorted(HR.glob('*.py')) if 'example.com' in p.read_text(encoding='utf-8'))
+        for name in ('runtime.example.json', 'test-runtime.example.json'):
+            profile = json.loads((ROOT / 'deployment' / name).read_text(encoding='utf-8'))
+            domain = 'tenant-sample.test'
+            hosts = {k: v.replace('example.com', domain) for k, v in (profile.get('hosts') or {}).items()}
+            replacements = {k + '.example.com': v for k, v in hosts.items()}
+            replacements.update(profile.get('public_replacements') or {})
+            with self.subTest(profile=name), tempfile.TemporaryDirectory() as folder:
+                out = pathlib.Path(folder) / 'rendered'
+                render(ROOT, out, {'domain': domain, 'public_replacements': replacements})
+                built = out / 'erpnext_drive_integrations/custom_hr'
+                self.assertNotIn('example.com', (built / rewritten.name).read_text(encoding='utf-8'),
+                                 'the render did rewrite example.com')
+                self.assertEqual(made_addresses(built), made_addresses())
+                self.assertIn("return f'{PREFIX}{i:02d}@{face_phone.QA_DOMAIN}'",
+                              (built / 'load_test.py').read_text(encoding='utf-8'))
         for what, address in made_addresses().items():
             with self.subTest(what=what):
-                self.assertNotIn('example.com', address)
                 self.assertTrue(address.endswith('example.net'), address)
 
     def test_the_stand_in_domain_is_the_reserved_one(self):

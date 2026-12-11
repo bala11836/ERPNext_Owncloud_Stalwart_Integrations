@@ -16,10 +16,14 @@ discussion that led to a decision is not repeated here.
   one under the real domain on a deployed site. `example.net` is reserved (RFC 2606) and the render leaves it alone.
 - **Not weakened:** the stand-in still works only on a marked test copy (tier `test` and `cloud_test_copy`) and only
   for addresses ending in `@attendance-qa.example.net`; a production profile that sets it is refused as before.
-  Accounts made at the old `.invalid` domain (none can be made on 16.63.1) are no longer made-up accounts, so the
-  stand-in ignores them.
+  Accounts made earlier at the old `.invalid` domain (none can be made on 16.63.1, but an older Frappe could) are no
+  longer made-up accounts: the stand-in ignores them, and the made-up workers there are not sent to a stand-in phone.
+  `load_test.remove_keys` still closes load accounts left at the old domain (`fake-load-supervisorNN@`, key taken,
+  account disabled), on a marked test copy only (the stand-in's own gate, `face_phone.test_copy`). Any other old
+  account (the seed's) is removed by hand on the test site, if one exists.
 - **Where:** `custom_hr/face_phone.py` (`QA_DOMAIN`), `custom_hr/load_test.py`, `custom_hr/integration_tests.py`,
-  `custom_hr/face_queue_integration_tests.py`, `custom_hr/README.md`, `docs/sop/load-test.md`; tests
+  `custom_hr/face_queue_integration_tests.py`, `custom_hr/README.md`, `docs/sop/load-test.md`; tests (the render
+  check runs `tools/render_runtime.render` with both example profiles)
   `tests/test_test_account_domain.py`, `tests/test_custom_hr_load_and_payslips.py`. The private seed tool makes its
   accounts at the new domain too.
 

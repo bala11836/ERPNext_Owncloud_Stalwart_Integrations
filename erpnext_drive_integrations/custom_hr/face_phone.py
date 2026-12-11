@@ -50,7 +50,7 @@ TEST_STAND_IN_OLD = 'custom_hr_face_test_stand_in'  # the first form (true/false
 STAND_IN_MAX_HOURS = 8
 # The made-up accounts of the private seed tool and the load test (no real person). P220: on `example.net`, a reserved
 # name (RFC 2606) that Frappe 16.63.1 accepts for a new User (User.validate_email_domain refuses `.invalid` outside
-# tests) and that the runtime render leaves alone (tools/prepare_runtime.py rewrites `example.com`, never this).
+# tests) and that the runtime render leaves alone (tools/render_runtime.py rewrites the placeholder `.com` domain only).
 QA_DOMAIN = 'attendance-qa.example.net'
 STAND_IN_CODE = 'test_stand_in'
 STAND_IN_GONE = 'The test stand-in for the hardware check is off; a made-up phone keeps nothing.'

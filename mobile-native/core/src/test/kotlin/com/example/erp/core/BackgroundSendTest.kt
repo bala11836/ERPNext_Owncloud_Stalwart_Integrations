@@ -36,14 +36,19 @@ class BackgroundSendTest {
         }
     }
 
-    private class Run(val end: PassEnd, val answers: List<JobAnswer>, val tried: List<String>, val dropped: List<String>)
+    private class Run(val end: PassEnd, val answers: List<JobAnswer>, val tried: List<String>, val dropped: List<String>, val later: List<String>)
 
     private fun run(items: List<Pending>, server: Transport, now: Long = t0 + 60_000, markOk: Boolean = true): Run {
         val answers = mutableListOf<JobAnswer>()
         val tried = mutableListOf<String>()
         val dropped = mutableListOf<String>()
-        val end = BackgroundSend.pass(me, items, server, ClockMark(now, 0, -1), 0, { tried += it.id; markOk }, { answers += it }, { dropped += it })
-        return Run(end, answers, tried, dropped)
+        val later = mutableListOf<String>()
+        // Every copy made at t0 on boot 3; the phone's wall clock now says nothing true (0): only the time since boot ages.
+        val copies = items.map { if (it.mark == null) it.copy(mark = ClockMark(t0, 0, 3)) else it }
+        val end = BackgroundSend.pass(me, copies, server, ClockMark(0, now - t0, 3), 0, { tried += it.id; markOk }, { answers += it }) { id, forGood ->
+            if (forGood) dropped += id else later += id
+        }
+        return Run(end, answers, tried, dropped, later)
     }
 
     private fun ok(vararg fields: Pair<String, String?>) = Reply.Answer(200, fields = mapOf(*fields))
@@ -201,8 +206,8 @@ class BackgroundSendTest {
         val server = Server()
         val r = run(listOf(checkIn()), server, now = t0 + Outbox.ONE_DAY_MS + 1)
         assertTrue(server.calls.isEmpty())
-        assertEquals(JobAnswer.Kind.TOO_OLD, r.answers.single().kind)
-        assertEquals(Outbox.tooOldWords(checkIn()), BackgroundSend.told(r.answers.single(), checkIn()).sentence)
+        assertTrue("never answered too old by the job: the open app decides", r.answers.isEmpty())
+        assertEquals("its copy goes for good", listOf("req-0000000000000001"), r.dropped)
         assertEquals("a store that cannot be written stops the pass", PassEnd.STOPPED, run(listOf(checkIn()), Server(), markOk = false).end)
     }
 
@@ -212,8 +217,8 @@ class BackgroundSendTest {
         val old = t0 + Outbox.ONE_DAY_MS + 1
         val heldBehind = checkIn(id = "req-0000000000000011", offline = false).copy(madeAt = t0 - 1)
         val r = run(listOf(heldBehind, checkIn().copy(madeAt = t0)), Server(), now = old)
-        assertEquals(listOf("req-0000000000000011", "req-0000000000000001"), r.answers.map { it.id })
-        assertTrue(r.answers.all { it.kind == JobAnswer.Kind.TOO_OLD })
+        assertEquals(listOf("req-0000000000000011", "req-0000000000000001"), r.dropped)
+        assertTrue(r.answers.isEmpty())
         val tried = run(listOf(checkIn(tried = true)), Server(), now = old)
         assertEquals("tried: the open app asks request_status first; only its copy goes", listOf("req-0000000000000001"), tried.dropped)
         assertTrue(tried.answers.isEmpty())
@@ -221,7 +226,20 @@ class BackgroundSendTest {
         val made = ClockMark(t0, 1_000, 3)
         val copy = checkIn().copy(mark = made)
         assertEquals(t0 + Outbox.ONE_DAY_MS, BackgroundSend.ageNow(copy, ClockMark(t0 - 99_999, 1_000 + Outbox.ONE_DAY_MS, 3)))
-        assertEquals("after a restart: the phone's clock", 5L, BackgroundSend.ageNow(copy, ClockMark(5, 10, 4)))
+        assertNull("after a restart: not judged by the job", BackgroundSend.ageNow(copy, ClockMark(5, 10, 4)))
+        assertNull("an unknown boot", BackgroundSend.ageNow(copy.copy(mark = ClockMark(t0, 1_000, -1)), ClockMark(t0, 2_000, -1)))
+        assertNull("no clocks", BackgroundSend.ageNow(checkIn(), ClockMark(t0, 2_000, 3)))
+    }
+
+    /** J11 (recheck of 04e0ff7d): a copy made before a restart is not sent and goes, not for good (the open app copies it again). */
+    @Test
+    fun j11_aCopyFromBeforeARestartGoesNotForGood() {
+        val server = Server()
+        val r = run(listOf(checkIn().copy(mark = ClockMark(t0, 0, 2)), checkIn(id = "req-0000000000000009").copy(mark = ClockMark(t0, 0, -1))), server)
+        assertTrue(server.calls.isEmpty())
+        assertEquals(listOf("req-0000000000000001", "req-0000000000000009"), r.later)
+        assertTrue(r.dropped.isEmpty())
+        assertTrue(r.answers.isEmpty())
     }
 
     /** J20 (B2): a team mark refused for good: its copy goes; a revoked phone sends no other team mark. */
@@ -256,7 +274,9 @@ class BackgroundSendTest {
     fun u1_eachAnswerBecomesTheOpenAppsToldLine() {
         val item = checkIn()
         assertEquals(Told(item.id, Outbox.doneWords(item), true), BackgroundSend.told(JobAnswer(item.id, JobAnswer.Kind.HAD_IT), item))
-        val refusal = BackgroundSend.told(JobAnswer(item.id, JobAnswer.Kind.ANSWERED, Outcome.NOT_ALLOWED, null, "You may not."), item)
-        assertEquals(Told(item.id, "Not accepted: Check in at Site A. You may not.", false), refusal)
+        // Only the code is kept under the key without a fingerprint: the line is the app's own, never the server's words.
+        val refusal = BackgroundSend.told(JobAnswer(item.id, JobAnswer.Kind.ANSWERED, Outcome.NOT_ALLOWED, null), item)
+        assertFalse(refusal.ok)
+        assertTrue(refusal.sentence, refusal.sentence.startsWith("Not accepted: Check in at Site A."))
     }
 }

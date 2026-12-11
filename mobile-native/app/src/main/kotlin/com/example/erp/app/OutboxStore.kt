@@ -364,7 +364,7 @@ class OutboxStore private constructor(private val app: Context) {
             // A copy whose item went by a way that took no copy with it (or whose removal could not be written): it goes.
             if (mine == null) SendBox.remove(app, id) else if (tried) markTried(mine)
         }
-        SendBox.tidy(app)
+        SendBox.tidy(app, here.map { it.id }.toSet())
         // Kept before the token came (or a copy that could not be written then): copied now. Not a step whose photo is
         // only its file's name here (it is copied when kept, with its photo).
         val have = SendBox.ids(app).orEmpty().map { it.first }.toSet()

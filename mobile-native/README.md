@@ -334,20 +334,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `core` `BackgroundSend`, path table J0-J20, L2-L6, N1, U1; app `SendSafe`, `SendJob`): the platform's own job
   scheduler (no new library, no new permission) runs one send pass when a validated network is there, after the same
   random 0 to 60 s as a network's return, and on Google's `send_wake` when Google's services are there (nothing depends
-  on them). Every item the outbox keeps has a send copy, exactly what it sends (a team mark's photos and a task step's
-  proof photo included, never the words a screen shows), each in its own sealed file, only while it waits: it goes the
-  moment it is settled, discarded or too old. The job sends what the send-only token takes today: an offline own
+  on them). While a token is held for the person, every item the job may send has a send copy, exactly what it sends (a
+  team mark's photos and a task step's proof photo included, never the words a screen shows), each in its own sealed
+  file, only while it waits: it goes the moment it is settled or discarded. A copy too old, refused for good or not one
+  the job may send goes for good (the open app decides); one made before a restart goes and is copied again by the open
+  app. The job sends what the send-only token takes today: an offline own
   check-in and a team mark (`face_sync`; the open app sends it again under the same ID at its next opening to read the
   answer per capture). An offline check-out, `self_correct` and one's own task add / start / wait / done go once they
-  carry their late signature; an online check-in or check-out and `save_capture` are not taken by the token, so their
-  copies wait for the open app. Each goes with the token in `X-Unformat-Send-Token` alone (never `Authorization`, a
+  carry their late signature; an online check-in or check-out and `save_capture` are not taken by the token, so they
+  are never copied. Each goes with the token in `X-Unformat-Send-Token` alone (never `Authorization`, a
   cookie or the waiting check-in's header), asks `request_status` first after a lost answer, follows Retry-After and
   the busy hold, and runs one at a time with the open app's sending. The token and the copies are sealed with a second
   key in the chip that needs no fingerprint (StrongBox where the phone has it; deleted when the chip did not make it in
   hardware, AES-256 and without a fingerprint; usable only after the first unlock since a restart). Every wipe takes that
   safe, its copies, its key and the job: sign-out, the lock's key erased or destroyed, a new lock key, `no_access`,
-  `account_disabled`. The server's ending of the sign-in (a sign-out for safety too) takes the token only; a refused
-  token stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
+  `account_disabled`, and the server's ending of the sign-in (a sign-out for safety too). A refused token takes the
+  token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83; the private plan
   `native-app-background-send-plan-2026-12-06.md`.

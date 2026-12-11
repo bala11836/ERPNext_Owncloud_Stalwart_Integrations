@@ -1472,6 +1472,7 @@ class PhoneFacesTest {
             val copy = com.example.erp.app.SendBox.items(app)!!.items.single()
             assertEquals(com.example.erp.core.TeamOffline.syncArgs(PhoneFaces.deviceId(app), mark), copy.args)
             assertEquals("aged from the mark's own time", mark.takenAtMs, copy.madeAt)
+            assertEquals("its clocks are the proven time, never the phone's wall clock", PhoneFaces.provenNowMs(app), copy.mark!!.wallMs)
             val s = Server()
             s.on(FacePhone.STATUS, { Reply.Answer(403, "x", mapOf("code" to "phone_revoked")) })
             PhoneFaces.refusedFace(app, Reply.Answer(403, "x", mapOf("code" to "phone_revoked")))

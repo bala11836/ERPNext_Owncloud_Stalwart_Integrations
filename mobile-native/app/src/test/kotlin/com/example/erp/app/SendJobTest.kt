@@ -35,12 +35,18 @@ class SendJobTest {
     private val calls = mutableListOf<Triple<String, String, Map<String, String?>>>()
     private var reply: (String) -> Reply = { Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
 
+    /** The phone's clocks, steady on one boot (Robolectric has no boot count, which J11 treats as a restart). */
+    private val steady = com.example.erp.core.ClockMark(System.currentTimeMillis(), 50_000, 3)
+    private var phoneClock: (Context) -> com.example.erp.core.ClockMark = SendJob.clock
+
     private fun item(id: String = "req-0000000000000001", doc: String = "own|SITE-A|2026-12-06") =
-        Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A", doc, "in", me, System.currentTimeMillis() - 60_000, com.example.erp.core.Outbox.ONE_DAY_MS)
+        Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A", doc, "in", me, System.currentTimeMillis() - 60_000, com.example.erp.core.Outbox.ONE_DAY_MS, mark = steady)
 
     @Before
     fun setUp() {
         SendSafe.chip = PlayedChip()
+        phoneClock = SendJob.clock
+        SendJob.clock = { steady }
         SendJob.lockKey = { true }
         SendJob.connect = { sendToken -> Transport { method, args, _ -> calls += Triple(sendToken, method, args); reply(method) } }
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { putString(PhoneLock.WRAPPED, "AAAA") }
@@ -52,6 +58,7 @@ class SendJobTest {
 
     @After
     fun tearDown() {
+        SendJob.clock = phoneClock
         SendSafe.wipe(app)
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
@@ -59,7 +66,7 @@ class SendJobTest {
     /** A fresh outbox for this test's application (the store is one per process). */
     private fun outbox(): OutboxStore {
         OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)
-        return OutboxStore.of(app).also { it.user = { me } }
+        return OutboxStore.of(app).also { store -> store.user = { me }; store.phoneClock = { steady } }
     }
 
     private fun pending() = app.getSystemService(JobScheduler::class.java).allPendingJobs
@@ -231,12 +238,73 @@ class SendJobTest {
         }
     }
 
+    /**
+     * R1 (recheck of 04e0ff7d): a copy the job dropped after a refusal for good does not come back at the open app's next
+     * offline run; its sealed item stays for the open app.
+     */
+    @Test
+    fun r1_aCopyDroppedForGoodIsNotCopiedAgainByTheNextRun() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            Session.lock()
+            reply = { Reply.Answer(403, "Not this.", mapOf("code" to "send_only")) }
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertTrue(SendBox.ids(app)!!.isEmpty())
+            Session.open(ByteArray(32) { 7 })
+            val silent = Transport { _, _, _ -> Reply.NoConnection("none") }
+            box.flush(silent, silent, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("the open app keeps it", 1, box.waiting.size)
+            assertTrue("no copy again", SendBox.ids(app)!!.isEmpty())
+            calls.clear()
+            SendJob.runOnce(app)
+            assertTrue("never sent again by the job", calls.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** J11: a copy made before a restart goes, not for good: the open app copies it again with its clocks then. */
+    @Test
+    fun j11_aCopyFromBeforeARestartIsCopiedAgainByTheOpenApp() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            box.phoneClock = { steady.copy(boot = 2) }
+            assertTrue(box.keep(item()))
+            Session.lock()
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertTrue("not sent", calls.isEmpty())
+            assertTrue(SendBox.ids(app)!!.isEmpty())
+            box.phoneClock = { steady }
+            Session.open(ByteArray(32) { 7 })
+            val silent = Transport { _, _, _ -> Reply.NoConnection("none") }
+            box.flush(silent, silent, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("copied again", listOf(item().id), SendBox.ids(app)!!.map { it.first })
+            assertEquals(steady, SendBox.items(app)!!.items.single().mark)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** U1: the job keeps only an answer's code, never the server's words. */
+    @Test
+    fun u1_aJobAnswerKeepsNoServerSentence() {
+        assertTrue(SendBox.keep(app, item()))
+        reply = { Reply.Answer(417, "Worker One is already in.", mapOf("code" to "already_checked_in")) }
+        SendJob.runOnce(app)
+        val kept = SendSafe.get(app, SendSafe.ANSWERS)!!
+        assertTrue(kept, "already_checked_in" in kept)
+        assertFalse(kept, "Worker One" in kept)
+    }
+
     /** B1: an issue the server refuses leaves no token and no copies. */
     @Test
     fun b1_aRefusedIssueTakesTheCopies() {
-        assertTrue(SendBox.keep(app, item()))
-        SendBox.forgetToken(app)
-        assertTrue(SendSafe.ready(app))
+        assertTrue("a day-old token: asked again", SendBox.keepToken(app, SendToken(token, me, 1L)))
         assertTrue(SendBox.keep(app, item()))
         SendJob.issue(app, me, Transport { _, _, _ -> Reply.Answer(403, "No.", mapOf("code" to "phone_only")) })
         assertNull(SendBox.token(app))
@@ -266,7 +334,7 @@ class SendJobTest {
     /** J20: a team mark is sent by the job; the open app sends it again under the same ID to read its first answer. */
     @Test
     fun j20_aTeamMarkGoesAndTheOpenAppReadsItsAnswer() {
-        val mark = Pending("req-0000000000000020", com.example.erp.core.TeamOffline.SYNC, mapOf("device_id" to "d", "request_id" to "req-0000000000000020", "complete" to "false", "captures" to "[{}]", "attempts" to "[]"), "", "team|W-1", "team|W-1", me, System.currentTimeMillis() - 60_000, 7 * com.example.erp.core.Outbox.ONE_DAY_MS)
+        val mark = Pending("req-0000000000000020", com.example.erp.core.TeamOffline.SYNC, mapOf("device_id" to "d", "request_id" to "req-0000000000000020", "complete" to "false", "captures" to "[{}]", "attempts" to "[]"), "", "team|W-1", "team|W-1", me, System.currentTimeMillis() - 60_000, 7 * com.example.erp.core.Outbox.ONE_DAY_MS, mark = steady)
         assertTrue(SendBox.keep(app, mark))
         reply = { Reply.Answer(200, fields = mapOf("captures" to "[]")) }
         assertEquals(PassEnd.DONE, SendJob.runOnce(app))

@@ -795,11 +795,13 @@ class AccountTest {
     fun bg1K9TheServersEndingTakesTheWholeSecondSafe() {
         for ((code, _) in SignIn.ENDING_CODES) Pretend().use { server ->
             OutboxStoreTest.newStore()
-            SendSafe.chip = PlayedChip()
+            val chip = PlayedChip()
+            SendSafe.chip = chip
             try {
                 val account = signedInAndOpen(server)
                 until("the start answer is used") { account.door is Door.In }
                 seedSecondSafe()
+                SendJob.plan(app)
                 OutboxStore.of(app).keep(waitingCheckIn())
                 server.requests.clear()
                 server.valid.clear()
@@ -810,6 +812,8 @@ class AccountTest {
                 assertNull("$code: the token goes", SendBox.token(app))
                 assertFalse("$code: B4: every copy goes too (the outbox keeps the unsent work)", SendSafe.has(app, SendSafe.ITEMS))
                 assertNotNull("$code: the unsent work stays in the sealed outbox", Safe(app).sealed(OutboxStore.NAME))
+                assertFalse("$code: the send key goes", chip.made)
+                assertTrue("$code: the job goes", app.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs.isEmpty())
             } finally {
                 SendSafe.wipe(app)
             }

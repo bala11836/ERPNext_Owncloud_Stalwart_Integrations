@@ -63,10 +63,12 @@ class SendSafeTest {
         SendSafe.wipe(app)
     }
 
+    private fun token() = assertTrue(SendBox.keepToken(app, SendToken("A".repeat(43), me, 1L)))
+
     private fun filled() {
         assertTrue(SendSafe.ready(app))
+        token()
         assertTrue(SendBox.keep(app, item()))
-        assertTrue(SendBox.keepToken(app, SendToken("A".repeat(43), me, 1L)))
         assertTrue(SendBox.keepOffset(app, 5))
     }
 
@@ -81,6 +83,9 @@ class SendSafeTest {
         assertTrue(SendSafe.ready(app))
         assertTrue(SendSafe.ready(app))
         assertEquals("one key", 0, chip.forgot)
+        assertFalse("no token held: no copy (B1)", SendBox.keep(app, item()))
+        token()
+        assertFalse("another person's: no copy", SendBox.keep(app, item().copy(user = "other@example.com")))
         assertTrue(SendBox.keep(app, item()))
         val raw = app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).getString(SendSafe.ITEMS, null)!!
         assertFalse("sealed: nothing readable in the file", raw.contains("SITE-A") || raw.contains(me))
@@ -125,6 +130,7 @@ class SendSafeTest {
     @Test
     fun j0_everyWaitingItemIsCopiedWholeAndGoesWhenSettledOrWiped() {
         assertTrue(SendSafe.ready(app))
+        token()
         val photo = "data:image/jpeg;base64,AAAA"
         val capture = item("req-c").copy(args = mapOf("payload" to "{\"offline\":true,\"photo\":\"$photo\",\"employee\":\"EMP-1\"}"))
         val sync = item("req-s").copy(method = com.example.erp.core.TeamOffline.SYNC, args = mapOf("device_id" to "d", "captures" to "[{\"photo\":\"$photo\"}]"))
@@ -141,7 +147,7 @@ class SendSafeTest {
         assertFalse(SendBox.items(app)!!.items.any { it.id == "req-c" })
         // A file left without its list entry (a stop in between) goes at the next tidy.
         assertTrue(SendSafe.putItem(app, "req-stray", "{}"))
-        SendBox.tidy(app)
+        SendBox.tidy(app, setOf("req-s", "req-t", "req-o"))
         assertEquals(3, folder.list()!!.size)
         SendSafe.wipe(app)
         assertFalse("every wipe takes them all", folder.exists())
@@ -180,14 +186,50 @@ class SendSafeTest {
         assertEquals(5L, SendBox.offset(app))
     }
 
+    /** R1 (recheck of 04e0ff7d): a copy dropped for good is never kept again until its item is settled, token or not. */
+    @Test
+    fun r1_aCopyDroppedForGoodStaysOutUntilItsItemIsSettled() {
+        filled()
+        assertTrue(SendBox.drop(app, item().id, forGood = true))
+        assertFalse("dropped for good: not copied again", SendBox.keep(app, item()))
+        SendBox.forgetToken(app)
+        token()
+        assertFalse("a new token does not bring it back", SendBox.keep(app, item()))
+        SendBox.tidy(app, setOf(item().id))
+        assertFalse("still kept by the open app: still out", SendBox.keep(app, item()))
+        assertTrue("settled: the mark goes", SendBox.remove(app, item().id))
+        assertTrue(SendBox.keep(app, item()))
+        assertTrue(SendBox.drop(app, item().id, forGood = false))
+        assertTrue("not for good (J11): copied again", SendBox.keep(app, item()))
+        assertTrue(SendBox.drop(app, item().id, forGood = true))
+        SendBox.tidy(app, emptySet())
+        assertTrue("its item gone: the mark goes at the next tidy", SendBox.keep(app, item()))
+    }
+
+    /** Recheck of 04e0ff7d: a copy and the token's end at once never leave a copy without its token. */
+    @Test
+    fun b1_aCopyRacingTheTokensEndLeavesNoCopyBehind() {
+        assertTrue(SendSafe.ready(app))
+        repeat(40) { i ->
+            token()
+            val forget = kotlin.concurrent.thread { SendBox.forgetToken(app) }
+            SendBox.keep(app, item("req-${1_000_000_000_000_000L + i}"))
+            forget.join()
+            assertNull(SendBox.token(app))
+            assertTrue("round $i: no copy without a token", SendBox.ids(app)!!.isEmpty())
+            assertTrue(java.io.File(app.noBackupFilesDir, "send-items").listFiles().orEmpty().isEmpty())
+        }
+    }
+
     @Test
     fun s1_onlyTheFourValues() {
         filled()
-        assertTrue(SendBox.answer(app, JobAnswer("req-0000000000000001", JobAnswer.Kind.ANSWERED, Outcome.SAVED, null, "Saved.")))
+        assertTrue(SendBox.answer(app, JobAnswer("req-0000000000000001", JobAnswer.Kind.ANSWERED, Outcome.SAVED, "saved")))
         val names = app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.keys
         assertEquals(setOf("wrapped", SendSafe.ITEMS, SendSafe.CLOCK, SendSafe.TOKEN, SendSafe.ANSWERS), names)
         assertTrue("answered: the item goes", SendBox.items(app)!!.items.isEmpty())
         assertEquals(listOf("req-0000000000000001"), SendBox.answers(app)!!.map { it.id })
+        assertFalse("only the code is kept, never words", "sentence" in SendSafe.get(app, SendSafe.ANSWERS)!!)
         val refused = runCatching { SendSafe.put(app, "erp-tokens", "x") }
         assertTrue("never the sign-in's tokens", refused.isFailure)
     }

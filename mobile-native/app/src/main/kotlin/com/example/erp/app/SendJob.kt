@@ -114,7 +114,7 @@ class SendJob : JobService() {
                     token.user, box.items, connect(token.token), clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },
                     answer = { SendBox.answer(context, it) },
-                    drop = { SendBox.drop(context, it) },
+                    drop = { id, forGood -> SendBox.drop(context, id, forGood) },
                 )
                 if (end == PassEnd.TOKEN_ENDED) SendBox.forgetToken(context)
                 // Nothing left: it is not planned again until the open app keeps something.

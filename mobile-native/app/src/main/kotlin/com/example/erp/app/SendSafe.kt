@@ -276,7 +276,8 @@ object SendBox {
 
     data class Items(val items: List<Pending>)
 
-    private data class Index(val ids: List<String> = emptyList(), val tried: Set<String> = emptySet())
+    /** [off]: IDs the job dropped for good (R1): never copied again until their item is settled. Content-free. */
+    private data class Index(val ids: List<String> = emptyList(), val tried: Set<String> = emptySet(), val off: Set<String> = emptySet())
 
     @Synchronized
     private fun index(context: Context): Index? {
@@ -301,10 +302,16 @@ object SendBox {
     @Synchronized
     fun ids(context: Context): List<Pair<String, Boolean>>? = index(context)?.let { i -> i.ids.map { it to (it in i.tried) } }
 
-    /** Keeps the send copy of [item] (exactly what it sends, never its words), once. False: not kept (no send key). */
+    /**
+     * Keeps the send copy of [item] (exactly what it sends, never its words), once, only while a token is held for its
+     * person (checked under this lock, so [forgetToken] never leaves one behind) and not one the job dropped for good (R1).
+     * False: not kept.
+     */
     @Synchronized
     fun keep(context: Context, item: Pending): Boolean {
+        if (token(context)?.user != item.user) return false
         val index = index(context) ?: return false
+        if (item.id in index.off) return false
         if (item.id in index.ids) return true
         if (!SendSafe.putItem(context, item.id, itemText(item.copy(what = "")))) return false
         if (write(context, index.copy(ids = index.ids + item.id, tried = if (item.tried) index.tried + item.id else index.tried))) return true
@@ -328,21 +335,28 @@ object SendBox {
     fun remove(context: Context, id: String): Boolean {
         val gone = SendSafe.removeItem(context, id)
         val index = index(context) ?: return gone
-        if (id !in index.ids) return gone
-        return write(context, Index(index.ids - id, index.tried - id)) && gone
+        if (id !in index.ids && id !in index.off) return gone
+        return write(context, Index(index.ids - id, index.tried - id, index.off - id)) && gone
     }
 
-    /** A phone the server revoked (`phone_revoked`, `face_part_not_granted`): no team mark of it goes in the background. */
+    /**
+     * A phone the server revoked (`phone_revoked`, `face_part_not_granted`): no team mark of it goes in the background,
+     * and none is copied again (R1).
+     */
     @Synchronized
     fun removeMethod(context: Context, method: String) {
-        for (item in items(context)?.items.orEmpty()) if (item.method == method) remove(context, item.id)
+        for (item in items(context)?.items.orEmpty()) if (item.method == method) drop(context, item.id, forGood = true)
     }
 
-    /** Files no listed copy names go (a stop between a file and the list). Only while the list can be opened. */
+    /**
+     * Files no listed copy names go (a stop between a file and the list); a dropped ID whose item is no longer [kept]
+     * goes from [Index.off]. Only while the list can be opened.
+     */
     @Synchronized
-    fun tidy(context: Context) {
+    fun tidy(context: Context, kept: Set<String>) {
         val index = index(context) ?: return
         SendSafe.keepOnlyItems(context, index.ids)
+        if (!kept.containsAll(index.off)) write(context, index.copy(off = index.off intersect kept))
     }
 
     /** U1: the job's answer: kept for the next unlock, then the item goes (only while it is still kept). */
@@ -355,8 +369,14 @@ object SendBox {
         return remove(context, answer.id)
     }
 
-    /** The job dropped a copy itself (a team mark past its limit: the open app's sender tells it). */
-    fun drop(context: Context, id: String): Boolean = remove(context, id)
+    /** The job dropped a copy itself; [forGood] (R1): never copied again until its item is settled. */
+    @Synchronized
+    fun drop(context: Context, id: String, forGood: Boolean): Boolean {
+        if (!remove(context, id)) return false
+        if (!forGood) return true
+        val index = index(context) ?: return false
+        return id in index.off || write(context, index.copy(off = index.off + id))
+    }
 
     /** The job's answers not yet told; null when they cannot be opened. */
     @Synchronized
@@ -397,20 +417,23 @@ object SendBox {
     @Synchronized
     fun forgetToken(context: Context) {
         SendJob.cancel(context)
-        SendSafe.remove(context, SendSafe.TOKEN)
-        SendSafe.remove(context, SendSafe.ITEMS)
+        // The copies first, then the token (a stop between leaves no copy without its token); R1's dropped IDs stay.
+        val off = index(context)?.off.orEmpty()
+        if (off.isEmpty() || !write(context, Index(off = off))) SendSafe.remove(context, SendSafe.ITEMS)
         SendSafe.keepOnlyItems(context, emptyList())
+        SendSafe.remove(context, SendSafe.TOKEN)
     }
 
     private fun indexText(index: Index): String = JSONObject()
         .put("ids", JSONArray(index.ids))
         .put("tried", JSONArray(index.tried.sorted()))
+        .put("off", JSONArray(index.off.sorted()))
         .toString()
 
     private fun parseIndex(text: String): Index? = try {
         val json = JSONObject(text)
         fun list(name: String) = json.getJSONArray(name).let { a -> (0 until a.length()).map { a.getString(it) } }
-        Index(list("ids"), list("tried").toSet())
+        Index(list("ids"), list("tried").toSet(), if (json.has("off")) list("off").toSet() else emptySet())
     } catch (e: JSONException) {
         null
     }
@@ -439,7 +462,7 @@ object SendBox {
     private fun answersText(answers: List<JobAnswer>): String = JSONArray().apply {
         for (a in answers) put(
             JSONObject().put("id", a.id).put("kind", a.kind.name).put("outcome", a.outcome?.name ?: JSONObject.NULL)
-                .put("code", a.code ?: JSONObject.NULL).put("sentence", a.sentence),
+                .put("code", a.code ?: JSONObject.NULL),
         )
     }.toString()
 
@@ -452,7 +475,6 @@ object SendBox {
                 JobAnswer.Kind.valueOf(o.getString("kind")),
                 if (o.isNull("outcome")) null else Outcome.valueOf(o.getString("outcome")),
                 if (o.isNull("code")) null else o.getString("code"),
-                o.getString("sentence"),
             )
         }
     } catch (e: JSONException) {

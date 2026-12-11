@@ -3089,6 +3089,9 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   moves shim to Microsoft's 2023 CA: the check must keep the old shim on a PC whose `db` has only the 2011 CA. **Loud**
   if a check cannot run (the binaries are kept and the journal says why); **silent** if grub's `source` or `regexp`
   change behaviour (the menu falls back to `current/` or `prev/`): the virtual test shows it.
+- **Tried** on 12 December 2026 in the virtual PC (OVMF, Secure Boot on, Microsoft's keys) with Debian's signed shim
+  16 and grub 2.12-9+deb13u4 (SBAT grub 7), taking grub 2.12-9 (SBAT grub 5) by update: staged, made current, started.
+  Debian's shim names `.vendor_cert` through the COFF string table (a long section name): read it from there.
 - **Tests:** `tests/test_thinclient_boot_files.py`; the virtual-PC run is in the pull request.
 
 ## Headscale (private network control server)

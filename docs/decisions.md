@@ -7844,8 +7844,11 @@ check themselves in keep their existing workflows.
   and made it current, and the start after that came from the new current set. A broken menu was tried twice, the
   stick fell back by itself and logged "did not start on this PC: kept the boot files before them". **Defect found
   and fixed:** shim names its `.vendor_cert` section through the COFF string table; the first version read no Debian
-  key and so kept every new grub (valid or not). With the fix, the image's grub and MokManager verify against the
-  shim's key, and a changed grub or an unrelated key do not.
+  key and so kept every new grub (valid or not). **Run again with the fix** (12 December 2026, image 8d2676d): the
+  update changed grub to another Debian-signed build (2.12-9, SBAT grub 5) and the menu; the PC's own `db` and SBAT
+  level accepted it, it was staged with the menu, made current at the good mark (the old grub kept in `prev/`), and
+  the next start came from it with Secure Boot on. A changed grub was refused ("not signed by the new shim's key"),
+  the menu went on alone, failed twice, fell back, and was not tried again.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`boot`, the move to current in `good`,
   `update`), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg`, `templates/stick-grub.cfg` and
   `templates/desktop-grub.cfg` (`tc_boot=`), `build_stick.sh`, `stick_manifest.py`, `customize.sh`, `thinclient.py`

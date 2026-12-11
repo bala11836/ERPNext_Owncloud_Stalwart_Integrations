@@ -153,10 +153,11 @@ object Outbox {
     /** I6. */
     const val WAITING = "Waiting to send"
 
-    /** I5, I6: said when an item is kept. */
-    /** P216 (`client_revoked`): kept in the outbox while the server does not take this app (attendance, team, tasks). */
-    const val PAUSED_KEPT = "The company has paused this app for now. It will be sent by itself when the pause ends."
+    /** P216 (`client_revoked`): kept in the outbox while the server does not take this app (attendance, tasks). An own
+     *  check-in kept online lives only for its place's minutes (OB12), so the sentence promises no more than that. */
+    const val PAUSED_KEPT = "The company has paused this app for now. It is sent by itself if the pause ends in time; this page will say what happened."
 
+    /** I5, I6: said when an item is kept. */
     const val KEPT = "Saved on this phone. It is sent by itself when there is signal, and done only once. It counts only when the company system answers."
 
     /** The safe could not take it: locked, or the phone's storage is full. */

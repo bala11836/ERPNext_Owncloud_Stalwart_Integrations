@@ -52,6 +52,10 @@ DEFAULTS = {
     'update_url': '',               # the stick's update address (https folder with latest.json); '' = no updates
     'update_max_kbps': 512,         # how fast the stick fetches an update (0: no limit), so a branch line is not taken
     'update_keyring_b64': '',       # the public key(s), base64 of a gpg keyring, that sign latest.json
+    # P222 (owner, 11 December 2026): a spare public key, its private half kept offline. Built into the same keyring, so
+    # an update signed with it is accepted; if the key above is lost or leaks, the spare signs the update that changes
+    # the keys, and no stick needs rewriting.
+    'update_spare_keyring_b64': '',
     'stick': False,                 # the image starts from a USB stick (P166): disk drivers in the start-up image
     # Wi-Fi drivers, firmware and the start-up password page. On by default (owner, 7 December 2026): a PC without a
     # cable showed a blank screen on a stick built without it.
@@ -105,6 +109,7 @@ DEFAULTS = {
     'settings': {
         'url': '',                   # the signed settings file's address (http or https; the signature is the check)
         'keyring_b64': '',           # base64 of the gpg keyring with the public key that signs it
+        'spare_keyring_b64': '',     # P222: a spare public key, private half offline; built into the same keyring
     },
     'support': {
         'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
@@ -270,13 +275,11 @@ def check_profile(profile):
     if not isinstance(s['update_max_kbps'], int) or isinstance(s['update_max_kbps'], bool) \
             or not 0 <= s['update_max_kbps'] <= 1000000:
         errors.append('update_max_kbps must be a whole number from 0 to 1000000')
-    if s['update_keyring_b64']:
-        try:
-            ok = isinstance(s['update_keyring_b64'], str) and len(base64.b64decode(s['update_keyring_b64'], validate=True)) <= 65536
-        except (ValueError, binascii.Error):
-            ok = False
-        if not ok:
-            errors.append('update_keyring_b64 must be base64 of a keyring up to 64 KB')
+    for name in ('update_keyring_b64', 'update_spare_keyring_b64'):
+        if s[name] and not _keyring_ok(s[name]):
+            errors.append(name + ' must be base64 of a keyring up to 64 KB')
+    if s['update_spare_keyring_b64'] and not s['update_keyring_b64']:
+        errors.append('update_spare_keyring_b64 needs update_keyring_b64 (the spare is kept beside the key in use)')
     if _count(errors, 'allowed_hosts', s['allowed_hosts']):
         for h in s['allowed_hosts']:
             if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
@@ -385,13 +388,11 @@ def check_profile(profile):
             errors.append('settings.url must be a plain http(s):// address of the signed settings file')
         if not st['keyring_b64']:
             errors.append('settings.url needs settings.keyring_b64 (the public key that signs the settings)')
-    if st['keyring_b64']:
-        try:
-            ok = isinstance(st['keyring_b64'], str) and len(base64.b64decode(st['keyring_b64'], validate=True)) <= 65536
-        except (ValueError, binascii.Error):
-            ok = False
-        if not ok:
-            errors.append('settings.keyring_b64 must be base64 of a keyring up to 64 KB')
+    for name in ('keyring_b64', 'spare_keyring_b64'):
+        if st[name] and not _keyring_ok(st[name]):
+            errors.append(f'settings.{name} must be base64 of a keyring up to 64 KB')
+    if st['spare_keyring_b64'] and not st['keyring_b64']:
+        errors.append('settings.spare_keyring_b64 needs settings.keyring_b64 (the spare is kept beside the key in use)')
     try:   # the operational part goes through the same checks as on the thin client
         tcsettings.check(operational(s))
     except tcsettings.SettingsError as exc:
@@ -447,6 +448,20 @@ def kernel_args(s, version, messages=False, stick=True):
         if not messages:
             args.append('systemd.journald.forward_to_console=1')
     return ' '.join(args)
+
+
+def _keyring_ok(value):
+    try:
+        return isinstance(value, str) and len(base64.b64decode(value, validate=True)) <= 65536
+    except (ValueError, binascii.Error):
+        return False
+
+
+def keyring_with_spare(main, spare):
+    """Base64 of one gpg keyring holding the key in use and the spare (P222): gpgv accepts a signature by either."""
+    if not spare:
+        return main
+    return base64.b64encode(base64.b64decode(main) + base64.b64decode(spare)).decode('ascii')
 
 
 def operational(s):
@@ -519,8 +534,8 @@ def build_env(s, version):
         'TC_TIMEZONE': s['timezone'],
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_WIFI': 'yes' if s['wifi'] else 'no',
-        'TC_UPDATE_KEYRING_B64': s['update_keyring_b64'],
-        'TC_SETTINGS_KEYRING_B64': s['settings']['keyring_b64'],
+        'TC_UPDATE_KEYRING_B64': keyring_with_spare(s['update_keyring_b64'], s['update_spare_keyring_b64']),
+        'TC_SETTINGS_KEYRING_B64': keyring_with_spare(s['settings']['keyring_b64'], s['settings']['spare_keyring_b64']),
         'TC_LANGUAGE': s['language'],
         'TC_TIME_WAIT': s['time_wait_seconds'],
         'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",

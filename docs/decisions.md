@@ -7605,6 +7605,28 @@ check themselves in keep their existing workflows.
   `test_thinclient_tailnet.py`; register THINCLIENT-6; guide `docs/guides/thin-clients.md`; SOP
   `docs/sop/thin-client-image.md` ("Upgrade a desktop set up before"). AI-assisted by Claude Code.
 
+### Thin client: older thin clients take newer settings files; spare signing keys in the image (P222, 11 December 2026)
+
+- **Why (owner, 11 December 2026):** "we built so many iterations literally we're stuck in this eternal build loop …
+  do you think this could be our last build". Two things could only be changed by writing every stick again:
+  - a thin client refused the whole signed settings file when it held a name the thin client did not know, so a new
+    setting (the Web app's sites) could only go out after every thin client had updated;
+  - each keyring held one public key: if the update or settings key were lost or leaked, every stick would need a new
+    image.
+- **Decision (owner: "yes add all four, go"):**
+  - on the thin client, names it does not know (at the top, inside a group, in a printer) are left out and listed in
+    the log and so in the support report; every known value keeps its checks, and a known group of the wrong type is
+    still refused; `sign_settings.py` and the profile check stay strict;
+  - the profile takes `update_spare_keyring_b64` and `settings.spare_keyring_b64`, built into the same keyrings as the
+    keys in use; the spares' private halves stay offline with the owner.
+- **Alternatives:** a version number in the settings file with per-version parts (more to keep in step, same effect);
+  the spare key only in the owner's safe with no public half in the image (useless: a stick could not check it).
+- **Replaces:** "unknown settings" refusals on the thin client (from "The image holds no operational values; they come
+  from a signed settings file", 7 December 2026), which stay for the signing tool and the profile.
+- **Where:** `tcsettings.merged`, `check`, `load_signed`; `rootfs/usr/local/sbin/thinclient-settings` (`load`);
+  `thinclient.py` (`keyring_with_spare`, `build_env`, the profile checks); `tests/test_thinclient_settings.py`; module
+  README (settings table); guide `docs/guides/thin-clients.md` section 4. AI-assisted by Claude Code.
+
 ### Thin client: our own sites may call the sign-in gate's private address (P193, 10 December 2026)
 
 - **Why:** the owner's HP, on the first image with the sign-in gate, showed the Drive's "We're having trouble

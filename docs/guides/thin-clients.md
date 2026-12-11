@@ -108,6 +108,18 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   signature, the last good copy kept; a rebuild is needed only for software, the settings address or the signing key.
   The per-device network key is never in the file or the image. A stick keeps its node's state, so the key is used once and removed; a lost or retired
   stick's node is removed by an administrator.
+- **A thin client takes a settings file written for a newer version** (P222, owner, 11 December 2026: "we're stuck in
+  this eternal build loop"; before: a name the thin client did not know made it refuse the whole file, so new settings
+  such as the Web app's sites waited until every thin client had updated). Names it does not know, at the top, inside a
+  group or in a printer, are left out and listed in its log line "left out settings this version does not know: …",
+  which the support report carries. Every value it does know is checked as before, and a known group of the wrong type
+  is still refused. The signing tool (`sign_settings.py`) and the profile check stay strict, so a typing mistake is
+  still caught before signing.
+- **A spare key for the updates and one for the settings** (P222, owner, 11 December 2026). The image's two keyrings
+  hold the key in use and a spare (`update_spare_keyring_b64`, `settings.spare_keyring_b64`); the spares' private
+  halves are kept offline by the owner (password manager), never on a server. A file signed by either is accepted. If
+  a key in use is lost or leaks, the spare signs the update that puts new keys in the image, and no stick is
+  rewritten; that update also takes the old key out.
 - **Wi-Fi is chosen from a list and typed once** (owner, 8 December 2026; replaces "typed at every start, kept in
   memory only", 6 December 2026). The page lists the networks in range after switching the card on, and names a card
   that cannot be used instead of an empty list. An accepted network is kept in the stick's vault: sealed to the PC's

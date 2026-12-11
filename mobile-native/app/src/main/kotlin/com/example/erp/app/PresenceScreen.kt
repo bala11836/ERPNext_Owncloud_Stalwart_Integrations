@@ -138,7 +138,8 @@ fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> 
     var version by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<Part<Incidents>?>(null) }
     var opened by remember(open) { mutableStateOf(open) }
-    LaunchedEffect(version) { read = withContext(Dispatchers.IO) { server.incidents() } }
+    // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+    LaunchedEffect(version) { read = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.incidents() } }
     val again: () -> Unit = { read = null; version++ }
     // A decision ended that the incident page on screen did not send (the tool was left and opened again meanwhile):
     // what was read is from before it landed, so nothing of it is shown and the list is read again first.
@@ -161,8 +162,9 @@ fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> 
     }
     Page(onLeave, "Away-day incidents") {
         when (val now = current) {
-            null -> Status(StatusKind.WAIT, "Reading the incidents from the server.")
-            is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = again)
+            null -> Status(StatusKind.WAIT, "Reading the incidents.")
+            is Part.Missing -> MissingRead(now.why, again)
+
             is Part.Shown -> {
                 Text("People absent or on leave who used the app that day. Decide each one on this phone, with a reason.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 if (now.value.list.isEmpty()) Notice(StatusKind.OK, "No incidents for you to decide.")
@@ -187,7 +189,7 @@ private fun IncidentPage(
     // A refusal said the incident on screen is out of date: only reading the list again is offered.
     var stale by remember(incident.name) { mutableStateOf(false) }
     // A fingerprint question is open ([asking]) or the decision is on its way ([onWay]; [PresenceIds.sending] says
-    // the same to a page opened again meanwhile): a second tap does nothing and Back waits.
+    // the same to a page opened again meanwhile): a second tap does nothing. Back waits only for [onWay] (b77).
     var asking by remember(incident.name) { mutableStateOf(false) }
     var onWay by remember(incident.name) { mutableStateOf(false) }
     // Read when asked, not when the page was drawn: two taps in one frame open one fingerprint question.
@@ -197,8 +199,9 @@ private fun IncidentPage(
     var sent by remember(incident.name) { mutableStateOf(false) }
     // Whether this page is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(incident.name) { AtomicBoolean(true) }
-    DisposableEffect(incident.name) { onDispose { shown.set(false) } }
-    val back = { if (!busy()) (if (sent) onFresh() else onBack()) }
+    DisposableEffect(incident.name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!(onWay || PresenceIds.sending)) (if (sent) onFresh() else onBack()) }
 
     fun send(what: Kept) {
         if (busy()) return

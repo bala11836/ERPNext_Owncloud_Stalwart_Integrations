@@ -22,7 +22,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,9 +30,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Access
+import com.example.erp.core.OtherApprovals
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
@@ -127,10 +129,14 @@ class AccessRequestsScreenTest {
 
     private fun json(row: Map<String, Any?>) = JSONObject().also { o -> row.forEach { (k, v) -> o.put(k, if (v is List<*>) JSONArray(v) else v ?: JSONObject.NULL) } }
 
+    /** b80: set, the list's read waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         when (method) {
             SignupChecks.PENDING -> {
                 pendingReads.incrementAndGet()
+                hang?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                 Reply.Answer(200, fields = mapOf("items" to if (listDamaged) "not a list" else JSONArray(items.map(::json)).toString())).also { pendingAnswers.incrementAndGet() }
             }
             SignupChecks.DETAIL -> {
@@ -219,13 +225,13 @@ class AccessRequestsScreenTest {
         shown("Worker A")
         // SC15: the design's order; a section without items is left out.
         assertTrue(top("To approve") < top("Waiting for the identity check"))
-        assertTrue(top("Waiting for the identity check") < top("Re-keys"))
+        assertTrue(top("Waiting for the identity check") < top("New phones"))
         absent("Approved, not on their phone yet")
         // Kind, state in mark and words, time left.
         shown("First phone")
         shown("Identity checked, waiting for you")
         shown("Has run out")
-        shown("Re-key check")
+        shown("New phone check")
         shown("Runs out 1 Jan 2030, 18:00")
         if (wide) shown("A request you open is shown here.")
         checkLayout("${palette.name} / the list")
@@ -249,7 +255,7 @@ class AccessRequestsScreenTest {
         if (!wide) {
             reach(compose.onNodeWithContentDescription("Back")).performClick()
             compose.waitForIdle()
-            shown("Re-keys")
+            shown("New phones")
         }
     }
 
@@ -305,7 +311,7 @@ class AccessRequestsScreenTest {
         val one = sent.single()
         assertEquals(SignupChecks.APPROVE, one.method)
         assertEquals(mapOf("name" to "PSR-A", "version" to "v1", "request_id" to one.id), one.args)
-        assertEquals("Approve ERP Mobile for Worker A on the phone they asked from.", signed.single())
+        assertEquals("Approve ${com.example.erp.core.AppName.shown(BuildConfig.APP_NAME)} for Worker A on the phone they asked from.", signed.single())
         compose.waitUntil(WAIT_MS) { pendingReads.get() > reads }
     }
 
@@ -343,12 +349,41 @@ class AccessRequestsScreenTest {
     }
 
     @Test
-    fun aReKeyConfirmationThisAppCannotMakeIsSaid() {
+    fun aReKeyIsConfirmedWithTheFingerprintAndSentOnce() {
         items = listOf(workerC + ("actions" to listOf("confirm_rekey", "refuse")))
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "name" to "PSR-C", "state" to "Approved", "kind" to "Re-key", "confirmer_role" to "project_manager", "version" to "v2"))
         show()
         tap("Worker C")
         shown("Reason: A new phone.")
-        shown(REKEY_NOT_HERE)
+        shown(SignupChecks.WHO_CONFIRMS)
+        shown(SignupChecks.SPEAK_FIRST)
+        tap("Confirm new phone with fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        val one = sent.single()
+        assertEquals(SignupChecks.CONFIRM_REKEY, one.method)
+        assertEquals(mapOf("name" to "PSR-C", "version" to "v1", "request_id" to one.id), one.args)
+        assertTrue(signed.single().startsWith("Confirm the new key for Worker C"))
+        shown("You confirmed the new phone as project manager.")
+    }
+
+    @Test
+    fun aSuspendedKeyConfirmsNothing() {
+        items = listOf(workerC + ("actions" to listOf("confirm_rekey", "refuse")))
+        answers += Reply.Answer(403, fields = mapOf("code" to "key_suspended"))
+        show()
+        tap("Worker C")
+        tap("Confirm new phone with fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown(OtherApprovals.KEY_SUSPENDED)
+    }
+
+    @Test
+    fun theAdminCanOnlyRefuseAReKey() {
+        items = listOf(workerC)
+        show()
+        tap("Worker C")
+        shown("Reason: A new phone.")
+        assertTrue(compose.onAllNodesWithText("Confirm new phone with fingerprint").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -436,7 +471,10 @@ class AccessRequestsScreenTest {
         show()
         tap("Worker A")
         // The page's window not secure: a sheet that only inherited it would not be either (review of 2332a226).
-        compose.runOnUiThread { (view!!.context as android.app.Activity).window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        val page = (view!!.context as android.app.Activity).window
+        compose.runOnUiThread { page.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        compose.waitForIdle()
+        assertTrue("the page's window is not secure now", page.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE == 0)
         tap("Refuse")
         shown("Refuse this request")
         val sheet = ShadowDialog.getLatestDialog()
@@ -520,10 +558,35 @@ class AccessRequestsScreenTest {
         shown("Sending. Wait for the answer.")
         windowDp = 400
         compose.waitForIdle()
-        absent("A request you open is shown here.")
         held.countDown()
         shown("Approved. The person's phone makes its key the next time the app is open.")
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun shorteningAReasonOverTheLimit_takesAwayItsMessage() {
+        show()
+        tap("Worker A")
+        tap("Refuse")
+        compose.onNode(hasSetTextAction()).performTextInput("a".repeat(300))
+        tap("Refuse with fingerprint")
+        shown("Say it in at most 280 letters.")
+        compose.onNode(hasSetTextAction()).performTextReplacement("a".repeat(200))
+        compose.waitForIdle()
+        absent("Say it in at most 280 letters.")
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun typingAReason_takesAwaySayWhy() {
+        show()
+        tap("Worker A")
+        tap("Refuse")
+        tap("Refuse with fingerprint")
+        shown("Say why the request is refused.")
+        compose.onNode(hasSetTextAction()).performTextInput("Not our employee")
+        compose.waitForIdle()
+        absent("Say why the request is refused.")
     }
 
     @Test
@@ -539,5 +602,20 @@ class AccessRequestsScreenTest {
         compose.waitForIdle()
         shown("Not recognised.")
         assertTrue(sent.isEmpty())
+    }
+
+    /** b80 (cleanup 3.44b a): a list read that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_aListReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+            absent("Reading the requests.")
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

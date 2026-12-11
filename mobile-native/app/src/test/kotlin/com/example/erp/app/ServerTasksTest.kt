@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -97,6 +97,11 @@ class ServerTasksTest {
                 "TASK-2" -> Reply.Answer(200, fields = mapOf("ok" to "true", "task" to helmets(""", "trail_hidden": true, "trail": []""")))
                 else -> Reply.Answer(200, fields = mapOf("ok" to "false", "code" to "not_allowed", "message" to "You do not have access to this task."))
             }
+            // 2.63b: `finished` answers its tasks without `can`, with `completed_on` (made-up data).
+            Tasks.FINISHED -> Reply.Answer(200, fields = mapOf(
+                "ok" to "true", "today" to "$today", "scope" to args["scope"], "days" to "30", "start" to args["start"], "limit" to "50", "total" to "1",
+                "tasks" to "[${drain().replace("\"state\": \"Open\"", "\"state\": \"Done\"").replace(", \"can\": [\"start\", \"wait\", \"done\", \"cancel\", \"assign\", \"move_due\"]", ", \"completed_on\": \"${today.minusDays(1)} 16:05:00\"")}]",
+            ))
             else -> Reply.Answer(404)
         }
     }
@@ -179,6 +184,20 @@ class ServerTasksTest {
         for (label in listOf("Start", "Set to waiting", "Mark as done", "Cancel the task", "Give to a person", "Move the due date")) shown(label)
         absent("Reopen")
         absent("Confirm it is done")
+    }
+
+    /** 2.63b, R88: the finished tasks through the server: the Team view asks for the team's, from the first. */
+    @Test
+    fun theFinishedTasksAreReadFromTheServer() {
+        show()
+        tap("Team")
+        tap("Finished in your team")
+        shown("Finished in the last 30 days, newest first: 1.")
+        shown("Clear the drain at the gate")
+        shown("Finished ${com.example.erp.core.Format.date(today.minusDays(1))}")
+        val asked = read.last { it.method == Tasks.FINISHED }
+        assertEquals(mapOf("scope" to "team", "start" to "0"), asked.args)
+        absent("Show more")
     }
 
     /** R74 through the server: whom `trace_visible_to` leaves out reads that the history is not shown. */
@@ -280,6 +299,7 @@ class ServerTasksTest {
         shown(Tasks.UNREADABLE)
         absent("Nothing is given to you now")
         mineReply = null
+        // b42 (R13): a damaged answer is not read again by itself; its Try again stays.
         tap("Try again")
         shown("Order safety helmets")
     }
@@ -292,8 +312,16 @@ class ServerTasksTest {
         shown("Tasks are not open to you. Ask your admin.")
         absent("No connection")
         mineReply = Reply.NoConnection("UnknownHostException")
+        // b42 (R13): a refusal is never read again by a pass; its own sentence and Try again stay.
+        val before = read.size
+        passNow()
+        compose.waitForIdle()
+        assertEquals(before, read.size)
+        shown("Tasks are not open to you. Ask your admin.")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         tap("Try again")
         shown("No connection. Nothing could be read.")
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
     }
 
     /** S2 (b): while an action is on its way, a second tap sends nothing and Back waits for the answer. */

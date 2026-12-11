@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import android.graphics.BitmapFactory
 import androidx.compose.ui.platform.LocalContext
 import com.example.erp.face.FaceKit
 import com.example.erp.face.FaceRegister
@@ -67,6 +71,8 @@ class ServerAttendance(
      * saved for on the phone (core `Outbox`); null: none. Nothing else is shown from it.
      */
     private val kept: () -> Map<String, Any?>? = { null },
+    /** Cleanup 2.40: one picture the server answers as an image (`Account.picture`), in memory only; null: none. */
+    private val picture: (method: String, args: Map<String, String?>) -> ByteArray? = { _, _ -> null },
     // Last, as before, so a trailing lambda is still the clock.
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
@@ -79,17 +85,17 @@ class ServerAttendance(
      */
     fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? = readCode(method, args).first
 
-    /** [read], and the refusal's `code` when there is no answer to read. */
-    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, Any?>?, String?> {
+    /** [read], the refusal's `code` when there is no answer to read, and whether a pass reads it again (b42, Recovery R13). */
+    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Triple<Map<String, Any?>?, String?, Boolean> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
-        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
+        if (reply !is Reply.Answer || reply.status !in 200..299) return Triple(null, (reply as? Reply.Answer)?.fields?.get("code"), com.example.erp.core.Recovery.retries(reply))
+        return Triple(reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }, null, false)
     }
 
     private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
 
-    fun own(): OwnFacts {
-        val live = read(BOOTSTRAP)
+    /** [live]: the start answer, read here unless the caller read it for this same reading (b57: Cockpit reads it once). */
+    fun own(live: Map<String, Any?>? = read(BOOTSTRAP)): OwnFacts {
         // Without a connection the kept start answer names the sites, so a check-in can be saved on the phone (Outbox).
         val boot = live ?: kept()
         val days = if (live == null) null else read(MY_ATTENDANCE)?.get("value")
@@ -103,18 +109,16 @@ class ServerAttendance(
     /** P172 (O29): `check_in_cue` (POST): the step of the next own check-in, or why there is none. */
     fun cue(): CueAnswer = Attendance.cueAnswer(writer.call(Attendance.CHECK_IN_CUE, emptyMap(), UUID.randomUUID().toString()))
 
-    fun team(): TeamFacts {
-        val boot = read(BOOTSTRAP)
+    /** [boot]: the start answer, read here unless the caller read it for this same reading (b57: Cockpit reads it once). */
+    fun team(boot: Map<String, Any?>? = read(BOOTSTRAP)): TeamFacts {
         val sites = boot?.let(Attendance::teamSites)
         // Each site's team for the shift the server names now; a site without a shift now has no sheet to mark.
         val teams = sites.orEmpty().associate { site ->
             site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
-        // b34: a start answer from a kept copy is no sync with the server (T26 counts from a real one).
-        if (boot != null && !OfflineReads.fromCopy) lastSync = android.os.SystemClock.elapsedRealtime()
         return TeamFacts(
-            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync,
+            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null,
             // T30 (G1): a project manager at any site marks nobody.
             marks = sites.orEmpty().none { it.approver },
             user = boot?.get("user") as? String,
@@ -126,8 +130,10 @@ class ServerAttendance(
         FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
             .let { withdrawn((it as? Identified.Refused)?.code, it) }
 
-    /** `face_agreement` (P155): its version and English text, or null. */
-    fun agreement(): Agreement? = FaceRegistration.agreement(read(FaceRegistration.AGREEMENT)?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) })
+    /** `face_agreement` (P155): its version and English text, or null; and whether a failure is read again by itself (b42). */
+    fun agreement(): Pair<Agreement?, Boolean> = readCode(FaceRegistration.AGREEMENT).let { (fields, _, retry) ->
+        FaceRegistration.agreement(fields?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) }) to retry
+    }
 
     /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
     fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
@@ -135,10 +141,10 @@ class ServerAttendance(
     /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
     fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off")) }
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code, retry) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off", retry = retry)) }
         for (site in names) {
-            val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off"))
+            val (fields, code, retry) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
+            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off", retry = retry))
         }
         return People(all.distinctBy { it.employee })
     }
@@ -167,6 +173,22 @@ class ServerAttendance(
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
     /**
+     * Cleanup 2.40: `entry_photo`, the entry's photo, decoded in memory only (never a file, never the gallery); null
+     * when it cannot be loaded or is not a picture. At most [PHOTO_SIDE] px on its longer side, so a large one never
+     * fills the memory.
+     */
+    fun photo(name: String): ImageBitmap? {
+        val bytes = picture(ENTRY_PHOTO, mapOf("name" to name)) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        // Not a picture, or over 50 megapixels (a picture made to fill the memory): refused before it is decoded.
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > MOST_PIXELS) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PHOTO_SIDE) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    }
+
+    /**
      * `request_status` (GET, P157): what happened to one of the person's own request IDs (a pick's under
      * `Requests.pickKey`), for the outbox before it resends anything; null when it could not be read. No screen yet.
      */
@@ -188,20 +210,19 @@ class ServerAttendance(
         saver.save(id, action, method, args) to codes.take(id)
 
     companion object {
-        /**
-         * The phone's last sync (T26). ponytail: a sync is `face_sync` with `complete: true` (P155); until the app calls
-         * it (#218), the last full `bootstrap` answer stands for it. In memory only, so a restarted app without signal
-         * counts as never synced and marks nobody (the safe side).
-         */
-        @Volatile
-        private var lastSync: Long? = null
-
         private const val API = "erpnext_drive_integrations.custom_hr.api."
         const val BOOTSTRAP = API + "bootstrap"
         const val MY_ATTENDANCE = API + "my_attendance"
         const val TEAM = API + "team"
         const val MY_RECORDS = API + "my_records"
         const val ENTRY = API + "entry"
+        const val ENTRY_PHOTO = API + "entry_photo"
+
+        /** The longest side an entry's photo is decoded at: the largest `photo_max_side_px` (S2: 640 to 1920). */
+        private const val PHOTO_SIDE = 1920
+
+        /** The most pixels an entry's photo may have before it is decoded at all (a camera photo has far fewer). */
+        private const val MOST_PIXELS = 50_000_000L
 
         /**
          * The fields that are lists in these answers; every other field stays text, so a remark that happens to
@@ -235,16 +256,19 @@ internal fun forgetAttendanceDrafts() {
     ServerTeamDraft.clear()
     ServerFaceUnanswered.clear()
     PresenceIds.clear()
+    ExceptionIds.clear()
+    FaceCheckIds.clear()
     NumberCheckIds.clear()
+    AdminListIds.clear()
     TestParts.forgetDrafts()
 }
 
 /** The screens' actions against the server: saves run off the main thread and answer on it. */
 @Composable
-private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null): AttendanceActions {
+private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null, keeps: Boolean = key != null): AttendanceActions {
     val scope = rememberCoroutineScope()
-    // The outbox for one's own attendance only (the signed check-in); My team keeps nothing yet (the team piece).
-    val outbox = if (key != null) OutboxStore.of(LocalContext.current) else null
+    // The outbox for one's own attendance (the signed check-in) and, b90, My team's online marks (a lost answer, a pause).
+    val outbox = if (keeps) OutboxStore.of(LocalContext.current) else null
     return AttendanceActions(
         sign = sign,
         save = { id, action, method, args, done ->
@@ -261,6 +285,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         phoneSettings = senses.settings,
         identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
         key = key,
+        status = server::requestStatus,
         outbox = outbox,
     )
 }
@@ -288,7 +313,7 @@ private fun rememberCheckInKey(server: ServerAttendance): CheckInKey {
 
 /** What a screen shows while the server is first asked. */
 @Composable
-private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading $what from the server.") }
+private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading $what.") }
 
 /** My attendance, from the server. */
 @Composable
@@ -298,17 +323,24 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
     // kept in the outbox (b35) and is sent when the signal returns.
     var asOf by remember { mutableStateOf<Long?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    var late by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
+        reading = true
         val kept = OfflineReads.read({ it.online && it.days != null }) { server.own() }
         asOf = kept.asOf
+        late = kept.late
         facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+        reading = false
     }
+    // b42: no connection, or the sites or days not read: read again by itself, never beside a reading on its way.
+    AutoRecover(!reading && facts?.let { !it.online || it.sites == null || it.days == null } == true) { version++ }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server))
     Box {
         when (val shown = facts) {
             null -> Reading("your attendance")
-            else -> KeptCopy(asOf, { version++ }, fill = true) { AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings) }
+            else -> KeptCopy(asOf, { version++ }, fill = true, late = late) { AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings) }
         }
         senses.Camera()
     }
@@ -320,40 +352,73 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     var asOf by remember { mutableStateOf<Long?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    var late by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
+        reading = true
         val kept = OfflineReads.read({ it.online }) { server.team() }
         asOf = kept.asOf
+        late = kept.late
         facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+        reading = false
     }
+    // b42: no connection, or a site's team not read: read again by itself, never beside a reading on its way.
+    AutoRecover(!reading && facts?.let { team -> !team.online || team.sites == null || team.sites.orEmpty().any {
+ it.shiftNow != null && team.teams[it.name] == null } } == true) { version++ }
     val senses = rememberPhoneSenses()
-    val actions = serverActions(server, sign, senses, refresh = { version++ })
+    val actions = serverActions(server, sign, senses, refresh = { version++ }, keeps = true)
     val scope = rememberCoroutineScope()
     val pages = EntryPages(
         entry = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.entry(name) }) } },
-        // ponytail: the photo is a GET download of an image, which the connection does not read yet; the page says
-        // it cannot be shown. Read `entry_photo`'s bytes when supervisors need it on the phone (README, "Not yet").
-        photo = { _, done -> done(null) },
+        // Cleanup 2.40: read and decoded off the main thread, kept in memory only while the page shows it.
+        photo = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } },
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
     var serverPeople by remember { mutableStateOf<List<FacePerson>>(emptyList()) }
+    // b42 (Opus M2): `face_people` refused (not the connection or a server failure, R13): not asked again at the next
+    // re-reads of the team, since each refused ask withdraws the face part again. Opening the screen again asks anew.
+    var peopleRefused by remember { mutableStateOf(false) }
     val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
     val registrar = rememberRegistrar(server, sites, facts?.employee) { answer ->
         serverFaces = answer.list?.filter { it.event != FaceRegistration.REMOVED }?.associate { it.employee to it.face }
         serverPeople = answer.list.orEmpty()
+        peopleRefused = answer.list == null && !answer.retry
     }
     val reregister = { employee: String, reason: String, done: (String) -> Unit ->
         scope.launch { done(withContext(Dispatchers.IO) { server.askReregistration(employee, reason) }) }
         Unit
     }
-    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
+    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty() && !peopleRefused) registrar.people { } }
+    // Team marks without signal (b38, X rows): the phone's part, read off the main thread, again at every change.
+    val context = LocalContext.current.applicationContext
+    val marksChanged by com.example.erp.face.TeamMarks.changes.collectAsState()
+    var offline by remember { mutableStateOf<OfflineMarks?>(null) }
+    LaunchedEffect(facts, marksChanged) {
+        val user = facts?.user
+        // With signal: whether this person marks a team, for the phone's closing sync (PhoneFaces.marksTeam).
+        facts?.takeIf { it.online && it.sites != null }?.let { f ->
+            withContext(Dispatchers.IO) { com.example.erp.face.PhoneFaces.marksTeam(context, f.marks && f.sites.orEmpty().any { it.supervisor || it.verifier }) }
+        }
+        offline = if (faces == null || user == null) null else withContext(Dispatchers.IO) {
+            OfflineMarks(
+                fresh = com.example.erp.face.PhoneFaces.syncFresh(context),
+                stop = com.example.erp.face.PhoneFaces.stopWords(context),
+                closed = com.example.erp.face.PhoneFaces.closedWords(context),
+                phone = com.example.erp.face.TeamMarks.heldMatch(context),
+                rows = com.example.erp.face.TeamMarks.shown(context, user),
+                keep = { mark, done -> scope.launch { val (kept, words) = withContext(Dispatchers.IO) { com.example.erp.face.TeamMarks.keepOffline(context, user, mark) }; done(kept, words) } },
+                dismiss = { id -> scope.launch(Dispatchers.IO) { com.example.erp.face.TeamMarks.dismiss(context, id) } },
+            )
+        }
+    }
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
-            else -> KeptCopy(asOf, { version++ }, fill = true) {
+            else -> KeptCopy(asOf, { version++ }, fill = true, late = late) {
                 TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                     val known = serverFaces
-                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
+                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister, offline = offline)
                 }, openFaces = openFaces, records = records)
             }
         }
@@ -367,11 +432,44 @@ private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me
     val scope = rememberCoroutineScope()
     return remember(server, sites, me) {
         FaceRegistrar(
-            agreement = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.agreement() }) } },
+            agreement = { done -> scope.launch { withContext(Dispatchers.IO) { server.agreement() }.let { (agreement, retry) -> done(agreement, retry) } } },
             people = { done -> scope.launch { withContext(Dispatchers.IO) { server.facePeople(sites, me) }.also(onPeople).let(done) } },
             save = { method, args, done -> scope.launch { done(withContext(Dispatchers.IO) { server.saveFace(method, args) }) } },
         )
     }
+}
+
+/**
+ * b90 (Opus): the outbox's [OutboxStore.saved] for My team's kept marks: a hand mark counts for K15 once the server took
+ * it ([count] false: not counted, nothing said), and the re-registration line is added when the limit is reached.
+ */
+internal fun handMarkCounter(count: (String) -> Boolean, marks: (String) -> List<Long>, limit: () -> Int, now: () -> Long = System::currentTimeMillis): (com.example.erp.core.Pending) -> String? = saved@{ item ->
+    val who = Attendance.handMarkedEmployee(item.args)?.takeIf { item.method == Attendance.SAVE_CAPTURE } ?: return@saved null
+    if (!count(who)) return@saved null
+    val n = limit()
+    reregisterWords("This worker", n).takeIf { com.example.erp.core.FacePicks.reregistrationDue(marks(who), now(), n) }
+}
+
+/**
+ * b90 (Opus): the same on the phone's face store, set once at app start (MainActivity), so a mark the outbox settles
+ * before My team opens still counts. The face part is started on the main thread, as the screens do; the outbox sends
+ * off it and waits. Without the face files nothing is counted (nobody can mark by hand there).
+ */
+internal fun phoneHandMarks(app: android.content.Context): (com.example.erp.core.Pending) -> String? {
+    val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun <T> onMain(block: () -> T): T? {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return block()
+        var value: T? = null
+        val done = java.util.concurrent.CountDownLatch(1)
+        main.post { try { value = block() } finally { done.countDown() } }
+        // ponytail: a main thread busy for 10 s leaves the mark uncounted; never blocks the outbox longer.
+        return if (done.await(10, java.util.concurrent.TimeUnit.SECONDS)) value else null
+    }
+    return handMarkCounter(
+        count = { who -> onMain { FaceKit.available(app) && run { FaceKit.start(app); FaceKit.store.addPick(who) } } == true },
+        marks = { who -> onMain { FaceKit.store.handMarks(who) }.orEmpty() },
+        limit = { SettingsInUse.now.handMarksBeforeReregistration },
+    )
 }
 
 /**
@@ -417,7 +515,7 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
         registrar == null -> AttendancePage {
             TopBar(onBack = onLeave)
             Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
+            Notice(StatusKind.INFO, "Not available yet. The worker list comes from the company system, and it is not on this phone yet.")
         }
         !loaded -> Reading("the workers")
         // The workers come from `face_people` (R5); nobody removes a face (P159).

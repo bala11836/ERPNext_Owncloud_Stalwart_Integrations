@@ -54,6 +54,9 @@ class OfflineCopiesTest {
         assertEquals(none to null, OfflineCopies.answer(none, null, hidden = false))
         // A live answer: the live answer, and no time.
         assertEquals(good to null, OfflineCopies.answer(good, copy, hidden = false))
+        // Refused as not safe: the live answer, never the kept copy (that is no "no connection").
+        val unsafe = Reply.Unsafe("SSLHandshakeException")
+        assertEquals(unsafe to null, OfflineCopies.answer(unsafe, copy, hidden = false))
     }
 
     @Test
@@ -149,5 +152,14 @@ class OfflineCopiesTest {
         assertEquals("2026-12-05", fields["today"])
         // So a start answer from a copy gives no clock offset.
         assertNull(Attendance.clockOffset(fields, LocalDateTime.of(2026, 12, 6, 12, 0)))
+    }
+
+    @Test
+    fun oc12_aReadPastItsTimeSaysNoAnswerInTimeNotNoConnection() {
+        val at = LocalDateTime.of(2026, 12, 6, 10, 42)
+        assertEquals("No answer in time.", OfflineCopies.LATE)
+        val line = OfflineCopies.line(at, at.plusMinutes(5), OfflineCopies.Why.LATE)
+        assertTrue(line, line.startsWith("No answer in time. Shown as of "))
+        assertFalse(line, "No connection" in line)
     }
 }

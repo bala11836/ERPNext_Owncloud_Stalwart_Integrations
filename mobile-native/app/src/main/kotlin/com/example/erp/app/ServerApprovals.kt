@@ -101,6 +101,7 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
     /** P21: one item, read live. */
     fun open(doctype: String, name: String): OtherOpen {
         val reply = get(OtherApprovals.ONE, mapOf("doctype" to doctype, "name" to name))
+        if (reply is Reply.Unsafe) return OtherOpen.Unreadable(reply.sentence)
         if (reply !is Reply.Answer) return OtherOpen.Unreadable(OtherApprovals.UNREADABLE)
         if (reply.status !in 200..299) return OtherApprovals.refusal(reply.status, reply.fields["code"])
         val map = reply.fields.mapValues { (key, value) -> if (key in NESTED) ServerAttendance.nested(value) else value }
@@ -174,14 +175,16 @@ internal fun ApprovalPage(
     var resumedStep by remember(row.mark) { mutableStateOf<ThenStep?>(null) }
     // A fingerprint answer that comes after the page went sends nothing.
     val shown = remember(row.mark) { AtomicBoolean(true) }
-    DisposableEffect(row.mark) { onDispose { shown.set(false) } }
-    val back = { if (!busy) onBack() }
+    DisposableEffect(row.mark) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!sending) onBack() }
     BackHandler(onBack = back)
     LaunchedEffect(row.mark, readCount) {
         open = null
         resumed = null
         resumedStep = null
-        val got = withContext(Dispatchers.IO) { server.open(row.doctype, row.name) }
+        // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+        val got = OfflineReads.within({ OtherOpen.Unreadable(OtherApprovals.UNREADABLE) }) { server.open(row.doctype, row.name) }
         // P18c: decisions on this document whose answer was lost (their request IDs are still kept, whatever version
         // they were made on: a decision that went through changed it): each is asked about with its own ID before any
         // button is offered again.
@@ -288,8 +291,11 @@ internal fun ApprovalPage(
             when (val got = open) {
                 null -> Status(StatusKind.WAIT, "Reading it.")
                 is OtherOpen.Unreadable -> {
+                    // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                    AutoRecover(true) { readCount++ }
                     Notice(StatusKind.NONE, got.sentence)
-                    MainButton("Try again", { readCount++ })
+                    QuietRetry { readCount++ }
+
                     web()
                 }
                 is OtherOpen.Refused -> {

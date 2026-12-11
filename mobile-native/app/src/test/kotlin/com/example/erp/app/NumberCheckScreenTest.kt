@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -85,7 +85,21 @@ class NumberCheckScreenTest {
         {"user": "other@example.com", "employee": "EMP-2", "person_name": null, "number": null, "check": "PNC-8"}]"""))
 
     private val statusReads = java.util.concurrent.atomic.AtomicInteger()
-    private val reader = Transport { method, _, _ -> if (method == NumberCheck.PENDING) pendingReply else statusReply.also { statusReads.incrementAndGet() } }
+    private val pendingReads = java.util.concurrent.atomic.AtomicInteger()
+
+    /** b80: set, the status read (and the list's, with [hangList]) waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
+
+    @Volatile
+    private var hangList = false
+    private val reader = Transport { method, _, _ ->
+        if (method == NumberCheck.PENDING) {
+            pendingReply.also { pendingReads.incrementAndGet(); if (hangList) hang?.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        } else {
+            statusReply.also { statusReads.incrementAndGet(); hang?.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+    }
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
         answers.poll() ?: if (method == NumberCheck.START) started else Reply.Answer(200, fields = mapOf("code" to "done", "check" to "PNC-7", "user" to "worker@example.com", "state" to "matched", "how" to "in_person"))
@@ -105,7 +119,8 @@ class NumberCheckScreenTest {
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
     private fun tap(label: String) {
-        waitFor(label)
+        // b62: the button itself, not only its words (the words can be there before the button is).
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label, substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         reach(compose.onNode(hasText(label, substring = true) and hasClickAction())).performClick()
     }
     private fun shown(text: String) {
@@ -210,8 +225,8 @@ class NumberCheckScreenTest {
         tap("Verify my number")
         shown("5 min 0 s left")
         val before = statusReads.get()
-        // Every 20 s while the code lives the status is read again.
-        compose.mainClock.advanceTimeBy(21_000)
+        // Every 20 s (+-20 %, b57) while the code lives the status is read again.
+        compose.mainClock.advanceTimeBy(25_000)
         compose.waitUntil(WAIT_MS) { statusReads.get() > before }
         // Over its time: the loop ends, and nothing is read again however long the screen stays open.
         clockMs += 400_000
@@ -422,7 +437,7 @@ class NumberCheckScreenTest {
         show()
         shown(Why.NO_CONNECTION.sentence)
         statusReply = Reply.Answer(200, fields = mapOf("number_verified" to "true"))
-        tap("Try again")
+        passNow()
         shown(Why.UNREADABLE.sentence)
         absent("Your number is verified.")
     }
@@ -434,5 +449,38 @@ class NumberCheckScreenTest {
         forgetAttendanceDrafts()
         assertNotEquals(id, NumberCheckIds.startId())
         assertEquals(null, NumberCheckIds.live)
+    }
+
+    /** b80 (cleanup 3.44b a): the status read that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_aStatusReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
+    }
+
+    /** b80 review: with both reads hanging, the list is not tried once the status had no connection: one limit, not two. */
+    @Test
+    fun b80_bothReadsHangingWaitOneLimitNotTwo() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            hangList = true
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+            // b82: a list read started late would show only after its own limit: wait a little past it first.
+            Thread.sleep(OfflineReads.limitMs + 300)
+            compose.waitForIdle()
+            assertEquals("the list is not read after the status had no connection", 0, pendingReads.get())
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

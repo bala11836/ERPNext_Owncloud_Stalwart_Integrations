@@ -52,13 +52,18 @@ import java.time.YearMonth
 
 /** Why a part of a page cannot be shown. Each has its one sentence; a missing part is never shown as empty or zero. */
 enum class Why(val sentence: String) {
-    NO_CONNECTION("No connection. This is read live from the server and is not kept on this phone."),
+    NO_CONNECTION("No connection. This is read live from the company system and is not kept on this phone."),
     SIGNED_OUT("You are signed out. Sign in again."),
     NOT_ALLOWED("Not available for your account. Ask your admin."),
-    SWITCHED_OFF("This is switched off on the server. Ask your admin."),
-    NOT_THERE("The server does not offer this yet. Ask your admin."),
-    SERVER_FAILED("The server could not answer just now. Try again later."),
-    UNREADABLE("The server's answer could not be read, so nothing is shown. Ask your admin."),
+    SWITCHED_OFF("This is switched off in the company system. Ask your admin."),
+    NOT_THERE("The company system does not offer this yet. Ask your admin."),
+    SERVER_FAILED("The company system could not answer just now. Try again later."),
+
+    /** b56: asked to slow down (a 429): the same words as a save that got it. */
+    SLOW_DOWN(SlowDown.SLOW_DOWN),
+    UNREADABLE("The answer could not be read, so nothing is shown. Ask your admin."),
+    UNSAFE(com.example.erp.core.UNSAFE),
+    CLOCK_WRONG(com.example.erp.core.CLOCK_WRONG),
 }
 
 /** One part of a page as read from the server: what it says, or why it cannot be shown. */
@@ -110,12 +115,14 @@ object HrRead {
     /** W1: why there is nothing to read in [reply], or null when it is an answer to read. */
     fun why(reply: Reply): Why? = when (reply) {
         is Reply.NoConnection -> Why.NO_CONNECTION
+        is Reply.Unsafe -> if (reply.clock) Why.CLOCK_WRONG else Why.UNSAFE
         is Reply.Answer -> when {
             reply.status in 200..299 -> null
             reply.fields["code"] == "not_available" -> Why.SWITCHED_OFF
             reply.status == 401 || reply.status in 300..399 || reply.fields["code"] == "not_signed_in" -> Why.SIGNED_OUT
             reply.status == 403 -> Why.NOT_ALLOWED
             reply.status == 404 -> Why.NOT_THERE
+            reply.status == 429 -> Why.SLOW_DOWN
             else -> Why.SERVER_FAILED
         }
     }

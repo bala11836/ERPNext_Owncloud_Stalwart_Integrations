@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +42,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
+import com.example.erp.core.FinishedPage
+import com.example.erp.core.Recovery
 import com.example.erp.core.Format
 import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.NewTask
@@ -80,6 +83,13 @@ class TasksActions(
     val waiting: () -> List<Pending> = { emptyList() },
     /** The server's clock minus the phone's at the last start answer, for "Send by" (core `Outbox.deadline`). */
     val clockOffsetS: () -> Long? = { null },
+    /** The proof photo for finishing (2.63a): the in-app camera, [done] with the photo as a data URL, or null on Back. Null: no camera here. */
+    val photo: ((done: (String?) -> Unit) -> Unit)? = null,
+    /**
+     * `finished` (2.63b, core R88): one page from [start], the team's ([team]) or one's own; [done] with the page, or
+     * null with why and whether reading again may help. Null: no list of finished tasks here.
+     */
+    val finished: ((team: Boolean, start: Int, done: (Triple<FinishedPage?, String, Boolean>) -> Unit) -> Unit)? = null,
 )
 
 /**
@@ -128,7 +138,7 @@ class TaskDraft(private val newId: () -> String = { UUID.randomUUID().toString()
 
 private enum class TasksView(val word: String) { MINE("Mine"), TEAM("Team") }
 
-private enum class TasksStep { LIST, TASK, ACTION, ADD, RESULT }
+private enum class TasksStep { LIST, TASK, ACTION, ADD, RESULT, FINISHED }
 
 /**
  * The design's filter chips over the list (D1). Each keeps the tasks it names, in Mine (its groups) and in Team alike;
@@ -212,8 +222,22 @@ fun TasksScreen(
     var sent by remember { mutableStateOf<Sent?>(null) }
     // A fingerprint question is open: a second tap asks and sends nothing, and the button shows it (same words, switched off).
     var busy by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(busy) } } // b78: its open fingerprint question is closed when the page goes
     // A request is on its way: nothing else is sent, and Back waits for the answer.
     var sending by remember { mutableStateOf(false) }
+    // The list of finished tasks (2.63b): the pages read so far, why the last reading failed, whether it is being read.
+    var finishedRead by remember { mutableStateOf<FinishedPage?>(null) }
+    var finishedWhy by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var finishedReading by remember { mutableStateOf(false) }
+    // Whose: the team's (from the Team view) or one's own, fixed when the list is opened.
+    var finishedTeam by remember { mutableStateOf(false) }
+    // Each reading's number: only the answer to the newest is taken (should-fix 3). Where the next page starts, and
+    // whether the last page came back empty (nothing more to show, whatever `total` says).
+    var finishedAsk by remember { mutableIntStateOf(0) }
+    var finishedNext by remember { mutableIntStateOf(0) }
+    var finishedEnd by remember { mutableStateOf(false) }
+    // A task opened from that list goes back to it.
+    var fromFinished by remember { mutableStateOf(false) }
 
     // Small steps (start, waiting, a task for oneself) are signed only where the setting asks for it (B50); every other
     // step, and every one for someone else, always is.
@@ -249,11 +273,39 @@ fun TasksScreen(
     // On a tablet the list stays beside the open page, so these are reachable while a request is on its way or the
     // fingerprint is asked: then they do nothing, so the answer always lands on the page it was sent from.
     val toAdd = { if (!busy && !sending) { trouble = null; step = TasksStep.ADD } }
-    val toList = { if (!sending) { step = TasksStep.LIST; openName = null; action = null; result = null; trouble = null } }
+    val toList = { if (!sending) { step = TasksStep.LIST; openName = null; action = null; result = null; trouble = null; fromFinished = false } }
     val toTask = { if (!sending) { step = TasksStep.TASK; action = null; trouble = null } }
     // The task's page read again: after an answer, its version and its buttons may have changed.
     val reread = { if (!sending) { toTask(); result = null; detailVersion++ } }
     val open = { name: String -> if (!busy && !sending) { openName = name; toTask(); detailVersion++ } }
+
+    /** Reads the finished tasks from [start] (0: from the newest again), adding the page to what is shown. */
+    fun readFinished(start: Int) {
+        val read = actions.finished ?: return
+        if (finishedReading && start > 0) return
+        val ask = ++finishedAsk
+        finishedReading = true
+        read(finishedTeam, start) { (page, why, retry) ->
+            // An answer to an older reading (the list opened again meanwhile) changes nothing.
+            if (ask != finishedAsk) return@read
+            finishedReading = false
+            finishedWhy = if (page == null) why to retry else null
+            if (page == null) return@read
+            // A later page is added under the ones shown (a task that moved up meanwhile is shown once); the next one
+            // starts after this page, as the server counted it (later 4).
+            finishedRead = finishedRead?.takeIf { start > 0 }?.let { it.copy(tasks = (it.tasks + page.tasks).distinctBy { t -> t.name }, total = page.total) } ?: page
+            finishedNext = start + page.tasks.size
+            finishedEnd = page.tasks.isEmpty()
+        }
+    }
+    val toFinished = {
+        if (!busy && !sending) {
+            step = TasksStep.FINISHED; openName = null; fromFinished = false; finishedRead = null; finishedWhy = null; finishedNext = 0; finishedEnd = false
+            finishedTeam = view == TasksView.TEAM && lists.team != null
+            readFinished(0)
+        }
+    }
+    val backFromTask = { if (fromFinished && !sending) { step = TasksStep.FINISHED; openName = null; action = null; trouble = null } else toList() }
 
     // "Try again" of a request without its answer: a second tap close to the last one, or to the lost answer, is the same
     // tap twice, also when no fingerprint is asked (B50 off), so it is never sent twice (second review, 30 Nov).
@@ -349,7 +401,7 @@ fun TasksScreen(
         // Without a connection an open action falls back to the task, which says that nothing can be changed now.
         step == TasksStep.ACTION && task != null && chosen != null && online && chosen in task.can -> ({
             BackHandler(onBack = toTask)
-            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, sending, onBack = toTask) { send(task, chosen, it) }
+            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, sending, actions.photo, onBack = toTask) { send(task, chosen, it) }
         })
         // The page stays without a connection too; what was typed and its request ID are in the draft.
         step == TasksStep.ADD -> ({
@@ -364,22 +416,32 @@ fun TasksScreen(
             }
         })
         (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> ({
-            BackHandler(onBack = toList)
+            BackHandler(onBack = backFromTask)
             when (val opened = detail.takeIf { online == wasOnline }) {
                 null -> TasksPage {
-                    TopBar(onBack = toList)
+                    TopBar(onBack = backFromTask)
                     Status(StatusKind.WAIT, "Reading the task.")
                 }
                 is Opened.Failed -> TasksPage {
                     TopBar(onBack = toList)
                     Notice(StatusKind.NONE, opened.sentence)
-                    if (opened.retry) MainButton("Try again", { detailVersion++ })
+                    // b42: a task lost to the connection is read again by itself; the quiet "Try again" once the tries slowed down.
+                    AutoRecover(opened.retry) { detailVersion++ }
+                    if (opened.retry) QuietRetry { detailVersion++ }
+
                     OutlineButton("Back to the list", toList)
                 }
                 is Opened.Task -> TaskPage(
-                    opened.task, names + opened.task.names, now, online, onBack = toList,
+                    opened.task, names + opened.task.names, now, online, onBack = backFromTask, photoInApp = actions.photo != null,
                     waiting = waiting.filter { it.doc == Outbox.taskDoc(opened.task.name) }.map { Outbox.waitingWords(it, ZoneId.systemDefault(), now, actions.clockOffsetS()) },
                 ) { trouble = null; action = it; step = TasksStep.ACTION }
+            }
+        })
+        step == TasksStep.FINISHED -> ({
+            BackHandler(onBack = toList)
+            val more = { readFinished(finishedNext) }
+            FinishedList(finishedRead, finishedTeam, finishedWhy, finishedReading, !finishedEnd, today, names, me.user, onBack = toList, onMore = more) { name ->
+                if (!busy && !sending) { openName = name; toTask(); fromFinished = true; detailVersion++ }
             }
         })
         else -> null
@@ -421,6 +483,8 @@ fun TasksScreen(
                     }
                 }
             }
+            // 2.63b: what was finished, the team's in the Team view.
+            if (actions.finished != null) OutlineButton(if (view == TasksView.TEAM && team != null) FINISHED_TEAM else FINISHED_MINE, toFinished)
             // The foot counts the tasks shown above it, so it follows the chosen chip and never differs from the headings.
             onReload?.let { ReadAgain(drawn(kept).size.takeIf { n -> n > 0 }?.let { n -> if (n == 1) "1 open task." else "$n open tasks." }, it) }
         }
@@ -441,6 +505,45 @@ fun TasksScreen(
             list()
         }
     }
+}
+
+/** 2.63a: said on "Mark as done" of a task that needs a file. */
+internal const val PHOTO_NEEDED = "Finishing this task needs a photo of the work. Take it here; it is sent with this step."
+internal const val PHOTO_TAKEN = "Photo taken. It is sent with this step."
+private const val FINISHED_MINE = "Finished tasks"
+private const val FINISHED_TEAM = "Finished in your team"
+
+/**
+ * 2.63b: the finished tasks of the last days the server counts (`finished`), newest first, a page at a time. Read only:
+ * a task opened from here shows what the server allows on it now (Reopen, for the people who may).
+ */
+@Composable
+private fun FinishedList(
+    page: FinishedPage?, team: Boolean, why: Pair<String, Boolean>?, reading: Boolean, more: Boolean, today: LocalDate, names: Map<String, String>, me: String,
+    onBack: () -> Unit, onMore: () -> Unit, onOpen: (String) -> Unit,
+) = TasksPage {
+    TopBar(onBack = onBack)
+    Text(if (team) FINISHED_TEAM else FINISHED_MINE, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+    if (page != null) {
+        Notice(StatusKind.INFO, if (page.total == 0) "Nothing was finished in the last ${page.days} days." else "Finished in the last ${page.days} days, newest first: ${page.total}.")
+        for (row in page.tasks) TaskCard(row, today, names + row.names, withPerson = row.responsible != me, selected = false) { onOpen(row.name) }
+    }
+    when {
+        reading -> Status(StatusKind.WAIT, "Reading the finished tasks.")
+        why != null -> {
+            // b42: a reading lost to the connection is read again by itself, with the quiet "Try again"; a refusal keeps its own.
+            if (why.second) {
+                AutoRecover(true, onMore)
+                Notice(StatusKind.NONE, "${why.first} ${Recovery.BY_ITSELF}")
+                QuietRetry(onMore)
+            } else {
+                Notice(StatusKind.NONE, why.first)
+                MainButton("Try again", onMore)
+            }
+        }
+        more && page != null && page.tasks.size < page.total -> OutlineButton("Show more", onMore)
+    }
+    OutlineButton("Back to the list", onBack)
 }
 
 /** A new task that could not be sent because no connection opened. */
@@ -501,7 +604,7 @@ internal fun Fact(label: String, value: String) {
 }
 
 @Composable
-private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateTime, online: Boolean, onBack: () -> Unit, waiting: List<String> = emptyList(), onAction: (TaskAction) -> Unit) = TasksPage {
+private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateTime, online: Boolean, onBack: () -> Unit, photoInApp: Boolean, waiting: List<String> = emptyList(), onAction: (TaskAction) -> Unit) = TasksPage {
     val today = now.toLocalDate()
     TopBar(onBack = onBack)
     val (tone, word) = Tasks.badge(task, today)
@@ -537,12 +640,14 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
             line.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
         }
     }
-    // The buttons are the server's list for this person now, in a fixed order; a file cannot be attached in the app yet.
-    val can = TaskAction.entries.filter { it in task.can && !(it == TaskAction.DONE && task.needsProof == Proof.FILE) }
+    // The buttons are the server's list for this person now, in a fixed order; a task that needs a file is finished with
+    // a photo taken in the app (2.63a), and only where the app has its camera.
+    val webOnly = !photoInApp && TaskAction.DONE in task.can && task.needsProof == Proof.FILE
+    val can = TaskAction.entries.filter { it in task.can && !(it == TaskAction.DONE && webOnly) }
     when {
         !online -> Notice(StatusKind.NONE, "Needs a connection. Nothing can be changed now.")
         else -> {
-            if (TaskAction.DONE in task.can && task.needsProof == Proof.FILE) Notice(StatusKind.INFO, "Finishing this task needs a file or a photo. Adding one is not in the app yet; finish it on the web.")
+            if (webOnly) Notice(StatusKind.INFO, "Finishing this task needs a file or a photo. Adding one is not in the app yet; finish it on the web.")
             if (can.isEmpty()) Notice(StatusKind.INFO, "You can follow this task. Its person and the people who manage it change it.")
             val main = can.firstOrNull { it != TaskAction.CANCEL }
             for (each in can) {
@@ -557,9 +662,14 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
 }
 
 @Composable
-private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>, names: Map<String, String>, today: LocalDate, trouble: String?, signs: Boolean, busy: Boolean, sending: Boolean, onBack: () -> Unit, onSend: (TaskInput) -> Unit) {
-    // In memory only, like everything a person types.
+private fun ActionPage(
+    task: TeamTask, action: TaskAction, people: List<String>, names: Map<String, String>, today: LocalDate, trouble: String?, signs: Boolean, busy: Boolean, sending: Boolean,
+    takePhoto: ((done: (String?) -> Unit) -> Unit)?, onBack: () -> Unit, onSend: (TaskInput) -> Unit,
+) {
+    // In memory only, like everything a person types; the proof photo too (never saveable state: it would be written out).
     var text by remember(task.name, action) { mutableStateOf("") }
+    var photo by remember(task.name, action) { mutableStateOf<String?>(null) }
+    val needsPhoto = action == TaskAction.DONE && task.needsProof == Proof.FILE && takePhoto != null
     var toUser by remember(task.name, action) { mutableStateOf<String?>(null) }
     var due by remember(task.name, action) { mutableStateOf(maxOf(task.dueDate ?: today, today)) }
     // The person who has it now is not a choice, so "nobody" is said of what is left, and then nothing can be signed.
@@ -574,7 +684,18 @@ private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>,
         Notice(StatusKind.INFO, Tasks.explain(action))
         if (asks) Panel {
             when (action) {
-                TaskAction.DONE -> ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, if (task.needsProof == Proof.NOTE) "What was done (needed)" else "What was done (optional)")
+                TaskAction.DONE -> {
+                    ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, if (task.needsProof == Proof.NOTE) "What was done (needed)" else "What was done (optional)")
+                    if (needsPhoto) {
+                        val taken = photo
+                        if (taken != null) {
+                            // Should-fix 2 (second review of a2b1354a): the photo itself, so the person sees what is sent.
+                            Photo(taken, "The photo of the work")
+                            Status(StatusKind.OK, PHOTO_TAKEN)
+                        } else Text(PHOTO_NEEDED, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                        OutlineButton(if (photo == null) "Take a photo" else "Take it again", { if (!busy && !sending) takePhoto?.invoke { taken -> if (taken != null) photo = taken } })
+                    }
+                }
                 TaskAction.ASSIGN -> {
                     SectionHeader("Who will do it")
                     if (choices.isEmpty()) Notice(StatusKind.INFO, "There is nobody else you may give this task to.")
@@ -593,6 +714,8 @@ private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>,
                 TaskInput(
                     reason = typed.takeIf { action.needsReason },
                     note = typed.takeIf { action == TaskAction.DONE },
+                    hasFile = photo != null && needsPhoto,
+                    photo = photo.takeIf { needsPhoto },
                     toUser = toUser.takeIf { action == TaskAction.ASSIGN },
                     dueDate = due.takeIf { action == TaskAction.MOVE_DUE },
                 ),

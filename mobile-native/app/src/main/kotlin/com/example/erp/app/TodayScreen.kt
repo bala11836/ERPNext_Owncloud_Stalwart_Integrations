@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import com.example.erp.core.Recovery
 import com.example.erp.core.Source
 import com.example.erp.core.TaskBook
 import com.example.erp.core.TaskRow
@@ -112,7 +113,10 @@ fun TodayScreen(
     who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet(),
     figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true,
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
+    /** b42: what failed is read again by itself (the server's Cockpit): "Try again" only once the tries slowed down. */
+    auto: Boolean = false,
 ) = CockpitType {
+    val retry = !auto || Recover.slow
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val all = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
     // What needs the person (decisions, checks, entries that came back) is the green card's, said once: the person's
@@ -130,7 +134,7 @@ fun TodayScreen(
             VaultCard(
                 hero.label, hero.figure, hero.line, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
                 // The main pill leads to the most pressing kind's place; nothing known (the list could not be read): it reads again.
-                action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),
+                action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh).takeIf { retry },
                 actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_tasks },
                 chips = hero.chips.map { it.label to { onOpen(it.lead) } },
             )
@@ -157,7 +161,10 @@ fun TodayScreen(
                 }
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
-                Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let { ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) }
+                Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let {
+                    if (retry) ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) else Notice(StatusKind.BAD, "$it ${Recovery.BY_ITSELF}")
+                }
+
                 // "Nothing is waiting" also counts the vault's cards and the tasks: never over something that waits.
                 if (hero == null && all.isEmpty() && taskRows.isNullOrEmpty() && figuresQuiet) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
             }
@@ -393,15 +400,23 @@ fun ServerCockpitScreen(
     // b34: the attendance cards from the copies kept on the phone (no connection): their time; the page says Offline.
     var asOf by remember { mutableStateOf<Long?>(null) }
     var figuresAsOf by remember { mutableStateOf<Long?>(null) }
+    // b58 (core `Lanes` L2): this reading was asked by the person's "Try again".
+    var tapped by remember { mutableStateOf(false) }
+    var late by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
-        val kept = OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
+        val byTap = tapped.also { tapped = false }
+        // b58: Cockpit's readings are background reads (lane 3, core `Lanes`); after "Try again", the person's (lane 2).
+        val kept = OfflineReads.background(lane3 = !byTap) { OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
             coroutineScope {
-                val own = async { server.own() }
-                val team = async { server.team() }
+                // b57: the start answer once for both halves (it was read twice at the same moment), then both at once.
+                val boot = server.read(ServerAttendance.BOOTSTRAP)
+                val own = async { server.own(boot) }
+                val team = async { server.team(boot) }
                 own.await() to team.await()
             }
-        }
+        } }
         asOf = kept.asOf
+        late = kept.late
         read = kept.value.let { (own, team) -> if (kept.asOf != null) own.copy(online = false) to team.copy(online = false) else own to team }
     }
     // The clock moves on while the page is open: the date turns at midnight, and what is due today becomes urgent, without a new reading.
@@ -420,13 +435,15 @@ fun ServerCockpitScreen(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CockpitHeader(null, now, person, onAccount, onComputer, computerNote)
-                    Status(StatusKind.WAIT, "Reading your day from the server.")
+                    Status(StatusKind.WAIT, "Reading your day.")
                 }
             }
         }
         return
     }
     val (own, team) = shown
+
+
     // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for.
     val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
     val book = tasks?.first?.value
@@ -434,10 +451,14 @@ fun ServerCockpitScreen(
         .let { if (inbox != null) Today.withInbox(it, inbox.value, now) else it }
         // Counted on the server's day of that reading, as the bar's number is.
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
-    val again = { read = null; quiet = figures == null; version++; onReload() }
-    KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true) {
+    // b42: whatever Cockpit names as not read (attendance, its later reads too, approvals, tasks), or read without a
+    // connection, is read again by itself (the frame's Inbox and tasks with it).
+    AutoRecover(!facts.online || facts.failed.isNotEmpty()) { read = null; quiet = figures == null; version++; onReload() }
+    // b58 (L2, L5): the person's tap: read at once, nothing just read handed out again.
+    val again = { APP_LANES.tap(); tapped = true; read = null; quiet = figures == null; version++; onReload() }
+    KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true, late = late) {
         TodayScreen(
-            who, facts, now, onOpen, onRefresh = again, open = open,
+            who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
             figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }) } }, figuresQuiet = quiet,
             person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
         )

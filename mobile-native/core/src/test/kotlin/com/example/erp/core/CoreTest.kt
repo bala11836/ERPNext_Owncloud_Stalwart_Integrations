@@ -82,7 +82,7 @@ class TraceTest {
         tracer.mark(id, Point.SERVER, false, "Refused: outside the site", detail = "distance_m=180")
         val safe = tracer.find(id)!!.report()
         assertTrue(safe.contains("3. Network: ok (420 ms)"))
-        assertTrue(safe.contains("5. Server function: FAILED - Refused: outside the site"))
+        assertTrue(safe.contains("5. Company system: FAILED - Refused: outside the site"))
         assertTrue(safe.contains("6. Read-back: not reached"))
         assertFalse(safe.contains("distance_m"))
         assertTrue(tracer.find(id)!!.report(withValues = true).contains("distance_m=180"))
@@ -148,7 +148,7 @@ class ReadBackTest {
         val stored = mapOf("site" to "SITE-0002", "amount" to "150000.49", "check_in_time" to "yesterday", "captured_offline" to "0")
         val found = ReadBack.differences(sent, stored, kinds).associateBy { it.field }
         assertEquals(setOf("site", "amount", "check_in_time", "revision"), found.keys)
-        assertEquals("missing on the server", found.getValue("revision").why)
+        assertEquals("missing in the company system", found.getValue("revision").why)
         assertEquals("cannot be read as datetime", found.getValue("check_in_time").why)
     }
 
@@ -190,5 +190,22 @@ class ReadBackTest {
         } finally {
             Format.use("d MMM yyyy", "24h")
         }
+    }
+
+    /** S4 (NM-1): another person as "Name (Role)"; the name alone without a word; never a user ID. */
+    @Test
+    fun s4_aPersonWithTheRoleWord() {
+        assertEquals("Meena (HR Exec)", Format.person("Meena", "HR Exec"))
+        assertEquals("Meena (HR Exec)", Format.person(" Meena ", " HR Exec "))
+        assertEquals("no role word: the name only", "Meena", Format.person("Meena", null))
+        assertEquals("Meena", Format.person("Meena", "  "))
+        assertEquals("no name: the caller keeps its words", null, Format.person(null, "HR Exec"))
+        assertEquals(null, Format.person("  ", "HR Exec"))
+        assertEquals("a mail address is no name", null, Format.person("meena@example.com", "HR Exec"))
+        assertEquals("Ravi (Project Manager)", Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to "Project Manager"), "decided_by") { error("damaged") })
+        assertEquals("absent: the name alone", "Ravi", Format.person(mapOf("decided_by_name" to "Ravi"), "decided_by") { error("damaged") })
+        // Present but not text: damaged, as the strict readers treat it; never silently absent.
+        assertThrows(IllegalStateException::class.java) { Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to 7), "decided_by") { error("damaged") } }
+        assertThrows(IllegalStateException::class.java) { Format.person(mapOf("decided_by_name" to 7), "decided_by") { error("damaged") } }
     }
 }

@@ -136,6 +136,12 @@ class ApprovalsTest {
         assertTrue(Approvals.opensHere(item("verify")))
         assertEquals("Attendance to approve", Approvals.heading(item("approval")))
         assertEquals("Attendance to verify", Approvals.heading(item("verify")))
+        // L5 (P215, S8): a zone waiting for its approver opens Site zones; it is decided there, not here.
+        val zone = item(doctype = Approvals.ZONE, about = null)
+        assertEquals(Lead.ZONES, Approvals.lead(Approvals.ZONE))
+        assertEquals("Site zone to decide", Approvals.heading(zone, zonesTool = true))
+        assertEquals("Site zone", Approvals.heading(zone))
+        assertEquals("A site zone is decided under More, Site zones.", Approvals.notHere(zone, null))
         assertNull(Approvals.notHere(item(), null))
     }
 
@@ -167,7 +173,9 @@ class ApprovalsTest {
         assertEquals(Lead.PRESENCE, Approvals.lead(Approvals.PRESENCE))
         assertEquals(Lead.NUMBER, Approvals.lead(Approvals.NUMBER_CHECK))
         assertEquals(Lead.INBOX, Approvals.lead(Approvals.ATTENDANCE))
-        for (type in listOf(Approvals.EXCEPTION, "Payment Entry", "Leave Application", "Team Task", "Presence incident", null)) assertNull(type, Approvals.lead(type))
+        // AD3: an attendance exception opens the Attendance exceptions tool.
+        assertEquals(Lead.EXCEPTIONS, Approvals.lead(Approvals.EXCEPTION))
+        for (type in listOf("Payment Entry", "Leave Application", "Team Task", "Presence incident", null)) assertNull(type, Approvals.lead(type))
     }
 
     @Test
@@ -199,7 +207,12 @@ class ApprovalsTest {
             Approvals.cautions(page.copy(flagged = true, flagRemarks = "Not on site", locationMissing = true, chosenBy = "by_hand", photoCheck = "Does not match")),
         )
         assertEquals(listOf("The name was picked after the face was not recognised."), Approvals.cautions(page.copy(chosenBy = "picked", photoCheck = "Matches")))
+        // L5 (P215, S8): outside every zone (which carries `outside_fence` too) is said once, in the zone's words.
+        assertEquals(listOf("Outside every zone of the site."), Approvals.cautions(page.copy(outsideFence = true, outsideZones = true)))
+        assertEquals(listOf("Checked in outside the site."), Approvals.cautions(page.copy(outsideFence = true)))
     }
+
+
 
     @Test
     fun f1_theFingerprintSaysTheDecisionTheWorkerTheSiteTheDayAndAFlagsRemark() {
@@ -324,11 +337,11 @@ class ApprovalsTest {
         assertEquals("Write what is wrong. A flag needs a remark.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "reason_needed").sentence)
         // A6 (N26): a server that asks a reason for a rejection: it is typed in the app, never the web.
         for (v in listOf(Verdict.REJECT, Verdict.HR_REJECT))
-            assertEquals(Said("The server asks for a reason. Write it below, then reject again.", done = false, reason = true), Approvals.said(v, result(Outcome.REFUSED), "reason_needed"))
+            assertEquals(Said("The company system asks for a reason. Write it below, then reject again.", done = false, reason = true), Approvals.said(v, result(Outcome.REFUSED), "reason_needed"))
         assertEquals("The remark is too long: at most 2,000 characters.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "remarks_too_long").sentence)
-        for (code in listOf("return_off", "decision_unknown")) assertEquals("The server does not take this decision. Nothing was decided. Update the app.", Approvals.said(Verdict.VERIFY, result(Outcome.REFUSED), code).sentence)
+        for (code in listOf("return_off", "decision_unknown")) assertEquals("The company system does not take this decision. Nothing was decided. Update the app.", Approvals.said(Verdict.VERIFY, result(Outcome.REFUSED), code).sentence)
         val used = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "request_id_used")
-        assertEquals("The server could not take this request. Open it again and decide again.", used.sentence)
+        assertEquals("The company system could not take this request. Open it again and decide again.", used.sentence)
         assertFalse(used.keepId)
         // Any other rule: the server's own readable sentence, and the ID is spent.
         assertEquals(Said("Already approved.", done = false), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "Already approved."), "refused"))
@@ -460,8 +473,8 @@ class ApprovalsTest {
             "attendance_exists" to Said("HR attendance for this worker, day and shift already exists. Nothing was decided or overwritten. Ask HR.", false),
             "not_found" to Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true),
             "employee_inactive" to Said("This worker is no longer active. Nothing was decided.", false, reread = true),
-            "return_off" to Said("The server does not take this decision. Nothing was decided. Update the app.", false),
-            "decision_unknown" to Said("The server does not take this decision. Nothing was decided. Update the app.", false),
+            "return_off" to Said("The company system does not take this decision. Nothing was decided. Update the app.", false),
+            "decision_unknown" to Said("The company system does not take this decision. Nothing was decided. Update the app.", false),
         )
         for ((code, said) in expected) for (v in listOf(Verdict.HR_APPROVE, Verdict.HR_REJECT)) {
             assertEquals("$code $v", said, Approvals.said(v, result(Outcome.REFUSED, "server text"), code))
@@ -528,5 +541,16 @@ class ApprovalsTest {
         }
         // Not text, or blank: the row is damaged and the list unreadable, never shorter (fail closed).
         for (bad in listOf(1, true, listOf("x"), " ", "")) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), pending(mark1, "pressed_version" to bad)))))
+    }
+
+    /** L3 (S4, NM-1): who marked, with the role word when sent; the name alone without one. */
+    @Test
+    fun l3_whoMarkedWithTheRoleWord() {
+        val row = mapOf("name" to "FAE-5", "employee_name" to "Worker Five", "site" to "SITE-A", "attendance_date" to "2026-12-02", "state" to "Approved",
+            "captured_by" to "gone@example.com", "captured_by_name" to "Supervisor Gone", "captured_by_removed" to "true")
+        assertTrue(Approvals.cautions(Attendance.entryPage(row + ("captured_by_role_word" to "Supervisor"))!!).contains("Marked by Supervisor Gone (Supervisor), who no longer marks at this site."))
+        assertTrue(Approvals.cautions(Attendance.entryPage(row + ("captured_by_role_word" to null))!!).contains("Marked by Supervisor Gone, who no longer marks at this site."))
+        assertTrue(Approvals.cautions(Attendance.entryPage(row - "captured_by_name" + ("captured_by_role_word" to "Supervisor"))!!).contains("Marked by someone who no longer marks here."))
+        assertNull("a name that is not text: unreadable", Attendance.entryPage(row + ("captured_by_name" to listOf("x"))))
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -455,6 +456,7 @@ private fun TaskPage(
     val due = draft.due ?: today.plusDays(Tasks.SOON_DAYS)
     var trouble by remember(message.id) { mutableStateOf<String?>(null) }
     var busy by remember(message.id) { mutableStateOf(false) }
+    DisposableEffect(message.id) { onDispose { FingerprintQuestion.left(busy) } } // b78: its open fingerprint question is closed when the page goes
     // [again]: "Try again" on the locked page. A tap reads the draft as it is now, never as the button showed it.
     fun make(again: Boolean) {
         val current = drafts.of(message.id)
@@ -499,7 +501,7 @@ private fun TaskPage(
         }
         val sent = draft.unanswered
         if (sent != null) {
-            Notice(StatusKind.WARN, "No answer from the server, so this task may already have been made. Look in Tasks before you try again: if it is there, discard this one.")
+            Notice(StatusKind.WARN, "No answer came, so this task may already have been made. Look in Tasks before you try again: if it is there, discard this one.")
             Panel {
                 Fact("Who does it", Tasks.name(sent.responsible, people))
                 Fact("Due date", sent.dueDate?.let { Format.date(it) } ?: "No due date")

@@ -79,7 +79,7 @@ class SignupTest {
         assertTrue("60 after the spaces are made one", Signup.nameOk("A" + "b".repeat(29) + "     " + "c".repeat(29), required = true))
         assertFalse("61 after the spaces are made one", Signup.nameOk("A" + "b".repeat(30) + "  " + "c".repeat(29), required = true))
         assertEquals("Enter your first name as on your identity document, in English letters.", Signup.problems(form.copy(firstName = "José"), 640, 480)["first_name"])
-        assertEquals("The server could not use this name. Enter it as on your identity document, in English letters (A to Z).", Signup.refusal("name_invalid").sentence)
+        assertEquals("The company system could not use this name. Enter it as on your identity document, in English letters (A to Z).", Signup.refusal("name_invalid").sentence)
         assertEquals("As on your identity document, in English letters.", Signup.NAME_HINT)
     }
 
@@ -121,6 +121,9 @@ class SignupTest {
     fun su6_noAnswerKeepsTheRequestForTryAgain() {
         assertEquals(SignupAnswer.Lost(sent = true), Signup.answer(Reply.NoConnection("SocketTimeoutException", sent = true), erp))
         assertEquals(SignupAnswer.Lost(sent = false), Signup.answer(Reply.NoConnection("UnknownHostException"), erp))
+        // Refused as not safe: said so; the request ID and the sign-up stay (no new ID, nothing forgotten).
+        assertEquals(SignupAnswer.Refused(UNSAFE, newId = false, forget = false), Signup.answer(Reply.Unsafe("SSLHandshakeException"), erp))
+        assertEquals(SignupAnswer.Refused(CLOCK_WRONG), Signup.answer(Reply.Unsafe("x", clock = true), erp))
     }
 
     @Test
@@ -284,29 +287,108 @@ class SignupTest {
     }
 
     @Test
+    fun rkS8_theFramesAreJudgedAbsolutely_asThePhotos() {
+        val box = FaceBox(0.5, 0.6, 0.4, 0.15)
+        for ((word, sign) in listOf("turn_left" to 1.0, "turn_right" to -1.0)) {
+            for (held in listOf(0.1, -0.1)) {
+                val judge = PairShot.judge(Signup.rekeyCue(word)!!)
+                var ms = 0L
+                fun next(turn: Double): Boolean {
+                    ms += 33
+                    return judge.frame(1, 0.0, turn, ms, box)
+                }
+                // Held at about 0.1 to one side: not straight, so no start, and no turn passes from there.
+                repeat(CueJudge.START_FRAMES * 2) { assertFalse("$word from $held", next(held)) }
+                assertFalse("$word from $held", next(sign * 0.3))
+                // Straightened: the start is taken, and the turn passes where the photo would.
+                repeat(CueJudge.START_FRAMES) { assertFalse(next(0.0)) }
+                assertTrue("$word from $held", next(sign * 0.16))
+                assertTrue(PairShot.turned(judge.cue, 1, sign * 0.16))
+            }
+            // A start just inside the window (0.07 the other way): the turn is still measured from 0, never from it.
+            val judge = PairShot.judge(Signup.rekeyCue(word)!!)
+            var ms = 0L
+            fun next(turn: Double): Boolean {
+                ms += 33
+                return judge.frame(1, 0.0, turn, ms, box)
+            }
+            repeat(CueJudge.START_FRAMES) { assertFalse(next(-sign * 0.07)) }
+            assertFalse("0.17 from the start, 0.10 absolutely", next(sign * 0.1))
+            assertFalse(PairShot.turned(judge.cue, 1, sign * 0.1))
+            assertTrue(next(sign * 0.15))
+        }
+    }
+
+    @Test
     fun rk6_onlyTheTurnAskedIsSeenAndTheFirstPhotoMustBeStraight() {
-        val judge = CueJudge(Signup.rekeyCue("turn_left")!!)
+        // RK-S8: the frames on the server's measure (0 straight, +0.15 own left).
+        val judge = PairShot.judge(Signup.rekeyCue("turn_left")!!)
         var ms = 0L
         val box = FaceBox(0.5, 0.6, 0.4, 0.15)
         fun next(turn: Double): Boolean {
             ms += 33
             return judge.frame(1, 0.0, turn, ms, box)
         }
-        repeat(CueJudge.START_FRAMES) { assertFalse(next(0.5)) }
-        assertFalse("the other way", next(0.3))
-        assertFalse("not far enough", next(0.6))
-        assertTrue(next(0.63))
-        assertTrue(PairShot.straight(1, 0.5))
-        assertFalse("turned a little is not straight", PairShot.straight(1, 0.5 + CueJudge.TURN_GOAL / 2))
-        assertFalse("two faces", PairShot.straight(2, 0.5))
-        assertFalse("none", PairShot.straight(0, 0.5))
-        // The turned photo itself: past the goal, to the side asked, one face.
-        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, 0.51 + CueJudge.TURN_GOAL))
-        assertFalse("came back straight", PairShot.turned(Cue.TURN_LEFT, 1, 0.55))
-        assertFalse("the other way", PairShot.turned(Cue.TURN_LEFT, 1, 0.3))
-        assertTrue(PairShot.turned(Cue.TURN_RIGHT, 1, 0.49 - CueJudge.TURN_GOAL))
-        assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, 0.7))
-        assertFalse("two faces", PairShot.turned(Cue.TURN_LEFT, 2, 0.7))
+        repeat(CueJudge.START_FRAMES) { assertFalse(next(0.0)) }
+        assertFalse("the other way", next(-0.2))
+        assertFalse("not far enough", next(0.1))
+        assertTrue(next(0.16))
+        // The photos, absolutely, as the server judges them.
+        assertTrue(PairShot.straight(1, 0.0))
+        assertTrue(PairShot.straight(1, -0.07))
+        assertFalse("past 0.075 is not straight", PairShot.straight(1, 0.08))
+        assertFalse("two faces", PairShot.straight(2, 0.0))
+        assertFalse("not measured", PairShot.straight(1, Double.NaN))
+        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, 0.15))
+        assertFalse("came back", PairShot.turned(Cue.TURN_LEFT, 1, 0.14))
+        assertFalse("the other way", PairShot.turned(Cue.TURN_LEFT, 1, -0.3))
+        assertTrue(PairShot.turned(Cue.TURN_RIGHT, 1, -0.15))
+        assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, -0.14))
+        assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, 0.3))
+        assertFalse("two faces", PairShot.turned(Cue.TURN_LEFT, 2, 0.3))
+        assertFalse(PairShot.turned(Cue.TURN_LEFT, 1, Double.NaN))
+        // The words while the turn is not seen: never the check-in's "Check in again"; before a straight start the
+        // straight start is asked, after one the turn's own words.
+        val say = Cue.TURN_LEFT.say
+        for (missed in listOf(false, true)) for (started in listOf(false, true)) {
+            val words = PairShot.notSeen(say, missed, started)
+            assertFalse(words, words.contains("Check in again"))
+            assertEquals(missed, words.startsWith(PairShot.NOT_SEEN))
+            assertEquals(if (started) say else "Look straight at the camera first.", words.lines().last())
+        }
+        assertEquals("Look straight at the camera first.", PairShot.notSeen(say, false, false))
+        assertEquals("The turn was not seen. Nothing was sent.\n$say", PairShot.notSeen(say, true, true))
+    }
+
+    @Test
+    fun rkS8_theTurnIsTheNoseAlongTheEyeLineInEyeDistances() {
+        // The MD's sentences (8 Dec) for the cue's refusals, by their codes.
+        assertEquals("Time is up. Tap Take the face check.", Signup.rekeyRefusal("cue_expired").sentence)
+        assertEquals("This check was already used. Tap Take the face check.", Signup.rekeyRefusal("cue_invalid").sentence)
+        assertEquals("We did not see your head turn. Turn your head as shown and try again.", Signup.rekeyRefusal("cue_not_followed").sentence)
+        // Eyes at x 40 and 60 (distance 20), the middle at 50.
+        assertEquals(0.0, PairShot.measure(40.0, 50.0, 60.0, 50.0, 50.0, 70.0), 1e-9)
+        // Own left on the photo as taken: the nose towards the picture's right, positive.
+        assertEquals(0.2, PairShot.measure(40.0, 50.0, 60.0, 50.0, 54.0, 70.0), 1e-9)
+        assertEquals(-0.2, PairShot.measure(40.0, 50.0, 60.0, 50.0, 46.0, 70.0), 1e-9)
+        // The eyes in either order are the same line.
+        assertEquals(0.2, PairShot.measure(60.0, 50.0, 40.0, 50.0, 54.0, 70.0), 1e-9)
+        // Along the eye line only: a tilted head measures the same turn.
+        assertEquals(0.2, PairShot.measure(0.0, 0.0, 12.0, 16.0, 6.0 + 0.2 * 12.0 - 16.0, 8.0 + 0.2 * 16.0 + 12.0), 1e-9)
+        // A mirrored photo flips the sign: the app never sends one, so a left turn stays positive.
+        val width = 100.0
+        val taken = PairShot.measure(40.0, 50.0, 60.0, 50.0, 54.0, 70.0)
+        val mirrored = PairShot.measure(width - 40.0, 50.0, width - 60.0, 50.0, width - 54.0, 70.0)
+        assertEquals(-taken, mirrored, 1e-9)
+        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, taken))
+        assertFalse(PairShot.turned(Cue.TURN_LEFT, 1, mirrored))
+        assertTrue(PairShot.measure(50.0, 50.0, 50.0, 50.0, 50.0, 70.0).isNaN())
+        // The check-in's judge keeps its own measure and goal.
+        val checkIn = CueJudge(Cue.TURN_LEFT)
+        val box = FaceBox(0.5, 0.6, 0.4, 0.15)
+        var ms = 0L
+        repeat(CueJudge.START_FRAMES) { checkIn.frame(1, 0.0, 0.5, ms++, box) }
+        assertTrue(checkIn.frame(1, 0.0, 0.51 + CueJudge.TURN_GOAL, ms, box))
     }
 
     @Test
@@ -366,8 +448,8 @@ class SignupTest {
     }
 
     @Test
-    fun rk16_theWaitingWordsNameHrToo() {
-        assertTrue(Signup.words(rekeyRecord(SignupState.FACE_MATCHED)).contains("Your project manager, or HR, confirms next."))
+    fun rk16_theWaitingWordsSayTheManagerConfirms() {
+        assertTrue(Signup.words(rekeyRecord(SignupState.FACE_MATCHED)).contains("Your manager must confirm this."))
     }
 
     @Test
@@ -411,5 +493,30 @@ class SignupTest {
         for (bad in listOf("$id - pending_identity $end", "$id - identity_confirmed $end", "$id 042517 face_needed $end", "$id 042517 face_matched $end", "$id -- face_needed $end")) assertNull(bad, SignupRecord.parse(bad))
         // The closing states and approved are both's.
         assertEquals(rekeyRecord(SignupState.APPROVED), SignupRecord.parse("$id - approved $end"))
+    }
+
+    /** RK25 (cleanup 2.47): no button; the camera's own shots. */
+    @Test
+    fun rk25_thePhotoIsTakenByItselfOncePerPassOrWhenTheFrameTurnsGood() {
+        // With a step: once per pass, none while a photo is on its way, none without a pass.
+        val step = PairShot()
+        assertFalse(step.auto(ready = true, taking = false, step = true, passedAt = null, nowMs = 0))
+        assertFalse(step.auto(ready = true, taking = true, step = true, passedAt = 5, nowMs = 0))
+        assertTrue(step.auto(ready = true, taking = false, step = true, passedAt = 5, nowMs = 0))
+        assertFalse("the same pass once", step.auto(ready = true, taking = false, step = true, passedAt = 5, nowMs = 10))
+        assertTrue("a new pass is a new try", step.auto(ready = true, taking = false, step = true, passedAt = 9, nowMs = 20))
+        // Without a step: only when the frame turns from not good to good.
+        val plain = PairShot()
+        assertFalse(plain.auto(ready = false, taking = false, step = false, passedAt = null, nowMs = 0))
+        assertTrue(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 10))
+        assertFalse("still good: no second shot", plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 20))
+        plain.auto(ready = false, taking = false, step = false, passedAt = null, nowMs = 30)
+        assertFalse("none while one is taken", plain.auto(ready = true, taking = true, step = false, passedAt = null, nowMs = 40))
+        assertTrue(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 50))
+        // A failed photo: the next good frame only after the pause, never in a tight loop.
+        plain.failed(1_000)
+        assertFalse(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 1_000 + PairShot.RETRY_MS - 1))
+        assertTrue(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 1_000 + PairShot.RETRY_MS))
+        assertFalse(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 9_000))
     }
 }

@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -504,7 +504,7 @@ class HrScreensTest {
         tap("Casual Leave, 4.5 days left")
         tap("Send with your fingerprint")
         tap("Discard")
-        shown("Discarded on this phone. The first request may already exist on the server: check My requests before you ask again.")
+        shown("Discarded on this phone. The first request may already have arrived: check My requests before you ask again.")
         tap("Back to HR")
         tap("Ask for leave")
         shown("Choose the kind of leave.")

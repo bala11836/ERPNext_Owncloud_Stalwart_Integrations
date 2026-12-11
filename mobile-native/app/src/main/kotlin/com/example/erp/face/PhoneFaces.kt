@@ -10,7 +10,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
-import android.util.Base64
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +40,7 @@ import com.example.erp.core.FaceAddon
 import com.example.erp.core.FacePage
 import com.example.erp.core.FacePhone
 import com.example.erp.core.FaceSet
+import com.example.erp.core.HeldFaces
 import com.example.erp.core.PhoneAnswer
 import com.example.erp.core.Reply
 import com.example.erp.core.Seal
@@ -63,7 +63,6 @@ import javax.crypto.KeyAgreement
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** This phone as the server last answered it: its record, its state and the server's limits, and when (phone's clock, for show only). */
@@ -137,6 +136,14 @@ object PhoneFaces {
     private const val SEEN_UP = "seen_up"
     /** Committed first and cleared last by [wipe]: a wipe cut short (the app killed) is done again (N-1). */
     private const val WIPE_PENDING = "wipe_pending"
+    /**
+     * X8, X29: the true time ([ANCHOR]) of the answer to the last complete `face_sync`; the sync limit counts from it.
+     * Plain, as [ANCHOR]: a time says nothing about a person.
+     */
+    private const val SYNCED = "synced_true"
+
+    /** The person marks a team (a site's supervisor or engineer, not a project manager): only they close syncs. */
+    private const val MARKS_TEAM = "marks_team"
 
     /**
      * S-c: a last-sync hook goes on while it reports progress at least every [hookQuietMs] (60 s), at most [hookCapMs]
@@ -167,6 +174,9 @@ object PhoneFaces {
 
     /** N1: true while the last-sync hooks run before a wipe: nothing is marked from the faces meanwhile. */
     @Volatile private var wiping = false
+
+    /** B1: a wipe a team sync's answer ordered, run on its own thread after that run (the tests wait for it). */
+    @Volatile internal var wipeThread: Thread? = null
 
     /**
      * SF-4: the running time at the server's last answer, in memory only (never kept): a process cannot outlive a
@@ -228,6 +238,12 @@ object PhoneFaces {
     /** S-b: the wipe count now; a writer that took it may write only while no wipe came since ([unlessWiped]). */
     fun wipeToken(): Int = wipes
 
+    /** A wipe of the team's marks alone (TeamMarks.wipe): no writer that took an older token writes afterwards. */
+    @Synchronized
+    internal fun countWipe() {
+        wipes++
+    }
+
     /** S-b: [write] under the same lock as [wipe], only when no wipe came since [token] was taken; null otherwise. */
     @Synchronized
     fun <T> unlessWiped(token: Int, write: () -> T): T? = if (token == wipes) write() else null
@@ -243,11 +259,13 @@ object PhoneFaces {
 
     // ---------- the sealed files ----------
 
+    private fun write(context: Context, name: String, text: String) = write(context, name, text.toByteArray())
+
     @Synchronized
-    private fun write(context: Context, name: String, text: String) {
+    private fun write(context: Context, name: String, plain: ByteArray) {
         if (contactOf != wipes) throw IOException("wiped while the contact ran")
         val dataKey = Session.withKey { it.copyOf() } ?: throw IOException("the app is locked")
-        val sealed = try { Seal.seal(dataKey, name, text.toByteArray()) } finally { dataKey.fill(0) }
+        val sealed = try { Seal.seal(dataKey, name, plain) } finally { dataKey.fill(0) }
         val f = AtomicFile(File(dir(context).apply { mkdirs() }, name))
         val out = f.startWrite()
         try {
@@ -260,7 +278,10 @@ object PhoneFaces {
     }
 
     /** Null when there is nothing, the app is locked, or the file was not sealed with this key (then it is deleted). */
-    private fun read(context: Context, name: String): String? {
+    private fun read(context: Context, name: String): String? = readBytes(context, name)?.let { String(it, Charsets.UTF_8) }
+
+    /** [read], as the bytes that were sealed. */
+    private fun readBytes(context: Context, name: String): ByteArray? {
         val f = AtomicFile(File(dir(context), name))
         if (!f.baseFile.exists()) return null
         val bytes = try { f.readFully() } catch (e: IOException) { Log.e(TAG, "$name unreadable", e); f.delete(); return null }
@@ -270,7 +291,7 @@ object PhoneFaces {
             f.delete()
             return null
         }
-        return String(open, Charsets.UTF_8)
+        return open
     }
 
     /** This phone as the server last answered it; null when it is not registered (or the app is locked). */
@@ -317,10 +338,13 @@ object PhoneFaces {
 
     /** The faces as they are kept, whatever the clock. */
     private fun heldFaces(context: Context): FaceSet? {
-        val text = read(context, FACES) ?: return null
+        val bytes = readBytes(context, FACES) ?: return null
+        // ponytail: an earlier build kept the faces as JSON text (it starts with "{"); still read once, so a phone
+        // updated without signal keeps its faces until its next download writes the new format. Remove after the field test.
         @Suppress("UNCHECKED_CAST")
-        val page = (jsonOf(text) as? Map<String, Any?>)?.let(FacePhone::content)
-        val set = page?.let { FacePhone.apply(null, listOf(it)) }
+        val set = if (bytes.firstOrNull() == '{'.code.toByte()) {
+            (jsonOf(String(bytes, Charsets.UTF_8)) as? Map<String, Any?>)?.let(FacePhone::content)?.let { FacePhone.apply(null, listOf(it)) }
+        } else HeldFaces.decode(bytes)
         if (set == null) {
             Log.e(TAG, "the held faces could not be read; deleted")
             File(dir(context), FACES).delete()
@@ -328,36 +352,12 @@ object PhoneFaces {
         return set
     }
 
-    private fun b64(f: FloatArray): String {
-        val b = java.nio.ByteBuffer.allocate(f.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        for (v in f) b.putFloat(v)
-        return Base64.encodeToString(b.array(), Base64.NO_WRAP)
-    }
-
-    /** The held set in the download's own shape, so it is read back through the same strict reader. */
-    private fun keepFaces(context: Context, set: FaceSet) {
-        val workers = JSONArray()
-        for (w in set.workers.values) workers.put(
-            JSONObject().put("employee", w.employee).put("employee_name", w.name ?: JSONObject.NULL)
-                .put("registration", JSONArray(w.registration.map(::b64))).put("adaptive", JSONArray(w.adaptive.map(::b64))),
-        )
-        val standing = JSONArray()
-        for (s in set.standing.values) standing.put(
-            JSONObject().put("employee", s.employee).put("attempts", s.attempts).put("attempts_needed", s.attemptsNeeded)
-                .put("reregistration_open", s.reregistrationOpen).put("next_counts_at", s.nextCountsAt ?: JSONObject.NULL)
-                .put("next_counts_in_minutes", s.nextCountsInMinutes ?: JSONObject.NULL)
-                .put("reregistration_earliest_at", s.reregistrationEarliestAt ?: JSONObject.NULL)
-                .put("first_attempt_at", s.firstAttemptAt ?: JSONObject.NULL).put("picks", s.picks).put("picks_limit", s.picksLimit)
-                .put("pick_blocked", s.pickBlocked).put("failed_checks_recent", s.failedChecksRecent)
-                .put("failed_checks_limit", s.failedChecksLimit).put("mark_by_hand", s.markByHand).put("hand_marks", s.handMarks)
-                .put("hand_marks_limit", s.handMarksLimit).put("reregistration_by_hand_marks", s.reregistrationByHandMarks)
-                .put("reregistration_requested", s.reregistrationRequested),
-        )
-        // ponytail: one JSON text in memory (cleanup 2.65 c); a phone of every site (the HR Head) holds thousands of
-        // templates. Split the file by worker if that phone runs short of memory.
-        write(context, FACES, JSONObject().put("version", set.version).put("since", JSONObject.NULL).put("full", true).put("model_id", set.modelId)
-            .put("deletions", JSONArray()).put("workers", workers).put("standing", standing).put("after", JSONObject.NULL).put("next", JSONObject.NULL).toString())
-    }
+    /**
+     * The held set as plain numbers (core `HeldFaces`, cleanup 2.65 c, h): sealed and kept as every file here. ponytail:
+     * still one file, so the whole set is in memory twice while it is sealed or opened; split it by worker if a phone of
+     * every site still runs short.
+     */
+    private fun keepFaces(context: Context, set: FaceSet) = write(context, FACES, HeldFaces.encode(set))
 
     /**
      * [since]: the time since the last answer, proven or trusted. [locked]: why the faces are not usable now.
@@ -414,7 +414,7 @@ object PhoneFaces {
 
     /**
      * Marking from the held faces may go on: faces are held, the phone did not have to wipe, the time since the last
-     * answer can be trusted (P5, D1) and is less than `wipe_after_days` (P4). The sync limit is the next piece's.
+     * answer can be trusted (P5, D1) and is less than `wipe_after_days` (P4). The sync limit is [syncFresh]'s (X8).
      *
      * Call it off the main thread: it reads and decrypts the held faces while holding this object's lock (the one
      * [keep] and [wipe] hold), so it may wait for a contact's write or a wipe.
@@ -424,6 +424,54 @@ object PhoneFaces {
         usableAge(context) ?: return false
         val h = held(context) ?: return false
         return !h.answer.state.mustWipe && heldFaces(context) != null
+    }
+
+    /**
+     * X7, X27: the time since the last answer may be trusted now and is within `wipe_after_days`: the waiting team marks
+     * may be shown (TeamMarks). Off the main thread, as [markable].
+     */
+    @Synchronized
+    fun inTime(context: Context): Boolean = usableAge(context) != null
+
+    /**
+     * X6: now as a true time (the answer's true time plus the proven time since it), or null when it cannot be proven:
+     * no answer kept, no true time of it, past `wipe_after_days`, or after a restart without the network's time. Never
+     * the phone's clock. Off the main thread.
+     */
+    @Synchronized
+    fun provenNowMs(context: Context): Long? {
+        val age = usableAge(context) ?: return null
+        val p = prefs(context)
+        return if (p.contains(ANCHOR)) p.getLong(ANCHOR, 0) + age.since else null
+    }
+
+    /**
+     * The server's clock now (its `time_zone`, by [provenNowMs]), for an offline capture's `clock_offset_s` (API.md
+     * "A time"): a wrong phone clock never moves the capture's time. Null when either is not known.
+     */
+    fun serverNow(context: Context): java.time.LocalDateTime? {
+        val now = provenNowMs(context) ?: return null
+        val zone = held(context)?.answer?.state?.timeZone ?: return null
+        return try {
+            java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneId.of(zone))
+        } catch (e: java.time.DateTimeException) {
+            Log.e(TAG, "the server's time zone is not one")
+            null
+        }
+    }
+
+    /**
+     * X8 (T26, the second fix of the plan): this phone completed a sync within `days_without_sync_stop`, by true times
+     * only: the server's time of the last complete sync's answer against the proven now ([provenNowMs]). So the limit
+     * survives a restart and a phone clock set back or ahead; a phone that cannot prove the time marks nobody.
+     */
+    @Synchronized
+    fun syncFresh(context: Context): Boolean {
+        val now = provenNowMs(context) ?: return false
+        val p = prefs(context)
+        if (!p.contains(SYNCED)) return false
+        val days = held(context)?.answer?.limits?.daysWithoutSyncStop ?: return false
+        return com.example.erp.core.FacePicks.synced(p.getLong(SYNCED, 0), now, days)
     }
 
     /**
@@ -458,6 +506,9 @@ object PhoneFaces {
         if (files) FaceFiles.deleteAll(app)
         dir(app).deleteRecursively()
         deleteKey()
+        // B2 (MD's rule): the team's unsent marks go only at a sign-out, another person or a key erase (the files go
+        // too), never at a withdrawal (a bare 403, a second 401, the role's end).
+        if (files) TeamMarks.wipe(app)
         for (more in onWipe) {
             // Each on its own: one failing hook never keeps the rest (or the wipe) from happening.
             try {
@@ -466,7 +517,7 @@ object PhoneFaces {
                 Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
             }
         }
-        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
+        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
             .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
     }
@@ -571,7 +622,7 @@ object PhoneFaces {
         words?.let { said(FilesNow.Kind.STOPPED, it) }
     }
 
-    private const val OLD = "No answer from the server for too long, so face matching is locked. Connect to the internet to open it again."
+    private const val OLD = "This phone has not been online for too long, so face matching is locked. Connect to the internet to open it again."
     private const val LOCKED = "The app locked, so the phone check stopped. Open the app with your fingerprint: it continues then."
 
     // ---------- the contact ----------
@@ -615,16 +666,19 @@ object PhoneFaces {
             if (lockIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
             if (!Session.isOpen) return
             synchronized(this) { contactOf = wipes }
-            if (phoneStep(app, line)) facesStep(app, line)
+            if (phoneStep(app, line)) {
+                facesStep(app, line)
+                syncStep(app, line)
+            }
             // Still locked and no connection (or the faces came, on a phone that cannot prove the time): the cause and
             // the step. A refusal or an unreadable answer keeps its own sentence (S2).
             if (now.value.words == FacePhone.NO_CONNECTION || now.value.kind == FilesNow.Kind.READY) sayLocked(app)
         } catch (e: OutOfMemoryError) {
-            // ponytail: the held faces are one JSON text (cleanup 2.65 c); said, never a crash of the app.
+            // ponytail: the held faces are one sealed file (cleanup 2.65 c); said, never a crash of the app.
             Log.e(TAG, "contact", e)
             said(FilesNow.Kind.STOPPED, "The faces of your sites are too many for this phone's memory. Ask your admin.")
         } catch (e: org.json.JSONException) {
-            Log.e(TAG, "contact", e)
+            Log.e(TAG, "contact: ${e.javaClass.simpleName}")
             said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
         } catch (e: IOException) {
             Log.e(TAG, "contact", e)
@@ -633,11 +687,78 @@ object PhoneFaces {
             Log.e(TAG, "contact", e)
             said(FilesNow.Kind.STOPPED, "This phone's secure chip could not be used for the faces. Ask your admin.")
         } catch (e: RuntimeException) {
-            Log.e(TAG, "contact", e)
+            Log.e(TAG, "contact: ${e.javaClass.simpleName}")
             said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
         } finally {
             activeLine = null
         }
+    }
+
+    /** My team says, with signal, whether this person marks a team (X30, opus review 8 Dec); read by the closing sync. */
+    fun marksTeam(context: Context, marks: Boolean) {
+        val p = prefs(context)
+        if (p.getBoolean(MARKS_TEAM, false) != marks) p.edit(commit = true) { putBoolean(MARKS_TEAM, marks) }
+    }
+
+    /** A team sync refused as a whole with a wipe code (P8): as any refusal of a phone call. */
+    internal fun refusedFace(app: Context, reply: Reply.Answer) = refused(app, reply)
+
+    /**
+     * The phone's part of a team sync's answer (every answer to a phone carries it): kept, or a wipe (G4 first). True
+     * when the phone may go on; false when it is not registered (any more) or the answer said wipe. [sameSignIn]: the
+     * sign-in of the run that got the answer; the wipe's last sync sends only while it holds.
+     */
+    internal fun answered(app: Context, fields: Map<String, String?>, sameSignIn: () -> Boolean): Boolean {
+        // B1: the last sync's own answers say wipe too; they never start another one.
+        if (wiping) return true
+        val phone = held(app)?.phone ?: return false
+        return try {
+            val answer = FacePhone.answer(fields, ::jsonOf)
+            if (answer?.state?.mustWipe ?: FacePhone.saysWipe(fields, ::jsonOf)) {
+                // B1: the wipe (its last sync first) runs once the run that got this answer has ended, so the last
+                // sync sends every mark, this one too. One at a time.
+                if (wipeThread?.isAlive != true) wipeThread = kotlin.concurrent.thread(name = "face-role-wipe") {
+                    try {
+                        taken(app, phone, fields, sameSignIn)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "the wipe a team sync's answer ordered failed (${e.javaClass.simpleName}); the next contact does it")
+                    }
+                }
+                return false
+            }
+            taken(app, phone, fields)
+        } catch (e: IOException) {
+            // A wipe since the last contact, a locked app or full storage: the next contact keeps the phone's state.
+            Log.e(TAG, "a team sync's phone state could not be kept", e)
+            true
+        } catch (e: org.json.JSONException) {
+            Log.e(TAG, "a team sync's phone state could not be kept: ${e.javaClass.simpleName}")
+            true
+        }
+    }
+
+    /**
+     * X6, X7: why the faces on this phone cannot be used without signal now, in the card's own words; null when they
+     * can ([markable]). Off the main thread.
+     */
+    fun closedWords(context: Context): String? {
+        if (markable(context)) return null
+        val age = synchronized(this) { age(context) } ?: return NOT_HERE
+        return if (FacePhone.contactTooOld(age.since, prefs(context).getInt(WIPE_DAYS, 1))) OLD else age.locked ?: NOT_HERE
+    }
+
+    private const val NOT_HERE = "The faces of your sites are not on this phone yet. Connect to the internet to get them."
+
+    /** X8 on a phone that never sent its closing sync (a fresh install, or My team never opened with signal). */
+    const val NEVER_SYNCED = "Open My team once with signal first, so this phone can mark without signal."
+
+    /**
+     * X8: why nobody can be marked without signal although the faces may be there; null when the last complete sync is
+     * recent enough (or the days' own sentence applies: FacePicks.stopWords). Off the main thread.
+     */
+    fun stopWords(context: Context): String? {
+        if (syncFresh(context)) return null
+        return closedWords(context) ?: NEVER_SYNCED.takeIf { !prefs(context).contains(SYNCED) }
     }
 
     /** A refusal of a phone call: P8 wipes for `phone_revoked` and `face_part_not_granted`. */
@@ -656,6 +777,7 @@ object PhoneFaces {
         if (!line.sameSignIn()) return false
         val reply = line.reader.call(FacePhone.STATUS, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        if (reply is Reply.Unsafe) return false.also { said(FilesNow.Kind.STOPPED, reply.sentence) }
         reply as Reply.Answer
         if (reply.status !in 200..299) {
             // The server forgot this phone: register again now.
@@ -669,13 +791,14 @@ object PhoneFaces {
     }
 
     /** A phone answer that may say wipe (P3, P2a): kept, or wiped. True when faces may come. */
-    private fun taken(app: Context, phone: String, fields: Map<String, String?>): Boolean {
+    private fun taken(app: Context, phone: String, fields: Map<String, String?>, signIn: (() -> Boolean)? = null): Boolean {
         val answer = FacePhone.answer(fields, ::jsonOf)
         if (answer == null || answer.state.mustWipe) {
             if (answer == null && !FacePhone.saysWipe(fields, ::jsonOf)) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
             // G4: the outbox may send its last sync first ([beforeRoleWipe]); the wipe follows whatever the hooks do.
             val token = wipeToken() // N3: one token for all the hooks
-            val sameSignIn = activeLine?.sameSignIn ?: { true }
+            // The sign-in of the run whose answer this is ([signIn], from a team sync), else of the contact on its way.
+            val sameSignIn = signIn ?: activeLine?.sameSignIn ?: { true }
             wiping = true
             try {
                 if (beforeRoleWipe.isNotEmpty()) said(FilesNow.Kind.WORKING, "Sending the last attendance captures before face work is removed from this phone")
@@ -716,7 +839,8 @@ object PhoneFaces {
                 }
             }
         } catch (e: java.util.concurrent.ExecutionException) {
-            Log.e(TAG, "a last-sync hook failed; the wipe goes on", e)
+            // Only the cause's kind: a JSON error's message holds the server's text (b64, S3).
+            Log.e(TAG, "a last-sync hook failed (${e.cause?.javaClass?.simpleName}); the wipe goes on")
         } catch (e: java.util.concurrent.CancellationException) {
             Log.e(TAG, "a last-sync hook was cancelled; the wipe goes on", e)
         } catch (e: InterruptedException) {
@@ -732,6 +856,7 @@ object PhoneFaces {
         if (!line.sameSignIn()) return false
         val challenge = line.transport.call(FacePhone.CHALLENGE, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (challenge is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        if (challenge is Reply.Unsafe) return false.also { said(FilesNow.Kind.STOPPED, challenge.sentence) }
         challenge as Reply.Answer
         if (challenge.status !in 200..299) return false.also { refused(app, challenge) }
         val bytes = FacePhone.challenge(challenge.fields) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
@@ -746,6 +871,7 @@ object PhoneFaces {
         var reply = line.transport.call(FacePhone.REGISTER, args, request)
         if (reply is Reply.NoConnection && reply.sent) reply = line.transport.call(FacePhone.REGISTER, args, request)
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        if (reply is Reply.Unsafe) return false.also { said(FilesNow.Kind.STOPPED, reply.sentence) }
         reply as Reply.Answer
         if (reply.status !in 200..299) {
             // S3: the EC key cannot receive faces on this chip: once more with RSA.
@@ -763,6 +889,42 @@ object PhoneFaces {
         if (prefs(app).getBoolean(RSA_ONLY, false)) return false
         prefs(app).edit(commit = true) { putBoolean(RSA_ONLY, true) }
         return true
+    }
+
+    /**
+     * X13, X28, X29 (after the phone's state and the faces): the checking marks are asked `face_capture_states`; then,
+     * when no mark of this phone waits to be sent, one empty `face_sync` with `complete: true` (a fresh request ID, not
+     * kept) closes the sync, and its readable answer is the new start of the sync limit ([SYNCED]). Its answer carries
+     * the phone's state as every answer to a phone does ([taken]: a wipe in it wipes). No connection or a refusal says
+     * nothing on the card (the phone check's own line stays); `phone_revoked` and `face_part_not_granted` wipe (P8).
+     */
+    private fun syncStep(app: Context, line: FaceLine) {
+        val phone = held(app)?.phone ?: return
+        if (!Session.isOpen || !line.sameSignIn()) return
+        TeamMarks.check(app, line, wipeToken(), provenNowMs(app) ?: return)
+        if (TeamMarks.anyWaiting(app) || !line.sameSignIn()) return
+        // Not for people who mark nobody (HR, admin: no face_sync calls used up), and not while a marking session
+        // without signal is open: its failed checks must lie after the last complete sync (opus review, 8 Dec).
+        if (!prefs(app).getBoolean(MARKS_TEAM, false) || TeamMarks.markingNow()) return
+        val id = UUID.randomUUID().toString()
+        val reply = line.transport.call(com.example.erp.core.TeamOffline.SYNC, com.example.erp.core.TeamOffline.emptySync(deviceId(app), id), id)
+        if (reply !is Reply.Answer) return
+        if (reply.status !in 200..299) {
+            val code = reply.fields["code"]
+            if (FacePhone.wipeCode(code)) refused(app, reply) else Log.i(TAG, "the closing sync was refused: $code")
+            return
+        }
+        if (com.example.erp.core.TeamOffline.syncAnswer(reply.fields, ::jsonOf) == null && !FacePhone.saysWipe(reply.fields, ::jsonOf)) {
+            Log.e(TAG, "the closing sync's answer could not be read")
+            return
+        }
+        if (!taken(app, phone, reply.fields)) return
+        synchronized(this) {
+            val p = prefs(app)
+            // Only with the answer's true time, and never after a wipe since the contact began. A write that fails keeps
+            // the older time: the stop comes sooner, never later (the safe side).
+            if (contactOf == wipes && p.contains(ANCHOR)) p.edit(commit = true) { putLong(SYNCED, p.getLong(ANCHOR, 0)) }
+        }
     }
 
     /**
@@ -796,6 +958,7 @@ object PhoneFaces {
                 if (!line.sameSignIn()) return
                 val reply = line.transport.call(FacePhone.DOWNLOAD, FacePhone.downloadArgs(device, before?.version ?: 0, after, version), UUID.randomUUID().toString())
                 if (reply is Reply.NoConnection) { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION); return }
+                if (reply is Reply.Unsafe) { said(FilesNow.Kind.STOPPED, reply.sentence); return }
                 reply as Reply.Answer
                 if (reply.status !in 200..299) {
                     // "Register the phone again" (the server's sentence): the key cannot receive faces; RSA from now on.
@@ -824,7 +987,7 @@ object PhoneFaces {
             val set = FacePhone.apply(before, pages)
             if (set == null) {
                 // P17: another model, not a full download: the next download asks for everything.
-                said(FilesNow.Kind.STOPPED, "The faces changed on the server. They download again at the next start.")
+                said(FilesNow.Kind.STOPPED, "The faces changed in the company system. They download again at the next start.")
                 return
             }
             keepFaces(app, set)

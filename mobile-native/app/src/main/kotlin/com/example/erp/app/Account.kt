@@ -69,20 +69,26 @@ class Account(
     private val boot: () -> Int = { -1 },
     /** B46: whether the phone sets its clock by itself (`Settings.Global.AUTO_TIME`); off, its clock is not believed. */
     private val autoTime: () -> Boolean = { true },
+    /** The app's own API client for [config]'s server; a test plays a refusal on it. */
+    transport: (server: String, appVersion: String) -> HttpTransport = { server, version -> HttpTransport(server, version) },
+    /** How long a call waits for a renewal another call has on its way ([renew]); a test sets a short one. */
+    private val renewWaitMs: Long = RENEW_WAIT_MS,
 ) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
-        // b5014ac8 kept a clock offset; nothing reads it since bf3fcd47 (second review): it goes on the first start.
-        if (kept.contains(OLD_CLOCK_OFFSET)) kept.edit(commit = true) { remove(OLD_CLOCK_OFFSET) }
-    }
+    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val safe = Safe(app)
     /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
-    private val http: HttpTransport? = if (config.ready) HttpTransport(config.server, appVersion) else null
+    private val http: HttpTransport? = if (config.ready) transport(config.server, appVersion) else null
 
     /** The outbox (core `Outbox`): this person's items only; a waiting own check-in goes with every write (OB7). */
     private val outbox = OutboxStore.of(app).also { store ->
         store.user = { user }
         http?.pendingCheckIn = store::pendingCheckIn
+        // The team's marks without signal (b38, C12): sent per capture; the last ones before a role ends (G4). They go
+        // with the sign-out, another person, a key erase and `no_access` only (TeamMarks), never with a withdrawal.
+        store.senders = store.senders + (com.example.erp.core.TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app))
+        teamAccount = this
+        if (teamLastSync !in com.example.erp.face.PhoneFaces.beforeRoleWipe) com.example.erp.face.PhoneFaces.beforeRoleWipe += teamLastSync
     }
 
     private class Attempt(val state: String, val verifier: String, val startedAt: Long)
@@ -128,8 +134,25 @@ class Account(
     @Volatile
     private var alertsSent: String? = null
 
-    /** Held for the whole of one renewal, network and all; never while holding this object's own lock. */
+    /**
+     * Held only to look at or set [renewal], never across the network; never while holding this object's own lock
+     * (b59: a hung renewal held every signed call).
+     */
     private val renewing = Any()
+
+    /**
+     * The one renewal on its way ([renew]), spending the pair whose access token is [from]. Joined on [from] alone (b59
+     * review L1): a pair belongs to one sign-in, and a waiting call checks its own sign-in again after the wait.
+     */
+    private class Renewal(val from: String) {
+        val done = java.util.concurrent.CountDownLatch(1)
+
+        /** What a call says instead of "no connection" when this renewal got none: not safe, or paused (P216). */
+        @Volatile
+        var instead: Reply? = null
+    }
+
+    private var renewal: Renewal? = null
 
     /**
      * Which sign-in this is: changed by a wipe, an ending and every new sign-in. A call or renewal that was on its way
@@ -145,7 +168,11 @@ class Account(
      */
     @Volatile
     var granted: List<Grant> = emptyList()
-        private set
+        private set(value) {
+            field = value
+            // S6 (b88): the SMS listener follows every start answer, wipe and ending of the sign-in (ReceiverInbox).
+            ReceiverInbox.follow(app, value)
+        }
 
     /** Goes up with every start answer that set [granted]: a reading on an alert that began before one is dropped. */
     private var grantedBy = 0L
@@ -188,6 +215,14 @@ class Account(
 
     /** A finished sign-in waits in memory for the key to be made. */
     val waiting: Boolean get() = fresh != null
+
+    /**
+     * B70 for a renewal (MD, 9 Dec, A): the server's last word, kept in plain prefs (yes or no, not secret), so a renewal
+     * after a restart, before any start answer, follows it. Gone with every wipe (sign-out, another person, through
+     * [wipe]), with `account_disabled`, and at the next sign-in (a key erase signs the person in again; the exchange
+     * itself always takes the default). `no_access` keeps it, as it keeps the tokens.
+     */
+    private fun unauthorizedClientEnds(): Boolean = SettingsInUse.now.signoutOnUnauthorizedClient || prefs.getBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, false)
 
     /** The settings at the door, before anyone opened the app: nobody's, with the kept lock numbers where stricter. */
     fun doorSettings(): AppSettings = AppSettings.parse(base + LockNumbers.of(AppSettings.parse(base).settings).stricter(keptLock).asSettings()).settings
@@ -273,7 +308,9 @@ class Account(
             return
         }
         show(Door.Busy)
-        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall())
+        // B70 (MD, 9 Dec, A): a new sign-in starts from the default; the kept switch is the last sign-in's.
+        prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
+        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id(), streamed = true), wall(), unauthorizedClientEnds = false)
         if (answer !is TokenAnswer.Got) {
             show(Door.Out(SignIn.failure(answer)?.sentence)) // S6, S28
             return
@@ -318,15 +355,21 @@ class Account(
         val first = usable(mine) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read)
         if (reply !is Reply.Answer || reply.status != 401) return reply
+        // DA-1 (sir, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
+        if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
         // A call of a sign-in that changed meanwhile answers as refused, never as "no connection" to try again.
-        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
+        // A renewal refused as not safe is said as such, never as "no connection" (the sign-in stays, nothing is wiped).
+        var instead: Reply? = null
+        val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) reply else instead ?: Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (generation != mine) return reply
         val again = http.callAs(second.access, method, args, trackingId, read)
-        if (again is Reply.Answer && again.status == 401) ended(mine) // S15: never a loop
+        // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
+        // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
+        if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
         return again
     }
 
@@ -334,45 +377,116 @@ class Account(
      * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
      * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
      */
-    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null): Fetched {
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null, seen: ((String?, Long) -> Unit)? = null): Fetched =
+        // b58 (core `Lanes` L6, L7): a big transfer (lane 4): one at a time, paused while waiting attendance is being sent
+        // or the server asked to wait. Not for marks that merely wait (no signal, or refused for now): those may wait for
+        // hours, and a run starts at every unlock, return and new network anyway.
+        APP_LANES.big({ outbox.sending }) { fetchNow(method, args, part, size, progress, expect, seen) }
+
+    private fun fetchNow(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int?, seen: ((String?, Long) -> Unit)?): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
         val first = usable(mine) ?: return Fetched.Refused(401, null)
-        val got = http.fetch(first.access, method, args, part, size, id(), progress)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
         if (got !is Fetched.Refused || got.status != 401) return got
-        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
+        if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
+        var instead: Reply? = null
+        val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) got else (instead as? Reply.Unsafe)?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
-        val again = http.fetch(second.access, method, args, part, size, id(), progress)
-        if (again is Fetched.Refused && again.status == 401) ended(mine)
+        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
+        if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, again.code)
         return again
+    }
+
+    /**
+     * One picture of the signed-in person's server (cleanup 2.40: `entry_photo`), in memory only; null when there is
+     * none. The token is renewed ahead of time by the clock, like every call ([usable]), but never on a 401: a refusal
+     * is no picture, and nothing is renewed or ended for it (the screens' own calls do that). A picture of a sign-in
+     * that changed meanwhile is never handed on.
+     */
+    fun picture(method: String, args: Map<String, String?>): ByteArray? {
+        val http = http ?: return null
+        val mine = generation
+        val first = usable(mine) ?: return null
+        return http.picture(first.access, method, args, id())?.takeIf { generation == mine }
+    }
+
+    /**
+     * DA-1: a 401 says the account is switched off. A write's 401 often comes without its body (the phone's HTTP code
+     * drops it on a streamed POST), so a write's 401 not saying `account_disabled` is followed by one GET with the same token, the
+     * start call (`require_user`), and its code decides (Opus M1). Once per refusal, never a loop; nothing else is read.
+     */
+    /** The 401's code that decides: the call's own, or for a write the start call's (b87: an ending code too, P216). */
+    private fun refusalCode(http: HttpTransport, with: Tokens, code: String?, read: Boolean): String? {
+        // Opus M-1: a write's 401 with any other code (a header's `invalid_token`) is read once as well.
+        if (read || code == ACCOUNT_DISABLED) return code
+        val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true)
+        return (probe as? Reply.Answer)?.takeIf { it.status == 401 }?.fields?.get("code")
     }
 
     private fun usable(mine: Int): Tokens? {
         // Read, then checked: a bound call never goes out with a later person's token.
         val now = tokens()?.takeIf { generation == mine } ?: return null
         // By the phone's clock only: no server has refused anything yet. ([SignIn.renewDue] is false without a
-        // renewal token, so the clock alone does not reach the ending in [renew] today; the flag keeps it so.)
+        // renewal token, so the clock alone never reaches the ending in [renew]; an ending there keeps the faces.)
         return if (SignIn.renewDue(now, wall())) renew(now, mine, serverSaid = false) ?: tokens()?.takeIf { generation == mine } else now
     }
 
     /**
-     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
-     * [serverSaid]: the server refused the token (a 401); false when only the phone's clock says the token is due.
+     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made. The renewal's
+     * network call holds no lock (b59): a call that finds one on its way for the same pair waits for it, at most
+     * [renewWaitMs], and then takes what is stored (the new pair, or nothing: "no answer", the sign-in stays). The
+     * renewal itself ends within its own time limit ([CallLimits]), so the next one can start after it.
      */
-    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true): Tokens? = synchronized(renewing) {
+    /**
+     * [instead]: told what the call says when the renewal got no pair: refused as not safe ([Reply.Unsafe]), or the app
+     * paused by the server ([PAUSED_REPLY], P216); the sign-in stays (S14).
+     */
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, instead: (Reply) -> Unit = {}): Tokens? {
         val http = http ?: return null
-        // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
-        if (generation != mine) return null
-        val now = tokens() ?: return null
-        if (now.access != old.access) return now // another call of this same sign-in renewed it in the meantime
-        val refresh = now.refresh
-        if (refresh == null) {
-            // Nothing to renew with: the sign-in ends either way, but only the server's refusal takes the faces.
+        var refresh: String? = null
+        var now: Tokens? = null
+        val (mineToRun, other) = synchronized(renewing) {
+            // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
+            if (generation != mine) return null
+            val kept = tokens() ?: return null
+            if (kept.access != old.access) return kept // another call of this same sign-in renewed it in the meantime
+            now = kept
+            refresh = kept.refresh
+            val running = renewal?.takeIf { it.from == kept.access }
+            if (running != null || refresh == null) null to running
+            else Renewal(kept.access).also { renewal = it } to null
+        }
+        if (other != null) {
+            // Another call is renewing this pair: never a second renewal beside it (both would spend one renewal token).
+            try {
+                other.done.await(renewWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                // b59 review SF2: stopped while waiting: "no answer" as for a wait past its time (the pair only if it changed).
+                Thread.currentThread().interrupt()
+            }
+            other.instead?.let(instead)
+            // What it stored, read again as any call reads it (locked, ended, another person: nothing).
+            return tokens()?.takeIf { generation == mine && it.access != old.access }
+        }
+        if (mineToRun == null) {
+            // Nothing to renew with: the sign-in ends; the faces stay (only `account_disabled` and the server's ending
+            // codes take them, DA-1, b93).
             ended(mine, serverSaid = serverSaid)
             return null
         }
-        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
+        try {
+            return renewOn(http, now!!, refresh!!, mine, mineToRun, instead)
+        } finally {
+            synchronized(renewing) { if (renewal === mineToRun) renewal = null }
+            mineToRun.done.countDown()
+        }
+    }
+
+    /** The renewal's own call and what follows from its answer; [renewal] is this one, kept until it returns. */
+    private fun renewOn(http: HttpTransport, now: Tokens, refresh: String, mine: Int, run: Renewal, instead: (Reply) -> Unit): Tokens? =
+        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now, unauthorizedClientEnds = unauthorizedClientEnds())) {
             is TokenAnswer.Got -> {
                 val kept = synchronized(this) {
                     // Signed out, ended or someone else signed in while it was on its way: the pair is nobody's now.
@@ -400,18 +514,57 @@ class Account(
                 ended(mine) // S13
                 null
             }
-            is TokenAnswer.NoAnswer -> null // S14: the server did not say no
+            is TokenAnswer.Ended -> {
+                // P216 (S9): the server ended this sign-in (`refresh_reused`, `sign_in_ended`, `sign_in_expired`). As S13,
+                // with the server's reason; the unsent work stays sealed on the phone for the next sign-in. b93 (MD, 11 Dec):
+                // a sign-out for safety takes the downloaded workers' faces too.
+                ended(mine, answer.why, faces = true)
+                null
+            }
+            is TokenAnswer.NoAnswer -> {
+                (answer.unsafe ?: PAUSED_REPLY.takeIf { answer.paused })?.let { run.instead = it; instead(it) }
+                // P216 (S9) `refresh_raced`: another request of this sign-in got the new pair: the stored one, read again;
+                // none stored is "no answer" as below (tried again later, never a sign-out).
+                if (answer.raced) tokens()?.takeIf { generation == mine && it.access != now.access }
+                else null // S14: the server did not say no
+            }
         }
-    }
 
     /**
-     * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again, except
-     * the workers' faces (P135): after the server's word a phone keeps no one's face numbers, its face key or
-     * registration. An ending the server did not say ([serverSaid] false) keeps them: see below.
+     * DA-1 (sir, #225; PR #286): a 401 with `account_disabled`: the account is switched off (rule 7: deactivation). As
+     * [ended], and the unsent work goes too (as `no_access`), and the person is told how much.
+     */
+    @Synchronized
+    private fun disabled(of: Int) {
+        if (of != generation) return
+        val erased = eraseOutbox()
+        grantedBy++
+        prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
+        ended(of, SignInFailure.NOT_ALLOWED, faces = true)
+        if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
+    }
+
+    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now. */
+    private fun eraseOutbox(): Int = outbox.forget() ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
+
+    /**
+     * b93 (MD, 11 Dec 2026): a 401 after a renewal, by its code: a server's ending code ([SignIn.ENDING_CODES],
+     * `refresh_reused`, `sign_in_ended`, `sign_in_expired`) is a sign-out for safety and takes the workers' faces too; a
+     * bare 401 or another code keeps them. The unsent work stays either way.
+     */
+    private fun endedBy(of: Int, code: String?) = ended(of, SignIn.endedBy(code), faces = code in SignIn.ENDING_CODES)
+
+    /**
+     * The sign-in ended. The tokens go; the person's other data stays for when they sign in again. The workers' faces
+     * (P135: face numbers, face key, registration) go only with [faces]: the account switched off (DA-1, sir, PR #286;
+     * P172: `account_disabled`) and, since b93 (MD, 11 Dec 2026), the server's ending codes (a sign-out for safety:
+     * `refresh_reused`, `sign_in_ended`, `sign_in_expired`). [faces] uses the existing withdrawal
+     * ([com.example.erp.face.FaceKit.withdraw]): the team's unsent marks and every other unsent work stay (rule 7).
+     * A bare 401 (a gateway, a token refusal, a module without the code) keeps them.
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
-    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, serverSaid: Boolean = true) {
+    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, faces: Boolean = false, serverSaid: Boolean = true) {
         if (of != generation) return
         generation++
         granted = emptyList()
@@ -424,11 +577,17 @@ class Account(
         SendBox.forgetToken(app) // BG-1: the send-only token goes with the sign-in; the waiting items stay
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
-        // The server's word ends face work on this phone (P135). Not an ending the phone's own clock can decide (too
-        // long unused; a renewal entered by the clock alone): a clock never deletes faces or unsent work (rule 7); the
-        // downloaded faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of
-        // another person wipes everything.
-        if (serverSaid) com.example.erp.face.FaceKit.withdraw(app)
+        forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
+        // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
+        MailLink.wipe(app)
+        // Only the account's switch-off and the server's ending codes end face work on this phone (P135, DA-1, b93).
+        // Never a bare 401 or the phone's own
+        // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
+        // and the next sign-in of another person wipes everything.
+        if (faces) com.example.erp.face.FaceKit.withdraw(app)
+        // The server's word (not the phone's clock: too long unused, a renewal entered by the clock alone) ends the chat
+        // on this phone: the chat store, its key and the chat session (chat plan, row 7; C19).
+        if (serverSaid) ChatStore.forget(app)
         // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
         // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
         prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
@@ -458,6 +617,21 @@ class Account(
 
     /** b34 (core OfflineCopies OC5, OC6): past the offline hours, by the lock's own rule and clocks: no kept copy is shown. */
     fun copiesHidden(): Boolean = offlineDue(mark())
+
+    /**
+     * b74 (review 6): about how long until [copiesHidden] turns true, for a screen to ask again at that moment.
+     * [Long.MAX_VALUE] when it is true already or cannot turn true by the clock alone (no start answer, no server time):
+     * nothing to wait for, so a screen looks again only at its own pace (battery). Only a time to look again: the answer itself is always [copiesHidden]'s (a wrong guess here only
+     * means one more look).
+     */
+    fun copiesHiddenInMs(): Long {
+        val now = mark()
+        val answer = lastAnswer()
+        if (answer == null || offlineDue(now)) return Long.MAX_VALUE
+        val limit = LockRules.offlineMs(prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
+        val used = if (SignIn.sameStart(answer, now)) now.sinceBootMs - answer.sinceBootMs else now.wallMs - (answer.serverMs ?: return Long.MAX_VALUE)
+        return (limit - used).coerceAtLeast(0)
+    }
 
     /**
      * b34: the server's time now, counted on from the last start answer by the time since the phone started; after a
@@ -514,7 +688,12 @@ class Account(
         val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
-        when (result.outcome) {
+        // DA-1 (sir, #225; PR #286): only a 403 with `no_access` is the account's refusal. A 403 without it (a gateway) and
+        // any other refusal (a 429 rate limit, another 4xx) keep everything: the last start stays; without one, "Please
+        // try again later" (S19b) with its "Try again" (Door.Stuck, retry): the recovery passes also ask again by
+        // themselves (MainActivity's onPass), spaced by Recovery's waits (5 s, 15 s, 60 s, then every 5 minutes).
+        val noAccess = result.outcome == Outcome.NOT_ALLOWED && codes.take(callId) == NO_ACCESS
+        when (if (result.outcome == Outcome.NOT_ALLOWED && !noAccess) Outcome.SERVER_FAILED else result.outcome) {
             Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                 // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
                 if (!use(startText(result.fields), firstHand = true, mine = mine)) return
@@ -524,7 +703,6 @@ class Account(
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
-                val noAccess = codes.take(callId) == NO_ACCESS
                 // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
                 // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
                 // The door first: a copy's write checks it under the copies' lock, so none is written after the wipe.
@@ -532,10 +710,11 @@ class Account(
                 // An account refusal is a deactivation (rule 7): what it was granted and the workers' faces go at once.
                 synchronized(this) {
                     if (generation != mine || tokens() == null) return
-                    // `no_access` (P134) only: the account may not use the app (rule 7: deactivation), so its unsent work
-                    // goes, and the person is told how much. Any other refusal (a gateway, a rate limit) keeps it. After the
-                    // check above, so a late refusal of an earlier sign-in never erases the next person's outbox.
-                    val erased = if (noAccess) outbox.forget() else 0
+                    // `no_access` (P134): the account may not use the app (rule 7: deactivation), so its unsent work goes,
+                    // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
+                    // never erases the next person's outbox.
+                    val erased = eraseOutbox()
+                    // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
                     granted = emptyList()
                     grantedBy++
@@ -544,7 +723,10 @@ class Account(
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
+                forgetServerFiles(app) // DF14
+                MailLink.wipe(app) // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
+                ChatStore.forget(app) // a deactivation ends chat on this phone too (C19; review of b60, L1)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
@@ -555,7 +737,7 @@ class Account(
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
-                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true))
             }
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
@@ -697,6 +879,7 @@ class Account(
                     putInt(MISSES, start.lock.misses)
                     putInt(OFFLINE, start.lock.offlineHours)
                     putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
+                    putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)
                 }
                 // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
                 // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
@@ -735,6 +918,11 @@ class Account(
     @Synchronized
     fun opened(): Boolean {
         settle()
+        // S-b: an erase decided while locked runs now, and the person is told how much went.
+        if (prefs.getBoolean(ERASE_DUE, false)) outbox.forget()?.let { erased ->
+            prefs.edit(commit = true) { remove(ERASE_DUE) }
+            if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
+        }
         if (tokens() == null) {
             if (door !is Door.Out) show(Door.Out())
             return false
@@ -836,13 +1024,18 @@ class Account(
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
+     *    and every project file opened from Drive (`drive-open/`) with the request IDs of links (Files keeps no list);
      * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
  *     registration, and the downloaded face files (P135; MD, 2 Dec);
- * 11. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
- *     the background job.
-     * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too).
+     * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too);
+ * 12. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
+ *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
+ * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
+ *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
+ * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
+ *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */
@@ -863,6 +1056,7 @@ class Account(
         // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
         // does it too; here as well, so this list stays whole whatever the lock does.
         com.example.erp.face.FaceKit.forget(app)
+        ChatStore.forget(app) // item 12; PhoneLock.forget does it too
         prefs.edit(commit = true) { clear() }
         SignupStore.forget(app) // the sign-up's record, and the sign-in key's name and ID (P82)
         outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
@@ -872,16 +1066,40 @@ class Account(
         forgetAttendanceDrafts()
         InboxIds.clear()
         forgetServerTasks()
+        forgetServerFiles(app) // the files opened from Drive and the request IDs of links (DF14)
         Crashes.forget(app)
         KeptCopies.wipe(app)
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 
     companion object {
+        /** G4 for the team's marks (b38), registered once; it uses the newest account. */
+        internal val teamLastSync = com.example.erp.face.PhoneFaces.LastSync { context, _, sameSignIn, progress ->
+            val account = teamAccount ?: return@LastSync
+            val made = account.signInNumber
+            com.example.erp.face.TeamMarks.lastSync(context, account.transportFor(made), account.readerFor(made), account.tracer, sameSignIn, progress)
+        }
+
+        @Volatile
+        private var teamAccount: Account? = null
+
         const val FILE = "account"
 
         /** `bootstrap`'s refusal when the account may not use the app (P134). */
         private const val NO_ACCESS = "no_access"
+
+        /** A 401's code when the account is switched off (DA-1, sir's PR #286). */
+        private const val ACCOUNT_DISABLED = "account_disabled"
+
+        /** P216 (S9) `client_revoked`: the call's answer while the server does not take this app (kept, tried again). */
+        private val PAUSED_REPLY = Reply.Answer(503, SignIn.PAUSED, mapOf("code" to SignIn.CLIENT_REVOKED))
+
+        /**
+         * How long a call waits for a renewal another call has on its way. The renewal itself may take up to
+         * [com.example.erp.core.CallLimits.SAVE_MS] (b59 review SF1); a waiting call gives up sooner, as "no answer".
+         */
+        private const val RENEW_WAIT_MS = 25_000L
+        private const val ERASE_DUE = "outbox-erase-due"
         private const val USER = "user"
         private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"
@@ -892,6 +1110,8 @@ class Account(
 
         /** S34: the server's `key_unused_days`, and when the app was last opened (the phone's clock). Not secrets. */
         internal const val UNUSED_DAYS = "key-unused-days"
+        /** B70's last value from the server (plain: yes or no). */
+        internal const val SIGNOUT_ON_UNAUTHORIZED_CLIENT = "signout-on-unauthorized-client"
         internal const val LAST_USED = "last-used"
         internal const val LAST_USED_WALL = "last-used-phone-clock"
         internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
@@ -901,9 +1121,6 @@ class Account(
         internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
         internal const val ANSWER_BOOT = "last-answer-boot"
         private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
-
-        /** The key of b5014ac8's stored clock offset, removed on upgrade. */
-        internal const val OLD_CLOCK_OFFSET = "clock-offset"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

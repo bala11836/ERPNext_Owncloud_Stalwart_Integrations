@@ -98,7 +98,9 @@ class PhoneLock(context: Context) {
         SendSafe.wipe(app) // BG-1: the second safe and its key, and the job, go with it
         Session.lock() // also when the key went while the app was open
         com.example.erp.face.FaceKit.forget(app) // the face files were sealed with it too; after the lock, so none is written again (plan of 1 Dec)
+        ChatStore.forget(app) // the chat store's key was in the safe: the store goes too (chat plan, C19)
         AppKey.forget(app) // the sign-in key too: after 5 misses the person onboards again (owner, 26 Nov, P82)
+        ReceiverChip.forget(app) // and the number-check receiver's key (S6, b88)
         // And the sign-up's word that a key is enrolled, here and not only at the person's tap: else a stop of the app
         // in between would leave "Sign in with fingerprint" for a key that is gone, with no way on (second review, K1).
         SignupStore(app).forgetKey()
@@ -119,11 +121,13 @@ class PhoneLock(context: Context) {
         SendSafe.wipe(app) // BG-1: the second safe and its key, and the job
         Session.lock()
         com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
+        ChatStore.forget(app) // and the chat store (chat plan, C19)
         // The sign-up's word that a key is enrolled goes before the key itself: a stop of the app in between never
         // leaves "Sign in with fingerprint" for a key that is gone (second review, SF1). Erase has the other order (the
         // key first, then this word) and heals itself: its state() runs the erase again after a stop half-way.
         SignupStore(app).forgetKey()
         AppKey.forget(app) // and the app's own sign-in key (P82)
+        ReceiverChip.forget(app) // and the number-check receiver's key (S6, b88)
         prefs.edit(commit = true) { clear() }
         AlertCenter.clear(app)
     }
@@ -167,27 +171,38 @@ class PhoneLock(context: Context) {
             Safe.wipe(app) // a new key starts with an empty safe
             SendSafe.wipe(app) // and an empty second safe (BG-1)
             com.example.erp.face.FaceKit.forget(app) // and with no face files (plan of 1 Dec)
+            ChatStore.forget(app) // and with no chat store (chat plan, C19)
             prefs.edit(commit = true) { clear(); putString(WRAPPED, Base64.encodeToString(locked, Base64.NO_WRAP)) }
             LockResult.Opened(dataKey)
         }
     }
 
     /** One touch opens the app. A miss is counted and kept; the fifth in a row erases the key. */
-    fun open(activity: FragmentActivity, done: (LockResult) -> Unit) =
+    fun open(activity: FragmentActivity, done: (LockResult) -> Unit) {
         unlock(activity, "Open with your fingerprint", null, done) { LockResult.Opened(it) }
+    }
 
     /**
      * One touch signs one decision. The question shows [what] is signed. It is the same proof as opening the app:
      * the chip releases the key only for a real match, and here the released data key is thrown away at once.
-     * Misses count exactly as at the door, so a stranger with the open phone gets no free tries.
+     * Misses count exactly as at the door, so a stranger with the open phone gets no free tries. Gives back how to
+     * close the question (b77: when the page that asked goes; closing counts as cancelled, not as a miss).
      */
-    fun confirm(activity: FragmentActivity, what: String, done: (LockResult) -> Unit) =
+    fun confirm(activity: FragmentActivity, what: String, done: (LockResult) -> Unit): () -> Unit =
         unlock(activity, "Confirm with your fingerprint", what, done) {
             it.fill(0)
             LockResult.Confirmed
         }
 
-    private fun unlock(activity: FragmentActivity, title: String, what: String?, done: (LockResult) -> Unit, result: (ByteArray) -> LockResult) {
+    /**
+     * b77: set while this lock erases the key inside a question (left set when the erase throws), so a caller that
+     * catches a failed question never takes that throw for one: it is passed on as before.
+     */
+    @Volatile
+    var erasing = false
+        private set
+
+    private fun unlock(activity: FragmentActivity, title: String, what: String?, done: (LockResult) -> Unit, result: (ByteArray) -> LockResult): () -> Unit {
         val locked = prefs.getString(WRAPPED, null)?.let { runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull() }
         val key = try {
             store().getKey(ALIAS, null) as? SecretKey
@@ -195,26 +210,30 @@ class PhoneLock(context: Context) {
             null // some phones report a destroyed key this way
         } catch (e: Exception) {
             done(LockResult.Trouble("The phone's secure chip did not answer. Restart the phone and try again."))
-            return
+            return {}
         }
         if (locked == null || locked.size <= IV_BYTES || key == null) {
+            erasing = true
             erase(KeyLoss.NEW_FINGERPRINT)
+            erasing = false
             done(LockResult.Erased)
-            return
+            return {}
         }
         val cipher = try {
             Cipher.getInstance(AES_GCM).apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, locked, 0, IV_BYTES)) }
         } catch (e: KeyPermanentlyInvalidatedException) {
             // The chip destroyed the key: a fingerprint was added, or the screen lock was removed.
+            erasing = true
             erase(KeyLoss.NEW_FINGERPRINT)
+            erasing = false
             done(LockResult.Erased)
-            return
+            return {}
         } catch (e: Exception) {
             // Not a destroyed key. Keep it: erasing here would take a working key away for a passing fault.
             done(LockResult.Trouble("The phone's secure chip did not answer. Restart the phone and try again."))
-            return
+            return {}
         }
-        ask(activity, title, cipher, countMisses = true, done = done, what = what) { matched ->
+        return ask(activity, title, cipher, countMisses = true, done = done, what = what) { matched ->
             val dataKey = matched.doFinal(locked, IV_BYTES, locked.size - IV_BYTES)
             prefs.edit(commit = true) { remove(MISSES) }
             result(dataKey)
@@ -225,10 +244,13 @@ class PhoneLock(context: Context) {
      * One touch signs with the app's own sign-in key ([AppKey], P82): the same strong-fingerprint question as the
      * door. Misses count in the same row as the door's and the set number erases the key (owner, 26 Nov: 5 misses in
      * a row erase the key and the person onboards again); a match resets the row. Gives back how to close the question
-     * (the own QR route closes it when its sign-in ends first; closing counts as cancelled, not as a miss).
+     * (the own QR route closes it when its sign-in ends first; closing counts as cancelled, not as a miss). [what]: the
+     * question's second line (the own QR route's, [AppKey.SIGN_ON_COMPUTER_WHAT]); display only.
      */
-    internal fun sign(activity: FragmentActivity, title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult): () -> Unit =
-        ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done) { crypto ->
+    internal fun sign(
+        activity: FragmentActivity, title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult, what: String? = null,
+    ): () -> Unit =
+        ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what) { crypto ->
             onMatch(crypto.signature!!).also { prefs.edit(commit = true) { remove(MISSES) } }
         }
 
@@ -419,6 +441,10 @@ object Session {
         askOnArrival = true
         // Nothing the outbox opened stays in memory after the lock (core `Outbox`; Opus review of b35).
         OutboxStore.dropMemory()
+        // C6: chat's client, with the store it holds open, and a chat sign-in under way close with the lock (the store and the session stay).
+        ChatStore.locked()
+        // b58 (core `Lanes` L5): the background answers just read go too; the server's busy hold stays.
+        APP_LANES.tap()
     }
 
     /**

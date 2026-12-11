@@ -171,6 +171,12 @@ object Inbox {
         while (i < text.length) {
             val cp = text.codePointAt(i)
             i += Character.charCount(cp)
+            // 3.30 (b77): a zero-width joiner or non-joiner is kept only alone between two characters that are seen
+            // (joined emoji, Indic half forms), so it can join them but never hide, add or move text; else it is a gap.
+            if ((cp == ZWJ || cp == ZWNJ) && joins(text, i, out, gap)) {
+                out.appendCodePoint(cp)
+                continue
+            }
             // A lone half of a surrogate pair is not a character: unseen.
             if (unseen(cp) || cp in 0xD800..0xDFFF) {
                 gap = true
@@ -188,9 +194,22 @@ object Inbox {
             marks = 0
             out.appendCodePoint(cp)
         }
-        // Cut at a whole character: never half of a pair that makes one.
+        // Cut at a whole character: never half of a pair that makes one, never a joiner left at the end.
         if (out.length <= MAX_TITLE) return out.toString()
-        return out.substring(0, if (Character.isHighSurrogate(out[MAX_TITLE - 1])) MAX_TITLE - 1 else MAX_TITLE)
+        return out.substring(0, if (Character.isHighSurrogate(out[MAX_TITLE - 1])) MAX_TITLE - 1 else MAX_TITLE).trimEnd(ZWJ.toChar(), ZWNJ.toChar())
+    }
+
+    private const val ZWJ = 0x200D
+    private const val ZWNJ = 0x200C
+
+    /** A joiner at [next] in [text] stays: after a seen character (not a gap, not another joiner), before a seen base character. */
+    private fun joins(text: String, next: Int, out: StringBuilder, gap: Boolean): Boolean {
+        if (gap || out.isEmpty() || next >= text.length) return false
+        val last = out.codePointBefore(out.length)
+        if (last == ZWJ || last == ZWNJ) return false
+        val after = text.codePointAt(next)
+        val type = Character.getType(after)
+        return !unseen(after) && after !in 0xD800..0xDFFF && type != Character.NON_SPACING_MARK.toInt() && type != Character.ENCLOSING_MARK.toInt()
     }
 
     fun rowLine(item: Item, now: LocalDateTime): String =
@@ -234,7 +253,7 @@ object Inbox {
  * | W2  | an attendance entry, `approval` or `verify`                | it opens on the phone ([Approvals.opensHere])                       |
  * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, and the web                                          |
  * | W4  | an alert's mark                                            | the row with that mark; none: "already decided, or no longer waits" |
- * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
+ * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Exception`: the Attendance exceptions tool (AD3); `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
  * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
  * | B2  | `verify` and the server's `can_verify`                     | Verify, Flag (no Return)                                            |
  * | B3  | neither                                                    | no button: "You cannot decide this one here"                        |
@@ -264,6 +283,7 @@ object Inbox {
  * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; back to the list, which is read again          |
  * | H5  | `hr_confirmations` cannot be read, `waiting` can           | the waiting rows, and "Check-ins waiting for HR could not be read." with its own Try again |
  * | L4  | `other_team_mark` (P159)                                   | "Marked from another team: waits for the PM."                       |
+ * | L5  | `outside_zones` (P215, S8)                                 | "Outside every zone of the site." in place of "Checked in outside the site." |
  * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <`captured_by_name` (3.5), else the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
@@ -354,6 +374,9 @@ object Approvals {
     const val HR_REASON = "hr_confirm"
     const val ATTENDANCE = "Field Attendance Entry"
     const val EXCEPTION = "Field Attendance Exception"
+
+    /** P215 (S8): a new zone of a site waiting for the zone approver (`decide`, reason `approval`). */
+    const val ZONE = "Field Site Zone"
 
     /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
     const val RETURNED = "returned"
@@ -456,6 +479,8 @@ object Approvals {
     fun lead(doctype: String?): Lead? = when (doctype) {
         PRESENCE -> Lead.PRESENCE
         NUMBER_CHECK -> Lead.NUMBER
+        EXCEPTION -> Lead.EXCEPTIONS
+        ZONE -> Lead.ZONES
         ATTENDANCE -> Lead.INBOX
         else -> null
     }
@@ -476,12 +501,13 @@ object Approvals {
     fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
 
     /** What a row is, in the app's own words. [presenceTool]: this person has the tool that decides away-day incidents; [numberTool]: the one that confirms numbers. */
-    fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false): String {
+    fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false, zonesTool: Boolean = false): String {
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
         if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
         if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
         if (item.doctype == NUMBER_CHECK) return if (numberTool) "Number check to confirm" else "Number check"
+        if (item.doctype == ZONE) return if (zonesTool) "Site zone to decide" else "Site zone"
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
@@ -499,6 +525,7 @@ object Approvals {
         item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
         item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
+        item.doctype == ZONE -> "A site zone is decided under More, Site zones."
         !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."
@@ -558,7 +585,9 @@ object Approvals {
 
     /** L3: a check-in or check-out outside the site (a PM's own day, which HR confirms). */
     private fun place(page: EntryPage): List<String> = listOfNotNull(
-        "Checked in outside the site.".takeIf { page.outsideFence },
+        // L5 (P215, S8): outside every zone carries `outside_fence` too; it is said once, in the zone's words.
+        Attendance.OUTSIDE_ZONES.takeIf { page.outsideZones },
+        "Checked in outside the site.".takeIf { page.outsideFence && !page.outsideZones },
         "Checked out outside the site.".takeIf { page.checkoutOutsideFence },
     )
 
@@ -603,7 +632,7 @@ object Approvals {
     private val REJECTS = setOf(Verdict.REJECT, Verdict.HR_REJECT)
 
     /** N26: the server asked a reason for a rejection (`reason_needed`): it is typed on the page, then sent. */
-    const val REASON_ASKED = "The server asks for a reason. Write it below, then reject again."
+    const val REASON_ASKED = "The company system asks for a reason. Write it below, then reject again."
 
     /**
      * F3, F4: why a remark cannot go; null when it can. A flag needs one; a rejection only when the server asked for a
@@ -666,9 +695,9 @@ object Approvals {
         code == "reason_needed" && verdict in REJECTS -> Said(REASON_ASKED, false, reason = true)
         code == "reason_needed" -> Said("Write what is wrong. A flag needs a remark.", false)
         code == "remarks_too_long" -> Said("The remark is too long: at most 2,000 characters.", false)
-        code == "return_off" || code == "decision_unknown" -> Said("The server does not take this decision. Nothing was decided. Update the app.", false)
+        code == "return_off" || code == "decision_unknown" -> Said("The company system does not take this decision. Nothing was decided. Update the app.", false)
         // P157: the ID is spent or belongs to other content: a new one next time (keepId false); needed: update.
-        code == "request_id_used" -> Said("The server could not take this request. Open it again and decide again.", false)
+        code == "request_id_used" -> Said("The company system could not take this request. Open it again and decide again.", false)
         code == "request_id_mismatch" || code == "request_id_needed" || code == "request_id_invalid" -> Said(Requests.sentence(code)!!, false)
         result.outcome == Outcome.REFUSED -> Said(result.sentence, false)
         // No connection, a lost answer, signed out, a server failure: it may have been done, so a retry is the same request.

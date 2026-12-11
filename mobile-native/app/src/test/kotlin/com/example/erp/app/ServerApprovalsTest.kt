@@ -7,7 +7,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -98,6 +98,9 @@ class ServerApprovalsTest {
         "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
     )
 
+    /** b80: set, the list's read waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
@@ -107,7 +110,7 @@ class ServerApprovalsTest {
                 org.json.JSONObject(fields(doctype, about).mapValues { (k, v) -> if (k in setOf("sent_by", "actions", "others")) org.json.JSONTokener(v).nextValue() else v ?: org.json.JSONObject.NULL })
                     .put("mark", mark).toString()
             } + "]", "more" to "false", "next" to null))
-            OtherApprovals.ONE -> oneReply ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+            OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
             Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             else -> Reply.Answer(404)
         }
@@ -163,7 +166,11 @@ class ServerApprovalsTest {
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
-    private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
+    /** b62: the button is waited for first; a list still being read has no row to tap yet. */
+    private fun tap(label: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
+    }
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
 
@@ -370,7 +377,7 @@ class ServerApprovalsTest {
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
         assertEquals("nothing is sent again", 1, sent.size)
         absent("with your fingerprint")
-        absent("did not reach the server")
+        absent("did not reach the company system")
     }
 
     @Test
@@ -384,7 +391,7 @@ class ServerApprovalsTest {
         waitFor("Waiting for me")
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
-        absent("did not reach the server")
+        absent("did not reach the company system")
         absent("with your fingerprint")
         tap("Try again")
         waitSent(2)
@@ -420,7 +427,7 @@ class ServerApprovalsTest {
         tap("Back to the list")
         waitFor("Waiting for me")
         tap("Payment to approve")
-        waitFor("Your earlier decision (Approve) did not reach the server, or its answer was lost.")
+        waitFor("Your earlier decision (Approve) did not reach the company system, or its answer was lost.")
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
         approve()
         waitSent(2)
@@ -463,7 +470,7 @@ class ServerApprovalsTest {
         // Someone changed the document meanwhile; the server never got the decision.
         version = "2026-12-01 10:00:00.000003"
         tap("Payment to approve")
-        waitFor("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.")
+        waitFor("Your earlier decision (Approve) did not reach the company system. Nothing was decided. Decide again.")
         absent("the same choice is the same request")
         approve()
         waitSent(2)
@@ -498,6 +505,8 @@ class ServerApprovalsTest {
         answers += Reply.NoConnection("timeout", sent = true)
         statuses += refusedFirst("no_check_in")
         showInbox()
+        // b55: the list is read off the screen's own coroutine: tapped once it is there (failed twice on a busy VM).
+        waitFor("Payment to approve")
         tap("Payment to approve")
         waitFor("Title of payment")
         approve()
@@ -520,7 +529,7 @@ class ServerApprovalsTest {
         waitFor(NO_ANSWER)
         tap("Back to the list")
         tap("Payment to approve")
-        waitFor("Your earlier decision (Approve) did not reach the server, or its answer was lost.")
+        waitFor("Your earlier decision (Approve) did not reach the company system, or its answer was lost.")
         look()
         tap("Reject with your fingerprint")
         waitSent(2)
@@ -734,5 +743,20 @@ class ServerApprovalsTest {
         tap("Back to the list")
         tap("Payment to approve")
         waitFor("This is decided in its own screen, not here.")
+    }
+
+    /** b80 (cleanup 3.44b a): an item read that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_anItemReadThatHangsEndsAsNotRead() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            show()
+            jump()
+            waitFor(OtherApprovals.UNREADABLE)
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -57,7 +57,7 @@ class ServerFaceRegisterTest {
     private var agreementLoads = 0
     private var currentAgreement = Agreement("v1", "The agreement for the test.")
     private val registrar = FaceRegistrar(
-        agreement = { done -> agreementLoads++; done(currentAgreement) },
+        agreement = { done -> agreementLoads++; done(currentAgreement, false) },
         people = { done -> done(people) },
         save = { method, args, done -> saved += Saved(method, args); done(answers.removeFirst()) },
     )
@@ -129,12 +129,12 @@ class ServerFaceRegisterTest {
 
     @Test
     fun sendAgainIsTheSameRequest_aFinalAnswerEndsIt_aNewRegistrationIsANewRequest() {
-        answers += Enrolled.TryAgain("The server is still working on it. Try again in a moment: it is the same request.")
+        answers += Enrolled.TryAgain("The company system is still working on it. Try again in a moment: it is the same request.")
         answers += Enrolled.Done(waiting = false, kind = null)
         answers += Enrolled.Refused("hr_identity_check_needed", FaceRegistration.AFTER_DELETION)
         show()
         registerOne()
-        shown("The server is still working on it.")
+        shown("The company system is still working on it.")
         tap("Send again")
         assertEquals(saved[0].args, saved[1].args)
         shown("Registered.")
@@ -209,11 +209,42 @@ class ServerFaceRegisterTest {
     }
 
     @Test
-    fun aListThatCannotBeRead_offersTryAgain() {
-        people = People(null)
-        show()
-        shown("The workers could not be loaded.")
-        assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+    fun aListThatCannotBeRead_offersTryAgain_andARefusalIsNeverReadAgainByItself() {
+        val clock = com.example.erp.app.Recover.clock
+        com.example.erp.app.Recover.reset()
+        try {
+            people = People(null)
+            show()
+            shown("The workers could not be loaded.")
+            assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+            people = People(listOf(FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true)))
+            com.example.erp.app.passNow()
+            compose.waitForIdle()
+            compose.onAllNodes(hasText("Register Worker One")).fetchSemanticsNodes().let { assertEquals("not read again by a pass", 0, it.size) }
+        } finally {
+            com.example.erp.app.Recover.reset()
+            com.example.erp.app.Recover.clock = clock
+        }
+    }
+
+    @Test
+    fun aListThatCannotBeRead_isReadAgainByItself() {
+        val clock = com.example.erp.app.Recover.clock
+        com.example.erp.app.Recover.reset()
+        try {
+            people = People(null, retry = true)
+            show()
+            shown("The workers could not be loaded.")
+            // b42: no tap; the quiet "Try again" shows only after the automatic tries gave up.
+            assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+            people = People(listOf(FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true)))
+            com.example.erp.app.passNow()
+            compose.waitForIdle()
+            shown("Register Worker One")
+        } finally {
+            com.example.erp.app.Recover.reset()
+            com.example.erp.app.Recover.clock = clock
+        }
     }
 
     /** Second review, blocking 2: `face_people`'s removed[] arrives as JSON text through the real connection's reading. */

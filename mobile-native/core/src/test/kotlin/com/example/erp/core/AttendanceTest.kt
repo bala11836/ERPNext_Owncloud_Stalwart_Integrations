@@ -59,6 +59,12 @@ class AttendanceTest {
         }
         assertEquals(NoPlace.entries.size, NoPlace.entries.map { it.line }.toSet().size)
         assertTrue(Attendance.checkedIn(mapOf("state" to "Submitted", "location_missing" to "true"), true).endsWith("No location was recorded, so the approver decides."))
+        // P215 (S8): kept outside every zone of the site, in plain words; without the field nothing more is said.
+        assertEquals(
+            "Checked in at 08:57. Waiting for approval. Saved outside the site's zones, so your manager will check it.",
+            Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03", "outside_zones" to "true", "outside_fence" to "true"), true),
+        )
+        assertEquals("Checked in at 08:57. Waiting for approval.", Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03", "outside_zones" to "false"), true))
     }
 
     @Test
@@ -218,7 +224,7 @@ class AttendanceTest {
         assertEquals("Checked in at 08:57. Approved.", Attendance.checkedIn(mapOf("state" to "Approved", "check_in_time" to "2026-11-30 08:57:03"), true))
         // A repeated request answers the name and the state only.
         assertEquals("Checked in. Approved.", Attendance.checkedIn(mapOf("name" to "FAE-1", "state" to "Approved"), true))
-        assertEquals("Checked in. The server answered a state this app does not know.", Attendance.checkedIn(mapOf("name" to "FAE-1"), true))
+        assertEquals("Checked in. The answer has a state this app does not know.", Attendance.checkedIn(mapOf("name" to "FAE-1"), true))
         assertEquals("Checked out at 18:04.", Attendance.checkedOut(mapOf("check_out_time" to "2026-11-30 18:04:00", "checkout_method" to "Self check-out")))
         assertEquals("Checked out at 18:04. No location was recorded.", Attendance.checkedOut(mapOf("check_out_time" to "2026-11-30 18:04:00", "checkout_method" to "Self check-out, no location")))
     }
@@ -254,7 +260,7 @@ class AttendanceTest {
         assertEquals("T12", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9", edit = true), "ME"))
         assertEquals("a returned entry I may not edit is only opened", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9"), "ME"))
         assertEquals("T13: even if the server said can_edit", rejected, Attendance.workerAction(worker("W1", "Rejected", "FAE-9", edit = true), "ME"))
-        assertEquals("T14", null to "The server gave a state this app does not know.", Attendance.workerAction(worker("W1", "Archived", "FAE-9", edit = true), "ME"))
+        assertEquals("T14", null to "The answer has a state this app does not know.", Attendance.workerAction(worker("W1", "Archived", "FAE-9", edit = true), "ME"))
     }
 
     @Test
@@ -441,10 +447,10 @@ class AttendanceTest {
         assertTrue(stopped(now - 2 * day))
         assertTrue("never synced", stopped(null))
         assertTrue("a sync time after now", stopped(now + 1))
-        assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
+        assertEquals(null to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
         // A draft is only opened then, never changed.
-        assertEquals(WorkerAction.OPEN to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", WorkerFace.REGISTERED, stopped = true))
-        assertTrue(FacePicks.stopWords(limit).endsWith("Go where there is signal and let the phone sync."))
+        assertEquals(WorkerAction.OPEN to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", WorkerFace.REGISTERED, stopped = true))
+        assertTrue(FacePicks.stopWords(limit).endsWith("Go where there is signal and open the app."))
     }
 
     @Test
@@ -457,7 +463,7 @@ class AttendanceTest {
 
     @Test
     fun t28_theServersP155Refusals_eachSayWhatToDo() {
-        assertEquals("The server has not recognised this worker in this capture. Take the face check again.", Attendance.refusal("match_not_confirmed", "x").sentence)
+        assertEquals("The company system has not recognised this worker in this capture. Take the face check again.", Attendance.refusal("match_not_confirmed", "x").sentence)
         assertTrue(Attendance.refusal("mark_by_hand_not_open", "x").sentence.startsWith("Marking by hand is not open yet"))
         assertEquals(After.REFRESH, Attendance.refusal("phone_sync_too_old", "x").after)
         assertEquals(After.BACK, Attendance.refusal("face_needed", "x").after)
@@ -475,7 +481,7 @@ class AttendanceTest {
         val off = teamSite.copy(photoForPresent = false)
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), worker("W1"), off, inside, false))
         assertEquals(WorkerAction.MARK to "Face marking needs the face files on this phone. Open More, then This phone, to download them.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
-        assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
+        assertEquals(null to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
     }
 
     @Test
@@ -513,11 +519,27 @@ class AttendanceTest {
     @Test
     fun t32_noFaceEngine_isSaidPlainly() {
         assertEquals(Attendance.ENGINE_OFF, Attendance.refusal("engine_off", "x").sentence)
-        assertEquals("The server could not read the face in this photo. Take it again.", Attendance.refusal("engine_failed", "x").sentence)
+        assertEquals("The company system could not read the face in this photo. Take it again.", Attendance.refusal("engine_failed", "x").sentence)
         // Through the team capture: nothing counted, take it again.
         val step = TeamCapture.capture(Capture(), "att-1", "W1", Identified.Refused("engine_off", "x"), 5) { error("not reached") }
         assertEquals(Attendance.ENGINE_OFF, step.decision.words)
         assertEquals(0, step.session.failedAttempts.size)
+    }
+
+    @Test
+    fun o43_theAutomaticCheckOutIsSaidOnTheDay() {
+        val row = mapOf("name" to "FAE-1", "site" to "SITE-A", "attendance_date" to "2026-12-10", "state" to "Submitted", "check_in_time" to "2026-12-10 08:00:00")
+        val open = Attendance.ownDays(listOf(row + ("auto_checkout_at" to "2026-12-10 20:00:00")))!!.single()
+        assertEquals(LocalDateTime.of(2026, 12, 10, 20, 0), open.autoCheckOutAt)
+        assertEquals("Checks out by itself at ${Attendance.clock(open.autoCheckOutAt!!)}.", Attendance.autoCheckOut(open))
+        val closed = Attendance.ownDays(listOf(row + mapOf("auto_checkout_at" to "2026-12-10 20:00:00.000000", "check_out_time" to "2026-12-10 20:00:00")))!!.single()
+        assertEquals("Checked out by itself at ${Attendance.clock(closed.autoCheckOutAt!!)}.", Attendance.autoCheckOut(closed))
+        // The person checked out themselves: nothing new. An older server without the field, or a damaged one: nothing.
+        assertNull(Attendance.autoCheckOut(closed.copy(checkOutTime = LocalDateTime.of(2026, 12, 10, 18, 5))))
+        for (none in listOf(row, row + ("auto_checkout_at" to null), row + ("auto_checkout_at" to "soon"))) assertNull(Attendance.autoCheckOut(Attendance.ownDays(listOf(none))!!.single()))
+        // Due on another day (a night shift): the date is said too.
+        val night = Attendance.ownDays(listOf(row + ("auto_checkout_at" to "2026-12-11 08:00:00")))!!.single()
+        assertEquals("Checks out by itself at ${Format.dayTime(night.autoCheckOutAt!!)}.", Attendance.autoCheckOut(night))
     }
 
     @Test
@@ -684,7 +706,7 @@ class AttendanceTest {
     fun t23_theTeamIsInNaturalOrder() {
         assertTrue(Attendance.natural("fake-staff2", "fake-staff10") < 0)
         assertTrue(Attendance.natural("fake-staff10", "fake-staff9") > 0)
-        assertTrue("letters without case", Attendance.natural("anil", "Bala") < 0)
+        assertTrue("letters without case", Attendance.natural("anil", "Asha") < 0)
         assertTrue("leading zeros count as the number", Attendance.natural("w007", "w8") < 0)
         assertEquals(0, Attendance.natural("Worker 1", "Worker 1"))
         assertTrue("a shorter name with the same start first", Attendance.natural("Ravi", "Ravi Kumar") < 0)
@@ -1069,6 +1091,19 @@ class AttendanceTest {
         // No photo, or one that cannot be hashed: nothing is signed.
         assertNull(Attendance.signed("a@example.com", Attendance.checkInFields("SITE-A", inside, null, "req-0000000000000001", 0, CueSeen(Cue.BLINK, "cue-1"))))
         assertNull(Attendance.signed("a@example.com", Attendance.checkInFields("SITE-A", inside, "AAAA", "req-0000000000000001", 0, CueSeen(Cue.BLINK, "cue-1"))))
+    }
+
+    @Test
+    fun o44_anOnlineSignedCheckIn_carriesItsOwnTime_signed_withoutOffline() {
+        val phone = LocalDateTime.of(2026, 12, 10, 9, 1, 2)
+        val fields = Attendance.checkInFields("SITE-A", inside, photo, "req-0000000000000001", 45, CueSeen(Cue.BLINK, "cue-1")) + Attendance.onlineTimeFields(phone, 45)
+        assertFalse("online: never `offline`", "offline" in fields)
+        assertEquals("2026-12-10 09:01:02", fields["device_captured_at"])
+        assertEquals(45L, fields["clock_offset_s"])
+        val json = String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", fields)!!), Charsets.UTF_8)
+        assertTrue(json, json.contains("\"device_captured_at\":\"2026-12-10 09:01:02\""))
+        assertTrue(json, json.endsWith(",\"clock_offset_s\":45}"))
+        assertTrue("the payload sends the same", Attendance.payload(fields).getValue("payload")!!.contains("\"device_captured_at\":\"2026-12-10 09:01:02\""))
     }
 
     @Test

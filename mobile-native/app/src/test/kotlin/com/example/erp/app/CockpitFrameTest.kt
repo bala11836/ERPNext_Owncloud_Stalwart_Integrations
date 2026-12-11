@@ -13,7 +13,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -121,6 +121,10 @@ class CockpitFrameTest {
 
     private val shift = """[{"name": "DAY", "label": "Day", "start": "07:00", "end": "19:00", "attendance_date": "$today"}]"""
 
+    /** b42 (Opus B1): the start answer reads, `my_attendance` does not. */
+    @Volatile
+    private var attendanceFails = false
+
     private val reader = Transport { method, _, _ ->
         val name = method.substringAfterLast('.')
         calls += name
@@ -132,7 +136,7 @@ class CockpitFrameTest {
                 "check_in_sites" to """[{"name": "S1", "label": "Pretend Site", "shifts": $shift, "shift_now": "DAY"}]""",
                 "sites" to """[{"name": "S1", "label": "Pretend Site", "supervisor": true, "shifts": $shift, "shift_now": "DAY", "assets": []}]""",
             ))
-            "my_attendance" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            "my_attendance" -> if (attendanceFails) Reply.NoConnection("test") else Reply.Answer(200, fields = mapOf("value" to "[]"))
             "my_records" -> Reply.Answer(200, fields = mapOf("value" to (1..rejected).joinToString(",", "[", "]") {
                 """{"name": "R$it", "employee": "W$it", "employee_name": "fake-staff$it", "site": "S1", "shift": "DAY", "attendance_date": "${today.minusDays(2)}", "state": "Rejected"}"""
             }))
@@ -248,10 +252,10 @@ class CockpitFrameTest {
         absent("Waiting for fingerprint")
         absent("Could not check")
         absent("What waits for you")
-        assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
-        // "Try again" on the card reads again.
+        // b42: read again by itself: no "Try again" until the automatic tries slowed down; a pass reads again.
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
         waitingReply = null
-        tap("Try again")
+        passNow()
         waitFor("3 waiting")
         compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" }
     }
@@ -291,7 +295,7 @@ class CockpitFrameTest {
         assertEquals(null, badge(Place.TASKS))
         shown("Could not check: tasks. What is shown may be incomplete.")
         mineReply = null
-        tap("Try again")
+        passNow()
         waitFor("1 late")
         compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 2" }
     }
@@ -375,6 +379,16 @@ class CockpitFrameTest {
      */
     @Test
     fun withBluetoothAdvertisingMoreListsTheRouteAndTheQrButtonOpensIt() {
+        // The route is switched off until the live test with real Chrome passes (b66); here as it will be offered.
+        com.example.erp.app.hybrid.HybridRoute.ON = true
+        try {
+            routeOffered()
+        } finally {
+            com.example.erp.app.hybrid.HybridRoute.ON = false
+        }
+    }
+
+    private fun routeOffered() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         org.robolectric.Shadows.shadowOf(app.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH_LE, true)
         org.robolectric.Shadows.shadowOf(app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter).setEnabled(true)
@@ -637,7 +651,7 @@ class CockpitFrameTest {
             compose.runOnUiThread { other = true }
             compose.waitForIdle()
             // The other person's readings are on their way: nothing of the first person's is shown meanwhile.
-            waitFor("Reading your day from the server.")
+            waitFor("Reading your day.")
             absent("3 waiting")
             assertEquals(listOf(null, null), listOf(badge(Place.INBOX), badge(Place.TASKS)))
             assertEquals(0, compose.onAllNodesWithContentDescription("Your account, Vasu Dev").fetchSemanticsNodes().size)
@@ -651,25 +665,72 @@ class CockpitFrameTest {
         absent("3 waiting")
     }
 
-    /** S-4: at midnight the tasks are read again (the book is counted on the server's day), so "due today" turns to "overdue". */
+    /** b55 (Samsung, 8 Dec): Inbox and Tasks never answer: Cockpit stops saying "Reading your day." in bounded time. */
     @Test
-    fun atMidnightTheTasksAreCountedOnTheNewDay() {
+    fun cockpitEndsWhenTheFramesReadingsNeverAnswer() {
+        val held = CountDownLatch(1)
+        gate = held
+        OfflineReads.limitMs = 2_500
+        try {
+            show()
+            waitFor("Your tasks could not be read just now.")
+            absent("Reading your day.")
+            shown("Pretend Site")
+        } finally {
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+            gate = null
+            held.countDown()
+        }
+    }
+
+    /**
+     * S-4, b57: after midnight the tasks are read again at the next screen opened (the book is counted on the server's
+     * day), so "due today" turns to "overdue"; never by a timer at midnight, which every open phone would do at once.
+     */
+    @Test
+    fun afterMidnightTheTasksAreCountedOnTheNewDayAtTheNextScreen() {
         show()
         waitFor("2 late")
         shown("1 today")
         assertEquals(1, reads("mine"))
-        // A minute passes on the same day: nothing is read.
-        compose.mainClock.advanceTimeBy(61_000)
-        compose.waitForIdle()
+        // A screen opens on the same day: nothing is read.
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
+        waitFor("2 late")
         assertEquals(1, reads("mine"))
-        // The day turns, on the server and on the phone.
+        // The day turns, on the server and on the phone: no reading by the clock alone.
         serverDay = today.plusDays(1)
         phoneDay = today.plusDays(1)
-        compose.mainClock.advanceTimeBy(61_000)
+        compose.mainClock.advanceTimeBy(5 * 60_000)
+        compose.waitForIdle()
+        assertEquals("b57: nothing read at midnight by itself", 1, reads("mine"))
+        // The next screen opened reads them once.
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
         waitFor("3 late")
         absent("1 today")
         compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 3" }
         assertEquals(2, reads("mine"))
+    }
+
+    /** b57: past midnight an arrival (a resume, an alert) reads the tasks once, and the next screen opened does not again. */
+    @Test
+    fun pastMidnightAnArrivalReadsTheTasksOnceAndTheNextScreenNotAgain() {
+        show()
+        waitFor("2 late")
+        assertEquals(1, reads("mine"))
+        serverDay = today.plusDays(1)
+        phoneDay = today.plusDays(1)
+        arrives()
+        compose.mainClock.advanceTimeBy(2 * INBOX_BURST_MS)
+        waitFor("3 late")
+        compose.waitForIdle()
+        assertEquals("one reading for the arrival", 2, reads("mine"))
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
+        waitFor("3 late")
+        compose.waitForIdle()
+        assertEquals("the reading counted for the new day: no second one", 2, reads("mine"))
     }
 
     /** S-2: the page's clock moves on every minute: the date turns, and what is due that day becomes urgent, without a reading. */
@@ -688,6 +749,20 @@ class CockpitFrameTest {
         waitFor("1 urgent")
         shown(unbrokenDate(today.plusDays(1)))
         assertEquals(before, calls.size)
+    }
+
+    /** b42 (Opus B1): the start answer read but `my_attendance` not: Cockpit names it, and a pass reads it again. */
+    @Test
+    fun attendanceNotReadAfterAGoodStartIsReadAgainByAPass() {
+        attendanceFails = true
+        cockpit()
+        waitFor("could not be checked")
+        attendanceFails = false
+        calls.clear()
+        passNow()
+        compose.waitForIdle()
+        compose.waitUntil(WAIT_MS) { "my_attendance" in calls }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("could not be checked", substring = true).fetchSemanticsNodes().isEmpty() }
     }
 
     /** The count beside "Tasks Today" says what it counts to a screen reader. */
@@ -736,8 +811,9 @@ class CockpitFrameTest {
         val failed = card("Tasks Today")
         assertTrue(failed, StatusKind.BAD.mark in failed && "No task needs you today." !in failed)
         shown("Could not check: tasks. What is shown may be incomplete.")
-        // "Try again" asks the frame to read again.
-        tap("Try again")
+        // b42: a pass asks the frame to read again, without a tap.
+        passNow()
+        compose.waitForIdle()
         assertEquals(1, reloads)
     }
 
@@ -755,10 +831,10 @@ class CockpitFrameTest {
     @Test
     fun aReadingOnItsWayIsNotAFailureAndTheVaultIsOnlyForWhatWaits() {
         cockpit(inbox = Reading(), tasks = Reading())
-        waitFor("Reading your day from the server.")
+        waitFor("Reading your day.")
         compose.waitUntil(WAIT_MS) { reads("team") >= 1 }
         compose.waitForIdle()
-        shown("Reading your day from the server.")
+        shown("Reading your day.")
         absent("could not be read")
         absent("Could not be read")
     }

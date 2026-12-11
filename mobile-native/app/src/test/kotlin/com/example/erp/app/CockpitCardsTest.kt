@@ -12,7 +12,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -85,6 +85,7 @@ class CockpitCardsTest {
     private val server = ServerCockpit(
         Transport { method, args, _ ->
             calls += method to args
+            lanes += OfflineReads.inBackground
             if (method == Cockpit.CARDS) {
                 held?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 list
@@ -94,6 +95,9 @@ class CockpitCardsTest {
     )
 
     private var quiet: Boolean? = null
+
+    /** b80: whether each call was a background read (lane 3). */
+    private val lanes = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
 
     /** The figures' block on a scrolling page, as Cockpit's page holds it under the attendance cards. */
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
@@ -107,6 +111,12 @@ class CockpitCardsTest {
     private fun shown(text: String) {
         waitFor(text)
         reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    }
+    /** b62: a card's words come with the list, its figure after its own reading: wait for the figure's description. */
+    private fun figure(description: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty() }
+        // b76 (b62 review): exactly one row says it, never two.
+        assertEquals(description, 1, compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().size)
     }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
@@ -166,6 +176,7 @@ class CockpitCardsTest {
         shown("Leave applications waiting. $WEB_FOR_NOW")
         assertEquals(1, compose.onAllNodesWithText("Opens the full list", substring = true).fetchSemanticsNodes().size)
         browser = false
+        waitFor("₹12,34,567.89") // b62: the card's words come with the list, its figure after its own reading
         reach(compose.onNode(hasText("₹12,34,567.89") and hasClickAction())).performClick()
         assertEquals(listOf("/desk/payment-entry"), opened.toList())
         shown(NO_BROWSER)
@@ -182,7 +193,7 @@ class CockpitCardsTest {
         // The delta of 5 Dec: the chevron shows the row leads somewhere; "Opens Inbox" is for the screen reader; a zero is one quiet line.
         shown("Attendance waiting for approval.")
         absent("Attendance waiting for approval. Opens Inbox.")
-        compose.onNode(hasContentDescription("2. Attendance waiting for approval. Opens Inbox.")).assertExists()
+        figure("2. Attendance waiting for approval. Opens Inbox.")
         // B1: a zero is its own quiet row in the admin's words, and still leads where its card leads.
         shown("Attendance waiting for the engineer: 0")
         compose.onNode(hasText("Attendance waiting for the engineer: 0") and hasClickAction()).performClick()
@@ -222,7 +233,7 @@ class CockpitCardsTest {
         figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "3"))
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.INBOX)) } }
         shown("Attendance waiting for the engineer.")
-        compose.onNode(hasContentDescription("3. Attendance waiting for the engineer. Opens Inbox.")).assertExists()
+        figure("3. Attendance waiting for the engineer. Opens Inbox.")
         absent(": 3")
     }
 
@@ -234,7 +245,7 @@ class CockpitCardsTest {
         val led = CopyOnWriteArrayList<Lead>()
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.PRESENCE), onLead = { led += it }) } }
         shown("Incidents open.")
-        compose.onNode(hasContentDescription("3. Incidents open. Opens Away-day incidents.")).assertExists()
+        figure("3. Incidents open. Opens Away-day incidents.")
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("3") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.PRESENCE), led.toList())
@@ -264,6 +275,25 @@ class CockpitCardsTest {
         shown("Not read")
         compose.onNode(hasText("Read the figures again") and hasClickAction()).performClick()
         shown("₹1,000.00")
+    }
+
+    /** b80 (cleanup 3.50 a): the first read is a background one (lane 3); "Read the figures again" is the person's (lane 2). */
+    @Test
+    fun readTheFiguresAgainIsThePersonsTap() {
+        figures["Leave applications waiting"] = Reply.Answer(200, fields = mapOf("value" to "many"))
+        figures["Paid this month"] = Reply.Answer(200, fields = mapOf("value" to "1000"))
+        show()
+        shown("Not read")
+        // The button shows once one figure is missing, while the next may still be on its way (lane 3): the whole first
+        // read (the list and both figures) is waited for, so none of its calls is counted after the tap (batch 10).
+        shown("₹1,000.00")
+        compose.waitForIdle()
+        val first = lanes.size
+        assertEquals("the list and both figures", 3, first)
+        assertTrue("the first read is lane 3", lanes.all { it })
+        compose.onNode(hasText("Read the figures again") and hasClickAction()).performClick()
+        compose.waitUntil(WAIT_MS) { lanes.size >= first * 2 }
+        assertTrue("the tapped read is lane 2", lanes.drop(first).none { it })
     }
 
     @Test
@@ -296,10 +326,11 @@ class CockpitCardsTest {
     fun nothingIsWaitingIsNeverSaidWhileTheFiguresLoad() {
         held = java.util.concurrent.CountDownLatch(1)
         cockpitPage()
-        shown("Reading your figures from the server.")
+        shown("Reading your figures.")
         absent("Nothing is waiting")
-        held!!.countDown()
+        // b62: the figures are set before the list is let go; the list's reading asks for them at once, on its own thread.
         healthy()
+        held!!.countDown()
         shown("₹12,34,567.89")
     }
 
@@ -333,10 +364,15 @@ class CockpitCardsTest {
         show()
         shown(Why.SWITCHED_OFF.sentence)
         list = Reply.NoConnection("timeout")
+        compose.waitForIdle()
+        val before = lanes.size
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()
         shown(Why.NO_CONNECTION.sentence)
+        // b82: the missing list's "Try again" (MissingRead's tap) is the person's read, lane 2; no pass ran in between.
+        assertTrue("the tap read something", lanes.size > before)
+        assertTrue("the tapped read is lane 2", lanes.drop(before).none { it })
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
-        compose.onNode(hasText("Try again") and hasClickAction()).performClick()
+        passNow()
         shown(Why.NOT_ALLOWED.sentence)
         list = Reply.Answer(401)
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()

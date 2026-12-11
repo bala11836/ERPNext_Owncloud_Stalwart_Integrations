@@ -19,10 +19,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
+import com.example.erp.core.FinishedPage
 import com.example.erp.core.NewTask
 import com.example.erp.core.Opened
 import com.example.erp.core.Outbox
 import com.example.erp.core.Pending
+import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Saver
@@ -76,7 +78,7 @@ class ServerTasks(
      * `mine`, then `board` for supervisors and above, then `people`: the book, or null with why it cannot be read
      * (R85, `Tasks.unread`).
      */
-    fun book(): Pair<TaskBook?, String> {
+    fun book(): Triple<TaskBook?, String, Boolean> {
         val replies = mutableListOf<Pair<Reply, Map<String, Any?>>>()
         fun take(method: String) = read(method).also { replies += it }.second
         val mine = take(Tasks.MINE)
@@ -84,7 +86,10 @@ class ServerTasks(
         // ponytail: `board` has no limit or paging argument (#218 ead47fb); a board over HttpTransport's 1 MB answer cap is
         // unreadable (cleanup row). Use one when sir adds it.
         val book = if (leads == null) null else Tasks.book(mine, if (leads) take(Tasks.BOARD) else null, take(Tasks.PEOPLE))
-        return book to if (book == null) Tasks.unread(replies) else ""
+        if (book != null) return Triple(book, "", false)
+        // b42 (R13): the third says whether a pass reads it again: no connection or a server failure, never a refusal.
+        val bad = replies.firstOrNull { (reply, fields) -> reply !is Reply.Answer || reply.status !in 200..299 || fields["ok"] != "true" }?.first
+        return Triple(null, Tasks.unread(replies), bad != null && Recovery.retries(bad))
     }
 
     /**
@@ -93,6 +98,16 @@ class ServerTasks(
      * team list and nobody to give a task to, so it is for counting only. Null: `mine` could not be read.
      */
     fun own(): TaskBook? = Tasks.book(read(Tasks.MINE).second, null, mapOf("ok" to "true", "people" to emptyList<Any?>()))
+
+    /**
+     * `finished` (R88): one page of the finished tasks, [scope] `mine` or `team`, from [start]; or null with why it cannot
+     * be read and whether reading it again may help (as [book]).
+     */
+    fun finished(scope: String, start: Int): Triple<FinishedPage?, String, Boolean> {
+        val (reply, fields) = read(Tasks.FINISHED, mapOf("scope" to scope, "start" to start.toString()))
+        val page = Tasks.finished(fields)
+        return if (page != null) Triple(page, "", false) else Triple(null, Tasks.unread(listOf(reply to fields)), Recovery.retries(reply))
+    }
 
     /** `task`: the task's own page with its history and the actions allowed now (R86). */
     fun open(name: String): Opened = read(Tasks.TASK, mapOf("name" to name)).let { (reply, fields) -> Tasks.opened(reply, fields) }
@@ -110,7 +125,7 @@ class ServerTasks(
         val result = saver.save(id, action.label, Tasks.ACT, args)
         val nested = ServerAttendance.nested(result.fields["task"])
         val answer = Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }
-        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own) else answer
+        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own, result.paused) else answer
         return late.also { if (!keeps(it)) TaskIds.forget(key) }
     }
 
@@ -121,7 +136,7 @@ class ServerTasks(
         val args = Tasks.addArgs(task)
         val result = saver.save(task.requestId, "Add a task", Tasks.ADD, args)
         val answer = Tasks.written(result, codes.take(task.requestId), null) { Tasks.added(task, names) }
-        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key)
+        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key, paused = result.paused)
     }
 
     /**
@@ -130,19 +145,27 @@ class ServerTasks(
      * Asked `request_status` first (`tried`): it may have arrived. Without an outbox, a server time or a sign-in: the
      * answer as it was (Try again).
      */
-    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true): TaskResult {
+    /** [paused] (P216): the server does not take this app for now; kept the same way, and said so. */
+    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true, paused: Boolean = false): TaskResult {
         if (!keeps(answer)) return answer
         val box = outbox ?: return answer
         // Damaged and left as it is (never written over): said in its own words, not as a lost answer.
         if (box.unreadable) return TaskResult.Lost(Outbox.UNREADABLE)
-        val offset = box.clockOffsetS ?: return answer
+        // The server time and the clock check from one reading (OB9). Without a server time yet: the answer as it was
+        // (Try again). A phone clock changed or restarted since the last start answer would stamp `made_at` wrongly, so
+        // nothing is kept and the person is told why.
+        val check = box.checked(Outbox.TASK_CLOCK_RESTARTED, Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED)
+        if (check.noTime) return answer
+        val offset = check.offsetS ?: return TaskResult.Lost(check.trouble ?: Outbox.TASK_CLOCK_RESTARTED)
         val me = box.user() ?: return answer
+        // PP4: the phone's storage limit for waiting photos, said plainly; Try again sends the same request.
+        if (args["photo"]?.let(box::photosFull) == true) return TaskResult.Lost(OutboxStore.PHOTOS_FULL)
         val made = clock()
         // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and
         // `clock_offset_s` under the same ID, sent only after `request_status` said it never arrived (`tried`).
         val late = args + Outbox.lateFields(made, ZoneId.systemDefault(), offset)
         val item = Pending(id, method, late, what, doc, key, me, made, lateDays() * Outbox.ONE_DAY_MS, tried = true, own = own, offsetS = offset)
-        return if (box.keep(item)) TaskResult.Lost(Outbox.KEPT, kept = true) else answer
+        return if (box.keep(item)) TaskResult.Lost(if (paused) Outbox.PAUSED_KEPT else Outbox.KEPT, kept = true) else answer
     }
 
     /** I6: the task writes waiting on this phone. */
@@ -202,9 +225,15 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     var tick by remember { mutableIntStateOf(0) }
     // b34: the book (or a task's page) came from the copy kept on the phone: its time; read-only, the actions need a connection.
     var asOf by remember { mutableStateOf<Long?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    // b42: the last reading failed for the connection or the server (read again by itself), not for a refusal.
+    var retry by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
+        reading = true
         val kept = OfflineReads.read({ it.first != null }) { server.book() }
+        reading = false
         val (read, failed) = kept.value
+        retry = kept.value.third
         why = failed
         if (read != null) {
             book = read
@@ -229,14 +258,26 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // The bar's number never from a kept copy (the frame's rule: never an older number).
     LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
     val scope = rememberCoroutineScope()
+    // The proof photo's camera (2.63a): one ask at a time; its answer goes on once, to the page that asked.
+    var asking by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+    asking?.let { ask -> ProofCamera { photo -> if (asking === ask) { asking = null; ask(photo) } } }
     when {
-        !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks from the server.") }
+        !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks.") }
         // The design's sizes, as the screen itself has them.
         shown == null -> CockpitType {
             Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Tasks", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                Notice(StatusKind.NONE, why)
-                MainButton("Try again", { loaded = false; version++ })
+                // b42: no connection or a server failure is read again by itself, with the quiet "Try again" once the
+                // tries slowed down; a refusal or a damaged answer keeps its own sentence and its "Try again".
+                if (retry) {
+                    AutoRecover(true) { loaded = false; version++ }
+                    Notice(StatusKind.NONE, "$why ${Recovery.BY_ITSELF}")
+                    QuietRetry { loaded = false; version++ }
+                } else {
+                    Notice(StatusKind.NONE, why)
+                    MainButton("Try again", { loaded = false; version++ })
+                }
+
             }
         }
         else -> {
@@ -273,7 +314,13 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 },
                 waiting = server::waiting,
                 clockOffsetS = server::clockOffsetS,
+                photo = { done -> if (asking == null) asking = done },
+                finished = { team, start, done ->
+                    scope.launch { done(withContext(Dispatchers.IO) { server.finished(if (team) "team" else "mine", start) }) }
+                },
             )
+            // b42: the lists on screen are from an earlier reading (the last one failed): read again by itself.
+            AutoRecover(!online && !reading && (retry || asOf != null)) { version++ }
             KeptCopy(asOf, { version++ }, fill = true) {
                 TasksScreen(
                     TaskPerson(user, shown.level, shown.projects, shown.departments), shown.lists, names, shown.people, now, online, actions,

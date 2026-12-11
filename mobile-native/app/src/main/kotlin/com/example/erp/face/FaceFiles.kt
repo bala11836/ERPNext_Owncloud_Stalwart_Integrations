@@ -252,6 +252,7 @@ object FaceFiles {
         if (line.sameSignIn()) now.value = FilesNow(FilesNow.Kind.WORKING, "Checking the face files")
         val reply = line.reader.call(FaceAddon.MANIFEST, emptyMap(), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return stopped("No connection. The face files are checked again at the next start with signal, or tap Try again.")
+        if (reply is Reply.Unsafe) return stopped(reply.sentence)
         reply as Reply.Answer
         if (reply.status !in 200..299) return stopped(said(reply.status, reply.fields["code"]))
         val d = files(app).apply { mkdirs() }
@@ -310,6 +311,7 @@ object FaceFiles {
                     // The server's file is not what the part file began: once from the start, then stop.
                     Fetched.RangeRefused -> if (tries++ > 0) return stopped(FaceAddon.DAMAGED)
                     is Fetched.Refused -> return stopped(said(got.status, got.code))
+                    is Fetched.Unsafe -> return stopped(got.sentence)
                 }
             }
             // A17: the whole file is used only with the manifest's sum; otherwise deleted and never loaded.
@@ -337,9 +339,10 @@ object FaceFiles {
 
 /**
  * The text of a JSON object or list (as the connection hands nested values on) as plain values: Maps, Lists,
- * Strings, Numbers, Booleans, null for JSON null. Null when the text is not a JSON object or list.
+ * Strings, Numbers, Booleans, null for JSON null. Null when the text is not a JSON object or list, or is nested too
+ * deep to read (JsonDepth).
  */
-internal fun jsonOf(text: String): Any? = try {
+internal fun jsonOf(text: String): Any? = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try { // b64, L3
     when (val v = JSONTokener(text).nextValue()) {
         is JSONObject -> settingsMap(v)
         is JSONArray -> settingsMap(JSONObject().put("x", v))["x"]
@@ -347,6 +350,8 @@ internal fun jsonOf(text: String): Any? = try {
     }
 } catch (e: JSONException) {
     null
+} catch (e: StackOverflowError) {
+    null // nested deeper than JsonDepth sees (single quotes, comments): unreadable, never a crash
 }
 
 /** What the face part talks to the server with (a seam: the signed-in [Account] in the app, a pretend server in tests). */

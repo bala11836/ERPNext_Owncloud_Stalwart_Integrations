@@ -96,8 +96,12 @@ class SignInTest {
     @Test
     fun s6ACodeTheServerRefusesGivesNothing() {
         // A code for another client, a used one, an old one: the server says no, whatever it adds.
-        for (status in listOf(400, 401, 403, 417)) {
+        for (status in listOf(400, 401)) {
             assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(status, "error" to "invalid_grant", "access_token" to "never-used"), 0))
+        }
+        // b59, Opus S1: only 400 and 401 carry OAuth's clear no; another status is the server failing (nothing is kept either way).
+        for (status in listOf(403, 417)) {
+            assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(status, "error" to "invalid_grant", "access_token" to "never-used"), 0))
         }
         assertEquals(SignInFailure.REFUSED, SignIn.failure(TokenAnswer.Refused))
     }
@@ -139,7 +143,56 @@ class SignInTest {
 
     @Test
     fun s13OnlyAClearNoFromTheServerEndsASignIn() {
-        for (status in listOf(400, 401, 403)) assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(status), 0, before = Tokens("a", "r", 1)))
+        for (status in listOf(400, 401)) for (error in listOf("invalid_grant", "invalid_client"))
+            assertEquals("$status $error", TokenAnswer.Refused, SignIn.tokens(tokenReply(status, "error" to error), 0, before = Tokens("a", "r", 1)))
+    }
+
+    /** b59, Opus S1: a rate limit, a codeless refusal or another OAuth error is no clear "no": the sign-in stays. */
+    @Test
+    fun s14ARateLimitOrARefusalWithoutAClearNoKeepsTheSignIn() {
+        val before = Tokens("a", "r", 1)
+        for (reply in listOf(tokenReply(429), tokenReply(429, "error" to "invalid_grant"), tokenReply(400), tokenReply(401), tokenReply(403, "error" to "invalid_grant"),
+            tokenReply(400, "error" to "invalid_request"), tokenReply(400, "error" to "temporarily_unavailable"), tokenReply(404)))
+            assertEquals("$reply", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(reply, 0, before = before))
+    }
+
+    @Test
+    fun s35UnauthorizedClientEndsTheSignInOnlyWithTheAdminsSwitch() {
+        for (status in listOf(400, 401)) {
+            val reply = tokenReply(status, "error" to "unauthorized_client")
+            assertEquals("$status off (the default): kept, as no answer", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(reply, 0, before = Tokens("a", "r", 1)))
+            assertEquals("$status on: signed out", TokenAnswer.Refused, SignIn.tokens(reply, 0, before = Tokens("a", "r", 1), unauthorizedClientEnds = true))
+        }
+        // The switch changes nothing else: another error is decided as before (S13, S14), a 403 with this word is no
+        // clear "no" either way, and a codeless or another refusal stays no answer with the switch on.
+        assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(400, "error" to "invalid_grant"), 0))
+        for (on in listOf(false, true)) {
+            assertEquals("403, switch $on", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(403, "error" to "unauthorized_client"), 0, unauthorizedClientEnds = on))
+        }
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(400), 0, unauthorizedClientEnds = true))
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(400, "error" to "invalid_request"), 0, unauthorizedClientEnds = true))
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(503, "error" to "unauthorized_client"), 0, unauthorizedClientEnds = true))
+        assertFalse(AppSettings.DEFAULTS.signoutOnUnauthorizedClient)
+    }
+
+    /** P216 (S9): the server's renewal codes on a 401 (`portal/mobile.py` `guard_refresh`, `token_created`). */
+    @Test
+    fun p216RenewalCodes() {
+        val before = Tokens("a", "r", 1)
+        // Ended on the server: signed out, each with its own plain sentence.
+        assertEquals(TokenAnswer.Ended(SignInFailure.REUSED), SignIn.tokens(tokenReply(401, "code" to "refresh_reused"), 0, before = before))
+        assertEquals(TokenAnswer.Ended(SignInFailure.ENDED), SignIn.tokens(tokenReply(401, "code" to "sign_in_ended"), 0, before = before))
+        assertEquals(TokenAnswer.Ended(SignInFailure.TOO_OLD), SignIn.tokens(tokenReply(401, "code" to "sign_in_expired"), 0, before = before))
+        assertEquals(SignInFailure.REUSED, SignIn.failure(TokenAnswer.Ended(SignInFailure.REUSED)))
+        assertEquals("For safety, this sign-in on the phone has ended. Sign in again.", SignInFailure.REUSED.sentence)
+        assertEquals(SignInFailure.REUSED, SignIn.endedBy("refresh_reused"))
+        assertEquals(SignInFailure.ENDED, SignIn.endedBy(null))
+        // Another renewal won: never a sign-out; the stored pair is read again.
+        assertEquals(TokenAnswer.NoAnswer(failed = true, raced = true), SignIn.tokens(tokenReply(401, "code" to "refresh_raced"), 0, before = before))
+        // A setting left out on the server: nothing was ended, kept and tried again later, with its own sentence.
+        assertEquals(TokenAnswer.NoAnswer(failed = true, paused = true), SignIn.tokens(tokenReply(401, "code" to "client_revoked"), 0, before = before))
+        // The codes count only on a 401, and a 500 is always "try again later".
+        for (status in listOf(500, 502, 503)) assertEquals("$status", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(status, "code" to "refresh_reused"), 0, before = before))
     }
 
     @Test
@@ -149,6 +202,13 @@ class SignInTest {
         for (status in listOf(500, 502, 503, 302, 307)) assertEquals("$status", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(status), 0))
         assertEquals(SignInFailure.NO_CONNECTION, SignIn.failure(TokenAnswer.NoAnswer(false)))
         assertEquals(SignInFailure.SERVER_FAILED, SignIn.failure(TokenAnswer.NoAnswer(true)))
+        // Refused as not safe: the sign-in is kept (no clear "no"), and the person never reads "no connection".
+        val unsafe = SignIn.tokens(Reply.Unsafe("SSLHandshakeException"), 0)
+        assertEquals(TokenAnswer.NoAnswer(failed = false, unsafe = Reply.Unsafe("SSLHandshakeException")), unsafe)
+        assertEquals(SignInFailure.UNSAFE, SignIn.failure(unsafe))
+        assertEquals(UNSAFE, SignInFailure.UNSAFE.sentence)
+        assertEquals(SignInFailure.CLOCK_WRONG, SignIn.failure(SignIn.tokens(Reply.Unsafe("x", clock = true), 0)))
+        assertEquals(CLOCK_WRONG, SignInFailure.CLOCK_WRONG.sentence)
     }
 
     @Test
@@ -186,6 +246,18 @@ class SignInTest {
         for (known in listOf("812c91d84a95", "301c914b7eed", "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890", "5ce39daadfb9", "defb6bc1b5de")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         // Launch rounds 2, 3 to 6, and 8 (test/launch-round-8, the test site from 6 Dec 2026).
         for (known in listOf("62148e689e35", "f35a04c22c24", "9dcad2aef121", "cc5065183fe5")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
+        // The owner's main before our server PRs, and with S3 (10 Dec 2026).
+        for (known in listOf("4aec240c266b", "58bea1355f79")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
+        // Our server PRs S4 alone, and S4 with S5 (10 Dec 2026).
+        for (known in listOf("af4dd9747dd0", "3b1c4c8c58ca")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
+        // S6 alone, S7 alone, S6 as PR #318, and S1 to S5 with S7 merged (10 Dec 2026, b85).
+        for (known in listOf("99c825c543ce", "5222f136c096", "b68ab49e6a51", "ca5cbfaaff58")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
+        // b86 (11 Dec 2026): S8 alone (P215, zones per site).
+        assertFalse((SignIn.start(answer + ("contract" to "dc161e3d7a9a"), "0.1.0", null) as Start.Go).newerServer)
+        // b86 review (11 Dec 2026): S8 as PR #319 after a9b7a3ca.
+        assertFalse((SignIn.start(answer + ("contract" to "5e492f859333"), "0.1.0", null) as Start.Go).newerServer)
+        // b87 (11 Dec 2026): S9 (P216, the renewal grace and its codes).
+        assertFalse((SignIn.start(answer + ("contract" to "d9d9d8da3701"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)
@@ -275,6 +347,14 @@ class SignInTest {
         assertEquals(SignInFailure.WHO_UNKNOWN, SignIn.startTrouble(Outcome.NOT_SIGNED_IN))
         assertEquals(SignInFailure.NO_CONNECTION, SignIn.startTrouble(Outcome.NO_CONNECTION))
         assertEquals(SignInFailure.NOT_ALLOWED, SignIn.startTrouble(Outcome.NOT_ALLOWED))
+    }
+
+    /** S19b (DA-1): a refusal of the start without `no_access` is no account refusal: "try again later", in plain words. */
+    @Test
+    fun s19b_aRefusalWithoutNoAccessSaysTryLater() {
+        assertEquals(SignInFailure.TRY_LATER, SignIn.startTrouble(Outcome.NOT_ALLOWED, refused = true))
+        assertEquals("a 429 or another 4xx", SignInFailure.TRY_LATER, SignIn.startTrouble(Outcome.REFUSED))
+        assertEquals("This did not work just now. Please try again later.", SignInFailure.TRY_LATER.sentence)
     }
 
     private val download = address("https", "erp.example.com/app-download")

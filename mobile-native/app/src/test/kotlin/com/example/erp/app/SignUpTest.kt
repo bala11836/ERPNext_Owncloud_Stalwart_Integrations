@@ -943,6 +943,19 @@ class SignUpTest {
         assertNull("only the two hosts", http.hop(jar, "${WEB}evil.example.com/x"))
     }
 
+    @Test
+    fun aHopAnswerNestedTooDeepIsUnreadableNotACrash() {
+        // b64, L3: deep enough to overflow the reader's stack, still under the size limit.
+        server.route = { Answer(200, "[".repeat(500_000)) }
+        val page = HttpTransport(server.base, "0.1.0", sso.base).hop(CookieManager(), server.base + "/api/v3/flows/executor/x/")!!
+        assertEquals(200, page.status)
+        assertNull("read as a page, not an answer of the flow", page.body)
+        // Opus S1: brackets JsonDepth cannot see (a single-quoted string) still end as a page with no body.
+        server.route = { Answer(200, HttpTransportTest.HIDDEN_DEEP) }
+        val hidden = HttpTransport(server.base, "0.1.0", sso.base).hop(CookieManager(), server.base + "/api/v3/flows/executor/x/")!!
+        assertNull(hidden.body)
+    }
+
     // ---- The re-key (P172): rows RK1-RK24 of core Signup.kt that are the app's ----
 
     private val rekeyForm = RekeyForm("name@example.com", "+91 90000 00000", RekeyReason.NEW_PHONE)
@@ -1206,7 +1219,7 @@ class SignUpTest {
         rekeyed()
         desk = deferredDesk()
         desk.faceCheck()
-        account.onWipe!!.invoke()
+        realWipe()
         runJobs()
         assertNull("the answer left before the wipe", desk.cue)
     }
@@ -1218,9 +1231,10 @@ class SignUpTest {
         desk.faceCheck()
         runJobs()
         desk.face(straight, turned)
-        account.onWipe!!.invoke()
+        realWipe()
         runJobs()
-        assertEquals("the wipe's state, not the late answer's", SignupState.FACE_NEEDED, desk.record?.state)
+        assertNull("the late answer keeps nothing", desk.record)
+        assertNull(SignupStore(app).record)
     }
 
     @Test
@@ -1228,9 +1242,10 @@ class SignUpTest {
         desk = deferredDesk()
         rekeyStatus = true
         desk.rekey(rekeyForm, keys)
-        account.onWipe!!.invoke()
+        realWipe()
         runJobs()
         assertNull(desk.record)
+        assertNull("the late answer is not written after the wipe", SignupStore(app).record)
     }
 
     @Test
@@ -1286,5 +1301,162 @@ class SignUpTest {
         assertEquals(SignupDesk.CHECKING_NOW, desk.trouble)
         assertTrue("no cue asked", sent(Signup.REKEY_CUE).isEmpty())
         runJobs()
+    }
+
+    /** As `Account.wipe`: the sign-up's file first, then the desk's memory. */
+    private fun realWipe() {
+        SignupStore.forget(app)
+        account.onWipe!!.invoke()
+    }
+
+    // ---- Review of 2a01e953 ----
+
+    @Test
+    fun aCueThatArrivesAfterTheLockKeyWasLostOpensNoCamera() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        desk.lockLost()
+        runJobs()
+        assertNull(desk.cue)
+    }
+
+    @Test
+    fun theBackgroundTakesTheCueAndThePhotos_andACueOnItsWayOpensNothing() {
+        rekeyed()
+        faceRoute = { Answer(502, "<html>") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertTrue(desk.photosWaiting)
+        desk.left()
+        assertFalse(desk.photosWaiting)
+        desk.sendFace()
+        assertEquals(1, sent(Signup.REKEY_FACE).size)
+        desk.faceCheck()
+        assertNotNull(desk.cue)
+        desk.left()
+        assertNull(desk.cue)
+        desk = deferredDesk()
+        desk.faceCheck()
+        desk.left()
+        runJobs()
+        assertNull("asked before the background", desk.cue)
+    }
+
+    @Test
+    fun aFaceMissIsCountedByItsCodeNeverByItsWords() {
+        rekeyed()
+        val other = com.example.erp.core.SignupAnswer.Refused("Other words.", code = "face_not_matched")
+        desk.faceTrouble(other)
+        desk.faceTrouble(other)
+        assertEquals("Other words. ${Signup.NEVER_MATCHES}", desk.trouble)
+        val words = com.example.erp.core.SignupAnswer.Refused(Signup.FACE_NOT_MATCHED, code = "cue_not_followed")
+        desk.faceTrouble(words)
+        desk.faceTrouble(words)
+        assertEquals("the same words, another code", Signup.FACE_NOT_MATCHED, desk.trouble)
+    }
+
+    @Test
+    fun photosSentWhileAStatusRunsWaitAndSayWhy() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(502, "<html>") }
+        desk.face(straight, turned)
+        runJobs()
+        assertTrue(desk.photosWaiting)
+        desk.poll(keys)
+        desk.trouble = null
+        desk.sendFace()
+        assertEquals(SignupDesk.CHECKING_NOW, desk.trouble)
+        assertTrue("kept for later", desk.photosWaiting)
+        runJobs()
+    }
+
+    // ---- Review of e3895940 ----
+
+    @Test
+    fun aFaceAnswerAfterTheBackgroundStillCounts_andNoPhotoIsKept() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(403, """{"code": "face_not_matched"}""") }
+        desk.face(straight, turned)
+        desk.left()
+        runJobs()
+        assertEquals("the sentence of the answer", Signup.FACE_NOT_MATCHED, desk.trouble)
+        assertFalse(desk.photosWaiting)
+        desk.sendFace()
+        assertEquals("nothing kept to send again", 1, sent(Signup.REKEY_FACE).size)
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(200, message("signup_id" to signupId, "state" to "face_matched")) }
+        desk.face(straight, turned)
+        desk.lockLost()
+        runJobs()
+        assertEquals("the record of the answer", SignupState.FACE_MATCHED, desk.record?.state)
+        assertNull(desk.cue)
+    }
+
+    @Test
+    fun aSecondMissAfterTheBackgroundStillNamesHr() {
+        rekeyed()
+        desk = deferredDesk()
+        faceRoute = { Answer(403, """{"code": "face_not_matched"}""") }
+        repeat(2) {
+            desk.faceCheck()
+            runJobs()
+            desk.face(straight, turned)
+            desk.left()
+            runJobs()
+        }
+        assertEquals("${Signup.FACE_NOT_MATCHED} ${Signup.NEVER_MATCHES}", desk.trouble)
+    }
+
+    @Test
+    fun tooManyTriesAfterAStopStillLocksTheFaceCheckToday() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(429, """{"code": "rekey_tries_exceeded"}""") }
+        desk.face(straight, turned)
+        desk.lockLost()
+        runJobs()
+        assertEquals(Signup.rekeyRefusal("rekey_tries_exceeded").sentence, desk.trouble)
+        assertTrue("the tries-over date is set", desk.faceLocked)
+    }
+
+    @Test
+    fun aLostFaceAnswerAfterTheBackgroundIsSaid_andNothingIsKept() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(502, "<html>") }
+        desk.face(straight, turned)
+        desk.left()
+        runJobs()
+        // Never "Send the photos again": that button went with the photos.
+        assertEquals(SignupDesk.FACE_LOST_STOPPED, desk.trouble)
+        assertFalse(desk.photosWaiting)
+        desk.sendFace()
+        assertEquals("nothing kept to send again", 1, sent(Signup.REKEY_FACE).size)
+    }
+
+    @Test
+    fun aLostFaceAnswerAfterTheCueRanOutWithNoStopSaysItRanOut() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(502, "<html>") }
+        desk.face(straight, turned)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(121))
+        runJobs()
+        assertEquals(SignupDesk.CUE_RAN_OUT, desk.trouble)
+        assertFalse(desk.photosWaiting)
     }
 }

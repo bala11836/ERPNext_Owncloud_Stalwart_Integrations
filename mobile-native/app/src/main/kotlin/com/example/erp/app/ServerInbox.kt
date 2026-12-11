@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.About
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
@@ -34,6 +35,7 @@ import com.example.erp.core.Lead
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
 import com.example.erp.core.PhonePending
+import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Said
@@ -43,8 +45,10 @@ import com.example.erp.core.TeamSite
 import com.example.erp.core.ThenStep
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import com.example.erp.core.SheetReview
 import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
+import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +127,14 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
         saver.save(id, "${verdict.word} attendance", verdict.method, args) to codes.take(id)
+
+    /** b72: one site's sheet, read live (`approvals`), or why not. Never kept on the phone. */
+    fun sheet(site: String): SheetReview.Read = reader.call(SheetReview.APPROVALS, mapOf("site" to site), UUID.randomUUID().toString())
+        .let { SheetReview.read(it, (it as? Reply.Answer)?.let { a -> ServerAttendance.nested(a.fields["value"]) }, Zones.zonesServer(read(ServerAttendance.BOOTSTRAP)?.get("contract"))) }
+
+    /** b72: the whole sheet in one call (`review_many`), and the top refusal's `code` when the server gave one. */
+    fun reviewMany(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =
+        saver.save(id, "Approve a sheet", SheetReview.METHOD, args) to codes.take(id)
 }
 
 /**
@@ -191,11 +203,17 @@ fun ServerInboxScreen(
     onPresence: ((String) -> Unit)? = null,
     /** Opens the Verify my number tool, whose list has the number checks waiting (P184); null when this person has no such tool. */
     onNumber: (() -> Unit)? = null,
+    /** Opens the Attendance exceptions tool on one exception (AD3); null when this person has no such tool. */
+    onException: ((String) -> Unit)? = null,
+    /** P215 (S8): opens Site zones, where a waiting zone is decided; null when this person has no such tool. */
+    onZones: (() -> Unit)? = null,
     /** P173 (other approvals): My attendance to check in, and signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
+    // b42: a reading is on its way, so a recovery pass does not start a second one beside it.
+    var reading by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
     var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
     // PP1 (P183): what the person's computer sent to this phone; null: could not be read with this list.
@@ -222,6 +240,7 @@ fun ServerInboxScreen(
     // Goes up with every reading: the list read for an equal tap is equal to the last one, so it is no key by itself.
     var readings by remember { mutableIntStateOf(0) }
     LaunchedEffect(version) {
+        reading = true
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
@@ -257,6 +276,7 @@ fun ServerInboxScreen(
         // The bar says the list's number only when all of it was read now (review of e1bcfd5); otherwise none.
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null })
         loaded = true
+        reading = false
         // b34: what the computer sent and the other approvals' details are not read for a kept copy: not known now.
         if (copied != null) {
             pending = null
@@ -314,11 +334,24 @@ fun ServerInboxScreen(
             onNumber()
             return@LaunchedEffect
         }
+        if (found != null && Approvals.lead(found.doctype) == Lead.ZONES && onZones != null) {
+            onJumped()
+            onZones()
+            return@LaunchedEffect
+        }
+        if (found != null && Approvals.lead(found.doctype) == Lead.EXCEPTIONS && onException != null) {
+            onJumped()
+            onException(found.name)
+            return@LaunchedEffect
+        }
         open = found
         openFrom = null
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
         onJumped()
     }
+    // b72: a whole site's sheet, approved in one signed step. A warned entry opens on its own page (MD, option A);
+    // Back from it comes to the sheet again, read anew.
+    var sheet by remember { mutableStateOf(false) }
     val item = open
     if (item != null) {
         // PP3 (review of a86903af): said on the item's own page, above its buttons, whichever way it was opened (a
@@ -335,19 +368,30 @@ fun ServerInboxScreen(
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
+    if (sheet) {
+        SheetPage(server, sign, onBack = { sheet = false }, onDecided = { version++ }, onOne = { name ->
+            // Its row of the list when the list has it (its alert's mark); otherwise the entry by its name alone.
+            open = list?.firstOrNull { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" && it.name == name }
+                ?: WaitingItem("sheet:$name", "approval", About.ATTENDANCE, Approvals.ATTENDANCE, name, null, null)
+            openFrom = null
+        })
+        return
+    }
     InboxPage {
         Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         SectionHeader("Waiting for me", bucket = true)
         note?.let { Notice(StatusKind.INFO, it) }
-        if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
+        if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or no answer came. This is the list as it was last read.")
         val items = list
+        // b42: nothing read, the list as last read, or HR's part missing: read again by itself.
+        AutoRecover(loaded && !reading && (items == null || stale || hrFailed)) { version++ }
         // b34: from the copy kept on the phone: its time on top; hidden past the offline hours.
         KeptCopy(listAsOf.takeIf { loaded && items != null }, { loaded = false; version++ }) {
             when {
                 !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")
                 items == null -> {
-                    Notice(StatusKind.NONE, "No connection, or the server did not answer. Nothing could be read.")
-                    MainButton("Try again", { loaded = false; version++ })
+                    Notice(StatusKind.NONE, "No connection, or no answer came. Nothing could be read. ${Recovery.BY_ITSELF}")
+                    QuietRetry { loaded = false; version++ }
                 }
                 items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
                 else -> for (row in items) {
@@ -356,7 +400,7 @@ fun ServerInboxScreen(
                     // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
                     val back = row.reason == Approvals.RETURNED
                     RowCard(
-                        if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
+                        if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null, zonesTool = onZones != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
                         pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.WARN to "Needs fix" else null,
                         warn = back, chevron = true, minHeight = 84.dp,
                         onClick = {
@@ -365,6 +409,8 @@ fun ServerInboxScreen(
                             when {
                                 lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
                                 lead == Lead.NUMBER && onNumber != null -> onNumber()
+                                lead == Lead.EXCEPTIONS && onException != null -> onException(row.name)
+                                lead == Lead.ZONES && onZones != null -> onZones()
                                 else -> {
                                     open = row
                                     openFrom = listAsOf
@@ -376,10 +422,12 @@ fun ServerInboxScreen(
                     if (sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(row.mark))) Status(StatusKind.WARN, Approvals.CHANGED_SINCE)
                 }
             }
+            // b72: offered on a live list with an attendance entry to approve; the sheet itself is read live.
+            if (loaded && listAsOf == null && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a whole sheet", { sheet = true })
             if (loaded && items != null && pending == null) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
             if (loaded && hrFailed) {
-                Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
-                MainButton("Try again", { loaded = false; version++ })
+                Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read. ${Recovery.BY_ITSELF}")
+                QuietRetry { loaded = false; version++ }
             }
             if (loaded && items != null) OtherListNote(items, other)
             // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
@@ -418,7 +466,7 @@ private fun ItemView(
     // HR's part is the reason only while the page's own reads are live; any copy among them: no connection.
     val hrReason = hrNotRead && rowAsOf != null && pageAsOf == null && sitesAsOf == null
     // A fingerprint question is open ([asking]) or the decision is on its way ([sending], the screen's, so a new
-    // alert waits for it): a second tap sends nothing, and Back waits.
+    // alert waits for it): a second tap sends nothing. Back waits only for [sending] (b77).
     var asking by remember(item.mark) { mutableStateOf(false) }
     val busy = asking || sending
     var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
@@ -433,8 +481,9 @@ private fun ItemView(
     var confirm by remember(item.mark) { mutableStateOf(false) }
     // Whether this view is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(item.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
-    DisposableEffect(item.mark) { onDispose { shown.set(false) } }
-    val back = { if (!busy) onBack() }
+    DisposableEffect(item.mark) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!sending) onBack() }
     BackHandler(onBack = back)
     // The entry and the sites' names are read side by side; the entry shows first, the names fill in when they come.
     if (Approvals.opensHere(item)) {
@@ -528,8 +577,9 @@ private fun ItemView(
             }
             !pageLoaded -> Status(StatusKind.WAIT, "Reading the entry.")
             entry == null -> {
-                Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you.")
-                MainButton("Try again", { pageVersion++ })
+                AutoRecover(true) { pageVersion++ }
+                Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you. ${Recovery.BY_ITSELF}")
+                QuietRetry { pageVersion++ }
             }
             else -> KeptCopy(asOf, {
                 pageVersion++

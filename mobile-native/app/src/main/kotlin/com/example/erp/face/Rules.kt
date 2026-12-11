@@ -134,7 +134,7 @@ object Rules {
         !c.recognised && live && !sessionFailed && a != null && valid(a) && c.known > 0 && c.strangerScores.isNotEmpty() &&
             (c.title.startsWith("Not recognised") || c.title.startsWith("Not sure") || c.title.startsWith("Wrong: taken"))
 
-    /** One spelling of a name for every comparison: "Bala", " bala " and "BALA" are one person. */
+    /** One spelling of a name for every comparison: "Asha", " asha " and "ASHA" are one person. */
     fun key(name: String) = clean(name).lowercase(Locale.ROOT)
 
     fun clean(name: String) = name.trim().split(' ', '\t', '\n').filter { it.isNotEmpty() }.joinToString(" ")
@@ -166,7 +166,7 @@ object Rules {
 
     fun score(a: FloatArray, p: Person) = p.aura.filter { valid(it) }.maxOfOrNull { cosine(a, it) } ?: -1.0
 
-    /** Records of one name as one record (older versions could keep "Bala" and "bala" apart; review F10): two
+    /** Records of one name as one record (older versions could keep "Asha" and "asha" apart; review F10): two
      *  different faces under one name are then a mixed record, one face twice is still one person. */
     fun merged(list: List<Person>): List<Person> = list.groupBy { key(it.label) }.values.map { g ->
         if (g.size == 1) g[0] else Person(g[0].label, g.flatMap { it.aura }, g[0].alpha, g.maxOf { it.made })

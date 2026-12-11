@@ -33,6 +33,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.erp.core.CheckStart
 import com.example.erp.core.CheckState
 import com.example.erp.core.CheckStatus
+import com.example.erp.core.PollSpread
 import com.example.erp.core.HrRead
 import com.example.erp.core.NumberCheck
 import com.example.erp.core.Outcome
@@ -169,8 +170,10 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
     var opened by remember { mutableStateOf<PendingCheck?>(null) }
     var now by remember { mutableLongStateOf(clock()) }
     LaunchedEffect(version) {
-        status = withContext(Dispatchers.IO) { server.status() }
-        pending = withContext(Dispatchers.IO) { server.pending() }
+        // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+        status = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.status() }
+        // No connection for the status: the list is not tried too, so the page waits one limit, not two.
+        pending = if ((status as? Part.Missing)?.why == Why.NO_CONNECTION) Part.Missing(Why.NO_CONNECTION) else OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.pending() }
     }
     // "Check again" and "Try again" read again without clearing what is on screen (the countdown and the message stay).
     val again: () -> Unit = { version++ }
@@ -188,10 +191,17 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
     LaunchedEffect(live) {
         if (live == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // b57: each wait is the gap +-20 % (core PollSpread), so phones that started together do not ask together.
+            val nextAsk = { PollSpread.of(NumberCheck.POLL_S * 1_000, kotlin.random.Random.nextDouble()) / 1_000 }
             var tick = 0L
+            var ask = nextAsk()
             while (NumberCheck.secondsLeft(live.start.expiresInS, clock() - live.startedAt) > 0) {
                 now = clock()
-                if (++tick % NumberCheck.POLL_S == 0L) status = withContext(Dispatchers.IO) { server.status() }
+                if (++tick >= ask) {
+                    tick = 0
+                    ask = nextAsk()
+                    status = withContext(Dispatchers.IO) { server.status() }
+                }
                 delay(1_000)
             }
             now = clock()
@@ -245,8 +255,9 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
     Page(onLeave, "Verify my number") {
         Muted("Your phone sends one text message with a one-time code to the company's number. That proves the mobile number on your record is yours. The app never sends a message by itself; your messaging app does, when you press Send.")
         when (val read = status) {
-            null -> Status(StatusKind.WAIT, "Reading from the server.")
-            is Part.Missing -> ActionMessage(if (read.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, read.why.sentence, "Try again", onAct = again)
+            null -> Status(StatusKind.WAIT, "Reading your number check.")
+            is Part.Missing -> MissingRead(read.why, { status = null; again() })
+
             is Part.Shown -> {
                 val state = read.value
                 val (tone, sentence) = NumberCheck.sentence(state)
@@ -265,7 +276,7 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
                 }
                 trouble?.let { RefusalNotice(it) }
                 when {
-                    starting -> Status(StatusKind.WAIT, "Asking the server for a code.")
+                    starting -> Status(StatusKind.WAIT, "Getting a code.")
                     // Verified, the manager calls, no try left, or a code still waits with time left (a new start would spend
                     // a try and end the waiting code): no code is asked for.
                     state.verified || state.inPerson || state.triesLeft == 0 || codeLives -> Unit
@@ -302,9 +313,10 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
     var sent by remember(person.check) { mutableStateOf(false) }
     // Whether this page is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(person.check) { AtomicBoolean(true) }
-    DisposableEffect(person.check) { onDispose { shown.set(false) } }
+    DisposableEffect(person.check) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     fun busy() = asking || onWay
-    val back = { if (!busy()) (if (sent) onFresh() else onBack()) }
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!onWay) (if (sent) onFresh() else onBack()) }
 
     fun send(what: Confirmation) {
         if (busy()) return
@@ -329,7 +341,7 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
                             NumberCheckIds.forget(what.key)
                             kept = null
                             done = true
-                            answer = if (NumberCheck.inPersonDone(result.fields)) StatusKind.OK to NumberCheck.DONE_IN_PERSON else StatusKind.WARN to "The server took it, but did not say the number is verified. Refresh the list."
+                            answer = if (NumberCheck.inPersonDone(result.fields)) StatusKind.OK to NumberCheck.DONE_IN_PERSON else StatusKind.WARN to "It arrived, but the answer did not say the number is verified. Refresh the list."
                         }
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
                             kept = what

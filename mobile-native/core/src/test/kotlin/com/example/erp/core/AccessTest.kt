@@ -79,6 +79,9 @@ class AccessTest {
     fun r9_mailOnlyWithAMailbox() {
         assertEquals(base + MAIL, seen(answer("has_mailbox" to true)))
         assertEquals("only a real true counts", base, seen(answer("has_mailbox" to "yes")))
+        // b74: the addresses for the mail sign-in's own check; anything that is no address text is left out.
+        assertEquals(listOf("office@example.com"), Access.facts(answer("mailboxes" to listOf("office@example.com", 7, "", null)))?.mailboxes)
+        assertEquals(emptyList<String>(), Access.facts(answer("mailboxes" to "office@example.com"))?.mailboxes)
     }
 
     @Test
@@ -162,6 +165,40 @@ class AccessTest {
     }
 
     @Test
+    fun r17_phonesAndReceiversForTheAdminOnly() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.adminLists(Access.facts(answer(*extra)))
+        assertEquals("the admin", true, sees("manager" to true))
+        assertEquals("a project manager", false, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("the HR Head", false, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("nobody known", false, Access.adminLists(null))
+    }
+
+    @Test
+    fun r18_attendanceExceptionsForTheAdminHrAndAProjectManager() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.exceptions(Access.facts(answer(*extra)))
+        assertEquals("the admin", true, sees("manager" to true))
+        assertEquals("the HR Head", true, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("an HR Exec", true, sees("employee" to "E1", "hr" to true))
+        assertEquals("a project manager", true, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("staff", false, sees("employee" to "E1", "check_in_sites" to listOf(site())))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("an engineer", false, sees("employee" to "E1", "sites" to listOf(site("verifier"))))
+        assertEquals("nobody known", false, Access.exceptions(null))
+    }
+
+    @Test
+    fun r19_facesToCheckForAProjectManagerOnly() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.faceChecks(Access.facts(answer(*extra)))
+        assertEquals("a project manager", true, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("the admin as such (P159)", false, sees("manager" to true))
+        assertEquals("HR and the HR Head as such", false, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("an engineer", false, sees("employee" to "E1", "sites" to listOf(site("verifier"))))
+        assertEquals("nobody known", false, Access.faceChecks(null))
+    }
+
+    @Test
     fun r14_nobodyRemovesAFace() {
         // P159: `face_withdraw` is refused `no_manual_removal` for everyone; the app has no way to ask it.
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", "x"))
@@ -210,5 +247,15 @@ class AccessTest {
         )
         for (one in bad) assertEquals(one.toString(), emptyList<Grant>(), Access.granted(listOf(receiver, one)))
         for (value in listOf(null, "[]", mapOf("module" to "number_receiver", "state" to "testing"), 1)) assertEquals(emptyList<Grant>(), Access.granted(value))
+    }
+
+    @Test
+    fun siteZonesForTheAdminAndTheProjectManagerOnly() {
+        assertEquals(true, Access.zones(Facts(manager = true)))
+        assertEquals(true, Access.zones(Facts(approves = true)))
+        assertEquals(false, Access.zones(Facts(employee = true, checkIn = true, supervises = true, verifies = true, hr = true)))
+        assertEquals(false, Access.zones(Facts()))
+        // A stand-in sign-in (no facts yet): nothing.
+        assertEquals(false, Access.zones(null))
     }
 }

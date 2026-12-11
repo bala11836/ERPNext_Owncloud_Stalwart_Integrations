@@ -99,7 +99,7 @@ enum class CardKind { MY_ATTENDANCE, MY_TEAM, RETURNED, WAITING_TO_SEND, TO_VERI
  * is not a button. [TEAM_RECORDS]: My team at "My sent records". [TASKS]: the Tasks place (an alert of work given or
  * overdue; a real build has no Tasks yet, so the web).
  */
-enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES, TASKS, PRESENCE, NUMBER }
+enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES, TASKS, PRESENCE, NUMBER, EXCEPTIONS, ZONES }
 
 enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 
@@ -365,7 +365,7 @@ object Today {
             Tone.PLAIN to "No connection$waiting$age."
         }
         kotlin.math.abs(facts.clockOffMinutes) >= 5 ->
-            Tone.CARE to "Your phone's clock is ${kotlin.math.abs(facts.clockOffMinutes)} minutes ${if (facts.clockOffMinutes > 0) "ahead" else "behind"}. Attendance uses the server's time."
+            Tone.CARE to "Your phone's clock is ${kotlin.math.abs(facts.clockOffMinutes)} minutes ${if (facts.clockOffMinutes > 0) "ahead" else "behind"}. Attendance uses the company system's time."
         // Never "Up to date" above "Could not check" (walk F14).
         facts.failed.isNotEmpty() -> Tone.CARE to "Some numbers could not be checked."
         else -> Tone.GOOD to "Up to date."

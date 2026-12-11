@@ -15,7 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -407,7 +407,7 @@ class ChatScreensTest {
         tap("Head office")
         tap("Engineering")
         tap("Revised drawings for block B", substring = true)
-        shown("Not sent: the chat server did not take it.")
+        shown("Not sent: the chat did not take it.")
         assertEquals("not on a message the server does not have", 2, nodes("Make a task"))
         tap("Signal: on (stand-in)")
         tap("Try again")
@@ -456,7 +456,7 @@ class ChatScreensTest {
         // Signed, but the answer was lost: the page is locked as sent, and says only what may have happened.
         fingerprintMatches = true
         tap("Make the task with your fingerprint")
-        shown("No answer from the server, so this task may already have been made. Look in Tasks before you try again")
+        shown("No answer came, so this task may already have been made. Look in Tasks before you try again")
         absent("same request")
         tap("Try again with your fingerprint")
         shown("Made: a task for Engineer.")
@@ -528,7 +528,7 @@ class ChatScreensTest {
     @Test
     fun aSecondTapOnSendOrTryAgainSendsNothingMore() {
         val calls = mutableListOf<String>()
-        val notSent = Message("c-1", "You", mine = true, text = "Can we meet?", at = now.minusMinutes(2), notSent = "the chat server did not take it.", clientId = "c-1")
+        val notSent = Message("c-1", "You", mine = true, text = "Can we meet?", at = now.minusMinutes(2), notSent = "the chat did not take it.", clientId = "c-1")
         showScreen(mutableListOf(SendResult.Accepted("t"), SendResult.Accepted("t")), mutableListOf(), calls, listOf(notSent))
         reach(compose.onNode(hasSetTextAction())).performTextInput("On my way")
         twice("Send")

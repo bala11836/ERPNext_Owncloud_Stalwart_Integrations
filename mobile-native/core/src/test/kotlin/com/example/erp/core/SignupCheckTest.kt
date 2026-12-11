@@ -72,9 +72,19 @@ class SignupCheckTest {
 
     @Test
     fun sc6_theFingerprintQuestionNamesThePersonAndTheDecision() {
-        assertTrue(SignupChecks.question(SignupDecision.CONFIRM, item, "Passport").contains("Ravi Kumar") && SignupChecks.question(SignupDecision.CONFIRM, item, "Passport").contains("Passport"))
-        assertTrue(SignupChecks.question(SignupDecision.APPROVE, item, null).startsWith("Approve"))
-        assertTrue(SignupChecks.question(SignupDecision.REFUSE, item, null).startsWith("Refuse"))
+        assertTrue(SignupChecks.question(SignupDecision.CONFIRM, item, "Passport", AppName.DEFAULT).contains("Ravi Kumar") && SignupChecks.question(SignupDecision.CONFIRM, item, "Passport", AppName.DEFAULT).contains("Passport"))
+        assertTrue(SignupChecks.question(SignupDecision.APPROVE, item, null, AppName.DEFAULT).startsWith("Approve"))
+        assertTrue(SignupChecks.question(SignupDecision.REFUSE, item, null, AppName.DEFAULT).startsWith("Refuse"))
+    }
+
+    /** b63: the approval names the build's app name; not set, the neutral default. */
+    @Test
+    fun theApprovalNamesTheAppName_theDefaultWhenNotSet() {
+        assertEquals("ERP", AppName.shown(null))
+        assertEquals("ERP", AppName.shown("  "))
+        assertEquals("Example Works", AppName.shown(" Example Works "))
+        assertEquals("Approve ERP for Ravi Kumar on the phone they asked from.", SignupChecks.question(SignupDecision.APPROVE, item, null, AppName.shown("")))
+        assertEquals("Approve Example Works for Ravi Kumar on the phone they asked from.", SignupChecks.question(SignupDecision.APPROVE, item, null, AppName.shown("Example Works")))
     }
 
     @Test
@@ -84,6 +94,51 @@ class SignupCheckTest {
             assertTrue(said.done && said.reread && !said.keepId)
         }
         assertTrue(SignupChecks.said(SignupDecision.CONFIRM, Outcome.SAVED, "done", "x").sentence.startsWith("Identity confirmed"))
+    }
+
+    @Test
+    fun sc20_aReKeyIsConfirmedWithItsThreeFieldsAndSaysWhoConfirms() {
+        val rekey = item.copy(kind = SignupChecks.REKEY, actions = setOf("confirm_rekey", "refuse"))
+        assertEquals(listOf(SignupDecision.CONFIRM_REKEY, SignupDecision.REFUSE), SignupChecks.choices(rekey))
+        assertEquals("erpnext_drive_integrations.phone_app.mobile_signup.confirm_rekey", SignupDecision.CONFIRM_REKEY.method)
+        assertEquals(linkedMapOf("name" to "PSR-0001", "version" to item.version, "request_id" to "r-1"), SignupChecks.args(SignupDecision.CONFIRM_REKEY, rekey, "", null, "", "r-1"))
+        assertNull(SignupChecks.problem(SignupDecision.CONFIRM_REKEY, "", null, false, ""))
+        assertTrue(SignupChecks.question(SignupDecision.CONFIRM_REKEY, rekey, null, AppName.DEFAULT).contains("Ravi Kumar"))
+        assertTrue(SignupChecks.WHO_CONFIRMS in SignupChecks.checklist(rekey, null, now).map { it.words })
+        val confirmed = rekey.copy(rekeyConfirmedAt = now, rekeyConfirmerRole = "line_manager")
+        assertFalse(SignupChecks.WHO_CONFIRMS in SignupChecks.checklist(confirmed, null, now).map { it.words })
+        // The straight photo is kept for the confirmer, never for the admin who can only refuse.
+        val row = mapOf("name" to "PSR-9", "state" to "Face matched", "version" to "v", "person_name" to "P", "photo" to "data:image/jpeg;base64,AAAA")
+        assertEquals("data:image/jpeg;base64,AAAA", SignupChecks.item(row + ("actions" to listOf("confirm_rekey", "refuse")))!!.photo)
+        assertNull(SignupChecks.item(row + ("actions" to listOf("refuse")))!!.photo)
+    }
+
+    @Test
+    fun sc21_aConfirmedReKeySaysTheRoleTheServerRecorded() {
+        assertEquals("You confirmed the new phone as line manager.",
+            SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x", "line_manager").sentence)
+        assertEquals("You confirmed the new phone.", SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x").sentence)
+        assertEquals("an unknown role: no \"as ...\"", "You confirmed the new phone.",
+            SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x", "site_engineer").sentence)
+        assertTrue(SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "not_allowed", "x").sentence.contains(SignupChecks.WHO_CONFIRMS))
+        assertTrue(SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "changed", "x").reread)
+    }
+
+    @Test
+    fun sc21_storedDifferentlyKeepsTheSaversWarning() {
+        val warning = "Saved, but the company system stored something different from what you entered. Please check it."
+        for (decision in SignupDecision.entries) {
+            val said = SignupChecks.said(decision, Outcome.STORED_DIFFERENTLY, "done", warning, "project_manager")
+            assertEquals(decision.name, warning, said.sentence)
+            assertTrue(said.done && said.reread)
+        }
+    }
+
+    @Test
+    fun sc22_aSuspendedKeyIsSaidAndNothingIsDecided() {
+        val said = SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "key_suspended", "x")
+        assertEquals(OtherApprovals.KEY_SUSPENDED, said.sentence)
+        assertFalse(said.done || said.keepId)
     }
 
     @Test
@@ -119,7 +174,7 @@ class SignupCheckTest {
         val generic = SignupChecks.said(SignupDecision.APPROVE, Outcome.REFUSED, "something_new", "x").sentence
         for (code in listOf("person_inactive", "own_request", "not_allowed", "not_found", "id_document_needed", "phone_list_needed", "reason_needed", "version_needed",
             "second_approver_needed", "no_erp_user", "account_changed", "no_signin_account", "signin_admin_account", "signin_service_not_configured", "signin_service_error",
-            "not_available", "request_id_needed", "request_id_mismatch")) {
+            "not_available", "request_id_needed", "request_id_mismatch", "key_suspended")) {
             val sentence = SignupChecks.said(SignupDecision.APPROVE, Outcome.REFUSED, code, "x").sentence
             assertTrue(code, sentence != generic && !sentence.contains(code))
         }
@@ -177,7 +232,9 @@ class SignupCheckTest {
         assertEquals(Tone.GOOD to "Identity checked, waiting for you", SignupChecks.status(waiting))
         assertEquals(Tone.CARE to "Another admin approves", SignupChecks.status(waiting.copy(actions = setOf("refuse"))))
         assertEquals(Tone.WAITING to "Waiting", SignupChecks.status(item))
-        assertEquals(Tone.CARE to "Re-key check", SignupChecks.status(item.copy(kind = "Re-key")))
+        assertEquals(Tone.CARE to "New phone check", SignupChecks.status(item.copy(kind = "Re-key")))
+        assertEquals("the server's kind, as the person reads it", "New phone", SignupChecks.kindWords("Re-key"))
+        assertEquals("First phone", SignupChecks.kindWords("First phone"))
         assertEquals(false to "Runs out 5 Dec, 10:00", SignupChecks.timeLeft(item, java.time.LocalDateTime.of(2026, 12, 4, 9, 0)))
         assertEquals(true to "Has run out", SignupChecks.timeLeft(item, java.time.LocalDateTime.of(2026, 12, 5, 10, 0)))
         assertNull(SignupChecks.timeLeft(item.copy(expiresAt = null), now))
@@ -223,7 +280,7 @@ class SignupCheckTest {
         assertEquals("checked, but not this reader's to approve", "Phone sign-up waiting for the admin", SignupChecks.heading(one.copy(actions = setOf("refuse"))))
         assertEquals("Phone sign-up approved", SignupChecks.heading(one.copy(state = "Approved")))
         assertEquals("Phone sign-up waiting for the identity check", SignupChecks.heading(item.copy(actions = setOf("refuse"))))
-        assertEquals("Re-key request", SignupChecks.heading(one.copy(kind = "Re-key")))
+        assertEquals("New phone request", SignupChecks.heading(one.copy(kind = "Re-key")))
         assertEquals("Phone sign-up waiting", SignupChecks.heading(one.copy(state = "Something new")))
         // number_verified: the detail's own when sent, otherwise the list's for the same request, otherwise none.
         val bare = one.copy(numberVerified = null)

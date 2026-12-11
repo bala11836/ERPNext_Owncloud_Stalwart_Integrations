@@ -79,11 +79,11 @@ object Requests {
 
     /** Q2 to Q6: the plain sentence for a refusal about the request ID itself; null for any other code. */
     fun sentence(code: String?): String? = when (code) {
-        "request_id_mismatch" -> "This was sent before with other details, so the server did not take it. Nothing was changed. Start it again."
-        "request_id_used" -> "The server could not take this request. Nothing was changed. Start it again."
-        "request_id_needed" -> "This copy of the app sent the request without its number, so the server did not take it. Nothing was changed. Update the app."
-        "request_id_invalid" -> "The server could not read this request's number. Nothing was changed. Update the app."
-        "attempt_id_needed" -> "The server did not take this: it did not name the face check before it. Nothing was counted. Take the face check again."
+        "request_id_mismatch" -> "This was sent before with other details, so the company system did not take it. Nothing was changed. Start it again."
+        "request_id_used" -> "The company system could not take this request. Nothing was changed. Start it again."
+        "request_id_needed" -> "This copy of the app sent the request without its number, so the company system did not take it. Nothing was changed. Update the app."
+        "request_id_invalid" -> "The company system could not read this request's number. Nothing was changed. Update the app."
+        "attempt_id_needed" -> "The company system did not take this: it did not name the face check before it. Nothing was counted. Take the face check again."
         "in_progress" -> "This is still being carried out. Wait a moment and send it again: it is the same request, so it happens once."
         else -> null
     }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import com.example.erp.core.People
 import com.example.erp.core.Unanswered
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
+import com.example.erp.core.LostNext
 import com.example.erp.core.NoPlace
 import com.example.erp.core.OwnAction
 import com.example.erp.core.OwnEntry
@@ -50,6 +52,7 @@ import com.example.erp.core.Pending
 import com.example.erp.core.PlaceKind
 import com.example.erp.core.PlaceLine
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Recovery
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Tone
 import java.time.LocalDateTime
@@ -108,7 +111,8 @@ fun interface FaceIdentifier {
  * saving face call (`face_enrol`, `face_reregistration_request`) with its arguments.
  */
 class FaceRegistrar(
-    val agreement: (done: (Agreement?) -> Unit) -> Unit,
+    /** The agreement, or null; and whether its failure is read again by itself (b42: no connection or a server failure). */
+    val agreement: (done: (Agreement?, retry: Boolean) -> Unit) -> Unit,
     val people: (done: (People) -> Unit) -> Unit,
     val save: (method: String, args: Map<String, String?>, done: (Enrolled) -> Unit) -> Unit,
 )
@@ -124,6 +128,15 @@ class CaptureRun {
     var session by mutableStateOf(Capture())
     var site: String? = null
     var server: FaceIdentifier? = null
+
+    /**
+     * Without signal (X1-X3; `core` `TeamOffline`): the faces held on this phone, matched with the server's limits,
+     * decide in place of [server]; null with signal, or where marking without signal is not open.
+     */
+    var phone: com.example.erp.core.HeldMatch? = null
+
+    /** X2, X3: each failed check of the session without signal, on the phone's clock (sent as its `device_at`). */
+    val failedAt: MutableMap<String, LocalDateTime> = mutableMapOf()
 }
 
 /** A face capture's answer: the photo, and what the phone's face check said (null where there is no face check). */
@@ -158,6 +171,8 @@ class AttendanceActions(
     val now: () -> LocalDateTime = LocalDateTime::now,
     /** P172: the own check-in's step and the phone's key; null in a stand-in, which signs nothing. */
     val key: CheckInKey? = null,
+    /** b42: `request_status` of a lost answer's key (a blocking call); null in a stand-in, which asks nothing. */
+    val status: ((key: String) -> com.example.erp.core.RequestStatus?)? = null,
     /**
      * The outbox (core `Outbox`, I1-I8): an own check-in or check-out without signal, or one whose answer was lost, is
      * kept sealed and sent by itself later. Null where nothing is kept (a stand-in, My team).
@@ -201,7 +216,14 @@ class Unsent(
     val doc: String? = null,
     /** OB7: a signed check-in's `<signed>.<signature>`, for the header while it waits. */
     val header: String? = null,
+    /** OB13 (b75): the phone's time when the person made it, for "Check-in sent (made at 08:57)." */
+    val madeAt: LocalDateTime? = null,
+    /** b90: a team mark's `capture_id`, the key the server keeps `save_capture` under (API.md), so the outbox's ID. */
+    val captureId: String? = null,
 )
+
+/** b90: the ID the outbox keeps [this] under and asks `request_status` with: a team mark's capture ID, else the request ID. */
+internal val Unsent.outboxId: String get() = captureId ?: id
 
 /**
  * The request IDs of what the server has not accepted yet, and the one request that got no answer. Held outside the
@@ -216,11 +238,16 @@ class AttendanceDraft(private val newId: () -> String = { UUID.randomUUID().toSt
     var unanswered by mutableStateOf<Unsent?>(null)
         private set
 
+    /** OB13 (review of b75): the outbox took [unanswered] when its answer was lost, so the outbox settles it, not Try again. */
+    var inOutbox by mutableStateOf(false)
+        private set
+
     /** The one ID for [key] (an entry, a check-out, a send) until the server accepted it. */
     fun id(key: String): String = ids.getOrPut(key, newId)
 
-    fun noAnswer(request: Unsent) {
+    fun noAnswer(request: Unsent, kept: Boolean = false) {
         unanswered = request
+        inOutbox = kept
     }
 
     /** The server answered. Accepted: the next request for [key] is a new one. Refused: the ID is not used up. */
@@ -249,10 +276,10 @@ class AttendanceDraft(private val newId: () -> String = { UUID.randomUUID().toSt
 internal const val NO_CONNECTION_NOW = "No connection: this cannot be recorded now. Nothing is kept on this phone to send later."
 
 /** Without signal, with the outbox: a check-in or check-out is kept on the phone (I6). */
-internal const val NO_CONNECTION_KEPT = "No connection. A check-in or check-out is saved on this phone and sent by itself when there is signal. It counts only when the server answers."
+internal const val NO_CONNECTION_KEPT = "No connection. A check-in or check-out is saved on this phone and sent by itself when there is signal. It counts only when the company system answers."
 
 /** Without signal, `check_in_offline_allowed` off: only a check-out is kept on the phone. */
-internal const val NO_CONNECTION_OUT_KEPT = "No connection: a check-in cannot be recorded now. A check-out is saved on this phone and sent by itself when there is signal. It counts only when the server answers."
+internal const val NO_CONNECTION_OUT_KEPT = "No connection: a check-in cannot be recorded now. A check-out is saved on this phone and sent by itself when there is signal. It counts only when the company system answers."
 
 /** The line without signal, from the same flags that decide the buttons offered. */
 internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
@@ -261,8 +288,11 @@ internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
     else -> NO_CONNECTION_NOW
 }
 
+/** A start answer came while the check-in or check-out was being made: its time no longer matches the server's. */
+internal const val SERVER_TIME_CHANGED = "The time was checked again just now, so nothing was saved. Please check in or out again."
+
 /** No start answer ever gave the server's time, so an offline time could not be corrected (API.md "A time"). */
-internal const val NO_SERVER_TIME = "The phone does not know the server's time yet, so nothing can be saved to send later. Check in once where there is signal."
+internal const val NO_SERVER_TIME = "The phone has not checked the time with the company system yet, so nothing can be saved to send later. Check in once where there is signal."
 
 /**
  * I1, I2: the outbox's item for [request], made now on the phone's clock [now]; null when it is not an own check-in or
@@ -272,11 +302,11 @@ internal fun pendingOf(request: Unsent, user: String, now: LocalDateTime, tried:
     val doc = request.doc ?: return null
     if (!Outbox.keeps(request.method)) return null
     val made = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-    return Pending(request.id, request.method, request.args, request.what, doc, request.key, user, made, limitMs, tried, request.header, offsetS = offsetS, online = online)
+    return Pending(request.outboxId, request.method, request.args, request.what, doc, request.key, user, made, limitMs, tried, request.header, offsetS = offsetS, online = online)
 }
-internal const val ASKING_STEP = "Asking the server for your check-in step."
-internal const val SENDING = "Sending. It counts only when the server answers."
-private const val NO_ANSWER = "No answer came from the server."
+internal const val ASKING_STEP = "Getting your check-in step."
+internal const val SENDING = "Sending. It counts only when the company system answers."
+private const val NO_ANSWER = "No answer came."
 
 internal fun attendanceKind(tone: Tone) = when (tone) {
     Tone.GOOD -> StatusKind.OK
@@ -312,6 +342,22 @@ internal fun sendOnce(
     stillGood: () -> Boolean = { true },
     /** OB8: how long a lost own check-in or check-out stays in the outbox (its place's age, `location_max_age_minutes`). */
     onlineLimitMs: Long = Outbox.onlineLimitMs(null),
+    /**
+     * b56 review S2: kept on this phone to be sent by itself (a slow-down, or a refusal without a lasting code): the
+     * screen says so ([Outbox.KEPT]) instead of "no answer"; its words, when not the screen's own (P216: paused). Null:
+     * shown as an unanswered request (the team's marks).
+     */
+    onKept: ((String?) -> Unit)? = null,
+    /** b78: true while this request's fingerprint question is open, so a page left closes it (FingerprintQuestion). */
+    onAsking: (Boolean) -> Unit = {},
+    /** b78: this page's question is open now; a second tap asks nothing (and so never clears the flag of the first). */
+    isAsking: () -> Boolean = { false },
+    /**
+     * b90 (cleanup 3.55; MD, 9 Dec: "automatic, no human retry"): a lost answer the outbox took is the screen's to say
+     * (My team's marks), not a "No answer yet" page: the draft gives its ID up to the outbox, and this is called. Null:
+     * the own check-in's page (OB13).
+     */
+    onLostKept: (() -> Unit)? = null,
 ) {
     onTrouble(null)
     val go = go@{
@@ -321,39 +367,78 @@ internal fun sendOnce(
             onSending(false)
             // I2, I4, OB8: an own check-in or check-out without its answer is kept in the outbox for its place's minutes,
             // asked `request_status` and sent again by itself; a final answer here takes it out again.
-            val lost = {
-                draft.noAnswer(request)
-                actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = true, limitMs = onlineLimitMs, online = true)?.let(box::keep) } }
+            // [tried] false: nothing reached the server (b56: asked to slow down), so its first send asks nothing first.
+            // True when the outbox took it and [onLostKept] said so (nothing more to show).
+            val lost = { tried: Boolean ->
+                val kept = actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } } == true
+                if (kept && onLostKept != null) {
+                    draft.answered(request.key, accepted = false)
+                    // I1: the outbox holds its ID now.
+                    draft.forget(request.key)
+                    onLostKept()
+                    true
+                } else {
+                    draft.noAnswer(request, kept)
+                    false
+                }
             }
+            // S2: kept and said so; the outbox looks again in a second, so the send is timed by itself (S1, OB12).
+            val keep = { tried: Boolean, why: String?, words: String? ->
+                val box = actions.outbox
+                val item = box?.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true) }
+                if (onKept != null && box != null && item != null && box.keep(item)) {
+                    draft.answered(request.key, accepted = false)
+                    // I1: the outbox holds its ID now.
+                    draft.forget(request.key)
+                    box.sendIn(com.example.erp.core.Spread.MIN_MS)
+                    onKept(words)
+                } else if (!lost(tried)) onTrouble(why)
+            }
+            // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits. A
+            // new tap refused with a code the app does not know still shows the server's words (nothing waited yet).
+            val waiting = actions.outbox?.waiting?.any { it.id == request.outboxId } == true
+            val waits = Outbox.keeps(request.method) && !Outbox.lasting(request.method, code) && (code == null || waiting)
             when (answer.outcome) {
                 Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
-                    actions.outbox?.remove(request.id)
+                    actions.outbox?.remove(request.outboxId)
                     draft.answered(request.key, accepted = true)
                     onDone(answer)
                     actions.refresh()
                 }
-                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
-                    lost()
-                    onTrouble(NO_ANSWER)
+                // Refused as not safe: nothing left the phone, so it is no unanswered request ("may already have arrived"):
+                // the person reads why; the request keeps its ID for the next try.
+                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> when {
+                    answer.unsafe -> onTrouble(answer.sentence)
+                    // P216: paused by the server (a refused renewal: nothing was done): kept, not tried, sent by itself, and
+                    // said so (My team's marks too, b90). Where nothing keeps it (a stand-in): "Try again later", the ID kept.
+                    answer.paused -> keep(false, answer.sentence, Outbox.PAUSED_KEPT)
+                    else -> if (!lost(true)) onTrouble(NO_ANSWER)
                 }
                 // P157: the first call with this ID still runs. "Try again" resends this request exactly as it was, since
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
-                Outcome.REFUSED -> if (code == "in_progress") {
-                    lost()
-                    onTrouble(com.example.erp.core.Requests.sentence(code))
-                } else {
-                    actions.outbox?.remove(request.id)
-                    refused(draft, request, answer, code, onRefused)
+                Outcome.REFUSED -> when {
+                    // b56 (review B1, S2): asked to slow down (a 429, or the phone's own hold): kept as waiting, sent later.
+                    answer.slowDown -> keep(false, answer.sentence, null)
+                    code == "in_progress" -> if (!lost(true)) onTrouble(com.example.erp.core.Requests.sentence(code))
+                    waits -> keep(true, Outbox.NOT_TAKEN_YET, null)
+                    else -> {
+                        actions.outbox?.remove(request.outboxId)
+                        refused(draft, request, answer, code, onRefused)
+                    }
                 }
-                Outcome.NOT_ALLOWED -> {
-                    actions.outbox?.remove(request.id)
+                Outcome.NOT_ALLOWED -> if (waits) keep(true, Outbox.NOT_TAKEN_YET, null) else {
+                    actions.outbox?.remove(request.outboxId)
                     refused(draft, request, answer, code, onRefused)
                 }
                 Outcome.NOT_SIGNED_IN -> refused(draft, request, answer, code, onRefused)
             }
         }
     }
-    if (sign) actions.sign(request.what) { signed, why -> if (signed) go() else onTrouble(why ?: NOT_SIGNED) } else go()
+    if (sign) {
+        if (isAsking()) return
+        onAsking(true)
+        actions.sign(request.what) { signed, why -> onAsking(false); if (signed) go() else onTrouble(why ?: NOT_SIGNED) }
+    } else go()
 }
 
 /** Every attendance screen is one scrolling page in one readable column, so nothing is squeezed at any size. */
@@ -366,28 +451,45 @@ internal fun AttendancePage(content: @Composable ColumnScope.() -> Unit) {
 
 /** The place in words and the way to read it again. [place] null: still being read. */
 @Composable
-internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit, workFromHome: Boolean = false) {
+internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit, workFromHome: Boolean = false, next: com.example.erp.core.PlaceNext = com.example.erp.core.PlaceNext.DONE) {
     val line = place?.let { Attendance.placeLine(fence, siteLabel, it, workFromHome) }
     Eyebrow("Where you are")
-    if (line == null) Status(StatusKind.WAIT, "Looking for your location.") else Status(placeKind(line.kind), line.words)
-    // Walk R7: no fix in time with everything allowed is "try again", not a fault in the settings; the phone's
-    // settings are offered only when the permission or the location itself is off.
-    OutlineButton(if (place is PlaceRead.Missing && place.why == NoPlace.NO_FIX) "Try again" else "Read the place again", onRead)
+    if (line == null) Status(StatusKind.WAIT, Recovery.FINDING) else Status(placeKind(line.kind), line.words)
+    // b42: what the app is looking for by itself ([next] from keepFindingPlace, on its clock); a read by hand stays as a quiet action, the full
+    // button only where the person must act first (the permission). Walk R7: no blame on the settings for no fix.
+    Recovery.placeWaiting(next, place)?.let { Status(StatusKind.WAIT, it) }
+    if (place is PlaceRead.Missing && place.why == NoPlace.PERMISSION_REFUSED) OutlineButton("Read the place again", onRead) else SmallAction("Read the place again", onRead)
     if (place is PlaceRead.Missing && place.why in setOf(NoPlace.PERMISSION_REFUSED, NoPlace.LOCATION_OFF) && actions.phoneSettings != null) OutlineButton("Phone settings for location", actions.phoneSettings)
 }
 
-/** After a send without an answer: the request as it was sent, unchangeable, with only "Try again" and "Discard". */
+/**
+ * After a send without an answer: the request as it was sent, unchangeable, with only "Try again" and "Discard". OB13
+ * (b75): while the outbox holds it ([held], an own check-in or check-out) the phone sends it by itself under the same
+ * request ID: the page says so and offers only the way back ([onHome]).
+ */
 @Composable
-internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean, online: Boolean, signed: Boolean, checkWhere: String, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = AttendancePage {
+internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean, online: Boolean, signed: Boolean, checkWhere: String, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, lost: LostNext? = null, held: Boolean = false, onHome: () -> Unit = onBack) = AttendancePage {
     TopBar(onBack = onBack)
     Text("No answer yet", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+    if (held) {
+        Status(StatusKind.WAIT, Outbox.lostWaitingWords(request.method, online))
+        Panel { Text(request.what, style = MaterialTheme.typography.titleMedium) }
+        OutlineButton("Back to my attendance", onHome)
+        return@AttendancePage
+    }
     Notice(
         StatusKind.WARN,
         "This was sent, but no answer came, so it may already have arrived. Try again sends exactly the same request and cannot record it twice. " +
-            "Discard forgets it on this phone only: it may still exist on the server, so check $checkWhere.",
+            "Discard forgets it on this phone only: it may still have arrived, so check $checkWhere.",
     )
     Panel { Text(request.what, style = MaterialTheme.typography.titleMedium) }
     if (trouble != null) RefusalNotice(trouble)
+    // b42: what `request_status` said (A rows); nothing is sent by itself.
+    when (lost) {
+        LostNext.ASK_AGAIN -> Status(StatusKind.WAIT, Recovery.ASKING)
+        LostNext.PERSON -> Notice(StatusKind.NONE, Recovery.NOT_RECEIVED)
+        else -> Unit
+    }
     when {
         sending -> Status(StatusKind.WAIT, SENDING)
         !online -> Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
@@ -418,9 +520,16 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     var trouble by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     var askingStep by remember { mutableStateOf(false) }
+    // b78: the app's fingerprint question for an own check-in or check-out is open; a page left closes it.
+    var asking by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(asking) } }
     var place by remember { mutableStateOf<PlaceRead?>(null) }
     // The server asked for a selfie the site's settings did not announce (`photo_needed`).
     var selfieAsked by remember { mutableStateOf(false) }
+    // OB13 (b75): a lost own check-in or check-out the outbox sends by itself, followed after the page was left for home.
+    var followed by remember { mutableStateOf<Unsent?>(null) }
+    // The request ID whose words [result] shows (the kept words of a slow-down), so [followed] never replaces another's.
+    var resultFor by remember { mutableStateOf<String?>(null) }
     val waiting = settings.attendanceUnapprovedWaiting
     val fingerprint = settings.ownRequestFingerprint
     val sites = facts.sites.orEmpty()
@@ -434,6 +543,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
 
     fun home() {
         result = null
+        resultFor = null
         resultKind = StatusKind.OK
         refusal = null
         trouble = null
@@ -455,6 +565,17 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             // A retry of an unanswered request ([at] null) is sent exactly as it was.
             stillGood = { at == null || !tooOld(at) },
             onlineLimitMs = Outbox.onlineLimitMs(settings.locationMaxAgeMinutes),
+            onKept = { words ->
+                trouble = null
+                // Kept online: only its minutes, and only while the app is open (OB12); Outbox.KEPT stays for offline items.
+                result = words ?: Outbox.KEPT_ONLINE
+                resultKind = StatusKind.WAIT
+                // OB13: once the outbox sent it, this page says so (with the time it was made).
+                followed = request
+                resultFor = request.id
+            },
+            onAsking = { asking = it },
+            isAsking = { asking },
             onRefused = { answer, code ->
                 val without = request.noLocation
                 refusal = Attendance.refusal(
@@ -496,7 +617,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                     else -> {
                         val keyName = "in|${target.name}|${target.shiftNow}|${Attendance.attendanceDate(target.shifts, target.shiftNow)}"
                         val id = draft.id(keyName)
-                        val fields = Attendance.checkInFields(target.name, at, shot.photo, id, facts.clockOffsetS, CueSeen(step.cue, step.id))
+                        // O44 (S7, OUT-2): the selfie's time, signed, so a resend after a lost answer keeps it.
+                        val fields = Attendance.checkInFields(target.name, at, shot.photo, id, facts.clockOffsetS, CueSeen(step.cue, step.id)) + Attendance.onlineTimeFields(actions.now(), facts.clockOffsetS)
                         val signed = Attendance.signed(user, fields)
                         if (signed == null) trouble = Attendance.NOT_SIGNABLE
                         else key.sign(signed) { outcome ->
@@ -508,7 +630,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                             val sent = Attendance.signedFields(fields, signed, outcome.value)
                             val request = Unsent(
                                 keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent),
-                                "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing, signed = true,
+                                "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing, signed = true, madeAt = actions.now(),
                                 doc = Outbox.ownDoc(target.name, Attendance.attendanceDate(target.shifts, target.shiftNow) ?: actions.now().toLocalDate()),
                                 header = Outbox.pendingHeader(signed, sent["signature"] as? String),
                             )
@@ -521,6 +643,20 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 }
             }
         }
+    }
+
+    /** OB9: the offset an offline time sends, from the same reading as the clock check; null (and said) when it cannot be trusted. */
+    fun offsetNow(box: OutboxStore): Long? {
+        val check = box.checked(NO_SERVER_TIME)
+        check.trouble?.let { trouble = it }
+        return check.offsetS
+    }
+
+    /** OB9 after the fingerprint: the clock still good and the offset still the one the item carries (no new start answer). */
+    fun sameClock(box: OutboxStore, offset: Long): Boolean {
+        val now = offsetNow(box) ?: return false
+        if (now != offset) trouble = SERVER_TIME_CHANGED
+        return now == offset
     }
 
     /** I2, I6: [item] kept in the outbox and said so; the draft gives its ID up, as the outbox holds it now (I1). */
@@ -541,9 +677,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
      */
     fun offlineCheckIn(target: CheckInSite, at: PlaceRead, key: CheckInKey, box: OutboxStore) {
         val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
-        val offset = box.clockOffsetS ?: run { trouble = if (box.unreadable) Outbox.UNREADABLE else NO_SERVER_TIME; return }
         // OB9: a clock changed (or a restart) since the last start answer would put the check-in at the wrong time.
-        box.clockTrouble()?.let { trouble = it; return }
+        offsetNow(box) ?: return
         trouble = null
         refusal = null
         val step = Cue.random(java.security.SecureRandom())
@@ -552,10 +687,11 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             when {
                 shot == null -> trouble = NO_SELFIE
                 shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."
-                tooOld(at) -> Unit
                 else -> {
-                    // OB9 again where the time is read: the clock may have been changed while the camera was open.
-                    box.clockTrouble()?.let { trouble = it; return@cued }
+                    // OB9 again where the time is read, the offset from the same check: the clock may have been changed
+                    // while the camera was open. Before the place's age, so a changed clock is said as such.
+                    val offset = offsetNow(box) ?: return@cued
+                    if (tooOld(at)) return@cued
                     val taken = actions.now()
                     val day = taken.toLocalDate()
                     val keyName = "in|${target.name}|$day"
@@ -569,7 +705,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                             return@sign
                         }
                         // OB9 once more after the fingerprint, just before it is kept with the time read above.
-                        box.clockTrouble()?.let { trouble = it; return@sign }
+                        if (!sameClock(box, offset)) return@sign
                         val sent = Attendance.signedFields(fields, signed, outcome.value)
                         val request = Unsent(
                             keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent), "Check in at ${target.label}, without signal",
@@ -585,9 +721,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     /** O33 (b35): an own check-out without signal: the phone's times, kept in the outbox; the fingerprint as online (B33). */
     fun offlineCheckOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead, box: OutboxStore) {
         val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
-        val offset = box.clockOffsetS ?: run { trouble = if (box.unreadable) Outbox.UNREADABLE else NO_SERVER_TIME; return }
         // OB9: the phone's time is what the check-out says, so a changed clock (or a restart) keeps nothing.
-        box.clockTrouble()?.let { trouble = it; return }
+        val offset = offsetNow(box) ?: return
         val taken = actions.now()
         val key = "out|${entry.name}"
         val id = draft.id(key)
@@ -595,15 +730,15 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(Attendance.offlineCheckOutFields(entry.name, at, id, offset, taken)),
             "Check out at ${target.label}, without signal", noLocation = at is PlaceRead.Missing, doc = Outbox.ownDoc(target.name, entry.attendanceDate),
         )
-        val keep = {
-            // OB9 again after the fingerprint, just before it is kept with the time read above.
-            when (val changed = box.clockTrouble()) {
-                null -> pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) }
-                else -> trouble = changed
-            }
-        }
+        val keep = { pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) } }
         trouble = null
-        if (fingerprint) actions.sign(request.what) { ok, why -> if (ok && !tooOld(at)) keep() else if (!ok) trouble = why ?: NOT_SIGNED } else keep()
+        // OB9 again after the fingerprint, just before it is kept with the time read above; before the place's age, as for
+        // a check-in, so a changed clock is said as such.
+        if (fingerprint) {
+            if (asking) return
+            asking = true
+            actions.sign(request.what) { ok, why -> asking = false; if (!ok) trouble = why ?: NOT_SIGNED else if (sameClock(box, offset) && !tooOld(at)) keep() }
+        } else if (sameClock(box, offset)) keep()
     }
 
     fun checkIn(target: CheckInSite, at: PlaceRead) {
@@ -623,7 +758,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             val id = draft.id(key)
             val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
             val fields = Attendance.checkInFields(target.name, at, photo, id, facts.clockOffsetS)
-            send(Unsent(key, id, "Check in", Attendance.CHECK_IN, Attendance.payload(fields), "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at), at) {
+            send(Unsent(key, id, "Check in", Attendance.CHECK_IN, Attendance.payload(fields), "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing, madeAt = actions.now()), target.label to Attendance.placeLine(target.fence, target.label, at), at) {
                 selfieAsked = false
                 result = Attendance.checkedIn(it.fields, waiting)
             }
@@ -659,7 +794,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         val fields = Attendance.checkOutFields(entry.name, at, id, facts.clockOffsetS)
         val request = Unsent(
             key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields), "Check out at ${target.label}", noLocation = at is PlaceRead.Missing,
-            doc = Outbox.ownDoc(target.name, entry.attendanceDate),
+            doc = Outbox.ownDoc(target.name, entry.attendanceDate), madeAt = actions.now(),
         )
         send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at) {
             result = Attendance.checkedOut(it.fields)
@@ -667,18 +802,69 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     }
 
     val unanswered = draft.unanswered
+    // OB13 (b75): outbox state only. Held: it waits there and is sent by itself. Once its answer is told (and it no longer
+    // waits: OB10's "not taken yet" is told while it still waits), this screen shows it in place of the outbox line.
+    val watched = unanswered ?: followed
+    val held = watched != null && actions.outbox?.waiting?.any { it.id == watched.id } == true
+    val told = watched?.takeIf { !held }?.let { w -> actions.outbox?.told?.firstOrNull { it.id == w.id } }
+    LaunchedEffect(told) {
+        val w = watched ?: return@LaunchedEffect
+        val t = told ?: return@LaunchedEffect
+        // Review of b75: a newer result of another request (another site) keeps its words; the line over the app tells it.
+        if (draft.unanswered !== w && result != null && resultFor != w.id) {
+            followed = null
+            return@LaunchedEffect
+        }
+        actions.outbox?.dismiss(t.id)
+        // Answered (sent, or closed with words): the next check-in or check-out is a new request.
+        draft.answered(w.key, accepted = true)
+        followed = null
+        trouble = null
+        resultKind = if (t.ok) StatusKind.OK else StatusKind.WARN
+        result = if (t.ok) w.madeAt?.let { Outbox.lostSentWords(w.method, it) } ?: t.sentence else t.sentence
+        actions.refresh()
+    }
+    // b42: the place kept fresh by itself while the home page shows it.
+    val placeNext = keepFindingPlace(place, site?.fence, site?.label.orEmpty(), actions.place, active = unanswered == null && result == null && site != null) { place = it }
+    // Review of b75: the outbox took it and it is neither waiting nor told any more (closed and read over the app while
+    // the person was away): settled, never Try again (which would skip its age limit and contradict what was told).
+    val closedAway = unanswered != null && draft.inOutbox && actions.outbox?.unreadable == false && !held && told == null
     when {
+        closedAway -> LaunchedEffect(unanswered) {
+            draft.answered(unanswered!!.key, accepted = true)
+            trouble = null
+            actions.refresh()
+        }
         unanswered != null -> {
             BackHandler(onBack = onLeave)
+            // b42: `request_status` asked by itself; once it arrived, it is settled without a second send.
+            val lost = resolveLost(unanswered.id, sending, actions.status) {
+                if (draft.unanswered === unanswered) {
+                    // Opus M3: arrived, so the outbox holds it no longer (else it would be asked and told again).
+                    actions.outbox?.remove(unanswered.id)
+                    draft.answered(unanswered.key, accepted = true)
+                    trouble = null
+                    result = unanswered.madeAt?.let { Outbox.lostSentWords(unanswered.method, it) } ?: Recovery.arrived("My days")
+                    actions.refresh()
+                }
+            }
             UnansweredView(
-                unanswered, trouble, sending, facts.online, fingerprint && !unanswered.signed, "My days", onBack = onLeave,
+                unanswered, trouble, sending, facts.online, fingerprint && !unanswered.signed, "My days", onBack = onLeave, lost = lost, held = held,
+                // OB13: home while the outbox holds its ID (I1); this screen still follows it until it is sent.
+                onHome = {
+                    followed = unanswered
+                    draft.answered(unanswered.key, accepted = false)
+                    draft.forget(unanswered.key)
+                    trouble = null
+                },
+
                 onRetry = { send(unanswered, null to null) { result = if (unanswered.method == Attendance.CHECK_OUT) Attendance.checkedOut(it.fields) else Attendance.checkedIn(it.fields, waiting) } },
                 onDiscard = {
                     actions.outbox?.remove(unanswered.id)
                     draft.discard()
                     trouble = null
                     resultKind = StatusKind.WARN
-                    result = "Discarded on this phone. The first request may already be recorded on the server: check My days before you try again."
+                    result = "Discarded on this phone. The first request may already be recorded: check My days before you try again."
                     actions.refresh()
                 },
             )
@@ -701,7 +887,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 onRead = ::readPlace,
                 onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null }.takeIf { site?.withoutLocation == true },
                 onRefresh = { refusal = null; trouble = null; actions.refresh() },
-                onCheckIn = ::checkIn, onCheckOut = ::checkOut,
+                onCheckIn = ::checkIn, onCheckOut = ::checkOut, placeNext = placeNext,
             )
         }
     }
@@ -729,6 +915,7 @@ private fun OwnHome(
     keepsIn: Boolean, keepsOut: Boolean,
     onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit,
     onCheckIn: (CheckInSite, PlaceRead) -> Unit, onCheckOut: (CheckInSite, OwnEntry, PlaceRead) -> Unit,
+    placeNext: com.example.erp.core.PlaceNext = com.example.erp.core.PlaceNext.DONE,
 ) = AttendancePage {
     TopBar(onBack = onBack)
     Text("My attendance", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -780,7 +967,7 @@ private fun OwnHome(
                 Status(attendanceKind(now.tone), now.line)
                 val acts = now.action == OwnAction.CHECK_IN || now.action == OwnAction.CHECK_OUT
                 if (acts) {
-                    PlacePart(site.fence, site.label, place, actions, onRead, site.workFromHomeToday)
+                    PlacePart(site.fence, site.label, place, actions, onRead, site.workFromHomeToday, placeNext)
                     // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
                     if (place is PlaceRead.Missing) {
                         if (site.withoutLocation) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
@@ -833,6 +1020,8 @@ private fun OwnHome(
                     "sent later".takeIf { entry.capturedOffline },
                 ).joinToString(" · ")
                 RowCard(R.drawable.ic_today, Format.date(entry.attendanceDate), line, pill = attendanceKind(tone) to word)
+                // O43 (S3, AT-1): the automatic check-out, only when the server sends it.
+                Attendance.autoCheckOut(entry)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             }
             if (days.size > SHOWN_DAYS) Text("Older days are on the web desk.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }

@@ -247,6 +247,9 @@ class SignupDesk internal constructor(
 
     /** Counts the wipes: an answer that left before one changes nothing after it. */
     @Volatile private var wipes = 0
+
+    /** Counts the face check's stops (a lost lock key, the app in the background): a cue answer after one opens no camera. */
+    private var faceStops = 0
     private val timer = Handler(Looper.getMainLooper())
     private var invitation: Invitation? = null
     private var flow: KeyFlow? = null
@@ -350,12 +353,13 @@ class SignupDesk internal constructor(
         trouble = null
         busy = ASKING_CUE
         val at = wipes
+        val stops = faceStops
         later {
             val install = installId() ?: return@later main { busy = null }
             val got = Signup.cueAnswer(http.callAs(null, Signup.REKEY_CUE, Signup.cueArgs(asked, install), UUID.randomUUID().toString()))
             main {
                 busy = null
-                if (at != wipes || record?.signupId != asked.signupId) return@main
+                if (at != wipes || stops != faceStops || record?.signupId != asked.signupId) return@main
                 val given = got.cue
                 if (given == null) return@main faceTrouble(got.failed ?: SignupAnswer.Unreadable)
                 val life = Signup.cueLifeMs(given.expiresAt, Instant.now())
@@ -394,11 +398,13 @@ class SignupDesk internal constructor(
         trouble = null
         busy = SENDING_FACE
         val at = wipes
+        val stops = faceStops
         later {
             val install = installId() ?: return@later main { busy = null; photosWaiting = shot === now }
             val answer = Signup.faceAnswer(http.callAs(null, Signup.REKEY_FACE, Signup.faceArgs(asked, install, now.cue, now.photo, now.cuePhoto, now.id), now.id), asked)
             main {
                 busy = null
+                // A stop meanwhile (background, lock key lost) already dropped the photos; the answer still counts.
                 if (at != wipes || record?.signupId != asked.signupId) return@main
                 when (answer) {
                     is SignupAnswer.Got -> {
@@ -411,6 +417,9 @@ class SignupDesk internal constructor(
                     is SignupAnswer.Lost -> if (shot === now && android.os.SystemClock.elapsedRealtime() <= cueEnds) {
                         photosWaiting = true
                         trouble = FACE_LOST
+                    } else if (stops != faceStops) {
+                        // A stop meanwhile dropped the photos (and "Send the photos again"): only the buttons still there.
+                        trouble = FACE_LOST_STOPPED
                     } else {
                         ranOut(now.cue)
                     }
@@ -421,7 +430,8 @@ class SignupDesk internal constructor(
     }
 
     /** A cue or face answer that is not a cue or a match: its sentence and its step; the photos and the cue go. */
-    private fun faceTrouble(answer: SignupAnswer) {
+    @androidx.annotation.VisibleForTesting
+    internal fun faceTrouble(answer: SignupAnswer) {
         drop()
         when (answer) {
             is SignupAnswer.Refused -> {
@@ -461,7 +471,15 @@ class SignupDesk internal constructor(
     }
 
     /** RK24: the phone erased its lock key itself (a new fingerprint, too many misses): the cue and photos go at once. */
-    fun lockLost() = drop()
+    fun lockLost() = stopFace()
+
+    /** The app went to the background: the camera's cue and any photos waiting go (a new face check when back). */
+    fun left() = stopFace()
+
+    private fun stopFace() {
+        faceStops++
+        drop()
+    }
 
     /** The cue and the photos go from memory. */
     private fun drop() {
@@ -823,25 +841,27 @@ class SignupDesk internal constructor(
         }
 
         const val SENDING = "Sending your request…"
-        const val WORKING = "Talking to the sign-in service…"
+        const val WORKING = "Talking to the login service…"
         const val LOST = "No answer came back, so the app cannot tell whether your request arrived. Tap Send again: it is the same request, so it is counted once."
         const val NO_CONNECTION = "No connection, so nothing was sent. Send it when you have signal."
-        const val UNREADABLE = "The server's answer could not be read, so nothing was changed. Try again; if it stays, ask your admin."
+        const val UNREADABLE = "The answer could not be read, so nothing was changed. Try again; if it stays, ask your admin."
         const val CANNOT_CHECK = "Cannot check right now: no connection. The app asks again by itself while this screen is open."
         const val NOT_ASKED = "That link is not for a request sent from this phone, so it was not used."
         const val NOT_MADE = "No key was made. Tap Make my key and touch the sensor."
-        const val ALREADY = "The sign-in service already holds a key from this phone for this account. Ask your admin to approve your request again."
+        const val ALREADY = "The login service already holds a key from this phone for this account. Ask your admin to approve your request again."
         const val ALREADY_MAKING = "A key is being made already, so that link was not used."
-        const val CHECKING = "Checking with the server whether your key was taken…"
+        const val CHECKING = "Checking whether your key was taken…"
         const val NO_SPACE = "This phone could not keep the app's own number. Free some space on the phone and try again."
-        const val NOT_SUPPORTED = "The sign-in service does not take the kind of key this phone makes. Ask your admin."
+        const val NOT_SUPPORTED = "The login service does not take the kind of key this phone makes. Ask your admin."
         const val NOT_SIGNED = "The phone's key could not sign this. Try again; if it stays, ask your admin."
-        const val NOT_NAMED = "The sign-in service did not ask for this phone's key, so nothing was signed. Try again; if it stays, ask your admin."
-        const val KEY_GONE = "This phone has no sign-in key that the sign-in service accepts any more. To get a new one, tap I had the app before and prove it's you with your face."
-        const val ASKING_CUE = "Asking the server for the face check…"
-        const val CHECKING_NOW = "The app is checking your request with the server. Try again in a moment."
+        const val NOT_NAMED = "The login service did not ask for this phone's key, so nothing was signed. Try again; if it stays, ask your admin."
+        const val KEY_GONE = "This phone has no sign-in key that the login service accepts any more. To get a new one, tap I had the app before and prove it's you with your face."
+        const val ASKING_CUE = "Getting the face check…"
+        const val CHECKING_NOW = "Still checking. Please wait a moment and try again."
         const val SENDING_FACE = "Sending the photos…"
         const val CUE_LOST = "No answer came back, so the face check did not start. Tap Take the face check again."
+        // S8c (approved 8 Dec): "Check now" is on the waiting screen, "Send the photos again" no longer.
+        const val FACE_LOST_STOPPED = "The answer did not arrive. Tap Check now to see if your photos arrived. If the face check is still needed, tap Take the face check."
         const val FACE_LOST = "No answer came back, so the app cannot tell whether your photos arrived. Tap Send the photos again: it is the same check, so it is counted once."
         const val CUE_RAN_OUT = "The time for the face check ran out, so nothing was sent. Tap Take the face check for a new one."
 

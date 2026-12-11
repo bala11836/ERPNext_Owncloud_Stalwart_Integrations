@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Door
 import com.example.erp.core.Heartbeat
+import com.example.erp.core.Spread
 import com.example.erp.core.Transport
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -36,6 +37,8 @@ class PhoneBeat(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     /** One minute, in milliseconds (shorter in tests). */
     private val minuteMs: Long = 60_000L,
+    /** b56 (core `Spread` S1): the wait to the next heartbeat, spread; a test may hold none. */
+    private val spread: Spread = Spread.SHARED,
 ) {
     /** Other sign-ins the server ended since this person signed in (H7). */
     @Volatile
@@ -110,7 +113,7 @@ class PhoneBeat(
             while (true) {
                 while (inFlight.get()) delay(IN_FLIGHT_LOOK_MS)
                 val last = lastSent
-                val wait = if (last != null && !stopped && clock() - last < SPACING_MS) nextAt - clock() else (beat() ?: break) * minuteMs
+                val wait = if (last != null && !stopped && clock() - last < SPACING_MS) nextAt - clock() else spread.wait((beat() ?: break) * minuteMs)
                 delay(wait.coerceAtLeast(0))
             }
         }

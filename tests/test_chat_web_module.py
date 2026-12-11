@@ -78,6 +78,14 @@ class Module(unittest.TestCase):
         self.assertEqual(config['branding'], {'auth_footer_links': []},
                          "no Blog, Mastodon or GitHub links; Element keeps its own \"Powered by Matrix\"")
 
+    def test_the_identity_step_after_a_new_sign_in_is_finished(self):
+        # P139, owner, 1 December 2026: "chat error"; no room is encrypted, so the step protects nothing
+        self.assertIn("const finish = window.matrixChat && window.matrixChat.onCompleteSecurityE2eSetupFinished;", MODULE)
+        self.assertIn("document.querySelector('.mx_CompleteSecurity_header')", MODULE)
+        self.assertIn('.mx_AuthPage:has(.mx_CompleteSecurity_header){visibility:hidden!important}', MODULE)
+        config = json.loads((ROOT / 'integrations/chat/element-config.json').read_text(encoding='utf-8'))
+        self.assertFalse(config['force_verification'], 'only then is the step one that may be finished')
+
     def test_the_message_box_does_not_speak_of_encryption(self):
         words = json.loads((ROOT / 'integrations/chat/web-module/translations.json').read_text(encoding='utf-8'))
         self.assertEqual(set(words), {'composer|placeholder', 'composer|placeholder_reply', 'composer|placeholder_thread'})

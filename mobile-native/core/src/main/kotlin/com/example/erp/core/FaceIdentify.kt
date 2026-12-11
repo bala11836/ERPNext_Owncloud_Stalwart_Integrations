@@ -24,7 +24,7 @@ package com.example.erp.core
  * |     | worker`)                                                  |                                                           |
  * | I8  | any refusal (`limit_reached`, `mark_by_hand_not_open`, …) | its sentence; nothing counted, nothing opened             |
  * | I9  | no connection, or an answer that cannot be read           | nothing counted; take it again when there is signal       |
- * | I10 | the server path is not wired here (no `face_identify`)    | "Face marking is not connected to the server yet. Ask     |
+ * | I10 | the server path is not wired here (no `face_identify`)    | "Face marking is not set up on this phone yet. Ask         |
  * |     |                                                           | your admin." Nothing is marked present by face            |
  * | I11 | `session_attempts`                                        | the last 50 IDs, as the server takes at most 50           |
  */
@@ -56,7 +56,7 @@ object FaceIdentify {
     /** The server takes at most this many `session_attempts` (I11). */
     const val MOST_ATTEMPTS = 50
 
-    const val NOT_CONNECTED = "Face marking is not connected to the server yet. Ask your admin."
+    const val NOT_CONNECTED = "Face marking is not set up on this phone yet. Ask your admin."
 
     /** `face_identify`'s arguments: plain form fields; the list as JSON. */
     fun args(site: String, photo: String, attemptId: String, employee: String? = null, sessionAttempts: List<String> = emptyList()): Map<String, String?> = mapOf(
@@ -68,9 +68,11 @@ object FaceIdentify {
 
     /** The answer, read. A pick's `pick` object comes as JSON text; it is read with plain string steps (no JSON here). */
     fun read(reply: Reply, picked: Boolean): Identified {
+        // Refused as not safe: nothing was sent, and it is never "no signal".
+        if (reply is Reply.Unsafe) return Identified.Refused(null, reply.sentence)
         if (reply !is Reply.Answer) return Identified.NoConnection
-        if (reply.status >= 500) return Identified.Refused(reply.fields["code"], "The server has a problem right now. Nothing was counted. Try again in a few minutes.")
-        if (reply.status !in 200..299) return Identified.Refused(reply.fields["code"], readable(reply.message) ?: "The server did not accept this face check.")
+        if (reply.status >= 500) return Identified.Refused(reply.fields["code"], "The company system has a problem right now. Nothing was counted. Try again in a few minutes.")
+        if (reply.status !in 200..299) return Identified.Refused(reply.fields["code"], readable(reply.message) ?: "The company system did not accept this face check.")
         if (picked) {
             val pick = reply.fields["pick"] ?: return Identified.NoConnection
             fun flag(name: String) = Regex("\"$name\"\\s*:\\s*true").containsMatchIn(pick)
@@ -105,7 +107,7 @@ object TeamCapture {
         return when (answer) {
             is Identified.Match ->
                 if (who == null || answer.employee == who) CaptureStep(d(FaceOutcome.ACCEPTED, "Recognised. Accepted."), session.recognised(), FaceMark(FaceMark.MATCHED, attemptId = attempt))
-                else CaptureStep(d(FaceOutcome.TO_PM_AND_HR, "Not accepted: the server recognised someone else. Tell your project manager and HR."), session)
+                else CaptureStep(d(FaceOutcome.TO_PM_AND_HR, "Not accepted: the company system recognised someone else. Tell your project manager and HR."), session)
             else -> {
                 val withThis = session.failed(attempt)
                 val n = withThis.failedAttempts.size

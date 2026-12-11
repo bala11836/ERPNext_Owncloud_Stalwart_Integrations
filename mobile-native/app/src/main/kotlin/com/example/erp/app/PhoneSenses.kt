@@ -58,7 +58,7 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         // SecureOn: a worker's live face never shows in a screenshot or in the phone's list of recent apps (MD, 30 Nov).
         Dialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
-            // ponytail: without them the F-1 camera and its "Take the photo" button stay (cleanup 2.47).
+            // Without them the F-1 camera, which also takes the photo by itself with no button (cleanup 2.47).
             if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue)
             // With a step, FaceCamera gives a photo only after it saw the step done (O30).
             else FaceCamera(ask.selfie, ask.cue) { photo -> answer(photo?.let { FaceShot(it, cue = ask.cue) }) }

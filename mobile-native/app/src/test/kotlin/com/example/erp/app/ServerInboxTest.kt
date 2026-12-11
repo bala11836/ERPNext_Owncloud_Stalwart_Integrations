@@ -10,7 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -69,6 +69,11 @@ class ServerInboxTest {
     /** Set: an away-day incident waits too (P173). */
     @Volatile
     private var incidentWaits = false
+
+    /** AD3: an attendance exception waits too. */
+    @Volatile
+    private var exceptionWaits = false
+    private val exception = "abababababababababababababababab"
     private val signed = mutableListOf<String>()
     private var fingerprintMatches = true
 
@@ -126,6 +131,7 @@ class ServerInboxTest {
         row(payment, "approval", "Payment Entry", "ACC-PAY-0001", "payment"),
         row(fresh, "approval", Approvals.ATTENDANCE, "FAE-4", "attendance").takeIf { withNew },
         row(incident, "approval", Approvals.PRESENCE, "PI-7", "presence").takeIf { incidentWaits },
+        row(exception, "review", Approvals.EXCEPTION, "FAX-7", "attendance").takeIf { exceptionWaits },
         row(numberCheck, "verify", Approvals.NUMBER_CHECK, "PNC-7", "number").takeIf { numberWaits },
         row(signup, "approval", com.example.erp.core.SignupChecks.DOCTYPE, "PSR-1", "signup").takeIf { signupWaits },
         row("88888888888888888888888888888888", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-8", "attendance").takeIf { hrWaiting },
@@ -158,6 +164,15 @@ class ServerInboxTest {
                 else -> Reply.Answer(404)
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
+            com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
+                "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
+                "location_missing": 0, "face_chosen_by": null}]"""))
+            com.example.erp.core.Exceptions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            com.example.erp.core.Exceptions.DETAIL -> Reply.Answer(200, fields = mapOf(
+                "name" to "FAX-7", "kind" to "Rejection", "opened_at" to "2026-12-02 09:00:00", "site" to "Site A", "entry" to "FAE-7", "employee_name" to "Worker Seven",
+                "attendance_date" to "2026-12-01", "state" to "Open", "revision" to "1", "can_review" to "true", "days_open" to "1", "causes" to """["Supervisor", "Other"]""",
+            ))
             com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
@@ -260,7 +275,7 @@ class ServerInboxTest {
         useUnmergedTree = true,
     ).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() }
 
-    private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false, number: Boolean = false) {
+    private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false, number: Boolean = false, exceptions: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
@@ -269,6 +284,7 @@ class ServerInboxTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null,
                         presence = if (presence) ServerPresence(reader, writer, Tracer()) else null,
+                        exceptions = if (exceptions) ServerExceptions(reader, writer, Tracer()) else null,
                         numberCheck = if (number) ServerNumberCheck(reader, writer, Tracer()) { _, _ -> true } else null),
                     { what, done ->
                         signed += what
@@ -313,6 +329,34 @@ class ServerInboxTest {
         tap("Read it again")
         waitFor("could not be read again")
         absent("No other requests")
+    }
+
+    /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
+    @Test
+    fun b72_aWarnedEntryOfTheSheetOpensTheSingleReviewPage() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a whole sheet")
+        tap("Approve a whole sheet")
+        waitFor("Decide these one by one")
+        absent("Approve all")
+        tap("Open Worker Two")
+        waitFor("I have looked at everything above")
+        shown("Worker Two")
+        assertTrue(read.any { it.method == Approvals.ENTRY && it.args["name"] == "FAE-2" })
+        assertEquals(0, sent.size)
+    }
+
+    /** b80 (cleanup 3.52 e): no attendance sheet waits for approval (only one to verify): no "Approve a whole sheet". */
+    @Test
+    fun b80_noWholeSheetButtonWithoutAnAttendanceApproval() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        absent("Approve a whole sheet")
     }
 
     /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */
@@ -421,8 +465,27 @@ class ServerInboxTest {
         assertEquals(0, sent.size)
     }
 
+    /** b77: Back no longer waits for an open fingerprint question (one that never answers would hold the page); its late answer sends nothing. */
     @Test
-    fun a11_backWaitsWhileTheFingerprintIsAskedAndALateAnswerForAnItemNoLongerShownSendsNothing() {
+    fun a11_backLeavesWhileTheFingerprintIsAskedAndItsLateAnswerSendsNothing() {
+        holdFingerprint = true
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        compose.waitForIdle()
+        assertEquals(1, signed.size)
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Reject with your fingerprint").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { held!!(true, null) }
+        compose.waitForIdle()
+        assertEquals("no request is made for a page that went", emptyList<Pair<String, String>>(), InboxIds.under(""))
+        assertEquals(0, sent.size)
+    }
+
+    @Test
+    fun a11_aLateAnswerForAnItemNoLongerShownSendsNothing() {
         holdFingerprint = true
         newOneFromRead = 2
         show()
@@ -431,10 +494,6 @@ class ServerInboxTest {
         look()
         tap("Reject with your fingerprint")
         compose.waitForIdle()
-        // Back is ignored while the question is open.
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitForIdle()
-        shown("Worker Two")
         // A new alert is tapped while the question is open: the same view now shows the other item.
         tapAlert(fresh)
         waitFor("Worker Four")
@@ -696,6 +755,38 @@ class ServerInboxTest {
         assertTrue(opened.isEmpty())
     }
 
+    /** AD3: an attendance exception's alert or row opens the Attendance exceptions tool on that exception, for who has the tool. */
+    @Test
+    fun ad3_anAttendanceExceptionOpensItsToolOnThatException() {
+        exceptionWaits = true
+        show(exceptions = true)
+        tapAlert(exception, null)
+        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        shown("Save, keep open with your fingerprint")
+        absent("Open it on the web")
+        // Back leads to the tool's list, the top bar's and the phone's, and the row in Inbox opens the exception as well.
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        waitFor("No exceptions here.")
+        goTo = Place.INBOX
+        waitFor("Attendance exception to review")
+        tap("Attendance exception to review")
+        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        phoneBack()
+        waitFor("No exceptions here.")
+        assertTrue(opened.isEmpty())
+    }
+
+    /** AD3: without the tool it stays in Inbox and says to open it on the web, as before. */
+    @Test
+    fun ad3_withoutTheToolAnAttendanceExceptionStaysInInbox() {
+        exceptionWaits = true
+        show()
+        goTo = Place.INBOX
+        waitFor("Attendance exception to review")
+        tap("Attendance exception to review")
+        waitFor("The app cannot open an attendance exception yet. Open it on the web.")
+    }
+
     /** P184: a number check's alert or row opens the Verify my number tool, whose list has the person; never the browser. */
     @Test
     fun p184_aNumberCheckOpensTheVerifyMyNumberTool() {
@@ -734,12 +825,15 @@ class ServerInboxTest {
         listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(payment, "approval", "Team Task", "TASK-0001", "task") + "]"))
         show()
         tapAlert(payment, About.TASK)
-        waitFor("Task to approve")
+        // b78: the item's own sentence, not its heading, which the list's row has too: the item is open before anything is judged.
+        waitFor("The app cannot open a task approval yet. Open it on the web.")
+        compose.waitForIdle()
         // Walk R1: what it is in plain words; never the bare record name.
-        shown("The app cannot open a task approval yet. Open it on the web.")
+        shown("Task to approve")
         absent("TASK-0001")
         absent("with your fingerprint")
         tap("Open it on the web")
+        compose.waitForIdle()
         // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).
         assertEquals(listOf("TASK-0001"), opened.map { it.name })
         assertEquals(0, webOpened)
@@ -826,14 +920,14 @@ class ServerInboxTest {
         // HR's part is not known: the foot does not say that nothing else waits. A row that did not come back has no "Needs fix".
         absent("No other requests")
         absent("Needs fix")
-        absent("No connection, or the server did not answer")
+        absent("No connection, or no answer came")
         // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
         // frame's reading and the screen's were made.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.HR_CONFIRMATIONS } >= 2 }
         compose.waitForIdle()
         assertEquals(emptyList<String>(), badges())
         hrReply = null
-        tap("Try again")
+        passNow()
         waitFor("Check-out to confirm")
         absent("could not be read")
         // Three waiting rows and HR's two that this person may confirm (their own day is not counted).
@@ -925,7 +1019,7 @@ class ServerInboxTest {
         tapAlert(approve)
         waitFor("Nothing could be read")
         listReply = null
-        tap("Try again")
+        passNow()
         waitFor("Worker Two")
     }
 
@@ -1136,7 +1230,7 @@ class ServerInboxTest {
         absent("could not be read again")
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
-        waitFor("The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
+        waitFor("The list could not be read again: no connection, or no answer came. This is the list as it was last read.")
         shown("Attendance to verify")
         // An alert tapped now is not looked up in the older list: its item opens only from a list read after the tap.
         val reads = waitingReads()

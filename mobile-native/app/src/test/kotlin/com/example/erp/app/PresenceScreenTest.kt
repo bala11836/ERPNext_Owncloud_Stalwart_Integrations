@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -402,7 +402,7 @@ class PresenceScreenTest {
         show()
         shown(Why.NO_CONNECTION.sentence)
         list = Reply.Answer(200, fields = mapOf("value" to """[{"name": "PI-9"}]"""))
-        tap("Try again")
+        passNow()
         shown(Why.UNREADABLE.sentence)
         absent("No incidents")
     }
@@ -412,5 +412,20 @@ class PresenceScreenTest {
         list = Reply.Answer(200, fields = mapOf("value" to "[]"))
         show()
         shown("No incidents for you to decide.")
+    }
+
+    /** b80 (cleanup 3.44b a): a list read that hangs ends after the read limit with the no-connection words, never "Reading ..." for ever. */
+    @Test
+    fun b80_aListReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            listGate = CountDownLatch(1)
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+            absent("Reading the incidents.")
+            absent("Worker One")
+        } finally {
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

@@ -91,6 +91,9 @@ import java.util.Base64
  * | RK23 | a re-key's `status` with a check code, or a sign-up's     | unreadable, nothing changed; a kept line of either with the     |
  * |      | without one                                               | other's states is no record                                     |
  * | RK24 | sign-out, another person, the key lost during a re-key    | the form, the cue and the photos go at once                     |
+ * | RK25 | the camera's frame is good (cleanup 2.47: no button)      | the photo is taken by itself: with a step once per pass, never  |
+ * |      |                                                           | while one is taken; without a step only when the frame turns    |
+ * |      |                                                           | from not good to good, and not within 2 s of a failed photo     |
  */
 
 /** `status`'s `state` (API.md), with what it means for the person. */
@@ -100,7 +103,7 @@ enum class SignupState(val wire: String, val words: String) {
     /** A re-key waiting for its face check. */
     FACE_NEEDED("face_needed", "Prove it's you with the face check: look straight at the camera, then turn your head as asked."),
     /** RK16: a re-key whose face matched, waiting for the project manager (or, after 24 hours, the line manager or HR). */
-    FACE_MATCHED("face_matched", "Your face matched. Your project manager, or HR, confirms next. Then this phone makes your new key."),
+    FACE_MATCHED("face_matched", "Your face matched. Your manager must confirm this. Then this phone makes your new key."),
     APPROVED("approved", "Approved. The app makes your sign-in key now."),
     ENROLLED("enrolled", "Your key is made. Sign in with your fingerprint."),
     REFUSED("refused", "Your request was refused after the identity check. Speak to your admin before you ask again."),
@@ -185,12 +188,39 @@ enum class RekeyNext {
 }
 
 /**
- * The re-key's camera (RK6, RK7): the straight photo is taken by the person's tap, only while the face looks straight
- * on; the turned one by itself, once for each of `CueJudge`'s passes (its `passedAt` token), so a pass that was
- * refused is never taken twice and a new pass is a new try. Used on the main thread only.
+ * The camera's own shots (RK6, RK7, RK25): no photo is ever tapped. The re-key's straight photo, and every photo
+ * without a step, by itself when the frame turns good; the turned one, and a check-in's after its step, once for each
+ * of `CueJudge`'s passes (its `passedAt` token), so a pass that was refused is never taken twice and a new pass is a
+ * new try. Used on the main thread only.
  */
 class PairShot {
     private var shotFor: Long? = null
+
+    // RK25: without a step, a shot waits for a frame that was not good first; after a failed photo also for the pause.
+    private var armed = true
+    private var restUntil = Long.MIN_VALUE
+
+    /**
+     * RK25: whether the camera takes a photo now. [ready]: the frame is good (and the step seen, where there is one);
+     * [taking]: a photo is on its way; [step]: a step is judged, [passedAt] its pass; [nowMs]: the running time.
+     */
+    fun auto(ready: Boolean, taking: Boolean, step: Boolean, passedAt: Long?, nowMs: Long): Boolean {
+        if (!ready) {
+            armed = true
+            return false
+        }
+        if (taking) return false
+        if (step) return shoot(passedAt)
+        if (!armed || nowMs < restUntil) return false
+        armed = false
+        return true
+    }
+
+    /** RK25: a photo failed: the next one comes with the next good frame after [RETRY_MS], never in a tight loop. */
+    fun failed(nowMs: Long) {
+        armed = true
+        restUntil = nowMs + RETRY_MS
+    }
 
     /** True once for each new pass [token]; false without a pass. */
     fun shoot(token: Long?): Boolean {
@@ -199,22 +229,64 @@ class PairShot {
         return true
     }
 
+    /*
+     * RK-S8 (sir, 8 Dec): the server's turn, the app's too for the re-key. The nose's distance from the middle of the
+     * eyes, along the line of the eyes, in eye distances, on the photo as the camera took it (never mirrored): positive
+     * is the nose towards the picture's right, which is the person turning to their own left. The server's default
+     * `rekey_turn_percent` 15: `turn_left` at least +0.15, `turn_right` at most -0.15, the straight photo within half
+     * of it, 0.075. No app margin: a pair that misses is answered `cue_not_followed`, which costs no daily try, and a
+     * margin would only make honest turns harder. Both photos are judged absolutely, as the server judges them.
+     */
     companion object {
-        /**
-         * One face, looking straight on: the nose within half of the turn the judge asks for, as the server takes the
-         * front photo as straight when the nose is within half of its own turn line.
-         */
-        fun straight(faces: Int, turn: Double): Boolean = faces == 1 && kotlin.math.abs(turn - 0.5) < CueJudge.TURN_GOAL / 2
+        /** RK25: the pause after a failed photo before the next is taken by itself. */
+        const val RETRY_MS = 2_000L
+
+        const val TURN = 0.15
+        const val STRAIGHT = TURN / 2
 
         /**
-         * The turned photo itself (review of 4216f569): one face, turned at least the judge's goal from straight on, to
-         * the side [cue] asks (`turn` above 0.5 is the person's own left). A turn that came back straight is not sent.
+         * The re-key's judge of the frames, on [measure]'s scale, as the photos are judged: it starts only within
+         * [STRAIGHT] and passes only where [turned] holds (never measured from the start position).
          */
+        fun judge(cue: Cue): CueJudge = CueJudge(cue, centre = 0.0, goal = TURN, absolute = STRAIGHT)
+
+        /**
+         * RK-S8: the turn of a face from three points of the photo as taken: the centres of the two eyes and the nose
+         * tip. NaN when the eyes are not apart (then nothing is straight or turned).
+         */
+        fun measure(eyeX1: Double, eyeY1: Double, eyeX2: Double, eyeY2: Double, noseX: Double, noseY: Double): Double {
+            // The eye line, pointing to the picture's right.
+            val (ax, ay, bx, by) = if (eyeX1 <= eyeX2) listOf(eyeX1, eyeY1, eyeX2, eyeY2) else listOf(eyeX2, eyeY2, eyeX1, eyeY1)
+            val dx = bx - ax
+            val dy = by - ay
+            val gap2 = dx * dx + dy * dy
+            if (gap2 < 1e-12) return Double.NaN
+            return ((noseX - (ax + bx) / 2) * dx + (noseY - (ay + by) / 2) * dy) / gap2
+        }
+
+        /** One face, straight on: within [STRAIGHT] (RK-S8). */
+        fun straight(faces: Int, turn: Double): Boolean = faces == 1 && kotlin.math.abs(turn) < STRAIGHT
+
+        /** The turned photo itself: one face, turned at least [TURN] to the side [cue] asks (RK-S8). */
         fun turned(cue: Cue, faces: Int, turn: Double): Boolean = faces == 1 && when (cue) {
-            Cue.TURN_LEFT -> turn - 0.5 >= CueJudge.TURN_GOAL
-            Cue.TURN_RIGHT -> 0.5 - turn >= CueJudge.TURN_GOAL
+            Cue.TURN_LEFT -> turn >= TURN
+            Cue.TURN_RIGHT -> turn <= -TURN
             Cue.BLINK -> false
         }
+
+        // S8d (approved 8 Dec).
+        const val LOOK_STRAIGHT_FIRST = "Look straight at the camera first."
+
+        // Approved 8 Dec (the re-key's own "step not seen", never "Check in again").
+        const val NOT_SEEN = "The turn was not seen. Nothing was sent."
+
+        /**
+         * The re-key camera's words while the turn is not seen: [NOT_SEEN] first after a pass that failed ([missed]);
+         * then [say] (the turn asked) once the judge has its straight start ([started]), else [LOOK_STRAIGHT_FIRST].
+         * Never the check-in's "Check in again".
+         */
+        fun notSeen(say: String, missed: Boolean, started: Boolean): String =
+            listOfNotNull(NOT_SEEN.takeIf { missed }, if (started) say else LOOK_STRAIGHT_FIRST).joinToString("\n")
     }
 }
 
@@ -423,18 +495,18 @@ object Signup {
 
     /** SU7: every refusal code of `request` and `status` (API.md) to its sentence. */
     fun refusal(code: String?): SignupAnswer.Refused = when (code) {
-        "not_available" -> SignupAnswer.Refused("Sign-up from the app is switched off on the server. Ask your admin.")
+        "not_available" -> SignupAnswer.Refused("Sign-up from the app is switched off in the company system. Ask your admin.")
         "install_id_invalid" -> SignupAnswer.Refused("This copy of the app could not identify itself. Update the app.")
         "request_id_needed", "request_id_invalid" -> SignupAnswer.Refused(Requests.sentence(code)!!, newId = true)
         "request_id_mismatch" -> SignupAnswer.Refused(Requests.sentence(code)!!, newId = true)
         "rate_limited" -> SignupAnswer.Refused("Too many requests from this phone or network just now. Wait a while, then try again.")
-        "email_invalid" -> SignupAnswer.Refused("The server could not use this mail address. Enter your work mail address.", newId = true)
-        "mobile_invalid" -> SignupAnswer.Refused("The server could not use this mobile number. Enter your mobile number.", newId = true)
-        "name_invalid" -> SignupAnswer.Refused("The server could not use this name. Enter it as on your identity document, in English letters (A to Z).", newId = true)
+        "email_invalid" -> SignupAnswer.Refused("The company system could not use this mail address. Enter your work mail address.", newId = true)
+        "mobile_invalid" -> SignupAnswer.Refused("The company system could not use this mobile number. Enter your mobile number.", newId = true)
+        "name_invalid" -> SignupAnswer.Refused("The company system could not use this name. Enter it as on your identity document, in English letters (A to Z).", newId = true)
         "confirmation_needed" -> SignupAnswer.Refused("Confirm with your fingerprint that only your own fingerprints and face are on this phone.", newId = true)
-        "photo_invalid" -> SignupAnswer.Refused("The server could not use this photo. Take the photo of your face again.", newId = true)
-        "not_found" -> SignupAnswer.Refused("The server no longer knows this request. Ask for access again.", forget = true)
-        else -> SignupAnswer.Refused("The server did not take this. Ask your admin.")
+        "photo_invalid" -> SignupAnswer.Refused("The company system could not use this photo. Take the photo of your face again.", newId = true)
+        "not_found" -> SignupAnswer.Refused("The company system no longer knows this request. Ask for access again.", forget = true)
+        else -> SignupAnswer.Refused("The company system did not take this. Ask your admin.")
     }
 
     /** RK2-RK11: every refusal code of `rekey_request`, `rekey_cue` and `rekey_face` (round 8) to its sentence. */
@@ -442,17 +514,17 @@ object Signup {
 
     private fun rekeyWords(code: String?): SignupAnswer.Refused = when (code) {
         "rekey_reason_needed" -> SignupAnswer.Refused(REASON_NEEDED, newId = true)
-        "not_found" -> SignupAnswer.Refused("The server no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
+        "not_found" -> SignupAnswer.Refused("The company system no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
         "decided" -> SignupAnswer.Refused("Your face check is already done. Waiting for your project manager.", next = RekeyNext.POLL)
-        "cue_expired" -> SignupAnswer.Refused("The time for the face check ran out. Tap Take the face check for a new one.")
-        "cue_invalid" -> SignupAnswer.Refused("That head turn was replaced by a newer one. Tap Take the face check again.")
-        "photo_invalid" -> SignupAnswer.Refused("The server could not use the photos. Take the face check again.")
+        "cue_expired" -> SignupAnswer.Refused("Time is up. Tap Take the face check.")
+        "cue_invalid" -> SignupAnswer.Refused("This check was already used. Tap Take the face check.")
+        "photo_invalid" -> SignupAnswer.Refused("The company system could not use the photos. Take the face check again.")
         "no_clear_face" -> SignupAnswer.Refused("Your face was not clear in a photo. Face the light, hold still, and take the face check again.")
         "not_live" -> SignupAnswer.Refused("The photos did not look like a live person. Use this phone's own camera in good light, with no screen or print in front of it.")
-        "cue_not_followed" -> SignupAnswer.Refused("Look straight at the camera for the first photo, then turn your head clearly to the side asked.")
+        "cue_not_followed" -> SignupAnswer.Refused("We did not see your head turn. Turn your head as shown and try again.")
         "face_not_matched" -> SignupAnswer.Refused(FACE_NOT_MATCHED)
         "rekey_tries_exceeded" -> SignupAnswer.Refused("Too many face checks today. Try again tomorrow, or ask your project manager or HR.", next = RekeyNext.TOMORROW)
-        "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working on the server right now. Try again later or ask your admin.")
+        "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working in the company system right now. Try again later or ask your admin.")
         else -> refusal(code)
     }
 
@@ -486,6 +558,7 @@ object Signup {
     /** No answer, a gateway's failure, a refusal or a status that is no answer; null: a 2xx answer to read. */
     private fun failure(reply: Reply, rekey: Boolean): SignupAnswer? {
         if (reply is Reply.NoConnection) return SignupAnswer.Lost(reply.sent)
+        if (reply is Reply.Unsafe) return SignupAnswer.Refused(reply.sentence)
         reply as Reply.Answer
         // A gateway's failure or limit without the server's code (502, 503, 429 from the proxy): no answer, try again.
         if (reply.fields["code"] == null && (reply.status >= 500 || reply.status == 429)) return SignupAnswer.Lost(sent = true)

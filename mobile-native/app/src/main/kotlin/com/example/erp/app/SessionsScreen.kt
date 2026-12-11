@@ -108,7 +108,7 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
         asOf = kept.asOf
         read = kept.value
     }
-    // A fingerprint question is open, or a request is on its way: a second tap does nothing and Back waits.
+    // A fingerprint question is open, or a request is on its way: a second tap does nothing. Back waits only for the request (b77).
     var asking by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     val gap = remember { RetryGap() }
@@ -121,9 +121,10 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
     var trouble by remember { mutableStateOf<String?>(null) }
     var tabletTrouble by remember { mutableStateOf<String?>(null) }
     val shown = remember { AtomicBoolean(true) }
-    DisposableEffect(Unit) { onDispose { shown.set(false) } }
+    DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     fun busy() = asking || sending
-    val back = { if (!busy()) onLeave() }
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!sending) onLeave() }
     BackHandler(onBack = back)
 
     /** One signed request: the fingerprint, then [send] under the request ID of [key]; the ID is kept while the answer may still come. */
@@ -167,7 +168,8 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
             KeptCopy(asOf.takeIf { part != null }, { version++ }) {
                 when (part) {
                     null -> Status(StatusKind.WAIT, "Reading your other sign-ins.")
-                    is Part.Missing -> ActionMessage(if (part.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, if (read?.phoneOnly == true) Sessions.PHONE_ONLY else part.why.sentence, "Try again", onAct = { version++ })
+                    is Part.Missing -> if (read?.phoneOnly == true) MissingRead(part.why, { read = null; version++ }, Sessions.PHONE_ONLY, auto = false)
+                        else MissingRead(part.why, { read = null; version++ })
                     is Part.Shown -> {
                         if (part.value.isEmpty()) Notice(StatusKind.OK, Sessions.NONE_OPEN)
                         for (row in part.value) RowCard(R.drawable.ic_computer, row.device.words, Sessions.line(row, now(), zone))

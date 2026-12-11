@@ -37,9 +37,11 @@ import java.util.Base64
  * | S10 | the sign-in page itself reports a problem in the return    | "not finished" for a refusal there, else "reported a problem"       | SignInTest s10 |
  * | S11 | the token expired (by the clock)                           | renewed before the call; the new pair replaces the old in one write | SignInTest s11; AccountTest s11 |
  * | S12 | the token refused (401) although the clock said valid      | one renewal, the call once more                                     | AccountTest s12 |
- * | S13 | 401 and the renewal refused                                | signed out: the tokens go; the person's other data stays for them   | SignInTest s13; AccountTest s13 |
+ * | S13 | 401 and the renewal refused: 400 or 401 with `error`       | signed out: the tokens go; the person's other data stays for them   | SignInTest s13; AccountTest s13 |
+ * |     | `invalid_grant` or `invalid_client` only; also             |                                                                     | |
+ * |     | `unauthorized_client` while the admin's switch is yes (S35)|                                                                     | |
  * | S14 | the renewal got no answer (no connection, server failure,  | the tokens are kept; not signed out                                 | SignInTest s14; AccountTest s14 |
- * |     | a page instead of an answer, a redirect)                   |                                                                     | |
+ * |     | a 429 or any other refusal, a page, a redirect)            |                                                                     | |
  * | S15 | 401 again right after a good renewal                       | signed out (never a loop)                                           | AccountTest s15 |
  * | S16 | sign-out (asked once in a dialog)                          | everything is wiped (the list is at `Account.wipe`), then the server| AccountTest s16 |
  * |     |                                                            | is told, best effort (alert address removed, then the token         | |
@@ -48,6 +50,9 @@ import java.util.Base64
  * | S18 | a second phone signs in for the same person                | this phone learns it only when the server refuses its token: S13.   | AccountTest s13 (app side) |
  * |     |                                                            | (The server does not end the older phone today.)                    | |
  * | S19 | the person disabled on the server                          | at sign-in: "may not use the app" (403) or S13; later: S13 or S15   | AccountTest s19, s15 |
+ * | S19b| DA-1: 403 `no_access` or 401 `account_disabled`; any other | those two only: the account's data, grants, faces and unsent work   | AccountTest da1 |
+ * |     | 403 of the start                                           | go; another 403, a 429 or another 4xx refusal of the start keeps    | SignInTest s19b |
+ * |     |                                                            | everything: "try again later" (S26 path)                            |                 |
  * | S20 | `minimum_app_version` higher than the app                  | "Update the app" and nothing else; equal, lower, or not a version:  | SignInTest s20; AccountTest s20 |
  * |     |                                                            | in                                                                  | |
  * | S21 | a `contract` the app does not know                         | in, with one line that the server is newer; a known one: no line    | SignInTest s21; AccountTest s21 |
@@ -80,6 +85,8 @@ import java.util.Base64
  * |     |                                                            | Same start: by the time since boot since the last answer; after a   | |
  * |     |                                                            | restart the phone's clock only with automatic time on, not before   | |
  * |     |                                                            | the last use and within the hours of the answer's server time       | |
+ * | S35 | 400 or 401 with the OAuth `error` `unauthorized_client`    | the admin's `signout_on_unauthorized_client` (B70, default no): yes | SignInTest s35 |
+ * |     | (the login service no longer accepts this app)             | ends the sign-in as S13; no keeps the tokens as S14 (no answer)     | |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -98,27 +105,37 @@ data class SignInConfig(val server: String, val clientId: String, val linkHost: 
 
 /** Why a sign-in did not happen or ended. [sentence] is what the person reads. */
 enum class SignInFailure(val sentence: String) {
-    NOT_SET_UP("This copy of the app has no server to sign in to. Ask your admin for the right app."),
+    NOT_SET_UP("This copy of the app is not set up to sign in anywhere. Ask your admin for the right app."),
     NO_BROWSER("This phone has no browser to sign in with. Switch one on in the phone's Settings, then come back."),
     NOT_EXPECTED("No sign-in was in progress on this phone, so that link was not used."),
     WRONG_LINK("That link did not belong to the sign-in this phone started, so it was not used. Sign in again."),
     TOO_LATE("Signing in took longer than 10 minutes, so it was stopped. Sign in again."),
     NOT_FINISHED("The sign-in was not finished in the browser. Sign in again."),
     PAGE_PROBLEM("The sign-in page reported a problem, so you are not signed in. Sign in again."),
-    REFUSED("The server did not accept this sign-in. Sign in again."),
+    REFUSED("The company system did not accept this sign-in. Sign in again."),
     NO_CONNECTION("No connection, so the sign-in could not be finished. Sign in again when you have signal."),
-    SERVER_FAILED("The server has a problem right now, so you are not signed in. Sign in again in a few minutes."),
-    ENDED("The server ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
+    SERVER_FAILED("The company system has a problem right now, so you are not signed in. Sign in again in a few minutes."),
+    UNSAFE(com.example.erp.core.UNSAFE),
+    CLOCK_WRONG(com.example.erp.core.CLOCK_WRONG),
+    ENDED("The company system ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
-    WHO_UNKNOWN("You signed in, but the server could not be asked who you are, so nothing was kept on this phone."),
+    TRY_LATER("This did not work just now. Please try again later."),
+    WHO_UNKNOWN("You signed in, but the company system could not be asked who you are, so nothing was kept on this phone."),
+    /** P216 (S9): `refresh_reused`, the server ended the sign-in because its renewal token was sent again. Blames nobody. */
+    REUSED("For safety, this sign-in on the phone has ended. Sign in again."),
+    /** `sign_in_expired`: the sign-in passed the server's maximum age (30 days by default). */
+    TOO_OLD("Your sign-in on this phone is too old, so it has ended for safety. Sign in again."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
-    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the server is reached. Connect, then try again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect, then try again."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
 data class Tokens(val access: String, val refresh: String?, val expiresAt: Long) {
     /** One text for one write into the safe, so a renewed pair can never be half stored. */
     fun sealed(): String = listOf(access, refresh.orEmpty(), expiresAt.toString()).joinToString("\n")
+
+    /** Never the pair itself in a log or a crash report (b61 review). */
+    override fun toString() = "Tokens"
 
     companion object {
         /** Null for anything that is not what [sealed] wrote. */
@@ -145,8 +162,16 @@ sealed interface TokenAnswer {
     /** The server said no: the code or the renewal is worthless. */
     data object Refused : TokenAnswer
 
-    /** Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own. */
-    data class NoAnswer(val failed: Boolean) : TokenAnswer
+    /** P216 (S9): the server ended this sign-in with its own code ([SignIn.ENDING_CODES]); [why] is what the person reads. */
+    data class Ended(val why: SignInFailure) : TokenAnswer
+
+    /**
+     * Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own.
+     * [unsafe]: the connection was refused as not safe ([Reply.Unsafe]), never "no connection"; the sign-in is kept.
+     * [raced] (P216, `refresh_raced`): another renewal of the same token won; the pair it stored is read again.
+     * [paused] (P216, `client_revoked`): the server does not take this app for now; nothing was ended, tried again later.
+     */
+    data class NoAnswer(val failed: Boolean, val unsafe: Reply.Unsafe? = null, val raced: Boolean = false, val paused: Boolean = false) : TokenAnswer
 }
 
 /** The three lock numbers the door needs before the fingerprint (B44 to B46). */
@@ -283,6 +308,32 @@ object SignIn {
         // cc5065183fe5: p157/late-saves (0870cc1, additive): `made_at` and `clock_offset_s` on `self_correct` and the team
         // tasks' `add` and `act`, `late_save_max_days`, the refusals `too_old_to_save`, `time_invalid`, `online_only`.
         "cc5065183fe5",
+        // 4aec240c266b: the owner's main before our server PRs S1-S3 (10 Dec 2026). 58bea1355f79: with S3 (additive:
+        // `auto_checkout_at` on `my_attendance`). Both kept, so a rolled-back server is not reported as newer.
+        "4aec240c266b", "58bea1355f79",
+        // af4dd9747dd0: our server PR S4 (names and role words beside other people, NM-1; additive). 3b1c4c8c58ca: S4
+        // with S5 (the boundary walk's `seq`, `session_open` with `yours`, `busy`; additive; BoundaryWalk.SEQ_CONTRACTS).
+        "af4dd9747dd0", "3b1c4c8c58ca",
+        // 10 Dec 2026, b85 (additive): 99c825c543ce, S6 alone (P213: the receivers' silent mark, last four digits,
+        // `number_check_receiver_add` and `_remove`); 5222f136c096, S7 alone (P214: an online check-in's own time,
+        // `marks_final`, `send_wake`). The fingerprint of S1 to S7 merged together is added when it is known.
+        "99c825c543ce", "5222f136c096",
+        // 10 Dec 2026, b85 recheck: b68ab49e6a51, S6 as its final PR #318 (the server changed after 99c825c543ce);
+        // ca5cbfaaff58, S1 to S5 with S7 merged together (what our test ERPNext reports).
+        "b68ab49e6a51", "ca5cbfaaff58",
+        // 11 Dec 2026, b86 (additive): dc161e3d7a9a, S8 alone (P215, PR #319: zones per site, `outside_zones` on check-ins
+        // and approvals, `review_many`'s `review_one_by_one` skip, the zone walk's `walk_open`). Built without S5.
+        "dc161e3d7a9a",
+        // 11 Dec 2026, b86 review (additive): 5e492f859333, S8 as PR #319 after a9b7a3ca (one open invitation per
+        // person and site, `token_already_open`; `department` on people rows). dc161e3d7a9a stays known as the earlier one.
+        "5e492f859333",
+        // 11 Dec 2026, b87 (additive): d9d9d8da3701, S9 (P216, the renewal grace, `refresh_reused`, `refresh_raced`,
+        // `sign_in_ended`, `client_revoked`; the admin's request trace `admin_request_trace`).
+        "d9d9d8da3701",
+        // 11 Dec 2026, b92 (additive): 0290a0959b72 and 2f46d81a615b, S5 renewed (the boundary walk's `seq`;
+        // BoundaryWalk.SEQ_CONTRACTS); 89bdaff6678a, S8 after the owner's review (zone decisions on the key phone with a
+        // `reason`, `phone_only`, `reason_needed`; Zones.ZONE_CONTRACTS). 5e492f859333 stays known as the earlier one.
+        "0290a0959b72", "2f46d81a615b", "89bdaff6678a",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -361,19 +412,48 @@ object SignIn {
     fun renewForm(config: SignInConfig, refresh: String): Map<String, String> = linkedMapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to config.clientId)
 
     /**
-     * The token endpoint's answer. Only a clear "no" from the server ends a sign-in (S13); no connection, a server
-     * failure, a redirect or a page keep what the phone has (S14). [before] is the pair being renewed: a server that
+     * The token endpoint's answer. Only a clear "no" from the server ends a sign-in (S13): a 400 or 401 whose OAuth
+     * `error` is `invalid_grant` or `invalid_client`, or `unauthorized_client` when [unauthorizedClientEnds] (S35). No connection, a server failure, a redirect, a page, a rate limit
+     * (429) or any other refusal without that code keep what the phone has (S14; b59, Opus S1: a 429 signed people out). [before] is the pair being renewed: a server that
      * sends no new renewal token means the old one stays.
      */
-    fun tokens(reply: Reply, now: Long, before: Tokens? = null): TokenAnswer {
+    fun tokens(reply: Reply, now: Long, before: Tokens? = null, unauthorizedClientEnds: Boolean = false): TokenAnswer {
+        if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
-        if (reply.status in 400..499) return TokenAnswer.Refused
+        // P216 (S9): the server's own codes on a 401. `client_revoked` does not end the sign-in: nothing was ended on the
+        // server for a setting left out, so it is kept and tried again later, with its own sentence ([PAUSED]).
+        if (reply.status == 401) {
+            ENDING_CODES[reply.fields["code"]]?.let { return TokenAnswer.Ended(it) }
+            if (reply.fields["code"] == RACED) return TokenAnswer.NoAnswer(failed = true, raced = true)
+            if (reply.fields["code"] == CLIENT_REVOKED) return TokenAnswer.NoAnswer(failed = true, paused = true)
+        }
+        // S13, S35: only a clear "no" ends a sign-in; `unauthorized_client` only with the admin's switch (B70).
+        if ((reply.status == 400 || reply.status == 401) && (reply.fields["error"] in CLEAR_NO || (unauthorizedClientEnds && reply.fields["error"] == UNAUTHORIZED_CLIENT))) return TokenAnswer.Refused
         if (reply.status !in 200..299) return TokenAnswer.NoAnswer(failed = true)
         val access = reply.fields["access_token"].orEmpty()
         if (access.isEmpty() || !reply.fields["token_type"].orEmpty().equals("bearer", ignoreCase = true)) return TokenAnswer.Refused
         val seconds = reply.fields["expires_in"]?.toDoubleOrNull()?.takeIf { it > 0 && it < 366 * 86_400.0 }?.toLong()
         return TokenAnswer.Got(Tokens(access, reply.fields["refresh_token"]?.takeIf { it.isNotEmpty() } ?: before?.refresh, if (seconds == null) 0 else now + seconds * 1000))
     }
+
+    /** The OAuth errors (RFC 6749 5.2) that say the pair or this app is not taken any more: the only ones that end a sign-in. */
+    private val CLEAR_NO = setOf("invalid_grant", "invalid_client")
+    private const val UNAUTHORIZED_CLIENT = "unauthorized_client"
+
+    /** P216 (S9), `portal/mobile.py`: the renewal codes that end the sign-in on the server, each with its sentence. */
+    val ENDING_CODES = mapOf(
+        "refresh_reused" to SignInFailure.REUSED,
+        "sign_in_ended" to SignInFailure.ENDED,
+        "sign_in_expired" to SignInFailure.TOO_OLD,
+    )
+    private const val RACED = "refresh_raced"
+    const val CLIENT_REVOKED = "client_revoked"
+
+    /** `client_revoked` (P216): what a call says instead of "no connection" while the server does not take this app. */
+    const val PAUSED = "The company has paused this app for now. Try again later."
+
+    /** The sentence for a 401's code: an ending code's own, else the plain [SignInFailure.ENDED]. */
+    fun endedBy(code: String?): SignInFailure = ENDING_CODES[code] ?: SignInFailure.ENDED
 
     /** True when the clock says the token is about to run out and there is something to renew it with (S11). */
     fun renewDue(tokens: Tokens, now: Long): Boolean = tokens.refresh != null && tokens.expiresAt != 0L && now >= tokens.expiresAt - RENEW_BEFORE_MS
@@ -382,7 +462,12 @@ object SignIn {
     fun failure(answer: TokenAnswer): SignInFailure? = when (answer) {
         is TokenAnswer.Got -> null
         TokenAnswer.Refused -> SignInFailure.REFUSED
-        is TokenAnswer.NoAnswer -> if (answer.failed) SignInFailure.SERVER_FAILED else SignInFailure.NO_CONNECTION
+        is TokenAnswer.Ended -> answer.why
+        is TokenAnswer.NoAnswer -> when {
+            answer.unsafe != null -> if (answer.unsafe.clock) SignInFailure.CLOCK_WRONG else SignInFailure.UNSAFE
+            answer.failed -> SignInFailure.SERVER_FAILED
+            else -> SignInFailure.NO_CONNECTION
+        }
     }
 
     /**
@@ -546,7 +631,13 @@ object SignIn {
     }
 
     /** What a person reads when the start call did not answer with a start. */
-    fun startTrouble(outcome: Outcome): SignInFailure = when (outcome) {
+    fun startTrouble(outcome: Outcome, refused: Boolean = false): SignInFailure = when {
+        // S19b (DA-1): a refusal without `no_access` (a 403, a 429, another 4xx) is no account refusal: nothing goes, try later.
+        refused || outcome == Outcome.REFUSED -> SignInFailure.TRY_LATER
+        else -> startTroubleOf(outcome)
+    }
+
+    private fun startTroubleOf(outcome: Outcome): SignInFailure = when (outcome) {
         Outcome.NOT_ALLOWED -> SignInFailure.NOT_ALLOWED
         Outcome.NO_CONNECTION -> SignInFailure.NO_CONNECTION
         else -> SignInFailure.WHO_UNKNOWN

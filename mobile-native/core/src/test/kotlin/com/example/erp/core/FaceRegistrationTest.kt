@@ -53,8 +53,8 @@ class FaceRegistrationTest {
             FaceRegistration.answered(Reply.Answer(403, "x", mapOf("code" to "hr_identity_check_needed"))))
         assertEquals(Enrolled.Refused("not_live", "Not live."), FaceRegistration.answered(Reply.Answer(417, "Not live.", mapOf("code" to "not_live"))))
         // An unreadable server text is never shown.
-        assertEquals("The server did not accept this.", (FaceRegistration.answered(Reply.Answer(417, "<html>Traceback (most recent call last)</html>")) as Enrolled.Refused).sentence)
-        assertEquals("The server asks for more photos than this phone takes. Ask your admin.", FaceRegistration.refusal("angles_missing", "x"))
+        assertEquals("The company system did not accept this.", (FaceRegistration.answered(Reply.Answer(417, "<html>Traceback (most recent call last)</html>")) as Enrolled.Refused).sentence)
+        assertEquals("The company system asks for more photos than this phone takes. Ask your admin.", FaceRegistration.refusal("angles_missing", "x"))
     }
 
     @Test
@@ -62,7 +62,7 @@ class FaceRegistrationTest {
         for (reply in listOf(Reply.NoConnection("x"), Reply.Answer(409, "x", mapOf("code" to "in_progress")), Reply.Answer(500), Reply.Answer(503), Reply.Answer(401), Reply.Answer(302), Reply.Answer(200)))
             assertTrue("$reply", FaceRegistration.answered(reply) is Enrolled.TryAgain)
         assertEquals(Enrolled.TryAgain(FaceRegistration.NEEDS_SERVER), FaceRegistration.answered(Reply.NoConnection("x")))
-        assertTrue((FaceRegistration.answered(Reply.Answer(500)) as Enrolled.TryAgain).sentence.startsWith("The server has a problem right now."))
+        assertTrue((FaceRegistration.answered(Reply.Answer(500)) as Enrolled.TryAgain).sentence.startsWith("The company system has a problem right now."))
     }
 
     @Test
@@ -107,9 +107,53 @@ class FaceRegistrationTest {
         val waiting = FaceRegistration.pending(listOf(mapOf("employee" to "W1", "employee_name" to "Worker One", "site" to "S1", "registered_by" to "sup@example.com", "version" to 3, "may_decide" to true)))
         assertEquals(listOf(WaitingRegistration("W1", "Worker One", "S1", "sup@example.com", "3", true)), waiting)
         assertEquals(mapOf("employee" to "W1", "decision" to "Confirm", "version" to "3", "request_id" to "req-000000000000001"), FaceRegistration.decideArgs("W1", true, "ignored", "3", "req-000000000000001"))
-        assertEquals("Not the same person", FaceRegistration.decideArgs("W1", false, " Not the same person ", null, "req-000000000000001")["reason"])
-        assertEquals(500, FaceRegistration.decideArgs("W1", false, "x".repeat(600), null, "r")["reason"]!!.length)
+        assertEquals("Not the same person", FaceRegistration.decideArgs("W1", false, " Not the same person ", null, "req-000000000000001")!!["reason"])
         assertEquals("This worker has no site yet. Ask your admin to assign one.", FaceRegistration.refusal("worker_has_no_site", "x"))
+    }
+
+    @Test
+    fun r16_thePmsListSaysEachKindInWords() {
+        val rows = FaceRegistration.pending(listOf(
+            mapOf("employee" to "W1", "registered_at" to "2026-12-03 08:15:00", "kind" to "reregistration", "replaces_a_face" to true, "request_reason" to " Injury ", "may_decide" to false),
+        ))!!
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 3, 8, 15), rows[0].registeredAt)
+        assertEquals("reregistration", rows[0].kind)
+        assertTrue(rows[0].replacesAFace)
+        assertEquals("Injury", rows[0].requestReason)
+        assertFalse("may_decide false: no buttons", rows[0].mayDecide)
+        assertEquals(
+            listOf("First registration", "Second registration", "Looks like another worker; registered with an override", "Registered again", "Registered again after it was removed",
+                "Registered again after the face system changed; the old face could not be matched", null),
+            listOf("first", "second", "look_alike", "reregistration", "after_deletion", "model_change", "new_kind").map(FaceRegistration::kindWords),
+        )
+        assertNull("a row without its employee: unreadable", FaceRegistration.pending(listOf(mapOf("employee" to "W1"), mapOf("site" to "S1"))))
+        assertNull("a time that is not one", FaceRegistration.pending(listOf(mapOf("employee" to "W1", "registered_at" to "soon"))))
+        assertNull("no list", FaceRegistration.pending("x"))
+        assertNull("a yes/no that is neither", FaceRegistration.pending(listOf(mapOf("employee" to "W1", "may_decide" to "maybe"))))
+        assertNull("a yes/no that is neither (replaces)", FaceRegistration.pending(listOf(mapOf("employee" to "W1", "replaces_a_face" to 2))))
+        assertFalse("may_decide missing: no buttons", FaceRegistration.pending(listOf(mapOf("employee" to "W1")))!!.single().mayDecide)
+    }
+
+    @Test
+    fun r17_aRejectNeedsAReasonOf1To500_andEveryDecideCodeHasItsSentence() {
+        assertNull("none", FaceRegistration.decideArgs("W1", false, "  ", null, "r"))
+        assertEquals("x", FaceRegistration.decideArgs("W1", false, "x", null, "r")!!["reason"])
+        assertEquals(500, FaceRegistration.decideArgs("W1", false, "x".repeat(500), null, "r")!!["reason"]!!.length)
+        assertNull("501", FaceRegistration.decideArgs("W1", false, "x".repeat(501), null, "r"))
+        assertNull("an emoji is one", FaceRegistration.reasonProblem(String(Character.toChars(0x1F600)).repeat(500)))
+        assertEquals(FaceRegistration.CHANGED, FaceRegistration.decideRefusal("changed", null))
+        for (code in listOf("decided", "already_decided")) assertEquals("This registration no longer waits. The list has been read again.", FaceRegistration.decideRefusal(code, null))
+        assertEquals("Write why you reject it.", FaceRegistration.decideRefusal("reason_needed", null))
+        assertEquals("This registration no longer waits. The list has been read again.", FaceRegistration.decideRefusal("not_registered", "There is no second registration of this worker to confirm."))
+        assertTrue(FaceRegistration.decideRefusal("not_allowed", "x").startsWith("Only the project manager"))
+        assertEquals("This worker has no site yet. Ask your admin to assign one.", FaceRegistration.decideRefusal("worker_has_no_site", null))
+        assertEquals("Decide this on your key phone.", FaceRegistration.decideRefusal("phone_only", null))
+        assertEquals("Check in for today first, then decide.", FaceRegistration.decideRefusal("no_check_in", null))
+        assertEquals(Requests.sentence("request_id_used"), FaceRegistration.decideRefusal("request_id_used", null))
+        assertEquals(Requests.sentence("request_id_mismatch"), FaceRegistration.decideRefusal("request_id_mismatch", null))
+        assertEquals(Requests.sentence("request_id_invalid"), FaceRegistration.decideRefusal("request_id_invalid", null))
+        assertEquals(Requests.sentence("in_progress"), FaceRegistration.decideRefusal("in_progress", null))
+        assertEquals("Not this one.", FaceRegistration.decideRefusal("refused", "Not this one."))
     }
 
     @Test
@@ -193,5 +237,25 @@ class FaceRegistrationTest {
     fun reregistration_notRegistered_isSaidPlainly() {
         val refused = FaceRegistration.answered(Reply.Answer(417, "x", mapOf("code" to "not_registered"))) as Enrolled.Refused
         assertTrue(refused.sentence.startsWith("This worker has no registered face"))
+    }
+
+    /** S4 (NP-8, NM-1): who registered it and who asked for it, "Name (Role)"; never the user ID. */
+    @Test
+    fun s4_whoRegisteredAndWhoAsked() {
+        val base = mapOf("employee" to "W1", "employee_name" to "Worker One", "site" to "S1", "registered_by" to "hr@example.com", "version" to 3, "may_decide" to true,
+            "registered_at" to "2026-12-03 18:04:00", "requested_by" to "pm@example.com")
+        val r = FaceRegistration.pending(listOf(base + mapOf("registered_by_name" to "Meena", "registered_by_role_word" to "HR Exec",
+            "requested_by_name" to "Ravi", "requested_by_role_word" to "Project Manager")))!!.single()
+        val at = Format.dayTime(java.time.LocalDateTime.of(2026, 12, 3, 18, 4))
+        assertEquals("Registered by Meena (HR Exec), $at.", FaceRegistration.registeredWords(r))
+        assertEquals("New photo asked for by Ravi (Project Manager).", FaceRegistration.requestedWords(r))
+        val noWord = FaceRegistration.pending(listOf(base + mapOf("registered_by_name" to "Meena")))!!.single()
+        assertEquals("Registered by Meena, $at.", FaceRegistration.registeredWords(noWord))
+        val noName = FaceRegistration.pending(listOf(base + mapOf("registered_by_role_word" to "HR Exec")))!!.single()
+        assertEquals("no name: today's words", "Registered $at.", FaceRegistration.registeredWords(noName))
+        assertNull(FaceRegistration.requestedWords(noName))
+        assertNull(FaceRegistration.registeredWords(noName.copy(registeredAt = null)))
+        assertNull("a name that is not text: unreadable", FaceRegistration.pending(listOf(base + ("registered_by_name" to 4))))
+        assertNull("a role word that is not text: unreadable", FaceRegistration.pending(listOf(base + ("requested_by_role_word" to true))))
     }
 }

@@ -59,6 +59,44 @@ class AlertCenterTest {
         key(false)
     }
 
+    /** S7 (BG-S9): `send_wake` runs the sending and shows nothing; `receiver_wake` (no receiver module here) does neither. */
+    @Test
+    fun theWakeUpsShowNothing_andSendWakeRunsTheSending() {
+        var woken = 0
+        AlertCenter.sendWake = { woken++ }
+        try {
+            // Never attached: a wake-up must not need the service's context (it reaches nothing that shows).
+            val service = AlertService()
+            service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "send_wake").build())
+            service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "receiver_wake").build())
+            assertEquals(1, woken)
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            AlertCenter.sendWake = null
+        }
+    }
+
+    /** S7 (BG-S9, recheck 6): a send already waiting after a wake is kept; more wakes never restart its wait. */
+    @Test
+    fun wakesInARow_keepTheWaitingSend() {
+        val posted = mutableListOf<Pair<Runnable, Long>>()
+        var sent = 0
+        var delays = 0L
+        val wake = WakeSend({ run, ms -> posted += run to ms }, { run -> posted.removeAll { it.first === run } }, { delays += 10_000; delays }) { sent++ }
+        wake.ask()
+        wake.ask()
+        wake.ask()
+        assertEquals(listOf(10_000L), posted.map { it.second })
+        posted.removeAt(0).first.run()
+        assertEquals(1, sent)
+        wake.ask()
+        assertEquals("after it ran, the next wake waits anew", 1, posted.size)
+        wake.cancel()
+        assertEquals(0, posted.size)
+        wake.ask()
+        assertEquals("after a cancel a wake is taken again", 1, posted.size)
+    }
+
     @Test
     fun anApprovalIsAQuietEntryAndARingingOneAndGoesWhenItIsDecided() {
         AlertCenter.receive(app, payment)
@@ -277,6 +315,34 @@ class AlertCenterTest {
         AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to task))
         AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to back))
         assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    /** P149, row 2.71: mail has a kind that can sound; the sender's `silent` shows it without a sound; the old kind goes. */
+    @Test
+    fun mailSoundsOnlyWhenTheSenderSaysNormal() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(android.app.NotificationChannel(AlertCenter.OLD_MAIL_KIND, "Mail", NotificationManager.IMPORTANCE_LOW))
+        AlertCenter.prepare(app)
+        assertNull("the old mail kind that could never sound goes", manager.getNotificationChannel(AlertCenter.OLD_MAIL_KIND))
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, manager.getNotificationChannel(AlertKind.MAIL.id).importance)
+        fun entry() = manager.activeNotifications.single { it.id == Slot.MAIL.id }.notification
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "mail", "mark" to "made-up-account-1", "sound" to "normal"))
+        assertEquals(AlertKind.MAIL.id, entry().channelId)
+        assertEquals("normal: it sounds", Notification.GROUP_ALERT_ALL, entry().groupAlertBehavior)
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "mail", "mark" to "made-up-account-1", "sound" to "silent"))
+        assertEquals(mapOf(4 to "2 new mails"), shown())
+        assertEquals("silent: no sound", Notification.GROUP_ALERT_SUMMARY, entry().groupAlertBehavior)
+    }
+
+    /** Review of e31c8bc9: the person switched the old mail kind off; the new one starts off too. */
+    @Test
+    fun mailSwitchedOffStaysOffOnTheNewKind() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(AlertKind.MAIL.id)
+        manager.createNotificationChannel(android.app.NotificationChannel(AlertCenter.OLD_MAIL_KIND, "Mail", NotificationManager.IMPORTANCE_NONE))
+        AlertCenter.prepare(app)
+        assertNull(manager.getNotificationChannel(AlertCenter.OLD_MAIL_KIND))
+        assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(AlertKind.MAIL.id).importance)
     }
 
     @Test

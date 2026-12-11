@@ -33,6 +33,7 @@ import com.example.erp.core.HrRead
 import com.example.erp.core.Lead
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Part
+import com.example.erp.core.Recovery
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
@@ -103,14 +104,19 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
     var figures by remember { mutableStateOf<Map<String, Part<BigDecimal>>>(emptyMap()) }
     // b34: the cards or a figure from the copies kept on the phone (no connection): the oldest one's time.
     var asOf by remember { mutableStateOf<Long?>(null) }
+    // b80 (cleanup 3.50 a): "Read the figures again" is the person's tap (lane 2); the automatic retry stays lane 3.
+    var byTap by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
-        val kept = OfflineReads.read({ it is Part.Shown }) { server.cards() }
+        // b58: background reads (lane 3, core `Lanes`).
+        val lane3 = !byTap
+        byTap = false
+        val kept = OfflineReads.background(lane3) { OfflineReads.read({ it is Part.Shown }) { server.cards() } }
         val read = kept.value
         list = read
         asOf = kept.asOf
         figures = emptyMap()
         for (card in (read as? Part.Shown)?.value?.cards.orEmpty()) {
-            val one = OfflineReads.read({ it is Part.Shown }) { server.figure(card) }
+            val one = OfflineReads.background(lane3) { OfflineReads.read({ it is Part.Shown }) { server.figure(card) } }
             one.asOf?.let { at -> asOf = minOf(asOf ?: at, at) }
             figures = figures + (card.name to one.value)
         }
@@ -127,8 +133,8 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader("My figures")
         when (val read = list) {
-            null -> Status(StatusKind.WAIT, "Reading your figures from the server.")
-            is Part.Missing -> ActionMessage(if (read.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, read.why.sentence, "Try again", onAct = again)
+            null -> Status(StatusKind.WAIT, "Reading your figures.")
+            is Part.Missing -> MissingRead(read.why, again, tap = { byTap = true; again() })
             is Part.Shown -> {
                 val cards = read.value.cards
                 if (cards.isEmpty()) Text("No figures are set up for you. Your admin chooses them on the web.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
@@ -145,7 +151,11 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
                         style = MaterialTheme.typography.bodyMedium, color = Look.Muted,
                     )
                 }
-                if (figures.values.any { it is Part.Missing }) OutlineButton("Read the figures again", again)
+                // b42: a figure lost to the connection is read again by itself once all were read; a refusal keeps the button.
+                val lost = figures.size == cards.size && figures.values.any { it is Part.Missing && Recovery.auto(it.why) }
+                AutoRecover(lost, again)
+                if (figures.values.any { it is Part.Missing } && (!lost || Recover.slow)) OutlineButton("Read the figures again", { byTap = true; again() })
+
             }
         }
     }
@@ -171,6 +181,8 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         lead == Lead.INBOX -> "Opens Inbox."
         lead == Lead.PRESENCE -> "Opens Away-day incidents."
         lead == Lead.NUMBER -> "Opens Verify my number."
+        lead == Lead.EXCEPTIONS -> "Opens Attendance exceptions."
+        lead == Lead.ZONES -> "Opens Site zones."
         Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
         else -> WEB_FOR_NOW
     }

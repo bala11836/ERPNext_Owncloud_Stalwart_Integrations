@@ -57,7 +57,8 @@ encrypts or deletes data, including backups.
      production can still add backups and prune (which only hides objects),
      but cannot delete old versions or switch versioning off; hidden versions
      stay 30 days (`integrations/backup/harden_storage.py`).
-  3. **Offline copy**: periodically to a USB disk kept away from the servers.
+  3. **Offline copy**: monthly, on two disks used in turn, one always away from the office (owner, 1 December
+     2026; [offline copy](sop/offline-usb-copy.md)).
   4. TrueNAS administration stays with the owner only; the tailnet lets
      production reach only the backup storage port.
 - **Measured (P39 part 1, 18 November 2026):** downloading the full
@@ -89,6 +90,9 @@ encrypts or deletes data, including backups.
 - **Next rehearsal host:** the old VPS used for P39/P44 is retired; rent a
   temporary server (or use a TrueNAS VM) for the next full rehearsal and wipe
   it afterwards the same way (no leftover forwards, keys or data).
+- **After loading the ERP data** (P158): the phone app's restore marker must change, so phones ask again what
+  became of the saves they still hold. `tools/restore_test_data.py` does it; after any other restore of the ERP
+  database run `bench --site <site> execute erpnext_drive_integrations.custom_hr.handshake.raise_data_epoch`.
 - **If hit today:** restore yesterday's backup to a clean server (P39 is the
   rehearsal). If the backup store itself was tampered with, first roll it back
   to the last good ZFS snapshot on TrueNAS.

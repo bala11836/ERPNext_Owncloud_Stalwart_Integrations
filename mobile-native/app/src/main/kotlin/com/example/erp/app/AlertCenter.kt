@@ -45,7 +45,8 @@ enum class AlertKind(val id: String, val title: String, val text: String, val im
     REJECTED("rejected", "Rejected", "Something you sent was rejected. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     WORK("work", "Tasks", "Work given to you, or overdue. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     CHAT("chat", "Chat", "A message for you. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
-    MAIL("mail", "Mail", "New mail. No sound.", NotificationManager.IMPORTANCE_LOW),
+    /** P149: the mail sender says `normal` or `silent` for each mail, so this kind can sound; a quiet mail is shown silently. */
+    MAIL("mail-sound", "Mail", "New mail. Normal sound, or no sound for a quiet one.", NotificationManager.IMPORTANCE_DEFAULT),
     NOTICES("notices", "Notices", "Information. No sound.", NotificationManager.IMPORTANCE_LOW),
 }
 
@@ -139,6 +140,7 @@ object AlertCenter {
     private const val PAGE_GAP_MS = 60_000L
     private const val OPEN_TOKEN = "open-token"
     private const val PREFS = "alerts"
+    internal const val OLD_MAIL_KIND = "mail"
     private const val FIELD = "signal:"
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -157,8 +159,11 @@ object AlertCenter {
     /** Makes the kinds known to the phone. Safe to call every time the app starts. */
     fun prepare(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        // P149: a person who had switched the old mail kind off keeps it off on the new one.
+        val mailOff = manager.getNotificationChannel(OLD_MAIL_KIND)?.importance == NotificationManager.IMPORTANCE_NONE
         for (kind in AlertKind.entries) {
-            val channel = NotificationChannel(kind.id, kind.title, kind.importance).apply { description = kind.text }
+            val importance = if (kind == AlertKind.MAIL && mailOff && manager.getNotificationChannel(kind.id) == null) NotificationManager.IMPORTANCE_NONE else kind.importance
+            val channel = NotificationChannel(kind.id, kind.title, importance).apply { description = kind.text }
             if (kind.rings) {
                 // Approvals sound like a call, not like a message. The phone's silent mode still wins: this kind
                 // never asks to get past "Do not disturb".
@@ -170,6 +175,8 @@ object AlertCenter {
             }
             manager.createNotificationChannel(channel)
         }
+        // P149: the earlier mail kind could never sound, and the phone keeps a kind's sound once made: it goes.
+        manager.deleteNotificationChannel(OLD_MAIL_KIND)
         noReminders(context) // a real build: a reminder alarm an older build left goes
     }
 
@@ -246,6 +253,21 @@ object AlertCenter {
     @Volatile
     var inAppGone: (() -> Unit)? = null
 
+    /**
+     * S7 (BG-S9): set while the app's screen exists (also in the background): a `send_wake` runs the outbox's sending,
+     * after the 0 to 60 s spread. It sends only while the app is unlocked ([Session.isOpen]); a closed or locked app sends nothing (no
+     * send-only token in this app yet).
+     */
+    @Volatile
+    var sendWake: (() -> Unit)? = null
+
+    /** BG-S9 and the number check's `receiver_wake` (RV-S4): content-free wake-ups, never shown, never counted. */
+    val WAKE_KINDS = setOf(com.example.erp.core.Alerts.SEND_WAKE, com.example.erp.core.Alerts.RECEIVER_WAKE)
+
+    /** b74: also set while the app is open and unlocked: a mail alert (new or read elsewhere) arrived, so Mail reads again. */
+    @Volatile
+    var inAppMail: (() -> Unit)? = null
+
     @SuppressLint("MissingPermission") // checked by allowed(), which the check tool does not follow
     /**
      * @param page whether this alert may open the full page over a phone in use: only something new, the person's
@@ -311,6 +333,8 @@ object AlertCenter {
         // A removal of something in Inbox: the open app reads its number again. Not for Inbox's own reading ([tell]).
         val slot = (action as? AlertAction.Remove)?.slot ?: (action as? AlertAction.Show)?.slot
         if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()
+        // Cleanup 2.88 e: a mail alert, new or read elsewhere, makes the open Mail read again (never the app's own "seen").
+        if (tell && slot == Slot.MAIL && Session.isOpen) inAppMail?.invoke()
     }
 
     /** The entry that stays in the list. Only the rule's fixed words: no second line, no name, no amount. */
@@ -321,6 +345,8 @@ object AlertCenter {
         .setAutoCancel(true)
         // A ringing alert makes its sound through its ringing entry; a count that only goes down makes none.
         .setOnlyAlertOnce(alert.strength != Strength.ALERT)
+        // Mail's kind can sound (P149): a mail the sender marked quiet, or a count going down, is shown silently.
+        .apply { if (alert.slot == Slot.MAIL && alert.strength == Strength.QUIET) setSilent(true) }
         .setCategory(NotificationCompat.CATEGORY_STATUS)
         // Safe to show in full on a locked phone, because it holds nothing private.
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -599,6 +625,8 @@ class ErpApp : Application() {
         // ponytail: until 31 Jan 2027 only: a photo the camera-app path of the #212 build may have left behind
         // (the app ended while the camera app was open). The in-app camera writes no file (cleanup list).
         java.io.File(cacheDir, "photos").deleteRecursively()
+        // b83 (DF14): opened files left by an earlier run go at every start, also one by a push alone (no screen).
+        DriveOpen.sweep(this)
         AlertCenter.prepare(this)
         AlertCenter.connect(this)
     }
@@ -613,6 +641,12 @@ class AlertService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // A test is the phone's own: one that comes from outside is dropped.
         if (message.data["kind"] == "test") return
+        // S7 (BG-S9): a wake-up shows nothing and is not an alert; `send_wake` only runs the sending (this app has no
+        // receiver module, so `receiver_wake` is dropped).
+        if (message.data["kind"] in AlertCenter.WAKE_KINDS) {
+            if (message.data["kind"] == com.example.erp.core.Alerts.SEND_WAKE) AlertCenter.sendWake?.invoke()
+            return
+        }
         AlertCenter.receive(this, message.data)
         // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
         // open; Account), off this thread; never for chat, mail, `read` or `remove`.
@@ -637,5 +671,27 @@ class AlertReceiver : BroadcastReceiver() {
             AlertCenter.ACTION_REMIND_DUE -> AlertCenter.remindDue(context)
             Intent.ACTION_BOOT_COMPLETED -> AlertCenter.afterRestart(context)
         }
+    }
+}
+
+/**
+ * S7 (BG-S9): one send after a `send_wake`, [delay] later (the 0 to 60 s spread). A send already waiting is kept, so
+ * wakes in a row never put it off. On one thread only (the main one).
+ */
+internal class WakeSend(
+    private val post: (Runnable, Long) -> Unit, private val unpost: (Runnable) -> Unit, private val delay: () -> Long, private val send: () -> Unit,
+) {
+    private var waiting = false
+    private val run = Runnable { waiting = false; send() }
+
+    fun ask() {
+        if (waiting) return
+        waiting = true
+        post(run, delay())
+    }
+
+    fun cancel() {
+        unpost(run)
+        waiting = false
     }
 }

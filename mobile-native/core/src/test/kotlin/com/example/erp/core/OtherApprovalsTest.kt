@@ -181,6 +181,30 @@ class OtherApprovalsTest {
         assertEquals("a b", Inbox.short("a\uD800b"))
     }
 
+    /** Cleanup 3.30 (b77): joined characters in the fingerprint question's text join what is seen, and never hide, add or move text. */
+    @Test
+    fun aJoinerStaysOnlyAloneBetweenTwoSeenCharacters() {
+        // Joined emoji and a Hindi half form stay whole.
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        assertEquals(family, Inbox.short(family))
+        assertEquals("\u0915\u094D\u200D\u0937", Inbox.short("\u0915\u094D\u200D\u0937"))
+        assertEquals("a\u200Cb", Inbox.short("a\u200Cb"))
+        // Doubled, at either end, beside a space or before a mark: a gap (one space, or nothing at an end).
+        assertEquals("a b", Inbox.short("a\u200D\u200Db"))
+        assertEquals("a b", Inbox.short("a\u200D\u200Cb"))
+        assertEquals("ab", Inbox.short("\u200Dab\u200D"))
+        assertEquals("a b", Inbox.short("a \u200Db"))
+        assertEquals("a b", Inbox.short("a\u200D b"))
+        assertEquals("a", Inbox.short("a\u200D\u0301"))
+        // Text-turning controls never stay, joined or not: what is shown is in the order it was written.
+        assertEquals("Pay 100 x", Inbox.short("Pay 100\u200D\u202E\u200Dx"))
+        for (c in listOf(0x200E, 0x200F, 0x061C, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069)) {
+            assertEquals(Integer.toHexString(c), "a b", Inbox.short("a" + String(Character.toChars(c)) + "b"))
+        }
+        // A cut never leaves a joiner at the end.
+        assertEquals("a".repeat(79), Inbox.short("a".repeat(79) + "\u200Db"))
+    }
+
     @Test
     fun p9_theButtonsAreExactlyTheServersActionsInOrder() {
         assertEquals(listOf("Send back", "Approve", "Reject"), item("actions" to listOf("Send back", "Approve", "Reject", " ")).actions)
@@ -275,8 +299,8 @@ class OtherApprovalsTest {
             "own_screen" to "This is decided in its own screen, not here. Nothing was decided.",
             "no_workflow" to "This has no approval steps any more. Nothing was decided.",
             "not_found" to "This could not be found. It may be gone. Nothing was decided.",
-            "action_missing" to "This copy of the app sent the decision without what the server needs. Nothing was decided. Update the app.",
-            "version_needed" to "This copy of the app sent the decision without what the server needs. Nothing was decided. Update the app.",
+            "action_missing" to "This copy of the app sent the decision without what the company system needs. Nothing was decided. Update the app.",
+            "version_needed" to "This copy of the app sent the decision without what the company system needs. Nothing was decided. Update the app.",
             "request_id_needed" to Requests.sentence("request_id_needed"),
             "request_id_mismatch" to Requests.sentence("request_id_mismatch"),
             "request_id_used" to Requests.sentence("request_id_used"),
@@ -291,7 +315,7 @@ class OtherApprovalsTest {
         }
         // A 403 without a code is "not allowed"; a refusal without a code is the server's readable sentence.
         assertEquals(expected["not_allowed"], OtherApprovals.said("Approve", result(Outcome.NOT_ALLOWED), null, null, now).sentence)
-        assertEquals("The server did not accept this, and gave no reason. Nothing was decided.", OtherApprovals.said("Approve", result(Outcome.REFUSED, "The server did not accept this, and gave no reason."), null, null, now).sentence)
+        assertEquals("The company system did not accept this, and gave no reason. Nothing was decided.", OtherApprovals.said("Approve", result(Outcome.REFUSED, "The company system did not accept this, and gave no reason."), null, null, now).sentence)
     }
 
     @Test
@@ -302,7 +326,7 @@ class OtherApprovalsTest {
             assertEquals(NO_ANSWER, said.sentence)
         }
         // The same document reopened: the line before the buttons are offered again.
-        assertEquals("Your earlier decision (Approve) did not reach the server, or its answer was lost. Decide again: the same choice is the same request, so it is done only once.",
+        assertEquals("Your earlier decision (Approve) did not reach the company system, or its answer was lost. Decide again: the same choice is the same request, so it is done only once.",
             OtherApprovals.resumed("Approve\n"))
         // A 200 that is neither `done` nor `queued` is damaged: it may have been done.
         for (fields in listOf(arrayOf("state" to "Approved"), arrayOf("code" to "ok"))) {
@@ -338,7 +362,7 @@ class OtherApprovalsTest {
             assertTrue(code, line.endsWith(". Nothing was decided. Decide again."))
         }
         assertEquals("the app was out of date", OtherApprovals.refusalReason("version_needed"))
-        assertEquals("the server refused it", OtherApprovals.refusalReason("refused"))
+        assertEquals("the company system refused it", OtherApprovals.refusalReason("refused"))
     }
 
     @Test
@@ -379,7 +403,7 @@ class OtherApprovalsTest {
         // A code this app does not know is not a refusal: it may have been done.
         assertEquals(OtherApprovals.CHECK_FAILED, OtherApprovals.reopened(listOf(approve to (RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "approved_later"))))!!.said!!.sentence)
         assertEquals("Your earlier decision (Approve) was refused at the time: you had not checked in. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", "no_check_in"))
-        assertEquals("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", null))
+        assertEquals("Your earlier decision (Approve) did not reach the company system. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", null))
         // Never received: decide again.
         val never = OtherApprovals.reopened(listOf(approve to none))!!
         assertNull(never.said)

@@ -46,6 +46,13 @@ package com.example.erp.core
  * | R14 | a project manager anywhere (G1): 403 `not_allowed`            | the server's own sentence ("A project manager approves|
  * |     |                                                               | and does not mark attendance or register faces, ...") |
  * | R15 | `face_part_not_granted`, `engine_off`                         | their plain sentences (`Attendance`)                  |
+ * | R16 | the PM's list (piece 2a, Faces to check): `kind`,             | each kind in words; `replaces_a_face` and a re-       |
+ * |     | `replaces_a_face`, `request_reason`, `registered_at`,         | registration's reason said; `may_decide` false or     |
+ * |     | `may_decide`                                                  | missing: no buttons; a row without `employee`, a time |
+ * |     |                                                               | or a yes/no that is not one: the list unreadable; an  |
+ * |     |                                                               | unknown kind: no words (never guessed)                |
+ * | R17 | the decision's reason (Reject) and its refusals               | Reject needs 1 to 500 characters (none, 501: not sent);|
+ * |     |                                                               | every code of `face_registration_decide` its sentence |
  */
 
 /** The agreement shown before a registration: its [version] and its English [text]. */
@@ -73,14 +80,26 @@ sealed interface Enrolled {
     data class TryAgain(val sentence: String) : Enrolled
 }
 
-/** `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`. */
-data class People(val list: List<FacePerson>?, val off: Boolean = false)
+/**
+ * `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`;
+ * [retry]: not read for the connection or a server failure, so read again by itself (b42, Recovery R13), never a refusal.
+ */
+data class People(val list: List<FacePerson>?, val off: Boolean = false, val retry: Boolean = false)
 
 /** A face save that got no final answer: sent again exactly, under its own request ID, only by "Send again" (R4). */
 data class Unanswered(val method: String, val employee: String, val args: Map<String, String?>)
 
-/** One waiting registration for the project manager (`face_registrations_pending`). */
-data class WaitingRegistration(val employee: String, val employeeName: String?, val site: String?, val registeredBy: String?, val version: String?, val mayDecide: Boolean)
+/**
+ * One waiting registration for the project manager (`face_registrations_pending`). [registeredBy] is a user ID: never
+ * shown. [kind]: `first`, `second`, `look_alike`, `reregistration`, `after_deletion`, `model_change`. S4 (NP-8, NM-1):
+ * [registeredByShown] and [requestedByShown], who registered it and who asked for a re-registration, as shown
+ * ("Meena (HR Exec)", [Format.person]), or null.
+ */
+data class WaitingRegistration(
+    val employee: String, val employeeName: String?, val site: String?, val registeredBy: String?, val version: String?, val mayDecide: Boolean,
+    val registeredAt: java.time.LocalDateTime? = null, val kind: String? = null, val replacesAFace: Boolean = false, val requestReason: String? = null,
+    val registeredByShown: String? = null, val requestedByShown: String? = null,
+)
 
 object FaceRegistration {
     private const val API = "erpnext_drive_integrations.custom_hr.api."
@@ -99,16 +118,16 @@ object FaceRegistration {
     /** The agreement is shown and sent in English only (the MD, 1 December 2026). */
     const val LANGUAGE = "English"
 
-    const val NEEDS_SERVER = "Registration needs the server. Try again with signal."
+    const val NEEDS_SERVER = "Registration needs a connection. Try again with signal."
     const val SENT = "Sent. Waiting for the project manager."
     const val REGISTERED = "Registered."
     const val OWN_FACE = "You cannot register your own face. HR registers it."
     const val AFTER_DELETION = "This worker's face was deleted. Only HR or the admin can register it again."
     const val NO_AGREEMENT = "The face agreement could not be loaded. Try again with signal."
-    const val NO_AGREEMENT_TEXT = "The face agreement's text is not on the server yet. Ask your admin."
+    const val NO_AGREEMENT_TEXT = "The face agreement's text is not in the company system yet. Ask your admin."
     const val TOO_FEW = "Not enough straight-on photos were taken. Take it again."
     /** R13: `face_off` is retired (no face switch since #218 c27242c1); an older server's answer still reads plainly. */
-    const val FACE_OFF = "The server refused face work with an old answer. Ask your admin to update the server."
+    const val FACE_OFF = "The company system refused face work with an old answer. Ask your admin to update the company system."
 
     /** The one name of a save of [method] for [employee], on every path (first send, "Send again"). */
     fun key(method: String, employee: String): String = "$method|$employee"
@@ -142,14 +161,15 @@ object FaceRegistration {
 
     /** R2-R4: the answer of a face call that saves. */
     fun answered(reply: Reply): Enrolled {
+        if (reply is Reply.Unsafe) return Enrolled.TryAgain(reply.sentence)
         if (reply !is Reply.Answer) return Enrolled.TryAgain(NEEDS_SERVER)
         val s = reply.status
         return when {
-            s in 200..299 -> if (reply.fields.isEmpty()) Enrolled.TryAgain("The server's answer could not be read. Try again: it is the same request.")
+            s in 200..299 -> if (reply.fields.isEmpty()) Enrolled.TryAgain("The answer could not be read. Try again: it is the same request.")
                 else Enrolled.Done(reply.fields["awaiting_confirmation"]?.lowercase() in setOf("true", "1"), reply.fields["kind"], reply.fields["other_team"]?.lowercase() in setOf("true", "1"))
             s == 401 || s in 300..399 -> Enrolled.TryAgain("You are signed out. Sign in again, then try again: it is the same request.")
-            s == 409 -> Enrolled.TryAgain("The server is still working on it. Try again in a moment: it is the same request.")
-            s >= 500 -> Enrolled.TryAgain("The server has a problem right now. Nothing was saved twice. Try again in a few minutes.")
+            s == 409 -> Enrolled.TryAgain("The company system is still working on it. Try again in a moment: it is the same request.")
+            s >= 500 -> Enrolled.TryAgain("The company system has a problem right now. Nothing was saved twice. Try again in a few minutes.")
             else -> Enrolled.Refused(reply.fields["code"], refusal(reply.fields["code"], reply.message))
         }
     }
@@ -171,7 +191,7 @@ object FaceRegistration {
         // Drift check, 2 Dec (agreement version 4): the worker accepted an older version.
         "agreement_outdated" -> AGREEMENT_CHANGED
         "identity_not_checked" -> "The original ID document must be checked first."
-        "angles_missing" -> "The server asks for more photos than this phone takes. Ask your admin."
+        "angles_missing" -> "The company system asks for more photos than this phone takes. Ask your admin."
         "face_off" -> FACE_OFF
         "face_part_not_granted" -> Attendance.NO_FACE_PART
         "engine_off" -> Attendance.ENGINE_OFF
@@ -185,7 +205,7 @@ object FaceRegistration {
         // S3 (3da0443): a re-registration needs a registered face.
         "not_registered" -> "This worker has no registered face, so there is nothing to register again. HR registers the face first."
         // P157: the request ID itself (Requests, Q2 to Q5). A refusal is final here, so the next try has a new ID.
-        else -> Requests.sentence(code) ?: readable(server) ?: "The server did not accept this."
+        else -> Requests.sentence(code) ?: readable(server) ?: "The company system did not accept this."
     }
 
     /** `agreement_outdated`: the screen loads the current agreement again and the worker accepts it anew. */
@@ -255,15 +275,78 @@ object FaceRegistration {
         else -> null
     }
 
-    /** R9: `face_registrations_pending`'s `registrations[]` (plain values). */
-    fun pending(registrations: Any?): List<WaitingRegistration>? = (registrations as? List<*>)?.mapNotNull { it as? Map<*, *> }?.mapNotNull { r ->
-        val employee = r["employee"] as? String ?: return@mapNotNull null
-        WaitingRegistration(employee, r["employee_name"] as? String, r["site"] as? String, r["registered_by"] as? String, r["version"]?.toString(), r["may_decide"] == true)
+    /** R9, R16: `face_registrations_pending`'s `registrations[]` (plain values); null when a row cannot be read. */
+    fun pending(registrations: Any?): List<WaitingRegistration>? = (registrations as? List<*>)?.map { item ->
+        val r = item as? Map<*, *> ?: return null
+        val at = r["registered_at"] as? String
+        WaitingRegistration(
+            r["employee"] as? String ?: return null, r["employee_name"] as? String, r["site"] as? String, r["registered_by"] as? String, r["version"]?.toString(),
+            yesNo(r["may_decide"]) ?: return null,
+            registeredAt = at?.let { Attendance.time(it) ?: return null }, kind = r["kind"] as? String, replacesAFace = yesNo(r["replaces_a_face"]) ?: return null,
+            requestReason = (r["request_reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
+            registeredByShown = Format.person(r, "registered_by") { return null }, requestedByShown = Format.person(r, "requested_by") { return null },
+        )
     }
 
-    /** R9: `face_registration_decide`: Confirm, or Reject with a reason (needed, at most 500 characters). */
-    fun decideArgs(employee: String, confirm: Boolean, reason: String?, version: String?, requestId: String): Map<String, String?> = mapOf(
-        "employee" to employee, "decision" to if (confirm) "Confirm" else "Reject",
-        "reason" to reason?.trim()?.take(500)?.takeIf { !confirm && it.isNotEmpty() }, "version" to version, "request_id" to requestId,
-    ).filterValues { it != null }
+    /** S4: when and by whom it was registered, "Registered by Meena (HR Exec), 3 Dec 18:04."; null when neither is known. */
+    fun registeredWords(r: WaitingRegistration): String? {
+        val at = r.registeredAt?.let(Format::dayTime)
+        return when {
+            r.registeredByShown != null -> "Registered by ${r.registeredByShown}" + (at?.let { ", $it" } ?: "") + "."
+            at != null -> "Registered $at."
+            else -> null
+        }
+    }
+
+    /** S4: who asked for a re-registration, "New photo asked for by Ravi (Project Manager)."; null when not named. */
+    fun requestedWords(r: WaitingRegistration): String? = r.requestedByShown?.let { "New photo asked for by $it." }
+
+    /** R16: a waiting registration's kind in words; an unknown kind: none (never guessed). */
+    fun kindWords(kind: String?): String? = when (kind) {
+        "first" -> "First registration"
+        "second" -> "Second registration"
+        "look_alike" -> "Looks like another worker; registered with an override"
+        "reregistration" -> "Registered again"
+        "after_deletion" -> "Registered again after it was removed"
+        "model_change" -> "Registered again after the face system changed; the old face could not be matched"
+        else -> null
+    }
+
+    const val REPLACES = "Confirming replaces the face in use now."
+    const val CONFIRMED = "Confirmed. The face is in use."
+    const val REJECTED = "Rejected. The face was removed; the person who registered it is told."
+    const val REASON_MAX = 500
+
+    /** R17: why a Reject reason cannot go, or null (Confirm needs none). Counted as characters a person sees (an emoji is one). */
+    fun reasonProblem(reason: String): String? = reason.trim().let {
+        when {
+            it.isEmpty() -> "Write why you reject it."
+            it.codePointCount(0, it.length) > REASON_MAX -> "At most 500 characters."
+            else -> null
+        }
+    }
+
+    /** R9, R17: `face_registration_decide`: Confirm, or Reject with a reason (needed, at most 500 characters); null when it may not go. */
+    fun decideArgs(employee: String, confirm: Boolean, reason: String?, version: String?, requestId: String): Map<String, String?>? {
+        if (!confirm && reasonProblem(reason.orEmpty()) != null) return null
+        return mapOf(
+            "employee" to employee, "decision" to if (confirm) "Confirm" else "Reject",
+            "reason" to reason?.trim()?.takeIf { !confirm }, "version" to version, "request_id" to requestId,
+        ).filterValues { it != null }
+    }
+
+    /** R17: the sentence of a refused decision. `not_registered` here means nothing waits any more (decided meanwhile). */
+    fun decideRefusal(code: String?, server: String?): String = when (code) {
+        "not_allowed" -> "Only the project manager of this worker's site decides this, and not the person who registered the face."
+        "changed" -> CHANGED
+        "not_registered", "not_found", "decided", "already_decided" -> "This registration no longer waits. The list has been read again."
+        "reason_needed" -> "Write why you reject it."
+        "decision_invalid" -> "Choose Confirm or Reject."
+        else -> Presence.refusal(code)?.takeIf { code in KEY_PHONE } ?: refusal(code, server)
+    }
+
+    /** Both PM screens: the key phone's guard (`presence.guard`) answers these, with Presence's sentences. */
+    val KEY_PHONE = setOf("phone_only", "no_check_in", "away_today", "key_suspended")
+
+    const val CHANGED = "This changed after you opened it. It has been read again."
 }

@@ -103,6 +103,12 @@ import java.util.Locale
  * |     |                                          | says "Work from home: a selfie with your own face check is needed."   |
  * | O41 | `wfh_not_for_supervisors`                | "Work from home is not for supervisors. Check in at your site."       |
  * | O42 | the answer's `work_from_home` true       | the result line says "Work from home."                                |
+ * | O43 | `my_attendance`'s `auto_checkout_at`     | My days says "Checks out by itself at 20:00." while open, "Checked    |
+ * |     | (S3, AT-1; absent on older servers)      | out by itself at 20:00." once it did; nothing when absent or when the |
+ * |     |                                          | person checked out themselves (another day: date and time)            |
+ * | O44 | an online signed check-in (S7, OUT-2)    | `device_captured_at` (the selfie's phone time) and `clock_offset_s`,  |
+ * |     |                                          | signed; a resend after a lost answer sends the same, so it keeps the  |
+ * |     |                                          | first time (the server holds it inside the cue's window)              |
  *
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
@@ -237,19 +243,32 @@ data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, 
  * photo itself must show the same face ([still], SF1). Used on one thread; [passedAt] and [holds] may be read from
  * another.
  */
-class CueJudge(val cue: Cue) {
+/**
+ * [centre]: the straight-on turn and [goal]: the turn asked, on the measure fed to [frame]. The check-in's defaults (0.5,
+ * [TURN_GOAL]) are the nose between the face's sides; the re-key passes the server's own measure ([PairShot.judge]).
+ * [absolute]: the start is taken only within it of [centre], and a turn passes at [goal] from [centre] itself, not
+ * from the start position (the re-key, RK-S8).
+ */
+class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal: Double = TURN_GOAL, private val absolute: Double? = null) {
     /** When the step was seen (the frames' clock); null while no pass holds. The camera keeps it as the pass's token. */
     @Volatile
     var passedAt: Long? = null
         private set
     private val start = mutableListOf<Double>()
     private val startBoxes = mutableListOf<FaceBox>()
+    @Volatile
     private var turn0: Double? = null
     private var width0: Double? = null
     private var gap0: Double? = null
     private var last: FaceBox? = null
     private var closed = false
     private var lost = 0
+
+    /**
+     * A straight-on start was taken (the step is judged from here on). Read on the judge's own thread and, by the
+     * camera's photo tap, on the main thread: safe, as [turn0] is @Volatile.
+     */
+    val started: Boolean get() = turn0 != null
 
     /**
      * The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock).
@@ -276,7 +295,7 @@ class CueJudge(val cue: Cue) {
         last = box
         val straight = turn0
         if (straight == null) {
-            if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) {
+            if (blink < OPEN && kotlin.math.abs(turn - centre) < (absolute ?: goal)) {
                 start += turn
                 startBoxes += box
             } else {
@@ -295,8 +314,9 @@ class CueJudge(val cue: Cue) {
                 if (blink > CLOSED) closed = true
                 closed && blink < OPEN
             }
-            Cue.TURN_LEFT -> turn - straight >= TURN_GOAL
-            Cue.TURN_RIGHT -> straight - turn >= TURN_GOAL
+            // [absolute]: the turn itself, as the photo is judged (RK-S8); otherwise from the start position.
+            Cue.TURN_LEFT -> turn - (if (absolute != null) centre else straight) >= goal
+            Cue.TURN_RIGHT -> (if (absolute != null) centre else straight) - turn >= goal
         }
         if (seen) passedAt = nowMs
         return seen
@@ -412,6 +432,8 @@ data class OwnEntry(
     val locationMissing: Boolean = false,
     val revision: Int? = null,
     val reviewRemarks: String? = null,
+    /** S3, AT-1: when the automatic check-out is due (fixed at check-in); null from servers without it. */
+    val autoCheckOutAt: LocalDateTime? = null,
 )
 
 /** One worker of `team`. The `can` fields are the server's; the app offers nothing they do not allow. */
@@ -475,7 +497,10 @@ data class EntryPage(
     val photoCheck: String? = null,
     /** Who made the entry (`captured_by`, the server's user ID). */
     val capturedBy: String? = null,
-    /** 3.5 (ead47fb): the full name of `captured_by`, or null; never a user ID or a mail address. */
+    /**
+     * 3.5 (ead47fb): the full name of `captured_by`, or null; never a user ID or a mail address. S4 (NM-1): with the
+     * role word when the server sends one, "Meena (Supervisor)" ([Format.person]).
+     */
     val capturedByName: String? = null,
     /** G4: marked offline by someone who has since left this site; the PM decided it (`captured_by_removed`). */
     val capturedByRemoved: Boolean = false,
@@ -487,6 +512,8 @@ data class EntryPage(
     val outsideFence: Boolean = false,
     /** Q5: the own check-out was outside the site's fence (`checkout_outside_fence`). */
     val checkoutOutsideFence: Boolean = false,
+    /** P215 (S8): outside every zone of the site, kept for the approver (`outside_zones`); approved only on its own. */
+    val outsideZones: Boolean = false,
 )
 
 /** Why the phone has no place. */
@@ -569,13 +596,6 @@ data class TeamFacts(
     val records: List<SentRecord>?,
     val clockOffsetS: Long = 0,
     val online: Boolean = true,
-    /**
-     * When this phone last synced, on the phone's time since start (`SystemClock.elapsedRealtime`); null: never. Past
-     * `days_without_sync_stop` nobody is marked (T26).
-     * ponytail: a sync is `face_sync` with `complete: true`; until the app calls it (#218), the last full `bootstrap`
-     * answer stands for it.
-     */
-    val syncedAt: Long? = null,
     /** T30: false for a project manager at any site (`sites[].approver`), who marks nobody (G1). */
     val marks: Boolean = true,
     /** `bootstrap` `user`: the person's sign-in ID, to compare with a team row's `supervisor`. */
@@ -588,7 +608,15 @@ data class TeamFacts(
  * [sessionAttempts]: for a hand mark, the attempt IDs of its capture session's failed checks. A hand mark always waits
  * for the PM.
  */
-data class FaceMark(val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList()) {
+data class FaceMark(
+    val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList(),
+    /** Without signal only (`face_sync` `phone`): the phone's own score of the photo against the chosen worker. */
+    val score: Double? = null,
+    /** Without signal only: the phone's live-face reading of the photo, 0 to 1 (`phone.live`). */
+    val live: Double? = null,
+    /** Without signal only: the five points the photo was lined up on, in its pixels (`points`). */
+    val points: List<Pair<Double, Double>>? = null,
+) {
     val handMark: Boolean get() = chosenBy != MATCHED
 
     companion object {
@@ -638,7 +666,7 @@ object Attendance {
     const val NOT_APPLICABLE = "Not applicable"
 
     /** T32: `engine_off`. A capture the server already holds waits for the project manager (API.md). */
-    const val ENGINE_OFF = "The server's face check is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
+    const val ENGINE_OFF = "The face check of the company system is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
 
     /** T30: the server's own words for a project manager (G1). */
     const val PM_WORDS = "A project manager approves and does not mark attendance or register faces, at any site."
@@ -734,8 +762,19 @@ object Attendance {
         OwnEntry(
             it.text("name") ?: return null, it.text("site") ?: return null, it.text("shift"), day(it.text("attendance_date")) ?: return null, it.text("state") ?: return null,
             time(it.text("check_in_time")), time(it.text("check_out_time")), it.text("checkout_method"), it.yes("captured_offline"), it.yes("location_missing"),
-            it.whole("revision"), it.text("review_remarks"),
+            it.whole("revision"), it.text("review_remarks"), time(it.text("auto_checkout_at")),
         )
+    }
+
+    /** O43: the automatic check-out of an own day, in words; null when the server gave none or the person checked out. */
+    fun autoCheckOut(entry: OwnEntry): String? {
+        val due = entry.autoCheckOutAt ?: return null
+        val at = if (due.toLocalDate() == entry.attendanceDate) clock(due) else Format.dayTime(due)
+        return when (entry.checkOutTime) {
+            null -> "Checks out by itself at $at."
+            due -> "Checked out by itself at $at."
+            else -> null
+        }
     }
 
     /** `team`. */
@@ -809,8 +848,9 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
-            capturedBy = answer.text("captured_by"), capturedByName = answer.text("captured_by_name"), capturedByRemoved = answer.yes("captured_by_removed"),
+            capturedBy = answer.text("captured_by"), capturedByName = Format.person(answer, "captured_by") { return null }, capturedByRemoved = answer.yes("captured_by_removed"),
             otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
+            outsideZones = answer.yes("outside_zones"),
         )
     }
 
@@ -836,7 +876,7 @@ object Attendance {
             val limit = fence?.maximumAccuracyM
             val radius = fence?.radiusM ?: 0.0
             when {
-                place.mock -> PlaceLine(PlaceKind.MADE_UP, "Your phone says this location is made up. It is sent with that mark, and the server refuses it.")
+                place.mock -> PlaceLine(PlaceKind.MADE_UP, "Your phone says this location is made up. It is sent with that mark, and the company system refuses it.")
                 limit != null && limit > 0 && place.accuracyM > limit -> PlaceLine(PlaceKind.INEXACT, "Location not exact enough (about ${metres(place.accuracyM)} m).")
                 // O38: no fence on an approved day of work from home; the place is still sent and recorded.
                 workFromHome -> PlaceLine(PlaceKind.WORK_FROM_HOME, WORK_FROM_HOME_TODAY)
@@ -896,7 +936,7 @@ object Attendance {
                 if (out != null) OwnNow(null, entry, "Checked in$checkedIn, checked out at ${clock(out)}${method(entry.checkoutMethod)}. $word.", Tone.PLAIN)
                 else OwnNow(OwnAction.CHECK_OUT, entry, "Checked in$checkedIn. $word.", tone)
             }
-            EntryState.UNKNOWN -> OwnNow(null, entry, "The server gave a state this app does not know. Nothing can be done with it here.", Tone.CARE)
+            EntryState.UNKNOWN -> OwnNow(null, entry, "The answer has a state this app does not know. Nothing can be done with it here.", Tone.CARE)
             // The server's own check-in makes none of these; shown as they are, with nothing to do.
             else -> OwnNow(null, entry, "Checked in$checkedIn. ${state.word}.", Tone.WAITING)
         }
@@ -941,7 +981,7 @@ object Attendance {
         // O24 (ead47fb): without a location only at a Poor GPS site; anywhere else the location must be on. O27: sent
         // without one and refused all the same, the site is no longer a Poor GPS site: never offered again.
         "location_needed", "location_invalid" -> if (noLocation && !sentWithout) {
-            AttendanceRefusal("No usable location reached the server. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
+            AttendanceRefusal("No usable location arrived. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
         } else {
             AttendanceRefusal(turnOnLocation(doing), After.PHONE_SETTINGS)
         }
@@ -973,18 +1013,18 @@ object Attendance {
         // P157: the request ID itself (Requests, Q2 to Q6); the screens make a new ID for a mismatch or a used one.
         "request_id_needed", "request_id_used", "request_id_mismatch", "request_id_invalid", "attempt_id_needed", "in_progress" ->
             AttendanceRefusal(Requests.sentence(code)!!, After.BACK)
-        "payload_invalid" -> AttendanceRefusal("The server could not read this request. Nothing was changed. Update the app.", After.BACK)
+        "payload_invalid" -> AttendanceRefusal("The company system could not read this request. Nothing was changed. Update the app.", After.BACK)
         // A plain 417 with `code` (#218 API.md): at one's own check-in with `own_face_required`, and a team capture.
         "face_not_registered" -> AttendanceRefusal("The face is not registered, or the project manager has not approved it yet. Nobody is marked present by face until then.", After.REFRESH)
         // P155 (API.md on p155/field-face-rules). The hourly limit only means wait: it never opens marking by hand.
         "limit_reached" -> AttendanceRefusal("The face checks of this hour are used up. Wait, then take the face again. A limit never opens marking by hand.", After.BACK)
-        "mark_by_hand_not_open" -> AttendanceRefusal("Marking by hand is not open yet: the server did not count enough failed face checks in this capture session. Take the face check again.", After.BACK)
-        "match_not_confirmed" -> AttendanceRefusal("The server has not recognised this worker in this capture. Take the face check again.", After.BACK)
-        "phone_sync_too_old" -> AttendanceRefusal("This phone had not synced for too long when the photo was taken. Go where there is signal, let the phone sync, then mark again.", After.REFRESH)
+        "mark_by_hand_not_open" -> AttendanceRefusal("Marking by hand is not open yet: the company system did not count enough failed face checks in this capture session. Take the face check again.", After.BACK)
+        "match_not_confirmed" -> AttendanceRefusal("The company system has not recognised this worker in this capture. Take the face check again.", After.BACK)
+        "phone_sync_too_old" -> AttendanceRefusal("This phone had not been online for too long when the photo was taken. Go where there is signal, open the app, then mark again.", After.REFRESH)
         "face_needed" -> AttendanceRefusal("At this site a present worker is marked by face. Take the face check.", After.BACK)
         // T32 (#218 c27242c1): no face engine on the server. Nothing is counted or marked here; tell the admin.
         "engine_off" -> AttendanceRefusal(ENGINE_OFF, After.BACK)
-        "engine_failed" -> AttendanceRefusal("The server could not read the face in this photo. Take it again.", After.BACK)
+        "engine_failed" -> AttendanceRefusal("The company system could not read the face in this photo. Take it again.", After.BACK)
         // T30 (G1): a phone whose face part was withdrawn, for example of a person who is now a project manager.
         "face_part_not_granted" -> AttendanceRefusal(NO_FACE_PART, After.BACK)
         // P159 (API.md at 39177a27): teams by department.
@@ -1010,16 +1050,16 @@ object Attendance {
         "phone_only" -> AttendanceRefusal("Check in only from the phone that holds your sign-in key. Nothing was recorded.", After.BACK)
         // CI-2: also a check-in signed the old way (before the decoded bytes were signed) and tried again: the unanswered
         // request is let go, so a new check-in (a new step, a new signature) is the next tap.
-        "signature_needed", "signature_invalid" -> AttendanceRefusal("The server did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.", After.BACK)
-        "signature_mismatch" -> AttendanceRefusal("What was signed is not what reached the server. Nothing was recorded. Check in again.", After.BACK)
-        "key_check_unavailable" -> AttendanceRefusal("The server could not check your sign-in key just now. Nothing was recorded. Try again in a moment.", After.BACK)
+        "signature_needed", "signature_invalid" -> AttendanceRefusal("The company system did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.", After.BACK)
+        "signature_mismatch" -> AttendanceRefusal("What was signed is not what arrived. Nothing was recorded. Check in again.", After.BACK)
+        "key_check_unavailable" -> AttendanceRefusal("The company system could not check your sign-in key just now. Nothing was recorded. Try again in a moment.", After.BACK)
         "cue_invalid" -> AttendanceRefusal("The step was not accepted. Nothing was recorded. Check in again: you get a new step.", After.BACK)
         "cue_expired" -> AttendanceRefusal("The step took too long. Nothing was recorded. Check in again: you get a new step.", After.BACK)
         "cue_failed", "cue_needed" -> AttendanceRefusal("The step was not done. Nothing was recorded. Check in again and do the step shown.", After.BACK)
         "offline_check_in_off" -> AttendanceRefusal("Check-ins saved without signal are switched off. Check in where there is signal.", After.BACK)
         // P172: the selfie against one's own registered face, at the server.
         "own_face_not_matched" -> AttendanceRefusal("The selfie does not match your registered face. Nothing was recorded. Take it again in good light; if it happens again, tell HR.", After.BACK)
-        "not_live" -> AttendanceRefusal("The server could not see a live face in the selfie. Nothing was recorded. Take it again, facing the camera.", After.BACK)
+        "not_live" -> AttendanceRefusal("The company system could not see a live face in the selfie. Nothing was recorded. Take it again, facing the camera.", After.BACK)
         "no_clear_face" -> AttendanceRefusal("The selfie shows no clear face. Nothing was recorded. Take it again in good light.", After.BACK)
         // O41 (P174): a supervisor has no work from home, also one who became a supervisor after it was approved.
         "wfh_not_for_supervisors" -> AttendanceRefusal("Work from home is not for supervisors. Check in at your site.", After.BACK)
@@ -1060,6 +1100,14 @@ object Attendance {
     fun offlineCheckOutFields(entry: String, place: PlaceRead, requestId: String, clockOffsetS: Long, capturedAt: LocalDateTime): Map<String, Any?> =
         checkOutFields(entry, place, requestId, 0) + offlineFields(capturedAt, clockOffsetS)
 
+    /**
+     * O44 (S7, OUT-2): an online signed check-in carries the time its selfie was taken on the phone's clock and the last
+     * offset, signed with it, so a resend after a lost answer keeps that time. The server takes it only inside the cue's
+     * window (never before arrival minus `check_in_cue_seconds`, never after arrival); an older server ignores it online.
+     */
+    fun onlineTimeFields(capturedAt: LocalDateTime, clockOffsetS: Long): Map<String, Any?> =
+        mapOf("device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
+
     private fun offlineFields(capturedAt: LocalDateTime, clockOffsetS: Long) =
         mapOf("offline" to true, "device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
 
@@ -1081,12 +1129,13 @@ object Attendance {
         "cue_id", "cue", "cue_result", "mock_location", "gps_captured_at", "clock_offset_s",
     )
 
-    const val NO_STEP = "The server did not give the check-in step. Nothing was sent. Try again."
+    const val NO_STEP = "The company system did not give the check-in step. Nothing was sent. Try again."
     const val STEP_NOT_SEEN = "The step was not seen. Nothing was sent. Check in again and do the step shown."
     const val NOT_SIGNABLE = "This check-in could not be signed. Nothing was sent. Refresh, then check in again."
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */
     fun cueAnswer(reply: Reply): CueAnswer {
+        if (reply is Reply.Unsafe) return CueAnswer(null, AttendanceRefusal(reply.sentence, After.BACK))
         if (reply !is Reply.Answer) return CueAnswer(null, AttendanceRefusal(NO_STEP, After.BACK))
         // Signed out (401, or the sign-in service's redirect to its login page): sign in again, as everywhere.
         if (reply.status == 401 || reply.status in 300..399) return CueAnswer(null, AttendanceRefusal(Why.SIGNED_OUT.sentence, After.BACK))
@@ -1177,15 +1226,19 @@ object Attendance {
     /** The one argument of a payload call. */
     fun payload(fields: Map<String, Any?>): Map<String, String?> = mapOf("payload" to json(fields))
 
-    /** A flat JSON object of texts, numbers and yes/no. Written here because the rules module has no JSON library. */
-    fun json(fields: Map<String, Any?>): String = fields.entries.joinToString(",", "{", "}") { (key, value) ->
-        quote(key) + ":" + when (value) {
-            null -> "null"
-            is Boolean, is Int, is Long -> value.toString()
-            is Double -> BigDecimal.valueOf(value).toPlainString()
-            is List<*> -> value.joinToString(",", "[", "]") { quote(it.toString()) }
-            else -> quote(value.toString())
-        }
+    /**
+     * A JSON object of texts, numbers, yes/no, lists and objects inside it (a team capture without signal nests its
+     * `phone` and its lists). Written here because the rules module has no JSON library.
+     */
+    fun json(fields: Map<String, Any?>): String = fields.entries.joinToString(",", "{", "}") { (key, value) -> quote(key) + ":" + value(value) }
+
+    private fun value(value: Any?): String = when (value) {
+        null -> "null"
+        is Boolean, is Int, is Long -> value.toString()
+        is Double -> BigDecimal.valueOf(value).toPlainString()
+        is List<*> -> value.joinToString(",", "[", "]", transform = ::value)
+        is Map<*, *> -> json(value.entries.associate { it.key.toString() to it.value })
+        else -> quote(value.toString())
     }
 
     private fun quote(text: String): String = buildString(text.length + 2) {
@@ -1209,7 +1262,7 @@ object Attendance {
         EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "Waiting for approval." else "Present."
         EntryState.WITH_ENGINEER -> "With the engineer."
         EntryState.RETURNED, EntryState.REJECTED -> Approvals.REJECTED
-        else -> "The server answered a state this app does not know."
+        else -> "The answer has a state this app does not know."
     }
 
     /** After `self_check_in`. A repeated request answers the name and the state only. */
@@ -1218,8 +1271,16 @@ object Attendance {
         val missing = answer["location_missing"]?.lowercase().let { it == "true" || it == "1" }
         // O42 (P174): the answer's `work_from_home`.
         val home = if (answer["work_from_home"]?.lowercase().let { it == "true" || it == "1" }) "Work from home. " else ""
-        return "Checked in$at. $home" + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
+        // P215 (S8): kept although outside every zone of the site, at a site whose rule is "keep for review".
+        val zones = if (answer["outside_zones"]?.lowercase().let { it == "true" || it == "1" }) " $OUTSIDE_ZONES_SAVED" else ""
+        return "Checked in$at. $home" + where(answer["state"], unapprovedWaiting) + (if (missing) " No location was recorded, so the approver decides." else "") + zones
     }
+
+    /** P215 (S8): an own check-in saved outside every zone of its site. */
+    const val OUTSIDE_ZONES_SAVED = "Saved outside the site's zones, so your manager will check it."
+
+    /** P215 (S8): an entry outside every zone of its site, on the approver's and the person's pages. */
+    const val OUTSIDE_ZONES = "Outside every zone of the site."
 
     /**
      * After `self_check_out`. O23: a PM's check-out away from the site is accepted and waits for HR (Q5). O26 (4.6,
@@ -1241,7 +1302,7 @@ object Attendance {
         EntryState.WITH_ENGINEER -> Tone.WAITING to "with the engineer, who checks it first"
         EntryState.SUBMITTED, EntryState.VERIFIED -> Tone.WAITING to "waiting for approval"
         EntryState.APPROVED -> Tone.GOOD to "approved"
-        EntryState.UNKNOWN -> Tone.CARE to "sent; the server answered a state this app does not know"
+        EntryState.UNKNOWN -> Tone.CARE to "sent; the answer has a state this app does not know"
         else -> known.tone to known.word.lowercase()
     }
 
@@ -1255,7 +1316,7 @@ object Attendance {
         val state = EntryState.of(worker.state)
         return when {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
-            state == EntryState.UNKNOWN -> null to "The server gave a state this app does not know."
+            state == EntryState.UNKNOWN -> null to "The answer has a state this app does not know."
             state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. The project manager reviews it."
             state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM_ROW.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
@@ -1273,7 +1334,7 @@ object Attendance {
         val (action, why) = workerAction(worker, me)
         if (action != WorkerAction.MARK && action != WorkerAction.CHANGE) return action to why
         if (!marks) return (if (worker.entry != null) WorkerAction.OPEN else null) to PM_WORDS
-        if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone syncs."
+        if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone is online again."
         return action to (presentBlocked(face) ?: why)
     }
 

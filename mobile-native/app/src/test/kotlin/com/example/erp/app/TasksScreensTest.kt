@@ -10,7 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -102,7 +102,11 @@ class TasksScreensTest {
     private var holdAct = false
     private var heldAct: ((TaskResult) -> Unit)? = null
 
-    private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection, reload: (() -> Unit)? = null) = compose.setContent {
+    private fun direct(
+        draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection, reload: (() -> Unit)? = null,
+        photo: ((done: (String?) -> Unit) -> Unit)? = null,
+        finished: ((Boolean, Int, (Triple<com.example.erp.core.FinishedPage?, String, Boolean>) -> Unit) -> Unit)? = null,
+    ) = compose.setContent {
         ErpTheme(Palettes.LIGHT) {
             if (here) {
                 TasksScreen(
@@ -112,6 +116,8 @@ class TasksScreensTest {
                         act = { name, revision, action, input, done -> acts += listOf(name, revision, action, input); if (holdAct) heldAct = done else done(actAnswers.removeFirstOrNull() ?: act) },
                         add = { new, done -> ids += new.requestId; sentTasks += new; done(answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.")) },
                         open = { name, done -> done(lists.all().firstOrNull { it.name == name }?.let { Opened.Task(it) } ?: Opened.Failed("That task is no longer in your list.", retry = false)) },
+                        photo = photo,
+                        finished = finished,
                     ),
                     draft,
                     smallStepsSigned,
@@ -121,6 +127,27 @@ class TasksScreensTest {
                 Text("Another place")
             }
         }
+    }
+
+    /** b35 follow-up 1: a new task kept on this phone says "Send by" on the server's time (the offset moves the date). */
+    @Test
+    fun l1_sendByMovesWithTheServersTime() {
+        val made = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val item = com.example.erp.core.Pending(
+            "req-0000000000000009", com.example.erp.core.Tasks.ADD, emptyMap(), "New task: Fix the gate", com.example.erp.core.Outbox.taskDoc("new|req-0000000000000009"),
+            "add|req-0000000000000009", "worker-a", made, 7 * com.example.erp.core.Outbox.ONE_DAY_MS, tried = true, offsetS = 0,
+        )
+        // The server's clock is a day ahead of the phone's now: the phone's clock was set back after the task was made.
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                TasksScreen(
+                    TaskPerson("worker-a", Level.MEMBER), TaskLists(emptyList(), emptyList(), emptyList(), null), mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online = true,
+                    TasksActions(sign = { _, done -> done(true, null) }, act = { _, _, _, _, _ -> }, add = { _, _ -> }, open = { _, _ -> }, waiting = { listOf(item) }, clockOffsetS = { 86_400L }),
+                    TaskDraft(), smallStepsSigned,
+                )
+            }
+        }
+        shown("Waiting to send: New task: Fix the gate. Send by " + com.example.erp.core.Format.dateTime(now.plusDays(6), now) + ".")
     }
 
     private fun sequenced(): TaskDraft {
@@ -738,6 +765,35 @@ class TasksScreensTest {
         for (action in TaskAction.entries - TaskAction.START) assertEquals(action.label, 0, buttons(action.label))
     }
 
+    /** b78: the place going while its fingerprint question is open closes that question; one not asked closes nothing. */
+    @Test
+    fun thePlaceGoingClosesItsOpenFingerprintQuestion() {
+        var closes = 0
+        FingerprintQuestion.close = { closes++ }
+        try {
+            holdFingerprint = true
+            direct(sequenced())
+            tap("New task")
+            type("What is to be done (needed)", "Sweep the store room")
+            tap("Add with your fingerprint")
+            compose.waitForIdle()
+            assertEquals(1, signed.size)
+            here = false
+            compose.waitForIdle()
+            assertEquals(1, closes)
+            assertEquals(emptyList<String>(), ids)
+            // Not asking: going away closes nothing.
+            holdFingerprint = false
+            here = true
+            compose.waitForIdle()
+            here = false
+            compose.waitForIdle()
+            assertEquals(1, closes)
+        } finally {
+            FingerprintQuestion.close = {}
+        }
+    }
+
     /** A second tap while the fingerprint is asked asks nothing more and adds nothing more; the button says so. */
     @Test
     fun aSecondTapOnAddWhileTheFingerprintIsAskedDoesNothing() {
@@ -835,5 +891,115 @@ class TasksScreensTest {
         heading("Clear the drain at the Site A gate")
         absent("Started")
         assertEquals(1, buttons("Start"))
+    }
+
+    /** 2.63a: a task that needs a file is finished with a photo taken in the app; without one, nothing is signed or sent. */
+    @Test
+    fun aTaskThatNeedsAFileIsFinishedWithAPhotoTakenHere() {
+        val task = oneTask.copy(title = "Photograph the shuttering", needsProof = com.example.erp.core.Proof.FILE, can = setOf(TaskAction.DONE))
+        // Back first, then a made-up photo: a plain grey picture, no person, no place.
+        val grey = android.graphics.Bitmap.createBitmap(160, 120, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }
+        val made = "data:image/jpeg;base64," + java.io.ByteArrayOutputStream().also { grey.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray().let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+        val photos = ArrayDeque(listOf<String?>(null, made))
+        var asked = 0
+        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null), photo = { done -> asked++; done(photos.removeFirst()) })
+        tap("Photograph the shuttering")
+        absent("finish it on the web")
+        tap("Mark as done")
+        shown(PHOTO_NEEDED)
+        tap("Mark as done with your fingerprint")
+        shown("Finishing this task needs a file or a photo.")
+        assertTrue("nothing signed without the photo", signed.isEmpty())
+        assertTrue(acts.isEmpty())
+        // Back from the camera: still no photo.
+        tap("Take a photo")
+        shown(PHOTO_NEEDED)
+        tap("Take a photo")
+        shown(PHOTO_TAKEN)
+        // Should-fix 2: the photo itself is shown, from memory.
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of the work")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, buttons("Take it again"))
+        assertTrue("48 dp", reach(compose.onNode(hasText("Take it again") and hasClickAction())).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
+        tap("Mark as done with your fingerprint")
+        assertEquals(2, asked)
+        assertEquals(listOf("Mark as done with a photo: Photograph the shuttering"), signed)
+        val input = acts.single()[3] as com.example.erp.core.TaskInput
+        assertEquals(made, input.photo)
+        assertTrue(input.hasFile)
+        // No answer: Try again sends exactly the same, the same photo.
+        shown("No connection")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3))
+        tap("Try again with your fingerprint")
+        assertEquals(acts[0], acts[1])
+    }
+
+    /** Where the app has no camera (the stand-in), a task that needs a file still says to finish it on the web. */
+    @Test
+    fun withoutTheCameraATaskThatNeedsAFileIsFinishedOnTheWeb() {
+        val task = oneTask.copy(title = "Photograph the shuttering", needsProof = com.example.erp.core.Proof.FILE, can = setOf(TaskAction.DONE))
+        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null))
+        tap("Photograph the shuttering")
+        shown("finish it on the web")
+        assertEquals(0, buttons("Mark as done"))
+    }
+
+    /** 2.63b: the finished tasks, a page at a time; one opened from there goes back to them; a failure says why. */
+    @Test
+    fun theFinishedListIsReadAPageAtATimeAndATaskOpensFromIt() {
+        val day = now.toLocalDate().minusDays(1)
+        val first = oneTask.copy(name = "TASK-F1", title = "Fixed the gate", state = com.example.erp.core.TaskState.DONE, completedOn = day, can = emptySet())
+        val second = first.copy(name = "TASK-F2", title = "Cleared the drain")
+        val reads = mutableListOf<Pair<Boolean, Int>>()
+        val pages = ArrayDeque(listOf(
+            Triple(com.example.erp.core.FinishedPage(listOf(first), 2, 30), "", false),
+            Triple(null, "Tasks are not open to you. Ask your admin.", false),
+            Triple(com.example.erp.core.FinishedPage(listOf(second), 2, 30), "", false),
+        ))
+        direct(sequenced(), TaskLists(listOf(oneTask, first, second), emptyList(), emptyList(), null), finished = { team, start, done -> reads += team to start; done(pages.removeFirst()) })
+        tap("Finished tasks")
+        heading("Finished tasks")
+        shown("Finished in the last 30 days, newest first: 2.")
+        shown("Finished 29 Nov 2026")
+        tap("Show more")
+        shown("Tasks are not open to you. Ask your admin.")
+        shown("Fixed the gate")
+        tap("Try again")
+        shown("Cleared the drain")
+        absent("Show more")
+        assertEquals(listOf(false to 0, false to 1, false to 1), reads)
+        tap("Fixed the gate")
+        heading("Fixed the gate")
+        back()
+        heading("Finished tasks")
+        tap("Back to the list")
+        heading("Tasks")
+    }
+
+    /** Should-fix 3 and later 4: an older reading's answer is dropped; the next page starts after the last one; an empty page ends "Show more". */
+    @Test
+    fun theFinishedListTakesOnlyTheNewestAnswerAndStopsAtAnEmptyPage() {
+        val day = now.toLocalDate().minusDays(1)
+        val first = oneTask.copy(name = "TASK-F1", title = "Fixed the gate", state = com.example.erp.core.TaskState.DONE, completedOn = day, can = emptySet())
+        val stale = first.copy(name = "TASK-OLD", title = "An older answer")
+        val waiting = mutableListOf<Pair<Int, (Triple<com.example.erp.core.FinishedPage?, String, Boolean>) -> Unit>>()
+        direct(sequenced(), TaskLists(listOf(oneTask), emptyList(), emptyList(), null), finished = { _, start, done -> waiting += start to done })
+        tap("Finished tasks")
+        back()
+        tap("Finished tasks")
+        compose.waitForIdle()
+        assertEquals(listOf(0, 0), waiting.map { it.first })
+        // The answer to the second reading, then the late one to the first: only the second is shown.
+        compose.runOnUiThread { waiting[1].second(Triple(com.example.erp.core.FinishedPage(listOf(first), 5, 30), "", false)) }
+        compose.runOnUiThread { waiting[0].second(Triple(com.example.erp.core.FinishedPage(listOf(stale), 9, 30), "", false)) }
+        shown("Fixed the gate")
+        absent("An older answer")
+        shown("newest first: 5.")
+        tap("Show more")
+        compose.waitForIdle()
+        assertEquals("after the one shown", 1, waiting[2].first)
+        // An empty page: nothing more to show, whatever the total said.
+        compose.runOnUiThread { waiting[2].second(Triple(com.example.erp.core.FinishedPage(emptyList(), 5, 30), "", false)) }
+        compose.waitForIdle()
+        absent("Show more")
     }
 }

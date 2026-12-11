@@ -11,7 +11,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -104,9 +104,13 @@ class ServerHrTest {
         return reply.copy(fields = reply.fields + ("value" to kept.toString()))
     }
 
+    /** b80: set, the list's read waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
     private val server = ServerHr(
         Transport { method, args, _ ->
             calls += method
+            if (method == HrRead.PAY) hang?.await(20, java.util.concurrent.TimeUnit.SECONDS)
             val reply = replies[method] ?: healthy[method] ?: Reply.Answer(404)
             if (method == HrRead.LIST) onlyAsked(reply, args["fields"]) else reply
         },
@@ -394,7 +398,7 @@ class ServerHrTest {
         shown(Why.NO_CONNECTION.sentence)
         replies.remove(ServerAttendance.BOOTSTRAP)
         replies[HrRead.LIST] = Reply.NoConnection("timeout")
-        tap("Try again")
+        passNow()
         tap("Payslips")
         shown(Why.NO_CONNECTION.sentence)
         absent("Net pay")
@@ -402,5 +406,20 @@ class ServerHrTest {
         assertEquals(0, left)
         back()
         compose.waitUntil(WAIT_MS) { left == 1 }
+    }
+
+    /** b80 (cleanup 3.44b a): the pay and bank details read that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_thePayReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            show()
+            hang = java.util.concurrent.CountDownLatch(1)
+            tap("Pay and bank details")
+            shown(Why.NO_CONNECTION.sentence)
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

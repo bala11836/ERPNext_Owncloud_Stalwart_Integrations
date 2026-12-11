@@ -36,9 +36,8 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,7 +93,10 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
      */
     INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX),
 
-    /** The chat screens against a stand-in, until the chat server and sign-in exist. Test builds only. */
+    /**
+     * Chat: the library's own while someone is signed in ([FrameState.chat]); a test build without a server shows the
+     * stand-in. Test builds only until the start answer carries the person's chat name (row 22, C5; sir is asked).
+     */
     CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat", screen = Screen.CHAT),
 
     /** Always there, whatever modules are on (A12). */
@@ -118,6 +120,8 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.FACES -> Place.MORE to Tool.FACES
     Lead.PRESENCE -> Place.MORE to Tool.PRESENCE
     Lead.NUMBER -> Place.MORE to Tool.NUMBER
+    Lead.EXCEPTIONS -> Place.MORE to Tool.EXCEPTIONS
+    Lead.ZONES -> Place.MORE to Tool.ZONES
 }
 
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
@@ -127,7 +131,7 @@ const val WEB_FOR_NOW = "Open this on the web for now."
 const val NOT_FOR_YOU = "This is not available for you."
 
 /** Over a stand-in screen while someone is signed in to a real server (walk R3): its numbers are not the server's. */
-const val MADE_UP = "Made-up data (test build). Nothing on this screen comes from the server."
+const val MADE_UP = "Made-up data (test build). Nothing on this screen comes from the company system."
 
 /** A stand-in screen, with [MADE_UP] over it when [on] (someone is signed in, so real screens are beside it). */
 @Composable
@@ -191,12 +195,21 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     FACES("Faces of the team", "Register the faces of the workers, with their consent.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.FACES),
 
     /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
-    MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
+    MAIL("Mail", "Your mail. Test builds for now.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
     HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
+    /** Piece 2: a site's project manager confirms face registrations and decides team photos; shown only with the server's lists. */
+    FACE_CHECKS("Faces to check", "Confirm new faces and check team photos the face match was not sure about.", R.drawable.ic_person, Group.WORK, module = "hr"),
+
+    /** Project files of the person's own sites, through the ERP (Drive door A); only with the server's part, never a stand-in. */
+    FILES("Files", "Project files of your sites. Nothing is kept on this phone.", R.drawable.ic_folder, Group.WORK, module = "drive"),
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
+    /** AD3: rejected days and the server's reviews (core `Access.exceptions`: the admin, HR, a project manager); only with the server's part. */
+    /** b91 (3.56 a): only while `bootstrap` `granted` holds an invitation to walk a site (core `Grant.SiteBoundary`). */
+    WALK("Walk a site", "Record a site's edge or a new zone by walking or riding along it.", R.drawable.ic_fact_check, Group.WORK),
+    EXCEPTIONS("Attendance exceptions", "Rejected days, and workers marked by hand or without a location: look into them and close them.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
@@ -206,6 +219,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** P184: listed only while someone is signed in (the server's part); the person's number is never typed or shown. */
     NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_timeline, Group.APP, screen = Screen.TRACE),
+
+    /** S6 (b88): only while the admin has this phone on as a number-check receiver (`granted`) and someone is signed in. */
+    RECEIVER(RECEIVER_TITLE, "This phone receives the company's number-check messages: its key and its check-ins.", R.drawable.ic_phone, Group.APP),
 
     /** The own QR route (P82): this phone signs the person in on a computer. Only where offered (`HybridRoute.why`). */
     COMPUTER("Sign in on a computer", "Scan the computer's code, then your fingerprint.", R.drawable.ic_key, Group.APP),
@@ -223,10 +239,19 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     FACE_TEST("Face trial", "The face trial's screen in this app: register, check, results. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
 
     /** Registering faces kept on this phone only (test mode), for the stand-in's workers (walk F1). Test builds only. */
-    FACE_PHONE("Face test (this phone only)", "Register faces on this phone only, without the server. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
+    FACE_PHONE("Face test (this phone only)", "Register faces on this phone only, without the company system. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
 
     /** AD0, AD1: the sign-up requests this person may decide (core `Access.accessRequests`: the admin, a project manager); only with the server's part. */
     ACCESS("Access requests", "Phone sign-ups waiting for your check or approval.", R.drawable.ic_access_key_person, Group.ADMIN),
+
+    /** AD5 (R17): the phones with the face part, Remove and Lift; the admin only, with the server's part. */
+    PHONES("Phones", "Phones that hold workers' faces: remove the face part of a lost phone, or lift it.", R.drawable.ic_phone_lock, Group.ADMIN),
+
+    /** AD6 (R17): the number-check receiver phones and their test message; the admin only, with the server's part. */
+    RECEIVERS("Number-check receivers", "The phones that receive number-check messages: in use, battery, last check-in.", R.drawable.ic_phone, Group.ADMIN),
+
+    /** P215 (S8, b86): each site's zones and their settings; the admin and a project manager, with the server's part. */
+    ZONES("Site zones", "Where a check-in counts as at the site: zones, their approval and settings.", R.drawable.ic_fact_check, Group.ADMIN),
 
     /** Every setting, where it came from, and a way to change it for the stand-ins. Test builds only. */
     SETTINGS("Settings preview", "Every setting, its value and where it came from. Change them for the stand-ins. Test builds.", R.drawable.ic_display, Group.TEST, testOnly = true),
@@ -268,8 +293,6 @@ class FrameState(
     val automaticOutdoor: Boolean,
     val forcedOutdoor: Boolean,
     val lux: Float?,
-    /** Test builds: what the test note in the safe says, or null when the safe is empty. */
-    val safeNote: String? = null,
     val alerts: AlertsView = AlertsView(),
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
@@ -292,16 +315,30 @@ class FrameState(
     val cockpit: ServerCockpit? = null,
     /** Presence incidents against the server, for HR and the admin while signed in; null otherwise (never a stand-in). */
     val presence: ServerPresence? = null,
+    /** Piece 2: Faces to check against the server, for a site's project manager (core `Access.faceChecks`); null otherwise (never a stand-in). */
+    val faceChecks: ServerFaceChecks? = null,
     /** The kill switch (P183) against the server, while someone is signed in; null otherwise (never a stand-in). */
     val sessions: ServerSessions? = null,
     /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen, and the computer note under Admin (AD0). */
     val sessionsAdmin: Boolean = false,
     /** AD0, AD1: the sign-up requests against the server, for the admin and a project manager (core `Access.accessRequests`); null otherwise (never a stand-in). */
     val accessRequests: ServerSignups? = null,
+    /** AD5, AD6 (R17): Phones and Number-check receivers against the server, for the admin only; null otherwise (never a stand-in). */
+    val adminLists: ServerAdminLists? = null,
+    /** P215 (S8, b86): Site zones against the server, for the admin and a project manager (core `Access.zones`); null otherwise (never a stand-in). */
+    val zones: ServerZones? = null,
+    /** b91: the site walk against the server while someone is signed in (Site zones for the admin, Walk a site for an invitation); null otherwise. */
+    val walk: ServerWalk? = null,
+    /** AD3: attendance exceptions against the server, for the admin, HR and a project manager (core `Access.exceptions`); null otherwise (never a stand-in). */
+    val exceptions: ServerExceptions? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
     val numberCheck: ServerNumberCheck? = null,
+    /** S6 (b88): this phone as a number-check receiver, while `granted` holds `number_receiver` and someone is signed in; else null. */
+    val receiver: ServerReceiver? = null,
+    /** Project files through the ERP (Drive door A), while someone is signed in; null otherwise (never a stand-in). */
+    val files: ServerFiles? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
     /** Face work (core `Access.faceWork`: supervisors, engineers, who registers; never a PM): marking the team by face. */
@@ -312,6 +349,10 @@ class FrameState(
     val person: String? = null,
     /** This build's sign-in host and key scope (P82; [AppKey.scope]): where "Sign in on a computer" may run. Null: none. */
     val signInScope: com.example.erp.core.KeyScope? = AppKey.scope(),
+    /** Chat against the library (P1b), while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val chat: ChatHere? = null,
+    /** b74: Mail with the person's own mailboxes, while someone is signed in in a build with the mail values; null: the stand-in (test builds). */
+    val mail: MailHere? = null,
 )
 
 /**
@@ -349,8 +390,6 @@ fun AppFrame(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
-    onSafeNote: (() -> Unit)? = null,
-    onTryConnection: (() -> Unit)? = null,
     goTo: Place? = null,
     goTool: Tool? = null,
     onWent: () -> Unit = {},
@@ -365,12 +404,14 @@ fun AppFrame(
      */
     inboxChanged: Int = 0,
     onSettings: (AppSettings) -> Unit = {},
+    /** The server said a setting changed (Faces to check, `approve_off`): the settings are read again. */
+    onSettingsStale: () -> Unit = {},
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
     onOpenWeb: (() -> Boolean)? = null,
     /** Opens one Inbox item's own page on the server's web; null for a build without a server. */
     onOpenItem: ((com.example.erp.core.WaitingItem) -> Boolean)? = null,
-    /** The phone's day, asked once a minute: when it changes, the tasks are read again so "due today" turns to "overdue". */
+    /** The phone's day, asked when a screen opens (b57: never on a timer): when it changed, the tasks are read again so "due today" turns to "overdue". */
     today: () -> LocalDate = LocalDate::now,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
@@ -386,8 +427,10 @@ fun AppFrame(
     val computerWhy = HybridRoute.why(LocalContext.current, state.signInScope)
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
-            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.SESSIONS || state.sessions != null) &&
-            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null)
+            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
+            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
+            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
+            (it != Tool.EXCEPTIONS || state.exceptions != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -399,8 +442,15 @@ fun AppFrame(
     var fromCockpit by rememberSaveable { mutableStateOf(false) }
     val place = chosen.takeIf { it in places } ?: places.first()
     val tool = chosenTool?.takeIf { it in tools }
+    // The screen on show, by its fixed code name, for a crash report (C11); none once the frame is gone (a lock, sign-out).
+    val context = LocalContext.current
+    val screenCode = tool?.let { "MORE.${it.name}" } ?: place.name
+    DisposableEffect(screenCode) {
+        Crashes.at(context, screenCode)
+        onDispose { Crashes.at(context, null) }
+    }
     fun go(to: Place) { chosen = to }
-    // The away-day incident an Inbox row or an alert asked for (P173); forgotten when anything else behind More opens.
+    // The away-day incident (P173) or attendance exception (AD3) an Inbox row or an alert asked for; forgotten when anything else behind More opens.
     var incident by remember { mutableStateOf<String?>(null) }
     fun open(to: Tool?, records: Boolean = false, from: Tool? = null, about: String? = null) { chosenTool = to; teamRecords = records; facesFrom = from; incident = about }
     // Where a Cockpit card may lead: only to a place that is shown (B43).
@@ -408,6 +458,7 @@ fun AppFrame(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
         Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools }, Lead.NUMBER.takeIf { Tool.NUMBER in tools },
+        Lead.EXCEPTIONS.takeIf { Tool.EXCEPTIONS in tools }, Lead.ZONES.takeIf { Tool.ZONES in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -452,6 +503,9 @@ fun AppFrame(
     // A person without the place (roles, a module that is off) has no number and no card for it: nothing is read.
     val inboxShown = Place.INBOX in places
     val tasksShown = Place.TASKS in places
+    // b58 (core `Lanes` L5): something arrived or the app came back: the background answers just read are not handed out
+    // again (the readings below wait INBOX_BURST_MS first).
+    LaunchedEffect(inboxChanged) { if (inboxChanged != 0) APP_LANES.tap() }
     LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload, inboxLeft) {
         val server = state.inbox
         if (server == null) {
@@ -465,34 +519,41 @@ fun AppFrame(
         if (firstRead) counts.remove(Place.INBOX)
         firstRead = false
         val ticket = inboxOrder.start()
-        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
+        // b58: the bar's numbers are background reads (lane 3, core `Lanes`).
+        val (items, failed) = OfflineReads.background { OfflineReads.within({ null to true }) { server.list() } }
         inboxOrder.answer(ticket, items?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
     LaunchedEffect(settings.tasksCount) { if (state.testBuild && state.tasks == null) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
     // With the server's Tasks the bar's number is counted from the person's own tasks (`mine` alone, never the team's
     // board): read once here, again when Tasks was left (a task may have been done there), when something arrived or
-    // the app came back ([inboxChanged]), when the day changes (the book is counted on the server's day of its
+    // the app came back ([inboxChanged]), when a screen opens on a new day (the book is counted on the server's day of its
     // reading, so "due today" turns to "overdue" only with a new one) and at "Try again"; not on every return to
     // Cockpit. While Tasks is on screen its own reading says the number. The same reading goes to Cockpit's "Tasks
     // Today": one reading, one number. Kept for one sign-in only, as the Inbox list is.
     var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }
     val onTasks = place == Place.TASKS
     val countsTasks = state.tasks != null && tasksShown
+    // b57: the day is looked at when a screen opens, never on a timer, so no phone reads its tasks at midnight on its
+    // own (every open phone at once); an arrival ([inboxChanged]) reads them too.
     var day by remember { mutableStateOf(today()) }
-    LaunchedEffect(countsTasks) {
-        while (countsTasks) {
-            delay(60_000)
-            day = today()
-        }
-    }
+    // The day of the last reading (not a key): a reading for any reason (an arrival after a resume past midnight) counts
+    // for the new day, so the next screen opened does not read again.
+    val readOn = remember { java.util.concurrent.atomic.AtomicReference(today()) }
+    LaunchedEffect(place, tool) { if (countsTasks) today().let { if (it != readOn.get()) day = it } }
     LaunchedEffect(state.tasks, tasksShown, onTasks, inboxChanged, reload, day) {
         if (state.tasks == null && !state.testBuild) counts.remove(Place.TASKS)
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
-        tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
+        readOn.set(today())
+        tasksRead = Reading(true, OfflineReads.background { OfflineReads.within({ null }) { server.own() } })
     }
+    // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
+    val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
+    val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
+    AutoRecover(inboxLost || tasksLost) { inboxRead = Reading(); tasksRead = Reading(); reload++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
+
     LaunchedEffect(tasksRead, settings.tasksCount) {
         val book = tasksRead.value
         if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)
@@ -567,10 +628,14 @@ fun AppFrame(
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(
-                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onSafeNote, onTryConnection, sign,
+                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, sign,
                     testState, unreadMail = mailCount(counts),
-                    mail = { leave -> MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) } },
-                    settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
+                    mail = { leave ->
+                        val server = state.mail
+                        if (server != null) ServerMailScreen(server, settings, asked = jump?.id, onOpened = { jump = null }, onLeave = leave, maxSide = settings.photoMaxSidePx * 2)
+                        else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
+                    },
+                    settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident,
                 )
             }
@@ -586,6 +651,8 @@ fun AppFrame(
                     Lead.TASKS -> { fromCockpit = true; go(Place.TASKS) }
                     Lead.PRESENCE -> open(Tool.PRESENCE)
                     Lead.NUMBER -> open(Tool.NUMBER)
+                    Lead.EXCEPTIONS -> open(Tool.EXCEPTIONS)
+                    Lead.ZONES -> open(Tool.ZONES)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.
@@ -618,10 +685,16 @@ fun AppFrame(
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
+                        onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,
+                        onZones = if (Tool.ZONES in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.ZONES) }) else null,
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
-                Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                Place.CHAT -> {
+                    val server = state.chat
+                    if (server != null) ServerChatScreen(server, sign, settings, asked = jump?.id, onOpened = { jump = null })
+                    else MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                }
                 Place.MORE -> more()
             }
           }
@@ -724,8 +797,6 @@ private fun MoreScreen(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
-    onSafeNote: (() -> Unit)?,
-    onTryConnection: (() -> Unit)?,
     sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,
     testState: Any,
     unreadMail: Int,
@@ -733,6 +804,7 @@ private fun MoreScreen(
     settings: AppSettings,
     onSettings: (AppSettings) -> Unit,
     onSignOut: (() -> Unit)?,
+    onSettingsStale: () -> Unit = {},
     teamRecords: Boolean = false,
     facesFrom: Tool? = null,
     openFaces: () -> Unit = {},
@@ -786,6 +858,10 @@ private fun MoreScreen(
         state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
     }
+    if (tool == Tool.FACE_CHECKS) {
+        state.faceChecks?.let { FaceChecksScreen(it, sign, onLeave = { onTool(null) }, approveOnPhone = settings.faceApproveOnPhone, onSwitchedOff = onSettingsStale) }
+        return
+    }
     if (tool == Tool.SESSIONS) {
         state.sessions?.let { SessionsScreen(it, sign, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
         return
@@ -794,8 +870,36 @@ private fun MoreScreen(
         state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.PHONES) {
+        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.RECEIVERS) {
+        state.adminLists?.let { ReceiversScreen(it, sign, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.ZONES) {
+        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, sign, onLeave = { onTool(null) }, walk = state.walk) }
+        return
+    }
+    if (tool == Tool.WALK) {
+        state.walk?.let { WalkInvitesScreen(it, rememberPhoneSenses().place, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.EXCEPTIONS) {
+        state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
+        return
+    }
     if (tool == Tool.NUMBER) {
         state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.RECEIVER) {
+        state.receiver?.let { ReceiverScreen(it, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.FILES) {
+        state.files?.let { FilesScreen(it, onLeave = { onTool(null) }, maxSide = settings.photoMaxSidePx * 2) }
         return
     }
     if (tool == Tool.ATTENDANCE) {
@@ -828,9 +932,9 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.ACCESS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
-                Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
-                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
+                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
+                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()
                 Tool.COMPUTER -> ComputerScreen(state.signInScope)
                 Tool.WELCOME -> TestParts.Welcome()

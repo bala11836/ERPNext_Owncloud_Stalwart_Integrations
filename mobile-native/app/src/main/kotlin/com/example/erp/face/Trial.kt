@@ -40,7 +40,7 @@ import kotlin.math.sqrt
 
 const val POINTS = 468 // MediaPipe's face points without the iris
 // AuraFace decides. 0.30 -> 0.40 on 29 Nov (synthetic strangers reached 0.32 against masked faces); 0.40 -> 0.45 on
-// 30 Nov (kiran reached 0.44 against bala's face; no two different people reached 0.45).
+// 30 Nov (ravi reached 0.44 against asha's face; no two different people reached 0.45).
 const val MATCH_AURA = 0.45
 // As the server (custom_hr/face.py `margin`): a match also needs this gap over the next person or stranger, so two
 // look-alikes are never decided by the phone. Without it: "Not sure", and a person decides (30 Nov).
@@ -752,21 +752,29 @@ class Session(
     @Volatile private var bestPhoto: String? = null
     // Only the first and the latest readings are compared (the same face from the start to the end): the photo comes
     // from one of those two, the one with the higher "real" value (second review, 1 Dec).
-    private var firstShot: Pair<Double, String>? = null
-    private var latestShot: Pair<Double, String>? = null
+    private var firstShot: Pair<Double, EnrolShot>? = null
+    private var latestShot: Pair<Double, EnrolShot>? = null
+    /** The chosen reading's five points in the photo's pixels (API.md "The phone's alignment points"), or null. */
+    @Volatile private var bestPoints: List<Pair<Double, Double>>? = null
+    /** The chosen reading's live-face ("real") value, 0 to 1, or null. */
+    @Volatile private var bestReal: Double? = null
     /** `data:image/jpeg;base64,...` of the best reading of an attendance check, or null. Cleared by [cancel]. */
     val photo: String? get() = if (cancelled) null else bestPhoto
+    /** The five points [photo] was lined up on (b38: sent with a team mark without signal), or null. */
+    val points: List<Pair<Double, Double>>? get() = if (cancelled) null else bestPoints
+    /** The phone's live-face reading of [photo] (`phone.live`), or null. */
+    val liveReading: Double? get() = if (cancelled) null else bestReal
 
     private val shots = mutableListOf<EnrolShot>()
 
     /** The straight-on frames for `face_enrol` (forServer), each with its five points; empty when cancelled. */
     val enrolShots: List<EnrolShot> get() = if (cancelled) emptyList() else synchronized(shots) { shots.toList() }
 
-    fun cancel() { cancelled = true; done = true; bestPhoto = null; synchronized(shots) { shots.clear() } }
+    fun cancel() { cancelled = true; done = true; bestPhoto = null; bestPoints = null; bestReal = null; synchronized(shots) { shots.clear() } }
 
     /** Registration keeps up to 5 faces. Attendance keeps the first and the latest, so a face that changed during
      *  the four readings is seen (audit T-C1). */
-    private fun keepReading(r: Reading, bitmap: Bitmap) {
+    private fun keepReading(r: Reading, bitmap: Bitmap, f: Frame) {
         reals += r.real // one per reading, so reals.size counts the readings
         auraList = null
         when {
@@ -775,9 +783,12 @@ class Session(
             else -> faces[1] = r.face
         }
         if (!register && !cancelled) { // (plan of 1 Dec, addition 6)
-            val shot = r.real to photoUrl(bitmap)
+            val shot = r.real to (enrolShot(bitmap, f) ?: EnrolShot(photoUrl(bitmap), emptyList()))
             if (reals.size == 1) firstShot = shot else latestShot = shot
-            bestPhoto = listOfNotNull(firstShot, latestShot).maxBy { it.first }.second
+            val best = listOfNotNull(firstShot, latestShot).maxBy { it.first }
+            bestPhoto = best.second.photo
+            bestPoints = best.second.points.takeIf { it.size == 5 }
+            bestReal = best.first
         }
     }
 
@@ -785,6 +796,8 @@ class Session(
         synchronized(shots) { shots.clear() }
         // The readings are thrown away, so is their photo: the photo is always of the face that is decided on.
         bestPhoto = null
+        bestPoints = null
+        bestReal = null
         firstShot = null
         latestShot = null
         reals.clear()
@@ -952,7 +965,7 @@ class Session(
         baseNod += f.nod
         val need = if (register) 5 else 3
         if (frames % 2 == 0) engine.read(bitmap, f)?.let {
-            keepReading(it, bitmap)
+            keepReading(it, bitmap, f)
             // `face_enrol` (P155): each straight-on frame's photo and its five points, in the photo's pixels.
             if (register && forServer && !cancelled && shots.size < FaceRegistration.MOST_SHOTS) enrolShot(bitmap, f)?.let { s -> synchronized(shots) { shots += s } }
         }
@@ -983,7 +996,7 @@ class Session(
         look += f
         baseTurn += f.turn
         baseNod += f.nod
-        engine.read(bitmap, f)?.let { keepReading(it, bitmap) }
+        engine.read(bitmap, f)?.let { keepReading(it, bitmap, f) }
         show("Hold still  (${reals.size} of 4)", true)
         if (reals.size < 4) { timeout(now); return }
         turn0 = baseTurn.sorted()[baseTurn.size / 2]
@@ -1084,7 +1097,7 @@ class Session(
     fun crash(t: Throwable) {
         if (done && ui.value.result != null) return
         done = true
-        Log.e(TAG, "session stopped", t)
+        Log.e(TAG, "session stopped: ${t.javaClass.simpleName}")
         val r = Result("Error: ${t.javaClass.simpleName}. Not saved.", false, listOf(t.message ?: "", "Nothing was saved. Try again; if it repeats, tell the developer."))
         ui.value = Ui(r.title, plan.size, plan.size, false, r)
     }
@@ -1245,7 +1258,7 @@ class Session(
             store.addAttempt(o)
             result
         } catch (t: Exception) {
-            Log.e(TAG, "the results line could not be saved", t)
+            Log.e(TAG, "the results line could not be saved: ${t.javaClass.simpleName}")
             Result(result.title, result.ok, result.lines + "The numbers of this attempt could not be saved (${t.message}).", result.failedFace)
         }
         if (speakResult) voice.say(shown.title)

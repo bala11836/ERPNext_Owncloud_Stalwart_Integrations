@@ -72,7 +72,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The phone sign-up's requests in a real build, for the project manager and the admin (P82; core `SignupChecks`, path
- * table SC1-SC18): `pending` and `detail` read as the person (GET), and `confirm_identity`, `approve` and `refuse`
+ * table SC1-SC22): `pending` and `detail` read as the person (GET), and `confirm_identity`, `approve`, `confirm_rekey` and `refuse`
  * through the Saver with one request ID kept in memory for Try again ([InboxIds]).
  */
 class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tracer, private val user: () -> String?) {
@@ -105,7 +105,7 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
     fun decide(decision: SignupDecision, id: String, args: Map<String, String?>): SignupSaid {
         val result = saver.save(id, "${decision.word} (phone sign-up)", decision.method, args)
         val saved = result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY
-        return SignupChecks.said(decision, result.outcome, if (saved) result.fields["code"] else codes.take(id), result.sentence)
+        return SignupChecks.said(decision, result.outcome, if (saved) result.fields["code"] else codes.take(id), result.sentence, result.fields["confirmer_role"]?.takeIf { saved })
     }
 }
 
@@ -143,18 +143,23 @@ fun SignupRequestPage(
     var reason by remember(key) { mutableStateOf("") }
     var refusing by remember(key) { mutableStateOf(false) }
     var sheetTrouble by remember(key) { mutableStateOf<String?>(null) }
+    // Set: sheetTrouble came from the reason's own checks (empty, too long), so typing takes it away; a failed fingerprint's stays.
+    var sheetTroubleFromTyping by remember(key) { mutableStateOf(false) }
     var busy by remember(key) { mutableStateOf(false) }
+    // b77: the fingerprint question is open (part of [busy]); Back does not wait for it, so one that never answers never holds the page.
+    var asking by remember(key) { mutableStateOf(false) }
     var trouble by remember(key) { mutableStateOf<String?>(null) }
     var said by remember(key) { mutableStateOf<Pair<SignupDecision, SignupSaid>?>(null) }
     val shown = remember(key) { java.util.concurrent.atomic.AtomicBoolean(true) }
     DisposableEffect(key) {
         onDispose {
             shown.set(false)
+            FingerprintQuestion.left(asking) // b77: its open question is closed
             onSending(false)
         }
     }
     LaunchedEffect(busy) { onSending(busy) }
-    val back = { if (!busy) onBack() }
+    val back = { if (!busy || asking) onBack() }
     BackHandler(onBack = back)
     LaunchedEffect(key, readAgain) {
         loaded = false
@@ -168,17 +173,29 @@ fun SignupRequestPage(
         val current = item ?: return
         if (busy) return
         SignupChecks.problem(decision, code, document, listSeen, reason)?.let {
-            if (refusing) sheetTrouble = it else trouble = it
+            if (refusing) {
+                sheetTrouble = it
+                sheetTroubleFromTyping = true
+            } else {
+                trouble = it
+            }
             return
         }
         trouble = null
         sheetTrouble = null
         busy = true
-        sign(SignupChecks.question(decision, current, document)) { signed, why ->
+        asking = true
+        sign(SignupChecks.question(decision, current, document, com.example.erp.core.AppName.shown(BuildConfig.APP_NAME))) { signed, why ->
             if (!shown.get()) return@sign
+            asking = false
             if (!signed) {
                 busy = false
-                if (refusing) sheetTrouble = why else trouble = why
+                if (refusing) {
+                    sheetTrouble = why
+                    sheetTroubleFromTyping = false
+                } else {
+                    trouble = why
+                }
                 return@sign
             }
             refusing = false
@@ -214,8 +231,11 @@ fun SignupRequestPage(
                 }
                 !loaded -> Status(StatusKind.WAIT, "Reading the request.")
                 current == null -> {
+                    // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                    AutoRecover(true) { readAgain++ }
                     Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you.")
-                    MainButton("Try again", { readAgain++ })
+                    QuietRetry { readAgain++ }
+
                     OutlineButton("Back to the list", back)
                 }
                 else -> {
@@ -234,13 +254,12 @@ fun SignupRequestPage(
                         SectionHeader("History", bucket = true)
                         Facts(history)
                     }
-                    // SC18: only the one who checks the identity ever has the photo; the admin never.
+                    // SC18, SC20: only the one who checks the identity or confirms a re-key ever has the photo; the admin never.
                     current.photo?.let { Photo(it) }
                     // PP3: a changed version is said above the decisions.
                     above()
                     val choices = SignupChecks.choices(current)
                     if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
-                    if ("confirm_rekey" in current.actions) Notice(StatusKind.INFO, REKEY_NOT_HERE)
                     // P5: a refusal is said right above the decisions; the item stays open.
                     trouble?.let { RefusalNotice(it) }
                     if (busy) Status(StatusKind.WAIT, "Sending. Wait for the answer.")
@@ -254,6 +273,10 @@ fun SignupRequestPage(
                         for (kind in SignupChecks.DOCUMENTS) Choice(kind, document == kind, { document = kind })
                         SwitchRow("Fingerprints and faces checked", "Only the person's own are left on their phone.", listSeen, { listSeen = it })
                         MainButton("Confirm identity with fingerprint", { decide(SignupDecision.CONFIRM) }, enabled = !busy)
+                    }
+                    if (SignupDecision.CONFIRM_REKEY in choices) {
+                        Notice(StatusKind.INFO, SignupChecks.SPEAK_FIRST)
+                        MainButton("Confirm new phone with fingerprint", { decide(SignupDecision.CONFIRM_REKEY) }, enabled = !busy)
                     }
                     if (SignupDecision.APPROVE in choices) {
                         // Approving an approved request again replaces its lost link (API.md `approve`).
@@ -271,8 +294,14 @@ fun SignupRequestPage(
                     if (refusing) {
                         RefuseSheet(
                             // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent;
-                            // typing never wipes another message (a fingerprint that failed).
-                            reason, { reason = it }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY,
+                            // typing takes away only "say why" (a fingerprint that failed stays said).
+                            reason, {
+                                reason = it
+                                if (sheetTroubleFromTyping) {
+                                    sheetTrouble = null
+                                    sheetTroubleFromTyping = false
+                                }
+                            }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY,
                             trouble = SignupChecks.problem(SignupDecision.REFUSE, "", null, false, reason).takeIf { SignupChecks.reasonLength(reason) > SignupChecks.REASON_MAX } ?: sheetTrouble,
                             onRefuse = { decide(SignupDecision.REFUSE) }, onCancel = { if (!busy) refusing = false },
                         )
@@ -292,9 +321,6 @@ private fun signupKind(tone: Tone) = when (tone) {
     Tone.WAITING -> StatusKind.WAIT
 }
 
-/** Where the server offers a re-key's confirmation, which this app does not make yet (cleanup list). */
-internal const val REKEY_NOT_HERE = "Confirming a re-key is not in this app yet."
-
 /** The design's header card: the name, the kind, the state in mark and words, and how long it stays open. */
 @Composable
 private fun RequestHeader(item: SignupItem, now: LocalDateTime) {
@@ -311,7 +337,7 @@ private fun RequestHeader(item: SignupItem, now: LocalDateTime) {
 internal fun RequestMarks(item: SignupItem) {
     val (tone, words) = SignupChecks.status(item)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        item.kind?.let { Tag(it) }
+        item.kind?.let { Tag(SignupChecks.kindWords(it)) }
         Pill(signupKind(tone), words)
     }
 }
@@ -411,9 +437,12 @@ private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck:
     }
 }
 
-/** The person's face photo for the identity check, decoded in memory only, off the main thread, never larger than the screen needs. */
+/**
+ * A photo held in memory (the person's face for the identity check, a task's proof photo), decoded in memory only, off
+ * the main thread, never larger than the screen needs.
+ */
 @Composable
-private fun Photo(dataUrl: String) {
+internal fun Photo(dataUrl: String, description: String = "The person's photo") {
     var loaded by remember(dataUrl) { mutableStateOf(false) }
     var bitmap by remember(dataUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(dataUrl) {
@@ -422,7 +451,7 @@ private fun Photo(dataUrl: String) {
     }
     val shown = bitmap
     when {
-        shown != null -> Image(shown.asImageBitmap(), contentDescription = "The person's photo", modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
+        shown != null -> Image(shown.asImageBitmap(), contentDescription = description, modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
         loaded -> Notice(StatusKind.NONE, PHOTO_NOT_SHOWN)
     }
 }

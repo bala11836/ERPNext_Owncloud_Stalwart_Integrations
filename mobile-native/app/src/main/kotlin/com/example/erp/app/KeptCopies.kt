@@ -15,16 +15,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Copy
+import com.example.erp.core.Lanes
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -53,24 +60,42 @@ internal class KeptCopies(
     private val safe = Safe(context, Safe.COPIES)
     private val app = context.applicationContext
 
-    /** [reader] with the copies: OC1 keeps a good answer (once the screen's read is whole), OC3 to OC5 hand one back. */
-    fun around(reader: Transport): Transport = Transport { method, args, id ->
+    /**
+     * [reader] with the copies: OC1 keeps a good answer (once the screen's read is whole), OC3 to OC5 hand one back.
+     * b58 (core `Lanes`): every screen's read passes here, so the lanes are here too. A read inside
+     * [OfflineReads.background] is lane 3 (at most two on their way, held during the busy hold, a repeat within seconds
+     * not sent); any other read is the person's (lane 2): at once, one try. Attendance and the outbox (lane 1) never come
+     * through here.
+     */
+    fun around(reader: Transport): Transport = around(reader, APP_LANES)
+
+    /** [around] on [lanes] (a test's own). */
+    fun around(reader: Transport, lanes: Lanes): Transport = Transport { method, args, id ->
         val batch = OfflineReads.current()
+        // b55: a screen's read past its time ([OfflineReads.LIMIT_MS]): the rest of it answers at once as no connection.
+        val call = { if (batch?.late == true) OfflineReads.LATE else reader.call(method, args, id) }
         val who = user()
-        if (batch == null || who == null || !OfflineCopies.keeps(method, args)) return@Transport reader.call(method, args, id)
         val made = signIn()
-        val name = OfflineCopies.name(who, method, args)
-        val live = reader.call(method, args, id)
+        val name = who?.takeIf { OfflineCopies.keeps(method, args) }?.let { OfflineCopies.name(it, method, args) }
+        var held = false
+        val live = if (OfflineReads.inBackground) {
+            lanes.read(name?.let { "$made $it" }, { held = true; Lanes.HELD }) { call() }
+        } else {
+            lanes.tap(call)
+        }
+        if (batch == null || name == null) return@Transport live
         // The server refuses it now (403) or it is no longer there (404): what was kept of it goes (second review of ff253f9a).
         if (live is Reply.Answer && live.status in GONE) drop(name)
         OfflineCopies.keepable(live)?.let { fields ->
             val at = serverNow()
             batch.stage { keep(name, fields, at, made) }
         }
-        val offline = live is Reply.NoConnection
-        val (shown, at) = OfflineCopies.answer(live, if (offline && signIn() == made) copy(name) else null, offline && hidden())
+        // b58 L4: a background read held by the busy hold is shown from its copy as without a connection; without one, the
+        // held answer ("Please try again later.").
+        val offline = live is Reply.NoConnection || held
+        val (shown, at) = OfflineCopies.answer(if (held) Reply.NoConnection("busy") else live, if (offline && signIn() == made) copy(name) else null, offline && hidden())
         at?.let(batch::served)
-        shown
+        if (held && shown is Reply.NoConnection) live else shown
     }
 
     /**
@@ -153,8 +178,14 @@ internal class KeptCopies(
             }
         }
 
-        /** OC7: every copy goes (also while locked: removing needs no key). [Safe.wipe] does it too. */
-        fun wipe(context: Context) = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
+        /**
+         * OC7: every copy goes (also while locked: removing needs no key). [Safe.wipe] does it too. With it the lanes'
+         * busy hold and the background answers just read (b58 L9): every sign-out, ending and key erase comes here.
+         */
+        fun wipe(context: Context) {
+            synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
+            APP_LANES.clear()
+        }
 
         @SuppressLint("StaticFieldLeak") // holds only the application's context
         @Volatile
@@ -168,8 +199,11 @@ internal class KeptCopies(
     }
 }
 
+/** b58 (core `Lanes`): the app's lanes, on the app's one slow-down record; every save that was saved is a tap (L2). */
+internal val APP_LANES = Lanes(APP_HOLDS).also { lanes -> Lanes.onSaved = lanes::tap }
+
 /** A screen's read and the server's time of the oldest kept copy in it; null: all of it came from the server now. */
-class KeptRead<T>(val value: T, val asOf: Long?)
+class KeptRead<T>(val value: T, val asOf: Long?, val late: Boolean = false)
 
 /**
  * One screen's read (b34): the copies kept and handed back during it. Its good answers are written only when the screen's
@@ -178,6 +212,15 @@ class KeptRead<T>(val value: T, val asOf: Long?)
 internal object OfflineReads {
     class Batch {
         private val staged = mutableListOf<() -> Unit>()
+
+        /** b55: the screen stopped waiting for this read; its calls not yet made answer [LATE] without going out. */
+        @Volatile
+        var late = false
+
+        /** b55 (Opus): one claim per read, by its commit or by the timeout: whichever comes first decides. */
+        private val claimed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun claim(): Boolean = claimed.compareAndSet(false, true)
 
         /** The server's time of the oldest copy handed back in this read; null: none. */
         @Volatile
@@ -203,6 +246,19 @@ internal object OfflineReads {
 
     private val now = ThreadLocal<Batch?>()
 
+    /** b58: set inside [background]. */
+    private val lane3Now = ThreadLocal<Boolean?>()
+
+    /** b58 (core `Lanes` L3): this read is a background one (lane 3), not the person's tap. */
+    val inBackground: Boolean get() = lane3Now.get() == true
+
+    /**
+     * b58: [block] off the main thread as background reads (lane 3; core `Lanes`): Cockpit's readings and the bar's
+     * numbers. Its reads through [KeptCopies.around] (also in a [read] inside it, and its child coroutines) take that lane.
+     * [lane3] false: the person asked for this reading (lane 2).
+     */
+    suspend fun <T> background(lane3: Boolean = true, block: suspend () -> T): T = withContext(Dispatchers.IO + lane3Now.asContextElement(lane3)) { block() }
+
     fun current(): Batch? = now.get()
 
     /** Inside a read: some of its answers so far came from a copy (a copy is never a sync with the server). */
@@ -220,12 +276,57 @@ internal object OfflineReads {
      */
     suspend fun <T> read(good: (T) -> Boolean, block: suspend () -> T): KeptRead<T> {
         val batch = Batch()
-        return withContext(Dispatchers.IO + now.asContextElement(batch)) {
-            val value = block()
-            if (good(value)) batch.commit()
-            KeptRead(value, batch.asOf)
-        }
+        // b58: the lane goes with the work (the loose scope does not carry the caller's context).
+        val work = loose.async(now.asContextElement(batch) + lane3Now.asContextElement(lane3Now.get())) { block().also { if (good(it) && batch.claim()) batch.commit() } }
+        // Ended in time, or its commit claimed the read first (it ended just as the time ran out): its own answer. Only
+        // once the timeout holds the claim is the first read cancelled (Opus: a cancelled commit's await would throw).
+        if (ended(work) || !batch.claim()) return KeptRead(work.await(), batch.asOf)
+        work.cancel()
+        // b55 (Samsung, 8 Dec: "Reading ..." for over a minute on a slow server): past [LIMIT_MS] the screen is answered
+        // as without a connection: the read once more, each call [LATE] at once (a kept copy where there is one), so it
+        // shows its own no-connection words and reads again by itself (b42). The first read's answer is dropped, never kept.
+        batch.late = true
+        val rest = Batch().apply { late = true }
+        return withContext(Dispatchers.IO + now.asContextElement(rest)) { KeptRead(block(), rest.asOf, late = true) }
     }
+
+    /**
+     * b55: [block] off the main thread, or [late] once [LIMIT_MS] passed without its answer (a reading outside [read],
+     * e.g. the frame's Inbox and Tasks numbers that Cockpit waits for).
+     * ponytail: the call on its way runs on in the background (a blocking socket cannot be stopped), bounded by
+     * [HttpTransport]'s own connect and read times; its answer is dropped.
+     */
+    suspend fun <T> within(late: () -> T, block: () -> T): T {
+        val work = loose.async(lane3Now.asContextElement(lane3Now.get())) { block() }
+        if (ended(work)) return work.await()
+        work.cancel()
+        return late()
+    }
+
+    /**
+     * Whether [work] ended within [LIMIT_MS]; the caller cancels it when not. If the screen went, it is cancelled here
+     * (it stops at its next pause).
+     * Timed on [Dispatchers.Default], by the real clock, never by the screen's own (a test's frame clock runs ahead).
+     */
+    private suspend fun ended(work: Deferred<*>): Boolean = try {
+        withContext(Dispatchers.Default) { withTimeoutOrNull(limitMs) { work.join(); true } } ?: false
+    } catch (e: CancellationException) {
+        work.cancel()
+        throw e
+    }
+
+    /** Off the screen's own scope, so a read past its time can be left without waiting for its blocked socket. */
+    private val loose = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** b55: the longest a screen waits for one read, all its calls together; as long as one call's own limits (10 s + 30 s). */
+    const val LIMIT_MS = 40_000L
+
+    /** [LIMIT_MS]; shorter in tests only. */
+    @Volatile
+    internal var limitMs = LIMIT_MS
+
+    /** What a call of a read past its time answers. */
+    val LATE = Reply.NoConnection("no answer in time")
 }
 
 /**
@@ -234,7 +335,7 @@ internal object OfflineReads {
  * [fill]: [content] takes the whole screen (a screen with its own scrolling); else it follows inside the caller's column.
  */
 @Composable
-internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, why: OfflineCopies.Why = OfflineCopies.Why.NO_CONNECTION, content: @Composable () -> Unit) {
+internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, why: OfflineCopies.Why = OfflineCopies.Why.NO_CONNECTION, late: Boolean = false, content: @Composable () -> Unit) {
     // The same layout with or without a copy, so [content] keeps its state (and its readings) when a copy comes or goes.
     val hidden by produceState(asOf != null && OfflineReads.hidden(), asOf) {
         while (asOf != null) {
@@ -245,10 +346,12 @@ internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, w
     }
     val line = @Composable { modifier: Modifier ->
         when {
-            asOf == null -> Unit
-            hidden -> ActionMessage(StatusKind.NONE, OfflineCopies.HIDDEN, "Try again", onAgain, modifier)
+            // b55 (OC12): a read past its time ([KeptRead.late]) says so, also without a copy: the phone may have signal.
+            asOf == null && !late -> Unit
+            asOf != null && hidden -> ActionMessage(StatusKind.NONE, OfflineCopies.HIDDEN, "Try again", onAgain, modifier)
             else -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Status(StatusKind.NONE, OfflineCopies.line(asOfTime(asOf), LocalDateTime.now(), why), Modifier.weight(1f))
+                val words = if (asOf == null) OfflineCopies.LATE else OfflineCopies.line(asOfTime(asOf), LocalDateTime.now(), if (late) OfflineCopies.Why.LATE else why)
+                Status(StatusKind.NONE, words, Modifier.weight(1f))
                 SmallAction("Try again", onAgain)
             }
         }

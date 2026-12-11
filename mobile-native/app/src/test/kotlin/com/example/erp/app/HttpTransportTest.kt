@@ -240,6 +240,13 @@ class HttpTransportTest {
             assertTrue(sent.contains("X-App-Version: ${BuildConfig.VERSION_NAME}"))
         }
         Pretend(200, "{}").use { server ->
+            // SD10: even a decision's method, with a signer at hand, goes unsigned with the send token (the server refuses it).
+            HttpTransport(server.base) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1Ijoi.MEUCIQ" } }
+                .callWithSendToken("send-token_123", com.example.erp.core.OtherApprovals.DECIDE, mapOf("name" to "PE-1"), id)
+            assertTrue(server.request, server.request.contains("X-Unformat-Send-Token: send-token_123"))
+            assertFalse("never a decision's signature", server.request.contains("X-Signed-Decision"))
+        }
+        Pretend(200, "{}").use { server ->
             HttpTransport(server.base).callWithSendToken("send-token_123", com.example.erp.core.Requests.STATUS, mapOf("request_id" to "req-1"), id, read = true)
             assertTrue(server.request, server.request.startsWith("GET /api/method/${com.example.erp.core.Requests.STATUS}?request_id=req-1 HTTP/1.1"))
         }

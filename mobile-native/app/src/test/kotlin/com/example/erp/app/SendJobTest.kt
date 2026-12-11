@@ -237,6 +237,13 @@ class SendJobTest {
             assertTrue(box.keep(item()))
             assertTrue(box.keep(item("req-0000000000000002", "own|SITE-B|2026-12-06")))
             assertTrue(SendSafe.put(app, SendSafe.ITEMS, "not a list"))
+            // The phone locks during the first mark: nothing is wiped, nothing sent; the next opening takes the same path.
+            (SendSafe.chip as PlayedChip).onUnwrap = { Session.lock() }
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            (SendSafe.chip as PlayedChip).onUnwrap = {}
+            assertTrue(asked.isEmpty())
+            assertTrue("the unreadable list stays until every mark is saved", SendSafe.has(app, SendSafe.ITEMS))
+            Session.open(ByteArray(32) { 7 })
             box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
             assertEquals("an unreadable send list: asked first, nothing sent blind", listOf(com.example.erp.core.Requests.STATUS), asked)
             assertTrue("every kept item is tried", box.waiting.all { it.tried })

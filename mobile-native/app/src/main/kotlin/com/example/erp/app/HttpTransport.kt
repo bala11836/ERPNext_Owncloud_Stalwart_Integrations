@@ -226,6 +226,7 @@ open class HttpTransport(
     private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean = wrapped, sendToken: String? = null, decision: String? = null): Reply {
         require(METHOD.matches(method)) { "not a server method name" }
         require(bearer == null || sendToken == null) { "the send token goes alone" }
+        require(sendToken == null || decision == null) { "a decision never goes with the send token" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         // b56 S10: the server asked to slow this call down: nothing leaves the phone until then, by itself or at a tap,
         // and the answer is the server's own "slow down" again, at once, before any timer (a save says "Please try again

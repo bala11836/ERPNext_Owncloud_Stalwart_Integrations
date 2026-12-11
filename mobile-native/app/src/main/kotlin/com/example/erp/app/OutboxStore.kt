@@ -389,8 +389,9 @@ class OutboxStore private constructor(private val app: Context) {
         val here = opened()?.items ?: return null
         val tried = SendBox.tried(app) ?: run {
             Log.e(TAG, "the send list could not be read; every waiting item is asked about first")
-            SendSafe.wipe(app)
+            // Every mark saved first: a mark not saved leaves the unreadable list, so the next run takes this path again.
             for (item in here) if (!markTried(item)) return null
+            SendSafe.wipe(app)
             return here.map { it.id }.toSet()
         }
         for ((id, _) in SendBox.ids(app).orEmpty()) {

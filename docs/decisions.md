@@ -228,6 +228,71 @@ discussion that led to a decision is not repeated here.
 - **Not checked:** on a bench (unit tests only); the new doctype and fields need a migrate. Role words are worked
   out here until S4 (P211) brings the shared `service.role_word`.
 
+### A lost renewal answer is retried by itself; any other reuse of a renewal token ends that sign-in; the admin's request trace (P216, RT-1 and TR-1 on #225, 10 and 11 December 2026)
+
+- **Why:** the phone renews its sign-in in the background; when the answer is lost (no signal in the middle of it),
+  the phone holds only the old renewal token and had to sign in again through the browser. Reading Frappe 16.63.1
+  (`frappe/oauth.py`) showed more: a renewal never revokes the old pair (`save_bearer_token` adds a new one;
+  `validate_refresh_token` only asks for status Active), so every renewal token stayed usable until the sign-in's
+  maximum age, and a copied one could renew in parallel with the phone unseen. For TR-1, the request log (App Request)
+  keeps only the writes that succeeded, with their whole answer, so it cannot say what a refused or a read call got.
+- **Decision (owner, questions 18 and 22 on #225; "both" for the trace; the MD's rule "automatic, no human retry"):**
+  - RT-1, our app only (`portal/mobile.guard_refresh` before the token endpoint, after the maximum age check, and
+    `token_created` after Frappe's insert; no Frappe file changed): a renewal token is used once. Sent again, it gives
+    a fresh pair and the pair the lost answer carried is revoked (`refresh_grace`), as long as that pair was never
+    used (neither its access token nor its renewal token) and within its access token's lifetime. In a tunnel every
+    lost answer is retried this way. Any other reuse (after the newer pair was used, after that lifetime, or of a
+    pair revoked this way) revokes every pair of that native sign-in (the same browser sign-in and app client),
+    committed before the refusal, and answers 401 `refresh_reused`; the message does not blame the person. An ended
+    sign-in (sign-out, disabled account, ended sessions, a phone whose tokens were revoked) answers `sign_in_ended`,
+    revoked too, never a grace. An app client left out of the configuration answers `client_revoked` and nothing is
+    revoked, so a configuration mistake does not sign out every phone; only a deleted OAuth Client record ends its
+    sign-ins (Frappe's OAuth Client has no "disabled" field). Racing renewals never leave two live pairs: a renewal
+    that counted as the first use fails at its insert when a grace was given meanwhile, and a grace's insert revokes
+    every other pair the same old token gave. The patch `mobile_push.patches.native_sign_in_chains` closes the
+    renewal tokens issued before the rule: each native sign-in keeps its newest pair, every older one is revoked and
+    never renewable.
+  - The first version's setting `refresh_grace_seconds` (30 seconds) is dropped: with the window tied to the access
+    token's lifetime, a floor of at most 120 seconds would never apply, and a short window ends sign-ins in tunnels.
+  - TR-1: a small log, App Request Trace (time, person, device kind, call name, outcome code, HTTP status, request
+    ID, app version; no values, places, record names or tokens), written after each phone app request
+    (`portal/trace.py`, `after_request`, after rolling the request's own transaction back so only the row is
+    committed) and kept `trace_keep_days` (default 14, 1 to 30; swept daily). Read by the admin on the key phone
+    (`admin_request_trace`, last 50 by default, at most 200, for one person or that person's phone sign-ins,
+    optionally one device kind) and by a System Manager in the Desk (Script Report "App Request Trace", same columns
+    and filters). Others are refused `not_allowed` (and `phone_only` on the phone).
+- **Stricter choices taken (not in the question):** an ended sign-in's refused renewal revokes that whole sign-in
+  (before, Frappe only refused); a pair revoked by a grace or with its sign-in is refused at every call even if
+  Frappe's revocation were lost; the gateway's own check (`check_access`) is traced only when it refused; the role
+  word shown is the role-based one only (Admin, HR Head, HR Exec); a phone's rows are its person's phone sign-ins
+  (the rows do not name one phone).
+- **Left for the owner (not changed):** the old pair's access token stays Active after a renewal until it expires
+  (Frappe's behaviour; the phone switches to the new one); a server clock set backwards can stretch or shorten the
+  grace window (it counts from the registry's first-use time).
+- **Phone calls with a pair the grace revoked (recheck):** the gate (`checked_token`) reads the registry row before
+  Frappe's status; a pair marked never renewable that is used again ends the whole native sign-in at once
+  (committed, 401 `refresh_reused`), so a copy that won a grace dies at the phone's next call of any kind. The check
+  comes before the gate's "signed in" check and is keyed on the token string only: in Frappe 16.63.1
+  (`frappe/auth.py` `validate_auth`) `validate_oauth` signs the user in only when `validate_bearer_token` accepts the
+  token (not expired, not Revoked, user enabled), then the auth hooks run, then a bearer request still Guest is
+  refused; so a Revoked pair reaches our hook as a Guest.
+- **Racing renewals (recheck):** the first-use check and its insert run under one `BEGIN IMMEDIATE` registry
+  transaction (and the grace's check and mark too); the losing renewal answers `refresh_raced`, which the app
+  ignores when its other request holds the new pair.
+- **Limits:** the one-off patch can sign out two kinds of phones, neither a copy: (a) one whose renewal answer was
+  lost during the migrate (it holds an older pair, which the patch closes); (b) two installs authorized from the same
+  browser sign-in on the same device kind (only the newest pair is kept). The release record says so
+  ([sign-in check after a deploy](sop/sign-in-check-after-deploy.md) step 7). If Frappe fails after the guard
+  claimed the first use, the phone's retry still gets the grace.
+- **Where:** `portal/mobile.py` (`guard_refresh`, `token_created`, `revoke_sign_in`, `mark_used`), `portal/trace.py`,
+  `portal/hooks.py`, `mobile_push/doctype/app_request_trace`, `mobile_push/report/app_request_trace`,
+  `mobile_push/doctype/native_sign_in_settings`, `mobile_push/patches/` (`sign_in_defaults`,
+  `native_sign_in_chains`), `custom_hr/admin_tools.py` (`request_trace`), `custom_hr/api.py` (`admin_request_trace`;
+  contract renewed); `custom_hr/API.md`, `portal/README.md`, `mobile_push/README.md`, guides
+  `docs/guides/sign-in.md`, `docs/guides/device-and-presence.md`, SOP `docs/sop/device-and-session-review.md`; tests
+  `tests/portal/test_mobile.py` (`RenewalGrace`), `tests/portal/test_request_trace.py`,
+  `tests/test_admin_phone_tools.py`. AI-assisted by Claude Code.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

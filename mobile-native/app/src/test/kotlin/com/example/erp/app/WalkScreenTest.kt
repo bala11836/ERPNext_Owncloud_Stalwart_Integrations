@@ -181,9 +181,9 @@ class WalkScreenTest {
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
     /** A walk kept on the phone at SITE-A: 3 points sent under FSBS-1, and a signed close when [signed]. */
-    private fun keptWalk(signed: Boolean = false) {
+    private fun keptWalk(signed: Boolean = false, zone: String? = null) {
         val held = JSONArray((0..2).map { JSONArray().put(12.9716 + it * 0.0001).put(77.5946).put(5.0).put("2026-12-10 09:00:0$it") })
-        stored = JSONObject().put("site", "SITE-A").put("label", "Site A").put("zone_walk", false).put("zone", JSONObject.NULL).put("session", "FSBS-1")
+        stored = JSONObject().put("site", "SITE-A").put("label", "Site A").put("zone_walk", zone != null).put("zone", zone ?: JSONObject.NULL).put("session", "FSBS-1")
             .put("accuracy_m", 20.0).put("max_points", 500).put("points", held)
             .put("signed", if (signed) "eyJ4IjoxfQ" else JSONObject.NULL).put("signature", if (signed) "AQID" else JSONObject.NULL).toString()
     }
@@ -356,15 +356,48 @@ class WalkScreenTest {
 
     @Test
     fun onAnOlderServerTheWalkHeldOnThePhoneMayBeCancelled() {
-        contract = "af4dd9747dd0"
+        // S8 (no seq): `start` refuses with the code only.
+        contract = "5e492f859333"
         keptWalk()
-        answers += Reply.Answer(409, "open", mapOf("ok" to "false", "code" to "session_open", "yours" to "true"))
+        answers += Reply.Answer(409, "open", mapOf("ok" to "false", "code" to "session_open"))
         show()
         tap("Go on with the walk")
-        shown(BoundaryWalk.OWN_OPEN)
+        shown(WALK_OPEN_HERE)
         tap("Cancel this walk")
         shown(BoundaryWalk.CANCELLED)
         assertEquals(mapOf("session" to "FSBS-1"), sent.single { it.method == BoundaryWalk.CANCEL }.args)
+    }
+
+    @Test
+    fun aKeptSignedZoneCloseIsNotSentWhereTheWalkTakesNoZone() {
+        contract = "ca5cbfaaff58"
+        keptWalk(signed = true, zone = "Camp")
+        show(zone = true)
+        tap("Go on with the walk")
+        shown(WALK_NO_ZONES)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun aKeptSignedZoneCloseGoesAgainOnAZoneServer() {
+        contract = "5e492f859333"
+        keptWalk(signed = true, zone = "Camp")
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "zone" to "FSZ-3", "zone_status" to "Approved"))
+        show(zone = true)
+        tap("Go on with the walk")
+        shown(BoundaryWalk.ZONE_APPROVED)
+        assertEquals("Camp", sent.single { it.method == BoundaryWalk.CLOSE }.args["zone"])
+    }
+
+    @Test
+    fun aCloseSentAgainAndRefusedAsClosedOffersNoCancel() {
+        keptWalk(signed = true)
+        answers += Reply.Answer(409, "closed", mapOf("ok" to "false", "code" to "session_closed"))
+        show()
+        tap("Go on with the walk")
+        shown(BoundaryWalk.CLOSE_NOT_KNOWN)
+        compose.waitForIdle()
+        absent("Cancel this walk")
     }
 
     @Test

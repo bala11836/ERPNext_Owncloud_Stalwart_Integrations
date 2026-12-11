@@ -681,12 +681,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   is said and left out. The page shows the points, the distance so far and what is sent. Points go in walking order
   in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`) each batch carries `seq` and a lost answer goes
   again by itself at the app's recovery pass; on a server without `seq` (S8 among them) a lost `add_points` or `start`
-  is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and an open own walk
-  likewise. `busy` goes again by itself on both. The walk (its points, its open walk on the server, a signed close) is
+  is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and `session_open` (S8
+  sends the code only) says "A walk is still open at this site. If it is yours, cancel it and walk again." with the same
+  cancel. `busy` goes again by itself on both. The walk (its points, its open walk on the server, a signed close) is
   kept sealed in the safe (`ServerWalk.KEPT`, wiped with it), so after the app was stopped "Go on with the walk" resumes
   from the server's `count` (S5); a walk ended meanwhile by the server is never mixed into a new one, and a walk kept
   with its signed close is settled first by reading `boundary` (a zone walk: the same close again), never by a new
-  `start`. A refused close (a signature refusal, a shape) offers "Cancel this walk". Finish: once every point is
+  `start` (a kept zone close only on a zone server). A refused close (a signature refusal, a shape) offers "Cancel this
+  walk"; a close sent again and refused as closed offers none (it may have been saved: "cannot tell"). Finish: once every point is
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
@@ -1217,7 +1219,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1183), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1653, one of them skipped) and a
+runs the rules module's unit tests (1183), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1656, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -94,6 +94,7 @@ internal const val WALK_NO_KEY = "This phone holds no sign-in key for you, so th
 internal const val WALK_NOT_SIGNED = "Not signed. The walk is kept; sign again to save it."
 internal const val WALK_NOT_KEPT = "This phone could not keep the walk. Keep this page open until the walk is saved."
 internal const val WALK_NO_USER = "The app does not know who is signed in, so the walk cannot be signed. Sign in again."
+internal const val WALK_OPEN_HERE = "A walk is still open at this site. If it is yours, cancel it and walk again."
 internal const val WALK_NO_ZONES = "This company system cannot record a zone by walking yet. Nothing was sent."
 internal const val WALK_NEW = "The walk kept on this phone had been ended by the company system, so a new walk is started."
 
@@ -169,10 +170,22 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         if (closing != null && open != null) {
             session = open
             kept = points.size
-            go(if (zoneWalk) Next.CloseAgain(open, BoundaryWalk.CloseSend.UNCHECKED) else Next.CheckClose(open))
+            if (zoneWalk) settleZoneClose(open) else go(Next.CheckClose(open))
             return
         }
         start()
+    }
+
+    /** b91 recheck B: a kept zone close goes again only where the walk takes `zone`; otherwise nothing is sent. */
+    private fun settleZoneClose(open: String) {
+        call({ server.read(ServerAttendance.BOOTSTRAP, emptyMap()) }) { reply ->
+            when {
+                lost(reply) -> answered(reply, Next.Again) { settleZoneClose(open) }
+                (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.get("contract")?.let(Zones::zonesServer) == true ->
+                    go(Next.CloseAgain(open, BoundaryWalk.CloseSend.UNCHECKED))
+                else -> go(Next.Stop(WALK_NO_ZONES))
+            }
+        }
     }
 
     /** The open walk on the server, for a cancel offered beside a refusal. */
@@ -305,8 +318,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 }
                 BoundaryWalk.afterStart(reply, takes, points.size, null)
             } else BoundaryWalk.afterStart(reply, takes, held, sentUnder).let { told ->
-                // b91 review 2: an older server names no open walk, but the phone knows the one its points went to.
-                if (told is Next.Stop && told.cancel == null && sentUnder != null && answer?.fields?.get("code") == "session_open" && answer.fields["yours"] == "true") told.copy(cancel = sentUnder) else told
+                // b91 review 2, recheck A: a server without `seq` names no open walk (S8 sends only the code), but the
+                // phone knows the one its points went to: it may be cancelled, whoever's it is (the server decides).
+                if (!takes && told is Next.Stop && told.cancel == null && sentUnder != null && answer?.fields?.get("code") == "session_open") Next.Stop(WALK_OPEN_HERE, sentUnder) else told
             }
             answered(reply, signedOut(reply) ?: n, ::start)
         }
@@ -330,7 +344,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         call({ server.post("Save a walk", BoundaryWalk.CLOSE, BoundaryWalk.closeArgs(s, signed, signature, zone = if (zoneWalk) zone else null)) }) { reply ->
             val n = BoundaryWalk.afterClose(reply, s, sentAs, zoneWalk)
             // b91 review 3: a refused close (a signature refusal leaves the walk open) offers to cancel it and walk again.
-            answered(reply, signedOut(reply) ?: if (n is Next.Stop && n.cancel == null && reply is Reply.Answer && reply.status in 400..499) n.copy(cancel = s) else n, ::close)
+            // Recheck C (W19): a close sent again refused `session_closed` may have been accepted the first time: no cancel.
+            val mayCancel = reply is Reply.Answer && reply.status in 400..499 && !(reply.fields["code"] == "session_closed" && sentAs != BoundaryWalk.CloseSend.FIRST)
+            answered(reply, signedOut(reply) ?: if (n is Next.Stop && n.cancel == null && mayCancel) n.copy(cancel = s) else n, ::close)
         }
     }
 

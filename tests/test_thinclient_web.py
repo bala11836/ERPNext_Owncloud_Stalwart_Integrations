@@ -521,6 +521,25 @@ class RootService(CtlCase):
         self.assertEqual(os.read(read_end, 1), b'')
         os.close(read_end)
 
+    def test_the_socket_closes_before_the_session_folder_is_unmounted(self):
+        # A listening socket on the session's folder keeps it busy (seen in the virtual PC, 11 December 2026).
+        self.kiosk('show')
+        (_, read_end, write_end), = self.window.sandboxes
+        open_at_umount = []
+        umount = self.system.umount
+
+        def check(path):
+            try:
+                os.fstat(write_end)
+                open_at_umount.append(path)
+            except OSError:
+                pass
+            umount(path)
+        self.system.umount = check
+        self.kiosk('end')
+        self.assertEqual(open_at_umount, [])
+        os.close(read_end)
+
     def test_no_web_browser_without_its_sandboxed_socket(self):
         self.window.sandbox_fails = True
         with self.assertRaises(tcweb.CtlError) as caught:
@@ -778,6 +797,12 @@ class Definitions(unittest.TestCase):
         self.assertNotIn('PrivateUsers', settings_lines)
         self.assertNotIn('[Install]', unit)                   # started by the root service only
         self.assertIn('localhost', (RFS / 'etc/thinclient-web/hosts').read_text())
+        # Chromium's own folders in the profile: the home folder is not writable, and without them Chromium stops at
+        # start (crashpad: "--database is required"; the virtual PC, 11 December 2026). The second process that hands a
+        # site to the running browser uses the same ones.
+        for key, value in ctl_mod.web_xdg().items():
+            self.assertIn(f'{key}={value}', unit)
+            self.assertTrue(value.startswith('/home/tcweb/.profile-web/'))
         launcher = (RFS / 'usr/local/bin/thinclient-web-browser').read_text()
         self.assertIn('--app="$start"', launcher)
         self.assertIn('/etc/thinclient-web/flags', launcher)

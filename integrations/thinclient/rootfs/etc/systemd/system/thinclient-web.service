@@ -19,6 +19,10 @@ User=tcweb
 Group=tcweb
 EnvironmentFile=/run/thinclient-web/session/env
 Environment=HOME=/home/tcweb XDG_RUNTIME_DIR=/home/tcweb/.run WAYLAND_DISPLAY=/home/tcweb/.wayland/wayland-web
+# The home folder itself is not writable (ProtectHome): Chromium's own folders (its crash reports, cache and
+# certificate store) go into the profile, in the session's memory. Without them it stops at start (crashpad: "--database
+# is required"; found in the virtual PC, 11 December 2026). thinclient-web-ctl's open_url uses the same three.
+Environment=XDG_CONFIG_HOME=/home/tcweb/.profile-web/.config XDG_CACHE_HOME=/home/tcweb/.profile-web/.cache XDG_DATA_HOME=/home/tcweb/.profile-web/.local
 ExecStart=/usr/local/bin/thinclient-web-browser
 KillMode=control-group
 TimeoutStopSec=5

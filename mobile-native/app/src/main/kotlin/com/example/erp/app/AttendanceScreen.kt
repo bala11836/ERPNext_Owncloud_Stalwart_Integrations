@@ -218,7 +218,12 @@ class Unsent(
     val header: String? = null,
     /** OB13 (b75): the phone's time when the person made it, for "Check-in sent (made at 08:57)." */
     val madeAt: LocalDateTime? = null,
+    /** b90: a team mark's `capture_id`, the key the server keeps `save_capture` under (API.md), so the outbox's ID. */
+    val captureId: String? = null,
 )
+
+/** b90: the ID the outbox keeps [this] under and asks `request_status` with: a team mark's capture ID, else the request ID. */
+internal val Unsent.outboxId: String get() = captureId ?: id
 
 /**
  * The request IDs of what the server has not accepted yet, and the one request that got no answer. Held outside the
@@ -297,7 +302,7 @@ internal fun pendingOf(request: Unsent, user: String, now: LocalDateTime, tried:
     val doc = request.doc ?: return null
     if (!Outbox.keeps(request.method)) return null
     val made = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-    return Pending(request.id, request.method, request.args, request.what, doc, request.key, user, made, limitMs, tried, request.header, offsetS = offsetS, online = online)
+    return Pending(request.outboxId, request.method, request.args, request.what, doc, request.key, user, made, limitMs, tried, request.header, offsetS = offsetS, online = online)
 }
 internal const val ASKING_STEP = "Getting your check-in step."
 internal const val SENDING = "Sending. It counts only when the company system answers."
@@ -347,6 +352,12 @@ internal fun sendOnce(
     onAsking: (Boolean) -> Unit = {},
     /** b78: this page's question is open now; a second tap asks nothing (and so never clears the flag of the first). */
     isAsking: () -> Boolean = { false },
+    /**
+     * b90 (cleanup 3.55; MD, 9 Dec: "automatic, no human retry"): a lost answer the outbox took is the screen's to say
+     * (My team's marks), not a "No answer yet" page: the draft gives its ID up to the outbox, and this is called. Null:
+     * the own check-in's page (OB13).
+     */
+    onLostKept: (() -> Unit)? = null,
 ) {
     onTrouble(null)
     val go = go@{
@@ -357,9 +368,19 @@ internal fun sendOnce(
             // I2, I4, OB8: an own check-in or check-out without its answer is kept in the outbox for its place's minutes,
             // asked `request_status` and sent again by itself; a final answer here takes it out again.
             // [tried] false: nothing reached the server (b56: asked to slow down), so its first send asks nothing first.
+            // True when the outbox took it and [onLostKept] said so (nothing more to show).
             val lost = { tried: Boolean ->
                 val kept = actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } } == true
-                draft.noAnswer(request, kept)
+                if (kept && onLostKept != null) {
+                    draft.answered(request.key, accepted = false)
+                    // I1: the outbox holds its ID now.
+                    draft.forget(request.key)
+                    onLostKept()
+                    true
+                } else {
+                    draft.noAnswer(request, kept)
+                    false
+                }
             }
             // S2: kept and said so; the outbox looks again in a second, so the send is timed by itself (S1, OB12).
             val keep = { tried: Boolean, why: String?, words: String? ->
@@ -371,18 +392,17 @@ internal fun sendOnce(
                     draft.forget(request.key)
                     box.sendIn(com.example.erp.core.Spread.MIN_MS)
                     onKept(words)
-                } else {
-                    lost(tried)
-                    onTrouble(why)
-                }
+                } else if (!lost(tried)) onTrouble(why)
             }
             // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits. A
             // new tap refused with a code the app does not know still shows the server's words (nothing waited yet).
-            val waiting = actions.outbox?.waiting?.any { it.id == request.id } == true
-            val waits = Outbox.keeps(request.method) && !Outbox.lasting(request.method, code) && (code == null || waiting)
+            val waiting = actions.outbox?.waiting?.any { it.id == request.outboxId } == true
+            // b90: a team mark waits only where an outbox is wired; without one its refusal is shown as before.
+            val waits = Outbox.keeps(request.method) && (actions.outbox != null || request.method != Attendance.SAVE_CAPTURE) &&
+                !Outbox.lasting(request.method, code) && (code == null || waiting)
             when (answer.outcome) {
                 Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
-                    actions.outbox?.remove(request.id)
+                    actions.outbox?.remove(request.outboxId)
                     draft.answered(request.key, accepted = true)
                     onDone(answer)
                     actions.refresh()
@@ -392,30 +412,24 @@ internal fun sendOnce(
                 Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> when {
                     answer.unsafe -> onTrouble(answer.sentence)
                     // P216: paused by the server (a refused renewal: nothing was done): kept, not tried, sent by itself, and
-                    // said so. Where nothing keeps it (My team's marks have no outbox): "Try again later", the ID kept.
+                    // said so (My team's marks too, b90). Where nothing keeps it (a stand-in): "Try again later", the ID kept.
                     answer.paused -> keep(false, answer.sentence, Outbox.PAUSED_KEPT)
-                    else -> {
-                        lost(true)
-                        onTrouble(NO_ANSWER)
-                    }
+                    else -> if (!lost(true)) onTrouble(NO_ANSWER)
                 }
                 // P157: the first call with this ID still runs. "Try again" resends this request exactly as it was, since
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
                 Outcome.REFUSED -> when {
                     // b56 (review B1, S2): asked to slow down (a 429, or the phone's own hold): kept as waiting, sent later.
                     answer.slowDown -> keep(false, answer.sentence, null)
-                    code == "in_progress" -> {
-                        lost(true)
-                        onTrouble(com.example.erp.core.Requests.sentence(code))
-                    }
+                    code == "in_progress" -> if (!lost(true)) onTrouble(com.example.erp.core.Requests.sentence(code))
                     waits -> keep(true, Outbox.NOT_TAKEN_YET, null)
                     else -> {
-                        actions.outbox?.remove(request.id)
+                        actions.outbox?.remove(request.outboxId)
                         refused(draft, request, answer, code, onRefused)
                     }
                 }
                 Outcome.NOT_ALLOWED -> if (waits) keep(true, Outbox.NOT_TAKEN_YET, null) else {
-                    actions.outbox?.remove(request.id)
+                    actions.outbox?.remove(request.outboxId)
                     refused(draft, request, answer, code, onRefused)
                 }
                 Outcome.NOT_SIGNED_IN -> refused(draft, request, answer, code, onRefused)

@@ -265,10 +265,10 @@ internal fun forgetAttendanceDrafts() {
 
 /** The screens' actions against the server: saves run off the main thread and answer on it. */
 @Composable
-private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null): AttendanceActions {
+private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null, keeps: Boolean = key != null): AttendanceActions {
     val scope = rememberCoroutineScope()
-    // The outbox for one's own attendance only (the signed check-in); My team keeps nothing yet (the team piece).
-    val outbox = if (key != null) OutboxStore.of(LocalContext.current) else null
+    // The outbox for one's own attendance (the signed check-in) and, b90, My team's online marks (a lost answer, a pause).
+    val outbox = if (keeps) OutboxStore.of(LocalContext.current) else null
     return AttendanceActions(
         sign = sign,
         save = { id, action, method, args, done ->
@@ -366,7 +366,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     AutoRecover(!reading && facts?.let { team -> !team.online || team.sites == null || team.sites.orEmpty().any {
  it.shiftNow != null && team.teams[it.name] == null } } == true) { version++ }
     val senses = rememberPhoneSenses()
-    val actions = serverActions(server, sign, senses, refresh = { version++ })
+    val actions = serverActions(server, sign, senses, refresh = { version++ }, keeps = true)
     val scope = rememberCoroutineScope()
     val pages = EntryPages(
         entry = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.entry(name) }) } },

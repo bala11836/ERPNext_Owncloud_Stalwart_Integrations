@@ -660,13 +660,144 @@ class OutboxStoreTest {
         assertNull(trouble)
     }
 
+    /** b90 (cleanup 3.55): My team's online mark, as TeamScreen sends it: a request ID for the entry, a capture ID for the attempt. */
+    private val markPayload = """{"site":"SITE-A","shift":"S1","employee":"E1","request_id":"req-0000000000000002","capture_id":"cap-0000000000000003","attendance_status":"Present"}"""
+
+    private fun mark() = Unsent(
+        "mark|SITE-A|S1|2026-12-06|E1", "req-0000000000000002", "Mark attendance", Attendance.SAVE_CAPTURE, mapOf("payload" to markPayload),
+        "Worker One: present, Site A", doc = "mark|SITE-A|S1|2026-12-06|E1", captureId = "cap-0000000000000003",
+    )
+
+    private class Sent(val draft: AttendanceDraft, val trouble: String?, val kept: String?, val lostKept: Boolean, val saves: Int)
+
+    /** What sendOnce does with one answer to a team mark, wired as My team wires it (b90). */
+    private fun sendMark(request: Unsent, answer: com.example.erp.core.SaveResult, code: String? = null, outbox: OutboxStore? = store()): Sent {
+        var saves = 0
+        val actions = AttendanceActions(
+            sign = { _, done -> done(true, null) },
+            save = { _, _, _, _, done -> saves++; done(answer, code) },
+            place = { _ -> }, photo = { _, done -> done(null) }, refresh = {}, phoneSettings = null, outbox = outbox,
+            // Made on the test's wall clock, so its minutes run from there.
+            now = { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(wall), java.time.ZoneId.systemDefault()) },
+        )
+        var made = 0 // the first ID is the request's; any later one would be a new request
+        val draft = AttendanceDraft { if (made++ == 0) request.id else "req-a-new-one-000000" }.apply { id(request.key) }
+        var trouble: String? = null
+        var kept: String? = null
+        var lostKept = false
+        sendOnce(
+            draft, actions, request, sign = false, {}, { trouble = it }, { _, _ -> }, {}, onlineLimitMs = Outbox.onlineLimitMs(5),
+            onKept = { words -> kept = words ?: Outbox.KEPT_ONLINE }, onLostKept = { lostKept = true },
+        )
+        return Sent(draft, trouble, kept, lostKept, saves)
+    }
+
+    private fun result(outcome: com.example.erp.core.Outcome, sentence: String = "No answer came.", paused: Boolean = false) =
+        com.example.erp.core.SaveResult(outcome, sentence, com.example.erp.core.Trace("t", "x", 0, emptyList()), paused = paused)
+
+    private val savedMark = Reply.Answer(200, fields = mapOf("name" to "ATT-1", "state" to "Draft"))
+
+    /** b90: a lost answer is kept in the outbox under the capture ID, as tried, and never asks the supervisor to Try again. */
     @Test
-    fun aTeamMarkTappedDuringAPauseKeepsItsIdAndSaysTryAgainLater() {
-        val request = Unsent("mark|E1", "req-0000000000000002", "Mark attendance", Attendance.SAVE_CAPTURE, mapOf("payload" to "{}"), "Worker One")
-        val (draft, trouble, _) = sendPaused(request, null)
-        assertEquals("My team keeps no outbox: the screen's Try again, the same ID", request.id, draft.id(request.key))
-        assertNotNull("kept as unanswered, so Try again resends it", draft.unanswered)
-        assertEquals(com.example.erp.core.SignIn.PAUSED, trouble)
+    fun b90_aTeamMarkWithALostAnswerIsKeptAsTriedAndNeverWaitsForTryAgain() {
+        val request = mark()
+        val sent = sendMark(request, result(com.example.erp.core.Outcome.NO_CONNECTION))
+        val item = store().waiting.single()
+        assertEquals("kept under the key the server keeps it by", "cap-0000000000000003", item.id)
+        assertEquals("exactly what was sent", request.args, item.args)
+        assertTrue("it left the phone: request_status first", item.tried)
+        assertTrue(item.online)
+        assertTrue("the screen says it is kept", sent.lostKept)
+        assertNull("no Try again page", sent.draft.unanswered)
+        assertNull(sent.trouble)
+        assertEquals(1, sent.saves)
+    }
+
+    /** b90: the kept mark is asked first, then sent by itself once, unchanged, and told as a draft (never "sent"). */
+    @Test
+    fun b90_aKeptTeamMarkIsSentByItselfOnceUnchangedUnderTheSameIds() {
+        val request = mark()
+        sendMark(request, result(com.example.erp.core.Outcome.NO_CONNECTION))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 60_000, 3) }
+        val server = Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to savedMark)
+        flush(store(), server)
+        assertEquals("asked first, then sent", listOf(Requests.STATUS, Attendance.SAVE_CAPTURE), server.calls.map { it.first })
+        assertEquals("asked by its capture ID", mapOf("request_id" to "cap-0000000000000003"), server.calls[0].second)
+        assertEquals("the same payload: the same request ID and capture ID", request.args, server.calls[1].second)
+        assertTrue(store().waiting.isEmpty())
+        assertEquals("Saved as a draft: Worker One: present, Site A. Not sent for approval yet.", store().told.single().sentence)
+        flush(store(), server)
+        assertEquals("never sent twice", 1, server.count(Attendance.SAVE_CAPTURE))
+    }
+
+    /** b90: a lost mark the server already has is never sent again. */
+    @Test
+    fun b90_aLostTeamMarkTheServerHasIsNotSentAgain() {
+        sendMark(mark(), result(com.example.erp.core.Outcome.NO_CONNECTION))
+        val server = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done")), Attendance.SAVE_CAPTURE to savedMark)
+        flush(store(), server)
+        assertEquals(0, server.count(Attendance.SAVE_CAPTURE))
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
+    /** b90, P216: a mark tapped during a pause is kept, not tried, said so, and sent by itself when the pause ends. */
+    @Test
+    fun b90_aTeamMarkTappedDuringAPauseIsKeptNotTriedAndSentWhenThePauseEnds() {
+        val request = mark()
+        val sent = sendMark(request, result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)
+        val item = store().waiting.single()
+        assertEquals("cap-0000000000000003", item.id)
+        assertFalse("nothing was done: not tried", item.tried)
+        assertEquals(Outbox.PAUSED_KEPT, sent.kept)
+        assertNull(sent.draft.unanswered)
+        assertNull(sent.trouble)
+        val server = Server(Attendance.SAVE_CAPTURE to savedMark)
+        flush(store(), server)
+        assertEquals("not tried: sent without asking first", listOf(Attendance.SAVE_CAPTURE), server.calls.map { it.first })
+        assertEquals(request.args, server.calls.single().second)
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** b90, OB8: past its place's minutes a kept mark is not sent, and the supervisor is told plainly. */
+    @Test
+    fun b90_aKeptTeamMarkPastItsMinutesEndsWithHonestWords() {
+        sendMark(mark(), result(com.example.erp.core.Outcome.NO_CONNECTION))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        val server = Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to savedMark)
+        flush(store(), server)
+        assertEquals("asked, never sent again", 0, server.count(Attendance.SAVE_CAPTURE))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals("Worker One: present, Site A: no answer came in time, so it was not sent again. Mark the worker again.", store().told.single().sentence)
+    }
+
+    /** b90: a lasting refusal when it is sent later is told in the mark's own words and cleared. */
+    @Test
+    fun b90_aKeptTeamMarkRefusedLaterIsToldAndCleared() {
+        sendMark(mark(), result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)
+        val server = Server(Attendance.SAVE_CAPTURE to Reply.Answer(403, "Outside", mapOf("code" to "outside_fence")))
+        flush(store(), server)
+        assertTrue(store().waiting.isEmpty())
+        assertFalse(store().told.single().ok)
+        assertEquals(1, server.count(Attendance.SAVE_CAPTURE))
+    }
+
+    /** b90: kept twice (a second tap of the same attempt) is still one item. */
+    @Test
+    fun b90_theSameAttemptKeptTwiceIsOneItem() {
+        sendMark(mark(), result(com.example.erp.core.Outcome.NO_CONNECTION))
+        sendMark(mark(), result(com.example.erp.core.Outcome.NO_CONNECTION))
+        assertEquals(1, store().waiting.size)
+    }
+
+    /** Where no outbox is wired (a stand-in), a paused mark keeps its ID for Try again, as before. */
+    @Test
+    fun withoutAnOutboxAPausedTeamMarkKeepsItsIdForTryAgain() {
+        val request = mark()
+        val sent = sendMark(request, result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED, outbox = null)
+        assertEquals("the same ID", request.id, sent.draft.id(request.key))
+        assertNotNull("kept as unanswered, so Try again resends it", sent.draft.unanswered)
+        assertEquals(com.example.erp.core.SignIn.PAUSED, sent.trouble)
         assertTrue(store().waiting.isEmpty())
     }
 

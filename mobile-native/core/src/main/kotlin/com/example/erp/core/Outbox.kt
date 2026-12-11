@@ -61,6 +61,9 @@ package com.example.erp.core
  * |      | check-in or check-out (b75)              | ("waiting for signal" without signal), no Try again, no Discard; once |
  * |      |                                          | sent: "Check-in sent (made at 08:57)." on the time it was made; closed|
  * |      |                                          | with other words: those (check-out alike)                             |
+ * | OB14 | My team's online mark (`save_capture`)   | b90: as OB8 under its `capture_id`: kept its place's minutes, asked   |
+ * |      | whose answer was lost, or held by a pause| `request_status` first when tried, sent unchanged; told "Saved as a   |
+ * |      | or a slow-down                           | draft" (never "sent"); past its minutes "Mark the worker again"       |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | OB11 | an offline own check-in or check-out     | `in_progress` past its one day (I8, OF-1): closed, "may already be    |
@@ -180,7 +183,9 @@ object Outbox {
         Route("C7", Tasks.ACT, "done", SendClass.QUEUE, true, "as C5, by the task's own person"),
         Route("C8", SignIn.REGISTER_PHONE, null, SendClass.QUEUE, false, "sent again by itself at every start answer until taken (Account); never written to the phone: the alert address stays in memory"),
         Route("C9", CrashReport.METHOD, null, SendClass.QUEUE, false, "kept by Crashes for the next start with a connection, its own report ID"),
-        Route("C10", Attendance.SAVE_CAPTURE, null, SendClass.QUEUE, false, "the team piece (`face_sync`, `Checking`), not this one: until then nobody is marked without a connection"),
+        // b90 (cleanup 3.55): only My team's online mark whose answer was lost, or that a pause or a slow-down held, kept
+        // as an online item (OB8, under its `capture_id`); without signal the team marks go by `face_sync` (C12).
+        Route("C10", Attendance.SAVE_CAPTURE, null, SendClass.QUEUE, true, "an online mark whose answer was lost, or held by a pause or a slow-down (b90): kept its place's minutes under its `capture_id`, asked `request_status` first, sent unchanged; without signal the team piece (`face_sync`, C12)"),
         Route("C11", Attendance.SUBMIT, null, SendClass.QUEUE, false, "the team piece, with C10"),
         Route("C12", FACE + "face_sync", null, SendClass.QUEUE, true, "team marks without signal (b38): one item per capture, the photo in its own sealed file (TeamMarks), its answer read per capture"),
         Route("C13", Approvals.REVIEW, null, SendClass.NEVER, false, "a decision (approve, reject)"),
@@ -283,6 +288,8 @@ object Outbox {
         item.online && item.method == Attendance.CHECK_IN -> "${item.what}: no answer came in time, so it was not sent again. Check in again."
         item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
         item.method == Attendance.CHECK_IN || item.method == Attendance.CHECK_OUT -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your approver to record the day."
+        // b90: a team mark made online: no answer within its place's minutes.
+        item.online && item.method == Attendance.SAVE_CAPTURE -> "${item.what}: no answer came in time, so it was not sent again. Mark the worker again."
         item.method == TeamOffline.SYNC -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your project manager to record the day."
         else -> "${item.what}: saved on this phone too long ago, so it was not sent. Do it again."
     }
@@ -304,6 +311,9 @@ object Outbox {
         return at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs || now.sinceBootMs - at.sinceBootMs >= limit
     }
 
+    /** OB8, OB12: the saves kept online after a lost answer, a pause or a hold: one's own check-in and check-out, a team mark (b90). */
+    val ONLINE_KEPT = setOf(Attendance.CHECK_IN, Attendance.CHECK_OUT, Attendance.SAVE_CAPTURE)
+
     /** OB12: how long before an online item's minutes end it is sent whatever a hold or a park says. */
     const val LAST_CALL_MS = 60_000L
 
@@ -312,7 +322,7 @@ object Outbox {
      * other item, or one already past its minutes (OB8 settles it).
      */
     fun lastCallInMs(item: Pending, now: ClockMark): Long? {
-        if (!item.online || (item.method != Attendance.CHECK_IN && item.method != Attendance.CHECK_OUT) || onlinePast(item, now)) return null
+        if (!item.online || item.method !in ONLINE_KEPT || onlinePast(item, now)) return null
         val left = item.limitMs!! - (now.sinceBootMs - item.mark!!.sinceBootMs)
         return maxOf(0L, left - LAST_CALL_MS)
     }
@@ -337,6 +347,7 @@ object Outbox {
     fun maybeSavedWords(item: Pending): String = when (item.method) {
         Attendance.CHECK_OUT -> "This check-out may already be saved. Look at My days before you check out again."
         Attendance.CHECK_IN -> "This check-in may already be saved. Look at My days before you check in again."
+        Attendance.SAVE_CAPTURE -> "${item.what}: it may already be saved. Look at the team list before you mark again."
         HR + "self_correct" -> "${item.what}: it may already be saved. Look at My days before you do it again."
         else -> "${item.what}: it may already be saved. Look at the task before you do it again."
     }
@@ -385,11 +396,14 @@ object Outbox {
     }
 
     /** I4: what `request_status` said `done` means. */
-    fun doneWords(item: Pending): String = "Sent: ${item.what}. The company system already had it."
+    fun doneWords(item: Pending): String = if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
+
+    /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
+    private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
-        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, "Sent: ${item.what}.", ok = true))
+        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)
@@ -438,7 +452,7 @@ object Outbox {
         if (code == "not_allowed" || Requests.sentence(code) != null || lateRefusal(code) != null) return true
         return when (method) {
             // Attendance's own refusal falls back to the server's sentence only for a code it does not know.
-            Attendance.CHECK_IN, Attendance.CHECK_OUT -> Attendance.refusal(code, "").sentence.isNotEmpty()
+            Attendance.CHECK_IN, Attendance.CHECK_OUT, Attendance.SAVE_CAPTURE -> Attendance.refusal(code, "").sentence.isNotEmpty()
             Tasks.ADD, Tasks.ACT -> Tasks.refusal(code).code != RefusalCode.UNKNOWN
             else -> false
         }
@@ -448,6 +462,7 @@ object Outbox {
     fun refusalWords(method: String, code: String?, sentence: String): String = when (method) {
         Attendance.CHECK_IN -> Attendance.refusal(code, sentence).sentence
         Attendance.CHECK_OUT -> Attendance.refusal(code, sentence, doing = Doing.CHECK_OUT).sentence
+        Attendance.SAVE_CAPTURE -> Attendance.refusal(code, sentence, doing = Doing.MARK).sentence
         Tasks.ADD, Tasks.ACT -> lateRefusal(code) ?: Requests.sentence(code) ?: if (code == null) sentence else Tasks.refusal(code).sentence
         else -> lateRefusal(code) ?: sentence
     }

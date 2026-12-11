@@ -1473,6 +1473,38 @@ class AttendanceScreensTest {
         assertNotEquals(drafts, "cap-0000000000000009")
     }
 
+    /**
+     * b90 (cleanup 3.55; MD, 9 Dec: "automatic, no human retry"): with the outbox, a lost team mark is kept under its
+     * capture ID and said so; no Try again, and the worker is not offered again while it waits (never a second ID).
+     */
+    @Test
+    fun b90_aLostTeamMarkIsKeptInTheOutbox_noTryAgain_andTheWorkerIsNotMarkedTwice() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val script = Script(Reply.NoConnection("no signal", sent = true), outbox = box)
+            showTeam(script, team(one, site = faceSite))
+            tap("Worker One")
+            tap("Present")
+            tap("Take the worker's photo")
+            tap("Save as a draft")
+            shown(LOST_KEPT)
+            absent("Try again")
+            absent("No answer yet")
+            val capture = org.json.JSONObject(script.sent.single().args["payload"]!!).getString("capture_id")
+            val item = box.waiting.single()
+            assertEquals("kept under its capture ID", capture, item.id)
+            assertEquals("exactly what was sent", script.sent.single().args, item.args)
+            assertTrue(item.tried)
+            shown(WAITING_TO_SEND)
+            cannotBeTapped("Worker One")
+            assertEquals("sent once from the screen", 1, script.sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     @Test
     fun p155_k15_aHandMarkSavedThroughTryAgain_countsOnce_andACorrectionNever() {
         val script = Script(Reply.NoConnection("no signal"), drafted)

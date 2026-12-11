@@ -1844,6 +1844,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(queued, [
             ('Attendance.CHECK_IN', 'null'), ('Attendance.CHECK_OUT', 'null'), ('Tasks.ADD', 'null'),
             ('Tasks.ACT', '"start"'), ('Tasks.ACT', '"wait"'), ('Tasks.ACT', '"done"'),
+            # C10 (b90, cleanup 3.55): My team's online mark after a lost answer or a pause, kept under its capture ID.
+            ('Attendance.SAVE_CAPTURE', 'null'),
             # C12 (b38): a team mark taken without signal, sent later by its capture ID only.
             ('FACE + "face_sync"', 'null'),
         ])

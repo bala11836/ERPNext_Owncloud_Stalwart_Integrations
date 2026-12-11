@@ -109,6 +109,21 @@ class OutboxTest {
         assertEquals("Check out at Site A: no answer came in time, so it was not sent again. Check out again.", Outbox.tooOldWords(lost.copy(method = Attendance.CHECK_OUT, what = "Check out at Site A")))
     }
 
+    /** OB14 (b90): a team mark kept online: its own words (a draft, never "sent"), its minutes, its last call, its refusals. */
+    @Test
+    fun ob14_aTeamMarkKeptOnlineHasItsOwnWordsAndMinutes() {
+        val at = ClockMark(t0, 50_000, 3)
+        val mark = item().copy(method = Attendance.SAVE_CAPTURE, what = "Worker One: present, Site A", online = true, limitMs = Outbox.onlineLimitMs(10), mark = at)
+        assertEquals("Worker One: present, Site A: no answer came in time, so it was not sent again. Mark the worker again.", Outbox.tooOldWords(mark))
+        assertEquals("Saved as a draft: Worker One: present, Site A. Not sent for approval yet. The company system already had it.", Outbox.doneWords(mark))
+        assertEquals("Worker One: present, Site A: it may already be saved. Look at the team list before you mark again.", Outbox.maybeSavedWords(mark))
+        val saved = Outbox.settle(mark, result(Outcome.SAVED), null) as Settled.Done
+        assertEquals("Saved as a draft: Worker One: present, Site A. Not sent for approval yet.", saved.told.sentence)
+        assertEquals(9 * 60_000L, Outbox.lastCallInMs(mark, at))
+        assertTrue("a refusal the app has words for clears it", Outbox.lasting(Attendance.SAVE_CAPTURE, "outside_fence"))
+        assertFalse("an unknown code keeps it", Outbox.lasting(Attendance.SAVE_CAPTURE, "something_new"))
+    }
+
     /** OB12 (b56 review B1): an own online check-in or check-out goes at the latest a minute before its minutes end. */
     @Test
     fun ob12_anOnlineCheckInGoesAMinuteBeforeItsMinutesEndWhateverAHoldSays() {
@@ -306,7 +321,9 @@ class OutboxTest {
     fun c_queue_ownWorkThatTheServerTakesLate() {
         val queue = Outbox.ROUTES.filter { it.sendClass == SendClass.QUEUE }.map { it.row }
         assertEquals((1..12).map { "C$it" }, queue)
-        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7", "C12"), Outbox.ROUTES.filter { it.wired }.map { it.row })
+        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7", "C10", "C12"), Outbox.ROUTES.filter { it.wired }.map { it.row })
+        // b90: My team's online mark, kept after a lost answer or a pause.
+        assertTrue(Outbox.keeps(Attendance.SAVE_CAPTURE))
         assertTrue(Outbox.keeps(Attendance.CHECK_IN))
         assertTrue(Outbox.keeps(Attendance.CHECK_OUT))
         // L1 (OUT-1, owner 6 Dec; contract cc5065183fe5): the person's own task writes are late saves.
@@ -314,7 +331,7 @@ class OutboxTest {
         for (step in listOf("start", "wait", "done")) assertTrue(step, Outbox.keeps(Tasks.ACT, step))
         assertEquals("a late save, but no screen calls it", SendClass.QUEUE, Outbox.classOf("erpnext_drive_integrations.custom_hr.api.self_correct"))
         // Kept elsewhere or by the next piece, not in this outbox today.
-        for (later in listOf(Attendance.SAVE_CAPTURE, Attendance.SUBMIT, SignIn.REGISTER_PHONE, CrashReport.METHOD)) {
+        for (later in listOf(Attendance.SUBMIT, SignIn.REGISTER_PHONE, CrashReport.METHOD)) {
             assertEquals(later, SendClass.QUEUE, Outbox.classOf(later))
             assertFalse(later, Outbox.keeps(later))
         }

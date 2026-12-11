@@ -150,8 +150,9 @@ private fun stateLine(state: EntryState) = when (state) {
  * marked); a mark is a draft and is not signed; sending is for other people, so it is always signed with the
  * fingerprint, once for the whole sheet (A7), and where each entry went is the server's answer (the engineer where
  * the site has that check, otherwise the approver); a rejected entry (and an older returned one) is final: there is
- * no return for correction (P155). Every save carries its request ID; a mark that got no answer is locked to "Try again" and
- * "Discard". Without a connection nothing is marked or sent. Tablet (wide): the team on the left, the worker or the
+ * no return for correction (P155). Every save carries its request ID; a mark that got no answer, or that a pause or a
+ * slow-down held, is kept in the outbox under its capture ID and sent by itself (b90, cleanup 3.55); only where the outbox
+ * cannot take it is it locked to "Try again" and "Discard". Without a connection nothing is sent now. Tablet (wide): the team on the left, the worker or the
  * entry on the right.
  *
  * Always by face (P155): "Mark by face" and "Faces of the team" (which opens [openFaces], the server's Faces screen,
@@ -216,9 +217,19 @@ fun TeamScreen(
     run.phone = offline?.phone.takeIf { offlineOpen }
     // The person's marks saved on this phone (shown with and without signal).
     val saved = siteFaces?.offline?.rows.orEmpty()
+    // b90: the online marks the outbox holds (a lost answer, a pause, a slow-down), by the screen's key of each.
+    val keptKeys = actions.outbox?.waiting.orEmpty().filter { it.method == Attendance.SAVE_CAPTURE }.map { it.key }.toSet()
+    // b90: once the outbox let one go (sent, or told otherwise), the team is read again, so the row shows the server's state.
+    var keptBefore by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(keptKeys) {
+        if (!keptKeys.containsAll(keptBefore)) actions.refresh()
+        keptBefore = keptKeys
+    }
     val markAction = { target: TeamWorker ->
         // X10: a worker saved on this phone for this site and shift, waiting or checking, is not marked twice.
         saved.firstOrNull { it.open && it.employee == target.employee && it.site == site?.name && it.shift == site?.shiftNow }?.let { null to it.words }
+            // b90: nor one whose online mark waits in the outbox: it is sent by itself under its own ID.
+            ?: (null to WAITING_TO_SEND).takeIf { site != null && markKey(site.name, site.shiftNow, sheet?.attendanceDate, target.employee) in keptKeys }
             ?: Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped, facts.marks)
     }
     // Why this worker cannot be marked present here (P155), or null: the face part first, then the server path.
@@ -251,10 +262,24 @@ fun TeamScreen(
         readPlace()
     }
 
-    fun send(request: Unsent, done: () -> Unit) {
+    /** [onward]: where the screen goes once the outbox took the mark (b90); [done]: once the server saved it. */
+    fun send(request: Unsent, onward: () -> Unit, done: () -> Unit) {
         refusal = null
+        // b90 (cleanup 3.55): kept in the outbox under its capture ID and sent by itself; the screen says so and goes on.
+        val kept = { words: String ->
+            draft.forget("capture|${request.key}")
+            // T31: a hand mark counts for K15 once it is kept (it is sent by itself; counting early never undercounts).
+            Attendance.handMarkedEmployee(request.args)?.let { siteFaces?.handMarked?.invoke(it) }
+            trouble = null
+            noteKind = StatusKind.WAIT
+            note = "${request.what}. $words"
+            onward()
+        }
         sendOnce(
             draft, actions, request, sign = false, { sending = it }, { trouble = it },
+            onlineLimitMs = com.example.erp.core.Outbox.onlineLimitMs(settings.locationMaxAgeMinutes),
+            onKept = { words -> kept(words ?: com.example.erp.core.Outbox.KEPT_ONLINE) },
+            onLostKept = { kept(LOST_KEPT) },
             onRefused = { answer, code ->
                 // A refused attempt is over: the corrected one is a new attempt for the same entry.
                 draft.forget("capture|${request.key}")
@@ -292,19 +317,23 @@ fun TeamScreen(
             }
             return
         }
-        val key = "mark|${at.name}|$shift|${team.attendanceDate}|${target.employee}"
+        val key = markKey(at.name, shift, team.attendanceDate, target.employee)
         val id = draft.id(key)
         val fields = Attendance.markFields(at.name, shift, target, form, fix, photo, id, draft.id("capture|$key"), facts.clockOffsetS, faceMark)
         val what = "${target.employeeName}: ${if (form.present == true) "present" else "absent"}, ${at.label}"
         val byHand = form.present == true && faceMark?.handMark == true
-        send(Unsent(key, id, "Mark attendance", Attendance.SAVE_CAPTURE, Attendance.payload(fields), what)) {
+        // b90: the document (I7) is the worker's day here; the outbox keeps it under its capture ID.
+        val onward = {
+            val next = Attendance.nextToMark(team, target.employee, facts.employee)?.takeIf { markAction(it).first == WorkerAction.MARK }
+            if (next != null) openMark(next) else list()
+        }
+        send(Unsent(key, id, "Mark attendance", Attendance.SAVE_CAPTURE, Attendance.payload(fields), what, doc = key, captureId = draft.id("capture|$key")), onward) {
             // K15 counts saved hand marks only (counted in send(), T31).
             val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration)
             noteKind = StatusKind.OK
             note = "Saved for ${target.employeeName} as a draft." + (if (byHand) " Marked by hand: waiting for the project manager." else "") + " Not sent yet." +
                 (if (reregister) " ${target.employeeName} has had ${settings.handMarksBeforeReregistration} or more hand marks in 7 days: the face must be registered again." else "")
-            val next = Attendance.nextToMark(team, target.employee, facts.employee)?.takeIf { markAction(it).first == WorkerAction.MARK }
-            if (next != null) openMark(next) else list()
+            onward()
         }
     }
 
@@ -384,7 +413,7 @@ fun TeamScreen(
         }
         UnansweredView(
             unanswered, trouble, sending, facts.online, signed = false, checkWhere = "the team list", onBack = onLeave, lost = lost,
-            onRetry = { send(unanswered) { noteKind = StatusKind.OK; note = "Saved as a draft. Not sent yet."; list() } },
+            onRetry = { send(unanswered, ::list) { noteKind = StatusKind.OK; note = "Saved as a draft. Not sent yet."; list() } },
             onDiscard = {
                 draft.forget("capture|${unanswered.key}")
                 draft.discard()
@@ -458,7 +487,7 @@ fun TeamScreen(
         val detail: (@Composable () -> Unit)? = when {
             view == TeamView.MARK && site != null && sheet != null && shift != null && worker != null -> ({
                 MarkView(
-                    worker, site, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions, team, run, presentBlocked(worker), offlineOpen,
+                    worker, site, form, photo, place, facts.online, note, noteKind, wide, trouble, refusal, sending, actions, team, run, presentBlocked(worker), offlineOpen,
                     reregister = siteFaces?.reregister?.takeIf { siteFaces.face(worker.employee) == WorkerFace.REGISTERED && Attendance.mayAskReregistration(worker, facts.user, site) },
                     // A late answer for a worker no longer open (a tablet, Back) is dropped.
                     onForm = { form = it }, onPhoto = { who, shot, mark -> if (who == openWorker) { photo = shot; faceMark = mark } }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
@@ -509,6 +538,15 @@ fun TeamScreen(
         }
     }
 }
+
+/** The draft's key of one worker's mark for a site, a shift and a day (also the outbox's key and document, b90). */
+internal fun markKey(site: String, shift: String?, day: java.time.LocalDate?, employee: String) = "mark|$site|$shift|$day|$employee"
+
+/** b90: a worker whose online mark waits in the outbox. */
+internal const val WAITING_TO_SEND = "saved on this phone, waiting to send"
+
+/** b90 (cleanup 3.55): a team mark whose answer was lost, kept in the outbox; asked first, then sent by itself. */
+internal const val LOST_KEPT = "No answer came, so it is saved on this phone. It is checked and sent by itself in the next few minutes while the app is open, and only once."
 
 /** Walk R11: a search that finds nobody says so, with what was typed. */
 internal fun noMatch(search: String) = "No worker matches \"${search.trim()}\"."
@@ -638,7 +676,7 @@ private fun SavedMarks(saved: List<MarkRow>, onDismiss: (String) -> Unit) {
 
 @Composable
 private fun MarkView(
-    worker: TeamWorker, site: TeamSite, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
+    worker: TeamWorker, site: TeamSite, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, noteKind: StatusKind, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
     actions: AttendanceActions, team: List<FaceWho>, run: CaptureRun, noPresent: String?,
     /** X1: without signal, kept on this phone (present only, X11; no machine or remarks: `face_sync` takes neither). */
     offline: Boolean,
@@ -651,7 +689,8 @@ private fun MarkView(
     val state = EntryState.of(worker.state)
     // Beside the list (tablet) the way back is the list's; here "Do not save" closes the worker.
     TopBar(onBack = onBack.takeIf { !wide })
-    if (note != null) Notice(StatusKind.OK, note)
+    // b90: a mark kept in the outbox is a wait, never OK.
+    if (note != null) Notice(noteKind, note)
     Text(worker.employeeName, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text(listOfNotNull(worker.designation, worker.department?.takeIf { it != worker.designation }, site.label).joinToString(", "), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     if (worker.entry != null) Status(attendanceKind(state.tone), stateLine(state))

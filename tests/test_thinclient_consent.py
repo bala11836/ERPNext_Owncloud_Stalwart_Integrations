@@ -73,6 +73,7 @@ class Consent(unittest.TestCase):
         self.log = os.path.join(self.tmp.name, 'support-log.jsonl')
         self.screen = gate_module.Screen()
         self.shares = []
+        self.desks = []
 
     def person(self, **kw):
         ours, theirs = socket.socketpair()
@@ -91,7 +92,7 @@ class Consent(unittest.TestCase):
             self.screen, {'consent_timeout_seconds': timeout, 'max_session_minutes': 5}, 'thinclient-a1b2c3',
             whois_fn=lambda ip: {'node': 'admin-laptop', 'user': 'admin@example.com', 'address': ip},
             share_fn=share, record_fn=lambda e: gate_module.record(e, self.log),
-            connect_fn=lambda _path: wayvnc_side)
+            connect_fn=lambda _path: wayvnc_side, desk_fn=lambda: self.desks.append('desk'))
 
     def entries(self):
         with open(self.log, encoding='utf-8') as handle:
@@ -129,6 +130,7 @@ class Consent(unittest.TestCase):
         entry = self.gate().handle(admin_gate_end, '100.100.0.9')
         self.assertEqual(entry['answer'], 'decline')
         self.assertEqual(self.shares, [])
+        self.assertEqual(self.desks, ['desk'], 'P219: the Desk comes to the front before the prompt')
         admin.settimeout(2)
         self.assertEqual(admin.recv(10), b'', 'the connection is closed')
 
@@ -146,6 +148,7 @@ class Consent(unittest.TestCase):
         entry = self.gate().handle(admin_gate_end, '100.100.0.9')
         self.assertEqual(entry['answer'], 'nobody')
         self.assertEqual(self.shares, [])
+        self.assertEqual(self.desks, [], 'nobody to show the Desk to')
 
     def test_a_second_request_while_one_runs_is_refused(self):
         self.person(answer=None)

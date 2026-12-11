@@ -7816,3 +7816,97 @@ check themselves in keep their existing workflows.
   `docs/sop/thin-client-image.md` ("Set a PC up from a stick"), guide `docs/guides/thin-clients.md`, the module README,
   register THINCLIENT-7 and THINCLIENT-8; tests `tests/test_thinclient_install.py`, `test_thinclient_desktop.py`.
   AI-assisted by Claude Code.
+
+### Thin client: the "Web" app, thin-client side, without the compositor (P219, 10 December 2026)
+
+- **Why (owner):** some work is done on outside sites (the income tax, GST and e-way bill portals) that must not run
+  in the Desk's browser; the thin client should open them in a separate, locked-down browser from the Desk bar, with
+  files passing to and from Drive. Owner's "go" for the build on 10 December 2026.
+- **Decision (owner: "go"):**
+  - a second Chromium as its own user (`tcweb`) in a systemd sandbox, with its own policy folder (the sites' hosts
+    only), its profile and a handover folder in memory, and a firewall rule for its user: name lookups and the outside
+    world on `web.ports`, never this machine, the office networks or the private network;
+  - a root service (`thinclient-web-ctl`) owns the session, the files, the firewall rule, the browser's unit and the
+    wipe; the Desk calls a helper on 127.0.0.1:8768 (the kiosk user), which answers only the Desk's origin, the
+    kiosk user's sockets, the right Host and a token made at every kiosk start that the kiosk's own extension gives to
+    the Desk's page; the Desk's start address carries `thinclient=1`;
+  - operational choices are signed settings with defaults and ranges: `web.sites` (empty: off; never the Desk's own
+    domains), `web.idle_minutes` 15 (5 to 240), `web.save_seconds` 60 (10 to 300), `web.handover_mb` 256 (32 to 1024),
+    `web.memory_max_mb` 1200 (400 to 3000), `web.ports` 80 and 443, `web.pdf_download` true; the `web` group is left
+    out of the signed file at its defaults, so older images still take it;
+  - every user of a thin client; idle means no input in the Web window; saved downloads stay until Close or the wipe;
+    PDFs are downloaded; one second window only to an allowed address, never a tab; no extra shortcut; copy and paste
+    both ways; the security-context launcher in the first version (with the compositor);
+  - the window side is behind one small interface (`tcwindow.py`); with cage the Web app is unavailable. The
+    compositor that replaces cage waits for the owner's written choice (recommended: sway; alternative: labwc).
+    **Replaced 11 December 2026:** the owner chose sway (next entry).
+- **Replaces:** nothing (new). The kiosk's extension now also passes the token; the extension's way back to the Desk
+  carries `thinclient=1`.
+- **Not yet:** the compositor, the Web bar and the security-context launcher (built with sway, next entry); testing on
+  the test VM's virtual PC. Other addresses the three sites need (their login, captcha and payment pages) are added
+  with the owner's approval, by an over-the-air settings update.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py`, `tcweb.py`, `tcwindow.py`,
+  `rootfs/usr/local/sbin/thinclient-web-ctl`, `thinclient-web-helper`, `thinclient-consent-host`,
+  `rootfs/etc/systemd/system/thinclient-web*.service`, `thinclient-kiosk.service`, `rootfs/usr/local/bin/thinclient-web-browser`,
+  `rootfs/usr/share/thinclient/web/`, `web-extension/`, `consent-extension/`, `templates/thinclient-browser.template`,
+  `thinclient.py`, `customize.sh`; tests `test_thinclient_web.py`; guide `docs/guides/thin-clients.md` (section 7),
+  SOP `docs/sop/thin-client-image.md` ("The Web app's sites"), the module README; register THINCLIENT-9. AI-assisted
+  by Claude Code.
+
+
+### Thin client: sway replaces cage; the Web app's workspaces, bar and security context (P219, 11 December 2026)
+
+- **Why (owner):** the Web app needs a second window beside the Desk, and cage shows one window only. The owner chose
+  sway on 11 December 2026 ("go 1"), after being told that sway's last release (1.12, 25 May 2026) is older than the
+  three months the tool rules ask for; that point is accepted by the owner and recorded in the private records with
+  its correction. labwc stays the alternative on record: its Debian 13 package (0.8.3-1) depends on Xwayland, and it
+  needs waybar and wlrctl for the bar and the switching. cage is retired.
+- **Licence:** sway, swayidle and swaybg are MIT (their LICENSE files, sway's at tag 1.10.1, read 11 December 2026):
+  commercial use and our branding allowed; the notices stay in the image (`/usr/share/doc/*/copyright`).
+- **Pinned:** the Debian 13 packages from the image's snapshot `20261201T000000Z` (trixie main; trixie-security at
+  that snapshot has none of them): sway 1.10.1-2 (with swaybar), swayidle 1.8.0-1, swaybg 1.2.1-1 (pulled in by
+  sway), libwlroots-0.18 0.18.2-3. Nothing is pulled in from Xwayland any more (cage's package depended on it).
+- **Advisories checked (11 December 2026):** security-tracker.debian.org (source packages sway, swayidle, swaybg,
+  wlroots), OSV (`Debian:13`) and GitHub's advisories for swaywm/sway: none open for sway 1.10.1-2, swayidle 1.8.0-1
+  or swaybg 1.2.1-1. wlroots 0.18.2-3: **CVE-2026-121604** open (an out-of-bounds read in `xwayland/xwm.c`, fixed in
+  0.20.2; Debian lists trixie as vulnerable, no severity given). It needs X11 clients through Xwayland: the image has
+  no Xwayland and sway runs with `xwayland disable`, and the build stops if the package is installed. Disposition: not
+  reachable in our image; re-checked at every snapshot move (SOP).
+- **Decision:**
+  - sway runs the kiosk (`thinclient-kiosk.service`, user `kiosk`, the same PAM session and console settings) with our
+    configuration only: no key bindings at all (no workspace switch, reload or exit by key), `srvrkeys:none`
+    (Ctrl+Alt+F1 to F12 never switch consoles), no Xwayland, no sway messages; the Desk's workspace first. Without Web
+    sites the screen is as before: the Desk alone, no bar;
+  - the Desk and the Web app are two workspaces; the bar "web" ("← Desk", "Close", from `thinclient-web-bar`) is
+    invisible except on the Web workspace; `thinclient-web-ctl` switches over sway's IPC socket at
+    `/run/thinclient-sway/ipc.sock`;
+  - every new window is placed by the user its program runs as (the Web user's to the Web workspace and never full
+    screen, the kiosk's to the Desk, anything else closed), because sway 1.10.1 has no criteria for the security
+    context; `FullscreenAllowed: false` in the Web policy as well;
+  - the Web browser connects through its own Wayland socket registered with `wp_security_context_manager_v1` (no
+    screen capture, fake input, background clipboard or window list), written against the Wayland wire protocol with
+    Python's standard library (`tcwayland.py`), so no package is added; the socket accepts only while the session
+    lives;
+  - swayidle tells `thinclient-web-ctl` after 30 seconds without input and when someone is back; the idle time counts
+    from the last input;
+  - with sites, the kiosk browser is never slowed while hidden (`--disable-backgrounding-occluded-windows`,
+    `--disable-renderer-backgrounding`, `--disable-background-timer-throttling`), so the Desk keeps saving downloads;
+  - a support request brings the Desk to the front before the consent prompt;
+  - the virtual PC has no GPU: the test profile sets `boot.software_render` (`WLR_RENDERER=pixman`), which the check
+    refuses without `boot.serial_log`. Real thin clients get no renderer setting: wlroots picks one itself and falls
+    back to the processor on a PC without a working graphics driver.
+- **Also decided by the owner (11 December 2026):** digital signature (DSC) filing stays on a normal PC (a USB token
+  and its signer program cannot work on a thin client); thin clients file with Aadhaar OTP or EVC. Thin clients never
+  reach SMB shares or the office network; files reach them through Drive (people already have their department's
+  space).
+- **Replaces:** cage as the kiosk compositor (P166, 2 December 2026) and the "compositor waits for the owner" line of
+  the previous entry.
+- **Not yet:** testing on the test VM's virtual PC (the list is in the thin-client guide, section 7), then on a real
+  thin client (its graphics with sway, two screens).
+- **Where:** `integrations/thinclient/rootfs/usr/share/thinclient/sway/config`, `thinclient-kiosk.service`,
+  `thinclient-web.service`, `rootfs/usr/local/lib/thinclient/tcwindow.py`, `tcwayland.py`, `tcsettings.py`,
+  `rootfs/usr/local/sbin/thinclient-web-ctl`, `thinclient-web-bar`, `thinclient-vnc-gate`, `thinclient-vnc`,
+  `thinclient.py`, `customize.sh`; tests `test_thinclient_sway.py`, `test_thinclient_web.py`, `test_thinclient.py`,
+  `test_thinclient_consent.py`; `docs/open-source.json` (sway adopted, labwc considered, cage retired); guide
+  `docs/guides/thin-clients.md` (section 7), SOP `docs/sop/thin-client-image.md`, the module README; register
+  THINCLIENT-10 (THINCLIENT-1's cage part replaced). AI-assisted by Claude Code.

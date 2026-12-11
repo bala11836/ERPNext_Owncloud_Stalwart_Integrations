@@ -53,6 +53,19 @@ in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$
 in_root usermod --lock --shell /usr/sbin/nologin root
 mkdir -p "$root/home/kiosk/Downloads"; in_root chown kiosk:kiosk /home/kiosk/Downloads; chmod 700 "$root/home/kiosk/Downloads"
 
+echo "== the Web app (P219): its own user, no home, no shell; its services (off while the settings list no sites)"
+chmod 755 "$root/usr/local/sbin/thinclient-web-ctl" "$root/usr/local/sbin/thinclient-web-helper" \
+  "$root/usr/local/bin/thinclient-web-browser" "$root/usr/local/sbin/thinclient-web-bar"
+chmod 644 "$root/usr/share/thinclient/sway/config"
+# sway (owner, 11 December 2026) runs without Xwayland: an X11 program would bypass the Web browser's security context.
+if in_root dpkg-query -W -f='${Status}' xwayland 2>/dev/null | grep -q 'install ok installed'; then
+  echo "customize.sh: xwayland must not be in the image (sway runs with xwayland disable)" >&2; exit 1
+fi
+in_root useradd --system --user-group --no-create-home --home-dir /home/tcweb --shell /usr/sbin/nologin \
+  --groups video,render tcweb
+chmod 644 "$root/etc/thinclient-web/hosts"
+in_root systemctl enable thinclient-web-ctl.service thinclient-web-helper.service
+
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"

@@ -38,9 +38,24 @@ def texts(folder):
     return {p.relative_to(folder).as_posix(): p.read_text(encoding='utf-8') for p in folder.rglob('*') if p.is_file()}
 
 
+CIDR = re.compile(r'(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/(\d{1,2})(?![\d.])')
+
+
 def leaks(text):
     found = []
+    # A whole range that is not public (P219: the ranges the Web app's firewall refuses, 10.0.0.0/8 and the like)
+    # names no machine.
+    ranges = set()
+    for ip, bits in CIDR.findall(text):
+        try:
+            net = ipaddress.IPv4Network(f'{ip}/{bits}')
+            if not net.is_global or net.is_multicast:
+                ranges.add(ip)
+        except ValueError:
+            pass
     for ip in IPV4.findall(text):
+        if ip in ranges:
+            continue
         try:
             addr = ipaddress.IPv4Address(ip)
         except ValueError:
@@ -177,8 +192,10 @@ class RenderedFiles(unittest.TestCase):
         self.assertEqual(policy['ExtensionInstallBlocklist'], ['*'])
         kiosk = files['rootfs/etc/systemd/system/thinclient-kiosk.service']
         self.assertIn('User=kiosk', kiosk)
-        self.assertIn('ExecStart=/usr/bin/cage -d -- /usr/local/bin/thinclient-browser', kiosk)
-        self.assertNotRegex(kiosk, r'cage[^\n]* -s\b', 'cage -s would allow switching to a console')
+        # P219: sway in place of cage, with our configuration only (no key bindings, no console switch:
+        # test_thinclient_sway checks the file).
+        self.assertIn('ExecStart=/usr/bin/sway --config /usr/share/thinclient/sway/config', kiosk)
+        self.assertNotIn('/usr/bin/cage', kiosk)
         self.assertIn('NAutoVTs=0', files['rootfs/etc/systemd/logind.conf.d/thinclient.conf'])
         self.assertIn('kernel.sysrq = 0', files['rootfs/etc/sysctl.d/90-thinclient.conf'])
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
@@ -194,7 +211,8 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('TC_SUITE=trixie', env)
         self.assertIn('snapshot.debian.org/archive/debian/20261201T000000Z trixie main non-free-firmware', env)
         self.assertIn('debian-security/20261201T000000Z trixie-security', env)
-        self.assertRegex(env, r"TC_PACKAGES='?[a-z0-9,.+-]*chromium[a-z0-9,.+-]*cage|cage[a-z0-9,.+-]*chromium")
+        self.assertRegex(env, r"TC_PACKAGES='?[a-z0-9,.+-]*sway[a-z0-9,.+-]*chromium|chromium[a-z0-9,.+-]*sway")
+        self.assertNotRegex(env, r"[',]cage[',]")
         self.assertIn('bluez', env)
         for firmware in ('firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
                          'firmware-misc-nonfree', 'bluez-firmware', 'firmware-brcm80211', 'firmware-intel-graphics',
@@ -213,7 +231,7 @@ class RenderedFiles(unittest.TestCase):
                                   'tftp_ports': [50000, 50049], 'allowed_macs': [], 'serial_log': True})
         settings, folder = render(old)
         self.assertTrue(settings['boot']['serial_log'])
-        self.assertEqual(sorted(settings['boot']), ['serial_log'])
+        self.assertEqual(sorted(settings['boot']), ['serial_log', 'software_render'])   # P219: the test image's renderer
         self.assertFalse((folder / 'server').exists(), 'no boot-server files are rendered any more')
         args = tc.kernel_args(settings, 'v')
         self.assertIn('live-media-path=/live', args)

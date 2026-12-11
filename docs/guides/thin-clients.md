@@ -233,7 +233,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 |:--|:--|
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
 | `build.sh`, `customize.sh`, `build_in_container.sh` | The build: mmdebstrap from a pinned Debian snapshot, our files, kiosk user, masks, initramfs, squashfs |
-| `rootfs/etc/systemd/system/thinclient-kiosk.service` | cage and the browser for the user `kiosk`, restarted when it ends |
+| `rootfs/etc/systemd/system/thinclient-kiosk.service` | sway (P219, in place of cage) and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
 | `rootfs/usr/local/sbin/thinclient-wifi` (+ `thinclient-wifi.service`, `thinclient-wifi-restore.service`) | The Wi-Fi page: the card switched on, the list of networks from iwd over D-Bus, one password, the network kept in the vault and put back at the next start; reasons for a card that cannot be used |
@@ -302,3 +302,114 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
   P218 (the stick as the one download and installer).
+
+## 7. The Web app (P219, thin-client side)
+
+The "Web" app is a second, separate browser on the thin client for a short list of outside sites (government portals
+and, once approved, their payment pages), opened from the Desk bar. The Desk side (the button, the sign-out notice,
+Drive's "Use in the web browser") has its own guide; this part is what the thin client does. The module README
+("The Web app") has the picture and every call.
+
+**Workflow**
+
+- **Setting it up:** the owner approves the sites by name; the operator puts them in the private profile's
+  `web.sites` and signs the settings file (SOP [thin-client image](../sop/thin-client-image.md), "The Web app's
+  sites"). Every thin client needs an image with P219 first: an older image refuses a file with sites and keeps its
+  last good one.
+- **Daily use:** anyone signed in on a thin client presses "Web" on the Desk bar. The screen switches to the Web
+  workspace: the Web window opens on the tiles page (or the site the Desk asked for), with a bar on top that has
+  "← Desk" and "Close". "← Desk" switches back and leaves the Web window as it is; "Web" on the Desk bar switches to it
+  again. A file from Drive ("Use in the web
+  browser") lands in the Web app's folder, where the site's upload dialog finds it; a download from a site is saved to
+  the person's Drive (Personal, Downloads) by the Desk.
+- **Ending:** "Close" stops the Web browser; the session is wiped once every download is saved. Signing out of the Desk
+  asks about unsaved downloads, then wipes. No input in the Web window for `web.idle_minutes`: the Desk gets
+  `web.save_seconds` to save, then everything is wiped. A browser restart without the sign-out button deletes unsaved
+  downloads at the next start.
+
+**Logic** (each line says who decided it and when; "design" means the P219 design, not an owner decision)
+
+- Who: every user of a thin client (owner, 10 December 2026; a role setting may come later, not in P219).
+- Off by default: no sites in the signed settings means no "Web" button, and the kiosk is exactly as before: the Desk
+  alone, no bar (design). An image built before P219 (cage) has no Web app either.
+- The compositor is sway, in place of cage (owner, 11 December 2026; labwc was the alternative). cage shows one window
+  only, so it could not show the Desk and the Web app side by side.
+- The Web browser never carries the Desk's session: its sites can never be the Desk's own domains, its allowed hosts
+  or the sign-in hosts (refused by the settings check), and it runs as its own user with its own policy and profile
+  (design).
+- It reaches the internet only: name lookups through the local resolver and `web.ports`; never this machine, the
+  office networks or the private network (its firewall rule; the sandbox's address filter is a second layer) (design).
+- Thin clients never reach SMB shares or the office network: files reach them through Drive, where people already have
+  their department's space (owner, 11 December 2026).
+- One window, never a tab; a site may open one second window, only to an allowed address (payment pages); it shows on
+  the Web workspace beside the first, and closing it goes back to the first (owner, 10 December 2026). A page cannot go
+  full screen, so the bar stays reachable (design).
+- PDFs are downloaded (and saved to Drive), not opened (owner, 10 December 2026; `web.pdf_download`).
+- Saved downloads stay in the folder until Close or the wipe, so a site can take a file back (owner, 10 December 2026).
+- Unsaved downloads are deleted at the next start after a browser restart without the sign-out button (owner,
+  10 December 2026).
+- Idle: no key or mouse in the Web window for `web.idle_minutes` (15) ends the Web session after the Desk has saved
+  the downloads (owner, 10 December 2026). The time counts from the last input.
+- No extra keyboard shortcut: the bar's "← Desk" and the Desk bar's "Web" switch (owner, 10 December 2026). sway has no
+  key bindings at all: no key switches workspaces, reloads sway, ends it or switches to another console (design).
+- Copy and paste works both ways (owner, 10 December 2026).
+- The Web browser connects through its own Wayland socket with a security context, so it cannot take screenshots, type
+  into the Desk or read the clipboard in the background; part of the first version (owner, 10 December 2026).
+- Digital signature (DSC) filing stays on a normal PC: a USB token and its signer program cannot work on a thin client
+  (no programs are installed, and the Web browser cannot reach this machine). Thin clients file with Aadhaar OTP or EVC
+  (owner, 11 December 2026).
+- The initial sites are the income tax, GST and e-way bill portals with their subdomains (owner, 10 December 2026).
+  Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval,
+  by an over-the-air settings update.
+
+**Code**
+
+| Where | What it enforces |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`web`, `web_errors`, `web_policy`, `web_flags`, `desk_start_url`) | The settings and their ranges; the Web browser's policy and flags; the `thinclient=1` mark on the Desk's start address |
+| `rootfs/usr/local/sbin/thinclient-web-ctl` (+ `thinclient-web-ctl.service`, root) | The session in memory, the handover folder (no links followed, never overwritten, 100 MB per file), the firewall rule, starting and stopping the Web browser, Close, idle, the wipe at every kiosk start, the token |
+| `rootfs/usr/local/sbin/thinclient-web-helper` (+ `thinclient-web-helper.service`, user kiosk) | The Desk's calls on 127.0.0.1:8768: Host, Origin, the caller's user, the token |
+| `rootfs/usr/local/lib/thinclient/tcweb.py` | File names, the nftables rule, the caller lookup in `/proc/net/tcp`, the control socket |
+| `rootfs/usr/local/lib/thinclient/tcwindow.py` | The window interface (`show_desk`, `show_web`, `web_running`, `web_focused`, `sandbox_socket`, `watch`): sway over its IPC socket; every new window placed by the user its program runs as (the Web user's on the Web workspace and never full screen, the kiosk's on the Desk, anything else closed); cage (older images): not available |
+| `rootfs/usr/local/lib/thinclient/tcwayland.py` | The Web browser's own Wayland socket, registered with sway's security context (`wp_security_context_manager_v1`), accepting only while the session lives |
+| `rootfs/usr/share/thinclient/sway/config`, `thinclient-kiosk.service` | sway: no key bindings, no console switch (`srvrkeys:none`), no Xwayland, no sway messages; the Desk's workspace first; the Web bar invisible until the Web workspace; swayidle's hooks |
+| `rootfs/usr/local/sbin/thinclient-web-bar` | The bar's "← Desk" and "Close" (swaybar's click events) |
+| `rootfs/usr/local/sbin/thinclient-vnc-gate` | A support request brings the Desk to the front first, so the consent prompt is seen |
+| `rootfs/etc/systemd/system/thinclient-web.service`, `rootfs/usr/local/bin/thinclient-web-browser` | The sandbox (user `tcweb`, its own policy folder, only the session's folders, no home, no printers, no settings) |
+| `rootfs/usr/share/thinclient/web-extension/` | One window, one second window to an allowed address, blocked pages go back |
+| `rootfs/usr/share/thinclient/consent-extension/` (`web-token.js`), `thinclient-consent-host` | The token to the Desk's page only |
+| `templates/thinclient-browser.template`, `thinclient-kiosk.service` (`kiosk-start`) | The Desk's start address with `thinclient=1`; the wipe at every kiosk start |
+
+Refusal codes of the helper: `not-allowed` (403: wrong host, origin, user or token), `not-available` (409),
+`unknown-site`, `no-such-file`, `unknown` (404), `bad-name`, `bad-request` (400), `too-large` (413, over 100 MB),
+`no-room` (507, the folder is full), `not-running` (503), `failed` (500).
+
+Settings (in the signed file; who changes them: the operator, with the owner's approval for sites):
+`web.sites` (`[]`, 0 to 20 sites, 1 to 20 hosts each, 100 in all), `web.idle_minutes` (15, 5 to 240),
+`web.save_seconds` (60, 10 to 300), `web.handover_mb` (256, 32 to 1024), `web.memory_max_mb` (1200, 400 to 3000),
+`web.ports` (`[80, 443]`, 1 to 10 ports), `web.pdf_download` (`true`).
+
+**Setup checklist**
+
+1. An image with P219 on every thin client (check the versions).
+2. The owner's written approval of each domain.
+3. `web.sites` in the private profile, `thinclient.py check`, sign and publish (SOP).
+4. On one thin client: the "Web" button, each tile, a blocked page, a download saved to Drive, a file from Drive in an
+   upload dialog, Close, sign-out with an unsaved download.
+
+**What needs testing on the test VM (the virtual PC; not covered by the unit tests):** sway under the kiosk unit
+(logind seat, `XDG_RUNTIME_DIR`, the IPC socket at `/run/thinclient-sway/ipc.sock`), and with
+`boot.software_render` in the virtual PC; Ctrl+Alt+F1 to F12 doing nothing; switching with the buttons; the bar
+hidden on the Desk and shown on the Web workspace; the Web window placed and kept out of full screen; the
+security-context socket (in the Web browser no screenshot, no fake input; the support screen's wayvnc still works);
+a second window beside the first; swayidle's hooks; a support request while on the Web workspace; that systemd builds the sandbox as written (bind mounts into `/home/tcweb`, the hidden
+paths, `DeviceAllow`, `IPAddressDeny` with the nftables rule); the firewall in practice (`sudo -u tcweb curl` to this
+machine, the office network, the private network, and public HTTPS); Chromium 156's behaviour (its own policy folder
+only, `--app` without a title bar, `--class` as the window name, `LoopbackNetworkBlockedForUrls` with `*`, blob and
+data downloads under the block list, the file dialog showing only `Files`, the extension's window rules,
+`nsenter` handing a site to the running browser); downloads saved while the Desk window is hidden (timer throttling);
+memory on a 4 GB PC for `web.memory_max_mb`; the sites themselves with real logins (owner's go). On real thin
+clients: sway's renderer on their graphics (the virtual PC uses the processor), and two screens.
+
+Tests: `tests/test_thinclient_web.py`, `tests/test_thinclient_sway.py`.
+

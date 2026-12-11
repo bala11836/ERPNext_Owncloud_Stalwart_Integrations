@@ -492,6 +492,25 @@ class RootService(CtlCase):
         self.ctl.tick()
         self.assertFalse(self.ctl.has_session())             # idle, nothing unsaved: wiped at once
 
+    def test_the_seat_stays_idle_across_sessions(self):
+        # swayidle reports the seat idle once; a session that starts (or ends) while nobody touches the seat must still
+        # end by idle (the virtual PC, 11 December 2026).
+        self.kiosk('seat', {'idle': True, 'seconds': 30})
+        self.kiosk('show')
+        self.window.focused = True
+        self.clock.now += 15 * 60
+        self.ctl.tick()
+        self.assertFalse(self.ctl.has_session())
+        self.kiosk('show')                                    # the seat is still idle: no hook in between
+        self.clock.now += 15 * 60
+        self.ctl.tick()
+        self.assertFalse(self.ctl.has_session())
+        self.kiosk('seat', {'idle': False})                   # someone is back: the Web window is in use again
+        self.kiosk('show')
+        self.clock.now += 15 * 60
+        self.ctl.tick()
+        self.assertTrue(self.ctl.has_session())
+
     def test_idle_counts_from_the_last_input_not_from_the_hook(self):
         start = self.clock.now
         self.kiosk('show')

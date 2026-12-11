@@ -261,6 +261,10 @@ class Ctl:
         self.files_dir = os.path.join(session, 'files')
         self.folder = Folder(self.files_dir, self.web_uid)
         self.sandbox = None         # the write end that keeps the Web socket accepting (closed at the wipe)
+        # The seat's state (swayidle's hooks) belongs to the seat, not to one Web session: a session that ends or
+        # starts while nobody touches the seat must not count the seat as active (the virtual PC, 11 December 2026:
+        # a session opened without input never ended by idle).
+        self.seat_idle = False
         self._reset()
 
     def _reset(self):
@@ -270,7 +274,6 @@ class Ctl:
         self.browser = False        # the Web browser was started and has not been stopped by us
         self.ending = None          # {'reason': 'close' or 'idle', 'deadline': time or None}
         self.last_input = self.clock()
-        self.seat_idle = False
 
     # ---------- the session ----------
 

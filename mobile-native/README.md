@@ -730,7 +730,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   no location in the background, no new permission) the phone's place is read again and again; a point is kept when it
   is within the server's `point_accuracy_m` (rounded up) and 5 m or more from the last one; a rougher or made-up place
   is said and left out. The page shows the points, the distance so far and what is sent. Points go in walking order
-  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`, `0290a0959b72`, `2f46d81a615b`) each batch carries `seq` and a lost answer goes
+  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`, `0290a0959b72`, `2f46d81a615b`, and the S4-S9 joins `d0428a2c64e4`, `669353f820fe`, `ec963aa6c1ef`, and S10 with S4 and S5 `1e27474ad5a5`) each batch carries `seq` and a lost answer goes
   again by itself at the app's recovery pass; on a server without `seq` (S8 among them) a lost `add_points` or `start`
   is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and `session_open` (S8
   sends the code only) says "A walk is still open at this site. If it is yours, cancel it and walk again." with the same

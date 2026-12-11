@@ -127,13 +127,71 @@ def person_name(user):
     return name if name and '@' not in name and name!=user else None
 
 
-def with_names(rows,field='captured_by'):
-    """Each row gets `<field>_name` (person_name), looked up once per person."""
-    seen={}
+def _cached(cache,kind,key,read):
+    store=cache.setdefault(kind,{})
+    if key not in store:store[key]=read()
+    return store[key]
+
+
+def _site_members(site,cache):
+    """The enabled member rows of an enabled site (user, team_role, verifier), read once per site and list; None
+    for a disabled or unknown site."""
+    def read():
+        if not frappe.db.get_value('Field Site',site,'enabled'):
+            return None
+        return frappe.get_all('Field Site Member',filters={'parent':site,'parenttype':'Field Site','enabled':1},
+                              fields=['user','team_role','verifier'])
+    return _cached(cache,'sites',site,read)
+
+
+def sole_site(user,cache=None):
+    """The person's site when they are an enabled member of exactly one enabled site, else None: the site whose
+    words a row without a site of its own uses (the face phones list)."""
+    cache={} if cache is None else cache
+    def read():
+        sites=set(frappe.get_all('Field Site Member',filters={'user':user,'parenttype':'Field Site','enabled':1},
+                                 pluck='parent') or ())
+        sites={site for site in sites if _site_members(site,cache) is not None}
+        return next(iter(sites)) if len(sites)==1 else None
+    return _cached(cache,'sole',user,read) if user else None
+
+
+def role_word(user,site=None,cache=None):
+    """What the person is, in the organisation's words, for "Name (Role)" beside another person on a row the caller
+    may already see (NM-1 on #225, 10 December 2026): the first of Admin (System Manager), HR Head (HR Manager), and at
+    the row's site HR Exec, Project Manager, Engineer, Supervisor from the site's own member list (app_start.role_words,
+    in bootstrap's `role_word` order; the same rules as teams.is_hr_exec, is_project_manager, access.engineer_at and
+    has_membership). None for a disabled account, and when none applies (the app shows the name alone). `cache` is
+    shared by all the fields of one list: each person and each site is read once."""
+    if not user or user in ('Guest','Administrator'):
+        return None
+    from erpnext_drive_integrations.custom_hr import app_start
+    from erpnext_drive_integrations.custom_hr.access import HR_EXEC, HR_ROLES, SUPERVISOR, VERIFIER
+    cache={} if cache is None else cache
+    if not _cached(cache,'enabled',user,lambda:bool(frappe.db.get_value('User',user,'enabled'))):
+        return None
+    held=_cached(cache,'roles',user,lambda:set(frappe.get_roles(user)))
+    roles=held&{'System Manager','HR Manager'}
+    rows=(_site_members(site,cache) or []) if site else []
+    mine={r.get('team_role') for r in rows if r.get('user')==user}
+    if HR_EXEC in mine and held&HR_ROLES:
+        roles.add('HR User')  # HR Exec only where the site's member list names them so
+    engineer=(VERIFIER in held and 'Verifier' in mine and
+              any(r.get('team_role')=='Supervisor' and r.get('verifier')==user for r in rows))
+    words=app_start.role_words(roles,approver=APPROVER in held and 'Approver' in mine,engineer=engineer,
+                               supervisor=SUPERVISOR in held and 'Supervisor' in mine)
+    return words[0] if words else None
+
+
+def with_names(rows,field='captured_by',site=None,cache=None,site_of=None):
+    """Each row gets `<field>_name` (person_name) and `<field>_role_word` (role_word at the row's site, else `site`,
+    else `site_of(user)`). Pass one `cache` for all the fields of one list, so each person and site is read once."""
+    cache={} if cache is None else cache
     for row in rows:
         user=row.get(field)
-        if user not in seen:seen[user]=person_name(user)
-        row[field+'_name']=seen[user]
+        row[field+'_name']=_cached(cache,'names',user,lambda:person_name(user))
+        place=row.get('site') or site or (site_of(user,cache) if site_of and user else None)
+        row[field+'_role_word']=_cached(cache,'words',(user,place),lambda:role_word(user,place,cache))
     return rows
 
 

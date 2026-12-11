@@ -223,9 +223,9 @@ class SendJobTest {
     }
 
     /**
-     * Fourth check of 04e0ff7d: "cannot know" is never "not tried". A send list that cannot be read ends the open app's
-     * run; an adopted tried mark that cannot be written ends it; answers that cannot be read leave the item tried, so
-     * it asks `request_status` first.
+     * Fourth check of 04e0ff7d: "cannot know" is never "not tried". A send list that cannot be read: every kept item
+     * asks `request_status` first, only the second safe is wiped, the run goes on (never stuck); an adopted tried mark
+     * that cannot be written ends the run; answers that cannot be read leave the item tried, so it asks first.
      */
     @Test
     fun i4_cannotKnowIsNeverNotTried() {
@@ -235,10 +235,17 @@ class SendJobTest {
         var box = outbox()
         try {
             assertTrue(box.keep(item()))
+            assertTrue(box.keep(item("req-0000000000000002", "own|SITE-B|2026-12-06")))
             assertTrue(SendSafe.put(app, SendSafe.ITEMS, "not a list"))
             box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
-            assertTrue("an unreadable send list: nothing sent", asked.isEmpty())
-            assertEquals(1, box.waiting.size)
+            assertEquals("an unreadable send list: asked first, nothing sent blind", listOf(com.example.erp.core.Requests.STATUS), asked)
+            assertTrue("every kept item is tried", box.waiting.all { it.tried })
+            assertEquals(2, box.waiting.size)
+            assertTrue("only the second safe is wiped", app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
+            asked.clear()
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("the next run too: never stuck, never blind", listOf(com.example.erp.core.Requests.STATUS), asked)
+            asked.clear()
         } finally {
             box.forget()
         }

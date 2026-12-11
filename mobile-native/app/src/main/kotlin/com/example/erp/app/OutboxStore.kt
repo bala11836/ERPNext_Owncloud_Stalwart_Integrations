@@ -358,13 +358,20 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * BG-1 (U1): what the job learnt while the app was locked or closed becomes what the person is told, once; an item
      * the job sent without an answer is asked about (`request_status`) before it is sent again (I4). The IDs the job
-     * sent at least once; null: the run ends, as with a locked outbox ("cannot know" is never "not tried"): the outbox
-     * or the send list cannot be read, or an item's tried mark could not be written.
+     * sent at least once; null: the run ends, as with a locked outbox: the outbox cannot be read, or an item's tried mark
+     * could not be written. A send list that cannot be read (MD: never a stuck phone): every kept item is marked tried
+     * ("cannot know" is never "not tried"), so each asks `request_status` first, and only the second safe is wiped (its
+     * key and the job; the next unlocked start asks for a new token); the run goes on.
      */
     private fun adoptAnswers(): Set<String>? {
         // Only while what is kept here can be read: a locked or damaged outbox decides nothing about the copies.
         val here = opened()?.items ?: return null
-        val tried = SendBox.tried(app) ?: return null
+        val tried = SendBox.tried(app) ?: run {
+            Log.e(TAG, "the send list could not be read; every waiting item is asked about first")
+            SendSafe.wipe(app)
+            for (item in here) if (!markTried(item)) return null
+            return here.map { it.id }.toSet()
+        }
         for ((id, _) in SendBox.ids(app).orEmpty()) {
             // A copy whose item went by a way that took no copy with it (or whose removal could not be written): it goes.
             if (here.none { it.id == id }) SendBox.remove(app, id)

@@ -1,8 +1,9 @@
 package com.example.erp.face
 
 import com.example.erp.app.PhoneLock
+import com.example.erp.core.Seal
 import java.io.File
-import org.json.JSONArray
+import java.util.Base64
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -95,11 +96,16 @@ class FaceStoreTest {
         store.addAttempt(JSONObject().put("time", 5L).put("label", "Worker A").put("title", "Check of Worker A"))
         val files = folder.listFiles()!!.filter { it.isFile }
         assertEquals(setOf("people.json", "attempts.jsonl"), files.map { it.name }.toSet())
-        for (f in files) {
-            val text = String(f.readBytes())
-            assertFalse(f.name, text.contains("Worker A") || text.contains("label") || text.contains("title"))
-            assertTrue(f.name, runCatching { JSONArray(text) }.isFailure && runCatching { JSONObject(text.lines().first()) }.isFailure)
-        }
+        // Proved by opening, not by failing to parse (cleanup 3.57): org.json reads "[" + values + "]" (or "{a=b}") with
+        // anything after it, so about 1 random sealed file in 2,400 "parsed" (125 of 300,000). A seal opens with the key only if
+        // it was sealed with that key under this file's name (AES-GCM), so a plain file can never pass, a sealed one
+        // never fails.
+        val key = ByteArray(32) { 7 }
+        val people = File(folder, "people.json").readBytes()
+        val lines = File(folder, "attempts.jsonl").readLines()
+        assertFalse("the name never in the clear", String(people).contains("Worker A") || lines.any { "Worker A" in it }) // base64 has no space
+        assertTrue(String(Seal.open(key, "people.json", people)!!).contains("Worker A"))
+        assertTrue(String(Seal.open(key, "attempts.jsonl", Base64.getDecoder().decode(lines.single()))!!).contains("Check of Worker A"))
         assertFalse("never in the external folder", File(app.getExternalFilesDir(null), "attempts.jsonl").exists())
     }
 

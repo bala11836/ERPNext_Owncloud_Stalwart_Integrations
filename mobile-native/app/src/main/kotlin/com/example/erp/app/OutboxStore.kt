@@ -357,18 +357,21 @@ class OutboxStore private constructor(private val app: Context) {
 
     /**
      * BG-1 (U1): what the job learnt while the app was locked or closed becomes what the person is told, once; an item
-     * the job sent without an answer is asked about (`request_status`) before it is sent again (I4).
+     * the job sent without an answer is asked about (`request_status`) before it is sent again (I4). The IDs the job
+     * sent at least once; null: the run ends, as with a locked outbox ("cannot know" is never "not tried"): the outbox
+     * or the send list cannot be read, or an item's tried mark could not be written.
      */
-    private fun adoptAnswers() {
+    private fun adoptAnswers(): Set<String>? {
         // Only while what is kept here can be read: a locked or damaged outbox decides nothing about the copies.
-        val here = opened()?.items ?: return
+        val here = opened()?.items ?: return null
+        val tried = SendBox.tried(app) ?: return null
         for ((id, _) in SendBox.ids(app).orEmpty()) {
             // A copy whose item went by a way that took no copy with it (or whose removal could not be written): it goes.
             if (here.none { it.id == id }) SendBox.remove(app, id)
         }
         // I4 first: what the job sent once is asked about (`request_status`) before anything is decided, its copy kept,
         // dropped or gone with the token.
-        for (id in SendBox.tried(app).orEmpty()) here.firstOrNull { it.id == id }?.let(::markTried)
+        for (id in tried) here.firstOrNull { it.id == id }?.let { if (!markTried(it)) return null }
         SendBox.tidy(app, here.map { it.id }.toSet())
         // Kept before the token came (or a copy that could not be written then): copied now. Not a step whose photo is
         // only its file's name here (it is copied when kept, with its photo).
@@ -376,13 +379,15 @@ class OutboxStore private constructor(private val app: Context) {
         var copied = false
         for (item in here) if (item.id !in have && ProofPhotos.FILE !in item.args && copy(item)) copied = true
         if (copied) SendJob.plan(app)
-        val answers = SendBox.answers(app) ?: return
-        if (answers.isEmpty()) return
+        // Answers that cannot be read: their items are still tried (kept above), so each asks `request_status` first.
+        val answers = SendBox.answers(app) ?: return tried
+        if (answers.isEmpty()) return tried
         for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { item ->
             // A team mark the job sent: its sender reads the first answer by sending again under the same ID (TM-S3).
-            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) markTried(item) else settle(item, BackgroundSend.told(answer, item))
+            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) { if (!markTried(item)) return null } else settle(item, BackgroundSend.told(answer, item))
         }
         SendBox.forgetAnswers(app)
+        return tried
     }
 
     /**
@@ -409,12 +414,12 @@ class OutboxStore private constructor(private val app: Context) {
             // BG-1: one run of sending at a time, the background job's included (its pass takes seconds).
             while (!SendBox.sending.compareAndSet(false, true)) pause(WAIT_MS)
             job = true
-            adoptAnswers()
+            val boxTried = adoptAnswers() ?: return
             nextSend = Long.MAX_VALUE
             for (owner in senders.values) owner.mend()
             tidyPhotos()
             for (round in 1..ROUNDS) {
-                if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
+                if (!once(writer, reader, tracer, now, progress, boxTried) || round == ROUNDS) return
                 // b56 S1: spread, so the phones of one site do not ask again in the same second.
                 pause(spread.wait(AGAIN_MS))
             }
@@ -434,7 +439,7 @@ class OutboxStore private constructor(private val app: Context) {
     }
 
     /** One pass over what waits; true when something waits for `in_progress` (or a server failure) and is asked again soon. */
-    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit): Boolean {
+    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit, boxTried: Set<String>): Boolean {
         val me = user() ?: return false
         val held = mutableSetOf<String>()
         var keepDays = Requests.KEEP_DAYS
@@ -466,7 +471,9 @@ class OutboxStore private constructor(private val app: Context) {
                 slowDown.release(Requests.STATUS)
                 parked -= item.id
             }
-            if (item.tried) {
+            // BG-1: tried here or by the job (read once at the run's start).
+            val tried = item.tried || item.id in boxTried
+            if (tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
                 // OB5: no signal, refused as not safe, signed out or locked: nothing more this run.
                 if (reply is Reply.NoConnection || reply is Reply.Unsafe || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
@@ -521,7 +528,7 @@ class OutboxStore private constructor(private val app: Context) {
                 val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
                 val result = Saver(tracer, codes).save(item.id, item.what, item.method, args)
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
-                if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
+                if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
                 Outbox.settle(item, result, codes.take(item.id))
             }

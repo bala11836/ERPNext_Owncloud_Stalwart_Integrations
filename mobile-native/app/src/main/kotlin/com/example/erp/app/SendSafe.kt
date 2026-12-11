@@ -374,7 +374,9 @@ object SendBox {
         if (answer.id !in index.ids) return true
         val answers = answers(context) ?: return false
         if (!SendSafe.put(context, SendSafe.ANSWERS, answersText(answers.filterNot { it.id == answer.id } + answer))) return false
-        return remove(context, answer.id)
+        // Only its copy goes: its tried mark stays until the open app settles it (an answer lost to an unreadable file
+        // still asks `request_status` first).
+        return drop(context, answer.id, forGood = false)
     }
 
     /** The job dropped a copy itself; [forGood] (R1): never copied again until its item is settled. */
@@ -427,9 +429,12 @@ object SendBox {
         SendJob.cancel(context)
         // The copies first, then the token (a stop between leaves no copy without its token); the dropped (R1) and tried
         // (I4) IDs stay until their items are settled.
+        // An unreadable list stays as it is ("cannot know" is never "not tried": the open app's run ends on it).
         val index = index(context)
-        val left = Index(tried = index?.tried.orEmpty(), off = index?.off.orEmpty())
-        if (left == Index() || !write(context, left)) SendSafe.remove(context, SendSafe.ITEMS)
+        if (index != null) {
+            val left = Index(tried = index.tried, off = index.off)
+            if (left == Index()) SendSafe.remove(context, SendSafe.ITEMS) else write(context, left)
+        }
         SendSafe.keepOnlyItems(context, emptyList())
         SendSafe.remove(context, SendSafe.TOKEN)
     }

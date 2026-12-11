@@ -222,6 +222,68 @@ class SendJobTest {
         }
     }
 
+    /**
+     * Fourth check of 04e0ff7d: "cannot know" is never "not tried". A send list that cannot be read ends the open app's
+     * run; an adopted tried mark that cannot be written ends it; answers that cannot be read leave the item tried, so
+     * it asks `request_status` first.
+     */
+    @Test
+    fun i4_cannotKnowIsNeverNotTried() {
+        val asked = mutableListOf<String>()
+        val server = Transport { method, _, _ -> asked += method; Reply.NoConnection("none") }
+        Session.open(ByteArray(32) { 7 })
+        var box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            assertTrue(SendSafe.put(app, SendSafe.ITEMS, "not a list"))
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertTrue("an unreadable send list: nothing sent", asked.isEmpty())
+            assertEquals(1, box.waiting.size)
+        } finally {
+            box.forget()
+        }
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, SendToken(token, me, System.currentTimeMillis())))
+        box = outbox()
+        var mended = 0
+        box.senders = mapOf("x.none" to object : OutboxStore.Sender {
+            override fun send(item: Pending, writer: Transport) = error("never")
+            override fun mend() { mended++ }
+        })
+        try {
+            assertTrue(box.keep(item()))
+            Session.lock()
+            reply = { Reply.NoConnection("lost", sent = true) }
+            assertEquals(PassEnd.AGAIN, SendJob.runOnce(app))
+            Session.open(ByteArray(32) { 7 })
+            (SendSafe.chip as PlayedChip).onUnwrap = { Session.lock() }
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            (SendSafe.chip as PlayedChip).onUnwrap = {}
+            assertEquals("a tried mark not written: the run stops there", 0, mended)
+            assertTrue(asked.isEmpty())
+        } finally {
+            (SendSafe.chip as PlayedChip).onUnwrap = {}
+            Session.open(ByteArray(32) { 7 })
+            box.forget()
+        }
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, SendToken(token, me, System.currentTimeMillis())))
+        box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            Session.lock()
+            reply = { Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertTrue(SendSafe.put(app, SendSafe.ANSWERS, "not answers"))
+            Session.open(ByteArray(32) { 7 })
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("answers unreadable: asked first, never sent as new", listOf(com.example.erp.core.Requests.STATUS), asked)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /** A phone that does not tell its boot count: nothing is copied, the open app sends as before (cleanup 2.83). */
     @Test
     fun boot_anUnknownBootCountCopiesNothing() {

@@ -34,7 +34,10 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
     }
 
     override fun wrap(plain: ByteArray): ByteArray? = if (made) plain.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() else null
-    override fun unwrap(locked: ByteArray): ByteArray? = if (made) locked.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() else null
+    /** Called at every opening (a test locks the app there, to make the outbox's next write fail). */
+    var onUnwrap: () -> Unit = {}
+
+    override fun unwrap(locked: ByteArray): ByteArray? = onUnwrap().let { if (made) locked.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() else null }
     override fun forget() {
         made = false
         forgot++

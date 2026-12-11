@@ -36,6 +36,9 @@ class BoundaryWalkTest {
         // b92: S5 renewed takes `seq`; S8 after the owner's review still does not.
         for (s5 in listOf("0290a0959b72", "2f46d81a615b")) assertTrue(s5, BoundaryWalk.takesSeq(s5) && s5 in SignIn.KNOWN_CONTRACTS)
         assertFalse(BoundaryWalk.takesSeq("89bdaff6678a"))
+        // b96: the S4-S9 joins take `seq`; S10 (built on the owner's main without S5) does not.
+        for (join in listOf("d0428a2c64e4", "669353f820fe", "ec963aa6c1ef")) assertTrue(join, BoundaryWalk.takesSeq(join) && join in SignIn.KNOWN_CONTRACTS)
+        for (s10 in listOf("af73aa097477", "08feda27490c")) assertFalse(s10, BoundaryWalk.takesSeq(s10))
         assertFalse(BoundaryWalk.takesSeq(null))
         assertEquals(mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A"))
         assertEquals(mapOf("site" to "SITE-A", "token" to "FSBT-1"), BoundaryWalk.startArgs("SITE-A", "FSBT-1"))

@@ -258,6 +258,8 @@ class SignInTest {
         assertFalse((SignIn.start(answer + ("contract" to "5e492f859333"), "0.1.0", null) as Start.Go).newerServer)
         // b87 (11 Dec 2026): S9 (P216, the renewal grace and its codes).
         assertFalse((SignIn.start(answer + ("contract" to "d9d9d8da3701"), "0.1.0", null) as Start.Go).newerServer)
+        // b96 (11 Dec 2026): S10 before and after the owner's main; the S4-S9 joins.
+        for (known in listOf("af73aa097477", "08feda27490c", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

@@ -24,6 +24,8 @@ DEFAULTS = {
     'max_points': 500,          # per boundary; also bounds the edge-crossing check
     'token_hours': 24,          # how long a delegation token lasts
     'lock_hours': 24,           # after a boundary is set, only the admin may change it within this time
+    'idle_hours': 24,           # an open recording with no new point this long ends by itself (NP-2)
+    'tries_per_invitation': 5,  # recordings one invitation may start: a refused walk is walked again, not without end
 }
 LIMITS = {
     'point_accuracy_m': (3.0, 50.0),
@@ -33,6 +35,8 @@ LIMITS = {
     'max_points': (3, 2000),
     'token_hours': (1, 72),
     'lock_hours': (0, 168),
+    'idle_hours': (6, 168),
+    'tries_per_invitation': (1, 20),
 }
 EARTH_M = 6371000.0
 

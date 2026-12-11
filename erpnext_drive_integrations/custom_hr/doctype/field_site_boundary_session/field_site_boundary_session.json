@@ -11,6 +11,7 @@
     "started_at",
     "closed_at",
     "refusal_code",
+    "cancelled_by",
     "area_m2",
     "previous_boundary",
     "signature_verified",
@@ -19,6 +20,7 @@
   "fields": [
     {
       "fieldname": "site",
+      "search_index": 1,
       "label": "Site",
       "fieldtype": "Link",
       "options": "Field Site",
@@ -33,6 +35,7 @@
     },
     {
       "fieldname": "token",
+      "search_index": 1,
       "label": "Invitation",
       "fieldtype": "Link",
       "options": "Field Site Boundary Token"
@@ -58,6 +61,13 @@
       "fieldname": "refusal_code",
       "label": "Refusal",
       "fieldtype": "Data"
+    },
+    {
+      "fieldname": "cancelled_by",
+      "label": "Cancelled by",
+      "fieldtype": "Link",
+      "options": "User",
+      "description": "Who cancelled it: the person who recorded it, the admin or the HR Head; empty when it ended by itself (refusal idle)."
     },
     {
       "fieldname": "area_m2",

@@ -32,6 +32,41 @@ discussion that led to a decision is not repeated here.
   phone has no site: its people get a site word only when they belong to exactly one enabled site.
 - **Not checked:** on a bench (unit tests only).
 
+### The boundary walk survives a lost answer and a stopped app (P177, NP-1, NP-2 on #225, 10 December 2026)
+
+- **Decision (the developer's items, for the owner's review):** `add_points` takes an optional `seq`, the
+  walking-order number (1..n, as in the signed list) of the batch's first point. Points already kept at those numbers
+  are not added again (a whole batch kept: `repeated: true`); a hole is refused `seq_gap`, points that differ from the
+  kept ones `seq_mismatch`, a bad `seq` `seq_invalid`, each with `count`. The session is read with a row lock, so a
+  resend that arrives while the first is saved waits and then sees its points. `start` refused `session_open` names
+  the person's own open session (`session`, `started_at`, `count`, `yours: true`) and checks it before the invitation,
+  which the first `start` used up; for another person's open session only `yours: false`, `started_at`, `count`.
+- **Why:** a resend after a lost answer added the batch twice, and a walk whose app was stopped could neither go on
+  (the session's ID was lost) nor start again (`session_open`, and for an invited person `not_allowed`).
+- **Not the request ID:** `request_log.once` keeps an answer per ID, but these calls answer refusals instead of raising
+  them, so a refusal would be kept as the answer; `seq` also lets a stopped app resume from `count`, which an ID
+  cannot. An app without `seq` adds points as before.
+- **Where:** no manual step: the server does it by itself. `custom_hr/site_boundary_service.py` (`start`,
+  `add_points`, `_first_new`, `_session_open`, `_own_open`, `_end_idle`, `cancel`, `close`), `site_boundary.py`
+  (`idle_hours`), the session doctype (`cancelled_by`), `contract.py`, `custom_hr/API.md` "Site boundary", the module README,
+  `docs/guides/site-boundary.md`; test `tests/test_site_boundary_walk.py`. AI-assisted by Claude Code.
+- **Nothing stays stuck (the developer's rule "automatic, no human retry"):** an open recording with no new point for
+  `idle_hours` (new setting, default 24, 6 to 168) ends by itself as cancelled (refusal `idle`), checked when anyone
+  calls `start` at that site and read again under a row lock, so no scheduled job is needed and a walk that just
+  sent points is never ended; the admin and the HR Head may `cancel` anyone's open recording (`cancelled_by` kept;
+  `start` gives them its `session` in `session_open`, before the "not invited" refusal, so the HR Head can cancel
+  from the phone without recording; no key phone needed: nothing is paid or deleted); an invitation is used up only
+  when its recording is accepted (`close`), not at `start`, so the invited person walks again after a refusal, a
+  cancel or an idle end, until it expires, at most `tries_per_invitation` recordings per invitation (admin setting, default 5, 1 to 20; `too_many_tries`; owner review 11 December 2026).
+- **One invitation, one boundary:** `start` locks the site's row first and then reads the open recordings and the
+  invitation's tries with locking reads (a plain read is a snapshot under REPEATABLE READ); a lock that cannot be had
+  answers 409 `busy` after a rollback (request_log._busy's errors), and the phone sends again by itself; `close` locks the invitation and refuses
+  `token_cancelled` or `token_used` unless it is still open. An invitation that expired while its walk went on still
+  closes (offline first: the walker may be in a tunnel).
+- **Contract:** `site_boundary_service.py` joins `contract.MODULES`, so the fingerprint moves with these calls and the
+  app can tell a server that takes `seq`.
+- **Not checked:** on a bench (unit tests only); the new `cancelled_by` field needs a migrate.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

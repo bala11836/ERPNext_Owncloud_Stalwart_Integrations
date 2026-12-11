@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.BackgroundSend
 import com.example.erp.core.ClockMark
 import com.example.erp.core.Outbox
 import com.example.erp.core.Pending
@@ -117,7 +118,22 @@ class OutboxStore private constructor(private val app: Context) {
         if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false
         // OB8: an online item's minutes run from the phone's clocks now (the time since boot, not the wall clock).
         val stamped = if (item.online && item.mark == null) item.copy(mark = phoneClock()) else item
-        return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + stamped) }
+        val kept = change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + stamped) }
+        // BG-1: its send copy for the job (never its words); the job is planned. Without a send key: the open app sends it.
+        if (kept && SendBox.keep(app, stamped)) SendJob.plan(app)
+        return kept
+    }
+
+    /**
+     * BG-1 (U1): what the job learnt while the app was locked or closed becomes what the person is told, once; an item
+     * the job sent without an answer is asked about (`request_status`) before it is sent again (I4).
+     */
+    private fun adoptAnswers() {
+        for (sent in SendBox.items(app)?.items.orEmpty()) if (sent.tried) kept().items.firstOrNull { it.id == sent.id }?.let { markTried(it) }
+        val answers = SendBox.answers(app) ?: return
+        if (answers.isEmpty()) return
+        for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { settle(it, BackgroundSend.told(answer, it)) }
+        SendBox.forgetAnswers(app)
     }
 
     /** Something is stored that cannot be opened although the app is open (damaged): nothing is written over it. */
@@ -129,6 +145,7 @@ class OutboxStore private constructor(private val app: Context) {
     /** The screen itself got the final answer (or the person discarded it): the item goes, untold, its selfie with it. */
     fun remove(id: String) {
         change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
+        SendBox.remove(app, id)
     }
 
     /** The person read what they were told. */
@@ -138,6 +155,7 @@ class OutboxStore private constructor(private val app: Context) {
 
     /** At every start answer: the offset an offline check-in sends (API.md `clock_offset_s`), and the phone's clocks then (OB9). */
     fun keepClock(seconds: Long) {
+        SendBox.keepOffset(app, seconds) // BG-1: the job needs it for "too old" (I8, the same rule as the open app)
         val at = phoneClock()
         change { now -> now.copy(clock = seconds, clockAt = at) }
     }
@@ -157,6 +175,7 @@ class OutboxStore private constructor(private val app: Context) {
     fun forget(): Int {
         val count = opened()?.items?.size ?: 0
         safe.remove(NAME)
+        SendSafe.wipe(app) // BG-1: the send copies and the token go too
         forgetMemory()
         return count
     }
@@ -164,6 +183,7 @@ class OutboxStore private constructor(private val app: Context) {
     /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
     private fun settle(item: Pending, told: Told) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) }
+        SendBox.remove(app, item.id)
     }
 
     /** I4: noted before the item leaves, so a stop in the middle asks `request_status` first. False: not noted. */
@@ -174,6 +194,7 @@ class OutboxStore private constructor(private val app: Context) {
             still = now.items.any { it.id == item.id }
             if (!still) null else now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = true) else it })
         }
+        if (done && still) SendBox.markTried(app, item.id) // the job asks request_status first too
         return done && still
     }
 
@@ -184,12 +205,16 @@ class OutboxStore private constructor(private val app: Context) {
      */
     fun flush(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep) {
         if (!running.compareAndSet(false, true)) return
+        // BG-1: one run of sending at a time, the job's included.
+        if (!SendBox.sending.compareAndSet(false, true)) return running.set(false)
         try {
+            adoptAnswers()
             for (round in 1..ROUNDS) {
                 if (!once(writer, reader, tracer, now) || round == ROUNDS) return
                 pause(AGAIN_MS)
             }
         } finally {
+            SendBox.sending.set(false)
             running.set(false)
         }
     }

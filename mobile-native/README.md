@@ -258,6 +258,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   manager's done on someone else's task) until the owner decides. Cleanup row 2.78; classes in the private plan `native-app-outbox-classes-2026-12-06.md`. Only a phone shows the camera's step and the
   fingerprint question.
 
+- **Sending while the phone is locked or the app is closed** (BG-1, b43; owner, Release 1, #225; sir's contract
+  4aec240c266b; `core` `BackgroundSend`, path table J2-J19, L2-L6, N1, U1; app `SendSafe`, `SendJob`): the platform's
+  own job scheduler (no new library, no new permission) runs one send pass when a validated network is there. It sends
+  only the outbox's own items that the send-only token takes: an offline own check-in, an offline own check-out and
+  the late saves (`self_correct`, a new task for oneself without a chat message, start / wait / done on one's own task)
+  carrying their late signature (`late_signed`, `late_signature`), and `face_sync`. Each goes with the token in
+  `X-Unformat-Send-Token` alone (never `Authorization`, a cookie or the waiting check-in's header). The token and the
+  items' send copies (never the words a screen shows) are sealed with a second key in the chip that needs no
+  fingerprint (StrongBox where the phone has it; usable only after the first unlock since a restart). Every wipe takes
+  that safe, its key and the job: sign-out, the lock's key erased or destroyed, a new lock key, `no_access`. The
+  server's ending of the sign-in takes the token only. The job shows, reads and decides nothing and posts no
+  notification; its answers are told at the next opening, as the open app would have told them. The token is asked
+  for at each start answer of the open app (again after a day or for another person) and ended at sign-out. **Not
+  yet:** the late signature at save time (the job sends a late save only with it; until then late saves wait for the
+  open app), and the heartbeat (Phase 3). Cleanup row 2.83; the private plan `native-app-background-send-plan-2026-12-06.md`.
+
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
   on location to check in." (or out), and so does `location_needed`. There, a check-in without a location always takes

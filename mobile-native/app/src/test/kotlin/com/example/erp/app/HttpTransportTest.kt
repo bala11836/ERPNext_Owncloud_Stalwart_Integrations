@@ -83,6 +83,28 @@ class HttpTransportTest {
         }
     }
 
+    /** BG-1 (J15): the send-only token goes in its own header, alone: no `Authorization`, no waiting check-in's header. */
+    @Test
+    fun theSendTokenGoesAloneInItsOwnHeader() {
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.apply { pendingCheckIn = { "eyJ1Ijoi.MEUCIQ" } }
+                .callWithSendToken("send-token_123", "custom_hr.api.self_check_in", mapOf("payload" to "{}"), id)
+            val sent = server.request
+            assertTrue(sent, sent.contains("X-Unformat-Send-Token: send-token_123"))
+            assertFalse("never with Authorization", sent.contains("Authorization"))
+            assertFalse("never with the sign-in's waiting check-in", sent.contains("Pending-Check-In"))
+            assertFalse("no cookie", sent.contains("Cookie"))
+            assertTrue(sent.contains("X-App-Version: ${BuildConfig.VERSION_NAME}"))
+        }
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base).callWithSendToken("send-token_123", com.example.erp.core.Requests.STATUS, mapOf("request_id" to "req-1"), id, read = true)
+            assertTrue(server.request, server.request.startsWith("GET /api/method/${com.example.erp.core.Requests.STATUS}?request_id=req-1 HTTP/1.1"))
+        }
+        Pretend(200, "{}").use { server ->
+            assertTrue("only plain text goes into the header", runCatching { HttpTransport(server.base).callWithSendToken("a\r\nX-Evil: 1", "frappe.ping", emptyMap(), id) }.isFailure)
+        }
+    }
+
     /** OB7: while an own check-in waits on the phone, every call of the sign-in says so (`no_check_in`, API.md). */
     @Test
     fun aWaitingCheckInGoesInItsHeaderOnlyWithASignInAndOnlyAsPlainText() {

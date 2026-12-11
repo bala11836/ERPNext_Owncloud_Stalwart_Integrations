@@ -603,7 +603,7 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt', 'SignUp.kt'])
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1)
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
         signup = kotlin['SignUp.kt']
@@ -1063,7 +1063,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
         # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
         self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
@@ -1233,7 +1233,7 @@ class MobileNativeTests(unittest.TestCase):
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
         for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',
@@ -1553,6 +1553,41 @@ class MobileNativeTests(unittest.TestCase):
         # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
         self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
         self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
+
+    def test_background_sending_keeps_to_its_own_safe_and_calls(self):
+        # BG-1 (owner, 6 Dec; sir's contract 4aec240c266b): a second key without a fingerprint, the platform's job
+        # scheduler (no new library), the send-only token alone, and only the calls the token takes.
+        safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
+        self.assertIn('.setUserAuthenticationRequired(false)', safe)
+        self.assertIn('.setUnlockedDeviceRequired(false)', safe)
+        self.assertIn('ChipKey.preferStrongBox(strongBox)', safe)
+        self.assertIn('Seal.seal(it, name, value.toByteArray())', safe)
+        self.assertIn('private val NAMES = setOf(ITEMS, CLOCK, TOKEN, ANSWERS)', safe)
+        self.assertIn('now.items + item.copy(what = "")', safe)
+        for banned in ('Account.TOKENS', 'erp-tokens', 'Session.open', 'Safe(', 'NotificationCompat'):
+            self.assertNotIn(banned, safe)
+        job = (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8')
+        for banned in ('putExtra', 'setExtras', 'setTransientExtras', 'Session.open', 'Notification', 'callAs(', 'bootstrap'):
+            self.assertNotIn(banned, job)
+        self.assertIn('http.callWithSendToken(token, method, args, trackingId', job)
+        self.assertIn('NetworkCapabilities.NET_CAPABILITY_VALIDATED', job)
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertRegex(manifest, r'android:name="\.SendJob"\s+android:directBootAware="false"\s+android:exported="false"\s+android:permission="android.permission.BIND_JOB_SERVICE"')
+        self.assertNotIn('androidx.work', (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8'))
+        http = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertIn('require(bearer == null || sendToken == null) { "the send token goes alone" }', http)
+        # Every wipe takes the second safe; the server's ending takes only the token.
+        lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
+        self.assertEqual(lock.count('SendSafe.wipe(app)'), 3)
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        self.assertIn('SendSafe.wipe(app)', account)
+        self.assertIn('SendBox.forgetToken(app)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
+        self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
+        # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.
+        self.assertIn('if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport)', account)
+        self.assertIn('http.callWithSendToken(it.token, com.example.erp.core.BackgroundSend.REVOKE, emptyMap(), id())', account)
+        self.assertIn('private val UNSIGNED = setOf("signed", "signature", LATE_SIGNED, LATE_SIGNATURE, "photo")', rules)
 
 
 if __name__ == '__main__':

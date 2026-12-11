@@ -136,6 +136,22 @@ class HttpTransport(
     }
 
     /**
+     * BG-1 (sir's contract 4aec240c266b): one call with the send-only token in its own header, **alone**: never with
+     * `Authorization` (the server refuses both together) and never with the waiting check-in's header, which belongs to
+     * the sign-in. [read] as in [callAs]. Only plain base64url text goes into the header.
+     */
+    fun callWithSendToken(sendToken: String, method: String, args: Map<String, String?>, trackingId: String, read: Boolean = false): Reply {
+        require(sendToken.isNotEmpty() && sendToken.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }) { "the send token is base64url" }
+        if (read) {
+            val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
+            return send(method, query, trackingId, null, null, null, wrapped = true, sendToken = sendToken)
+        }
+        val body = JSONObject()
+        for ((name, value) in args) body.put(name, value ?: JSONObject.NULL)
+        return send(method, "", trackingId, "application/json", body.toString(), null, wrapped = true, sendToken = sendToken)
+    }
+
+    /**
      * The sign-in's own calls (a code for tokens, a renewal, a revoke): a form, as the OAuth standard asks, and an
      * answer whose fields are the JSON itself, not under "message". [fields] is `name=value&...`, already encoded.
      * [bearer] only where the gateway lets nothing through without it (the revoke).
@@ -144,8 +160,9 @@ class HttpTransport(
         send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false)
 
     /** A POST of [body] (of [type]), or a GET when there is no body; [query] is already encoded. */
-    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean): Reply {
+    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, sendToken: String? = null): Reply {
         require(METHOD.matches(method)) { "not a server method name" }
+        require(bearer == null || sendToken == null) { "the send token goes alone" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
@@ -167,6 +184,7 @@ class HttpTransport(
             connection.setRequestProperty("X-Request-ID", trackingId)
             connection.setRequestProperty("X-App-Version", appVersion)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            sendToken?.let { connection.setRequestProperty(com.example.erp.core.BackgroundSend.HEADER, it) }
             // `no_check_in` (API.md): a check-in waiting on this phone counts. On every call of the app's own sign-in,
             // reads too; never on a sign-in form.
             if (wrapped && bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }

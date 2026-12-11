@@ -421,6 +421,7 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
+        SendBox.forgetToken(app) // BG-1: the send-only token goes with the sign-in; the waiting items stay
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
         // The server's word ends face work on this phone (P135). Not an ending the phone's own clock can decide (too
@@ -518,6 +519,8 @@ class Account(
                 // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
                 if (!use(startText(result.fields), firstHand = true, mine = mine)) return
                 tellAlerts()
+                // BG-1 (N1): the send-only token, only from the open app and the phone's own sign-in.
+                user?.let { me -> if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport) }
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
@@ -771,9 +774,11 @@ class Account(
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
         val last = tokens() ?: fresh
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
+        // Made before the wipe: it takes the send-only token with it, to end it at the server (BG-1).
+        val tell = tellServer(last, alertAddress, registered)
         wipe()
         show(Door.Out(SIGNED_OUT))
-        return tellServer(last, alertAddress, registered)
+        return tell
     }
 
     /**
@@ -781,8 +786,11 @@ class Account(
      * and S34's sign-out after too long unused).
      */
     private fun tellServer(last: Tokens?, alertAddress: String?, registered: Boolean): () -> Unit {
+        val send = SendBox.token(app)
         return tell@{
             val http = http ?: return@tell
+            // BG-1: the send-only token ended first, with its own header alone (the server ends it at sign-out too).
+            send?.let { http.callWithSendToken(it.token, com.example.erp.core.BackgroundSend.REVOKE, emptyMap(), id()) }
             // SF1 (second review of b5014ac8): the gateway lets these calls in only with a live access token (the revoke
             // too: only `get_token` is open), so a pair past its life is renewed once first, and once more on a 401.
             var pair = last
@@ -831,7 +839,9 @@ class Account(
      * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
- *     registration, and the downloaded face files (P135; MD, 2 Dec).
+ *     registration, and the downloaded face files (P135; MD, 2 Dec);
+ * 11. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
+ *     the background job.
      * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
@@ -847,6 +857,9 @@ class Account(
         freshKey = null
         alertsTold = null
         lock.forget()
+        // BG-1: the second safe (the waiting items' send copies, the send-only token), its key and the job. PhoneLock.forget
+        // does it too; here as well, so this list stays whole whatever the lock does.
+        SendSafe.wipe(app)
         // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
         // does it too; here as well, so this list stays whole whatever the lock does.
         com.example.erp.face.FaceKit.forget(app)

@@ -1,0 +1,220 @@
+package com.example.erp.app
+
+import android.app.NotificationManager
+import android.app.job.JobScheduler
+import android.content.Context
+import androidx.core.content.edit
+import com.example.erp.core.Attendance
+import com.example.erp.core.JobAnswer
+import com.example.erp.core.PassEnd
+import com.example.erp.core.Pending
+import com.example.erp.core.Reply
+import com.example.erp.core.SendToken
+import com.example.erp.core.Transport
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The background job (BG-1 plan rows S2, J1, J4, J9, J11, J12, J14, K7): one pass with the token, nothing shown. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SendJobTest {
+    private val app: Context get() = RuntimeEnvironment.getApplication()
+    private val me = "a@example.com"
+    private val token = "T".repeat(43)
+    private val calls = mutableListOf<Triple<String, String, Map<String, String?>>>()
+    private var reply: (String) -> Reply = { Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
+
+    private fun item(id: String = "req-0000000000000001", doc: String = "own|SITE-A|2026-12-06") =
+        Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A", doc, "in", me, System.currentTimeMillis() - 60_000, com.example.erp.core.Outbox.ONE_DAY_MS)
+
+    @Before
+    fun setUp() {
+        SendSafe.chip = PlayedChip()
+        SendJob.lockKey = { true }
+        SendJob.connect = { sendToken -> Transport { method, args, _ -> calls += Triple(sendToken, method, args); reply(method) } }
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { putString(PhoneLock.WRAPPED, "AAAA") }
+        Session.lock()
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, SendToken(token, me, System.currentTimeMillis())))
+        assertTrue(SendBox.keepOffset(app, 0))
+    }
+
+    @After
+    fun tearDown() {
+        SendSafe.wipe(app)
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
+    }
+
+    /** A fresh outbox for this test's application (the store is one per process). */
+    private fun outbox(): OutboxStore {
+        OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)
+        return OutboxStore.of(app).also { it.user = { me } }
+    }
+
+    private fun pending() = app.getSystemService(JobScheduler::class.java).allPendingJobs
+
+    @Test
+    fun s2_theJobCarriesNoExtrasAndWaitsForAValidatedNetwork() {
+        SendJob.plan(app)
+        val job = pending().single()
+        assertEquals(SendJob.ID, job.id)
+        assertTrue("no entry, token or person in the system's job file", job.extras.isEmpty && job.transientExtras.isEmpty)
+        assertTrue(job.isPersisted)
+        assertNotNull(job.requiredNetwork)
+        assertTrue(job.requiredNetwork!!.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+        SendJob.plan(app)
+        assertEquals("planned again, it replaces the one planned", 1, pending().size)
+    }
+
+    @Test
+    fun j1_sendsWhileLockedWithTheTokenAndKeepsTheAnswer() {
+        assertFalse(Session.isOpen)
+        assertTrue(SendBox.keep(app, item()))
+        assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+        assertEquals(listOf(Triple(token, Attendance.CHECK_IN, item().args)), calls)
+        assertTrue("the item goes", SendBox.items(app)!!.items.isEmpty())
+        assertEquals(JobAnswer.Kind.ANSWERED, SendBox.answers(app)!!.single().kind)
+        assertFalse("nothing opened the app", Session.isOpen)
+    }
+
+    @Test
+    fun j4_oneRunAtATime() {
+        assertTrue(SendBox.keep(app, item()))
+        SendBox.sending.set(true)
+        try {
+            assertEquals(PassEnd.AGAIN, SendJob.runOnce(app))
+            assertTrue(calls.isEmpty())
+        } finally {
+            SendBox.sending.set(false)
+        }
+    }
+
+    @Test
+    fun j9_aRefusedTokenIsDeletedAndTheItemsStay() {
+        assertTrue(SendBox.keep(app, item()))
+        reply = { Reply.Answer(401, "No.", mapOf("code" to "send_token_invalid")) }
+        assertEquals(PassEnd.TOKEN_ENDED, SendJob.runOnce(app))
+        assertNull(SendBox.token(app))
+        assertEquals(1, SendBox.items(app)!!.items.size)
+        calls.clear()
+        assertEquals("without a token nothing is sent", PassEnd.DONE, SendJob.runOnce(app))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun j11_aWipeDuringARunStopsTheNextCall() {
+        assertTrue(SendBox.keep(app, item()))
+        assertTrue(SendBox.keep(app, item("req-0000000000000002", "own|SITE-B|2026-12-06")))
+        reply = {
+            SendSafe.wipe(app)
+            Reply.Answer(200, fields = mapOf("name" to "ATT-1"))
+        }
+        SendJob.runOnce(app)
+        assertEquals("the second is never sent", 1, calls.size)
+    }
+
+    @Test
+    fun j12_nothingLeftCancelsTheJob() {
+        assertTrue(SendBox.keep(app, item()))
+        SendJob.plan(app)
+        assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+        assertTrue(pending().isEmpty())
+    }
+
+    @Test
+    fun j14_theJobShowsNothingAndTouchesNoLock() {
+        assertTrue(SendBox.keep(app, item()))
+        reply = { Reply.Answer(417, "No.", mapOf("code" to "already_checked_in")) }
+        val misses = PhoneLock(app).misses
+        SendJob.runOnce(app)
+        assertTrue("no notification", shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.isEmpty())
+        assertFalse(Session.isOpen)
+        assertEquals(misses, PhoneLock(app).misses)
+    }
+
+    @Test
+    fun u1_aKeptItemGetsItsSendCopyAndTheNextOpeningTellsTheJobsAnswer() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            assertEquals("its send copy, never its words", "", SendBox.items(app)!!.items.single().what)
+            assertEquals(SendJob.ID, pending().single().id)
+            Session.lock()
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            Session.open(ByteArray(32) { 7 })
+            assertEquals("told only at the next opening", 1, box.waiting.size)
+            val silent = Transport { _, _, _ -> Reply.NoConnection("none") }
+            box.flush(silent, silent, com.example.erp.core.Tracer(), pause = {})
+            assertTrue(box.waiting.isEmpty())
+            assertTrue(box.told.single().ok)
+            assertTrue("told once", SendBox.answers(app)!!.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun u1_aCopyTheJobSentWithoutAnAnswerIsAskedAboutFirst() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            reply = { Reply.NoConnection("lost") }
+            assertEquals(PassEnd.AGAIN, SendJob.runOnce(app))
+            val asked = mutableListOf<String>()
+            val server = Transport { method, _, _ -> asked += method; Reply.NoConnection("none") }
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertEquals(listOf(com.example.erp.core.Requests.STATUS), asked)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun n1_theOpenAppAsksForTheTokenOnceADay() {
+        SendBox.forgetToken(app)
+        val asked = mutableListOf<String>()
+        val server = Transport { method, _, _ ->
+            asked += method
+            Reply.Answer(200, fields = mapOf("token" to "N".repeat(43), "header" to com.example.erp.core.BackgroundSend.HEADER, "expires_at" to "2026-12-20 10:00:00"))
+        }
+        SendJob.issue(app, me, server, now = { 1_000L })
+        assertEquals(listOf(com.example.erp.core.BackgroundSend.ISSUE), asked)
+        assertEquals("N".repeat(43), SendBox.token(app)!!.token)
+        SendJob.issue(app, me, server, now = { 2_000L })
+        assertEquals("not again the same day", 1, asked.size)
+        SendJob.issue(app, "b@example.com", server, now = { 3_000L })
+        assertEquals("another person: asked again", 2, asked.size)
+    }
+
+    @Test
+    fun k7_aDestroyedLockKeyStopsTheJobAndEmptiesTheSecondSafe() {
+        assertTrue(SendBox.keep(app, item()))
+        SendJob.lockKey = { false }
+        assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+        assertTrue(calls.isEmpty())
+        assertTrue(app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
+        SendSafe.chip = PlayedChip()
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, SendToken(token, me, 1L)))
+        assertTrue(SendBox.keep(app, item()))
+        SendJob.lockKey = { null }
+        assertEquals("a key store that does not answer decides nothing", PassEnd.AGAIN, SendJob.runOnce(app))
+        assertTrue(calls.isEmpty())
+        assertEquals(1, SendBox.items(app)!!.items.size)
+    }
+}

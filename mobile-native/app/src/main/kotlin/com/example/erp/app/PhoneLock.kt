@@ -95,6 +95,7 @@ class PhoneLock(context: Context) {
         if (enrolled) prefs.edit(commit = true) { putBoolean(LOST_ENROLLED, true) }
         runCatching { store().deleteEntry(ALIAS) }
         Safe.wipe(app) // what the lost key protected can never be opened again
+        SendSafe.wipe(app) // BG-1: the second safe and its key, and the job, go with it
         Session.lock() // also when the key went while the app was open
         com.example.erp.face.FaceKit.forget(app) // the face files were sealed with it too; after the lock, so none is written again (plan of 1 Dec)
         AppKey.forget(app) // the sign-in key too: after 5 misses the person onboards again (owner, 26 Nov, P82)
@@ -115,6 +116,7 @@ class PhoneLock(context: Context) {
     fun forget() {
         runCatching { store().deleteEntry(ALIAS) }
         Safe.wipe(app)
+        SendSafe.wipe(app) // BG-1: the second safe and its key, and the job
         Session.lock()
         com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
         // The sign-up's word that a key is enrolled goes before the key itself: a stop of the app in between never
@@ -163,6 +165,7 @@ class PhoneLock(context: Context) {
             val dataKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
             val locked = matched.iv + matched.doFinal(dataKey)
             Safe.wipe(app) // a new key starts with an empty safe
+            SendSafe.wipe(app) // and an empty second safe (BG-1)
             com.example.erp.face.FaceKit.forget(app) // and with no face files (plan of 1 Dec)
             prefs.edit(commit = true) { clear(); putString(WRAPPED, Base64.encodeToString(locked, Base64.NO_WRAP)) }
             LockResult.Opened(dataKey)

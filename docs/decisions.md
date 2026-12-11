@@ -7743,11 +7743,17 @@ check themselves in keep their existing workflows.
     on the network or the like is sent again by the app by itself, with no second fingerprint. The same request ID
     with the same signed body is accepted up to `decision_resend_hours` (24, owner only, 1 to 72) after the
     fingerprint, once: a carried-out request gets its first answer (`request_log`), another request ID is
-    `signature_mismatch` (the request ID is signed), and a second use is `signature_used`. A pay is released after a
-    rollback too: RazorpayX keys each payout by the Payment Entry's own name (`X-Payout-Idempotency`), so a resend of
-    a payout that went out before the rollback gets the same payout back; a Payment Entry made and paid online in the
-    same request keeps its mark (`keep_mark_for`), since a rollback gives its name back to the naming series and the
-    resend could pay under another name; that request is refused `signature_used` and the person does it again;
+    `signature_mismatch` (the request ID is signed), and a second use is `signature_used`. After the third review: a
+    resend older than `decision_signature_seconds` must name the revision of what it decides (`version`, or the
+    document's `modified`), still current, else `stale_decision` (never over newer server data); the payment apps'
+    paying calls run under `request_log.once`, so a pay carried out whose answer was lost gets its first answer; a pay
+    without an outside payout is released after a rollback; one with a RazorpayX payout keeps its mark (the app does
+    not pay yet, the payment apps are not cleared, PAYMENT-2) unless the owner's `pay_resend_after_rollback` (no) is
+    yes and RazorpayX still keys the payout by the Payment Entry's name (`X-Payout-Idempotency`, checked in its source
+    at run time, PAYMENT-3); a Payment Entry made in the same request (inserted, or inserted then submitted) always
+    keeps it (`keep_mark_for`), since a rollback gives its name back to the naming series;
+  - after the third review (1): the watch of an undone new phone ends once a later new phone of the person is
+    approved or enrolled (`approved_since`), so a project manager's confirmed key is never removed;
   - after the recheck (M2): the sweep keeps checking an undone new phone until its invitation's end and
     `rekey_undo_watch_hours` (24, owner only, 1 to 72), removes any key enrolled meanwhile and alerts the admin; the
     Undo's alert says so instead of "removed" (Q2): when the sign-in service lists no session to end, the Undo answers

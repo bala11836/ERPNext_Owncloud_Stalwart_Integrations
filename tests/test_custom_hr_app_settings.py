@@ -104,6 +104,9 @@ class Ranges(unittest.TestCase):
         for bad in (0, 73):
             with self.assertRaises(a.SettingError):
                 a.check(a.BY_KEY['decision_resend_hours'], bad)
+        # Third review, 3: a payout resent after a server failure only with the owner's yes.
+        self.assertIn('pay_resend_after_rollback', a.OWNER_ONLY)
+        self.assertEqual(a.DEFAULTS['pay_resend_after_rollback'], 'no')
 
     def test_a_bad_stored_value_falls_back_key_by_key(self):
         found, bad = a.resolve_leniently({'lock_misses': 99, 'remind_hours': 4, 'latest_app_version': '1.4.0'})

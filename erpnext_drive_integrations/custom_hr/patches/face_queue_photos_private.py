@@ -15,14 +15,16 @@ QUEUE = face_queue.QUEUE
 
 
 def execute():
+    """Two steps (third review, 6): every copy is stored and named on its capture and committed first; only then are
+    the File records deleted (Frappe removes a File's data at once, not at the commit), so a stop in between loses
+    no photograph: the next run finds the capture moved and deletes what is left."""
     moved = 0
     for name, photo in frappe.db.sql(f'SELECT name, photo FROM `tab{QUEUE}`'):
         if face_queue.photo_path(photo):
             continue
         doc = frappe.get_doc(QUEUE, name)
-        files = face_queue._photo_names(doc)
         content = None
-        for file_name in files:
+        for file_name in face_queue._photo_names(doc):
             try:
                 content = frappe.get_doc('File', file_name).get_content()
                 break
@@ -31,12 +33,13 @@ def execute():
         if isinstance(content, str):
             content = content.encode('latin-1')
         key = face_queue.store_photo(content) if content else None
-        for file_name in files:
-            file = frappe.get_doc('File', file_name)
-            file.flags.field_service = True
-            file.delete(ignore_permissions=True)
         frappe.db.set_value(QUEUE, name, 'photo', key, update_modified=False)
         moved += 1 if key else 0
+    frappe.db.commit()
+    for file_name in frappe.get_all('File', filters={'attached_to_doctype': QUEUE}, pluck='name'):
+        file = frappe.get_doc('File', file_name)
+        file.flags.field_service = True
+        file.delete(ignore_permissions=True)
     frappe.db.delete('Comment', {'reference_doctype': QUEUE, 'comment_type': 'Attachment'})
     frappe.db.commit()
     if moved:

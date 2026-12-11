@@ -223,6 +223,7 @@ class Doc:
                 for row in TABLES.get(self.doctype, {}).values():
                     assert row.get('signup_hash') != self._d.get('signup_hash'), 'signup_hash is unique'
         self._d['modified'] = NOW[0] + timedelta(microseconds=COUNTER[0])
+        self._d.setdefault('creation', self._d['modified'])
         self._store()
         return self
 
@@ -1842,6 +1843,22 @@ class AutoAccept(Rekey):
         self.assertIn('much-later-key', [k['pk'] for k in SERVICE[0].keys], 'only within the watch')
         found = rules.SETTING['rekey_undo_watch_hours']
         self.assertEqual((found['default'], found['low'], found['high'], found.get('owner_only')), (24, 1, 72, True))
+
+    def test_the_watch_ends_when_a_later_new_phone_is_confirmed_by_the_project_manager(self):
+        # Third review, 1: after an Undo the person's next new phone waits for the project manager (S8); once it is
+        # confirmed and enrolled, its key is a proper one and the sweep never deletes it.
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_install_day': 20,
+                                                                       'requests_per_person_day': 10}}
+        _, name = self.handed()
+        self.undo(name)
+        answer, again = self.started(install=OTHER_INSTALL)
+        self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'face_matched')
+        as_user('pm@example.com')
+        signup.confirm_rekey(again, TABLES['Phone Sign-up Request'][again]['modified'])
+        self.assertIn(TABLES['Phone Sign-up Request'][again]['state'], (rules.APPROVED, rules.ENROLLED))
+        SERVICE[0].key('confirmed-key', 7)  # the confirmed new phone enrols, inside the undone one's watch
+        signup.sweep()
+        self.assertIn('confirmed-key', [k['pk'] for k in SERVICE[0].keys])
 
     def test_no_session_listed_is_not_taken_as_ended_Q2(self):
         raised = self.alerts()

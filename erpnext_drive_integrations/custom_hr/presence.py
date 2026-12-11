@@ -411,7 +411,7 @@ def guard(action, doctype=None, name=None, amount=None):
                                                    'pay. Ask HR.'), 'no_check_in')
     else:
         require_phone(action, doctype, name, amount)
-    require_signed_decision(action)
+    require_signed_decision(action, doctype, name)
     if action in rules.PHONE_ONLY_ACTIONS and doctype and name and request_device() == rules.PHONE:
         # P183: decided on the phone: a request the person started on a computer for this document is done.
         from erpnext_drive_integrations.custom_hr import phone_requests
@@ -441,7 +441,7 @@ def decision_target():
     return mobile.method_path(path) or str(path or '')
 
 
-def require_signed_decision(action):
+def require_signed_decision(action, doctype=None, name=None):
     """P217 (S10), part 1: a verify, approve or pay from the key phone's app carries the phone key's signature over
     this very request (`X-Signed-Decision`): the person, the call, the request ID and the SHA-256 of the exact body,
     signed within `decision_signature_seconds` (corrected by the phone's clock difference), and used once. Checked once
@@ -487,7 +487,9 @@ def require_signed_decision(action):
             'body_sha256': rules.body_digest(body)}
     window = int(setting('decision_signature_seconds'))
     resend = int(setting('decision_resend_hours')) * 3600
-    problem = rules.decision_problem(document, sent, frappe.utils.now_datetime(), window, late_save._zone(), resend)
+    now = frappe.utils.now_datetime()
+    problem = rules.decision_problem(document, sent, now, window, late_save._zone(), resend)
+    late = not problem and rules.decision_problem(document, sent, now, window, late_save._zone())
     if problem:
         code, field = problem
         refuse({'signature_mismatch': _('What was sent differs from what the phone signed ({0}). Do it again.'),
@@ -495,10 +497,62 @@ def require_signed_decision(action):
                 'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
                .format(field), code, frappe.ValidationError)
     once_only(signature, user, sent['request_id'], window, resend)
+    if late:
+        stale_check(form, doctype, name)  # a resend past the window: never over newer server data
     _set_local(SIGNED_DECISION_LOCAL, True)
 
 
 NO_RELEASE_LOCAL = 'p217_no_release'
+
+
+def stale_check(form, doctype=None, name=None):
+    """A resend older than `decision_signature_seconds` (third review, Q): accepted only when it names the revision
+    of what it decides (`version`, or the document's `modified` as the Desk and REST send it), and, for the document
+    this guard knows, that revision is still the current one; else `stale_decision`. The calls that take `version`
+    also compare it themselves (`changed`), and Frappe compares a saved document's `modified`."""
+    doc = form.get('doc')
+    if isinstance(doc, str):
+        try:
+            doc = frappe.parse_json(doc)
+        except Exception:  # noqa: BLE001 - not a document: no revision in it
+            doc = None
+    modified = form.get('modified') or (doc.get('modified') if isinstance(doc, dict) else None)
+    given = form.get('version') or modified
+    if given not in (None, '') and doctype and name and frappe.db.exists(doctype, name):
+        if frappe.get_meta(doctype).has_field('revision'):
+            fresh = str(frappe.db.get_value(doctype, name, 'revision')) == str(form.get('version'))
+        else:
+            fresh = str(frappe.db.get_value(doctype, name, 'modified')) == str(modified or form.get('version'))
+        given = given if fresh else None
+    if given in (None, ''):
+        refuse(_('This was approved some time ago and the record may have changed since. Open it again and decide '
+                 'again.'), 'stale_decision', frappe.ValidationError)
+
+
+def payout_key_is_entry_name():
+    """Whether the installed RazorpayX app still keys each payout by the Payment Entry's own name
+    (`X-Payout-Idempotency`), as checked on 11 December 2026 (docs/upstream-customizations.md, PAYMENT-3). Read from
+    the vendor's own source; anything else (changed, missing) answers False, and a pay's mark is kept."""
+    import importlib
+    import inspect
+    try:
+        api = importlib.import_module('razorpayx_integration.razorpayx_integration.apis.payout')
+        maker = importlib.import_module('razorpayx_integration.razorpayx_integration.utils.payout')
+        header = inspect.getsource(api.RazorpayXPayout._set_idempotency_key_header)
+        details = inspect.getsource(maker.PayoutWithPaymentEntry)
+    except Exception:  # noqa: BLE001 - not installed or changed: not proven
+        return False
+    flat = lambda text: ''.join(text.split())  # noqa: E731
+    return (flat('self.payout_headers["X-Payout-Idempotency"] = to_hyphenated(self.source_docname)') in flat(header)
+            and flat('"source_docname": self.doc.name') in flat(details))
+
+
+def keep_pay_mark():
+    """A pay that may have made an outside payout keeps its signature's mark after a rollback (third review, 3: the
+    app does not pay yet and the payment apps are not cleared, PAYMENT-2), unless the owner's
+    `pay_resend_after_rollback` is yes and the vendor's payout key is still the entry's name."""
+    if setting('pay_resend_after_rollback') != 'yes' or not payout_key_is_entry_name():
+        _set_local(NO_RELEASE_LOCAL, True)
 
 
 def once_only(signature, user, request_id, window, resend=0):
@@ -515,10 +569,10 @@ def once_only(signature, user, request_id, window, resend=0):
         # S10: a decision refused after its signature passed keeps nothing (the request is rolled back), so its mark is
         # released with it, and the app's automatic resend of the same request passes without a second fingerprint.
         # Frappe's commit empties `after_rollback` (frappe/database/database.py, `commit`), so a decision that was
-        # carried out keeps its mark. A payment is released too (MD, 11 December 2026), as the provider's payout is
-        # keyed by the Payment Entry's own name (RazorpayX: `X-Payout-Idempotency`), so a resend of a payout that went
-        # out before the rollback gets the same payout back; except a Payment Entry made and paid online in this very
-        # request, whose name a rollback gives back (`keep_mark_for`).
+        # carried out keeps its mark. A pay without an outside payout is released too (MD, 11 December 2026); one
+        # with a payout keeps it (`keep_pay_mark`) unless the owner's `pay_resend_after_rollback` is yes and RazorpayX
+        # still keys the payout by the entry's name; a Payment Entry made in this very request always keeps it, as a
+        # rollback gives its name back (`keep_mark_for`). A pay carried out and committed is answered by request_log.
         after_rollback = getattr(frappe.db, 'after_rollback', None)
         if after_rollback is not None and hasattr(after_rollback, 'add'):
             after_rollback.add(lambda: None if _local(NO_RELEASE_LOCAL) else cache.delete_value(key))
@@ -630,14 +684,25 @@ def pay_amount(doc):
         return None
 
 
+NEW_ENTRIES_LOCAL = 'p217_new_entries'
+
+
+def note_new_entry(doc, method=None):
+    """Payment Entry, after_insert: remembered for this request, so a submit later in the same request (insert, then
+    submit) counts as a new entry (`keep_mark_for`; third review, 5)."""
+    entries = _local(NEW_ENTRIES_LOCAL) or set()
+    entries.add(doc.name)
+    _set_local(NEW_ENTRIES_LOCAL, entries)
+
+
 def keep_mark_for(doc):
     """Whether a pay must keep its signature's one-use mark after a rollback (MD, 11 December 2026): a Payment Entry
     made in this very request and paid online (RazorpayX pays it on submit, keyed by the entry's name). A rollback
     gives the name back to the naming series, so the app's resend could pay under a new name, and so a second time; it
     keeps the mark, and the resend is refused `signature_used` (the person does it again and sees the first payout). An
     entry saved before keeps its name, so the provider answers a resend with the first payout."""
-    return bool(doc.doctype == 'Payment Entry' and (getattr(doc, 'flags', None) or {}).get('in_insert')
-                and doc.get('make_bank_online_payment'))
+    new = (getattr(doc, 'flags', None) or {}).get('in_insert') or doc.get('name') in (_local(NEW_ENTRIES_LOCAL) or ())
+    return bool(doc.doctype == 'Payment Entry' and new and doc.get('make_bank_online_payment'))
 
 
 def on_submit(doc, method=None):
@@ -646,6 +711,8 @@ def on_submit(doc, method=None):
         return
     if keep_mark_for(doc):
         _set_local(NO_RELEASE_LOCAL, True)
+    elif doc.doctype == 'Payment Entry' and doc.get('make_bank_online_payment'):
+        keep_pay_mark()  # an outside payout on this submit
     amount = pay_amount(doc) if pays(doc) else None
     action = workflow_action(doc)
     if action:
@@ -734,8 +801,16 @@ PAY_APP_PATHS = {name: path for path, name in PAY_APP_CALLS.items()}
 
 
 def _pay_app_call(name, kwargs):
-    guard(rules.PAY, 'Payment Entry')
-    return frappe.call(frappe.get_attr(PAY_APP_PATHS[name]), **kwargs)
+    """Under its request ID (third review, 4): a pay carried out whose answer was lost gets its first answer on the
+    app's resend, never `signature_used`. An outside payout: its mark is kept after a rollback (`keep_pay_mark`)."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    request_id = kwargs.pop('request_id', None)
+
+    def pay():
+        guard(rules.PAY, 'Payment Entry')
+        keep_pay_mark()
+        return frappe.call(frappe.get_attr(PAY_APP_PATHS[name]), **kwargs)
+    return request_log.once(name, request_id, pay, content=kwargs)
 
 
 @_whitelist()

@@ -306,12 +306,55 @@ class PhotoForTheProjectManager(unittest.TestCase):
         self.assertEqual([os.path.exists(face_queue.photo_path(k)) for k in (orphan, fresh, named)], [False, True, True])
 
     def test_the_patch_moves_older_photographs_out_of_frappes_files(self):
-        source = (ROOT / 'erpnext_drive_integrations/custom_hr/patches/face_queue_photos_private.py').read_text(
-            encoding='utf-8')
-        for part in ('face_queue.store_photo(content)', "file.delete(ignore_permissions=True)",
-                     "frappe.db.delete('Comment', {'reference_doctype': QUEUE, 'comment_type': 'Attachment'})",
-                     'if face_queue.photo_path(photo):'):
-            self.assertIn(part, source)
+        # Third review, 6: the real loop. Every copy is stored and committed before any File is deleted (Frappe deletes
+        # a File's data at once), so a stop between the two steps loses no photograph.
+        from erpnext_drive_integrations.custom_hr.patches import face_queue_photos_private as patch
+        events, stored = [], {}
+        rows = [('FFC-1', '/private/files/face-FFC-1.jpg'), ('FFC-2', 'fq-' + 'a' * 32 + '.jpg'),
+                ('FFC-3', '/private/files/face-FFC-3.jpg')]
+        files = {'FILE-1': 'FFC-1', 'FILE-3': 'FFC-3'}
+
+        class File(Bag):
+            def delete(self, ignore_permissions=False):
+                events.append(('delete', self.name))
+                if self.name == 'FILE-3' and self.stop:
+                    raise RuntimeError('the worker stopped')
+                files.pop(self.name)
+
+        state = Bag(stop=True)
+
+        def get_doc(doctype, name):
+            if doctype == 'File':
+                return File(name=name, stop=state.stop, get_content=lambda: JPEG, flags=Bag())
+            return Bag(name=name)
+
+        def get_all(doctype, filters=None, pluck=None, **_):
+            wanted = filters.get('attached_to_name')
+            return sorted(n for n, owner in files.items() if wanted in (None, owner))
+
+        db = types.SimpleNamespace(
+            sql=lambda query: [(n, stored.get(n, p)) for n, p in rows],
+            set_value=lambda doctype, name, field, value, update_modified=True: stored.__setitem__(name, value) or
+            events.append(('set', name)),
+            commit=lambda: events.append(('commit',)),
+            delete=lambda doctype, filters: events.append(('delete', doctype)))
+        with mock.patch.object(face_queue, 'store_photo', side_effect=lambda content: events.append(('store',)) or
+                               'fq-' + str(len(events)).rjust(32, '0') + '.jpg'), \
+                mock.patch.object(patch, 'frappe', types.SimpleNamespace(get_doc=get_doc, get_all=get_all, db=db,
+                                                                       log_error=lambda **k: None)), \
+                mock.patch.object(face_queue, 'frappe', types.SimpleNamespace(get_all=get_all,
+                                                                            get_site_path=lambda *p: '/'.join(p))):
+            with self.assertRaises(RuntimeError):
+                patch.execute()
+            first_delete = events.index(('delete', 'FILE-1'))
+            self.assertIn(('commit',), events[:first_delete], 'the copies are committed before a File goes')
+            self.assertEqual(sorted(stored), ['FFC-1', 'FFC-3'], 'the moved capture is skipped')
+            self.assertTrue(all(face_queue.photo_path(k) for k in stored.values()))
+            events.clear()
+            state.stop = False
+            patch.execute()  # the next run: nothing to copy again, the rest is deleted
+            self.assertNotIn(('store',), events)
+            self.assertEqual((files, events[-2:]), ({}, [('delete', 'Comment'), ('commit',)]))
         patches = (ROOT / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8')
         self.assertIn('erpnext_drive_integrations.custom_hr.patches.face_queue_photos_private', patches)
         import json

@@ -65,6 +65,7 @@
   "decision_signature",
   "decision_signature_seconds",
   "decision_resend_hours",
+  "pay_resend_after_rollback",
   "decision_apple_unsigned",
   "decision_web_view_unsigned",
   "late_signature_kinds"
@@ -442,6 +443,15 @@
    "fieldtype": "Int",
    "default": "24",
    "description": "Default 24; allowed 1 to 72. After it the request is closed; the item still waits in the Inbox."
+  },
+  {
+   "fieldname": "pay_resend_after_rollback",
+   "label": "Resend a payout after a server failure",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "description": "Default no; allowed yes or no. Yes: a pay whose RazorpayX payout may have gone out before the server failed may be sent again by the app, and the provider answers it with the first payout (only while RazorpayX keys a payout by the Payment Entry's name). No: such a pay is done again by the person. Security setting (owner only).",
+   "permlevel": 1
   },
   {
    "fieldname": "apple_signin_approvals",

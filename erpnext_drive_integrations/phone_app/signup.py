@@ -2078,6 +2078,17 @@ def watch_until(doc, values):
     return add_to_date(end, hours=values['rekey_undo_watch_hours'])
 
 
+def approved_since(doc):
+    """Whether a later request of the same person was approved or enrolled (a project manager's confirmed new phone):
+    its key is a proper one, so the watch of the undone re-key ends (third review, 1)."""
+    person = erp_user(doc)
+    return bool(person) and any(
+        row.get('creation') and get_datetime(row['creation']) > get_datetime(doc.creation) for row in frappe.get_all(
+            DOCTYPE, filters={'account': person, 'name': ['!=', doc.name], 'state': ['in', [rules.APPROVED,
+                                                                                         rules.ENROLLED]]},
+            fields=['name', 'creation']))
+
+
 def watch_undone():
     """Every sweep (M2): an undone re-key still inside its watch has every key of the app not there at its approval
     removed, so an enrolment that was under way at the Undo keeps nothing; the admin is told of each one removed."""
@@ -2087,7 +2098,7 @@ def watch_undone():
                                              'invitation_expires_at': ['>=', since]}, pluck='name')
     for name in names:
         doc = frappe.get_doc(DOCTYPE, name)
-        if now_datetime() > watch_until(doc, values):
+        if now_datetime() > watch_until(doc, values) or approved_since(doc):
             continue
         try:
             removed = remove_new_keys(doc)

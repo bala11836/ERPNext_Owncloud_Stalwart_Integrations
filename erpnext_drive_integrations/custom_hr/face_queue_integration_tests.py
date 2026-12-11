@@ -12,7 +12,7 @@ from pathlib import Path
 import frappe
 from frappe.utils import add_days, now_datetime, nowdate
 
-from erpnext_drive_integrations.custom_hr import face_queue, face_service, service
+from erpnext_drive_integrations.custom_hr import face_queue, face_service, service, teams
 
 ENGINE = 'erpnext_drive_integrations.custom_hr.face_queue_integration_tests.StandInEngine'
 
@@ -45,7 +45,7 @@ def run():
         raise AssertionError(label + ' was not rejected')
 
     def user(label, roles):
-        name = f'{token}-{label}@example.invalid'
+        name = f'{token}-{label}@example.com'
         doc = frappe.get_doc(dict(doctype='User', email=name, first_name='FACE QUEUE ' + label, enabled=1,
                                   user_type='System User', send_welcome_email=0, roles=[{'role': r} for r in roles]))
         doc.flags.no_welcome_mail = True
@@ -58,6 +58,9 @@ def run():
     try:
         company = frappe.get_all('Company', pluck='name', limit=1)[0]
         gender = frappe.get_all('Gender', pluck='name', limit=1)[0]
+        # Workers need a department and teams never cross departments (later rules): the company's first one.
+        department = frappe.get_all('Department', filters={'company': company, 'is_group': 0}, pluck='name',
+                                    limit=1)[0]
         a = user('a', ['Field Supervisor', 'Field Attendance Approver'])
         b = user('b', ['Field Supervisor'])
         boss = user('boss', ['Field Attendance Approver'])
@@ -73,15 +76,23 @@ def run():
         site = frappe.get_doc(dict(
             doctype='Field Site', site_name=token, company=company, project=project.name, day_shift=day.name,
             night_shift=night.name, enabled=1, maximum_accuracy_m=200,
-            members=[{'user': u, 'team_role': r, 'enabled': 1} for u, r in
+            members=[{'user': u, 'team_role': r, 'enabled': 1, 'department': department} for u, r in
                      [(a, 'Supervisor'), (b, 'Supervisor'), (boss, 'Approver'), (c, 'Supervisor'),
                       (eng, 'Verifier'), (other_eng, 'Verifier')]])).insert(
             ignore_permissions=True)
 
         def worker(label, supervisor, machine=0):
+            # A new worker's team waits as a team request (a later rule); here it is approved at once.
+            employee = new_worker(label, supervisor, machine)
+            waiting = teams.pending_for(employee.name)
+            if waiting:
+                teams.apply(frappe.get_doc(teams.REQUEST, waiting.name), 'Administrator')
+            return employee
+
+        def new_worker(label, supervisor, machine=0):
             return frappe.get_doc(dict(
                 doctype='Employee', first_name='FACE QUEUE ' + label, gender=gender, date_of_birth='1990-01-01',
-                date_of_joining=add_days(nowdate(), -10), company=company, status='Active',
+                date_of_joining=add_days(nowdate(), -10), company=company, status='Active', department=department,
                 custom_field_attendance_required=1, custom_field_initial_site=site.name,
                 custom_field_initial_supervisor=supervisor, custom_field_machine_required=machine)).insert(
                 ignore_permissions=True)
@@ -109,7 +120,8 @@ def run():
         # 0. No face switch (owner, 1 December 2026, after the legal opinion): face attendance is always on, and the
         #    site config's `enabled` is not read. Removing a face of a worker who has none: nothing to delete.
         check('there is no face switch', not hasattr(face_service, 'enabled') and not hasattr(face_service, 'require_enabled'))
-        check('removing a face works', face_service.withdraw(plain.name, 'wrong_face')['templates_deleted'] is False)
+        # A face is never removed by hand any more (it goes by itself when the employee leaves).
+        denied('removing a face by hand is refused', lambda: face_service.withdraw(plain.name, 'wrong_face'))
 
         # 1. Face recognition off (no engine): the capture waits for the project manager.
         frappe.conf['custom_hr_face'] = {}
@@ -119,8 +131,13 @@ def run():
         doc = item(queued['name'])
         files.append(doc.photo)
         check('without a face engine the capture waits for review', doc.state == 'Needs review' and 'No face engine' in doc.note)
-        check('the queued photograph is private', doc.photo.startswith('/private/files/')
-              and frappe.db.get_value('File', {'file_url': doc.photo}, 'is_private') == 1)
+        stored = face_queue.photo_path(doc.photo)
+        check('the queued photograph is kept outside Frappe\'s files (B2)', bool(stored)
+              and Path(stored).parent == Path(frappe.get_site_path('private', 'face-queue'))
+              and Path(stored).stat().st_mode & 0o777 == 0o600
+              and not frappe.db.exists('File', {'attached_to_doctype': 'Field Face Capture', 'attached_to_name': doc.name})
+              and not frappe.db.exists('Comment', {'reference_doctype': 'Field Face Capture', 'reference_name': doc.name,
+                                                   'comment_type': 'Attachment'}))
         check('a retried upload returns the same capture', face_queue.add(first)['name'] == doc.name)
         check('the supervisor sees their own capture', doc.name in [r.name for r in face_queue.mine(site.name)])
         denied('a supervisor cannot read the review queue', lambda: face_queue.pending(site.name))
@@ -171,8 +188,9 @@ def run():
         frappe.set_user('Administrator')
         # "Employment ended" needs an ended employment: a relieving date that has come (rolled back at the end).
         # Not "Wrong face found", which would block the stand-in engine's one face under every name.
-        frappe.db.set_value('Employee', second.name, 'relieving_date', nowdate())
-        face_service.withdraw(second.name, 'employment_ended')
+        # The stand-in engine gives one face to everyone: the matched worker's face goes as at leaving (a face is
+        # never removed by hand any more; `on_employee_update` calls the same deletion).
+        face_service.delete_templates(second.name)
         face_service.enrol(operator.name, [photo, photo, photo], consent)
         confirmed(operator.name)
         frappe.set_user(b)
@@ -206,28 +224,25 @@ def run():
         # same numbers, so while the operator is enrolled, the same "face" cannot be enrolled as another worker.
         denied('a face already enrolled as another employee is refused',
                lambda: face_service.enrol(plain.name, three, consent))
-        frappe.db.set_value('Employee', operator.name, 'relieving_date', nowdate())
-        face_service.withdraw(operator.name, 'employment_ended')
+        face_service.delete_templates(operator.name)
         frappe.set_user(c)
         denied("another team's supervisor cannot enrol a worker", lambda: face_service.enrol(plain.name, three, consent))
         frappe.set_user(other_eng)
         denied("an engineer not assigned to the worker's supervisor cannot enrol",
                lambda: face_service.enrol(plain.name, three, consent))
-        frappe.set_user(b)
-        check("the worker's own supervisor enrols them", face_service.enrol(plain.name, three, consent)['angles'] >= 1)
-        frappe.set_user(eng)
-        check('the engineer assigned to that supervisor enrols them', face_service.enrol(plain.name, three, consent)['angles'] >= 1)
+        # A later rule: only the HR Exec of the worker's project, the HR Head or the admin registers a face.
+        for person, who in ((b, "the worker's own supervisor"), (eng, 'the engineer assigned to that supervisor')):
+            frappe.set_user(person)
+            denied(f'{who} cannot register a face', lambda: face_service.enrol(plain.name, three, consent))
+        frappe.set_user('Administrator')
+        check('the admin registers the face', face_service.enrol(plain.name, three, consent)['angles'] >= 1)
         check('the consent names who recorded it', frappe.db.get_value(
-            'Biometric Consent', {'employee': plain.name, 'status': 'Active'}, 'recorded_by') == eng)
-        # Removing a face (owner, 1 December 2026): only HR or the admin; never a supervisor, engineer or project
-        # manager, the worker's own included.
+            'Biometric Consent', {'employee': plain.name, 'status': 'Active'}, 'recorded_by') == 'Administrator')
+        # Removing a face by hand: nobody, the admin included (it goes by itself when the employee leaves).
         for person, who in ((c, "another team's supervisor"), (b, "the worker's own supervisor"),
-                            (eng, 'their engineer'), (boss, 'the project manager')):
+                            (eng, 'their engineer'), (boss, 'the project manager'), ('Administrator', 'the admin')):
             frappe.set_user(person)
             denied(f'{who} cannot remove the face', lambda: face_service.withdraw(plain.name, 'wrong_face'))
-        frappe.set_user('Administrator')
-        check('the admin removes a wrong face',
-              face_service.withdraw(plain.name, 'wrong_face')['templates_deleted'] is True)
         print('FACE_QUEUE_INTEGRATION_PASS', len(checks), checks)
     finally:
         frappe.db.rollback()

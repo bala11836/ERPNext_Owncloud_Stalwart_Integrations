@@ -184,6 +184,13 @@ SETTINGS = (
     Setting('decision_resend_hours', 24, 'number', 'Hours the app may resend a signed decision',
             'after a lost answer or no signal, the same request with the same signature, if it was not carried out',
             1, 72, owner_only=True, phone=False),
+    # Third review (3): a pay whose outside payout may have gone out before a rollback is resent only when the owner
+    # says so (the app does not pay yet; the payment apps are not cleared, PAYMENT-2), and only while the vendor still
+    # keys a payout by the Payment Entry's name (PAYMENT-3).
+    Setting('pay_resend_after_rollback', 'no', 'yes_no', 'Resend a payout after a server failure',
+            'yes: a pay whose RazorpayX payout may have gone out before the server failed may be sent again by the '
+            'app (the provider answers it with the first payout); no: the person pays again by hand',
+            owner_only=True, phone=False),
     Setting('decision_apple_unsigned', 'no', 'yes_no', 'Apple sign-in approvals without a signature (O2)',
             'an Apple sign-in has no phone key; no (the stricter choice, until the owner decides): its verify, '
             'approve and pay are refused while approvals are signed', owner_only=True, phone=False),

@@ -39,6 +39,19 @@ def run():
     frappe.db.rollback()
     check('a rollback runs them', ran == ['rolled back'])
 
+    # PAYMENT-3 (docs/upstream-customizations.md), enforced: the installed RazorpayX keys each payout by the Payment
+    # Entry's name. If this fails, `pay_resend_after_rollback` has no effect (every pay keeps its mark) until reviewed.
+    if 'razorpayx_integration' in frappe.get_installed_apps():
+        check('RazorpayX keys a payout by the Payment Entry name', presence.payout_key_is_entry_name())
+    # Third review, 5, with Frappe's own document flags: a Payment Entry inserted in this request and submitted later
+    # in it keeps its mark; one from before does not.
+    entry = frappe.new_doc('Payment Entry')
+    entry.name, entry.make_bank_online_payment = 'P217-CHECK-' + secrets.token_hex(4), 1
+    check('a Payment Entry from before is not new', not entry.flags.get('in_insert') and not presence.keep_mark_for(entry))
+    presence.note_new_entry(entry)
+    check('inserted, then submitted in the same request: new', presence.keep_mark_for(entry))
+    frappe.local.p217_new_entries = set()
+
     user = frappe.session.user
     keys = []
 

@@ -11,6 +11,8 @@ handover folder and the internet. This service owns everything around it:
 - the firewall rule for the user tcweb (nftables: name lookups and the outside world on web.ports only);
 - every read and write in the handover folder: a file from Drive in, the downloads out (the kiosk user never touches
   the folder; it asks here);
+- the Web browser's own Wayland socket, with a security context (tcwayland: no screen capture, no fake input, no
+  background clipboard), and which window goes on which workspace (tcwindow's watch);
 - the end: Close, the Desk's sign-out, idle (no input in the Web window for web.idle_minutes), and every kiosk start.
 
 It listens on a unix socket (/run/thinclient/web-ctl.sock) and answers the kiosk user and root only (the socket's
@@ -18,7 +20,8 @@ peer credentials). The Desk reaches it through thinclient-web-helper (127.0.0.1:
 
     thinclient-web-ctl serve          the service
     thinclient-web-ctl kiosk-start    at every kiosk start (root): wipe the last session, a new token for the Desk
-    thinclient-web-ctl call VERB [JSON]   one request (the Web bar and the idle hooks)
+    thinclient-web-ctl call VERB [JSON]   one request
+    thinclient-web-ctl seat idle SECONDS | seat active    swayidle's hooks (no key or mouse for SECONDS; back)
 
 The window side (bring the Desk or the Web window to the front) is behind tcwindow's small interface. Written with AI
 assistance (Claude).
@@ -51,6 +54,7 @@ UNIT = 'thinclient-web.service'
 WEB_USER, KIOSK_USER = 'tcweb', 'kiosk'
 SETTLE_SECONDS = 2          # a download must not have changed for this long to count as finished
 TICK_SECONDS = 5
+SEAT_SECONDS_MAX = 600      # the idle hook says how long the seat had been idle already (swayidle's timeout)
 ROOT_ONLY = {'kiosk-start', 'wipe'}
 O_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 O_NONBLOCK = getattr(os, 'O_NONBLOCK', 0)
@@ -248,6 +252,7 @@ class Ctl:
         self.lock = threading.RLock()
         self.files_dir = os.path.join(session, 'files')
         self.folder = Folder(self.files_dir, self.web_uid)
+        self.sandbox = None         # the write end that keeps the Web socket accepting (closed at the wipe)
         self._reset()
 
     def _reset(self):
@@ -278,15 +283,21 @@ class Ctl:
             path = os.path.join(self.session, sub)
             os.makedirs(path, mode=mode, exist_ok=True)
             self._own(path, self.web_uid, self.web_gid, mode)
-        # The Wayland socket for the Web browser is made here by the kiosk user (the window side): the folder is the
-        # kiosk user's, readable by the Web user's group only.
+        # The Web browser's Wayland socket (with its security context) is made here, in a folder only root writes and
+        # only the Web user's group reads.
         wl = os.path.join(self.session, 'wayland')
         os.makedirs(wl, exist_ok=True)
-        self._own(wl, getattr(sys_, 'kiosk', None) and sys_.kiosk.pw_uid, self.web_gid, 0o2750)
+        self._own(wl, 0, self.web_gid, 0o750)
         if not sys_.mount_tmpfs(self.files_dir, w['handover_mb'], self.web_uid, self.web_gid, '0700') or \
                 not sys_.firewall(w['ports']):
             self.wipe(show_desk=False)      # never a half-made session, and never the browser without its firewall
             raise CtlError('failed', 'the Web app could not prepare its folder or its firewall rule', 500)
+        try:
+            self.sandbox = self.window.sandbox_socket(os.path.join(wl, 'wayland-web'), self.web_gid)
+        except tcwindow.NotAvailable as exc:
+            log(f'the Web window could not be prepared: {exc}')
+            self.wipe(show_desk=False)      # never the Web browser on the Desk's own Wayland socket
+            raise CtlError('failed', 'the Web window could not be prepared', 500)
         self.last_input = self.clock()
 
     def _own(self, path, uid, gid, mode):
@@ -306,6 +317,12 @@ class Ctl:
             self.system.umount(self.files_dir)
             self.system.umount(self.session)
             shutil.rmtree(self.session, ignore_errors=True)
+            if self.sandbox is not None:
+                try:
+                    os.close(self.sandbox)  # sway stops accepting on the Web socket
+                except OSError:
+                    pass
+                self.sandbox = None
             self._reset()
             if show_desk:
                 self.window.show_desk()
@@ -479,11 +496,19 @@ class Ctl:
         self.wipe()
         return {'open': False}
 
-    def seat(self, idle):
+    def seat(self, idle, seconds=0):
+        """swayidle's hooks: the seat went idle (no key or mouse anywhere for `seconds`), or someone is back. The idle
+        time is counted from the last input, not from when the hook ran."""
+        if not isinstance(seconds, int) or isinstance(seconds, bool):
+            seconds = 0
+        seconds = max(0, min(seconds, SEAT_SECONDS_MAX))
         with self.lock:
+            now = self.clock()
+            if idle and not self.seat_idle and self.browser and self.window.web_focused():
+                self.last_input = min(self.last_input, now - seconds) if seconds else self.last_input
             self.seat_idle = bool(idle)
             if not idle and self.window.web_focused():
-                self.last_input = self.clock()
+                self.last_input = now
             return {}
 
     def tick(self):
@@ -546,7 +571,7 @@ class Ctl:
             self.window.show_desk()
             return {}, None
         if verb == 'seat':
-            return self.seat(args.get('idle')), None
+            return self.seat(args.get('idle'), args.get('seconds', 0)), None
         if verb in ('kiosk-start', 'wipe'):
             self.wipe()
             if verb == 'kiosk-start':
@@ -613,6 +638,9 @@ def serve(ctl, system):
                 log(f'tick failed: {type(exc).__name__}')
 
     threading.Thread(target=ticks, daemon=True).start()
+    # Every new window to its workspace, by the user its program runs as (tcwindow; nothing to do with cage).
+    threading.Thread(target=ctl.window.watch, args=(system.web.pw_uid, system.kiosk.pw_uid, threading.Event()),
+                     daemon=True).start()
     log('the Web app is ready' if ctl.available() else 'the Web app is off (no sites, or a compositor without it)')
     server.serve_forever()
 
@@ -631,6 +659,13 @@ def main(argv):
             ctl = Ctl(system, tcwindow.Compositor())
             ctl.wipe(show_desk=False)
             ctl.rotate_token()
+        return 0
+    if command == 'seat' and len(argv) > 2 and argv[2] in ('idle', 'active'):
+        seconds = int(argv[3]) if len(argv) > 3 and argv[3].isdigit() else 0
+        try:
+            tcweb.Client().call('seat', {'idle': argv[2] == 'idle', 'seconds': seconds})
+        except CtlError:
+            pass                # no service: nothing to count
         return 0
     if command == 'call' and len(argv) > 2:
         try:

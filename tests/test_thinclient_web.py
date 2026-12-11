@@ -147,9 +147,10 @@ class Settings(unittest.TestCase):
 
     def test_the_image_names_its_compositor(self):
         files = tc.rootfs_files(tc.check_profile({}))
-        self.assertEqual(json.loads(files['etc/thinclient/build.json'])['compositor'], 'cage')
+        self.assertEqual(json.loads(files['etc/thinclient/build.json'])['compositor'], 'sway')
+        self.assertTrue(tcwindow.for_build({'compositor': 'sway'}).supports_web)
         self.assertFalse(tcwindow.for_build({'compositor': 'cage'}).supports_web)
-        self.assertFalse(tcwindow.for_build({}).supports_web)
+        self.assertFalse(tcwindow.for_build({}).supports_web)      # an image from before P219
 
 
 class DeskMark(unittest.TestCase):
@@ -280,6 +281,7 @@ class FakeWindow(tcwindow.Compositor):
 
     def __init__(self):
         self.front, self.focused = 'desk', False
+        self.sandboxes, self.sandbox_fails = [], False
 
     def show_desk(self):
         self.front = 'desk'
@@ -292,6 +294,13 @@ class FakeWindow(tcwindow.Compositor):
 
     def web_focused(self):
         return self.focused
+
+    def sandbox_socket(self, path, gid):
+        if self.sandbox_fails:
+            raise tcwindow.NotAvailable('no security context')
+        read_end, write_end = os.pipe()
+        self.sandboxes.append((path, read_end, write_end))
+        return write_end
 
 
 class Clock:
@@ -482,6 +491,43 @@ class RootService(CtlCase):
         self.clock.now += 16 * 60
         self.ctl.tick()
         self.assertFalse(self.ctl.has_session())             # idle, nothing unsaved: wiped at once
+
+    def test_idle_counts_from_the_last_input_not_from_the_hook(self):
+        start = self.clock.now
+        self.kiosk('show')
+        self.window.focused = True
+        self.clock.now = start + 95
+        self.ctl.tick()                                      # still in use: the last input is "now"
+        self.clock.now = start + 100
+        self.kiosk('seat', {'idle': True, 'seconds': 30})     # swayidle: nothing for 30 seconds
+        self.clock.now = start + 70 + 15 * 60 - 1
+        self.ctl.tick()
+        self.assertTrue(self.ctl.has_session())
+        self.clock.now = start + 70 + 15 * 60
+        self.ctl.tick()
+        self.assertFalse(self.ctl.has_session())             # 15 minutes after the last input, not after the hook
+        self.kiosk('seat', {'idle': True, 'seconds': 'x'})   # a bad value counts as 0
+        self.kiosk('seat', {'idle': False})
+
+    def test_the_web_browser_gets_its_own_sandboxed_socket(self):
+        self.kiosk('show')
+        (path, read_end, write_end), = self.window.sandboxes
+        self.assertEqual(path, os.path.join(self.ctl.session, 'wayland', 'wayland-web'))
+        self.kiosk('show')                                    # one socket for the whole session
+        self.assertEqual(len(self.window.sandboxes), 1)
+        self.kiosk('end')
+        with self.assertRaises(OSError):
+            os.fstat(write_end)                               # closed at the wipe: sway stops accepting
+        self.assertEqual(os.read(read_end, 1), b'')
+        os.close(read_end)
+
+    def test_no_web_browser_without_its_sandboxed_socket(self):
+        self.window.sandbox_fails = True
+        with self.assertRaises(tcweb.CtlError) as caught:
+            self.kiosk('show')
+        self.assertEqual(caught.exception.code, 'failed')
+        self.assertFalse(self.ctl.has_session())
+        self.assertNotIn(('start',), self.system.calls)
 
     def test_a_browser_that_ends_by_itself_counts_as_close(self):
         self.kiosk('show')

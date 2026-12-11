@@ -2,6 +2,8 @@
 # (never enabled). Its sandbox sees:
 #   - its own policy folder (only the sites, no printing) in place of the kiosk's;
 #   - its profile, its runtime folder and the handover folder, all in the session's memory (wiped at the end);
+#   - its own Wayland socket only, with a security context (no screen capture, no fake input, no background clipboard,
+#     no list of other windows; made by thinclient-web-ctl, tcwayland.py), never sway's main socket or IPC socket;
 #   - a hosts file without the office's or the private network's names;
 #   - no home folders, no other user's runtime, no printers, no support or settings files, no stick data.
 # The firewall rule for tcweb (thinclient-web-ctl) lets it reach only name lookups and the outside world on the
@@ -50,7 +52,7 @@ BindPaths=/run/thinclient-web/session/run:/home/tcweb/.run
 BindReadOnlyPaths=/run/thinclient-web/session/wayland:/home/tcweb/.wayland
 BindReadOnlyPaths=/etc/thinclient-web/policy:/etc/chromium/policies/managed
 BindReadOnlyPaths=/etc/thinclient-web/hosts:/etc/hosts
-InaccessiblePaths=-/run/thinclient -/run/user -/run/cups -/run/dbus -/run/thinclient-data -/run/thinclient-vault
+InaccessiblePaths=-/run/thinclient -/run/thinclient-sway -/run/user -/run/cups -/run/dbus -/run/thinclient-data -/run/thinclient-vault
 InaccessiblePaths=-/var/lib/thinclient -/media -/mnt -/etc/thinclient -/etc/chromium/native-messaging-hosts
 IPAddressDeny=localhost link-local multicast 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 fc00::/7
 IPAddressAllow=127.0.0.53/32

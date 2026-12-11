@@ -417,6 +417,11 @@ def chromium_flags(s, consent=True):
     if consent:   # the support-screen consent prompt and banner (P194): our own extension, loaded from the image
         flags[5] = '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch'
         flags.append('--load-extension=' + CONSENT_EXTENSION_DIR)
+    if (s.get('web') or {}).get('sites'):
+        # P219: while the Web app is in front the Desk's window is hidden, and Chromium would slow its timers; the Desk
+        # must keep saving the Web app's downloads within seconds (its download sweep), so it is never slowed.
+        flags += ['--class=thinclient-desk', '--disable-backgrounding-occluded-windows',
+                  '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
     return flags
 
 
@@ -542,6 +547,8 @@ def web_policy(s):
         'DownloadRestrictions': 1,             # known-dangerous file types never reach Drive
         'AlwaysOpenPdfExternally': s['web']['pdf_download'],
         'PrintingEnabled': False,
+        # A page cannot go full screen: the bar with "Desk" and "Close" stays reachable (sway: no key switches back).
+        'FullscreenAllowed': False,
         'AuthSchemes': 'negotiate',
         'DnsOverHttpsMode': 'off',
         'ScreenCaptureAllowed': False,

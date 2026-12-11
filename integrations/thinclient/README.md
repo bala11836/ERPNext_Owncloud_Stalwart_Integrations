@@ -20,7 +20,7 @@ power on ──> the PC's firmware (Secure Boot on) ──> Debian's signed shim
         ▼
 grub: the good system slot ──> Linux + live-boot reads filesystem.squashfs from the stick as it runs (the desktop: into memory)
         ▼
-systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on the Desk address
+systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on the Desk address
            thinclient-printers: CUPS queues by fixed address (driverless IPP Everywhere)
            thinclient-settings: the signed settings file;  thinclient-tailnet: the private-network node and the support screen
 ```
@@ -35,10 +35,13 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   in-memory form is one large initrd that the kernel unpacks **uncompressed** into memory (about three times the
   size), which matters on a 4 GB machine; its other forms need a disk or a second boot stage of our own.
   live-boot is part of Debian, maintained with it and covered by the same snapshot.
-- **Kiosk:** `cage` (a Wayland compositor that shows exactly one program full-screen) runs Chromium for the
-  unprivileged user `kiosk` (no password, no shell). cage is started without `-s`, so there is no switching to a
-  text console; logind has no consoles (`NAutoVTs=0`), every getty, the debug shell and Ctrl+Alt+Del are masked,
-  root is locked, magic SysRq is off. When the browser is closed, cage ends and systemd starts a fresh one.
+- **Kiosk:** `sway` (a Wayland compositor; since P219, 11 December 2026, in place of `cage`) runs Chromium full-screen
+  for the unprivileged user `kiosk` (no password, no shell), with our configuration only
+  (`/usr/share/thinclient/sway/config`): no key bindings at all, Ctrl+Alt+F1 to F12 are plain keys (`srvrkeys:none`,
+  no switching to a text console), no Xwayland (the build stops if the package is there), no sway messages. logind has
+  no consoles (`NAutoVTs=0`), every getty, the debug shell and Ctrl+Alt+Del are masked, root is locked, magic SysRq is
+  off. When the browser is closed, sway ends and systemd starts both again. Without Web sites the screen is exactly as
+  before: the Desk alone, no bar.
 - **Browser:** started with `--kiosk`, its profile in `~/.browser` (memory) and **wiped at every start**.
   Managed policy (`/etc/chromium/policies/managed/thinclient.json`): only the allowed hosts open
   (`URLBlocklist *`, `URLAllowlist`), no developer tools, extensions, password manager, sign-in to Chromium, guest
@@ -179,14 +182,15 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `start_screen.grid` | `60` | `flip`: how many lines, 4 to 120; `tiles`: tiles per side, 4 to 24 (in the file). |
 | `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |
 | `start_screen.repeat` | `alternate` | `alternate`: the start screen stays until the next page, and the lines go over the logo again, the other way each time (left to right, right to left, ...); `once`: the logo comes together once and stays (P207; in the file, left out at the default so older images still take it). |
-| `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk and the tiles show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (to be approved after the trial): the income tax, GST and e-way bill portals with their subdomains; no bank, TRACES or other domain without the owner's approval. |
+| `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk and the tiles show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (owner, 10 December 2026): the income tax, GST and e-way bill portals with their subdomains. Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval, by an over-the-air settings update. |
 | `web.idle_minutes` | `15` | 5 to 240: no key or mouse input in the Web window for this long ends the Web session: the Web browser stops, the Desk comes to the front and has `web.save_seconds` to save the downloads, then everything is wiped (in the file). |
 | `web.save_seconds` | `60` | 10 to 300: how long the Desk has to save unsaved downloads after the idle time, before they are deleted with the session (in the file). |
 | `web.handover_mb` | `256` | 32 to 1024: the size of the handover folder in memory (files from Drive and the downloads together). One file from Drive is at most 100 MB (fixed, the contract with the Desk) (in the file). |
-| `web.memory_max_mb` | `1200` | 400 to 3000: the Web browser's memory ceiling (its unit's `MemoryMax`, and the size of the session's memory folder), so it can never push the Desk out of memory. To be measured on a 4 GB PC in the trial (in the file). |
+| `web.memory_max_mb` | `1200` | 400 to 3000: the Web browser's memory ceiling (its unit's `MemoryMax`, and the size of the session's memory folder), so it can never push the Desk out of memory. To be measured on a 4 GB PC on the test VM's virtual PC and on a real thin client (in the file). |
 | `web.ports` | `[80, 443]` | 1 to 10 different ports from 1 to 65535: the outside ports the Web browser may reach, over TCP and UDP (UDP 443 is HTTP/3). Everything else, and every address on this machine, the office networks and the private network, is refused by its firewall rule (in the file). |
 | `web.pdf_download` | `true` | `true`: a PDF is downloaded (and saved to the person's Drive), never opened in the Web browser (owner, 10 December 2026); `false`: Chromium's PDF viewer opens it (in the file). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
+| `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
 ## The USB stick (P166, decided 6 December 2026)
 
@@ -281,12 +285,15 @@ switch** (owner: "i decided against switchable"). They are off until the profile
 - The DNS of the private network is not taken (`--accept-dns=false`), nor its routes: the browser keeps using the
   office network for the Desk.
 
-## The Web app (P219, owner, 10 December 2026)
+## The Web app (P219, owner, 10 and 11 December 2026)
 
 A second, separate browser for a short list of outside sites (the government portals and, once approved, their
 payment pages), opened from the Desk bar's "Web" button. The Desk side (the button, the sign-out notice, Drive's
-"Use in the web browser") is in the Desk app; this is the thin-client side. It is **off** while `web.sites` is empty,
-and while the kiosk runs on cage, which cannot show a second window: the Desk then shows no "Web" button.
+"Use in the web browser") is in the Desk app; this is the thin-client side. It is **off** while `web.sites` is empty
+(and on an image built before P219, with cage): the Desk then shows no "Web" button and the screen is the Desk alone.
+Digital signature (DSC) filing stays on a normal PC: a USB token and its signer program cannot work on a thin client,
+which files with Aadhaar OTP or EVC (owner, 11 December 2026). Files reach a thin client through Drive, never from an
+SMB share or the office network.
 
 ```
  Desk page (kiosk browser, user kiosk) --fetch + token--> 127.0.0.1:8768 thinclient-web-helper (user kiosk)
@@ -297,7 +304,12 @@ and while the kiosk runs on cage, which cannot show a second window: the Desk th
                                                                 |  systemctl start / stop
                                                                 v
                                        thinclient-web.service (user tcweb, sandboxed): Chromium --app, its own
-                                       policy folder, the handover folder as ~/Files, the internet only
+                                       policy folder, the handover folder as ~/Files, the internet only, its own
+                                       Wayland socket with a security context
+
+ sway (user kiosk): workspace "desk" (the kiosk browser) and "web" (the Web browser + the bar "web":
+ "← Desk", "Close" from thinclient-web-bar); thinclient-web-ctl switches over sway's IPC socket
+ (/run/thinclient-sway/ipc.sock); swayidle -> thinclient-web-ctl seat idle / active
 ```
 
 - **The Desk's calls** (`thinclient-web-helper`, 127.0.0.1:8768, JSON): `GET /web/status`, `POST /web/show`
@@ -336,10 +348,26 @@ and while the kiosk runs on cage, which cannot show a second window: the Desk th
   site may open one second window (a payment or sign-in page) only to an allowed address; Ctrl+N, Ctrl+T, a third
   window or one to another site is closed; a site the Desk asks for while the Web browser runs loads in the first
   window; a blocked page goes back (or to the tiles page).
-- **The window side** (bring the Desk or the Web window to the front, whether it is in front) is behind one small
-  interface, `tcwindow.py` (`show_desk`, `show_web`, `web_running`, `web_focused`). The image names its compositor in
-  `/etc/thinclient/build.json`. With cage the Web app is unavailable; the compositor that replaces cage waits for the
-  owner's written choice (the recommendation is sway, labwc the alternative).
+- **The window side** is behind one small interface, `tcwindow.py` (`show_desk`, `show_web`, `web_running`,
+  `web_focused`, `sandbox_socket`, `watch`); the image names its compositor in `/etc/thinclient/build.json`. With
+  **sway** (owner, 11 December 2026; labwc was the alternative): "Web" runs `workspace web; bar web mode dock`, "← Desk"
+  and Close run `bar web mode invisible; workspace desk`, over sway's IPC socket, as root. The bar is invisible on the
+  Desk and without sites. Every new window is placed by the user its program runs as (sway reads the process from the
+  socket, so a program cannot pretend): the Web user's go to the Web workspace and are never full screen (the policy's
+  `FullscreenAllowed: false` too), the kiosk's stay on the Desk, anything else is closed. A support request brings
+  the Desk to the front first (`thinclient-vnc-gate`), so the consent prompt is seen. With cage (older images) the Web
+  app is unavailable.
+- **The Web browser's Wayland socket** (`tcwayland.py`): `thinclient-web-ctl` makes `wayland-web` in the session folder
+  (root, group `tcweb`) and registers it with sway's `wp_security_context_manager_v1`. sway then hides from the Web
+  browser screen capture, fake keyboard and pointer input, the background clipboard (data-control), the list of other
+  windows, layer-shell and shortcut inhibiting. Copy and paste with the keys works both ways. The socket accepts only
+  while the session lives (the wipe closes it). Written against the Wayland wire protocol with Python's standard
+  library, so no package is added for it.
+- **Idle:** swayidle tells `thinclient-web-ctl` after 30 seconds without a key or the mouse anywhere (`seat idle 30`)
+  and when someone is back; the idle time counts from the last input in the Web window.
+- **The hidden Desk keeps its speed:** with sites, the kiosk browser runs with
+  `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`,
+  so the Desk saves the Web app's downloads within seconds while the Web workspace is in front.
 
 ## Build, try and roll out
 
@@ -409,9 +437,9 @@ Later builds record theirs in the release record.
 
 ## What is not done yet
 
-- The Web app (P219): the compositor that replaces cage (the owner's choice), its window side and the Web bar, the
-  Wayland security-context launcher, and the trial on the virtual PC (windows, sandbox, firewall, Chromium's
-  behaviour; see the thin-client guide).
+- The Web app (P219): testing on the test VM's virtual PC (sway, the workspaces and the bar, the security-context
+  socket, the sandbox, the firewall, Chromium's behaviour; the list is in the thin-client guide), then on a real thin
+  client (its graphics with sway, two screens, memory on a 4 GB PC).
 
 - The real stick and desktop option on the office's PCs (real TPMs, real firmware, a real Secure Boot update), and the
   admin screen that lists the nodes (P196).
@@ -421,7 +449,8 @@ Later builds record theirs in the release record.
 
 ## Licenses
 
-Debian (live-boot, mmdebstrap, CUPS, BlueZ, systemd), Chromium, cage, squashfs-tools and QEMU (testing only). iPXE and
+Debian (live-boot, mmdebstrap, CUPS, BlueZ, systemd), Chromium, sway (with swaybar, swayidle and swaybg; MIT),
+squashfs-tools and QEMU (testing only). cage (MIT) was the kiosk's compositor until 11 December 2026. iPXE and
 dnsmasq belonged to the retired network boot. Licences and tracking: `docs/open-source.json`. The image contains Debian packages under their
 own licences; their copyright files are kept in the image (`/usr/share/doc/*/copyright`) and `packages.txt` lists
 the exact versions. This module's own files are under the repository's licence (AGPL-3.0-or-later).

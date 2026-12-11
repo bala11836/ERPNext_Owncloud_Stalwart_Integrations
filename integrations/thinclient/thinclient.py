@@ -126,6 +126,10 @@ DEFAULTS = {
     },
     'boot': {
         'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)
+        # P219: sway draws with the processor (wlroots' pixman renderer), for a virtual PC without a GPU. Test images
+        # only: it needs serial_log on too; real thin clients pick their renderer themselves (a PC without a working
+        # GPU driver falls back to pixman by itself).
+        'software_render': False,
     },
     # P219: the "Web" app (sites, idle time, sizes, ports); defaults and ranges in tcsettings. No sites = off.
     'web': copy.deepcopy(tcsettings.DEFAULTS['web']),
@@ -136,7 +140,8 @@ DEFAULTS = {
 CORE_PACKAGES = [
     'linux-image-amd64', 'live-boot', 'initramfs-tools', 'busybox', 'wget', 'tzdata',
     'systemd-sysv', 'systemd-resolved', 'systemd-timesyncd', 'udev', 'dbus', 'libpam-systemd',
-    'ca-certificates', 'cage', 'chromium', 'libegl-mesa0', 'libgl1-mesa-dri', 'xkb-data',
+    'ca-certificates', 'sway', 'chromium', 'libegl-mesa0', 'libgl1-mesa-dri', 'xkb-data',
+    'swayidle',   # P219 (owner, 11 December 2026): sway replaces cage; swayidle counts the Web app's idle time
     'fonts-dejavu-core', 'fonts-liberation',
     'cups', 'cups-client', 'cups-filters', 'zstd',
     'python3',   # the download helper (P190)
@@ -151,7 +156,7 @@ CORE_PACKAGES = [
 TAILSCALE = {'version': '1.104.4', 'sha256': '624ea093d47d62cf56f17b8332d74b8decda4a1faa610ebc60a1de334b2b3dc9',
              'base': 'https://pkgs.tailscale.com/stable'}
 TAILNET_RESERVED_PORTS = {41641}
-COMPOSITOR = 'cage'   # the kiosk's compositor (thinclient-kiosk.service); P219's choice replaces it
+COMPOSITOR = 'sway'   # the kiosk's compositor (thinclient-kiosk.service; owner, 11 December 2026: sway replaces cage)
 HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 BLUETOOTH_PACKAGES = ['bluez']
 WIFI_PACKAGES = ['iwd', 'wireless-regdb']
@@ -348,7 +353,7 @@ def check_profile(profile):
         for pkg in s['extra_packages']:
             if not isinstance(pkg, str) or not PACKAGE.match(pkg):
                 errors.append(f'extra_packages: {pkg!r} is not a Debian package name')
-            elif pkg in ('openssh-server', 'xterm', 'foot', 'getty', 'sudo', 'dropbear'):
+            elif pkg in ('openssh-server', 'xterm', 'foot', 'getty', 'sudo', 'dropbear', 'xwayland'):
                 errors.append(f'extra_packages: {pkg} would give a way into the machine; not allowed')
     if s['compression'] not in COMPRESSION:
         errors.append('compression: one of ' + ', '.join(COMPRESSION))
@@ -394,6 +399,10 @@ def check_profile(profile):
 
     if not isinstance(s['boot']['serial_log'], bool):
         errors.append('boot.serial_log must be true or false')
+    if not isinstance(s['boot']['software_render'], bool):
+        errors.append('boot.software_render must be true or false')
+    elif s['boot']['software_render'] and s['boot']['serial_log'] is not True:
+        errors.append('boot.software_render is for a virtual PC\'s test image only: turn boot.serial_log on with it')
 
     if errors:
         raise ProfileError('the thin-client profile has problems:\n  ' + '\n  '.join(errors))
@@ -536,9 +545,11 @@ def rootfs_files(s):
     not in the image: thinclient-settings writes them at start from the signed file."""
     files = {
         'usr/local/bin/thinclient-browser': kiosk_launcher(s),
-        # compositor (P219): which window interface the Web app uses (tcwindow.py); cage cannot show a second window.
+        # compositor (P219): which window interface the Web app uses (tcwindow.py).
         'etc/thinclient/build.json': json.dumps({'wifi': s['wifi'], 'stick': s['stick'], 'compositor': COMPOSITOR},
                                                 indent=2) + '\n',
+        # P219: sway's renderer in a virtual PC's test image only (boot.software_render); empty on every other image.
+        'etc/thinclient/kiosk-test.env': 'WLR_RENDERER=pixman\n' if s['boot']['software_render'] else '',
         # Sign-in and HTTPS need a right clock; an old PC's own clock may be wrong. Wait briefly, never for ever.
         'etc/systemd/system/systemd-time-wait-sync.service.d/thinclient.conf':
             f"[Service]\nTimeoutStartSec={max(s['time_wait_seconds'], 1)}s\n",

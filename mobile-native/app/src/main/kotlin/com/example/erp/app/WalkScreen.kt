@@ -94,6 +94,8 @@ internal const val WALK_NO_KEY = "This phone holds no sign-in key for you, so th
 internal const val WALK_NOT_SIGNED = "Not signed. The walk is kept; sign again to save it."
 internal const val WALK_NOT_KEPT = "This phone could not keep the walk. Keep this page open until the walk is saved."
 internal const val WALK_NO_USER = "The app does not know who is signed in, so the walk cannot be signed. Sign in again."
+internal const val WALK_REMOVED = "The walk was removed from this phone."
+internal const val WALK_ALREADY_ENDED = "This walk had already ended on the company system, so there was nothing to cancel. Open the walk again to see whether a walk can be started."
 internal const val WALK_OPEN_HERE = "A walk is still open at this site. If it is yours, cancel it and walk again."
 internal const val WALK_NO_ZONES = "This company system cannot record a zone by walking yet. Nothing was sent."
 internal const val WALK_NEW = "The walk kept on this phone had been ended by the company system, so a new walk is started."
@@ -132,6 +134,10 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
     var otherSite by mutableStateOf<String?>(null)
         private set
     var signedClose by mutableStateOf(false)
+        private set
+
+    /** Follow-up 2: the kept walk cannot go on here (no zone walks on this server): it may be removed from the phone. */
+    var removable by mutableStateOf(false)
         private set
 
     private var session: String? = null
@@ -181,9 +187,14 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         call({ server.read(ServerAttendance.BOOTSTRAP, emptyMap()) }) { reply ->
             when {
                 lost(reply) -> answered(reply, Next.Again) { settleZoneClose(open) }
+                // Follow-up 1: signed out is said as such, never as "no zones here".
+                signedOut(reply) != null -> go(signedOut(reply)!!)
                 (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.get("contract")?.let(Zones::zonesServer) == true ->
                     go(Next.CloseAgain(open, BoundaryWalk.CloseSend.UNCHECKED))
-                else -> go(Next.Stop(WALK_NO_ZONES))
+                else -> {
+                    removable = true
+                    go(Next.Stop(WALK_NO_ZONES))
+                }
             }
         }
     }
@@ -256,7 +267,10 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         if (busy) return
         if (which == null) return done(BoundaryWalk.CANCELLED)
         call({ server.post("Cancel a walk", BoundaryWalk.CANCEL, BoundaryWalk.cancelArgs(which)) }) { reply ->
-            answered(reply, BoundaryWalk.afterCancel(reply)) { cancel(which) }
+            // Follow-up 3: an answer that the walk was already closed promises nothing about walking again (on S8 someone
+            // else's walk may be open); the next start or the site's lists tell.
+            val ended = reply is Reply.Answer && reply.fields["code"] == "session_closed"
+            answered(reply, if (ended) Next.Done(WALK_ALREADY_ENDED) else signedOut(reply) ?: BoundaryWalk.afterCancel(reply)) { cancel(which) }
         }
     }
 
@@ -265,6 +279,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         server.keep(null)
         otherSite = null
     }
+
+    /** Follow-up 2: the kept walk of this page goes from the phone (its open walk ends by itself on the server). */
+    fun dropKept() = done(WALK_REMOVED)
 
     // ---- The calls.
 
@@ -293,7 +310,11 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
             } else {
                 val contract = (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.get("contract")
                 // b91 review 1: a zone walk only where `start` takes `zone`; otherwise nothing is sent.
-                if (zoneWalk && (contract == null || !Zones.zonesServer(contract))) return@call go(Next.Stop(WALK_NO_ZONES))
+                signedOut(reply)?.let { return@call go(it) }
+                if (zoneWalk && (contract == null || !Zones.zonesServer(contract))) {
+                    removable = points.isNotEmpty() || heldSession != null
+                    return@call go(Next.Stop(WALK_NO_ZONES))
+                }
                 seq = contract?.let(BoundaryWalk::takesSeq) ?: false
                 start()
             }
@@ -552,6 +573,13 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
             is Next.Stop -> {
                 Notice(StatusKind.BAD, next.sentence)
                 next.cancel?.let { open -> OutlineButton("Cancel this walk", { run.cancel(open) }, danger = true) }
+                if (run.removable) {
+                    if (removing) {
+                        Notice(StatusKind.WARN, "Remove the walk from this phone? Its points are thrown away.")
+                        OutlineButton("Yes, remove it", { removing = false; run.dropKept() }, danger = true)
+                        OutlineButton("No, keep it", { removing = false })
+                    } else OutlineButton("Remove the walk from this phone", { removing = true }, danger = true)
+                }
                 OutlineButton("Back", onBack)
                 return@AdminPage
             }

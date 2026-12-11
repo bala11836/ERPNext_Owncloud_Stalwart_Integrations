@@ -83,11 +83,15 @@ class WalkScreenTest {
     @Volatile
     private var history = "[]"
 
+    /** A `bootstrap` answer other than the usual one. */
+    @Volatile
+    private var bootstrap: Reply? = null
+
     private var grants by mutableStateOf<List<Grant.SiteBoundary>>(emptyList())
 
     private val reader = Transport { method, _, _ ->
         when (method) {
-            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "walker@example.com", "contract" to contract))
+            ServerAttendance.BOOTSTRAP -> bootstrap ?: Reply.Answer(200, fields = mapOf("user" to "walker@example.com", "contract" to contract))
             BoundaryWalk.BOUNDARY -> Reply.Answer(200, fields = mapOf("ok" to "true", "points" to "[]", "history" to history))
             else -> Reply.Answer(404)
         }
@@ -376,6 +380,46 @@ class WalkScreenTest {
         tap("Go on with the walk")
         shown(WALK_NO_ZONES)
         assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun aKeptZoneWalkThatCannotGoOnHereMayBeRemovedAfterAQuestion() {
+        contract = "ca5cbfaaff58"
+        keptWalk(signed = true, zone = "Camp")
+        show(zone = true)
+        tap("Go on with the walk")
+        shown(WALK_NO_ZONES)
+        tap("Remove the walk from this phone")
+        shown("Its points are thrown away.")
+        assertTrue("asked first", stored != null)
+        tap("Yes, remove it")
+        shown(WALK_REMOVED)
+        assertNull(stored)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun signedOutWhileSettlingAKeptZoneCloseIsSaidAsSignedOut() {
+        bootstrap = Reply.Answer(401)
+        keptWalk(signed = true, zone = "Camp")
+        show(zone = true)
+        tap("Go on with the walk")
+        shown(com.example.erp.core.Why.SIGNED_OUT.sentence)
+        absent(WALK_NO_ZONES)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun aCancelOfAWalkAlreadyEndedPromisesNothing() {
+        contract = "5e492f859333"
+        keptWalk()
+        answers += Reply.Answer(409, "open", mapOf("ok" to "false", "code" to "session_open"))
+        answers += Reply.Answer(409, "closed", mapOf("ok" to "false", "code" to "session_closed"))
+        show()
+        tap("Go on with the walk")
+        tap("Cancel this walk")
+        shown(WALK_ALREADY_ENDED)
+        absent(BoundaryWalk.CANCELLED)
     }
 
     @Test

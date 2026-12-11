@@ -1444,6 +1444,35 @@ class SignedDecisions(Site):
             else:
                 self.assertEqual(fields, [compared], path)
 
+    def test_every_decided_record_gets_a_revision_b95(self):
+        # b95: a row without a revision gave the app nothing to send on a late resend.
+        import importlib
+        patch = importlib.import_module('erpnext_drive_integrations.custom_hr.patches.revision_never_empty')
+        ran = []
+        with mock.patch.object(fake.db, 'get_table_columns', create=True,
+                               new=lambda doctype: ['name', 'revision'] if doctype != 'Field Team Request' else ['name']), \
+                mock.patch.object(fake.db, 'sql', create=True, new=lambda query, *a, **k: ran.append(query)):
+            patch.execute()
+        self.assertEqual(ran, ["UPDATE `tabField Attendance Entry` SET revision=1 WHERE revision IS NULL OR revision=0",
+                               "UPDATE `tabField Attendance Exception` SET revision=1 WHERE revision IS NULL OR "
+                               "revision=0"])
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn('custom_hr.patches.revision_never_empty',
+                      (root / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8'))
+
+    def test_the_site_walk_close_carries_its_own_signature_not_a_decisions_b95(self):
+        # b95: BoundaryWalk.CLOSE is signed by the boundary signature over the walked points; it is not a decision, so
+        # X-Signed-Decision is never asked for it (API.md says so).
+        import re
+        root = Path(__file__).resolve().parents[1]
+        source = (root / 'erpnext_drive_integrations/custom_hr/site_boundary_service.py').read_text(encoding='utf-8')
+        close = re.search(r'^def close\(.*?(?=^@|^def |\Z)', source, re.M | re.S).group(0)
+        self.assertIn('verify_recording', close)
+        for gate in ('guard(', 'require_signed_decision', 'decides('):
+            self.assertNotIn(gate, close)
+        api = (root / 'erpnext_drive_integrations/custom_hr/API.md').read_text(encoding='utf-8')
+        self.assertIn('The site walk\'s close is not a decision', api)
+
     def test_the_one_use_mark_lasts_the_resend_time_too(self):
         kept = []
         real = fake.cache.set

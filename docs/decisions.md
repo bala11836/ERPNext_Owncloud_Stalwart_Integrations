@@ -7770,6 +7770,10 @@ check themselves in keep their existing workflows.
     that a person confirmed after the Undo (never the automatic accept, never one still waiting or approved before
     it), and the watch goes on past its hours while such a phone, confirmed inside it, has not enrolled or expired.
     An Undo is never stale: a late automatic resend of it goes through (fifth review, Q);
+  - from the app side (b95): every Field Attendance Entry, Field Team Request and Field Attendance Exception carries a
+    revision (patch `revision_never_empty` gives the empty ones 1); the site walk's close is not a decision (it
+    carries its own boundary signature) and is never asked for `X-Signed-Decision`; `decision_resend_hours` and
+    `decision_signature_seconds` are sent in the app's `settings`, so the app never assumes 24 hours;
   - after the recheck (M2): the sweep keeps checking an undone new phone until its invitation's end and
     `rekey_undo_watch_hours` (24, owner only, 1 to 72), removes any key enrolled meanwhile and alerts the admin; the
     Undo's alert says so instead of "removed" (Q2): when the sign-in service lists no session to end, the Undo answers

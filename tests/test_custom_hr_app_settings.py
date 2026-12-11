@@ -150,6 +150,13 @@ class PhoneAnswer(unittest.TestCase):
         self.assertNotIn('latest_app_version', out)
         self.assertNotIn('latest_app_sha256', out)
 
+    def test_the_app_reads_its_resend_window_from_the_settings_b95(self):
+        from erpnext_drive_integrations.custom_hr import face_settings
+        stored = {s.key: (1 if s.default == 'yes' else 0) if s.kind == 'yes_no' else s.default for s in a.SETTINGS}
+        face = face_settings.resolve({s.key: str(s.default) for s in face_settings.SETTINGS})
+        out = a.phone_values(a.resolve(dict(stored, decision_resend_hours='48')), face, roles_that_exist=set())
+        self.assertEqual((out['decision_resend_hours'], out['decision_signature_seconds']), (48, 120))
+
     def test_every_value_has_the_type_api_md_gives_it(self):
         # S1 on #225 (2 December 2026): the app read yes/no as true/1 and would have fallen back to every default. The
         # table in API.md names each key's type; here the server's real answer is held to it, key by key, with what

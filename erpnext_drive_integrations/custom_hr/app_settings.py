@@ -176,14 +176,13 @@ SETTINGS = (
             "every verify, approve and pay from the app carries the phone key's signature over that request; no is "
             'allowed only on a test site, while app builds roll out', owner_only=True, phone=False),
     Setting('decision_signature_seconds', 120, 'number', 'Seconds a decision\'s signature stays valid',
-            'from the fingerprint to its arrival, after the phone\'s clock difference', 30, 600, owner_only=True,
-            phone=False),
+            'from the fingerprint to its arrival, after the phone\'s clock difference', 30, 600, owner_only=True),
     # MD, 11 December 2026: a decision approved with the fingerprint is sent again by the app after a lost answer or
     # no signal, with no second fingerprint: its signature still counts this long after it was made, for that one
     # request ID only (a carried-out one gets its first answer).
     Setting('decision_resend_hours', 24, 'number', 'Hours the app may resend a signed decision',
             'after a lost answer or no signal, the same request with the same signature, if it was not carried out',
-            1, 72, owner_only=True, phone=False),
+            1, 72, owner_only=True),  # b95: sent to the phone, so the app's resend window is never hard-coded
     # Third review (3): a pay whose outside payout may have gone out before a rollback is resent only when the owner
     # says so (the app does not pay yet; the payment apps are not cleared, PAYMENT-2), and only while the vendor still
     # keys a payout by the Payment Entry's name (PAYMENT-3).

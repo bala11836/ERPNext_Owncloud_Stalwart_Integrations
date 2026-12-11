@@ -140,8 +140,15 @@ class AppKeyTest {
 
     /** Second review, S3: the sign-in key never signs bytes the caller chose freely, so never a sign-in's bytes. */
     @Test
-    fun pk35WhatIsSignedAlwaysStartsWithOneOfTheTwoPrefixes() {
-        assertEquals(listOf("unformat-check-in-v1\n", "unformat-boundary-v1\n"), AppKey.Purpose.entries.map { it.prefix })
+    fun pk35WhatIsSignedAlwaysStartsWithOneOfItsFixedPrefixes() {
+        assertEquals(
+            listOf(
+                "unformat-check-in-v1\n", "unformat-boundary-v1\n",
+                // BG-6 (sir's contract 4aec240c266b): the four late-save signatures.
+                "unformat-late-self-correct-v1\n", "unformat-late-self-check-out-v1\n", "unformat-late-task-add-v1\n", "unformat-late-task-act-v1\n",
+            ),
+            AppKey.Purpose.entries.map { it.prefix },
+        )
         val made = registered()
         val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
         // A payload shaped like a sign-in's bytes (authenticator data, then the client data's hash).

@@ -109,7 +109,7 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered. The server removes a person's old key for a new one only in a re-key (contract 5.7 and 9; not built in the app yet): a first enrolment for a person who has an enrolled key is refused there (`already-enrolled`) |
  * | PK34 | a sign-in's counter (sir's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
- * | PK35 | sign a `signed` document for one of two fixed purposes (the signed check-in of P172, a boundary) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, sir 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
+ * | PK35 | sign a `signed` document for one of its fixed purposes (the signed check-in of P172, a boundary, and the four late-save signatures of BG-6) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, sir 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -150,12 +150,18 @@ class AppKey internal constructor(
 
     /**
      * PK35: what the sign-in key may sign besides a sign-in, each with its own fixed first line. The key is a WebAuthn
-     * key, so it never signs bytes a caller chose freely: what is signed always starts with one of these two prefixes,
-     * which no sign-in's bytes can (those start with the SHA-256 of the sign-in host's name).
+     * key, so it never signs bytes a caller chose freely: what is signed always starts with one of these prefixes,
+     * which no sign-in's bytes can (those start with the SHA-256 of the sign-in host's name). The four LATE_ ones are
+     * the late-save signatures of BG-6 (sir's contract 4aec240c266b): made with the fingerprint when a correction, an
+     * offline check-out or a task write is saved to be sent later, so the send-only token alone can make none of them.
      */
     internal enum class Purpose(val prefix: String) {
         CHECK_IN("unformat-check-in-v1\n"),
         BOUNDARY("unformat-boundary-v1\n"),
+        LATE_SELF_CORRECT("unformat-late-self-correct-v1\n"),
+        LATE_SELF_CHECK_OUT("unformat-late-self-check-out-v1\n"),
+        LATE_TASK_ADD("unformat-late-task-add-v1\n"),
+        LATE_TASK_ACT("unformat-late-task-act-v1\n"),
     }
 
     /**

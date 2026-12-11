@@ -338,8 +338,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
   saved on the phone. It will send by itself.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past 24 hours (the server's
-  `decision_resend_hours`, its default until the start answer sends it) or on `signature_expired`: "This approval could
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past the start answer's
+  `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
@@ -1252,7 +1252,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1210), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1709, one of them skipped) and a
+runs the rules module's unit tests (1211), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1717, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -360,18 +360,26 @@ class Account(
 
     /**
      * S10 (core `SignedDecision`): after a signed decision's answer. SD9: `signature_used` while `request_status` says
-     * it was carried out: the same call once more gives its first answer. SD6: a lost answer, no signal or a busy
-     * server: kept in the outbox with its header, and said so ([Reply.kept]). A decision sent without a header (none
-     * was made) is not kept.
+     * it was carried out: the same call once more gives its first answer (that answer too may be lost: kept as below);
+     * not carried out yet: kept like `in_progress`, sent again by itself with the same ID and header. SD6: a lost
+     * answer, no signal or a busy server: kept in the outbox with its header, and said so ([Reply.kept]). A decision
+     * sent without a header (none was made) is not kept.
      */
     private fun decided(method: String, args: Map<String, String?>, trackingId: String, reply: Reply, expect: Int?): Reply {
         val requestId = args["request_id"] ?: trackingId
         val header = DECISIONS.made(requestId) ?: outbox.decisionHeader(requestId) ?: return reply
+        var answer = reply
         if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {
             val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
-            return if (status?.state == RequestProgress.DONE) signedOnce(method, args, trackingId, read = false, expect = expect) else reply
+            if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)
+            answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }
-        if (!SignedDecision.keeps(reply) || !outbox.keepDecision(method, args, requestId, header)) return reply
+        return if (SignedDecision.keeps(answer)) kept(method, args, requestId, header, answer) else answer
+    }
+
+    /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it. */
+    private fun kept(method: String, args: Map<String, String?>, requestId: String, header: String, reply: Reply): Reply {
+        if (!outbox.keepDecision(method, args, requestId, header)) return reply
         return when (reply) {
             is Reply.NoConnection -> reply.copy(kept = true)
             is Reply.Answer -> reply.copy(kept = true)

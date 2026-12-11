@@ -157,6 +157,7 @@ class FaceQueueTest {
         val revised = one("revision" to 4, "modified" to "x")
         assertEquals("the revision first", "4", FaceQueue.resolveArgs(revised, "pm@example.com", "r1")!!["version"])
         assertTrue("\"version\":\"4\"" in SignedDecision.body(FaceQueue.rejectArgs(revised, "pm@example.com", "Not him.", "r1")!!))
+        assertEquals("the row's version first", "v7", FaceQueue.resolveArgs(one("version" to "v7", "revision" to 4), "pm@example.com", "r1")!!["version"])
         assertFalse("none read: none sent", "version" in FaceQueue.resolveArgs(one(), "pm@example.com", "r1")!!)
     }
 }

@@ -1464,6 +1464,32 @@ class OutboxStoreTest {
     }
 
     /** S10: a zone call keeps no request ID on the server, so it is never kept to send again; nor is anything but a decision. */
+    /** S10: at the lock (dropMemory) and at a wipe or another person (forgetMemory) no unlocked signature stays in memory. */
+    @Test
+    fun sd5_theLockAndTheWipeForgetTheDecisionsInMemory() {
+        fun armed() = DECISIONS.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA")), "Approve PE-1")
+        armed()
+        assertEquals("Approve PE-1", DECISIONS.armedFor())
+        OutboxStore.dropMemory()
+        assertNull("the lock", DECISIONS.armedFor())
+        armed()
+        store().forgetMemory()
+        assertNull("the wipe", DECISIONS.armedFor())
+    }
+
+    /** S10, B72: a kept decision lives as long as the start answer's `decision_resend_hours` says. */
+    @Test
+    fun sd7_theResendWindowIsTheStartAnswersSetting() {
+        val before = SettingsInUse.now
+        try {
+            SettingsInUse.now = com.example.erp.core.AppSettings.parse(mapOf("decision_resend_hours" to 6)).settings
+            assertTrue(store().keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            assertEquals(6 * 3_600_000L, store().waiting.single().limitMs)
+        } finally {
+            SettingsInUse.now = before
+        }
+    }
+
     @Test
     fun sd6_onlyADecisionTheServerDoesOnceIsKept() {
         assertFalse(store().keepDecision(com.example.erp.core.Zones.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ"))

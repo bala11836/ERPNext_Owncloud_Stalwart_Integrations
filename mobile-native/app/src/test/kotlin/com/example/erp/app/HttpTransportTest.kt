@@ -246,6 +246,12 @@ class HttpTransportTest {
             HttpTransport(server.base) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1\r\nX-Evil: 1" } }.call(method, args, id)
             assertFalse("a line break never goes into a header", server.request.contains("X-Signed-Decision") || server.request.contains("X-Evil"))
         }
+        Pretend(200, "{}").use { server ->
+            val reply = HttpTransport(server.base) { "token-abc" }.apply { signDecision = { _, _, _ -> Decisions.NOT_SIGNED } }.call(method, args, id)
+            assertEquals("the key could not sign: nothing leaves the phone", "", server.request)
+            assertEquals(com.example.erp.core.SignedDecision.NOT_SIGNED_CODE, (reply as com.example.erp.core.Reply.Answer).fields["code"])
+            assertEquals(com.example.erp.core.SignedDecision.NOT_SIGNED, com.example.erp.core.Saver(com.example.erp.core.Tracer()) { _, _, _ -> reply }.save(id, "a", method, args).sentence)
+        }
     }
 
     /** OB7: while an own check-in waits on the phone, every call of the sign-in says so (`no_check_in`, API.md). */

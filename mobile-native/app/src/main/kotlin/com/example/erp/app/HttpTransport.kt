@@ -184,7 +184,10 @@ open class HttpTransport(
         // SD3: a decision's body is written one way only (sorted keys), so the bytes signed are the bytes sent, every time.
         if (SignedDecision.signs(method)) {
             val body = SignedDecision.body(args)
-            val signed = signDecision(method, args["request_id"] ?: trackingId, body)?.takeIf(::headerText)
+            val made = signDecision(method, args["request_id"] ?: trackingId, body)
+            // The key could not sign, or the request ID was signed for another body: nothing leaves the phone.
+            if (made == Decisions.NOT_SIGNED) return Reply.Answer(SignedDecision.NOT_SIGNED_STATUS, SignedDecision.NOT_SIGNED, mapOf("code" to SignedDecision.NOT_SIGNED_CODE))
+            val signed = made?.takeIf(::headerText)
             return send(method, "", trackingId, "application/json", body, bearer, wrapped = true, decision = signed)
         }
         val body = JSONObject()

@@ -25,8 +25,8 @@ import java.time.LocalDateTime
  * |     | that is no number, no list                          |                                                             |
  * | Q3  | approve                                             | only with `can_approve` and a suggestion, on a waiting      |
  * |     |                                                     | photo, never one the person took: `name`, `employee` (the   |
- * |     |                                                     | suggestion), `request_id`, `version` (the row's `revision`, |
- * |     |                                                     | else `modified`, when sent); otherwise nothing is sent      |
+ * |     |                                                     | suggestion), `request_id`, `version` (the row's `version`,  |
+ * |     |                                                     | else `revision` or `modified`); otherwise nothing is sent   |
  * | Q4  | reject                                              | a waiting photo, never one the person took, a reason of 1 to|
  * |     |                                                     | 500 characters: `name`, `reason`, `request_id`, `version`   |
  * | Q5  | what the page says                                  | taken by and when, the shift, "Taken without signal", the   |
@@ -64,7 +64,7 @@ data class QueuedCapture(
     val suggestedName: String?,
     val canApprove: Boolean,
     val note: String?,
-    /** S10 (SD11): the capture's `revision`, else its `modified`, as read; sent back as `version` so a late resend is compared. */
+    /** S10 (SD11): the row's `version` (S10 sends it), else its `revision` or `modified`, as read; sent back as `version` so a late resend is compared. */
     val version: String? = null,
 )
 
@@ -147,7 +147,7 @@ object FaceQueue {
             suggestedName = r.text("suggested_employee_name"),
             canApprove = yesNo(r["can_approve"]) ?: return null,
             note = r.text("note"),
-            version = (r["revision"] as? Number)?.toLong()?.toString() ?: r.text("revision") ?: r.text("modified"),
+            version = r.text("version") ?: (r["revision"] as? Number)?.toLong()?.toString() ?: r.text("revision") ?: r.text("modified"),
         )
     }
 

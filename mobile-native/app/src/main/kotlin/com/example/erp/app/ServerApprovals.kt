@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Approvals
@@ -37,6 +38,7 @@ import com.example.erp.core.Requests
 import com.example.erp.core.Said
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.ThenStep
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
@@ -159,6 +161,7 @@ internal fun ApprovalPage(
     sentVersion: String? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     // P24, P25: the way on after the last refusal.
     var step by remember(row.mark) { mutableStateOf<ThenStep?>(null) }
     // P25: the one question before sign-out, as everywhere it is offered.
@@ -190,6 +193,13 @@ internal fun ApprovalPage(
         // button is offered again.
         val doc = (got as? OtherOpen.Shown)?.item
         val kept = doc?.let { InboxIds.under(OtherApprovals.keyPrefix(it.doctype, it.name)) }.orEmpty()
+        // S10 (SD6): a decision the outbox still keeps with its signature sends by itself: said so, no buttons.
+        val waiting = withContext(Dispatchers.IO) { kept.firstNotNullOfOrNull { (key, id) -> OtherApprovals.decisionOf(key)?.takeIf { keptDecision(context, id) } } }
+        if (doc != null && waiting != null) {
+            said = waiting to Said(SignedDecision.KEPT, false, keepId = true, kept = true)
+            open = got
+            return@LaunchedEffect
+        }
         val checks = withContext(Dispatchers.IO) {
             kept.mapNotNull { (key, id) -> OtherApprovals.decisionOf(key)?.let { d -> Triple(key, d, server.status(id)) } }
         }

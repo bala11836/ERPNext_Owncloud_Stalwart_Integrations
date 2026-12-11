@@ -543,15 +543,22 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** One decision, signed: the fingerprint question shows what is signed. Nothing is signed while another question is open. */
-    private fun sign(what: String, done: (Boolean, String?) -> Unit) {
+    /** One confirmation with the fingerprint (the lock's question): the question shows what is confirmed. Signs no decision. */
+    private fun sign(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = false, done)
+
+    /** S10 (SD4): one verify, approve or pay, from a decision screen only: its one question also unlocks its signature. */
+    private fun decide(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = true, done)
+
+    /** One question at a time: nothing is confirmed while another question is open. */
+    private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) {
         // Another question is open: this one is answered at once, so no screen waits for ever with its button switched off.
         if (asking) { done(false, "Another fingerprint question is open. Try again."); return }
         asking = true
+        DECISIONS.disarm() // S10: a signature unlocked for an earlier question never signs this one
         // b77 (askOnce): one answer per question; one that fails to open frees the app and tells the page, and one the
         // page left is closed by it (FingerprintQuestion). A throw while the lock erases its key is passed on as before.
         val close = askOnce<LockResult>(
-            open = { answer -> decisionQuestion(what, answer) },
+            open = { answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) },
             notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing },
         ) { result ->
             asking = false
@@ -564,30 +571,12 @@ class MainActivity : FragmentActivity() {
         if (asking) FingerprintQuestion.close = close
     }
 
-    /**
-     * S10 (core `SignedDecision` SD4): the decision's one question is the app key's: its match unlocks one signature,
-     * which signs the decision's call right after ([DECISIONS]); the same title, line and miss count as the lock's
-     * question. Without a usable app key on this phone (none made, or the chip's trouble before asking) the lock's own
-     * question as before; a decision then goes unsigned and the server says why in words (`signature_needed`).
-     */
-    private fun decisionQuestion(what: String, answer: (LockResult) -> Unit): () -> Unit {
-        var close: () -> Unit = {}
-        var opened = false
-        appKey.arm({ title, signature, done, onMatch -> opened = true; close = lock.sign(this, title, signature, done, onMatch, what = what) }, PhoneLock.CONFIRM) { outcome ->
-            when {
-                outcome is KeyOutcome.Done -> {
-                    DECISIONS.arm(outcome.value)
-                    answer(LockResult.Confirmed)
-                }
-                !opened -> close = lock.confirm(this, what, answer)
-                outcome is KeyOutcome.Cancelled -> answer(LockResult.Cancelled)
-                outcome is KeyOutcome.Trouble -> answer(LockResult.Trouble(outcome.sentence))
-                // The misses erased the keys inside the question (the lock's rule): the app locks and says why.
-                else -> answer(LockResult.Erased)
-            }
-        }
-        return { close() }
-    }
+    /** S10 (SD4, [askDecision]): the decision's one question is the app key's; without an app key, the lock's. */
+    private fun decisionQuestion(what: String, answer: (LockResult) -> Unit): () -> Unit = askDecision(
+        what, { ask, done -> appKey.arm(ask, PhoneLock.CONFIRM, done) },
+        { title, signature, done, onMatch -> lock.sign(this, title, signature, done, onMatch, what = what) },
+        { done -> lock.confirm(this, what, done) }, DECISIONS, answer,
+    )
 
     override fun onStart() {
         super.onStart()
@@ -755,6 +744,7 @@ class MainActivity : FragmentActivity() {
                         } else null,
                     ),
                     sign = ::sign,
+                    decide = ::decide,
                     alertActions = AlertActions(
                         fix = ::fixAlerts,
                         openKind = { kind ->

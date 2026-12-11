@@ -348,7 +348,7 @@ class AccountTest {
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-        DECISIONS.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }))
+        DECISIONS.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }), "Approve PE-1")
         val method = com.example.erp.core.OtherApprovals.DECIDE
         val args = mapOf("name" to "PE-1", "action" to "Approve", "request_id" to callId)
         server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
@@ -380,6 +380,58 @@ class AccountTest {
         assertEquals(com.example.erp.core.SignedDecision.SENT, box.told.single().sentence)
         box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
         assertEquals("carried out once", 2, server.requests.count { it.path.endsWith(method) })
+        box.forget()
+        Unit
+    }
+
+    private fun armedNow() {
+        val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        DECISIONS.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }), "Approve PE-1")
+    }
+
+    private fun signedHeader(r: Request) = r.head.lineSequence().firstOrNull { it.startsWith("X-Signed-Decision:") }?.substringAfter(":")?.trim()
+
+    /** S10, SD9: `signature_used`, `request_status` says done: the same call once more, with the same header, gives the first answer. */
+    @Test
+    fun sd9_signatureUsedOfACarriedOutRequestGivesItsFirstAnswer() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}""", 200 to """{"message": {"code": "done", "state": "Approved"}}"""))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": true, "state": "done", "keep_days": 90}}"""))
+        val result = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertEquals(com.example.erp.core.Outcome.SAVED, result.outcome)
+        assertFalse(result.kept)
+        val calls = server.requests.filter { it.path.endsWith(method) }
+        assertEquals("the same call once more", 2, calls.size)
+        assertEquals("with the same header", signedHeader(calls[0]), signedHeader(calls[1]))
+        assertEquals(1, server.requests.count { it.path.contains(com.example.erp.core.Requests.STATUS) })
+        assertTrue(OutboxStore.of(app).waiting.isEmpty())
+    }
+
+    /** S10, SD9 and SD6: not carried out yet, kept like `in_progress`; the second call's lost answer is kept too. */
+    @Test
+    fun sd9_signatureUsedOfARequestNotDoneYetIsKeptAndSoIsALostSecondAnswer() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val box = OutboxStore.of(app)
+        armedNow()
+        server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}"""))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": true, "state": "in_progress", "keep_days": 90}}"""))
+        val first = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertTrue("kept, sends by itself", first.kept)
+        assertEquals(com.example.erp.core.SignedDecision.KEPT, first.sentence)
+        assertEquals(signedHeader(server.requests.last { it.path.endsWith(method) }), box.decisionHeader(callId))
+        box.forget()
+        val other = "req_" + "1".repeat(16)
+        armedNow()
+        server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}""", 503 to "{}"))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": true, "state": "done", "keep_days": 90}}"""))
+        val second = Saver(Tracer(), account.transport).save(other, "Decide approval", method, mapOf("name" to "PE-2", "request_id" to other))
+        assertTrue("the second call's lost answer goes through the keep rule", second.kept)
+        assertEquals(signedHeader(server.requests.last { it.path.endsWith(method) }), box.decisionHeader(other))
         box.forget()
         Unit
     }

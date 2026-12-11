@@ -310,24 +310,24 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.TEAM) {', frame)
         self.assertIn('if (tool == Tool.FACES) {', frame)
         # Away-day incidents (P173): only with the server's list, never a stand-in.
-        self.assertIn('if (tool == Tool.PRESENCE) {\n        state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }', frame)
+        self.assertIn('if (tool == Tool.PRESENCE) {\n        state.presence?.let { PresenceScreen(it, decide, onLeave = { onTool(null) }, open = incident) }', frame)
         self.assertIn('(it != Tool.PRESENCE || state.presence != null)', frame)
         # The kill switch (P183): only with the server's part, never a stand-in.
-        self.assertIn('if (tool == Tool.SESSIONS) {\n        state.sessions?.let { SessionsScreen(it, sign, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.SESSIONS) {\n        state.sessions?.let { SessionsScreen(it, decide, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }', frame)
         # Verify my number (P184): only with the server's part, never a stand-in; the app never sends the SMS itself.
-        self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, decide, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it != Tool.NUMBER || state.numberCheck != null)', frame)
         # Files (Drive door A): only with the server's part, never a stand-in.
         self.assertIn('if (tool == Tool.FILES) {\n        state.files?.let { FilesScreen(it, onLeave = { onTool(null) }', frame)
         self.assertIn('(it != Tool.FILES || state.files != null)', frame)
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
-        self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, decide, onLeave = { onTool(null) }) }', frame)
         # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
-        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, decide, onLeave = { onTool(null) }) }', frame)
         self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         # Site zones (P215, b86): only with the server's part for the admin or a project manager, never a stand-in.
-        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, sign, onLeave = { onTool(null) }, walk = state.walk) }', frame)
+        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, decide, onLeave = { onTool(null) }, walk = state.walk) }', frame)
         self.assertIn('if (tool == Tool.WALK) {\n        state.walk?.let { WalkInvitesScreen(it, rememberPhoneSenses().place, onLeave = { onTool(null) }) }', frame)
         self.assertIn('zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         zones_screen = (KOTLIN / 'ZonesScreen.kt').read_text(encoding='utf-8')
@@ -337,7 +337,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('sign(question) { signed, trouble ->', zones_screen)
         self.assertNotIn('["token"]', zones_screen)
         # Attendance exceptions (AD3): only with the server's part, never a stand-in; no screenshot; every review signed.
-        self.assertIn('if (tool == Tool.EXCEPTIONS) {\n        state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }', frame)
+        self.assertIn('if (tool == Tool.EXCEPTIONS) {\n        state.exceptions?.let { ExceptionsScreen(it, decide, onLeave = { onTool(null) }, open = incident) }', frame)
         exceptions_screen = (KOTLIN / 'ExceptionsScreen.kt').read_text(encoding='utf-8')
         self.assertIn('KeepOffScreenshots()', exceptions_screen)
         self.assertIn('saver.save(id, ', exceptions_screen)
@@ -1053,7 +1053,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX)', frame)
         self.assertIn('val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }', frame)
         self.assertIn('(place == Place.INBOX && state.inbox == null)', frame)
-        self.assertIn('if (server != null) ServerInboxScreen(server, sign, jump = jump', frame)
+        self.assertIn('if (server != null) ServerInboxScreen(server, decide, jump = jump', frame)
         # The frame cannot be built without the fingerprint question: it has no default.
         self.assertIn('    sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,', frame)
         self.assertIn('    alertActions: AlertActions,', frame)
@@ -1152,12 +1152,16 @@ class MobileNativeTests(unittest.TestCase):
         once = main.split('internal fun <T> askOnce(')[1].split('\n}\n')[0]
         self.assertIn('open { result -> if (answered.compareAndSet(false, true)) done(result) }', once)
         self.assertIn('if (erasing() || !answered.compareAndSet(false, true)) throw e', once)
-        signing = main.split('private fun sign(what: String, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertIn('open = { answer -> decisionQuestion(what, answer) }', signing)
-        # S10 (SD4): the one question is the app key's (it arms one decision signature); without a key, the lock's as before.
-        question = main.split('private fun decisionQuestion(')[1].split('\n    }\n')[0]
-        self.assertIn('DECISIONS.arm(outcome.value)', question)
-        self.assertIn('!opened -> close = lock.confirm(this, what, answer)', question)
+        signing = main.split('private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
+        self.assertIn('open = { answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) }', signing)
+        self.assertIn('DECISIONS.disarm()', signing)
+        # S10 (SD4): only a decision screen's question is the app key's (it arms one decision signature); the others the lock's.
+        self.assertIn('private fun sign(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = false, done)', main)
+        self.assertIn('private fun decide(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = true, done)', main)
+        decisions = (KOTLIN / 'Decisions.kt').read_text(encoding='utf-8')
+        question = decisions.split('internal fun askDecision(')[1].split('\n}\n')[0]
+        self.assertIn('decisions.arm(outcome.value, what)', question)
+        self.assertIn('outcome is KeyOutcome.Gone && !opened -> close = lockQuestion(answer)', question)
         self.assertIn('notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing }', signing)
         self.assertIn('if (asking) FingerprintQuestion.close = close', signing)
         self.assertIn('FingerprintQuestion.left(asking)', page)

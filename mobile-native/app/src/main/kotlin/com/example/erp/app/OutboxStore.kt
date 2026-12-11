@@ -221,7 +221,7 @@ class OutboxStore private constructor(private val app: Context) {
         val me = user() ?: return false
         val item = Pending(
             id, method, args, SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
-            limitMs = SignedDecision.RESEND_MS, tried = true, offsetS = clockOffsetS, decision = header,
+            limitMs = SignedDecision.resendMs(SettingsInUse.now), tried = true, offsetS = clockOffsetS, decision = header,
         )
         return change { now -> if (now.items.any { it.id == id }) null else now.copy(items = now.items + item) }
     }

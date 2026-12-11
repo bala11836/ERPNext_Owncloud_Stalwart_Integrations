@@ -391,6 +391,31 @@ class ServerApprovalsTest {
         assertEquals(1, sent.size)
     }
 
+    /** S10, SD6: reopened while the outbox still keeps its signed decision: it says so, and no decision is offered again. */
+    @Test
+    fun sd6_aReopenedApprovalKeptOnThePhoneSaysItSendsByItselfWithNoButtons() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            answers += Reply.NoConnection("timeout", sent = true, kept = true)
+            openItem()
+            approve()
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            assertTrue(box.keepDecision(OtherApprovals.DECIDE, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
+            tap("Back to the list")
+            waitFor("Waiting for me")
+            tap("Payment to approve")
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            absent("Approve with your fingerprint")
+            assertEquals("never sent again from the page", 1, sent.size)
+            assertEquals("never asked about: the outbox has it", 0, read.count { it.method == Requests.STATUS })
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     @Test
     fun p18c_aReopenedDocumentThatCouldNotBeCheckedIsTriedAgainWithTheSameRequest() {
         answers += Reply.NoConnection("timeout", sent = true)

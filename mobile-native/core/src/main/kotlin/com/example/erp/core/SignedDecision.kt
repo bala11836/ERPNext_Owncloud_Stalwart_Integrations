@@ -64,10 +64,11 @@ object SignedDecision {
 
     fun resends(method: String): Boolean = method in METHODS && method !in NOT_RESENT
 
-    /** SD7: how long a kept decision is sent again (the server's `decision_resend_hours`, default 24). */
-    // ponytail: the default only; read the server's `decision_resend_hours` from the start answer once S10 sends it.
+    /** SD7: how long a kept decision is sent again: the start answer's `decision_resend_hours` (B72, default 24). */
     const val RESEND_HOURS = 24
     const val RESEND_MS = RESEND_HOURS * 3_600_000L
+
+    fun resendMs(settings: AppSettings): Long = settings.decisionResendHours * 3_600_000L
 
     /** SD3: the exact body: the arguments' JSON with sorted keys (core [Attendance.json]). */
     fun body(args: Map<String, String?>): String = Attendance.json(args.toSortedMap())
@@ -111,7 +112,8 @@ object SignedDecision {
 
     /** SD8: the refusals of the signature in plain words; null for any other code. */
     fun sentence(code: String?): String? = when (code) {
-        "signature_needed" -> "This needs your fingerprint on this phone. Nothing was decided. Update the app, then do it again."
+        "signature_needed" -> "This phone could not sign it with its own key. Nothing was decided. Do it again in this app on your key phone."
+        NOT_SIGNED_CODE -> NOT_SIGNED
         "signature_invalid" -> "The phone's signature could not be checked. Nothing was decided. Sign in again on this phone, then do it again."
         "signature_mismatch" -> "What was sent differs from what you approved. Nothing was decided. Do it again."
         EXPIRED_CODE -> EXPIRED
@@ -119,6 +121,11 @@ object SignedDecision {
         USED -> "This approval is still being carried out. Wait a moment; the list is read again."
         else -> null
     }
+
+    /** SD4: the phone's own answer when its key did not sign; nothing was sent (never a server code). */
+    const val NOT_SIGNED_CODE = "phone_not_signed"
+    const val NOT_SIGNED_STATUS = 409
+    const val NOT_SIGNED = "This phone could not sign it. Nothing was sent. Do it again; if this comes again, restart the phone."
 
     /** SD6. */
     const val KEPT = "Approval saved on the phone. It will send by itself."

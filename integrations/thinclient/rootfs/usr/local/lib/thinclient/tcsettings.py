@@ -225,31 +225,42 @@ def _list(errors, name, value):
     return True
 
 
-def merged(raw):
+def merged(raw, ignored=None):
+    """The defaults with the file's values. A name this version does not know is refused, unless `ignored` is a list:
+    then it is left out and its name added there (P222, 11 December 2026: a thin client takes a signed file written
+    for a newer version; the signing tool and the profile check stay strict)."""
     if not isinstance(raw, dict):
         raise SettingsError('the settings must be a JSON object')
     out = copy.deepcopy(DEFAULTS)
     unknown = set(raw) - set(DEFAULTS) - {'_comment'}
-    if unknown:
+    if unknown and ignored is None:
         raise SettingsError('unknown settings: ' + ', '.join(sorted(unknown)))
     for key, value in raw.items():
         if key == '_comment':
+            continue
+        if key in unknown:
+            ignored.append(key)
             continue
         if key in GROUPS:
             if not isinstance(value, dict):
                 raise SettingsError(key + ' must be an object')
             extra = set(value) - set(DEFAULTS[key])
-            if extra:
+            if extra and ignored is None:
                 raise SettingsError(f'unknown {key} settings: ' + ', '.join(sorted(extra)))
-            out[key].update(value)
+            if extra:
+                ignored.extend(f'{key}.{name}' for name in sorted(extra))
+            out[key].update({k: v for k, v in value.items() if k not in extra})
         else:
             out[key] = value
+    if ignored is not None:
+        ignored.sort()
     return out
 
 
-def check(raw):
-    """Return the complete settings, or raise SettingsError listing every problem."""
-    s = merged(raw)
+def check(raw, ignored=None):
+    """Return the complete settings, or raise SettingsError listing every problem. With `ignored` (a list), names this
+    version does not know are left out and listed there instead of refused; every known value is checked as before."""
+    s = merged(raw, ignored)
     errors = []
     _int(errors, 'serial', s['serial'])
     if s['desk_url'] and not plain_url(s['desk_url']):
@@ -275,8 +286,12 @@ def check(raw):
                 errors.append(f'printers[{i}] must be an object')
                 continue
             extra = set(p) - {'name', 'address', 'path', 'description', 'location'}
-            if extra:
+            if extra and ignored is None:
                 errors.append(f'printers[{i}]: unknown keys ' + ', '.join(sorted(extra)))
+            elif extra:
+                ignored.extend(f'printers[{i}].{name}' for name in sorted(extra))
+                for name in extra:
+                    del p[name]
             name = p.get('name')
             if not isinstance(name, str) or not PRINTER_NAME.match(name):
                 errors.append(f'printers[{i}].name: a letter, then letters, digits, - or _ (up to 32)')
@@ -705,8 +720,9 @@ def verify(data_path, signature_path, keyring):
     return done.returncode == 0
 
 
-def load_signed(data, signature, keyring, workdir):
-    """Check a fetched pair: the signature first, then the settings. Return the settings or raise SettingsError."""
+def load_signed(data, signature, keyring, workdir, ignored=None):
+    """Check a fetched pair: the signature first, then the settings. Return the settings or raise SettingsError. With
+    `ignored` (a list), names this version does not know are left out and listed there (P222)."""
     os.makedirs(workdir, exist_ok=True)
     fd, data_path = tempfile.mkstemp(dir=workdir, prefix='settings-')
     with os.fdopen(fd, 'wb') as handle:
@@ -721,7 +737,7 @@ def load_signed(data, signature, keyring, workdir):
             raw = json.loads(data.decode('utf-8'))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise SettingsError('the settings file is not JSON: ' + str(exc)) from None
-        return check(raw)
+        return check(raw, ignored)
     finally:
         for path in (data_path, sig_path):
             try:

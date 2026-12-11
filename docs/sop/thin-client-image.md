@@ -55,7 +55,9 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    both printer queues listed, and `screen.png` shows the browser full-screen with no other window.
    On the first PC with a new Chromium, also press Ctrl+H and Ctrl+J: each must show "This page is blocked"
    (the browser's own pages, P194), and Ctrl+P must show the print preview with the page in it. Ctrl+N must open
-   no second window (it may flash and close), and the Desk's print view must still open.
+   no second window (it may flash and close), and the Desk's print view must still open. Our own extension must
+   load: a page outside the allowed hosts goes back to the Desk instead of "This page is blocked", and with
+   `boot.serial_log` the start-up shows no "Loading of unpacked extensions is disabled" line.
 3. Record the boot time, the sizes and the memory line (`thinclient report`) in the release record.
 4. Delete the test output and the build's large files once the version is published (the test VM's disk cleanup
    starts at 80 percent).

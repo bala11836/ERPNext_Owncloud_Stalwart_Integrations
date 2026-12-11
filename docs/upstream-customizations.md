@@ -2952,7 +2952,7 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `boot=live toram live-media-path=/live` finding the squashfs on the stick's or the desktop option's system slot and
   copying it into memory in the start-up image (until 7 December 2026 also `fetch=<http address>`, the retired network
   boot); Chromium reading `/etc/chromium/policies/managed/*.json` (`URLBlocklist`,
-  `URLAllowlist`, `DeveloperToolsAvailability`, `ExtensionInstallBlocklist` and the rest in `thinclient.py`); cage
+  `URLAllowlist`, `DeveloperToolsAvailability`, `BlockExternalExtensions` and the rest in `thinclient.py`); cage
   not allowing a switch to a text console unless started with `-s`; Chromium's phone sign-in (caBLE) over BlueZ;
   `lpadmin -m everywhere` creating a driverless queue.
 - **How:** `integrations/thinclient/` (`thinclient.py`, `customize.sh`, `rootfs/`, `templates/`).
@@ -2990,7 +2990,8 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   drawn over the page by our own extension. It relies on Chromium's `--load-extension` for an unpacked extension (still
   allowed in Debian's unbranded Chromium; the feature `DisableLoadExtensionCommandLineSwitch` is switched off in the
   flags so a later default does not drop it), the manifest's `key` giving a fixed extension identity, the managed
-  policies `ExtensionInstallBlocklist ["*"]` with `ExtensionInstallAllowlist [that identity]`, and
+  policy `BlockExternalExtensions` (extensions placed by other programs are refused) with `ExtensionInstallAllowlist
+  [that identity]`, and
   `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
 - **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
   `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
@@ -2999,7 +3000,11 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   Decline answer, the banner's End now ends the session. **Loud** when it breaks: no prompt means every support request
   is refused (unanswered), never shown without consent. If Chromium drops `--load-extension` for unbranded builds too,
   the extension moves to a forced install from a local update address (policy `ExtensionInstallForcelist`).
-  **Not tried on a real boot yet.**
+  **Silent (P194, 11 December 2026):** Chromium 156 refuses every `--load-extension` while the policy has
+  `ExtensionInstallBlocklist ["*"]` ("Loading of unpacked extensions is disabled by the administrator"; also with
+  `ExtensionSettings` "*" blocked or `ExtensionAllowedTypes`), so that entry was replaced by
+  `BlockExternalExtensions`. Re-check at every Chromium update: the extension's worker runs (the test container's
+  extension check), an external extension file and a CRX from a page are refused. **Not tried on a real boot yet.**
 
 ### THINCLIENT-4 wayvnc serves the screen on a private socket only, behind our consent gate
 

@@ -252,6 +252,17 @@ class KeyboardWindows(unittest.TestCase):
                                        first=[self.KIOSK, {'id': 6, 'type': 'normal', 'tabs': []}],
                                        all=[self.KIOSK, popup_later])['removed'], [])
 
+    def test_the_hidden_window_sway_shows_for_ctrl_n_is_closed(self):
+        # Under sway (Chromium 156, test container, 11 December 2026) Ctrl+N made a second Chromium view of 0x0 that is
+        # not visible, behind the Desk; Chromium reported it as a "normal" window whose tab was not listed yet. The rule
+        # looks again and closes it, whatever its size or state.
+        hidden = {'id': 7, 'type': 'normal', 'state': 'normal', 'width': 0, 'height': 0, 'tabs': []}
+        listed = dict(hidden, tabs=[{'id': 70, 'pendingUrl': 'chrome://newtab/'}])
+        result = self.run_case(event=hidden, first=[self.KIOSK, hidden], all=[self.KIOSK, listed])
+        self.assertEqual(result['removed'], [7])
+        minimized = {'id': 8, 'type': 'normal', 'state': 'minimized', 'tabs': [{'id': 80}]}
+        self.assertEqual(self.run_case(event=minimized, all=[self.KIOSK, minimized])['removed'], [8])
+
     def test_no_new_permission(self):
         manifest = json.loads((EXTENSION / 'manifest.json').read_text(encoding='utf-8'))
         self.assertEqual(sorted(manifest['permissions']), ['nativeMessaging', 'tabs', 'webNavigation'])

@@ -73,7 +73,15 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   with an address bar. The consent extension now closes a new normal window that no page opened (Chromium 156
   reports Ctrl+N's window as "normal" with no opener tab). The Desk's own windows stay: `window.open` with a size
   (print view, sign-in) opens a "popup" window that its page opened, and a link or `window.open` without a size
-  opens in the same window. Ctrl+Shift+N opens nothing (private windows are off by policy).
+  opens in the same window. Ctrl+Shift+N opens nothing (private windows are off by policy). Under sway the Ctrl+N
+  window is a hidden one (0x0, behind the Desk); the rule closes it too (checked in the test container).
+- **Our own extensions load again** (P194, owner's go of 11 December 2026: "go, remove the no-extn rule"). The
+  kiosk's policy had `ExtensionInstallBlocklist ["*"]`, and Chromium 156 then refuses every `--load-extension`, our
+  consent extension included ("Loading of unpacked extensions is disabled by the administrator"): the consent prompt,
+  the return to the Desk from a refused page and the Ctrl+N rule could not run. That entry is replaced by
+  `BlockExternalExtensions`. No other extension can arrive: there is no store, the extensions page is blocked,
+  Chromium refuses extension files from websites, the profile is empty at every start, and extensions placed by
+  other programs are refused. Replaces the "no extensions" rule of 2 December 2026.
 - ~~At the office the PCs start from the **phone system's server**; a **proxy-DHCP** answers only the boot request and
   the **ISP's router stays untouched** (owner, 2 December 2026). Branches use their router's boot server (P48).~~
   (2 December 2026), **replaced on 7 December 2026: network boot was built, tried out and retired.** An image was built
@@ -214,7 +222,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` (+ `thinclient-vnc.service`) | The consent gate on the private-network address only: asks the person, logs, then joins the connection to wayvnc (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc` | wayvnc as the kiosk user on a private socket, started by the gate only after consent |
-| `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page (our extension, the only one allowed), and its native-messaging link to the gate |
+| `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page, the return to the Desk from a refused page and the Ctrl+N rule (our extension, loaded from the image; no other can arrive), and its native-messaging link to the gate |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good` timers) | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good |

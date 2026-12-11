@@ -7737,9 +7737,38 @@ check themselves in keep their existing workflows.
 - **Found at the same check (not changed here):** under the kiosk policy's `ExtensionInstallBlocklist ["*"]`,
   Chromium 156 refuses to load the consent extension from the command line. Its log says "Loading of unpacked
   extensions is disabled by the administrator". `ExtensionSettings` with "*" blocked and `ExtensionAllowedTypes` gave
-  the same refusal; the extension loaded only without the "*" entry. Until that is settled, this rule, the consent
-  prompt and the return to the Desk from a refused page do not run on the kiosk. The rule above was checked with the
-  extension loading.
+  the same refusal; the extension loaded only without the "*" entry. Settled the same day: see "Our own extensions
+  load again" below. The rule above was checked with the extension loading.
 - **Where:** `rootfs/usr/share/thinclient/consent-extension/background.js`; tests `tests/test_thinclient_consent.py`
   (`KeyboardWindows`); register THINCLIENT-1; guide `docs/guides/thin-clients.md` section 4; SOP
+  `docs/sop/thin-client-image.md` (the try step); the module README. AI-assisted by Claude Code.
+
+### Our own extensions load again: the "no extensions" rule is replaced by BlockExternalExtensions (P194, 11 December 2026)
+
+- **Why:** with the kiosk policy's `ExtensionInstallBlocklist ["*"]`, Chromium 156 refuses every `--load-extension`,
+  our consent extension included ("Loading of unpacked extensions is disabled by the administrator"). So on thin clients
+  built until now, three things could not run: the support consent prompt (the gate failed closed: support was
+  refused, never shown without consent), the return to the Desk from a refused page, and the Ctrl+N rule. The same
+  refusal came with `ExtensionSettings` ("*" blocked, ours allowed) and with `ExtensionAllowedTypes`.
+- **Decision (owner: "go, remove the no-extn rule", 11 December 2026):** the kiosk's policy drops
+  `ExtensionInstallBlocklist ["*"]` and gets `BlockExternalExtensions`. No other extension can arrive:
+  - there is no store (every address outside the allowed hosts is blocked);
+  - the extensions page is blocked (`chrome://*` and `chrome://extensions` by name);
+  - Chromium refuses extension files from websites;
+  - the profile is empty at every start;
+  - extensions placed by other programs are refused (`BlockExternalExtensions`).
+  `DeveloperToolsAvailability` stays 2. Neither `ExtensionAllowedTypes` nor `ExtensionDeveloperModeSettings` is needed.
+- **Replaces:** the "no extensions" line of the kiosk's policy (P166, 2 December 2026; `ExtensionInstallBlocklist
+  ["*"]` with our consent extension allowed by identity, P194, 7 December 2026).
+- **Checked on the test VM** (container, Chromium 156.0.8078.129, the kiosk's rendered policy and flags):
+  - our consent extension's worker runs;
+  - a CRX file served by a page on an allowed address was fetched and left unconfirmed, and nothing was installed;
+  - an external-extension file in `/usr/share/chromium/extensions` was refused; without `BlockExternalExtensions` the
+    same file installed its extension (the control);
+  - the extensions page shows "This page is blocked".
+  - Under sway (the P219 compositor), the Desk's Ctrl+N had made a hidden 0x0 second window: once the extension loads,
+    the Ctrl+N rule closes it. Chromium reports it as a "normal" window whose tab is not listed yet, and the rule looks
+    again. The Desk's popups (print view, sign-in), links and `window.open` without a size stay (checked on X11).
+- **Where:** `tcsettings.chromium_policy`; tests `tests/test_thinclient.py`, `tests/test_thinclient_consent.py`;
+  register THINCLIENT-1 and THINCLIENT-3; guide `docs/guides/thin-clients.md` sections 4 and 5; SOP
   `docs/sop/thin-client-image.md` (the try step); the module README. AI-assisted by Claude Code.

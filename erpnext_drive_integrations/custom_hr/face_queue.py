@@ -322,6 +322,7 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
     The work mode and the machine complete what a rule needed (a machine allocation)."""
     # P172: verify only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(QUEUE, name)
     presence.guard('verify')
     user = require_user()
     doc = _decide(name, user)
@@ -354,6 +355,7 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
 def reject(name, reason):
     # P172: verify only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(QUEUE, name)
     presence.guard('verify')
     user = require_user()
     doc = _decide(name, user)

@@ -561,6 +561,7 @@ def verify_entry(name, decision, remarks='', revision=None):
     2026): `Return` is refused with `return_off`, and no path sets an entry to Returned."""
     # P172: verify only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides('Field Attendance Entry', name)
     presence.guard('verify')
     user = require_user()
     doc = lock_doc('Field Attendance Entry', name)
@@ -868,6 +869,7 @@ def hr_confirm(name,decision,remarks='',revision=None):
     (P156). A repeat answers the same."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides('Field Attendance Entry', name)
     presence.guard('approve')
     user=require_user();doc=lock_entry_for_submission(name)
     from erpnext_drive_integrations.custom_hr import attendance_exception
@@ -1168,6 +1170,7 @@ def approve_without_review(doc, own_site_approver=False):
 def review_entry(name,decision,remarks='',revision=None):
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides('Field Attendance Entry', name)
     presence.guard('approve')
     user = require_user()
     doc = lock_entry_for_submission(name)

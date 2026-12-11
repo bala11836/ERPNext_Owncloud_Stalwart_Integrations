@@ -505,11 +505,26 @@ def require_signed_decision(action, doctype=None, name=None):
 NO_RELEASE_LOCAL = 'p217_no_release'
 
 
+DECIDES_LOCAL = 'p217_decides'
+
+
+def decides(doctype, name):
+    """The document this request decides, for the late-resend check (`stale_check`), set by the call before its guard.
+    Kept apart from the guard's own document, which also routes a computer's request to the phone (P183)."""
+    _set_local(DECIDES_LOCAL, (doctype, name))
+
+
 def stale_check(form, doctype=None, name=None):
-    """A resend older than `decision_signature_seconds` (third review, Q): accepted only when it names the revision
-    of what it decides (`version`, or the document's `modified` as the Desk and REST send it), and, for the document
-    this guard knows, that revision is still the current one; else `stale_decision`. The calls that take `version`
-    also compare it themselves (`changed`), and Frappe compares a saved document's `modified`."""
+    """A resend older than `decision_signature_seconds` (third and fourth review): accepted only for a call that names
+    the document it decides (`decides`, or the guard's own document) and sends the revision the person decided on
+    (`version` or `revision`, or the document's `modified` as the Desk and REST send it), and only while that is still
+    the document's current one; a call that names none is refused `decision_too_old`, a changed one
+    `stale_decision`. Never over newer server data."""
+    if not (doctype and name):
+        doctype, name = _local(DECIDES_LOCAL) or (None, None)
+    if not (doctype and name):
+        refuse(_('This was approved some time ago. Open it again and decide again.'), 'decision_too_old',
+               frappe.ValidationError)
     doc = form.get('doc')
     if isinstance(doc, str):
         try:
@@ -517,33 +532,41 @@ def stale_check(form, doctype=None, name=None):
         except Exception:  # noqa: BLE001 - not a document: no revision in it
             doc = None
     modified = form.get('modified') or (doc.get('modified') if isinstance(doc, dict) else None)
-    given = form.get('version') or modified
-    if given not in (None, '') and doctype and name and frappe.db.exists(doctype, name):
+    version = form.get('version') or form.get('revision')
+    fresh = False
+    if (version or modified) and frappe.db.exists(doctype, name):
         if frappe.get_meta(doctype).has_field('revision'):
-            fresh = str(frappe.db.get_value(doctype, name, 'revision')) == str(form.get('version'))
+            fresh = version not in (None, '') and str(frappe.db.get_value(doctype, name, 'revision')) == str(version)
         else:
-            fresh = str(frappe.db.get_value(doctype, name, 'modified')) == str(modified or form.get('version'))
-        given = given if fresh else None
-    if given in (None, ''):
-        refuse(_('This was approved some time ago and the record may have changed since. Open it again and decide '
-                 'again.'), 'stale_decision', frappe.ValidationError)
+            fresh = str(frappe.db.get_value(doctype, name, 'modified')) == str(modified or version)
+    if not fresh:
+        refuse(_('This was approved some time ago and the record changed since. Open it again and decide again.'),
+               'stale_decision', frappe.ValidationError)
 
 
 def payout_key_is_entry_name():
-    """Whether the installed RazorpayX app still keys each payout by the Payment Entry's own name
-    (`X-Payout-Idempotency`), as checked on 11 December 2026 (docs/upstream-customizations.md, PAYMENT-3). Read from
-    the vendor's own source; anything else (changed, missing) answers False, and a pay's mark is kept."""
+    """A tripwire, not the protection (fourth review, 4): whether the installed RazorpayX app still keys each payout by
+    the Payment Entry's own name (`X-Payout-Idempotency`) on the path that pays, as checked on 11 December 2026
+    (docs/upstream-customizations.md, PAYMENT-3): the header is set from `source_docname`, `_make_payout` sets it and
+    sends those headers, both payout kinds pay through `_make_payout`, and `source_docname` is the entry's name. Read
+    from the vendor's own source; anything else (changed, missing) answers False, and every pay keeps its mark. The
+    real protection is the owner's `pay_resend_after_rollback`, no by default."""
     import importlib
     import inspect
     try:
         api = importlib.import_module('razorpayx_integration.razorpayx_integration.apis.payout')
         maker = importlib.import_module('razorpayx_integration.razorpayx_integration.utils.payout')
         header = inspect.getsource(api.RazorpayXPayout._set_idempotency_key_header)
+        make = inspect.getsource(api.RazorpayXPayout._make_payout)
+        pays = [inspect.getsource(getattr(api, kind).pay) for kind in ('RazorpayXCompositePayout', 'RazorpayXLinkPayout')]
         details = inspect.getsource(maker.PayoutWithPaymentEntry)
     except Exception:  # noqa: BLE001 - not installed or changed: not proven
         return False
     flat = lambda text: ''.join(text.split())  # noqa: E731
     return (flat('self.payout_headers["X-Payout-Idempotency"] = to_hyphenated(self.source_docname)') in flat(header)
+            and flat('self._set_idempotency_key_header(json)') in flat(make)
+            and flat('headers=self.payout_headers') in flat(make)
+            and all(flat('return self._make_payout(payout_details)') in flat(pay) for pay in pays)
             and flat('"source_docname": self.doc.name') in flat(details))
 
 
@@ -807,6 +830,8 @@ def _pay_app_call(name, kwargs):
     request_id = kwargs.pop('request_id', None)
 
     def pay():
+        if kwargs.get('docname'):
+            decides('Payment Entry', kwargs['docname'])
         guard(rules.PAY, 'Payment Entry')
         keep_pay_mark()
         return frappe.call(frappe.get_attr(PAY_APP_PATHS[name]), **kwargs)

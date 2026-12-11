@@ -657,6 +657,7 @@ def confirm_registration(employee, decision, reason=None, version=None):
     is not decided (`changed`)."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(ENROLMENT, employee)
     presence.guard('approve')
     user = require_user()
     if not frappe.db.exists(ENROLMENT, employee):

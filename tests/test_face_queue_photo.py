@@ -117,6 +117,7 @@ class PhotoForTheProjectManager(unittest.TestCase):
         stubs['presence'].setting = lambda key: site.approve
         stubs['presence'].applies = lambda: True
         stubs['presence'].guard = lambda action: None
+        stubs['presence'].decides = lambda doctype, name: None
         for patch in (mock.patch.object(face_queue, 'photo_content',
                                         lambda doc: site.file.get_content() if doc.photo else None),
                       mock.patch.dict(app_settings.BY_KEY, {'face_approve_on_phone': object()})):

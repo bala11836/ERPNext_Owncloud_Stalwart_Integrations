@@ -1156,6 +1156,9 @@ class SigninService(unittest.TestCase):
         rules._public_key(key)  # an EC P-256 key
 
 
+DECIDED = ('Field Team Request', 'Field Attendance Entry')
+
+
 class SignedDecisions(Site):
     """P217 (S10), part 1: a verify, approve or pay from the key phone's app carries the phone key's signature over that
     very request. These fail if an unsigned, changed, moved, late, reused or wrongly kinded signature passes; if a
@@ -1183,7 +1186,7 @@ class SignedDecisions(Site):
             fake.local.form_dict['version'] = version
         fake.local.headers = {} if header is None else {rules.DECISION_HEADER: header}
         for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL, presence.NO_RELEASE_LOCAL,
-                     presence.NEW_ENTRIES_LOCAL):
+                     presence.NEW_ENTRIES_LOCAL, presence.DECIDES_LOCAL):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
 
@@ -1243,9 +1246,21 @@ class SignedDecisions(Site):
         self.addCleanup(delattr, fake.db, 'after_rollback')
         return fake.db.after_rollback
 
+    def revision_is(self, current):
+        meta = types.SimpleNamespace(has_field=lambda field: field == 'revision')
+        exists, get_value = fake.db.exists, fake.db.get_value
+        for patch in (mock.patch.object(fake, 'get_meta', create=True, new=lambda doctype: meta),
+                      mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, *a, **k:
+                                        doctype in DECIDED or exists(doctype, *a, **k)),
+                      mock.patch.object(fake.db, 'get_value', side_effect=lambda doctype, *a, **k:
+                                        current if doctype in DECIDED else get_value(doctype, *a, **k))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def test_a_lost_approve_and_a_lost_pay_are_resent_by_the_app_and_go_through_once_MD(self):
         # MD, 11 December 2026: approved with the fingerprint, then the network failed; the app resends by itself.
         rollbacks = self.rollbacks()
+        self.revision_is(3)
         for action in ('approve', 'pay'):
             request_id = action[0] * 20
             body = action.encode()
@@ -1255,10 +1270,15 @@ class SignedDecisions(Site):
             rollbacks.run()  # the server failed mid-way: rolled back, nothing kept
             NOW[0] = datetime.datetime(2026, 12, 3, 10, 0)  # no signal for a day: 23 hours after the fingerprint
             self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+            self.app_request(header=value, request_id=request_id, body=body, version='3')
+            self.refused('decision_too_old', presence.guard, action)  # past the window: only a named document
+            rollbacks.run()
             self.app_request(header=value, request_id=request_id, body=body)
-            self.refused('stale_decision', presence.guard, action)  # past the window it must name its revision
+            presence.decides('Field Team Request', 'FTR-1')
+            self.refused('stale_decision', presence.guard, action)  # and the revision it was decided on
             rollbacks.run()
             self.app_request(header=value, request_id=request_id, body=body, version='3')
+            presence.decides('Field Team Request', 'FTR-1')
             presence.guard(action)  # the resend, the same signature, past decision_signature_seconds
             rollbacks.clear()  # carried out this time (committed)
             self.app_request(header=value, request_id=request_id, body=body)
@@ -1270,11 +1290,13 @@ class SignedDecisions(Site):
     def test_a_resend_after_decision_resend_hours_is_refused_MD(self):
         NOW[0] = datetime.datetime(2026, 12, 3, 11, 0, 31)  # 24 hours and a minute after the fingerprint
         self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        self.revision_is(3)
         self.app_request(header=self.header(), version='3')
         self.refused('signature_expired', presence.guard, 'verify')
         SETTINGS['decision_resend_hours'] = 72
         self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
         self.app_request(header=self.header(), version='3')
+        presence.decides('Field Team Request', 'FTR-1')
         presence.guard('verify')
 
     def test_a_late_resend_over_a_changed_record_is_refused_stale_decision_Q(self):
@@ -1283,7 +1305,7 @@ class SignedDecisions(Site):
         NOW[0] = datetime.datetime(2026, 12, 2, 15, 0)
         self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
         meta = types.SimpleNamespace(has_field=lambda field: field == 'revision')
-        for current, outcome in ((4, 'stale_decision'), (3, None)):
+        for current, outcome in ((4, 'stale_decision'), (3, None)):  # `version`; `revision` below
             with mock.patch.object(fake, 'get_meta', create=True, new=lambda doctype: meta), \
                     mock.patch.object(fake.db, 'exists', side_effect=lambda *a, **k: True), \
                     mock.patch.object(fake.db, 'get_value', side_effect=lambda *a, **k: current):
@@ -1292,6 +1314,13 @@ class SignedDecisions(Site):
                     self.refused(outcome, presence.require_signed_decision, 'approve', 'Field Team Request', 'FTR-1')
                 else:
                     presence.require_signed_decision('approve', 'Field Team Request', 'FTR-1')
+        self.revision_is(3)
+        self.app_request(header=self.header())
+        fake.local.form_dict['revision'] = '3'  # the calls that take `revision`
+        presence.require_signed_decision('approve', 'Field Attendance Entry', 'FAE-1')
+        self.app_request(header=self.header())  # a late call that names no document is never taken on any string
+        fake.local.form_dict['version'] = '3'
+        self.refused('decision_too_old', presence.require_signed_decision, 'approve')
 
     def test_the_one_use_mark_lasts_the_resend_time_too(self):
         kept = []
@@ -1381,27 +1410,54 @@ class SignedDecisions(Site):
         self.assertEqual(paid, ['guard', {'auth_id': 'a', 'docname': 'PE-1'}], 'paid once; the request ID is ours')
 
     def test_the_vendors_payout_key_is_read_from_its_source(self):
-        # PAYMENT-3: the vendor keys a payout by the Payment Entry's name; if its code changes, every pay keeps its mark.
+        # PAYMENT-3, a tripwire: the vendor keys a payout by the Payment Entry's name on the path that pays; if its code
+        # changes, every pay keeps its mark.
         api = types.ModuleType('razorpayx_integration.razorpayx_integration.apis.payout')
         maker = types.ModuleType('razorpayx_integration.razorpayx_integration.utils.payout')
-        header = ('    def _set_idempotency_key_header(self, json):\n'
-                  '        self.payout_headers["X-Payout-Idempotency"] = to_hyphenated(self.source_docname)\n')
-        details = '    class PayoutWithPaymentEntry:\n        x = {"source_docname": self.doc.name}\n'
-        def _set_idempotency_key_header(self, json):
-            return None
-        api.RazorpayXPayout = type('RazorpayXPayout', (), {'_set_idempotency_key_header': _set_idempotency_key_header})
+        sources = {
+            '_set_idempotency_key_header': 'self.payout_headers["X-Payout-Idempotency"] = to_hyphenated(self.source_docname)',
+            '_make_payout': 'self._set_idempotency_key_header(json)\nreturn self.post(json=json, headers=self.payout_headers)',
+            'pay': 'return self._make_payout(payout_details)',
+            'PayoutWithPaymentEntry': '{"source_docname": self.doc.name}'}
+
+        def named(name):
+            def method(self, *a):
+                return None
+            method.__name__ = name
+            return method
+        api.RazorpayXPayout = type('RazorpayXPayout', (), {n: named(n) for n in ('_set_idempotency_key_header',
+                                                                                  '_make_payout')})
+        api.RazorpayXCompositePayout = type('RazorpayXCompositePayout', (), {'pay': named('pay')})
+        api.RazorpayXLinkPayout = type('RazorpayXLinkPayout', (), {'pay': named('pay')})
         maker.PayoutWithPaymentEntry = type('PayoutWithPaymentEntry', (), {})
-        sources = {}
         import inspect
-        real = inspect.getsource
         with mock.patch.dict(sys.modules, {api.__name__: api, maker.__name__: maker}), \
-                mock.patch.object(inspect, 'getsource', side_effect=lambda obj: sources.get(getattr(obj, '__name__', ''),
-                                                                                           '') or real(obj)):
-            sources.update(_set_idempotency_key_header=header, PayoutWithPaymentEntry=details)
+                mock.patch.object(inspect, 'getsource', side_effect=lambda obj: sources[obj.__name__]):
             self.assertTrue(presence.payout_key_is_entry_name())
-            sources['_set_idempotency_key_header'] = header.replace('self.source_docname', 'frappe.generate_hash()')
-            self.assertFalse(presence.payout_key_is_entry_name())
+            for key, changed in (('_set_idempotency_key_header', 'self.payout_headers["X-Payout-Idempotency"] = '
+                                  'frappe.generate_hash()'),
+                                 ('_make_payout', 'return self.post(json=json)'),  # the header no longer set or sent
+                                 ('pay', 'return self.post(json=payout_details)'),  # a payout kind around it
+                                 ('PayoutWithPaymentEntry', '{"source_docname": frappe.generate_hash()}')):
+                kept = sources[key]
+                sources[key] = changed
+                self.assertFalse(presence.payout_key_is_entry_name(), key)
+                sources[key] = kept
         self.assertFalse(presence.payout_key_is_entry_name(), 'not installed: not proven')
+
+    def test_the_new_entry_hook_is_registered_and_does_its_work_5(self):
+        # Fourth review, 5: through the hooks as Frappe reads them; fails if the presence_hooks line is removed.
+        import importlib
+        from erpnext_drive_integrations.custom_hr import presence_hooks as h
+        handlers = h.doc_events.get('Payment Entry', {}).get('after_insert')
+        handlers = [handlers] if isinstance(handlers, str) else list(handlers or [])
+        self.assertEqual(handlers, ['erpnext_drive_integrations.custom_hr.presence.note_new_entry'])
+        module, _, function = handlers[0].rpartition('.')
+        entry = Bag(doctype='Payment Entry', name='PE-NEW-9', make_bank_online_payment=1, flags={})
+        self.app_request()
+        self.assertFalse(presence.keep_mark_for(entry))
+        getattr(importlib.import_module(module), function)(entry, 'after_insert')
+        self.assertTrue(presence.keep_mark_for(entry))
 
     def test_which_pay_keeps_its_mark(self):
         self.assertTrue(presence.keep_mark_for(Bag(doctype='Payment Entry', make_bank_online_payment=1,

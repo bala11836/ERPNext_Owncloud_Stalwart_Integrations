@@ -1844,21 +1844,67 @@ class AutoAccept(Rekey):
         found = rules.SETTING['rekey_undo_watch_hours']
         self.assertEqual((found['default'], found['low'], found['high'], found.get('owner_only')), (24, 1, 72, True))
 
-    def test_the_watch_ends_when_a_later_new_phone_is_confirmed_by_the_project_manager(self):
-        # Third review, 1: after an Undo the person's next new phone waits for the project manager (S8); once it is
-        # confirmed and enrolled, its key is a proper one and the sweep never deletes it.
+    def undone_and_watched(self):
         TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_install_day': 20,
                                                                        'requests_per_person_day': 10}}
         _, name = self.handed()
         self.undo(name)
+        return name
+
+    def later(self, key, **row):
+        # Another request of the same person, with the key it enrolled.
+        COUNTER[0] += 1
+        name = f'PSU-2026-{COUNTER[0]:05d}'
+        TABLES['Phone Sign-up Request'][name] = dict(dict(
+            name=name, doctype='Phone Sign-up Request', kind=rules.REKEY, account='ravi@example.com',
+            state=rules.ENROLLED, new_key=key, creation=NOW[0] + timedelta(minutes=1)), **row)
+        SERVICE[0].key(key, 7)
+        return name
+
+    def test_a_later_auto_waiting_or_earlier_request_never_ends_the_watch_fourth_review_1(self):
+        undone = self.undone_and_watched()
+        at = TABLES['Phone Sign-up Request'][undone]['undone_at']
+        self.later('auto-key', rekey_confirmer_role=rules.AUTO, rekey_confirmed_at=at + timedelta(minutes=1))
+        self.later('wait-key', state=rules.FACE_MATCHED, new_key=None)
+        self.later('early-key', rekey_confirmer_role='Project manager', rekey_confirmed_at=at - timedelta(minutes=1))
+        signup.sweep()
+        keys = [k['pk'] for k in SERVICE[0].keys]
+        for key in ('auto-key', 'wait-key', 'early-key'):
+            self.assertNotIn(key, keys, key)
+
+    def test_a_later_new_phone_confirmed_by_the_project_manager_keeps_only_its_own_key_fourth_review_2(self):
+        undone = self.undone_and_watched()
         answer, again = self.started(install=OTHER_INSTALL)
-        self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'face_matched')
+        self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'face_matched')  # waits (S8)
+        NOW[0] += timedelta(minutes=2)
         as_user('pm@example.com')
         signup.confirm_rekey(again, TABLES['Phone Sign-up Request'][again]['modified'])
-        self.assertIn(TABLES['Phone Sign-up Request'][again]['state'], (rules.APPROVED, rules.ENROLLED))
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=OTHER_INSTALL)  # the phone gets its invitation
         SERVICE[0].key('confirmed-key', 7)  # the confirmed new phone enrols, inside the undone one's watch
         signup.sweep()
-        self.assertIn('confirmed-key', [k['pk'] for k in SERVICE[0].keys])
+        row = TABLES['Phone Sign-up Request'][again]
+        self.assertEqual((row['state'], row['new_key']), (rules.ENROLLED, 'confirmed-key'))
+        SERVICE[0].key('late-key', 7)  # and the undone phone's flow finishes afterwards
+        signup.sweep()
+        keys = [k['pk'] for k in SERVICE[0].keys]
+        self.assertIn('confirmed-key', keys)
+        self.assertNotIn('late-key', keys, 'the watch of the undone one goes on')
+        self.assertEqual(TABLES['Phone Sign-up Request'][undone]['state'], rules.UNDONE)
+
+    def test_two_new_keys_during_an_open_watch_enrol_nothing_fourth_review_2(self):
+        raised = self.alerts()
+        self.undone_and_watched()
+        answer, again = self.started(install=OTHER_INSTALL)
+        self.face(answer, install=OTHER_INSTALL)
+        NOW[0] += timedelta(minutes=2)
+        as_user('pm@example.com')
+        signup.confirm_rekey(again, TABLES['Phone Sign-up Request'][again]['modified'])
+        SERVICE[0].key('one-key', 7)
+        SERVICE[0].key('two-key', 7)
+        signup.check_enrolment(signup.lock(again))
+        self.assertEqual(TABLES['Phone Sign-up Request'][again]['state'], rules.APPROVED)
+        self.assertTrue([t for t, _ in raised if 'Two new phone keys' in t])
 
     def test_no_session_listed_is_not_taken_as_ended_Q2(self):
         raised = self.alerts()

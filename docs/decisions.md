@@ -4,6 +4,318 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Names and role words beside every other person on the phone's rows; the HR Head sees the face phones (NP-8, NP-11, NM-1, NP-14, 10 December 2026)
+
+- **Decision (the developer's items on #225, 10 December 2026; for the owner's review):** the
+  app never shows a user ID, so every person a phone row names comes with a full name (`<field>_name`, `service.person_name`
+  as 3.5) and the organisation's role word (`<field>_role_word`, new `service.role_word`): the first of `Admin`,
+  `HR Head`, and at the row's site `HR Exec`, `Project Manager`, `Engineer`, `Supervisor` from the site's own member
+  list, in bootstrap's `role_word` order, else null. Added to `face_registrations_pending` (`registered_by`,
+  `requested_by`; NP-8), to the attendance exceptions (`captured_by`, `rejected_by`, `supervisor`, `reviewed_by`; NP-11),
+  to `approvals` (`verified_by`, `responsible_supervisor`), `admin_face_phones` (`user`, `revoked_by`, `lifted_by`) and
+  `team_requests` (`current_supervisor`, `new_supervisor`, `requested_by`, `decided_by`), and, through
+  `service.with_names`, to every row that already had `captured_by_name` (NM-1: "every row that shows another
+  person"). `admin_face_phones` answers the HR Head (HR Manager) too, who
+  already removes and lifts a face phone (NP-14); still from the key phone only; the blocked-tablets list stays the
+  admin's.
+- **Why:** the app shows "Name (Role)" for the signed-in person only; PM face screens and exceptions named nobody.
+  Only on rows the caller may already read; the site words come from the row's site, whose member list the caller
+  already reaches. `Admin` and `HR Head` are included as the organisation's titles (the developer's call, open for
+  the owner to overrule).
+- **Where:** no manual step: the server adds the fields by itself. `custom_hr/service.py` (`role_word`, `with_names`),
+  `face_service.py` (`registrations_to_confirm`), `attendance_exception.py` (`with_people`), `admin_tools.py`
+  (`face_phone_list`), `teams.py` (`requests`), `api.py` (`entry`, `approvals`, `verifications`), `contract.py` (fingerprint), `custom_hr/API.md`, the module
+  README, `docs/guides/device-and-presence.md`; tests `tests/test_custom_hr_no_location.py` (`RoleWords`),
+  `test_custom_hr_face_review.py`, `test_admin_phone_tools.py`. AI-assisted by Claude Code.
+- **Cost and limits (review):** one look-up cache for all the fields of one list; each site's enabled member rows are
+  read once per list, each person's roles and account once; a disabled account gets no role word at all. A face
+  phone has no site: its people get a site word only when they belong to exactly one enabled site.
+- **Not checked:** on a bench (unit tests only).
+
+### The boundary walk survives a lost answer and a stopped app (P177, NP-1, NP-2 on #225, 10 December 2026)
+
+- **Decision (the developer's items, for the owner's review):** `add_points` takes an optional `seq`, the
+  walking-order number (1..n, as in the signed list) of the batch's first point. Points already kept at those numbers
+  are not added again (a whole batch kept: `repeated: true`); a hole is refused `seq_gap`, points that differ from the
+  kept ones `seq_mismatch`, a bad `seq` `seq_invalid`, each with `count`. The session is read with a row lock, so a
+  resend that arrives while the first is saved waits and then sees its points. `start` refused `session_open` names
+  the person's own open session (`session`, `started_at`, `count`, `yours: true`) and checks it before the invitation,
+  which the first `start` used up; for another person's open session only `yours: false`, `started_at`, `count`.
+- **Why:** a resend after a lost answer added the batch twice, and a walk whose app was stopped could neither go on
+  (the session's ID was lost) nor start again (`session_open`, and for an invited person `not_allowed`).
+- **Not the request ID:** `request_log.once` keeps an answer per ID, but these calls answer refusals instead of raising
+  them, so a refusal would be kept as the answer; `seq` also lets a stopped app resume from `count`, which an ID
+  cannot. An app without `seq` adds points as before.
+- **Where:** no manual step: the server does it by itself. `custom_hr/site_boundary_service.py` (`start`,
+  `add_points`, `_first_new`, `_session_open`, `_own_open`, `_end_idle`, `cancel`, `close`), `site_boundary.py`
+  (`idle_hours`), the session doctype (`cancelled_by`), `contract.py`, `custom_hr/API.md` "Site boundary", the module README,
+  `docs/guides/site-boundary.md`; test `tests/test_site_boundary_walk.py`. AI-assisted by Claude Code.
+- **Nothing stays stuck (the developer's rule "automatic, no human retry"):** an open recording with no new point for
+  `idle_hours` (new setting, default 24, 6 to 168) ends by itself as cancelled (refusal `idle`), checked when anyone
+  calls `start` at that site and read again under a row lock, so no scheduled job is needed and a walk that just
+  sent points is never ended; the admin and the HR Head may `cancel` anyone's open recording (`cancelled_by` kept;
+  `start` gives them its `session` in `session_open`, before the "not invited" refusal, so the HR Head can cancel
+  from the phone without recording; no key phone needed: nothing is paid or deleted); an invitation is used up only
+  when its recording is accepted (`close`), not at `start`, so the invited person walks again after a refusal, a
+  cancel or an idle end, until it expires, at most `tries_per_invitation` recordings per invitation (admin setting, default 5, 1 to 20; `too_many_tries`; owner review 11 December 2026).
+- **One invitation, one boundary:** `start` locks the site's row first and then reads the open recordings and the
+  invitation's tries with locking reads (a plain read is a snapshot under REPEATABLE READ); a lock that cannot be had
+  answers 409 `busy` after a rollback (request_log._busy's errors), and the phone sends again by itself; `close` locks the invitation and refuses
+  `token_cancelled` or `token_used` unless it is still open. An invitation that expired while its walk went on still
+  closes (offline first: the walker may be in a tunnel).
+- **Contract:** `site_boundary_service.py` joins `contract.MODULES`, so the fingerprint moves with these calls and the
+  app can tell a server that takes `seq`.
+- **Not checked:** on a bench (unit tests only); the new `cancelled_by` field needs a migrate.
+
+### A receiver's hand-over is signed by a key that never leaves its phone (P213, option A, 10 December 2026)
+
+- **Decision (the MD, 10 December 2026: option A, after the Opus review of P213):** every `number_check_receive`, under
+  the send-only token and under the full session, carries `request_id` and a `signature` by the receiver phone's own
+  device key over `unformat-number_check_receive-v1`, a newline and the canonical document (UTF-8 JSON of
+  `received_at`, `request_id`, `sender`, `text` exactly as sent, keys sorted, no spaces;
+  `number_check_rules.signed_receive`), checked with `presence_rules.verify_signature` against the stored key. The
+  key is EC P-256, made in the phone's hardware without user authentication (so it signs while the phone is locked),
+  attested as a face phone's key and registered with the full session only
+  (`number_check_receiver_key_challenge`, `number_check_receiver_key_register`), kept as a JWK in two hidden fields
+  (`device_key_jwk`, `device_key_at`), with its SHA-256 and its chain's serials (`device_key_sha256`,
+  `device_key_serials`) as for a face phone. Registering again replaces it; switching the receiver off or giving it to
+  another person removes it, and no Desk insert or edit can set one (also a record deleted and inserted again). The
+  daily `key_sweep` removes one whose chain Google lists as revoked, with an Activity Log line (no name, no number)
+  and an alert to the admin, which closes by itself when the phone registers a new key. Refusals `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad` (also a
+  text that is not valid Unicode); a refusal keeps nothing, and each hand-over runs once per request ID. Only `"`,
+  `\` and U+0000 to U+001F are escaped in the canonical bytes; every other character stays as itself.
+  `number_check_receiver_beat` is signed by the same key over `unformat-number_check_receiver_beat-v1` and the same
+  rule (`battery_pct`, `charging`, `request_id`, `sent_at` within 15 minutes; `rules.signed_beat`), so a copied token
+  alone cannot keep a dead receiver alive either (Opus review of option A); a check-in with a time the server cannot
+  accept is refused `receiver_clock_wrong`, so the app asks for the phone's automatic time rather than a new key. No
+  new setting.
+- **Why:** with the send-only token alone, a copied token let its holder hand over a made-up message and mark a check
+  Matched without any SMS from that number. The device key cannot be copied out of the phone, so a copied token alone
+  marks nothing.
+- **Not weakened:** the hand-over still needs the admin's designation, the role and the key phone; the attestation is
+  the face phone's own (configuration, revocation list, minimum security); the race refusal
+  `receiver_changed_meanwhile` is raised without the database error chained to it.
+- **Where:** `docs/sop/number-check-receiver-phone.md` (setting up a receiver phone: the key at first sign-in),
+  `docs/guides/device-and-presence.md` (the send-only token's one verify). Code: `phone_app/number_check.py`
+  (`receiver_key_challenge`, `receiver_key_register`, `check_signed_receive`, `check_receiver`),
+  `number_check_rules.py` (`signed_receive`), `phone_app/api.py`, the Number Check Receiver DocType,
+  `custom_hr/send_token.py`, `custom_hr/API.md`, `phone_app/README.md`; tests `tests/test_number_check.py`,
+  `tests/test_send_token.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); a real receiver phone's key and chain are checked on the test site.
+
+### The number check's receivers: phone admin, last four digits, a locked receiver keeps working (P213: NP-16, MD-2, RV-S1..6 on #225, 10 December 2026)
+
+- **Decision (the developer's items, the MD's yes on each, for the owner's review):** the admin's receiver list on the
+  phone shows each `number` by its last four digits and a `silent` mark (on, and no check-in within `silent_after_s`,
+  also sent); two new calls `number_check_receiver_add` and `number_check_receiver_remove` let the admin designate and
+  switch off a receiver from the key phone, as approvals with a reason and a request ID, in the Activity Log (subject
+  `number-check-receiver`); "remove" switches it off (its checks keep their link, the role goes), and a receiver added
+  again waits for its test message again. The receiver's two calls take the send-only token (RV-S1); only a text that
+  begins with `VERIFY`, one space and the 8-character code, at most 500 characters, is read, and only that code is
+  looked up (RV-S2); the five-minute watch wakes a receiver late by 1.5 check-ins (one never heard from at most three times) and its
+  answer counts as one (RV-S3); a number another receiver has, written either way, is refused `receiver_number_taken`,
+  and a save that loses a race on the unique indexes `receiver_changed_meanwhile`; the admin inbox names a receiver by
+  its last four digits;
+  the wake-up stays a high-priority data message with nothing in it (RV-S4); `received_at` is read as
+  `2026-12-05T06:10:00Z`, put on the site's time zone (RV-S5; it used to fail on a time with a zone); an SMS of ours on
+  the other SIM of a dual-SIM receiver counts as on that receiver, since the proof is the sender's number as signed by
+  the receiver's own device key (RV-S6).
+- **Why:** the MD wants every admin action on the phone; a full number on a phone list is more than the admin needs;
+  a locked receiver phone could neither hand messages over nor check in, and Android holds a sleeping phone's own
+  timer back, so receivers looked silent; a word anywhere in a text let the phone hand over the person's other
+  messages, and the server read codes from anywhere in them.
+- **The one verify under the token (the MD, 10 December 2026, option A; see the entry above):** `number_check_receive`
+  marks a number check Matched, so it is a verify; it is allowed under the send-only token only because every hand-over
+  must carry the receiver phone's own device-key signature. A copied send-only token alone can no longer mark a check
+  Matched.
+- **Not weakened:** the token reaches only these two calls, which still need the admin's designation and the key
+  phone; add and remove follow the admin's other
+  phone changes (`person_block`, `tablet_allow`: the key-phone approval rule, the admin role, a reason).
+- **Where:** `docs/sop/number-check-receiver-phone.md` (adding from the phone), `docs/guides/device-and-presence.md`
+  (the admin's phone, the send-only token). Code: `phone_app/number_check.py` (`receiver_listing`, `receiver_add`,
+  `receiver_remove`, `receive_from_phone`, `_when`, `wake`, `watch`, `check_receiver`), `number_check_rules.py`
+  (`leading_code`, `has_word`), `phone_app/api.py`, `custom_hr/send_token.py` (`CALLS`), `contract.py`,
+  `custom_hr/API.md`, `phone_app/README.md`; tests `tests/test_number_check.py`, `tests/test_send_token.py`.
+  AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); that the proxy passes the send-only header for the two receiver
+  calls (as for the others) is checked on the test site.
+
+### Resends and sleeping phones: the first capture time, "will never go", a wake-up to send (P214: OUT-2, TM-W1, BG-S9 on #225, 10 December 2026)
+
+- **Decision (the developer's items, the MD's yes on each, for the owner's review):** every online own check-in that
+  carries `device_captured_at` (a resend after a lost answer, or a first send) keeps that time, with `clock_offset_s`
+  (which is not signed), but only inside the window its server cue proves: never before the cue was given, never
+  earlier than arrival minus `check_in_cue_seconds`, never later than arrival (OUT-2; `presence.cue_issued_at`,
+  `service._cue_window`, `domain.kept_online_time`). `marks_final: true` goes beside `phone_not_attested` only when the
+  hardware check's verdict is one no phone can turn around (`device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`; `face_phone.FINAL_CODES`), at
+  registration and for a phone refused for one of them since (TM-W1); a removal HR can lift (`phone_revoked`), a role
+  that can come back (`face_part_not_granted`), a key that cannot receive face data and every other verdict stay
+  without it. A key phone with a live send-only token that has not been heard for
+  `send_wake_after_minutes` (admin setting, default 30, 15 to 240; owner review, 11 December 2026) gets one phone data message `send_wake` per silence, high priority, kept a day by Google, with nothing in it
+  but its kind (BG-S9; `send_token.wake_job`, every 15 minutes); a wake-up Google took for none of the person's phones
+  is tried again at the next run. High priority for a message that shows nothing is an exception to the owner's P158
+  rule, for the owner to accept.
+- **Why:** a lost answer should not move a check-in's time; a supervisor whose marks can never go should be told at
+  once, not after days; Android holds a sleeping phone's own sending back for a long time.
+- **Not weakened:** the cue is still judged at arrival (a resend past its window is still `cue_expired`), so the kept
+  time can move a check-in at most `check_in_cue_seconds` back and never before the cue was given; within that window
+  the phone chooses the time (`clock_offset_s` is not signed); `marks_final` only adds a field to refusals that
+  already happen; `send_wake` carries no name, amount, place or count, and reaches only
+  people whose key phone holds a live token.
+- **Moved out:** BG-S11 (a late save with only the late signature) moved to the S10 design (P217).
+- **Where:** `docs/guides/field-attendance.md` (the check-in's time, marks that can never go),
+  `docs/guides/device-and-presence.md` (the wake-up to send). One new admin setting, `send_wake_after_minutes` (the day Google keeps it stays fixed in
+  code) and no new manual step. Code: `custom_hr/domain.py` (`kept_online_time`, `corrected_time`, `capture_time`),
+  `custom_hr/service.py` (`moment`, `_online_device_time`, `_cue_window`, `self_capture`, `wfh_check_in`),
+  `custom_hr/presence.py` (`cue_issued_at`), `custom_hr/face_phone.py` (`FINAL_CODES`, `_final_if`), `custom_hr/send_token.py` (`wake_job`), `presence_hooks.py`,
+  `mobile_push/rules.py` (`SEND_WAKE`, `TTL`), `contract.py`, `custom_hr/API.md`, `custom_hr/README.md`,
+  `mobile_push/README.md`; tests `tests/test_own_check_in.py`, `tests/test_custom_hr.py`,
+  `tests/test_custom_hr_pm_everywhere.py`, `tests/test_send_token.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); whether Android lowers the app for a high-priority message that
+  shows nothing (as `receiver_wake` already is) is seen on real phones.
+
+### Zones per site, and walk invitations sent from the phone (P215, S8; GZ and NP-5 on #225, 10 December 2026)
+
+- **Decision (the MD, 10 December 2026, for the owner's review):** a Field Site may have several zones, kilometres
+  apart (a plant, a camp, two tunnel portals), each a walked polygon or a circle (centre and radius). A check-in or
+  team mark inside any approved zone is inside; the site's walked boundary (P177) counts as one approved zone, so
+  sites with one boundary keep working, and a site with neither keeps its point and radius. Admin settings per site
+  (Field Site, changed from the phone with `site_zones.zone_settings`): `zone_approver` (`project_manager`, the
+  default, or `admin`; the admin may always decide), `outside_zones` (`review`: a check-in or team mark outside every
+  zone is kept, marked `outside_zones`, never approved by itself or in a batch, and sent to the site's approvers;
+  `refuse`: `outside_fence` as before) and `zone_max_distance_km` (default 30, 1 to 200: how far a new zone's centre
+  may lie from the site's point, `zone_too_far`).
+- **Existing sites unchanged, new sites review, the owner to confirm:** a site saved before P215 has no
+  `outside_zones` and keeps refusing (`refuse`; the field has no column default, so a migrate changes no row); a site
+  created after it starts at `review` (the MD's recommendation "saved for review" in question 11); the admin switches
+  an existing site to `review` per site.
+- **Why:** one fence per site could not cover a site spread over kilometres; who approves an outline and how strict
+  the fence is differ per site, so they are settings, not code.
+- **Key-phone rule (owner review on #319, 11 December 2026, P172):** `decide_zone`, `retire_zone` and `zone_settings`
+  pass `presence.guard(APPROVE)`, need the key phone (`phone_only`) and a reason of 5 to 1,000 characters
+  (`reason_needed`), as the receiver changes of #318, and are recorded in the Activity Log (subject `site-zone`). A
+  proposal is approved at once only when its proposer may decide it and it meets the same rule; otherwise it waits as
+  `Proposed`, so proposing from a computer still works.
+- **The developer's choices where the MD's rules left one open:** a zone proposed by someone who may approve it is
+  approved at once and the admins are told (an Inbox notice); anyone else's waits for the site's zone approver (an
+  Inbox decision); neither notice carries a name or a number; for `admin` the approvers are the enabled System Users
+  holding System Manager. The site's own boundary walk keeps its P177 rules (admin or invitation, the lock). A
+  check-out outside every zone stays refused at both settings (the automatic check-out closes the day). A project
+  manager's own check-in and check-out inside any approved zone is at the site. Team marks use the same zones and
+  the same outside rule as one's own check-in (`service.team_fenced`; the mark travels on the face capture to the
+  entry). A zone walk whose name was taken, or whose site filled up, while it was walked stays open for a new name
+  (`zone_label_taken`, `zone_limit_reached`); nothing walked is lost. `invitations` and `people` are the admin's (who
+  issues invitations), and `people` reads with the admin's own ERPNext permissions (`frappe.get_list`). Every
+  refusal has a code (`not_allowed` with 403 for permissions, `zone_unknown`, `site_unknown`). At most 20 zones per
+  site (`max_zones`, 1 to 100); zones are retired, never deleted.
+  A person has at most one open invitation per site: `issue_token` refuses a second one `token_already_open`
+  (under the site's row lock, with the open one's name and expiry, never its token), so a resend after a lost
+  answer makes no duplicate (app review, 11 December 2026). `people` rows carry the employee's `department` so
+  people of the same name are told apart; no contact details.
+- **For the owner (left as they are):** `Field Site Zone` is readable by every approver (Field Attendance Approver),
+  as `Field Site Boundary` is; at a site with a walked boundary, team marks are now judged by that polygon (before
+  P215 they used the point and radius only).
+- **Where:** `custom_hr/site_zones.py`, `site_boundary.py` (`circle`, `inside_any`, `max_zones`), `domain.py`
+  (`validate_location` with `zones`, `own_location_zoned`, `team_location`, `outside_setting`,
+  `approver_own_location` with `zones`), `service.py` (`own_fenced`, `team_fenced`, `capture`, `copy_evidence`,
+  `approve_without_review`, `review_many`, `self_checkout`), `api.py` (`approvals`, `entry`), `guards.py`
+  (`FieldSiteBase`), `face_queue.py` (`add`, `EVIDENCE`), `face_sync.py`, `site_boundary_service.py` (`start` and
+  `close` with `zone`, `_close_zone`, `fence_args`), the new doctype `Field Site Zone`, new fields on Field Site,
+  Field Attendance Entry and Field Face Capture (`outside_zones`) and the walk session (`zone_label`), `contract.py`,
+  `custom_hr/API.md` "Site zones", the module README, `docs/guides/site-boundary.md`, `docs/sop/site-boundary.md`;
+  tests `tests/test_site_zones.py`, `tests/test_custom_hr_roles_and_moves.py`, `tests/test_custom_hr_exception.py`,
+  `tests/test_custom_hr_pm_everywhere.py`, `tests/test_native_bootstrap.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); the new doctype and fields need a migrate. Role words are worked
+  out here until S4 (P211) brings the shared `service.role_word`.
+
+### A lost renewal answer is retried by itself; any other reuse of a renewal token ends that sign-in; the admin's request trace (P216, RT-1 and TR-1 on #225, 10 and 11 December 2026)
+
+- **Why:** the phone renews its sign-in in the background; when the answer is lost (no signal in the middle of it),
+  the phone holds only the old renewal token and had to sign in again through the browser. Reading Frappe 16.63.1
+  (`frappe/oauth.py`) showed more: a renewal never revokes the old pair (`save_bearer_token` adds a new one;
+  `validate_refresh_token` only asks for status Active), so every renewal token stayed usable until the sign-in's
+  maximum age, and a copied one could renew in parallel with the phone unseen. For TR-1, the request log (App Request)
+  keeps only the writes that succeeded, with their whole answer, so it cannot say what a refused or a read call got.
+- **Decision (owner, questions 18 and 22 on #225; "both" for the trace; the MD's rule "automatic, no human retry"):**
+  - RT-1, our app only (`portal/mobile.guard_refresh` before the token endpoint, after the maximum age check, and
+    `token_created` after Frappe's insert; no Frappe file changed): a renewal token is used once. Sent again, it gives
+    a fresh pair and the pair the lost answer carried is revoked (`refresh_grace`), as long as that pair was never
+    used (neither its access token nor its renewal token) and within its access token's lifetime. In a tunnel every
+    lost answer is retried this way. Any other reuse (after the newer pair was used, after that lifetime, or of a
+    pair revoked this way) revokes every pair of that native sign-in (the same browser sign-in and app client),
+    committed before the refusal, and answers 401 `refresh_reused`; the message does not blame the person. An ended
+    sign-in (sign-out, disabled account, ended sessions, a phone whose tokens were revoked) answers `sign_in_ended`,
+    revoked too, never a grace. An app client left out of the configuration answers `client_revoked` and nothing is
+    revoked, so a configuration mistake does not sign out every phone; only a deleted OAuth Client record ends its
+    sign-ins (Frappe's OAuth Client has no "disabled" field). Racing renewals never leave two live pairs: a renewal
+    that counted as the first use fails at its insert when a grace was given meanwhile, and a grace's insert revokes
+    every other pair the same old token gave. The patch `mobile_push.patches.native_sign_in_chains` closes the
+    renewal tokens issued before the rule: each native sign-in keeps its newest pair, every older one is revoked and
+    never renewable.
+  - The first version's setting `refresh_grace_seconds` (30 seconds) is dropped: with the window tied to the access
+    token's lifetime, a floor of at most 120 seconds would never apply, and a short window ends sign-ins in tunnels.
+  - TR-1: a small log, App Request Trace (time, person, device kind, call name, outcome code, HTTP status, request
+    ID, app version; no values, places, record names or tokens), written after each phone app request
+    (`portal/trace.py`, `after_request`, after rolling the request's own transaction back so only the row is
+    committed) and kept `trace_keep_days` (default 14, 1 to 30; swept daily). Read by the admin on the key phone
+    (`admin_request_trace`, last 50 by default, at most 200, for one person or that person's phone sign-ins,
+    optionally one device kind) and by a System Manager in the Desk (Script Report "App Request Trace", same columns
+    and filters). Others are refused `not_allowed` (and `phone_only` on the phone).
+- **Stricter choices taken (not in the question):** an ended sign-in's refused renewal revokes that whole sign-in
+  (before, Frappe only refused); a pair revoked by a grace or with its sign-in is refused at every call even if
+  Frappe's revocation were lost; the gateway's own check (`check_access`) is traced only when it refused; the role
+  word shown is the role-based one only (Admin, HR Head, HR Exec); a phone's rows are its person's phone sign-ins
+  (the rows do not name one phone).
+- **Left for the owner (not changed):** the old pair's access token stays Active after a renewal until it expires
+  (Frappe's behaviour; the phone switches to the new one); a server clock set backwards can stretch or shorten the
+  grace window (it counts from the registry's first-use time).
+- **Phone calls with a pair the grace revoked (recheck):** the gate (`checked_token`) reads the registry row before
+  Frappe's status; a pair marked never renewable that is used again ends the whole native sign-in at once
+  (committed, 401 `refresh_reused`), so a copy that won a grace dies at the phone's next call of any kind. The check
+  comes before the gate's "signed in" check and is keyed on the token string only: in Frappe 16.63.1
+  (`frappe/auth.py` `validate_auth`) `validate_oauth` signs the user in only when `validate_bearer_token` accepts the
+  token (not expired, not Revoked, user enabled), then the auth hooks run, then a bearer request still Guest is
+  refused; so a Revoked pair reaches our hook as a Guest.
+- **Racing renewals (recheck):** the first-use check and its insert run under one `BEGIN IMMEDIATE` registry
+  transaction (and the grace's check and mark too); the losing renewal answers `refresh_raced`, which the app
+  ignores when its other request holds the new pair.
+- **Limits:** the one-off patch can sign out two kinds of phones, neither a copy: (a) one whose renewal answer was
+  lost during the migrate (it holds an older pair, which the patch closes); (b) two installs authorized from the same
+  browser sign-in on the same device kind (only the newest pair is kept). The release record says so
+  ([sign-in check after a deploy](sop/sign-in-check-after-deploy.md) step 7). If Frappe fails after the guard
+  claimed the first use, the phone's retry still gets the grace.
+- **Where:** `portal/mobile.py` (`guard_refresh`, `token_created`, `revoke_sign_in`, `mark_used`), `portal/trace.py`,
+  `portal/hooks.py`, `mobile_push/doctype/app_request_trace`, `mobile_push/report/app_request_trace`,
+  `mobile_push/doctype/native_sign_in_settings`, `mobile_push/patches/` (`sign_in_defaults`,
+  `native_sign_in_chains`), `custom_hr/admin_tools.py` (`request_trace`), `custom_hr/api.py` (`admin_request_trace`;
+  contract renewed); `custom_hr/API.md`, `portal/README.md`, `mobile_push/README.md`, guides
+  `docs/guides/sign-in.md`, `docs/guides/device-and-presence.md`, SOP `docs/sop/device-and-session-review.md`; tests
+  `tests/portal/test_mobile.py` (`RenewalGrace`), `tests/portal/test_request_trace.py`,
+  `tests/test_admin_phone_tools.py`. AI-assisted by Claude Code.
+
+### Test accounts on `example.net`, a domain Frappe 16.63.1 accepts (P220, on #225)
+
+- **Decision (owner, 11 December 2026, on #225):** the made-up accounts of the face test stand-in and the load test use
+  `@attendance-qa.example.net` (`face_phone.QA_DOMAIN`; `load_test` makes `fake-load-supervisorNN@` there), and the
+  rollback-only integration checks make their synthetic users on `@example.net`. Before: `.invalid` addresses.
+- **Why:** Frappe 16.63.1's `User.validate_email_domain` refuses a new User whose address ends in `.invalid` unless
+  `frappe.in_test` (it is skipped only in Frappe's own tests), so no stand-in or load account could be made on a
+  site; Frappe's address pattern (`EMAIL_MATCH_PATTERN`) accepts `example.net`. Not `example.com`: the runtime render
+  (`tools/prepare_runtime.py`) replaces `example.com` with the deployment's domain, so an address there would become
+  one under the real domain on a deployed site. `example.net` is reserved (RFC 2606) and the render leaves it alone.
+- **Not weakened:** the stand-in still works only on a marked test copy (tier `test` and `cloud_test_copy`) and only
+  for addresses ending in `@attendance-qa.example.net`; a production profile that sets it is refused as before.
+  Accounts made earlier at the old `.invalid` domain (none can be made on 16.63.1, but an older Frappe could) are no
+  longer made-up accounts: the stand-in ignores them, and the made-up workers there are not sent to a stand-in phone.
+  `load_test.remove_keys` still closes load accounts left at the old domain (`fake-load-supervisorNN@`, key taken,
+  account disabled), on a marked test copy only (the stand-in's own gate, `face_phone.test_copy`). Any other old
+  account (the seed's) is removed by hand on the test site, if one exists.
+- **Where:** `custom_hr/face_phone.py` (`QA_DOMAIN`), `custom_hr/load_test.py`, `custom_hr/integration_tests.py`,
+  `custom_hr/face_queue_integration_tests.py`, `custom_hr/README.md`, `docs/sop/load-test.md`; tests (the render
+  check runs `tools/render_runtime.render` with both example profiles)
+  `tests/test_test_account_domain.py`, `tests/test_custom_hr_load_and_payslips.py`. The private seed tool makes its
+  accounts at the new domain too.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the
@@ -8003,3 +8315,59 @@ check themselves in keep their existing workflows.
 - **Where:** `tcsettings.chromium_policy`; tests `tests/test_thinclient.py`, `tests/test_thinclient_consent.py`;
   register THINCLIENT-1 and THINCLIENT-3; guide `docs/guides/thin-clients.md` sections 4 and 5; SOP
   `docs/sop/thin-client-image.md` (the try step); the module README. AI-assisted by Claude Code.
+
+### Face captures approved only on the key phone and only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
+
+- **Why:** the phone app hides the approve button of a matched team capture until the project manager may see the
+  capture's photo in the app; a changed phone could still send the approval. The server now holds the same line.
+- **Decision:**
+  - two admin settings in Phone App Settings, both yes/no and `no` by default, sent to the app in `bootstrap`'s
+    `settings`: `face_approve_on_phone` (the project manager may approve a face capture on the key phone; while no, a face
+    capture can only be rejected) and
+    `signout_on_unauthorized_client` (a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone,
+    as an expired one does; the app applies it);
+  - whoever may change Phone App Settings may change them (the admin); no new role;
+  - while `face_approve_on_phone` is no, a face capture can only be rejected (approvals happen only on the key
+    phone): `face_queue_resolve` is refused `approve_off` from every device (a phone, a tablet, the Apple sign-in
+    route, a computer, a QR sign-in), checked before the verify guard so a computer opens no phone request (owner's
+    review of #311), and before the capture is read (nothing kept, so a resend after the switch is carried out);
+    `face_queue_reject` always works. With the setting yes, the verify rule keeps approvals on the key phone as
+    before.
+- **Where:** `custom_hr/app_settings.py`, the Phone App Settings doctype, `custom_hr/face_queue.py` (`resolve`),
+  `custom_hr/face_offline.py` (`CODES`), API.md, the module README, `docs/guides/field-attendance.md`,
+  `docs/guides/device-and-presence.md`; tests in `tests/test_custom_hr_app_settings.py` and
+  `tests/test_custom_hr_roles_and_moves.py`. AI-assisted by Claude Code.
+
+### Honest answers after a lost call, and the account code in a header (RS-1, DA-2, 10 December 2026)
+
+- **Why:** a call that wrote down its request ID and then ended without its answer left a row that `request_status`
+  answered `in_progress` until the 90-day purge, so the phone could not tell "still running" from "dropped". And a
+  POST's 401 may reach the phone app without its body, so the code `account_disabled` (DA-1) could be lost.
+- **Decision:**
+  - `request_status`: a row without its answer older than `ABANDONED_AFTER` (10 minutes, as `once` already uses)
+    answers `not_received`, `received: false`; the app sends the call again with the same ID, and `once` removes the
+    row and carries the call out once. `request_status` is a GET and writes nothing. A younger row still answers
+    `in_progress`. `ABANDONED_AFTER` must stay above the web server's and the workers' timeouts.
+  - `require_user`: a disabled user's 401 also carries the header `X-Unformat-Code: account_disabled` (the app
+    headers' prefix, as `X-Unformat-Send-Token`), through Frappe's `frappe.local.response_headers`, which Frappe v16
+    adds to every answer, an error's too. Not signed in: still no code and no header.
+- **Not decided here:** whether a disabled user's sign-in can still be renewed (the second half of DA-2).
+- **Where:** `custom_hr/request_log.py` (`status`), `custom_hr/access.py` (`require_user`, `CODE_HEADER`), API.md,
+  the module README, `docs/guides/phone-app.md`; tests `tests/test_request_ids.py`,
+  `tests/test_custom_hr_account_disabled.py`. AI-assisted by Claude Code.
+
+### Three small additions for the phone app: chat name, mail read alert, automatic check-out time (CH-T2, ML-A1, AT-1, 10 December 2026)
+
+- **Why:** the app keeps Chat closed without the person's chat name; a mail read on the web never cleared the
+  phone's mail alert, because the `read` alert did not say what was read; My attendance could not show when the
+  automatic check-out is due.
+- **Decision (all additive):**
+  - `bootstrap` answers `chat_name`: the User's `custom_chat_name` (the chat module's field), or null; read only
+    when the site has the field, so a site without chat still starts;
+  - the mail `read` alert carries `what: "mail"`; `what` joins the push message's allowed extra fields;
+  - `my_attendance` answers `auto_checkout_at` (already on Field Attendance Entry).
+  - Contract fingerprint renewed (`my_attendance` changed); older apps ignore the new fields; no minimum raised.
+- **Where:** `custom_hr/app_start.py`, `notifications/mail.py`, `mobile_push/rules.py` (`EXTRA`), `custom_hr/api.py`,
+  `custom_hr/contract.py`; API.md, the custom-hr, notifications and mobile-push READMEs,
+  `docs/guides/notifications-and-phone-alerts.md`; tests `tests/test_custom_hr_app_settings_site.py`,
+  `tests/test_mail_alerts.py`, `tests/test_mobile_push.py`, `tests/test_native_bootstrap.py`. AI-assisted by Claude Code.

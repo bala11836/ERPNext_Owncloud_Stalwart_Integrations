@@ -327,7 +327,13 @@ def status(request_id):
     same ID can be sent again) and one of someone else all answer `received: false` with `state: "not_received"`:
     the app sends the call again with the same ID, and gets the first answer, the refusal, or the work done once.
     A call still running answers the same, since its row is not yet visible to another request; a resend then waits
-    for it (`in_progress` at worst)."""
+    for it (`in_progress` at worst).
+
+    RS-1 (10 December 2026): a row written down without its answer is `in_progress` only while it is young. One older
+    than ABANDONED_AFTER was abandoned (its call ended without its answer): the ID answers `not_received`, so the app
+    sends the call again instead of waiting for ever. The row is left for that resend: `once` removes it and carries
+    the call out. (`request_status` is a GET, which writes nothing.) ABANDONED_AFTER stays above the longest a request
+    or a job may run on the server (the web server's and the workers' timeouts)."""
     user = frappe.session.user
     if isinstance(request_id, str) and KEY.fullmatch(request_id) and ':' in request_id:
         pass  # a call kept with its own part (`<attempt_id>:pick`)
@@ -337,7 +343,9 @@ def status(request_id):
         refuse('Give the request identifier.', 'request_id_needed')
     found = []
     row = frappe.db.get_value(LOG, {'request_id': request_id, 'user': user},
-                              ['method', 'creation', 'reference_name', 'outcome'], as_dict=True)
+                              ['name', 'method', 'creation', 'reference_name', 'outcome'], as_dict=True)
+    if row and not row.outcome and _abandoned(row):
+        row = None  # abandoned: answered as never received; the resend's `once` removes it
     if row:
         from erpnext_drive_integrations.custom_hr import send_token
         send_token.check_logged_call(row.method)  # BG-1b: a send-only token reads only what it may send

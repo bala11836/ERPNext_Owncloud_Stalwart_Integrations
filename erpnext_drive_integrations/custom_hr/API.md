@@ -2538,6 +2538,18 @@ Project Manager, Engineer, Supervisor) is given only for a person who is an enab
 site, from that site; for anyone else only `Admin` or `HR Head`, or null. Refusals: `not_allowed`,
 `phone_only`.
 
+#### `admin_request_trace` (GET)
+
+TR-1 (P216), read only. Takes `user` (a person) or `phone` (a Field Face Phone `name`, as `admin_face_phones` lists
+it), `device` (optional: `phone`, `tablet`, `qr` or `apple`) and `limit` (default 50, 1 to 200). With `phone` the
+answer is that person's phone sign-ins: the rows do not tell one phone from another. Answers `person` (`user`,
+`full_name`, `role_word`), `phone`, `device`, `items` (newest first; each `at`, `device`, `call`, `code`, `http_status`,
+`request_id`, `app_version`), `count`, `limit` and `keep_days`. `code` is the call's outcome code (its refusal
+code, its answer's `code`, `ok`, or `http_<status>`; for a renewal `refresh_ok`, `refresh_grace`, `refresh_reused`, `refresh_raced`,
+`sign_in_ended`, `client_revoked`, `sign_in_expired`). No values, places, record names or other people's names.
+Refusals: `not_allowed`, `phone_only`, `person_needed`, `not_found`, `phone_mismatch` (the phone is someone else's),
+`device_invalid`, `limit_invalid`.
+
 #### `admin_blocked_tablets` (GET)
 
 Answers `items` (each `user`, what `tablet_allow` takes; `full_name`, `since`, `reason`) and `count`. Read from the

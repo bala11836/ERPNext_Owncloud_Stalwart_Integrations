@@ -834,15 +834,20 @@ def prove_key(doc, signup_id, key_pk, key_proof):
         refuse(wrong, 'key_proof_invalid')
     if str(key_pk) in json.loads(doc.get('keys_before') or '[]'):
         refuse(wrong, 'key_proof_invalid')
+    wait = 'Finishing the new phone\'s set-up. The app tries again by itself.'
     try:
         service = client(config())
         account = service.user(username(doc))
         record = service.app_key_record(account['pk'], key_pk) if account else None
     except (authentik.SigninServiceError, SignupError, frappe.ValidationError):
         quiet()
-        refuse('The sign-in service could not be reached. The app tries again by itself.', 'signin_service_error')
+        refuse(wait, 'key_proof_wait')
+    if not record:
+        # Sixth review, 2: the sign-in service does not list the key yet (its record is written as the flow ends):
+        # the app sends the proof again by itself.
+        refuse(wait, 'key_proof_wait')
     try:
-        proven = bool(record and record.get('kind') == 'phone' and record.get('public_key_spki')
+        proven = bool(record.get('kind') == 'phone' and record.get('public_key_spki')
                       and presence_rules.verify_signature({'spki': record['public_key_spki']}, KEY_PROOF, raw,
                                                           signature))
     except presence_rules.RuleError:
@@ -874,12 +879,16 @@ def check_enrolment(doc):
     new = rules.new_keys(current, before, accepted)
     if not new:
         return False
-    if undone_watch_open(doc):
+    watched = open_watches(doc)
+    if watched:
         # Fifth review, 1: while an undone new phone of the person is watched, a new key may be its late one; only the
-        # key this request's phone proved (`prove_key`) is enrolled. The watch removes the others.
+        # key this request's phone proved (`prove_key`) is enrolled. The others go, but a key another phone confirmed
+        # after that Undo proved, exactly as the watch spares it (sixth review, Q1).
         if not doc.get('new_key') or doc.new_key not in new:
             return False
-        others, new = [key for key in new if key != doc.new_key], [doc.new_key]
+        spared = {row.get('new_key') for undone in watched for row in confirmed_after_undo(undone)}
+        others = [key for key in new if key != doc.new_key and key not in spared]
+        new = [doc.new_key]
         # Fifth review, 2: the others are nobody's proven key; they go now, as the watch would have removed them.
         try:
             for key in others:
@@ -889,6 +898,7 @@ def check_enrolment(doc):
             log('Phone sign-up: an unproven key could not be removed at an enrolment')
             return False
         if others:
+            end_access(erp_user(doc))  # sixth review, 1: nothing signed in with a removed key stays
             alert(doc.name + '-unproven-keys', 'A key enrolled after a new phone was undone was removed',
                   f'Sign-up request {doc.name} enrolled the key its phone proved; {len(others)} other new key(s) of '
                   'the app on the person\'s account, which no phone proved while an earlier new phone of theirs was '
@@ -2069,13 +2079,12 @@ def rekey_undo(name, reason):
     if doc.state == rules.APPROVED and not remove_invitation(doc):
         refuse('The new phone\'s invitation could not be removed yet. Try again in a moment.', 'signin_service_error')
     try:
-        removed = remove_new_keys(doc)
+        removed = len(remove_new_keys(doc))
     except (authentik.SigninServiceError, SignupError, frappe.ValidationError) as error:
         quiet()
         refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')
     person = erp_user(doc)
-    presence.end_all_sessions(person)  # ERP sessions, app tokens and the send-only token
-    signin_ended = end_signin_sessions(person)  # M4: and the person's sessions at the sign-in service
+    signin_ended = end_access(person)
     doc.state, doc.undone_by, doc.undone_at = rules.UNDONE, user, now_datetime()
     doc.undo_reason = str(reason).strip()
     drop_photo(doc)
@@ -2107,24 +2116,32 @@ def rekey_undo(name, reason):
             'signin_sessions_ended': signin_ended}
 
 
-def remove_new_keys(doc, spare=(), wait_minutes=0):
-    """Delete every key of the app on the person's account that was not there at the approval (`keys_before`), and
-    answer how many. Raises SigninServiceError when the keys cannot be listed or one cannot be deleted. With
-    `wait_minutes`, a key first seen less than that long ago is left for now (a waiting new phone may still prove it
-    is its own, fifth review)."""
+def remove_new_keys(doc, spare=(), keep=None):
+    """Delete every key of the app on the person's account that was not there at the approval (`keys_before`), but
+    those in `spare` and those `keep(key)` leaves for now, and answer the keys deleted. Raises SigninServiceError when
+    the keys cannot be listed or one cannot be deleted."""
     cfg = config()
     service = client(cfg)
     account = service.user(username(doc))
     if not account:
-        return 0
+        return []
     before = set(json.loads(doc.get('keys_before') or '[]'))
     new = [key for key in rules.mobile_keys(service.keys(account['pk']), cfg['aaguid'])
-           if key not in before and key not in set(spare)]
-    if wait_minutes:
-        new = [key for key in new if not seen_recently(key, wait_minutes)]
+           if key not in before and key not in set(spare) and not (keep and keep(key))]
     for key in new:
         service.delete_key(key)
-    return len(new)
+    return new
+
+
+def end_access(person):
+    """Sixth review, 1: after a key of the person was removed, nothing signed in with it stays: the cached phone key
+    is forgotten, every ERP session, app token and the send-only token end, and the person's sessions at the sign-in
+    service (M4). A proper phone signs in again by itself with its own passkey. Answers whether the sign-in service's
+    sessions ended."""
+    from erpnext_drive_integrations.custom_hr import presence, signin_service
+    signin_service.forget_key(person)
+    presence.end_all_sessions(person)  # ERP sessions, app tokens and the send-only token
+    return end_signin_sessions(person)
 
 
 def end_signin_sessions(user):
@@ -2147,15 +2164,15 @@ def end_signin_sessions(user):
         return False
 
 
-def seen_recently(key, minutes):
-    """Whether the watch first saw this new key less than `minutes` ago (kept in the cache; a lost mark starts the
-    wait again, which only waits longer)."""
+def first_seen(key):
+    """When the ERP first saw this new key (kept in the cache; a lost mark starts again now, which only waits
+    longer)."""
     mark = f'p217:new-key-seen:{key}'
     first = frappe.cache.get_value(mark)
     if not first:
-        frappe.cache.set_value(mark, now_datetime().isoformat(), expires_in_sec=7 * 24 * 3600)
-        return True
-    return now_datetime() < add_to_date(get_datetime(first), minutes=minutes)
+        first = now_datetime().isoformat()
+        frappe.cache.set_value(mark, first, expires_in_sec=7 * 24 * 3600)
+    return get_datetime(first)
 
 
 def watch_until(doc, values):
@@ -2190,7 +2207,7 @@ def confirmed_after_undo(doc):
     for row in frappe.get_all(DOCTYPE, filters={'account': person, 'name': ['!=', doc.name],
                                                 'state': ['in', [rules.APPROVED, rules.ENROLLED]]},
                               fields=['name', 'state', 'kind', 'rekey_confirmer_role', 'rekey_confirmed_at',
-                                      'approved_by', 'approved_at', 'new_key']):
+                                      'approved_by', 'approved_at', 'new_key', 'link_handed_at']):
         if row.get('kind') == rules.REKEY:
             by_person = row.get('rekey_confirmer_role') not in (None, '', rules.AUTO)
         else:
@@ -2201,13 +2218,42 @@ def confirmed_after_undo(doc):
     return found
 
 
+def open_watches(doc):
+    """The person's other requests that were undone and are still watched for a late key."""
+    person = erp_user(doc)
+    return watches_of(person, doc.name) if person else []
+
+
+def watches_of(person, other_than=None):
+    values = settings()
+    names = frappe.get_all(DOCTYPE, filters={'account': person, 'kind': rules.REKEY, 'state': rules.UNDONE},
+                           pluck='name')
+    found = [frappe.get_doc(DOCTYPE, name) for name in names if name != other_than]
+    return [undone for undone in found if watch_open(undone, values)]
+
+
 def undone_watch_open(doc):
     """Whether another request of this person was undone and is still watched for a late key."""
-    person, values = erp_user(doc), settings()
-    return bool(person) and any(
-        watch_open(frappe.get_doc(DOCTYPE, name), values)
-        for name in frappe.get_all(DOCTYPE, filters={'account': person, 'kind': rules.REKEY, 'state': rules.UNDONE,
-                                                     'name': ['!=', doc.name]}, pluck='name'))
+    return bool(open_watches(doc))
+
+
+def key_on_hold(user, key_pk):
+    """Sixth review, 1: while an undone new phone of the person is watched, a new key that no phone confirmed since
+    proved signs nothing (no check-in, no decision); the sign-in service's phone key is refused. Anything that cannot
+    be checked holds the key too, which touches only a person with an undone new phone."""
+    try:
+        if not frappe.get_all(DOCTYPE, filters={'account': user, 'kind': rules.REKEY, 'state': rules.UNDONE},
+                              pluck='name', limit=1):
+            return False
+        for undone in watches_of(user):
+            before = set(json.loads(undone.get('keys_before') or '[]'))
+            proven = {row.get('new_key') for row in confirmed_after_undo(undone) if row.get('new_key')}
+            if str(key_pk) not in before and str(key_pk) not in proven:
+                return True
+        return False
+    except Exception:  # noqa: BLE001 - fail closed, for this person only
+        log('Phone sign-up: a phone key could not be checked against an undone new phone')
+        return True
 
 
 def watch_undone():
@@ -2226,19 +2272,40 @@ def watch_undone():
         if not watch_open(doc, values):
             continue
         confirmed = confirmed_after_undo(doc)
-        waiting = any(row.get('state') == rules.APPROVED for row in confirmed)
+        # Sixth review, 1: only a key first seen after a waiting phone got its link can be its own; only that one is
+        # left for its proof, `rekey_prove_minutes` at most.
+        handed = [get_datetime(row['link_handed_at']) for row in confirmed
+                  if row.get('state') == rules.APPROVED and row.get('link_handed_at')]
+        since = min(handed) if handed else None
+        minutes = values['rekey_prove_minutes']
+
+        def may_be_theirs(key):
+            seen = first_seen(key)
+            return since is not None and seen >= since and now_datetime() < add_to_date(seen, minutes=minutes)
         try:
             removed = remove_new_keys(doc, {row.get('new_key') for row in confirmed if row.get('new_key')},
-                                      values['rekey_prove_minutes'] if waiting else 0)
+                                      may_be_theirs)
         except (authentik.SigninServiceError, SignupError, frappe.ValidationError):
             quiet()
             log('Phone sign-up: an undone new phone could not be checked for a late key')
             continue
-        if removed:
-            alert(doc.name + '-late-key', 'A key enrolled after a new phone was undone was removed',
-                  f'Re-key {doc.name} was undone, but {removed} new key(s) of the app appeared on the person\'s '
-                  'account that no new phone confirmed since proved to be its own; they were removed in the sign-in '
-                  'service. HR reviews it with the person.')
+        if not removed:
+            continue
+        end_access(erp_user(doc))
+        alert(doc.name + '-late-key', 'A key enrolled after a new phone was undone was removed',
+              f'Re-key {doc.name} was undone, but {len(removed)} new key(s) of the app appeared on the person\'s '
+              'account that no new phone confirmed since proved to be its own; they were removed in the sign-in '
+              'service and the person\'s sessions ended. HR reviews it with the person.')
+        if since is not None and any(first_seen(key) >= since for key in removed):
+            # Sixth review, 2: a key that may have been the waiting phone's went unproven: that request ends, so the
+            # app shows it expired and the person asks again, never a request that stays Approved for nothing.
+            for row in confirmed:
+                if row.get('state') == rules.APPROVED and row.get('link_handed_at'):
+                    close(lock(row['name']), rules.EXPIRED, 'The new phone did not prove its key in time')
+                    alert(row['name'] + '-not-proved', 'A new phone did not prove its key in time',
+                          f'Sign-up request {row["name"]} got its link while an earlier new phone of the person was '
+                          'undone, but no key on the account was proved to be its own in time. The key was removed '
+                          'and the request closed as expired; the person asks again on the phone.')
     return len(names)
 
 

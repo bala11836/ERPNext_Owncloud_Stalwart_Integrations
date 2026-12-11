@@ -7749,7 +7749,7 @@ check themselves in keep their existing workflows.
     `stale_decision` (never over newer server data); after the fourth review a late resend of a call that names no
     document is refused `decision_too_old` ("Open it again and decide again"), never accepted on any string; the
     calls that decide one document name it (`presence.decides`, the table in API.md, which a test reads); after the
-    fifth review the value is compared as a moment (the lists' `rules.stamp` form and Frappe's alike) and a face
+    fifth review the value is compared as a moment (the lists' `rules.stamp` form and Frappe's alike; a revision number as plain text) and a face
     decision against what its list handed out (`face_queue_pending` `version`, `registrations_to_confirm` `version`); the payment apps'
     paying calls run under `request_log.once`, so a pay carried out whose answer was lost gets its first answer; a pay
     without an outside payout is released after a rollback; one with a RazorpayX payout keeps its mark (the app does
@@ -7761,8 +7761,12 @@ check themselves in keep their existing workflows.
     phone of the person is enrolled only with the key it proved (`prove_key`: `status` with `key_pk` and
     `key_proof`, a signature by that key over its `signup_id` and the key's pk, kind `new-phone-key`, checked against
     the public key the sign-in service keeps), so a late key of the undone phone is never taken for it; any other new
-    key is removed at that enrolment, or by the watch: at once when no confirmed phone waits, else after
-    `rekey_prove_minutes` (15, owner only, 5 to 60) unproven. Spared are only the proven keys of a later new phone
+    key is removed at that enrolment, or by the watch: at once when no confirmed phone waits or the key was first seen
+    before the waiting phone's link, else after `rekey_prove_minutes` (15, owner only, 5 to 60) unproven, when the
+    waiting request closes as expired (sixth review). Meanwhile such a key signs nothing (`key_on_hold`, read by the
+    phone key check), and every removal forgets the cached phone key and ends the person's sessions everywhere
+    (`end_access`, as the Undo). A key the sign-in service does not list yet is answered `key_proof_wait`, which the
+    app resends by itself. Spared are only the proven keys of a later new phone
     that a person confirmed after the Undo (never the automatic accept, never one still waiting or approved before
     it), and the watch goes on past its hours while such a phone, confirmed inside it, has not enrolled or expired.
     An Undo is never stale: a late automatic resend of it goes through (fifth review, Q);

@@ -1150,10 +1150,34 @@ class SigninService(unittest.TestCase):
         with self.assertRaises(signin_service.Unavailable):
             signin_service.end_second_device_sessions('nobody@x')
 
+    def held(self, answer):
+        # The sign-up side's answer whether the key waits for its proof after an undone new phone (sixth review, 1).
+        asked = []
+        stub = types.ModuleType('erpnext_drive_integrations.phone_app.signup')
+        stub.key_on_hold = lambda user, key_pk: asked.append((user, key_pk)) or answer
+        patch = mock.patch.dict(sys.modules, {stub.__name__: stub})
+        patch.start()
+        self.addCleanup(patch.stop)
+        package = sys.modules.get('erpnext_drive_integrations.phone_app')
+        if package is not None:
+            patch = mock.patch.object(package, 'signup', stub, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return asked
+
     def test_the_phone_keys_public_key_verifies(self):
+        asked = self.held(False)
         key = signin_service.phone_public_key('pm@x')
         self.assertIn('spki', key)
         rules._public_key(key)  # an EC P-256 key
+        self.assertEqual(len(asked), 1)
+
+    def test_a_key_waiting_for_its_proof_signs_nothing_sixth_review_1(self):
+        asked = self.held(True)
+        with self.assertRaises(signin_service.Unavailable):
+            signin_service.phone_public_key('pm@x')
+        self.assertEqual(asked[0][0], 'pm@x')
+        self.assertIsNone(fake.cache.get_value(signin_service._key_cache('pm@x')), 'a held key is never cached')
 
 
 DECIDED = ('Field Team Request', 'Field Attendance Entry')
@@ -1372,21 +1396,53 @@ class SignedDecisions(Site):
         self.refused('stale_decision', presence.require_signed_decision, 'approve')
 
     def test_every_call_in_the_late_resend_table_names_its_document_fifth_review_6(self):
+        # Sixth review, 3: per call, the document it names and the field it is compared on, as the table says.
         import re
         root = Path(__file__).resolve().parents[1]
-        api = (root / 'erpnext_drive_integrations/custom_hr/API.md').read_text(encoding='utf-8')
+        app = root / 'erpnext_drive_integrations'
+        api = (app / 'custom_hr/API.md').read_text(encoding='utf-8')
         section = api.split('#### Late resends of signed decisions', 1)[1].split('\nNo late resend', 1)[0]
-        rows = re.findall(r'^\| `([a-z_.]+)` \| [^|]+ \| ([^|]+) \|$', section, re.M)
+        rows = re.findall(r'^\| `([a-z_.]+)` \| ([^|]+) \| ([^|]+) \| [^|]+ \|$', section, re.M)
         self.assertGreaterEqual(len(rows), 19)
-        for path, send in rows:
+
+        def constant(source, name, module):
+            found = re.search(rf'^{name} = (?:["\'](.+?)["\']|rules\.(\w+))$', source, re.M)
+            if found and found.group(1):
+                return found.group(1)
+            rules_module = re.search(r'import (?:[\w, ]+, )?(\w+) as rules', source).group(1)
+            other = (app / module.split('.')[0] / f'{rules_module}.py').read_text(encoding='utf-8')
+            return re.search(rf'^{found.group(2)} = ["\'](.+?)["\']$', other, re.M).group(1)
+
+        def has_revision(doctype):
+            folder = doctype.lower().replace(' ', '_').replace('-', '_')
+            files = list(app.glob(f'*/doctype/{folder}/{folder}.json'))
+            return bool(files) and '"fieldname": "revision"' in files[0].read_text(encoding='utf-8')
+
+        for path, document, compared in rows:
             module, name = path.rsplit('.', 1)
-            source = (root / 'erpnext_drive_integrations' / (module.replace('.', '/') + '.py')).read_text(
-                encoding='utf-8')
-            found = re.search(rf'^def {name}\(.*?(?=^def |\Z)', source, re.M | re.S)
-            self.assertTrue(found, path)
-            self.assertIn('decides(', found.group(0), path)
-            if send.startswith('nothing'):
-                self.assertIn('protective=True', found.group(0), path)
+            source = (app / (module.replace('.', '/') + '.py')).read_text(encoding='utf-8')
+            body = re.search(rf'^def {name}\(.*?(?=^def |\Z)', source, re.M | re.S)
+            self.assertTrue(body, path)
+            call = re.search(r'decides\(([^)]*)\)', body.group(0))
+            self.assertTrue(call, path)
+            args = [a.strip() for a in call.group(1).split(',')]
+            compared = compared.strip().strip('`')
+            if compared == 'never stale':
+                self.assertIn('protective=True', args, path)
+                continue
+            self.assertNotIn('protective=True', args, path)
+            fields = [a.split('=', 1)[1].strip('\'"') for a in args if a.startswith('field=')]
+            if args[0] == 'doctype':  # the document the call is given
+                self.assertTrue(document.startswith('the named'), path)
+                self.assertEqual((fields, compared), ([], 'modified'), path)
+                continue
+            doctype = args[0].strip('\'"') if args[0][0] in '\'"' else constant(source, args[0], module)
+            self.assertEqual(doctype, document.strip(), path)
+            if compared in ('revision', 'modified'):
+                self.assertEqual(fields, [], path)
+                self.assertEqual(has_revision(doctype), compared == 'revision', path)
+            else:
+                self.assertEqual(fields, [compared], path)
 
     def test_the_one_use_mark_lasts_the_resend_time_too(self):
         kept = []

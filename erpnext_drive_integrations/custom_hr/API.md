@@ -1829,10 +1829,17 @@ ECDSA P-256 / SHA-256 signature (DER, or the 64-byte r||s form) by the new key o
 `unformat-new-phone-key-v1\n` followed by those JSON bytes (kind `new-phone-key`). The server checks it against the
 public key the sign-in service keeps for that key (`app_keys[key_pk].public_key_spki`, kind `phone`), records the key
 as the request's own and looks for the enrolment at once. While an earlier new phone of the person is undone and still
-watched, only a proven key is enrolled; any other new key is removed by the watch (after `rekey_prove_minutes`, 15, while
-a confirmed new phone still waits). Refused `key_proof_invalid` (not readable, other fields, a key from before the
-approval, no such key, a wrong signature) or `signin_service_error` (the app sends it again by itself). The app sends the
-proof on every enrolment; it is harmless when no watch is open. Sent with the request in any other state, it is ignored.
+watched, only a proven key is enrolled. Any other new key is removed: one first seen before this phone got its link at
+once, a later one after `rekey_prove_minutes` (15) unproven; meanwhile it signs nothing (its check-ins and decisions are
+refused as with no phone key). Each removal forgets the cached phone key and ends the person's ERP sessions, app tokens,
+send-only token and sign-in service sessions; the proper phone signs in again by itself with its own passkey. Refusals:
+`key_proof_wait`: the sign-in service does not list the key yet, or could not be reached. The app shows "Finishing the
+new phone's set-up" and sends the same proof again by itself (every 30 seconds) until it is taken or the request ends.
+`key_proof_invalid`: a wrong signature, other fields, a key from before the approval or not a phone key; the app shows
+"This phone could not be confirmed. Ask for access again." When the waiting phone's key was not proved in time, the
+request is closed `expired` ("The new phone did not prove its key in time") and the admin is alerted; the app shows the
+expired state and the person asks again. The app sends the proof on every enrolment; it is harmless when no watch is
+open. Sent with the request in any other state, it is ignored.
 
 | `state` | What it means for the app |
 |:--|:--|
@@ -2301,31 +2308,32 @@ decision and payment through the Desk or REST), and of every submit:
 
 (P217, S10, fourth and fifth reviews.) A signed decision sent again later than `decision_signature_seconds` is carried
 out only when it sends the revision of the document it decides and that is still the current one (`stale_decision`
-otherwise); a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The value
-is compared as a moment (any form Frappe or the lists give, to the microsecond) or as text. A test reads this table and
-fails when a call in it stops naming its document (`presence.decides`).
+otherwise); a call that names no document is refused `decision_too_old` ("Open it again and decide again"). A
+`revision` is compared as text; `modified` and a time field as a moment (any form Frappe or the lists give, to the
+microsecond). A test reads this table and fails when a call in it stops naming its document (`presence.decides`) or
+names another document or field than the table says.
 
-| Call | Document | Send on a late resend |
-|:--|:--|:--|
-| `phone_app.signup.approve` | Phone Sign-up Request | `version` (the request's `version`, its `modified`) |
-| `phone_app.signup.confirm_identity` | Phone Sign-up Request | `version` |
-| `phone_app.signup.refuse_request` | Phone Sign-up Request | `version` |
-| `phone_app.signup.confirm_rekey` | Phone Sign-up Request | `version` |
-| `phone_app.signup.rekey_undo` | Phone Sign-up Request | nothing: an Undo only takes access away and is never stale (fifth review, Q) |
-| `custom_hr.teams.decide` | Field Team Request | `version` (its `revision`) |
-| `custom_hr.service.verify_entry` | Field Attendance Entry | `revision` |
-| `custom_hr.service.hr_confirm` | Field Attendance Entry | `revision` |
-| `custom_hr.service.review_entry` | Field Attendance Entry | `revision` |
-| `custom_hr.attendance_exception.review` | Field Attendance Exception | `revision` |
-| `custom_hr.face_queue.resolve` | the waiting capture | `version` as `face_queue_pending` gives it |
-| `custom_hr.face_queue.reject` | the waiting capture | `version` as `face_queue_pending` gives it |
-| `custom_hr.face_service.confirm_registration` | the face enrolment | `version` as `registrations_to_confirm` gives it (the registration's time) |
-| `custom_hr.pay_privacy.review_request` | the named request | `modified` (as its page gives it) |
-| `onboarding.vendor.approve` | Vendor Onboarding | `modified` (the Desk form sends it) |
-| `onboarding.vendor.reject` | Vendor Onboarding | `modified` (the Desk form sends it) |
-| `onboarding.amendment.approve` | KYC Amendment | `modified` (the Desk form sends it) |
-| `notifications.approvals.decide` | the named document | `version` as the approvals list gives it |
-| `custom_hr.presence._pay_app_call` | Payment Entry (`docname`) | `modified` of the Payment Entry |
+| Call | Document | Compared with | Send on a late resend |
+|:--|:--|:--|:--|
+| `phone_app.signup.approve` | Phone Sign-up Request | `modified` | `version` (the request's `version`) |
+| `phone_app.signup.confirm_identity` | Phone Sign-up Request | `modified` | `version` |
+| `phone_app.signup.refuse_request` | Phone Sign-up Request | `modified` | `version` |
+| `phone_app.signup.confirm_rekey` | Phone Sign-up Request | `modified` | `version` |
+| `phone_app.signup.rekey_undo` | Phone Sign-up Request | never stale | nothing: an Undo only takes access away (fifth review, Q) |
+| `custom_hr.teams.decide` | Field Team Request | `revision` | `version` (its `revision`) |
+| `custom_hr.service.verify_entry` | Field Attendance Entry | `revision` | `revision` |
+| `custom_hr.service.hr_confirm` | Field Attendance Entry | `revision` | `revision` |
+| `custom_hr.service.review_entry` | Field Attendance Entry | `revision` | `revision` |
+| `custom_hr.attendance_exception.review` | Field Attendance Exception | `revision` | `revision` |
+| `custom_hr.face_queue.resolve` | Field Face Capture | `modified` | `version` as `face_queue_pending` gives it |
+| `custom_hr.face_queue.reject` | Field Face Capture | `modified` | `version` as `face_queue_pending` gives it |
+| `custom_hr.face_service.confirm_registration` | Field Face Enrolment | `pending_enrolled_at` | `version` as `registrations_to_confirm` gives it |
+| `custom_hr.pay_privacy.review_request` | the named request | `modified` | `modified` (as its page gives it) |
+| `onboarding.vendor.approve` | Vendor Onboarding | `modified` | `modified` (the Desk form sends it) |
+| `onboarding.vendor.reject` | Vendor Onboarding | `modified` | `modified` (the Desk form sends it) |
+| `onboarding.amendment.approve` | KYC Amendment | `modified` | `modified` (the Desk form sends it) |
+| `notifications.approvals.decide` | the named document | `modified` | `version` as the approvals list gives it |
+| `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
 
 No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face
 lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay.

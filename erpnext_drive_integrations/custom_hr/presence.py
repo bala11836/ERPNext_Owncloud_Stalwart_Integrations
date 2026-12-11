@@ -517,13 +517,15 @@ def decides(doctype, name, field=None, protective=False):
     _set_local(DECIDES_LOCAL, (doctype, name, field, protective))
 
 
-def same_value(sent, current):
-    """Whether the revision the app sent is the document's current one: a number as text, a moment in any of the forms
-    Frappe and `rules.stamp` give it (fifth review, 5)."""
+def same_value(sent, current, moment=False):
+    """Whether the revision the app sent is the document's current one: a revision number as plain text; a moment
+    (`modified`, a time field) in any of the forms Frappe and `rules.stamp` give it (fifth review, 5; sixth, Q2)."""
     if sent in (None, '') or current in (None, ''):
         return False
     if str(sent).strip() == str(current):
         return True
+    if not moment:
+        return False
     from frappe.utils import get_datetime
     try:
         return get_datetime(str(sent).strip()) == get_datetime(current)
@@ -556,11 +558,11 @@ def stale_check(form, doctype=None, name=None):
     fresh = False
     if (version or modified) and frappe.db.exists(doctype, name):
         if field:
-            fresh = same_value(version, frappe.db.get_value(doctype, name, field))
+            fresh = same_value(version, frappe.db.get_value(doctype, name, field), moment=True)
         elif frappe.get_meta(doctype).has_field('revision'):
             fresh = same_value(version, frappe.db.get_value(doctype, name, 'revision'))
         else:
-            fresh = same_value(modified or version, frappe.db.get_value(doctype, name, 'modified'))
+            fresh = same_value(modified or version, frappe.db.get_value(doctype, name, 'modified'), moment=True)
     if not fresh:
         refuse(_('This was approved some time ago and the record changed since. Open it again and decide again.'),
                'stale_decision', frappe.ValidationError)

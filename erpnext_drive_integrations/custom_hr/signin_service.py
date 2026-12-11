@@ -218,10 +218,15 @@ def phone_public_key(user):
         return found
     _, found = person(user)
     records = ((found.get('attributes') or {}).get('app_keys') or {})
-    phones = [r for r in (records.values() if isinstance(records, dict) else []) if isinstance(r, dict)
+    phones = [(pk, r) for pk, r in (records.items() if isinstance(records, dict) else []) if isinstance(r, dict)
               and r.get('kind') == 'phone' and r.get('public_key_spki')]
     if len(phones) != 1:
         raise Unavailable('The sign-in service gives no single phone key for this person.')
+    from erpnext_drive_integrations.phone_app import signup
+    if signup.key_on_hold(user, phones[0][0]):
+        # P217 (S10, sixth review): a new key nobody proved while an undone new phone is watched signs nothing.
+        raise Unavailable('This phone key is waiting for its proof after a new phone was undone.')
+    phones = [record for _, record in phones]
     try:
         base64.b64decode(phones[0]['public_key_spki'], validate=True)
     except (ValueError, TypeError):

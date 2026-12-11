@@ -208,39 +208,58 @@ def signed_content(user, content):
     return sent
 
 
-def late_signature_problem(call, content, late_signed, late_signature):
-    """Under a send-only token, why this write's signature is refused, as (code, sentence), or None; without the token
-    always None. The write must carry `late_signed` (base64url of the UTF-8 JSON document the phone signed when the
-    entry was saved) and `late_signature` (the phone key's ECDSA P-256 SHA-256 signature, base64url, over
+def _late_check(user, call, content, late_signed, late_signature):
+    """(problem, document): why this write's late signature is refused, as (code, sentence), or None with the document
+    the phone signed. The write must carry `late_signed` (base64url of the UTF-8 JSON document the phone signed when
+    the entry was saved) and `late_signature` (the phone key's ECDSA P-256 SHA-256 signature, base64url, over
     `unformat-<kind>-v1\n` and those exact bytes; the kind is the call's own, presence_rules.LATE_KINDS). The document
     must name the request ID and the time the entry was saved, and say exactly what was sent (signed_content)."""
-    if not in_use():
-        return None
     from erpnext_drive_integrations.custom_hr import presence_rules as rules
     from erpnext_drive_integrations.custom_hr import signin_service
-    user = current()['user']
     if not late_signed or not late_signature:
-        return 'signature_needed', _('Sent while the phone is locked, this needs the phone key\'s signature from when '
-                                     'it was saved. Open the app and send it there.')
+        return ('signature_needed', _('Sent while the phone is locked, this needs the phone key\'s signature from when '
+                                      'it was saved. Open the app and send it there.')), None
     try:
         raw, document = rules.signed_document(late_signed)
         try:
             key = signin_service.phone_public_key(user)
         except signin_service.Unavailable:
-            return 'key_check_unavailable', _('The phone\'s key cannot be checked right now. Try again in a moment.')
+            return ('key_check_unavailable', _('The phone\'s key cannot be checked right now. Try again in a '
+                                               'moment.')), None
         ok = rules.verify_signature(key, rules.LATE_KINDS[call], raw, late_signature)
     except rules.RuleError as error:
-        return error.code, str(error)
+        return (error.code, str(error)), None
     if not ok:
-        return 'signature_invalid', _('The phone\'s key did not sign this. Open the app and send it there.')
+        return ('signature_invalid', _('The phone\'s key did not sign this. Open the app and send it there.')), None
     sent = signed_content(user, content)
     for needed in ('request_id', rules.late_time_field(call)):
         if document.get(needed) in (None, '') or sent.get(needed) in (None, ''):
-            return 'signature_mismatch', _('What was sent differs from what the phone signed ({0}).').format(needed)
+            return ('signature_mismatch', _('What was sent differs from what the phone signed ({0}).').format(
+                needed)), None
     wrong = rules.late_save_mismatch(document, sent)
     if wrong:
-        return 'signature_mismatch', _('What was sent differs from what the phone signed ({0}).').format(wrong)
-    return None
+        return ('signature_mismatch', _('What was sent differs from what the phone signed ({0}).').format(wrong)), None
+    return None, document
+
+
+def late_signature_problem(call, content, late_signed, late_signature):
+    """Under a send-only token, why this write's signature is refused, as (code, sentence), or None; without the token
+    always None (BG-S12: a write from the open app's session is proven by its own signature, and its late fields are
+    dropped unchecked). See _late_check."""
+    if not in_use():
+        return None
+    return _late_check(current()['user'], call, content, late_signed, late_signature)[0]
+
+
+def late_document(call, content, late_signed, late_signature):
+    """P217 (S10), part 2 (BG-S11, O4): the late signature as the write's proof, with or without the send-only token:
+    the document the phone signed when the entry was saved, checked as `_late_check` checks it, or refused with its
+    code. One fingerprint for a correction kept to send later, instead of two."""
+    user = current()['user'] if in_use() else frappe.session.user
+    problem, document = _late_check(user, call, content, late_signed, late_signature)
+    if problem:
+        refuse(problem[1], problem[0], frappe.ValidationError)
+    return document
 
 
 def check_late_signature(call, content, late_signed, late_signature):

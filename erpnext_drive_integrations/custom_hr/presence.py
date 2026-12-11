@@ -1212,16 +1212,19 @@ def take_cue(cue_id):
     return issued if used else None
 
 
-def check_in_proof(data, photo_bytes):
+def check_in_proof(data, photo_bytes, document=None):
     """A check-in from the key phone, signed by its key, with the cue: the fields it leaves on the entry. Online, the
     server's cue (given by `issue_cue`, once, in time, done); offline (no signal at the photo), the app's own cue and
-    its result, signed, recorded for the approver, and the entry always goes to an approver."""
+    its result, signed, recorded for the approver, and the entry always goes to an approver. `document`: a late save's
+    document, already verified (P217, BG-S11: a correction kept to send later), which stands in for the check-in's own
+    signature; what was sent is still compared with it."""
     if not applies():
         return {}  # not a person's own request (an install, a patch, the Administrator, who has no employee record)
     user = frappe.session.user
     if request_device() != rules.PHONE:
         refuse(_('Check in with the phone that holds your key.'), rules.PHONE_ONLY)
-    document = verified(rules.CHECK_IN, user, data.get('signed'), data.get('signature'))
+    if document is None:
+        document = verified(rules.CHECK_IN, user, data.get('signed'), data.get('signature'))
     sent = {key: data.get(key) for key in rules.CHECK_IN_SIGNED}
     sent.update(user=user, photo_sha256=rules.photo_digest(photo_bytes) if photo_bytes else None)
     wrong = rules.check_in_mismatch(document, sent)

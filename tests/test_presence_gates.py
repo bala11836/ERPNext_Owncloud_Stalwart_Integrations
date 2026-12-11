@@ -804,6 +804,18 @@ class TheCheckIn(Site):
         self.addCleanup(SETTINGS.__setitem__, 'check_in_offline_allowed', 'yes')
         self.refused('offline_check_in_off', presence.check_in_proof, data, photo)
 
+    def test_a_late_saves_document_stands_in_for_the_own_signature(self):
+        # P217 (S10), BG-S11: verified already (send_token.late_document); what was sent is still compared with it.
+        self.sign_in('phone')
+        data, photo = self.payload(offline=True, device_captured_at='2026-12-02T08:55:00', cue='turn_left')
+        document = {k: data.get(k) for k in rules.CHECK_IN_SIGNED}
+        document.update(user='pm@x', photo_sha256=rules.photo_digest(photo))
+        bare = {k: v for k, v in data.items() if k not in ('signed', 'signature')}
+        self.assertEqual(presence.check_in_proof(bare, photo, document=document)['cue_offline'], 1)
+        self.refused('signature_mismatch', presence.check_in_proof, dict(bare, latitude=12.6), photo, document)
+        self.refused('signature_mismatch', presence.check_in_proof, bare, b'another photo', document)
+        self.refused('signature_needed', presence.check_in_proof, bare, photo)  # neither: refused
+
     def test_the_key_cannot_be_checked(self):
         self.sign_in('phone')
         data, photo = self.payload()
@@ -931,7 +943,7 @@ class WhereItIsChecked(unittest.TestCase):
                         capture.index('return wfh_check_in('))
         self.assertIn('submitted_at=now_datetime(),**proof))', body('wfh_check_in'))
         correct = body('self_correct')
-        self.assertLess(correct.index("presence.check_in_proof(data,sent_photo_bytes(data.get('photo')))"), correct.index('wfh_correct('))
+        self.assertLess(correct.index("presence.check_in_proof(data,sent_photo_bytes(data.get('photo')),document=late)"), correct.index('wfh_correct('))
         self.assertIn("_own_from_key_phone('Check out with the phone that holds your key.')", body('self_checkout'))
         self.assertLess(body('self_checkout').index('_own_from_key_phone('), body('self_checkout').index('wfh_check_out('))
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/presence.py').read_text(encoding='utf-8')

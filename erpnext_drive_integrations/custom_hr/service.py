@@ -919,12 +919,13 @@ def confirm_checkout(doc,user,decision,remarks):
     return answer
 
 
-def self_correct(data,made=None):
+def self_correct(data,made=None,late=None):
     """A returned own check-in, put right and sent again (P122): the same entry, a new place (or "no location"), a
     word on what was corrected, and a new selfie when the entry has none and the site wants one. The check-in time
     stays the first one. What the entry said before goes into a comment on it, beside Frappe's own versions. It
     always goes back to the approvers: a corrected entry is never approved without one. `made`: a late save's own
-    time (api.self_correct, late_save), against which its location is judged."""
+    time (api.self_correct, late_save), against which its location is judged. `late`: the late save's verified signed
+    document, which stands in for the check-in's own signature (P217, BG-S11; send_token.late_document)."""
     user=require_user()
     from erpnext_drive_integrations.custom_hr import presence, presence_rules
     if presence.applies() and presence.request_device()!=presence_rules.PHONE:  # P172: own check-ins from the key phone
@@ -941,7 +942,7 @@ def self_correct(data,made=None):
     # P172: a correction is signed by the key phone's key with the cue, as a check-in (also one from home).
     from erpnext_drive_integrations.custom_hr import presence
     if data.get('photo'):decode_photo(data['photo'])  # refuses an unusable photo before the proof is checked
-    doc.update(presence.check_in_proof(data,sent_photo_bytes(data.get('photo'))))
+    doc.update(presence.check_in_proof(data,sent_photo_bytes(data.get('photo')),document=late))
     if doc.get('work_from_home'):
         from erpnext_drive_integrations.custom_hr import work_from_home
         leave=work_from_home.check_in(doc.employee,user,doc.attendance_date)

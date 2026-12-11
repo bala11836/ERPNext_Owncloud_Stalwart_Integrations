@@ -161,6 +161,10 @@ object BoundaryWalk {
         "not_allowed" -> "Only the admin, or someone the admin invited, may record this site's boundary."
         "boundary_locked" -> "This boundary was set a short time ago. Only the admin may change it now."
         "site_unknown" -> "This site is not known."
+        // b91 review 3: the close's signature refusals (API.md N16); the walk may be cancelled and walked again.
+        "signature_needed", "signature_invalid" -> "The walk's signature was not accepted. Cancel this walk and walk again."
+        "signature_mismatch" -> "The signed points differ from the ones the company system kept. Cancel this walk and walk again."
+        "signature_unavailable" -> "This phone's key is not set up on the company system for signing walks. Ask the admin."
         // P215 (S8): the zone walk's codes, in the same words as the zones screen.
         else -> Zones.refusal(code) ?: REFUSED
     }

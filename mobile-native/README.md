@@ -673,18 +673,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   check-in kept outside every zone says "Saved outside the site's zones, so your manager will check it." **Not yet:** a
   map.
 - **Walk a site** (`core` `BoundaryWalk` W1-W25, `app` `WalkScreen.kt`; P177, S5, P215, S8; b91, cleanup 3.56 a): the
-  site's edge, or a new zone by its name, walked or ridden. The admin starts it from Site zones; an invited person under
+  site's edge, or (only on a server whose walk takes `zone`, S8: `Zones.zonesServer`) a new zone by its name, walked or
+  ridden; elsewhere a zone walk is not offered and sends nothing (Frappe would drop `zone` and replace the edge). The admin starts it from Site zones; an invited person under
   More, "Walk a site", while `bootstrap` `granted` holds the invitation. While the page is open (the screen stays on;
   no location in the background, no new permission) the phone's place is read again and again; a point is kept when it
   is within the server's `point_accuracy_m` (rounded up) and 5 m or more from the last one; a rougher or made-up place
   is said and left out. The page shows the points, the distance so far and what is sent. Points go in walking order
-  with `seq` (S5 servers: `3b1c4c8c58ca`, `ca5cbfaaff58`), in batches of 50, and a lost or busy answer goes again by
-  itself at the app's recovery pass. The walk (its points, its open walk on the server, a signed close) is kept sealed
-  in the safe (`ServerWalk.KEPT`, wiped with it), so after the app was stopped "Go on with the walk" resumes from the
-  server's `count`; a walk ended meanwhile by the server is never mixed into a new one. Finish: once every point is
+  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`) each batch carries `seq` and a lost answer goes
+  again by itself at the app's recovery pass; on a server without `seq` (S8 among them) a lost `add_points` or `start`
+  is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and an open own walk
+  likewise. `busy` goes again by itself on both. The walk (its points, its open walk on the server, a signed close) is
+  kept sealed in the safe (`ServerWalk.KEPT`, wiped with it), so after the app was stopped "Go on with the walk" resumes
+  from the server's `count` (S5); a walk ended meanwhile by the server is never mixed into a new one, and a walk kept
+  with its signed close is settled first by reading `boundary` (a zone walk: the same close again), never by a new
+  `start`. A refused close (a signature refusal, a shape) offers "Cancel this walk". Finish: once every point is
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
-  (W20). Cancel after a question. One walk at a time on a phone.
+  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone
@@ -1212,7 +1217,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1182), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1644, one of them skipped) and a
+runs the rules module's unit tests (1183), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1653, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

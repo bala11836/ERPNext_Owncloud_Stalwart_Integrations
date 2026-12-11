@@ -8,7 +8,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +21,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.BoundaryWalk
+import com.example.erp.core.Grant
 import com.example.erp.core.Palettes
 import com.example.erp.core.PlaceRead
 import com.example.erp.core.Reply
@@ -71,9 +76,19 @@ class WalkScreenTest {
     @Volatile
     private var stored: String? = null
 
+    /** The server's contract: S4 with S5 (seq, no zones) unless a test says otherwise. */
+    @Volatile
+    private var contract = "3b1c4c8c58ca"
+
+    @Volatile
+    private var history = "[]"
+
+    private var grants by mutableStateOf<List<Grant.SiteBoundary>>(emptyList())
+
     private val reader = Transport { method, _, _ ->
         when (method) {
-            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "walker@example.com", "contract" to "3b1c4c8c58ca"))
+            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "walker@example.com", "contract" to contract))
+            BoundaryWalk.BOUNDARY -> Reply.Answer(200, fields = mapOf("ok" to "true", "points" to "[]", "history" to history))
             else -> Reply.Answer(404)
         }
     }
@@ -83,7 +98,7 @@ class WalkScreenTest {
         answers.poll() ?: when (method) {
             BoundaryWalk.START -> Reply.Answer(200, fields = mapOf("ok" to "true", "session" to "FSBS-1", "settings" to SETTINGS))
             BoundaryWalk.ADD_POINTS -> {
-                serverCount = maxOf(serverCount, args.getValue("seq")!!.toInt() - 1 + JSONArray(args["points"]).length())
+                serverCount = maxOf(serverCount, (args["seq"]?.toInt() ?: (serverCount + 1)) - 1 + JSONArray(args["points"]).length())
                 Reply.Answer(200, fields = mapOf("ok" to "true", "count" to serverCount.toString()))
             }
             BoundaryWalk.CLOSE -> Reply.Answer(200, fields = mapOf("ok" to "true", "site" to "SITE-A", "points" to serverCount.toString(), "area_m2" to "1200.0"))
@@ -93,7 +108,7 @@ class WalkScreenTest {
     }
 
     private val server = ServerWalk(
-        reader, writer, Tracer(), user = { "walker@example.com" }, grants = { emptyList() },
+        reader, writer, Tracer(), user = { "walker@example.com" }, grants = { grants },
         load = { stored }, save = { stored = it; true },
         sign = { _, signed, done -> signedDocs += signed; done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
     )
@@ -161,7 +176,17 @@ class WalkScreenTest {
         }
     }
 
-    private fun sentPoints(): List<Pair<Int, Int>> = sent.filter { it.method == BoundaryWalk.ADD_POINTS }.map { it.args.getValue("seq")!!.toInt() to JSONArray(it.args["points"]).length() }
+    private fun sentPoints(): List<Pair<Int, Int>> = sent.filter { it.method == BoundaryWalk.ADD_POINTS }.map { (it.args["seq"]?.toInt() ?: 0) to JSONArray(it.args["points"]).length() }
+
+    private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
+
+    /** A walk kept on the phone at SITE-A: 3 points sent under FSBS-1, and a signed close when [signed]. */
+    private fun keptWalk(signed: Boolean = false) {
+        val held = JSONArray((0..2).map { JSONArray().put(12.9716 + it * 0.0001).put(77.5946).put(5.0).put("2026-12-10 09:00:0$it") })
+        stored = JSONObject().put("site", "SITE-A").put("label", "Site A").put("zone_walk", false).put("zone", JSONObject.NULL).put("session", "FSBS-1")
+            .put("accuracy_m", 20.0).put("max_points", 500).put("points", held)
+            .put("signed", if (signed) "eyJ4IjoxfQ" else JSONObject.NULL).put("signature", if (signed) "AQID" else JSONObject.NULL).toString()
+    }
 
     private fun walkAndSave() {
         show()
@@ -229,9 +254,7 @@ class WalkScreenTest {
 
     @Test
     fun aWalkKeptOnThePhoneGoesOnAfterTheAppWasStopped() {
-        val held = JSONArray((0..2).map { JSONArray().put(12.9716 + it * 0.0001).put(77.5946).put(5.0).put("2026-12-10 09:00:0$it") })
-        stored = JSONObject().put("site", "SITE-A").put("label", "Site A").put("zone_walk", false).put("zone", JSONObject.NULL).put("session", "FSBS-1")
-            .put("accuracy_m", 20.0).put("max_points", 500).put("points", held).put("signed", JSONObject.NULL).put("signature", JSONObject.NULL).toString()
+        keptWalk()
         serverCount = 2
         answers += Reply.Answer(409, "open", mapOf("ok" to "false", "code" to "session_open", "yours" to "true", "session" to "FSBS-1", "count" to "2"))
         show()
@@ -244,6 +267,8 @@ class WalkScreenTest {
 
     @Test
     fun aZoneWalkWhoseNameWasTakenIsSavedUnderANewName() {
+        // S8 (zones, no seq): the only servers whose walk takes `zone`.
+        contract = "5e492f859333"
         show(zone = true)
         type("Name of the zone", "Camp")
         fixes += listOf(fix(0), fix(1), fix(2))
@@ -263,6 +288,116 @@ class WalkScreenTest {
         assertEquals(listOf("Camp", "Camp 2"), closes.map { it.args["zone"] })
         assertEquals("the same signed close, one fingerprint", 1, signedDocs.size)
         assertEquals(closes[0].args["signed"], closes[1].args["signed"])
+        assertTrue("no seq on S8", sentPoints().all { it.first == 0 })
+    }
+
+    @Test
+    fun aZoneWalkOnAServerWithoutZonesSendsNothing() {
+        contract = "ca5cbfaaff58"
+        show(zone = true)
+        type("Name of the zone", "Camp")
+        tap("Start the walk")
+        shown(WALK_NO_ZONES)
+        assertTrue("not even a start: the walk would replace the site's edge", sent.isEmpty())
+    }
+
+    @Test
+    fun aZoneWalkIsOfferedOnlyOnAZoneServer() {
+        grants = listOf(Grant.SiteBoundary("SITE-A", "Site A", LocalDateTime.of(2026, 12, 12, 10, 0), 3600))
+        contract = "ca5cbfaaff58"
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WalkInvitesScreen(server, place, onLeave = {}) } }
+        shown("Walk the edge of Site A")
+        compose.waitForIdle()
+        absent("Walk a new zone")
+    }
+
+    @Test
+    fun aZoneWalkIsOfferedOnAZoneServer() {
+        grants = listOf(Grant.SiteBoundary("SITE-A", "Site A", LocalDateTime.of(2026, 12, 12, 10, 0), 3600))
+        contract = "5e492f859333"
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WalkInvitesScreen(server, place, onLeave = {}) } }
+        shown("Walk a new zone of Site A")
+    }
+
+    @Test
+    fun aWalkTheServerEndedIsNeverMixedIntoANewOne() {
+        keptWalk()
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "session" to "FSBS-2", "settings" to SETTINGS))
+        show()
+        tap("Go on with the walk")
+        shown(WALK_NEW)
+        shown("Points: 0")
+        assertTrue("the old points are not sent to the new walk", sentPoints().isEmpty())
+    }
+
+    @Test
+    fun aKeptSignedCloseIsSettledByReadingTheBoundaryFirst() {
+        keptWalk(signed = true)
+        history = """[{"name": "FSBS-1", "recorded_by": "walker@example.com", "closed_at": "2026-12-10 09:10:00", "area_m2": 1200.0}]"""
+        show()
+        tap("Go on with the walk")
+        shown(BoundaryWalk.CLOSED)
+        assertTrue("no new start and no second close", sent.isEmpty())
+        assertNull(stored)
+    }
+
+    @Test
+    fun aKeptSignedCloseNotYetAcceptedIsSentAgainAsSigned() {
+        keptWalk(signed = true)
+        serverCount = 3
+        show()
+        tap("Go on with the walk")
+        shown(BoundaryWalk.CLOSED)
+        val close = sent.single()
+        assertEquals(BoundaryWalk.CLOSE, close.method)
+        assertEquals("eyJ4IjoxfQ", close.args["signed"])
+        assertTrue("no second fingerprint", signedDocs.isEmpty())
+    }
+
+    @Test
+    fun onAnOlderServerTheWalkHeldOnThePhoneMayBeCancelled() {
+        contract = "af4dd9747dd0"
+        keptWalk()
+        answers += Reply.Answer(409, "open", mapOf("ok" to "false", "code" to "session_open", "yours" to "true"))
+        show()
+        tap("Go on with the walk")
+        shown(BoundaryWalk.OWN_OPEN)
+        tap("Cancel this walk")
+        shown(BoundaryWalk.CANCELLED)
+        assertEquals(mapOf("session" to "FSBS-1"), sent.single { it.method == BoundaryWalk.CANCEL }.args)
+    }
+
+    @Test
+    fun aRefusedSignatureOffersToCancel() {
+        fixes += listOf(fix(0), fix(1), fix(2))
+        show()
+        tap("Start the walk")
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        answers += Reply.Answer(409, "bad", mapOf("ok" to "false", "code" to "signature_mismatch"))
+        tap("Save with your fingerprint")
+        shown("The signed points differ from the ones the company system kept.")
+        tap("Cancel this walk")
+        shown(BoundaryWalk.CANCELLED)
+    }
+
+    @Test
+    fun walkASiteIsInMoreOnlyWithAnInvitation() {
+        val phoneCheck = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phoneCheck, "Test Phone", "0.1.0", true, true, false, lux = 24f, walk = server),
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                )
+            }
+        }
+        compose.onNode(hasText("More") and isSelectable()).performClick()
+        compose.waitForIdle()
+        absent(Tool.WALK.title)
+        compose.runOnIdle { grants = listOf(Grant.SiteBoundary("SITE-A", "Site A", LocalDateTime.of(2026, 12, 12, 10, 0), 3600)) }
+        shown(Tool.WALK.title)
     }
 
     @Test

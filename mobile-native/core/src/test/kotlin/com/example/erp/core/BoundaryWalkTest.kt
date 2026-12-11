@@ -285,6 +285,13 @@ class BoundaryWalkTest {
     }
 
     @Test
+    fun w12TheSignatureRefusalsOfTheClose() {
+        assertEquals(Next.Stop("The walk's signature was not accepted. Cancel this walk and walk again."), BoundaryWalk.afterClose(refused("signature_invalid"), "S1"))
+        assertEquals(Next.Stop("The signed points differ from the ones the company system kept. Cancel this walk and walk again."), BoundaryWalk.afterClose(refused("signature_mismatch"), "S1"))
+        assertEquals(Next.Stop("This phone's key is not set up on the company system for signing walks. Ask the admin."), BoundaryWalk.afterClose(refused("signature_unavailable"), "S1"))
+    }
+
+    @Test
     fun w22AFixWhileWalking() {
         val limits = BoundaryWalk.Limits(20.0, 500)
         val kept = BoundaryWalk.take(12.97160004, 77.59460006, 4.51, false, "2026-12-10 09:00:01", null, limits)

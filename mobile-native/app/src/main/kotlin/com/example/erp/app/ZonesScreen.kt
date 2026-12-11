@@ -216,6 +216,7 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
     val sending = remember { ZoneSending(server, sign, scope) }
     val again: () -> Unit = { page = null; sending.answer = null; version++ }
     val zones = read?.value
+    val zoneWalks = walk?.let { rememberZoneWalks(it) } == true
 
     page?.let { open ->
         val back: () -> Unit = {
@@ -262,7 +263,8 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
                 if (fresh && server.admin && walk != null) {
                     Eyebrow("Walk")
                     OutlineButton("Walk the edge of the site", { sending.answer = null; page = ZonePage.Walk(zone = false) })
-                    OutlineButton("Walk a new zone", { sending.answer = null; page = ZonePage.Walk(zone = true) })
+                    // b91 review 1: a zone walk only on a server whose walk takes `zone`.
+                    if (zoneWalks) OutlineButton("Walk a new zone", { sending.answer = null; page = ZonePage.Walk(zone = true) })
                 }
                 if (invitations != null) Invitations(site, invitations, fresh, sending, onDone = again, onInvite = { sending.answer = null; page = ZonePage.Invite })
             }

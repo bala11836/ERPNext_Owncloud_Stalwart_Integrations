@@ -368,4 +368,19 @@ class SignupCheckTest {
         assertEquals(SignedDecision.sentence("signature_mismatch"), SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "signature_mismatch", "x").sentence)
         assertTrue("a lost answer: the same request again", SignupChecks.said(SignupDecision.UNDO, Outcome.NO_CONNECTION, null, "x").keepId)
     }
+
+    @Test
+    fun sc28_aMoveInTheInboxIsWordedAsItsPageWithoutAName() {
+        val moved = waiting.copy(state = "Approved")
+        assertEquals("Moved to a new phone", Approvals.heading(moved))
+        assertTrue("still opens the sign-up check page (SC1)", SignupChecks.isSignup(moved))
+        assertEquals("no state sent: as before", "Phone sign-up to check", Approvals.heading(waiting))
+        for (state in listOf("Pending identity", "Identity confirmed", "Face matched", "approved")) {
+            assertEquals(state, "Phone sign-up to check", Approvals.heading(waiting.copy(state = state)))
+        }
+        assertEquals("not a verify row", "Phone sign-up waiting", Approvals.heading(moved.copy(reason = "approval")))
+        val read = Approvals.waiting(mapOf("items" to listOf(mapOf("mark" to "0123456789abcdef0123456789abcdef", "reason" to "verify",
+            "doctype" to "Phone Sign-up Request", "docname" to "PSR-0001", "state" to "Approved"))))!!
+        assertEquals("Moved to a new phone", Approvals.heading(read.single()))
+    }
 }

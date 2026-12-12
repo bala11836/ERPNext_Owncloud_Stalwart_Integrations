@@ -69,6 +69,8 @@ import java.time.LocalDateTime
  * |      |                                                           | by itself (SD6)                                                 |
  * | SC27 | Undo's answers                                            | done; `undo_window_over`, `decided`, `not_allowed`, `phone_only`,|
  * |      |                                                           | `reason_needed`, `signin_service_*`, `signature_*`: own words   |
+ * | SC28 | an Inbox row of a move (P230: `verify`, state Approved)    | "Moved to a new phone" (no name); opens this page as SC1; a row |
+ * |      |                                                           | without `state` (the server's `waiting` sends none yet): SC1    |
  */
 
 /**
@@ -159,8 +161,12 @@ object SignupChecks {
     /** SC1. */
     fun isSignup(item: WaitingItem): Boolean = item.doctype == DOCTYPE
 
-    /** SC1. */
-    fun heading(item: WaitingItem): String = if (item.reason == "verify") "Phone sign-up to check" else "Phone sign-up waiting"
+    /** SC1; SC28: a move told to its confirmers (P230: reason `verify`, state Approved) is worded as its page. */
+    fun heading(item: WaitingItem): String = when {
+        item.reason != "verify" -> "Phone sign-up waiting"
+        item.state == APPROVED -> "Moved to a new phone"
+        else -> "Phone sign-up to check"
+    }
 
     /** SC19: a request's page heading, by the server's fields. */
     fun heading(item: SignupItem): String = when {

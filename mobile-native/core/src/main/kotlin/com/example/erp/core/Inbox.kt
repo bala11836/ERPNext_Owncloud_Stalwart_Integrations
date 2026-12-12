@@ -306,6 +306,8 @@ data class WaitingItem(
     val path: String? = null,
     /** H1: the matching row of `hr_confirmations` for an item with reason [Approvals.HR_REASON]; null otherwise. */
     val hr: HrRow? = null,
+    /** The state the item was made for (`notifications` record `state`), when the row carries it; wording only (P230). */
+    val state: String? = null,
 )
 
 /**
@@ -412,7 +414,7 @@ object Approvals {
             WaitingItem(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("reason") ?: return null, About.of(row.text("about")),
                 row.text("doctype") ?: return null, row.text("docname") ?: return null, Attendance.time(row.text("waiting_since")), Attendance.time(row.text("deadline")),
-                row.text("path"),
+                row.text("path"), state = row.text("state"),
             )
         }.sortedBy { it.since ?: LocalDateTime.MAX }
     }

@@ -123,6 +123,10 @@ class AccessRequestsScreenTest {
     @Volatile
     private var listDamaged = false
 
+    /** Set: `pending` answers this instead of the list (no connection, refused). */
+    @Volatile
+    private var pendingFails: Reply? = null
+
     /** Set: a decision waits at the server until it is counted down. */
     @Volatile
     private var hold: CountDownLatch? = null
@@ -137,6 +141,7 @@ class AccessRequestsScreenTest {
             SignupChecks.PENDING -> {
                 pendingReads.incrementAndGet()
                 hang?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                pendingFails?.let { return@Transport it.also { pendingAnswers.incrementAndGet() } }
                 Reply.Answer(200, fields = mapOf("items" to if (listDamaged) "not a list" else JSONArray(items.map(::json)).toString())).also { pendingAnswers.incrementAndGet() }
             }
             SignupChecks.DETAIL -> {
@@ -601,6 +606,41 @@ class AccessRequestsScreenTest {
         compose.waitForIdle()
         absent(Tool.ACCESS.title)
         assertEquals(0, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
+    }
+
+    /** b105: a line manager (no accessAlways) whose `pending` read fails sees no Access requests, no count, no error, and nothing is logged. */
+    private fun lineManagerWhenPendingFails() {
+        items = listOf(workerD)
+        org.robolectric.shadows.ShadowLog.clear()
+        showMore(more("employee" to "E4", "check_in_sites" to listOf(mapOf("name" to "S1"))))
+        compose.waitUntil(WAIT_MS) { pendingAnswers.get() >= 1 }
+        compose.waitForIdle()
+        shown("More")
+        absent(Tool.ACCESS.title)
+        absent("1 waiting")
+        absent("Worker D")
+        assertEquals(0, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
+        for (word in listOf(Why.UNREADABLE.sentence, Why.NO_CONNECTION.sentence, Why.NOT_ALLOWED.sentence)) absent(word)
+        val printed = org.robolectric.shadows.ShadowLog.getLogs().map { "${it.tag} ${it.msg} ${it.throwable}" }
+        assertTrue(printed.toString(), printed.none { line -> listOf(SignupChecks.PENDING, "PSR-D", "Worker D", "Access requests").any { it in line } })
+    }
+
+    @Test
+    fun aLineManagerOffline_seesNoAccessRequests() {
+        pendingFails = Reply.NoConnection("no signal")
+        lineManagerWhenPendingFails()
+    }
+
+    @Test
+    fun aLineManagerRefused_seesNoAccessRequests() {
+        pendingFails = Reply.Answer(403, "Not permitted")
+        lineManagerWhenPendingFails()
+    }
+
+    @Test
+    fun aLineManagerWithADamagedList_seesNoAccessRequests() {
+        listDamaged = true
+        lineManagerWhenPendingFails()
     }
 
     /** Review of 2332a226: a resize (rotation, split screen) while a decision is on its way keeps the page, and its answer is shown. */

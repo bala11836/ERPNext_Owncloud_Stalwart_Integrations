@@ -15,6 +15,24 @@ stands up the server and its policy.
 - `compose.yml`: one container, the image pinned by version and digest, bound to one host address only.
 - `config.yaml.template`: the server's settings; every `__NAME__` comes from the deployment profile. No secret.
 - `policy.hujson`: the access policy (deny by default; tags decide who reaches what).
+- `expire_thinclients.py` and `systemd/headscale-thinclient-expiry.*`: an hourly job that gives every `tag:thinclient`
+  node without an expiry one of now + `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (Headscale gives a node joined with a key
+  none). Install: copy the script to `/opt/headscale/`, the two units to `/etc/systemd/system/`, then
+  `systemctl enable --now headscale-thinclient-expiry.timer`.
+
+- `settings.compose.yml` and `settings-nginx.conf`: a small read-only web server for the thin clients (P194). It serves
+  only the signed settings file, its signature and the start-screen logo under `/thinclient/settings/`, and the
+  sticks' signed updates under `/thinclient/updates/` (`latest.json`, its signature and per version the three system
+  files; owner, 9 December 2026). Folders: `SETTINGS_FOLDER` and `UPDATES_FOLDER`. The route sends both paths there when
+  the profile names `settings_port`. It also **takes the thin clients' support reports** (owner, 10 December 2026):
+  `PUT /thinclient/reports/<node name>/report.txt`, at most 256 KB, never served back, into `REPORTS_FOLDER` (the only
+  writable folder; owned by nginx's uid 101, with `.incoming/` inside). The route sends that path there only when the
+  profile also names `reports_from`, the sign-in gate's internal address, and admits it only from that address
+  (`ipAllowList`), so only an approved thin client, through the gate, can send one.
+- `signin-gate.compose.yml` and `signin-gate-nginx.conf`: the sign-in gate (P193), a private-network node
+  (`tag:signin-gate`, reachable only from thin clients) that passes sign-in connections unchanged to the proxy from
+  one fixed internal address, so the sign-in service can tell a thin client's sign-in from any other
+  (`docs/guides/thin-client-only.md`).
 
 ## Requirements
 
@@ -32,6 +50,7 @@ the sign-in service (authentik) client for the optional sign-in section.
 | `server_url`, `base_domain` | config | from the profile | an HTTPS address; a name different from the server's |
 | `prefixes.v4` | config | `100.100.0.0/16` | a range inside 100.64.0.0/10 that the company's existing private network does not use |
 | `node.ephemeral.inactivity_timeout` | config | 30m | a removed phone's node is deleted after this idle time |
+| `HEADSCALE_THINCLIENT_EXPIRY_DAYS` | `/etc/headscale-thinclient.env`, read by `expire_thinclients.py` | 30 | 1 to 365 days; a thin-client node must join again with a fresh single-use key after this (owner, 7 December 2026) |
 
 ## Reuse
 
@@ -62,6 +81,13 @@ The profile never holds a credential: `render.py` refuses keys named like one. T
 root-only file copied into the data volume as `/var/lib/headscale/oidc-client-secret`. `group:admins` gets the
 profile's names; the repository's `policy.hujson` names nobody, and lets `group:admins` reach every node.
 
+## Backup, probe and drift check (P201)
+
+`render.py` writes `rendered-from.json` with the repository commit next to the rendered files; the drift check reads
+it. Only a clean, committed checkout is rendered. The data volume is in the nightly backup (stop-and-copy) and its
+database in the restore drill; the server's health address is in the outside probe. Recovery:
+`docs/sop/private-network-server-recovery.md`.
+
 ## Safety notes
 
 - The trial is a separate network. The test VM does not join it. The company's existing private network is not changed.
@@ -74,7 +100,8 @@ profile's names; the repository's `policy.hujson` names nobody, and lets `group:
 
 `python3 -m unittest tests.test_headscale_module` checks, without a container, that the image is pinned by version and
 digest, that the one published port is bound to a required single address, that the template holds no secret, and that
-the policy denies by default and lets phones reach only the servers' web port. The behaviour of the running server
+the policy denies by default and lets phones reach only the servers' web port, and that a build VM (`tag:buildvm`) is reached only by a developer PC (`tag:builddev`) on
+SSH, and reaches nothing itself (owner, 8 December 2026). The behaviour of the running server
 (health, a node joining, the policy applied) is tried on the test VM, not by this test.
 
 **Tried on the test VM, 6 December 2026** (image `v0.29.8`, Tailscale clients `v1.104.4` in userspace containers):

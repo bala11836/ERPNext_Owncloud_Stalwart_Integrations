@@ -12,17 +12,24 @@ Profile keys (JSON; no secret belongs in it):
   bind            the host address Headscale listens on (the host's private-network address; required for the route)
   port            the host port (default 8085)
   cert_resolver   the proxy's certificate resolver for the route (default letsencrypt)
+  settings_port   optional: the host port of the thin clients' settings file server (settings.compose.yml,
+                  usually 8086); with it the route also sends /thinclient/settings/ there (P194)
+  reports_from    optional, with settings_port: the sign-in gate's internal address (signin-gate.compose.yml
+                  GATE_ADDRESS); with it the route takes the thin clients' support reports under /thinclient/reports/,
+                  from that address only (owner, 10 December 2026)
   admins          Headscale user names of the administrators (sign-in accounts), added to group:admins
   oidc            optional: {"issuer": ..., "client_id": ..., "allowed_groups": [...]}. The client secret is never in
                   the profile: it is a root-only file in the data volume, /var/lib/headscale/oidc-client-secret.
 
-Writes DIR/config.yaml, DIR/policy.hujson and DIR/cloud-headscale.yaml (for the proxy's dynamic folder). Refuses a
+Writes DIR/config.yaml, DIR/policy.hujson, DIR/cloud-headscale.yaml (for the proxy's dynamic folder) and
+DIR/rendered-from.json (the repository commit the files came from; the drift check reads it, P201). Refuses a
 placeholder left in a setting, a value that looks like a secret, and sign-in without any administrator.
 """
 import argparse
 import ipaddress
 import json
 import re
+import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -30,6 +37,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ROUTE = ROOT / 'deployment/config/proxy/cloud-headscale.yaml'
 SECRET_PATH = '/var/lib/headscale/oidc-client-secret'
+COMMIT = re.compile(r'[0-9a-f]{40}')
 OIDC_MARK = '# __OIDC_BLOCK__'
 PLACEHOLDER = re.compile(r'__[A-Z][A-Z0-9_]*__')
 SECRET_WORDS = re.compile(r'secret|password|private_key|token', re.I)
@@ -114,6 +122,33 @@ def render_policy(profile, policy=None):
     return text.replace(anchor, '"group:admins": ' + json.dumps(['admin@'] + list(admins)))
 
 
+SETTINGS_BLOCKS = ('SETTINGS_ROUTER', 'SETTINGS_SERVICE')
+REPORTS_BLOCKS = ('REPORTS_ROUTER', 'REPORTS_MIDDLEWARE')
+
+
+def _settings_blocks(text, keep, names=SETTINGS_BLOCKS):
+    """The thin clients' settings route (P194): kept, without its marker lines, when the profile names settings_port;
+    otherwise left out whole, so a server without the settings file gets exactly the Headscale route. The same for
+    the support reports' route (names=REPORTS_BLOCKS)."""
+    for name in names:
+        begin, end = '# __%s_BEGIN__' % name, '# __%s_END__' % name
+        if text.count(begin) != 1 or text.count(end) != 1:
+            raise ProfileError('the route has no %s markers' % name.lower())
+        lines, out, inside = text.split('\n'), [], False
+        for line in lines:
+            if line.strip() == begin:
+                inside = True
+                continue
+            if line.strip() == end:
+                inside = False
+                continue
+            if inside and not keep:
+                continue
+            out.append(line)
+        text = '\n'.join(out)
+    return text
+
+
 def render_route(profile, route=None):
     host = _https(profile.get('server_url'))
     bind = str(ipaddress.ip_address(profile.get('bind') or ''))
@@ -121,19 +156,59 @@ def render_route(profile, route=None):
     if not 1024 <= port <= 65535:
         raise ProfileError('port must be 1024 to 65535')
     text = route or ROUTE.read_text(encoding='utf-8')
+    settings_port = profile.get('settings_port')
+    if settings_port is not None:
+        settings_port = int(settings_port)
+        if not 1024 <= settings_port <= 65535 or settings_port == port:
+            raise ProfileError('settings_port must be 1024 to 65535 and differ from port')
+    reports_from = profile.get('reports_from')
+    if reports_from is not None:
+        try:
+            reports_from = str(ipaddress.IPv4Address(reports_from))
+        except ValueError:
+            raise ProfileError("reports_from must be the sign-in gate's IPv4 address") from None
+        if settings_port is None:
+            raise ProfileError('reports_from needs settings_port (the reports go to the settings server)')
+    text = _settings_blocks(text, keep=settings_port is not None)
+    text = _settings_blocks(text, keep=reports_from is not None, names=REPORTS_BLOCKS)
+    if reports_from is not None:
+        text = text.replace('sourceRange: [192.0.2.250/32]', 'sourceRange: [%s/32]' % reports_from)
     text = text.replace('Host(`vpn.example.com`)', 'Host(`%s`)' % host)
     text = text.replace('url: http://192.0.2.10:8085', 'url: http://%s:%d' % (bind, port))
+    if settings_port is not None:
+        text = text.replace('url: http://192.0.2.10:8086', 'url: http://%s:%d' % (bind, settings_port))
     return text.replace('certResolver: letsencrypt', 'certResolver: ' + profile.get('cert_resolver', 'letsencrypt'))
 
 
-def render(profile, output):
+def repository_commit(root=None):
+    """The commit of the checkout this renderer runs from (P201): the drift check compares it with main. Only a clean,
+    committed checkout may be rendered, so what runs is always a commit of the repository."""
+    root = str(root or ROOT)
+    out = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'], capture_output=True, text=True)
+    commit = out.stdout.strip()
+    if out.returncode or not COMMIT.fullmatch(commit):
+        raise ProfileError('render from a git checkout of the repository (its commit is recorded for the drift check)')
+    changed = subprocess.run(['git', '-C', root, 'status', '--porcelain', '--untracked-files=no'],
+                             capture_output=True, text=True).stdout.strip()
+    if changed:
+        raise ProfileError('the checkout has uncommitted changes: render only from a committed revision')
+    return commit
+
+
+def render(profile, output, commit=None):
     _no_secret(profile)
+    commit = commit or repository_commit()
+    if not COMMIT.fullmatch(commit):
+        raise ProfileError('commit must be a full 40-character commit')
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'config.yaml').write_text(render_config(profile), encoding='utf-8', newline='\n')
     (output / 'policy.hujson').write_text(render_policy(profile), encoding='utf-8', newline='\n')
     if profile.get('bind'):
         (output / 'cloud-headscale.yaml').write_text(render_route(profile), encoding='utf-8', newline='\n')
+    # The drift check's record of what runs (deployment/drift-check.example.json, stack "headscale").
+    (output / 'rendered-from.json').write_text(json.dumps({'stack': 'headscale', 'commit': commit}) + '\n',
+                                                encoding='utf-8', newline='\n')
 
 
 if __name__ == '__main__':
@@ -142,5 +217,5 @@ if __name__ == '__main__':
     parser.add_argument('--output', required=True)
     args = parser.parse_args()
     render(json.loads(Path(args.profile).read_text(encoding='utf-8')), args.output)
-    print('rendered config.yaml, policy.hujson' + (' and cloud-headscale.yaml' if
+    print('rendered config.yaml, policy.hujson, rendered-from.json' + (' and cloud-headscale.yaml' if
           json.loads(Path(args.profile).read_text(encoding='utf-8')).get('bind') else '') + ' into ' + args.output)

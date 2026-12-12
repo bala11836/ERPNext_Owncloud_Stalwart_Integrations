@@ -1,0 +1,16 @@
+# The support report (owner, 10 December 2026): sent to the settings server through the sign-in gate; see
+# /usr/local/sbin/thinclient-support-report. Nothing is sent without the gate or with support.report_minutes 0.
+[Unit]
+Description=Send the thin client's support report
+After=network-online.target thinclient-tailnet.service
+Wants=network-online.target
+# Never in the stick's install mode (P218): it must not open the stick's vault or use its identity.
+ConditionKernelCommandLine=!tc_mode=install
+ConditionKernelCommandLine=!tc_mode=remove
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/thinclient-support-report send
+Nice=10
+# Up to 10 minutes waiting for the node to join or for a failed send (P205), then the timer tries again.
+TimeoutStartSec=900

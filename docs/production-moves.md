@@ -119,6 +119,9 @@ reports a problem:
    is not registered).
 6. Tailnet-bound services listen (private DNS, mail on the tailnet and relay
    addresses): the check tests the ports you list in the private profile.
+   List only ports the stack really publishes: our mail server has no IMAP port (people use the webmail and the
+   phone app only, P18), so list its submission port 465, never 993. A port that is listed but never published
+   fails the boot check at the first reboot (7 December 2026).
 7. The next nightly backup finds its containers (names in the backup profile).
 8. Note the cause of the restart in the release record.
 

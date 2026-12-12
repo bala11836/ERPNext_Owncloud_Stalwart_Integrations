@@ -249,6 +249,53 @@ class Reconstruction(unittest.TestCase):
         self.assertEqual(mail['middlewares'][block['middlewares'][0]]['ipAllowList']['sourceRange'],['127.0.0.1/32'])
         self.assertGreater(block['priority'],mail['routers']['mail-jmap']['priority'])
         for path in ['PathPrefix(`/jmap`)','PathPrefix(`/dav`)','Path(`/.well-known/jmap`)']:self.assertIn(path,block['rule'])
+    def test_production_routes_keep_applications_inside_the_desk_like_the_test_routes(self):
+        # P112 (owner, 8 December 2026): the rule was built in the test route builder only and never reached
+        # production. Every application the builder keeps inside the Desk has the same rule in its production route
+        # file, outranking that host's page routes, redirecting to the Desk at the same place.
+        sys.path.insert(0,str(ROOT/'tools'))
+        import prepare_ingress as pi
+        for name,label,pages,unless in pi.DESK_ONLY:
+            http=yaml.safe_load((ROOT/'deployment/production'/(name+'.traefik.yaml')).read_text())['http']
+            host=name+'.example.com'
+            router=http['routers'][name+'-desk-only']
+            self.assertEqual(router['rule'],'Host(`'+host+'`) && '+pi.desk_only_rule(pages,unless),name)
+            self.assertEqual(router['service'],'noop@internal')
+            self.assertEqual(router['entryPoints'],['https'])
+            redirect=http['middlewares'][router['middlewares'][0]]['redirectRegex']
+            self.assertEqual(redirect['replacement'],'https://erp.example.com/place_holder#'+label+':${1}')
+            self.assertFalse(redirect['permanent'])
+            self.assertTrue(re.fullmatch(redirect['regex'],'https://'+host+'/files/spaces/personal'))
+            pages_routes=[r for n,r in http['routers'].items() if n!=name+'-desk-only' and 'https' in r.get('entryPoints',[])
+                          and r['rule']=='Host(`'+host+'`)']
+            self.assertTrue(pages_routes,name)
+            for other in pages_routes:self.assertGreater(router['priority'],other.get('priority',0),name)
+        hosts={n:'test-'+n+'.example.net' for n in ['erp','sso','drive','office','mail','dms','respond']}
+        routers=ingress(ROOT,{'hosts':hosts,'ingress_prefix':'isolated'})['http']['routers']
+        for name,label,pages,unless in pi.DESK_ONLY:
+            self.assertEqual(routers['isolated-desk-only-'+name]['rule'],'Host(`'+hosts[name]+'`) && '+pi.desk_only_rule(pages,unless))
+    def test_production_chat_routes_are_the_test_routes(self):
+        # P73 (owner, 8 December 2026): production's chat route file carries the routes the test builder makes for
+        # chat, with the same rules, middlewares and upstream addresses (names without the builder's prefix).
+        hosts={n:n+'.example.com' for n in ['erp','sso','drive','office','mail','dms','respond','chat','chat-auth','chat-web']}
+        built=ingress(ROOT,{'hosts':hosts,'ingress_prefix':'x'})['http']
+        prod=yaml.safe_load((ROOT/'deployment/production/chat.traefik.yaml').read_text())['http']
+        strip=lambda n:n[2:] if n.startswith('x-') else n
+        names={'x-desk-only-chat-web':'chat-web-desk-only'}
+        for name,router in built['routers'].items():
+            if 'chat' not in name:continue
+            mine=prod['routers'][names.get(name,strip(name))]
+            self.assertEqual(mine['rule'],router['rule'],name)
+            self.assertEqual(mine['entryPoints'],router['entryPoints'],name)
+            self.assertEqual(mine['priority'],router['priority']-50000,name)
+            self.assertEqual(mine['service'],router['service'] if '@' in router['service'] else strip(router['service']),name)
+            wanted=[names.get(m,strip(m)) for m in router.get('middlewares',[])]
+            self.assertEqual(mine.get('middlewares',[]),wanted,name)
+            for m,want in zip(router.get('middlewares',[]),wanted):
+                self.assertEqual(prod['middlewares'][want],built['middlewares'][m],m)
+        for name,service in built['services'].items():
+            if name.startswith('x-chat'):self.assertEqual(prod['services'][strip(name)],service,name)
+
     def test_mail_host_challenge_goes_to_the_repository_mail_service(self):
         # Stalwart renews its own SMTP/IMAP certificate for the mail host; the challenge route must name the
         # service the repository's mail routes define (the pre-repository Docker-label service is gone, P45).
@@ -431,12 +478,33 @@ class Reconstruction(unittest.TestCase):
         self.assertGreater(router['priority'],http['routers']['isolated-erp']['priority'])
         self.assertEqual(http['middlewares']['isolated-private-admin']['ipAllowList']['sourceRange'],['100.64.0.0/10','127.0.0.1/32'])
         self.assertIn('Authorization',http['middlewares']['isolated-cloud-alert-report-clean']['headers']['customRequestHeaders'])
-        # The relay's source forwards public visitors: it may never fall inside the private networks.
-        ingress(ROOT,{'hosts':hosts,'proxy_protocol_trusted_ips':['172.18.0.1']})
-        for bad in (['100.64.0.20'],['127.0.0.1']):
-            with self.assertRaises(ValueError):ingress(ROOT,{'hosts':hosts,'proxy_protocol_trusted_ips':bad})
+    def test_relay_source_is_carved_out_of_the_admin_networks(self):
+        # A relay forwards public visitors; its own source address is the client Traefik sees for relayed traffic
+        # unless its forwarded header is trusted, and it often sits in the same tailnet range as real admin devices.
+        # prepare_ingress excludes every declared relay source from the private-admin allow list, so the relay can
+        # never grant admin even on a request with no forwarded header, while real tailnet admins keep access (P169).
+        import ipaddress
+        hosts={name:('test.example.net' if name=='erp' else 'test-'+name+'.example.net')
+               for name in ['erp','sso','drive','office','mail','dms','respond']}
+        def admin_range(**extra):
+            http=ingress(ROOT,dict(hosts=hosts,ingress_prefix='isolated',**extra))['http']
+            return [ipaddress.ip_network(c) for c in http['middlewares']['isolated-private-admin']['ipAllowList']['sourceRange']]
+        # a relay inside the default tailnet range is carved out, not rejected
+        rng=admin_range(proxy_protocol_trusted_ips=['100.64.0.20'])
+        self.assertFalse(any(ipaddress.ip_address('100.64.0.20') in n for n in rng))
+        self.assertTrue(any(ipaddress.ip_address('100.64.0.21') in n for n in rng))   # neighbours keep admin
+        self.assertTrue(any(n==ipaddress.ip_network('127.0.0.1/32') for n in rng))    # loopback kept
+        self.assertNotIn(ipaddress.ip_network('100.64.0.0/10'),rng)                   # the whole /10 is no longer one entry
+        # a relay given as loopback removes loopback from admin
+        self.assertFalse(any(ipaddress.ip_address('127.0.0.1') in n for n in admin_range(proxy_protocol_trusted_ips=['127.0.0.1'])))
+        # a custom admin range has the relay carved out of it too
+        rng=admin_range(admin_networks=['172.16.0.0/12'],proxy_protocol_trusted_ips=['172.18.0.1'])
+        self.assertFalse(any(ipaddress.ip_address('172.18.0.1') in n for n in rng))
+        self.assertTrue(any(ipaddress.ip_address('172.18.0.2') in n for n in rng))
+        # a relayed host must declare its relay source, so the entry point trusts the relay's forwarded header
         with self.assertRaises(ValueError):
-            ingress(ROOT,{'hosts':hosts,'admin_networks':['172.16.0.0/12'],'proxy_protocol_trusted_ips':['172.18.0.1']})
+            ingress(ROOT,{'hosts':hosts,'relay_target':'100.82.145.50'})
+        ingress(ROOT,{'hosts':hosts,'relay_target':'100.82.145.50','proxy_protocol_trusted_ips':['100.80.249.90']})
     def test_identity_graph_is_ordered_and_contains_no_user_credentials(self):
         entries=retained(json.loads((ROOT/'integrations/authentik/configuration.json').read_text())['entries'])
         seen=set()

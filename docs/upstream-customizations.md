@@ -73,7 +73,9 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [Host: Docker, Tailscale, TrueNAS, RustFS](#host-docker-tailscale-truenas-rustfs)
 - [Mobile app (Expo, React Native)](#mobile-app-expo-react-native)
 - [Frigate (camera recorder)](#frigate-camera-recorder)
-- [Thin clients (Debian live-boot, Chromium, cage, CUPS, dnsmasq)](#thin-clients-debian-live-boot-chromium-cage-cups-dnsmasq)
+- [Thin clients (Debian live-boot, Chromium, cage, CUPS, dnsmasq)](#thin-clients-debian-live-boot-chromium-cage-cups-dnsmasq) (sway since P219: THINCLIENT-10)
+- [Headscale (private network control server)](#headscale-private-network-control-server)
+- [FusionPBX and FreeSWITCH (office phone system)](#fusionpbx-and-freeswitch-office-phone-system)
 - [Retired](#retired)
 - [Lessons from earlier upgrades](#lessons-from-earlier-upgrades)
 - [Open questions found while building this register](#open-questions-found-while-building-this-register)
@@ -1461,6 +1463,11 @@ configuration we write (`integrations/chat/configure.py`).
     at the next sync); the Desk's chat frame may use camera, microphone and screen sharing.
 - **Against:** Synapse 1.166.0, Element Web 1.12.36 (Element Call 0.28.2 inside), LiveKit 1.13.11,
   lk-jwt-service 0.10.0.
+- **The token service reaches the call host through the host** (2 December 2026): lk-jwt-service creates call rooms
+  through LiveKit's server API at the call host's public address. `tools/prepare_runtime.py` (`call_auth_hosts`)
+  gives the `call-auth` service the host entry `<call host>:host-gateway`, so the name reaches the host's proxy, which
+  holds the certificate. Without it a test host's own-name alias (127.0.0.1) pointed the container at its own
+  loopback, creating a room failed (`CreateRoom: connection refused`) and no call could start.
 - **Upgrade:** **re-check** at every Element Web, Element X or Synapse upgrade:
   - the transport kind: Element Call 0.29 understands `m.livekit` through Synapse (lk-jwt-service as an
     application service, MSC4502/MSC4512). Once the Element Call inside Element Web and Element X can use it in
@@ -1910,6 +1917,45 @@ every authentik upgrade.**
   the group is refused ("not in any allowed group"). Object names and ids are in the private companion.
 - **Files:** `integrations/headscale/render.py`, `docs/guides/private-network.md` (setup steps).
 
+### AUTHENTIK-18 The "thin client only" group is refused outside the sign-in gate (P193)
+
+- **What and why:** members of the group sign in only on our thin clients (owner, 6 and 9 December 2026). Objects made
+  by `integrations/authentik/thinclient-only/thinclient_only_access.py`: the group; an expression policy (true when
+  the person being signed in is in the group and `ak_client_ip` is not a gate address); a deny stage with a plain
+  message, bound with that policy at the nearest free position before the login stage of every flow that has one
+  (evaluated when the stage runs, policy failure refuses). `add_member` also deletes the person's authenticated
+  sessions and OAuth2 access and refresh tokens.
+- **Relies on:** `ak_client_ip` being the address the proxy connected from (the proxy is a trusted proxy, and it drops
+  a client's own `X-Forwarded-For`: tested on the test site, 9 December 2026); the flow executor evaluating a stage
+  binding's policies when the stage runs (`evaluate_on_plan` off, `re_evaluate_policies` on); the deny stage's
+  `deny_message`; the models `AuthenticatedSession`, `AccessToken`, `RefreshToken`.
+- **Upgrade:** **re-check** on an authentik upgrade: run `test_native.py` (22 checks, rolled back) on the new release,
+  then `check(profile)` on the live instance (empty).
+- **Files:** `integrations/authentik/thinclient-only/`, `docs/guides/thin-client-only.md`,
+  `docs/sop/thin-client-only-group.md`. Object names on production are in the private companion.
+
+### AUTHENTIK-19 One line on the sign-in screen; the tab carries the deployment's name (P206)
+
+- **What and why:** the owner (10 December 2026): "keep a single line as 'Log in to continue'"; the apps behind the
+  sign-in may change, so no app's name. `integrations/authentik/signin-text/signin_text.py` sets the title of each
+  flow the profile names ("Log in to continue", "Set up your passkey", "Replace your passkeys"), the brand's title
+  (the browser tab) to the deployment's `brand_name`, and adds one marked block to the brand's style sheet that hides
+  authentik's own line "Log in to continue to <application>." (`renderPrelude` of the identification stage: the first
+  `<p>` of its form, drawn only when an application started the sign-in). authentik has no setting for that line.
+  Settings made in the admin screens (flow titles, brand title) are covered by the same tool: `check(profile)` lists
+  any difference, `apply` puts the profile's text back, `rollback(receipt)` puts the titles back and takes the block
+  out. The fresh-install graph (`configuration.json`) carries the same title and block.
+- **Relies on:** the tag `ak-stage-identification`, its form `pf-c-form` and the line being its first `<p>`; the brand
+  style sheet being adopted into the stage's shadow root (as AUTHENTIK-5 is). Made against authentik 2026.8.7.
+- **Upgrade:** **re-check** on an authentik upgrade: open an application's sign-in on the test site and see that only
+  the heading "Log in to continue" is above the field (the check in `integrations/authentik/signin-text/README.md`).
+  If the line shows again, it is **loud** (visible on the screen), never a security problem. Then `check(profile)` on
+  the live instance (empty).
+- **Workaround to retire:** if authentik adds a setting to leave out the application line, use it and drop the block.
+- **Files:** `integrations/authentik/signin-text/`, `integrations/authentik/configuration.json`,
+  `docs/guides/sign-in.md`. The profiles (with the deployment's name and the live flow names) are in the private
+  companion.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -2079,6 +2125,19 @@ re-checked on the test site from main before that release, and again for the fin
 - **Upgrade:** **re-check** on the test site with a made-up person: a file handed over appears in Personal, Downloads;
   a second file of the same name becomes "name (2)"; the page's own token location (`oc_oAuth.user:`) is unchanged.
 - **Tests:** `tests/test_downloads_to_drive.py`.
+
+### DRIVE-7d Files listed and read for a thin client's web browser (P219)
+
+- **What and why:** the Desk's "Add a file from Drive" (the Web app on thin clients) asks our Drive page script
+  (`integrations/drive/workspace.js`, `webFiles` and `webFile`) for the person's spaces, a folder's contents and a
+  file's bytes, with the person's own sign-in token, reading only. It relies on Graph `/graph/v1.0/me/drives`
+  (`driveType` `personal` and `project`, a disabled space marked by `root.deleted`), WebDAV `PROPFIND` with `Depth: 1`
+  under `/dav/spaces/<id>/<path>` (`d:resourcetype`, `d:getcontentlength`, `oc:size`, `oc:name`; the folder itself is
+  one of the answers and is left out by its address) and `GET` of a file. Downloads use DRIVE-7a unchanged.
+- **Upgrade:** **re-check** on the test site with a made-up person on a thin client (or a browser marked with
+  `?thinclient=1` and a stand-in helper): Personal and a project space are listed, a folder opens, a file is read and
+  a file over the limit is refused with `too-large`.
+- **Tests:** `tests/test_desk_web_app.py`.
 
 ### DRIVE-7b A Drive file resolved and read as a stream for our own link page (P181, P182)
 
@@ -2676,8 +2735,11 @@ Made against: 3.4.2.
   **Re-check.**
 - **REDIS-1** Redis: broker with `--appendonly yes`; restore runs `FLUSHALL`. **None.**
 - **NGINX-1** nginx: our own full `nginx.conf` for the identity gateway and invitation
-  companion (Docker DNS `127.0.0.11`) and the website `default.conf` (the website on `1.30.8-alpine` since
-  P163, 2 December 2026, re-checked on the test site). **Re-check** (low).
+  companion (Docker DNS `127.0.0.11`), the thin clients' settings server (`settings-nginx.conf`, with the
+  support-report upload) and the sign-in gate (`stream` pass-through), and the website `default.conf`. All five on
+  `1.30.9-alpine` since P202, 10 December 2026 (the website was on `1.30.8-alpine` since P163): re-checked on the
+  test site (configuration test, the report upload and its refusals, a connection through the gate, the
+  invitation page's health check, the gateway's TLS start, the website's pages). Keep the Alpine variant: the health checks use `wget`, which the Debian image lacks. **Re-check** (low).
 - **MONITORING-1** Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor
   (`integrations/monitoring/observability/compose.yml`): pinned and, since P91, in
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
@@ -2713,6 +2775,18 @@ Made against: 3.4.2.
   `X-Forwarded-Host`. `tools/sso_proxy_trust.py`, `tools/prepare_auth_bridge.py`.
 - **Upgrade:** **re-apply** if Coolify resets the proxy (private PROXY-P2).
 - **Tests:** `tests/test_sso_proxy_trust.py`, `tests/test_rebuild_templates.py`.
+
+### PROXY-4b Relay source trusted for the forwarded header and kept out of the admin networks (P169)
+
+- **What and why:** the test site is relayed from the production proxy, which forwards over HTTP. Traefik on
+  the test VM must trust the relay's `X-Forwarded-For` so the `private-admin` allow list evaluates each
+  visitor's real address, and the relay's own source address must be excluded from `admin_networks` so it can
+  never grant admin on a request with no forwarded header. `tools/prepare_ingress.py` carves every declared
+  `proxy_protocol_trusted_ips` source out of `admin_networks` and refuses a relayed host that declares no relay
+  source; `tools/coolify_proxy_hosts.py` sets the entry point's `forwardedheaders.trustedips` from the same
+  profile field. Without this, admin routes were reachable from the internet through the relay.
+- **Upgrade:** **re-check** when the relay or the entry-point trust flag changes, or on a major Traefik upgrade.
+- **Tests:** `tests/test_rebuild_templates.py` (`test_relay_source_is_carved_out_of_the_admin_networks`).
 
 ### PROXY-5 Traefik v3 syntax and internal services
 
@@ -2885,33 +2959,324 @@ Added 29 November 2026 with P87, against Frigate 0.18.3 (source read at tag `v0.
 Added 2 December 2026 with P166 (trial), against Debian 13 (trixie) at snapshot `20261201T000000Z`: live-boot,
 Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same Debian release.
 
-### THINCLIENT-1 The image relies on live-boot's `fetch=`, Chromium's managed policies and cage's console lock
+### THINCLIENT-1 The image relies on live-boot's `toram` start from a stick, Chromium's managed policies and cage's console lock
 
 - **What and why:** the thin client is a Debian system loaded whole into memory (P166). It relies on: live-boot's
-  `boot=live fetch=<http address>` downloading the squashfs in the start-up image (its initramfs hook bringing the
-  network up and a `wget`); Chromium reading `/etc/chromium/policies/managed/*.json` (`URLBlocklist`,
-  `URLAllowlist`, `DeveloperToolsAvailability`, `ExtensionInstallBlocklist` and the rest in `thinclient.py`); cage
+  `boot=live toram live-media-path=/live` finding the squashfs on the stick's or the desktop option's system slot and
+  copying it into memory in the start-up image (until 7 December 2026 also `fetch=<http address>`, the retired network
+  boot); Chromium reading `/etc/chromium/policies/managed/*.json` (`URLBlocklist`,
+  `URLAllowlist`, `DeveloperToolsAvailability`, `BlockExternalExtensions` and the rest in `thinclient.py`); cage
   not allowing a switch to a text console unless started with `-s`; Chromium's phone sign-in (caBLE) over BlueZ;
   `lpadmin -m everywhere` creating a driverless queue.
 - **How:** `integrations/thinclient/` (`thinclient.py`, `customize.sh`, `rootfs/`, `templates/`).
 - **Upgrade:** **re-check** at every move of `debian.snapshot` to a new Debian release, and at every image build:
-  `qemu_netboot_test.sh` (BIOS and UEFI) must show the image fetched, the kiosk started and both printer queues;
+  `qemu_stick_test.sh` (Secure Boot on) must show the stick started, the system loaded, the kiosk started and both printer queues;
   the screenshot must show only the browser. **Silent:** a policy renamed in Chromium stops applying without an
   error (the browser opens pages it should block): check that a host outside `allowed_hosts` shows "blocked by
   administrator". A cage release that changes its console default would open a way out: read cage's release
-  notes for `-s` and VT handling.
-- **Tests:** `tests/test_thinclient.py`; the virtual-machine boot in `qemu_netboot_test.sh`.
+  notes for `-s` and VT handling. **Replaced 11 December 2026 (P219):** cage is retired; the console lock and the
+  kiosk window now rely on sway (THINCLIENT-10).
+  **Silent (P194, 11 December 2026):** since Chromium 147 the blocklist's `*` no
+  longer covers the browser's own pages; we block each internal scheme (`chrome://*`, `chrome-untrusted://*`,
+  `devtools://*`, `view-source:*`) and the shortcuts' pages by name, and allow `chrome://print`,
+  `chrome-untrusted://print` and the PDF viewer by name. At every Chromium move, re-check on the test VM with the
+  kiosk's policy (the internal-pages check: Ctrl+H, Ctrl+J, Ctrl+Shift+Delete, Ctrl+Shift+O and `chrome://settings`
+  must show "This page is blocked"; Ctrl+P must show the preview; Ctrl+N must leave no second window, while a Desk
+  pop-up stays: the consent extension tells them apart by `chrome.windows` type "normal" with no opener tab). A later Chromium that narrows the scheme entries,
+  or renames the print preview pane, would reopen the pages or break printing without an error.
+- **Tests:** `tests/test_thinclient.py`; the virtual-machine boot in `qemu_stick_test.sh`.
 
-### THINCLIENT-2 dnsmasq answers only the network boot, never with addresses
+### THINCLIENT-2 dnsmasq answers only the network boot, never with addresses (retired 7 December 2026)
 
-- **What and why:** the office router keeps handing out addresses (owner, 2 December 2026: the ISP's router stays
+- **Retired (owner, 7 December 2026):** network boot was built, tried out and retired; the USB stick and the UEFI desktop
+  option replace it. The boot service is gone from its host, the templates from the module, and dnsmasq and iPXE are
+  "retired" in the open-source list. Nothing is left to re-apply or re-check; the entry stays as the history.
+- **What and why (as it was):** the office router keeps handing out addresses (owner, 2 December 2026: the ISP's router stays
   untouched); the boot server's dnsmasq runs in proxy-DHCP mode (`dhcp-range=<network>,proxy`) and serves TFTP for
   the two iPXE files only. It relies on dnsmasq's proxy mode, its `pxe-service` answers and the `iPXE` user class
   to tell the first and second stage apart.
-- **How:** `integrations/thinclient/templates/dnsmasq-thinclient.conf.template`, rendered by `thinclient.py`, run as
-  its own instance (`thinclient-dnsmasq.service`).
-- **Upgrade:** **re-check** with `qemu_netboot_test.sh` after a dnsmasq upgrade on the boot server. **Loud** when
-  the boot answer breaks (PCs do not start); the proxy-only rule is checked by the unit tests.
+- **How (as it was):** `dnsmasq-thinclient.conf.template`, rendered by `thinclient.py`, run as its own instance
+  (`thinclient-dnsmasq.service`); removed from the module on 7 December 2026.
+- **Upgrade:** none (retired). It was a **re-check** with the network-boot virtual test after a dnsmasq upgrade.
+
+### THINCLIENT-3 Chromium loads our consent extension from the command line and lets only it use native messaging
+
+- **What and why (P194, owner, 7 December 2026):** the support screen needs the person's consent, and the prompt is
+  drawn over the page by our own extension. It relies on Chromium's `--load-extension` for an unpacked extension (still
+  allowed in Debian's unbranded Chromium; the feature `DisableLoadExtensionCommandLineSwitch` is switched off in the
+  flags so a later default does not drop it), the manifest's `key` giving a fixed extension identity, the managed
+  policy `BlockExternalExtensions` (extensions placed by other programs are refused) with `ExtensionInstallAllowlist
+  [that identity]`, and
+  `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
+- **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
+  `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
+  `tcsettings.chromium_flags` and `chromium_policy`.
+- **Upgrade:** **re-check** after every Chromium update in the image: the prompt still shows over the Desk, Accept and
+  Decline answer, the banner's End now ends the session. **Loud** when it breaks: no prompt means every support request
+  is refused (unanswered), never shown without consent. If Chromium drops `--load-extension` for unbranded builds too,
+  the extension moves to a forced install from a local update address (policy `ExtensionInstallForcelist`).
+  **Silent (P194, 11 December 2026):** Chromium 156 refuses every `--load-extension` while the policy has
+  `ExtensionInstallBlocklist ["*"]` ("Loading of unpacked extensions is disabled by the administrator"; also with
+  `ExtensionSettings` "*" blocked or `ExtensionAllowedTypes`), so that entry was replaced by
+  `BlockExternalExtensions`. Re-check at every Chromium update: the extension's worker runs (the test container's
+  extension check), an external extension file and a CRX from a page are refused. **Not tried on a real boot yet.**
+
+### THINCLIENT-4 wayvnc serves the screen on a private socket only, behind our consent gate
+
+- **What and why (P194, owner, 7 December 2026):** wayvnc has no accept prompt of its own, so it never listens on the
+  network: `thinclient-vnc-gate` holds the port and starts wayvnc (`--unix-socket`) as the kiosk user only after the
+  person accepts, then joins the two. It relies on wayvnc's Unix-socket mode.
+- **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc`, `thinclient-vnc-gate`.
+- **Upgrade:** **re-check** after a wayvnc update: an accepted session shows the screen. **Loud** when it breaks (the
+  gate logs "accepted, but the screen could not be shared").
+
+### THINCLIENT-5 Chromium's Local Network Access policy lets our own sites call the sign-in gate
+
+- **What and why (P193, owner's HP, 10 December 2026):** with the sign-in gate, a thin client's `/etc/hosts` sends the
+  sign-in host to the gate's private-network address (100.64/10). Chromium's Local Network Access blocks a page loaded
+  from a public address from calling a private one unless the page is allowed; a top-level page change is not blocked.
+  So signing in worked, but the Drive's own sign-in page, which fetches the sign-in service's discovery document in the
+  background, showed "We're having trouble connecting to the login service". The managed policy
+  `LocalNetworkAccessAllowedForUrls` lists our allowed hosts (`https://[*.]<host>`), and nothing else.
+  Chromium 156 also blocks a frame of an allowed site unless its parent page delegates the permission (the Drive and
+  the DMS are frames of the Desk, 11 December 2026); `LocalNetworkAccessPermissionsPolicyDefaultEnabled: true` makes
+  those frames count as allowed, still only for the listed sites.
+- **How:** `tcsettings.chromium_policy` (`integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py`).
+- **Upgrade:** **re-check** after every Chromium update in the image, on a thin client with the gate: the Drive's
+  sign-in page opens the sign-in service. **Silent** if Chromium renames the policy (the Drive shows the error again):
+  look for the policy in `chrome://policy` on a test boot. If Chromium starts to treat 100.64/10 as public, the policy
+  is no longer needed but stays harmless. The same for `LocalNetworkAccessPermissionsPolicyDefaultEnabled`: the Drive
+  and the DMS opened in the Desk show the errors again if Chromium drops it.
+- **Tests:** `tests/test_thinclient.py` (the policy's list); the Drive's sign-in through the gate on the test site.
+
+### THINCLIENT-6 Debian's signed grub reads and writes the desktop's boot state on its FAT32 partition
+
+- **What and why (P195, owner, 10 December 2026):** an office desktop keeps two system slots on its `TC_DATA`
+  partition and grub's state file `TC_DATA/grubenv`, as the stick does on its own boot partition. It relies on Debian's
+  signed grub (`grubx64.efi.signed`) having `search --fs-uuid`, `load_env -f` and `save_env -f` built in, `save_env`
+  writing a 1024-byte file in place on FAT32, and live-boot taking the last `live-media-path=` on the command line.
+- **How:** `integrations/thinclient/templates/desktop-grub.cfg`, `build_desktop.sh`; the installers write the state
+  file and the partition's ID.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (the signed grub comes from it): the desktop's virtual
+  PC starts slot B after an update and falls back to slot A when slot B is damaged. **Loud** if `save_env` stops
+  working (the trial never counts down and the PC keeps starting a broken slot): the virtual test shows it.
+
+### THINCLIENT-7 Debian's signed grub finds every system for the desktop menu, and starts other systems' loaders
+
+- **What and why (P218, owner, 10 December 2026):** the installed PC's menu searches, at each start, every partition
+  with an `\EFI` folder for Windows Boot Manager and other systems' loaders, instead of one fixed Windows line. It
+  relies on Debian's signed grub (`grubx64.efi.signed`) having built in: the device wildcard `(*)` and the file
+  wildcard `$dev/EFI/*` in `for` loops, `probe --label`, `regexp --set`, `menuentry --id` with extra arguments reaching
+  the entry as `$2` and `$3`, `chainloader` of another vendor's shim or grub with Secure Boot on (the shim's protocol
+  checks it), and `load_env` reading our `menu_seconds` and `menu_default` from `TC_DATA/grubenv` (written by
+  `thinclient-stick menu`).
+- **How:** `integrations/thinclient/templates/desktop-grub.cfg`; `rootfs/usr/local/sbin/thinclient-stick` (`menu`).
+- **Upgrade:** **re-check** at every move of `debian.snapshot`, on the desktop's virtual PC with Secure Boot on and a
+  second system on the disk: the menu lists it and starts it. **Silent** if a wildcard or `regexp` stops working (the
+  menu shows only the thin client, which still starts): the virtual test shows it. **Tried** on 11 December 2026 with
+  Debian's signed grub 2.12-9+deb13u4 in the virtual PC (OVMF, Secure Boot on, Microsoft's keys): the menu listed
+  "Windows" and "ubuntu" from `\EFI\Microsoft\Boot\bootmgfw.efi` and `\EFI\ubuntu\shimx64.efi`, left out `\EFI\BOOT`
+  and our own folders, and chainloaded a Microsoft-signed loader; a real Windows Boot Manager was not tried. grub has
+  one set of variables: the search must not reuse the thin client line's (`tests/test_thinclient_install.py`).
+- **Tests:** `tests/test_thinclient_desktop.py`, `tests/test_thinclient_install.py` (the script's shape and settings).
+
+### THINCLIENT-8 The stick's TC_INSTALL partition relies on GPT attribute 60 and on live-boot's medium mount
+
+- **What and why (P218, owner, 10 December 2026):** every stick carries the install bundle on partition 6, TC_INSTALL
+  (FAT32, GPT type basic data). It relies on Windows honouring GPT attribute 60 (read-only) on a removable disk so the
+  drive is shown read-only, and on Linux ignoring it (our own refresh writes it; the attribute is lifted and set again
+  around the write, with `sgdisk -A`). It relies on `sgdisk -e` moving the backup GPT header to the disk's end and on
+  `sgdisk -n` with explicit sectors to add partition 6 to a stick in use without touching the others, and on
+  `partx -a` making the new partition known while the stick is in use. The install mode relies on live-boot mounting
+  the started system's partition at `/run/live/medium` (to tell the stick from the PC's disks) and on systemd's
+  `systemd.unit=` and `ConditionKernelCommandLine=` (to start only the install program).
+- **How:** `integrations/thinclient/build_stick.sh`, `rootfs/usr/local/sbin/thinclient-stick` (`install`),
+  `rootfs/usr/local/sbin/thinclient-install`, the `thinclient-install` and `thinclient-stick-install` units.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (gdisk, util-linux, live-boot, systemd come from it) on
+  the stick's virtual PC: a stick built without partition 6 gets it after an update; the install mode lists a blank
+  virtual disk and installs on it. **Re-check** after a Windows feature update: the TC_INSTALL drive opens read-only.
+  **Loud** if `partx -a` or `sgdisk` fail (the journal says so and the stick works on); **silent** if Windows stops
+  honouring attribute 60 (the drive becomes writable; the checksums still protect the installers).
+- **Tests:** `tests/test_thinclient_install.py`.
+
+### THINCLIENT-9 The Web app's browser relies on Chromium's policy folder, its URL filter and systemd's sandbox
+
+- **What and why (P219, owner, 10 December 2026):** the Web app is a second Chromium for a few outside sites, as its own
+  user, that must never get the Desk's policy, session or network. It relies on: Chromium on Linux reading managed
+  policy from the one folder `/etc/chromium/policies/managed/` (the sandbox binds `/etc/thinclient-web/policy` over
+  it); the URL filter's format (a host without a leading dot covers its subdomains; since Chromium 147 `*` no longer
+  covers `chrome://` pages, so they are listed); `LocalNetworkBlockedForUrls` and `LoopbackNetworkBlockedForUrls`
+  (Chromium 146 and later) taking `*`; `--app` giving a window with no address bar or tabs; `--load-extension` with a
+  fixed identity (`key`) for our Web extension, which Chromium loads only while `ExtensionInstallBlocklist` has no `*`
+  entry; `AlwaysOpenPdfExternally`, `DownloadDirectory`, `ForceEphemeralProfiles`;
+  a second Chromium process with the same profile handing an address to the running one (`nsenter` into the sandbox);
+  Chromium following `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` for its crash reports, cache and certificate
+  store (set into the profile: the home folder is not writable, and without them Chromium 156 stops at start with
+  crashpad's "--database is required", found on the virtual PC on 11 December 2026). On the systemd side: `BindPaths` into an empty `/home` (`ProtectHome=tmpfs`), `InaccessiblePaths`,
+  `DeviceAllow=char-drm`, `IPAddressDeny`/`IPAddressAllow`, and nftables' `meta skuid` in the output hook.
+- **How:** `tcsettings.web_policy` and `web_flags`, `rootfs/etc/systemd/system/thinclient-web.service`,
+  `rootfs/usr/local/bin/thinclient-web-browser`, `rootfs/usr/share/thinclient/web-extension/`,
+  `rootfs/usr/local/lib/thinclient/tcweb.py` (`firewall_rules`), `thinclient-web-ctl` (`open_url`).
+- **Upgrade:** **re-check** after every Chromium update and every move of `debian.snapshot`, on the virtual PC:
+  `chrome://policy` in a test image shows only the Web policy in the Web browser; a page outside the list is blocked;
+  `chrome://settings` is blocked; a download lands in the handover folder; a fetch to this machine or the office
+  network fails; the extension closes Ctrl+N and Ctrl+T windows. **Silent** if Chromium reads another policy folder
+  (the Web browser would get no policy or the kiosk's): the re-check above is the only guard.
+  **Not tried on a real boot yet.** First run on the test VM's virtual PC on 11 December 2026 (with sway,
+  THINCLIENT-10): the policy, the URL filter, the firewall and the sandbox held; the browser needed the XDG folders
+  above; the extension did not load (Chromium refuses every unpacked extension while `ExtensionInstallBlocklist` holds
+  `*`), so its Ctrl+N and Ctrl+T rule did not apply. The owner dropped that entry on 11 December 2026 (P194's pull
+  request #325 for the kiosk, this entry for the Web browser): the Web policy has `BlockExternalExtensions` and no
+  `*` blocklist, and the virtual PC showed the extension running under it, the extensions page blocked and a site's
+  CRX not installed.
+- **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text).
+
+### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context and swaybar
+
+- **What and why (P219; sway chosen by the owner, 11 December 2026, in place of cage):** the Desk and the Web app run on
+  two workspaces of one sway, and the Web browser must not be able to see or drive the Desk. Against the Debian 13
+  packages sway 1.10.1-2 (with swaybar), swayidle 1.8.0-1, swaybg 1.2.1-1 and libwlroots-0.18 0.18.2-3, it relies on:
+  - `sway --config FILE` reading only that file, and the commands in it (`xwayland disable`, `swaynag_command -`,
+    `default_border none`, `focus_on_window_activation none`, `floating_modifier none`, `tiling_drag disable`,
+    `workspace desk output *`, a `bar` with `mode invisible`, `modifier none` and `status_command`);
+  - sway switching consoles only on the `XF86Switch_VT_1` to `_12` keysyms (`sway/input/keyboard.c`), so
+    `xkb_options srvrkeys:none` (plain F1 to F12 under Ctrl+Alt) closes the way to a text console; no other built-in
+    key does anything without a binding;
+  - libxkbcommon taking `XKB_DEFAULT_LAYOUT` and `_VARIANT` from the environment for what the configuration leaves
+    empty (sway creates its xkb context without `XKB_CONTEXT_NO_ENVIRONMENT_NAMES`);
+  - `SWAYSOCK` from the environment as the IPC socket's place when nothing is there (`sway/ipc-server.c`), and the
+    i3 IPC messages `RUN_COMMAND`, `GET_WORKSPACES`, `GET_TREE` and `SUBSCRIBE` to `window` events, with each window's
+    `pid` (from the client socket's credentials) and `fullscreen_mode`; `bar <id> mode dock|invisible` at run time;
+  - `wp_security_context_manager_v1` (wayland-protocols staging): sway hides from a client on such a socket
+    screencopy, export-dmabuf, data-control, foreign-toplevel, virtual keyboard and pointer, layer-shell, session lock,
+    shortcut inhibiting, input method, output management and the security-context manager itself
+    (`sway/server.c` `is_privileged`, 1.10.1), and keeps accepting on the socket after the registering client leaves
+    until the close fd hangs up;
+  - sway avoiding `wayland-0` (its main socket is `wayland-1` as a rule), found by `tcwindow.wayland_display` and
+    `thinclient-vnc` in the kiosk user's runtime folder;
+  - swaybar's i3bar protocol with `click_events` (`thinclient-web-bar`), and swayidle's `timeout` and `resume` hooks;
+  - wlroots choosing its renderer itself on real PCs, and `WLR_RENDERER=pixman` drawing with the processor in the
+    virtual PC (`boot.software_render`, test images only).
+- **Known limits:** sway 1.10.1 has no window criteria for the security context, so windows are placed by the user
+  their process runs as (`tcwindow.Sway.place`), after they appear; a window is moved within a moment, not before it
+  maps. The Debian 13 wlroots carries CVE-2026-121604 (an out-of-bounds read in its Xwayland window manager, fixed in
+  0.20.2, open in 0.18.2-3): it needs X11 clients, and the image has no Xwayland (`xwayland disable`; `customize.sh`
+  stops the build if the package is installed).
+- **How:** `rootfs/usr/share/thinclient/sway/config`, `rootfs/etc/systemd/system/thinclient-kiosk.service`,
+  `rootfs/usr/local/lib/thinclient/tcwindow.py` (`Sway`, `SwayIPC`), `rootfs/usr/local/lib/thinclient/tcwayland.py`,
+  `rootfs/usr/local/sbin/thinclient-web-bar`, `thinclient-web-ctl` (`seat`), `thinclient.py` (`CORE_PACKAGES`,
+  `COMPOSITOR`, `boot.software_render`), `customize.sh`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes sway, swayidle, swaybg or wlroots, and at a
+  move to a new Debian release, on the test VM's virtual PC: Ctrl+Alt+F1 to F12 do nothing; no key switches workspaces
+  or ends sway; the bar shows on the Web workspace only; in the Web browser, a screenshot tool and a fake-input tool
+  run through its socket find no screencopy or virtual-keyboard global (`wayland-info`), while the support screen's
+  wayvnc still works; a Web window asking for full screen is put back. Read sway's release notes for changes to
+  `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling and the bar commands. **Silent:** a sway that showed a
+  privileged global to sandboxed clients would let the Web browser capture or drive the Desk with no error: the
+  `wayland-info` check is the only guard. Advisories: security-tracker.debian.org (sway, swayidle, swaybg, wlroots) and
+  OSV (`Debian:13`), recorded in the release record.
+- **Tests:** `tests/test_thinclient_sway.py` (the configuration has no bindings, the unit, the packages, the IPC and
+  Wayland wire protocols against fakes, window placement, the bar); `tests/test_thinclient_web.py` (the socket's life
+  in the session, idle from the last input).
+
+### THINCLIENT-11 The stick's BIOS loader is written by hand, and the image check takes over live-boot's media check
+
+- **What and why (P221, owner, 11 December 2026):** every stick also starts BIOS PCs, and every start checks the slot's
+  system against its signed list. It relies on GRUB's i386-pc start code (`boot.img`) keeping the sector of core.img
+  at offset 0x5c, the boot drive at 0x64 and the drive check at 0x66, and on `diskboot.img` keeping its list of sectors
+  in the last 12 bytes of its sector (start, count, segment 0x820), as `grub-bios-setup` writes them (GRUB 2.12). It
+  relies on live-boot reading every file in `/usr/lib/live/boot` in name order and calling `Verify_checksums` with the
+  mounted medium before the system image is used (`9990-main.sh`): our `0031-thinclient-verify` comes after live-boot's
+  `0030-verify-checksums` and replaces that function. It relies on the protective MBR keeping GRUB's start code in its
+  first 440 bytes with the partition table untouched.
+- **How:** `integrations/thinclient/build_stick.sh`, `templates/stick-grub.cfg`,
+  `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/usr/local/lib/thinclient/tc-verify-slot`,
+  `rootfs/etc/initramfs-tools/hooks/thinclient-verify`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes grub-pc-bin (the offsets above; a BIOS
+  virtual PC, `qemu_stick_test.sh --bios`, starts the kiosk) or live-boot (the function name and the step's place: the
+  console says "Image check, slot A: verified"). **Loud** if the BIOS loader breaks (a BIOS PC does not start; UEFI PCs
+  are not touched); **silent** if live-boot stops calling `Verify_checksums` (the check no longer runs: the support
+  report's `system:` line then says the check did not run).
+- **Tests:** `tests/test_thinclient_verify.py`; the BIOS and UEFI virtual PCs in the pull request.
+- **By update (12 December 2026, with THINCLIENT-12):** core.img and the modules in `EFI/debian/i386-pc` are refreshed
+  from an update's boot set (`thinclient-stick`'s `bios_loader`); on a GRUB upgrade re-check that the patched core.img
+  still fits partition 7 (sectors 34 to 2047) and that a BIOS virtual PC starts after a boot-file update
+  (`tests/test_thinclient_boot_files.py` covers the write).
+
+### THINCLIENT-12 Debian's signed grub tries a new menu, and our checks of shim and grub follow the firmware's rules
+
+- **What and why (P222, owner, 11 December 2026: "do you think this could be our last build"):** updates bring the
+  stick's and the desktop's boot files. It relies on Debian's signed grub having built in `regexp --set` on `$cmdpath`,
+  `load_env -f` and `save_env -f` on FAT32 (as THINCLIENT-6), `source` of a menu file from our own folder, and `-f`
+  tests, so the small first menu file (`templates/stick-loader.cfg`, `templates/desktop-loader.cfg`) can try a new
+  menu for two starts and fall back. Before new binaries go in it relies on the firmware's rules as UEFI and shim
+  define them: the `db`, `dbx` and `SbatLevelRT` variables in `/sys/firmware/efi/efivars` (EFI signature lists; shim's
+  SBAT CSV), the PE `.sbat` and `.vendor_cert` sections of shim and grub, the Authenticode hash, and `sbverify`
+  (sbsigntool) to check a signature against a certificate. On a stick it relies on firmware starting only
+  `\EFI\BOOT\BOOTX64.EFI` from removable media, so the swap of shim is the one step without a way back.
+- **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`boot`, and the move to current in
+  `good`), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg`, the `tc_boot=` word in both menus,
+  `build_stick.sh` (`boot.tar`, the layout under `EFI/thinclient/boot/`), `stick_manifest.py` (the "boot" entry), the
+  `thinclient-stick-boot` units; `sbsigntool` in the image.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (shim-signed, grub-efi-amd64-signed and sbsigntool come
+  from it) on the stick's virtual PC with Secure Boot on: an update that changes grub and the menu is tried, becomes
+  current and starts again; a broken menu falls back by itself; a changed grub is refused. **Re-check** when Debian
+  moves shim to Microsoft's 2023 CA: the check must keep the old shim on a PC whose `db` has only the 2011 CA. **Loud**
+  if a check cannot run (the binaries are kept and the journal says why); **silent** if grub's `source` or `regexp`
+  change behaviour (the menu falls back to `current/` or `prev/`): the virtual test shows it.
+- **Tried** on 12 December 2026 in the virtual PC (OVMF, Secure Boot on, Microsoft's keys) with Debian's signed shim
+  16 and grub 2.12-9+deb13u4 (SBAT grub 7), taking grub 2.12-9 (SBAT grub 5) by update: staged, made current, started.
+  Debian's shim names `.vendor_cert` through the COFF string table (a long section name): read it from there.
+- **Tests:** `tests/test_thinclient_boot_files.py`; the virtual-PC run is in the pull request.
+
+## Headscale (private network control server)
+
+Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
+read from the trial server that day).
+
+### HEADSCALE-1 The Devices page relies on Headscale's REST API
+
+- **What and why:** administrators see and manage the private network's devices from the Desk (P196; owner,
+  7 December 2026). It relies on: `GET /api/v1/node` (`id`, `givenName`, `name`, `user.name`, `tags`,
+  `ipAddresses`, `online`, `lastSeen`, `expiry`); `POST /api/v1/auth/register` with `{user, authId}` answering
+  `{node}`; `POST /api/v1/node/{id}/tags` with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`;
+  `DELETE /api/v1/node/{id}`; `GET /api/v1/user`; `POST /api/v1/preauthkey` with `{user (id), reusable, ephemeral,
+  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`.
+- **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
+  code: `hskey-authreq-` plus the code without spaces), `api.py`.
+- **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,
+  remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
+  register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
+- **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
+## FusionPBX and FreeSWITCH (office phone system)
+
+### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)
+
+- **What and why:** FusionPBX has no official image; its official installer sets up the VM. We pin it and every
+  source it clones, and close what it opens: `integrations/pbx/install.sh` sets the installer's options from
+  `integrations/pbx/pbx-lock.json`, adds a checkout of our pinned commit after each of its `git clone` lines
+  (FusionPBX, FreeSWITCH, libks, sofia-sip, spandsp), makes the administrator's password itself (root-only file,
+  never printed; the installer prints it), removes SNMP (started with the community "public"), and replaces the
+  installer's firewall (SIP, call audio and the admin page open to anyone) with `pbx-firewall.sh` (office network
+  and tailnet only); `harden.sh` also replaces the event socket's well-known
+  password "ClueCon" and makes FusionPBX's settings file (database password) 640 instead of world-readable.
+- **How:** `integrations/pbx/install.sh`, `harden.sh`, `pbx-firewall.sh` (README "Our changes to the installer"),
+  `tests/test_pbx.py`.
+- **Upgrade:** **re-apply** at every new installer commit: the script stops when a clone or checkout line it
+  changes differs from the reviewed one (**loud**). Re-check that the installer has not added a new open port or
+  service (**silent**: compare its `iptables.sh` and `install.sh`).
+- **Upstream:** none yet. A pinned-version option in the installer would retire most of this.
+
+### PBX-2 Sign-in through authentik with FusionPBX's OpenID Connect app (P167)
+
+- **What and why:** people sign in to the admin page through single sign-on; the local `admin` stays as the
+  backup door. Uses FusionPBX's OpenID Connect app (pinned commit) with its generic plugin, named "microsoft"
+  (`integrations/pbx/enable_sso.sh`); a test client made by `authentik_test_client.py`. It relies on the app's
+  settings names (`open_id` category, `microsoft_*`), the discovery document, and a FusionPBX user with the same
+  e-mail address; groups are not mapped. Known limits: no PKCE or nonce, the ID token's signature is not checked
+  (the token comes over a direct TLS connection), sign-out does not end the sign-in service's session, and the
+  button reads "Sign in with Microsoft". Results: `integrations/pbx/README.md`, "Trial results".
+- **Upgrade:** **re-check** sign-in, the group-to-role mapping and sign-out at every FusionPBX upgrade (**silent**).
 
 ## Retired
 
@@ -2991,6 +3356,10 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   first join over the internet; what a node may reach is Headscale's policy.
   `deployment/config/proxy/cloud-headscale.yaml`, rendered by `integrations/headscale/render.py` (host, address,
   certificate resolver from the profile).
+- **Also (P194, 7 December 2026):** with the profile's `settings_port`, a second router on the same host for
+  `/thinclient/settings/` only (priority 1000, above the Headscale router), forwarding to the read-only nginx of
+  `integrations/headscale/settings.compose.yml` on port 8086. Since 9 December 2026 (owner) the same router also
+  takes `/thinclient/updates/`, the sticks' signed updates served by that nginx.
 - **Relies on:** Traefik passing the Tailscale control protocol's upgrade requests (`/ts2021`) and long-lived
   connections through unchanged (checked on the test host through two proxies, 7 December 2026).
 - **Upgrade:** **re-check** on a Traefik or Coolify upgrade: `https://<vpn host>/health` answers 200 and a node can
@@ -3004,8 +3373,11 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   redirect to `https://<desk>/place_holder#<application>:<path>` (`redirectRegex`,
   `noop@internal`). Inside the Desk a browser sends `Sec-Fetch-Dest: iframe`, so the frames are not
   touched; programs send no such header.
-- **How:** `tools/prepare_ingress.py` (`desk_only`), profile key `apps_only_inside_desk`
-  (default on).
+- **How:** `tools/prepare_ingress.py` (`DESK_ONLY`, `desk_only_rule`), profile key `apps_only_inside_desk`
+  (default on), for the test site; on production the same routers in `deployment/production/drive.traefik.yaml`,
+  `dms.traefik.yaml` and `mail.traefik.yaml` (8 December 2026: until then the rule was on test only). Production's
+  business-system pages (`/desk`, `/insights` opened on their own) are not covered yet: the ERP's production route is
+  not a repository file.
 - **Relies on:** Traefik v3's `Header` and `PathRegexp` matchers; browsers sending
   `Sec-Fetch-Dest` (all current ones do); each application's page addresses as listed there
   (ownCloud Web 12.5.0, Paperless-ngx 3.4.2, Bulwark Webmail 1.21.2, Frappe 16).
@@ -3013,7 +3385,8 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   that is not listed opens on its own (the rule fails open); an address that became an interface
   for programs must be taken off the list. Check a public share link, a sync client and webmail's
   pop-out window.
-- **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`).
+- **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`);
+  `tests/test_rebuild_templates.py::test_production_routes_keep_applications_inside_the_desk_like_the_test_routes`.
 
 - **The Desk's own search, focused with "/" (P31; owner, 2 December 2026; made against Frappe 16.60.2):** the earlier
   custom "Command" field was removed; ERPNext's own search bar is unchanged. `public/slash-search-20261202.js` adds a

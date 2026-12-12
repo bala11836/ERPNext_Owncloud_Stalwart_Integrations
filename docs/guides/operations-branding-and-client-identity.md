@@ -19,6 +19,9 @@ automatically.
 2. In the private runtime profile: `company_logo` (an SVG), `company_favicon_dir` (all seven files: `favicon.svg`,
    `favicon-16.png` … `favicon-512.png`; an incomplete set is refused), `website_title`, `website_name`.
 3. The phone app: its name and app ID through its brand settings (default **UNformat ERP**, `in.unformat.erp`).
+   The deployment's own name, `brand_name` (P206), goes in two private profiles: the thin-client build profile (the
+   boot menu and the PC's boot entry) and the sign-in text profile (the browser tab; the sign-in screen itself shows
+   only the logo and "Log in to continue"). See the thin-client README and `integrations/authentik/signin-text/`.
 4. Render the runtime and deploy, test site first. Every file reference carries `?v=<release commit>`.
 5. For the test site's own look, use its own settings (`erp_site_settings`), never shared code.
 
@@ -90,6 +93,7 @@ GitHub private address.
 |:--|:--|:--|
 | `company_logo`, `company_favicon_dir` | the Unformat files | operator, per deployment |
 | `website_title`, `website_name` | from `brand.json` | operator |
+| `brand_name` (P206): the thin client's boot menu and boot entry, the sign-in tab's title | `Unformat` (`brand.json` "name"); a letter or digit, then letters, digits, space, `. _ ( ) + -`, up to 32 | operator, in the thin-client build profile and the sign-in text profile (private) |
 | App name and app ID | UNformat ERP, `in.unformat.erp` | per deployment's brand settings |
 | Substring length for the identity check | 6 characters (`SUBSTRING_MIN`) | via pull request |
 

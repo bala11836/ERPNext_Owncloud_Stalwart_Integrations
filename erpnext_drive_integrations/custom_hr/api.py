@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
-from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, contract, domain, face_settings, handshake, request_log, service, teams
+from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, contract, domain, face_settings, handshake, late_save, request_log, service, teams
 
 
 def data(value):
@@ -163,8 +163,10 @@ def entry(name):
     fields+=['outside_fence','hr_confirmation_required','hr_confirmed_by','hr_confirmed_at']  # owner, 1 December 2026
     fields+=['checkout_outside_fence','captured_by_removed']  # Q5 and G4 (owner, 1 December 2026)
     fields+=['other_team_mark']  # P159: another team's worker, marked by a supervisor of their department
+    fields+=['outside_zones']  # P215: outside every zone of the site, kept for review
     result={f:doc.get(f) for f in fields}
     result['captured_by_name']=service.person_name(doc.captured_by)  # 3.5 (#225): who marked it, by name
+    result['captured_by_role_word']=service.role_word(doc.captured_by,doc.site)  # NM-1: and what they are there
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
     # Reject is always offered to a reviewer. There is no Return (owner, 1 December 2026): `can_return` stays in
@@ -218,11 +220,14 @@ def approvals(site,shift=None):
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
+        'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
     docs = query.orderby(entry_table.submitted_at).limit(200).run(as_dict=True)
-    service.with_names(docs)  # 3.5 (#225): `captured_by_name` beside `captured_by`
+    people = {}  # NM-1: every person a row shows, by name and role word, each person and site read once
+    for field in ('captured_by', 'verified_by', 'responsible_supervisor'):  # 3.5 (#225): `captured_by_name`
+        service.with_names(docs, field, cache=people)
     for doc in docs:
         doc.can_review = can_review(doc, user)
     return docs
@@ -239,7 +244,7 @@ def verifications(site):
         'site': site, 'state': 'Pending Verification', 'responsible_supervisor': ['in', supervisors],
     }, fields=['name', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'captured_by', 'revision'],
         order_by='submitted_at asc', limit=200)
-    return service.with_names(records)  # 3.5 (#225)
+    return service.with_names(records, site=site)  # 3.5 (#225); NM-1: the role word at this site
 
 
 # Request IDs (P103): every save answers with the ID the app sent. The calls that make an entry keep it on the entry;
@@ -347,8 +352,11 @@ def attendance_exception_review(name, cause=None, action_taken=None, state=None,
 
 @frappe.whitelist(methods=['POST'])
 def self_check_in(payload):
-    """Kept once per `request_id` (P157): a resend answers the full first answer with `repeated: true`."""
+    """Kept once per `request_id` (P157): a resend answers the full first answer with `repeated: true`. With a
+    send-only token (BG-1b) only a check-in taken without signal (`offline: true`); else `send_only`."""
     payload = with_payload_id(payload)
+    from erpnext_drive_integrations.custom_hr import send_token
+    send_token.check_offline_check_in(payload)
     request_id = payload.get('request_id')
     if not isinstance(request_id, str) or not request_log.ID.fullmatch(request_id):
         return with_id(service.self_capture(payload), payload)  # refused there with its code (request_id_needed)
@@ -357,15 +365,33 @@ def self_check_in(payload):
 
 @frappe.whitelist(methods=['POST'])
 def self_correct(payload):
-    """Put a returned own check-in right and send it again (P122)."""
+    """Put a returned own check-in right and send it again (P122). A correction kept on the phone without signal and
+    sent later carries `made_at` and `clock_offset_s` (late_save; owner, 6 December 2026, OUT-1 item 3): refused
+    `too_old_to_save` past `late_save_max_days`; its location is judged against the time it was made."""
     payload = with_payload_id(payload)
-    return request_log.once('self_correct', payload.get('request_id'), lambda: service.self_correct(payload),
-                            payload.get('name'), content=payload)
+    from erpnext_drive_integrations.custom_hr import send_token
+    # BG-S6: sent with the send-only token, signed by the phone key when it was saved (`late_signed`,
+    # `late_signature`); the signature is never part of the request's content, whichever credential sends it (BG-S5).
+    send_token.check_late_signature('self_correct', payload, payload.get(send_token.LATE_SIGNED),
+                                    payload.get(send_token.LATE_SIGNATURE))
+    send_token.without_signature(payload)
+    made = late_save.stamp('self_correct', payload.get('request_id'), payload.get('made_at'),
+                           payload.get('clock_offset_s'))
+    return request_log.once('self_correct', payload.get('request_id'),
+                            lambda: service.self_correct(payload, made=made), payload.get('name'), content=payload,
+                            made_on_phone_at=made)
 
 
 @frappe.whitelist(methods=['POST'])
 def self_check_out(payload):
+    """With a send-only token (BG-S1) only a check-out taken without signal (`offline: true`), signed by the phone key
+    when it was taken (BG-S6, `late_signed`, `late_signature`); else `send_only`."""
     payload = with_payload_id(payload)
+    from erpnext_drive_integrations.custom_hr import send_token
+    send_token.check_offline_check_out(payload)
+    send_token.check_late_signature('self_check_out', payload, payload.get(send_token.LATE_SIGNED),
+                                    payload.get(send_token.LATE_SIGNATURE))
+    send_token.without_signature(payload)
     return request_log.once('self_check_out', payload.get('request_id'), lambda: service.self_checkout(payload),
                             payload.get('name'), content=payload)
 
@@ -384,7 +410,7 @@ def my_attendance():
     employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     if not employee:return []
     return frappe.get_all('Field Attendance Entry',filters={'employee':employee,'entry_type':'Self'},
-        fields=['name','site','shift','attendance_date','state','check_in_time','check_out_time','checkout_method','captured_offline','location_missing','revision',
+        fields=['name','site','shift','attendance_date','state','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_offline','location_missing','revision',
                 'review_remarks','attendance'],order_by='attendance_date desc, check_in_time desc',limit=100)
 
 
@@ -648,6 +674,27 @@ def phone_heartbeat(network=None):
     return presence.heartbeat(network)
 
 
+# The send-only token (BG-1b; owner, 6 December 2026): see send_token.py and docs/guides/device-and-presence.md.
+@frappe.whitelist(methods=['POST'])
+def send_token_issue():
+    """A send-only token for sending, while the phone is locked or the app closed, what the phone already made
+    (header `X-Unformat-Send-Token`). Only from the key phone's own app sign-in; replaces the person's live one.
+    Answers `token` (once; the server keeps only its digest), `header`, `expires_at`, `max_days` and `calls`.
+    Refusals: phone_only, key_suspended, key_check_unavailable, send_only."""
+    from erpnext_drive_integrations.custom_hr import send_token
+    require_user()
+    return send_token.issue()
+
+
+@frappe.whitelist(methods=['POST'])
+def send_token_revoke():
+    """End the send-only token: under the token itself that one, from a signed-in session every live one of the
+    person (the app calls it at sign-out). Answers `ended`."""
+    from erpnext_drive_integrations.custom_hr import send_token
+    require_user()
+    return send_token.revoke()
+
+
 # The kill switch (P183; owner, 4 December 2026): see kill_switch.py and docs/guides/phone-approvals.md.
 @frappe.whitelist(methods=['GET'])
 def my_sessions():
@@ -705,6 +752,19 @@ def admin_face_phones():
     from erpnext_drive_integrations.custom_hr import admin_tools
     require_user()
     return admin_tools.face_phone_list()
+
+
+@frappe.whitelist(methods=['GET'])
+def admin_request_trace(user=None, phone=None, limit=None, device=None):
+    """TR-1, for the admin's phone, read only: the newest app request outcomes of one person (`user`), or with `phone`
+    (a Field Face Phone name) that person's phone sign-ins; `device` (phone, tablet, qr, apple) keeps one device kind.
+    Answers `person` (`user`, `full_name`, `role_word`), `phone`, `device`, `items` (each `at`, `device`, `call`,
+    `code`, `http_status`, `request_id`, `app_version`; newest first), `count`, `limit` (default 50, at most 200)
+    and `keep_days`. No values, places or other people's names. Refusals: not_allowed, phone_only, person_needed,
+    not_found, phone_mismatch, device_invalid, limit_invalid."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    require_user()
+    return admin_tools.request_trace(user, phone, limit, device)
 
 
 @frappe.whitelist(methods=['GET'])

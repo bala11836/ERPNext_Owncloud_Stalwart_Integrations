@@ -1,0 +1,21 @@
+# The support screen (P194): the consent gate on the private-network address only. No screen is shared until the
+# person at the thin client accepts; the gate then starts wayvnc as the kiosk user on a private socket.
+[Unit]
+Description=Thin client support screen (VNC with the person's consent, private network only)
+After=thinclient-kiosk.service thinclient-tailnet.service thinclient-settings.service
+Wants=thinclient-tailnet.service
+# Never in the stick's install mode (P218): it must not open the stick's vault or use its identity.
+ConditionKernelCommandLine=!tc_mode=install
+ConditionKernelCommandLine=!tc_mode=remove
+
+[Service]
+ExecCondition=/usr/local/sbin/thinclient-tailnet enabled
+ExecStart=/usr/local/sbin/thinclient-vnc-gate
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectHome=read-only
+PrivateTmp=true
+
+[Install]
+WantedBy=graphical.target

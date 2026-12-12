@@ -465,11 +465,13 @@ def photo_url(doc):
 
 def file_permission(doc, ptype=None, user=None):
     """The `has_permission` hook of File: the photo of a sign-up request is read only through `detail`, by whoever
-    checks the identity; nobody opens it as a file, not even an admin in the Desk. Every other file: no opinion."""
+    checks the identity; nobody opens it as a file, not even an admin in the Desk. Every other file: True, which only
+    means "not refused here": Frappe 16 takes any falsy answer of a has_permission hook, None included, as a refusal
+    (permissions.has_controller_permissions), and a hook can never grant what the roles and File's own check do not."""
     if getattr(doc, 'attached_to_doctype', None) == DOCTYPE or (
             isinstance(doc, dict) and doc.get('attached_to_doctype') == DOCTYPE):
         return False
-    return None
+    return True
 
 
 # ---------- 1. the request (open to anyone) ----------
@@ -836,6 +838,11 @@ def check_enrolment(doc):
     remove_invitation(doc)
     save(doc)
     settle(doc)
+    if doc.kind in (rules.REPLACEMENT, rules.REKEY):
+        # BG-1b: a new phone key ends the old phone's send-only token (its use also checks the key it was issued
+        # under).
+        from erpnext_drive_integrations.custom_hr import send_token
+        send_token.end(erp_user(doc), send_token.REKEYED)
     if failed:
         alert(doc.name + '-old-key', 'An old phone key could not be removed',
               f'Sign-up request {doc.name} enrolled a new phone, but {len(failed)} old key(s) of the app are still '

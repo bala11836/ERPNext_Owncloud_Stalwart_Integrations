@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Diskless thin clients (P166): check a deployment profile and render the image and boot-server files from it.
+"""Thin clients (P166): check a deployment profile and render the image files from it (the USB stick, the Windows desktop option).
 
     python3 thinclient.py check  --profile PROFILE.json
     python3 thinclient.py render --profile PROFILE.json --out DIR [--version VERSION]
 
-`render` writes three things into DIR:
+`render` writes these into DIR:
   rootfs/     files copied over the Debian system before it is packed (kiosk, browser policy, printers, network)
-  server/     the boot server's files: boot.ipxe (inside the version folder), dnsmasq and nginx snippets
   build.env   the shell variables build.sh reads (suite, mirrors, packages, compression); values are shell-quoted
+  stick-cmdline.txt   the kernel command line of the stick and the desktop option
+  boot-name.txt       the name on the boot menu and the PC's boot list (brand_name)
 
 Every setting has a default (DEFAULTS) and a checked range (check_profile). Addresses and the Desk address come
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
@@ -27,10 +28,19 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / 'templates'
 STATIC = HERE / 'rootfs'
+# The runtime settings rules live inside the image (P194: a signed settings file); the build uses the same module.
+sys.path.insert(0, str(STATIC / 'usr/local/lib/thinclient'))
+sys.dont_write_bytecode = True   # never a cache file inside the image's own folder
+import tcsettings  # noqa: E402
+sys.dont_write_bytecode = False
 
 # One place for every default (owner's rule: every setting has a default and limits).
 DEFAULTS = {
     'desk_url': 'https://desk.example.com/',
+    # The name on the PC's boot list and boot menu (P206, owner, 10 December 2026: the boot showed the thin client's
+    # name; it should show the deployment's own). Ours by default (branding/unformat/brand.json "name"); a client's
+    # name comes from its private profile only.
+    'brand_name': 'Unformat',
     'allowed_hosts': [],            # empty: the Desk's domain and its subdomains
     'language': 'en-US',
     'timezone': 'UTC',
@@ -42,12 +52,20 @@ DEFAULTS = {
     'update_url': '',               # the stick's update address (https folder with latest.json); '' = no updates
     'update_max_kbps': 512,         # how fast the stick fetches an update (0: no limit), so a branch line is not taken
     'update_keyring_b64': '',       # the public key(s), base64 of a gpg keyring, that sign latest.json
+    # P222 (owner, 11 December 2026): a spare public key, its private half kept offline. Built into the same keyring, so
+    # an update signed with it is accepted; if the key above is lost or leaks, the spare signs the update that changes
+    # the keys, and no stick needs rewriting.
+    'update_spare_keyring_b64': '',
     'stick': False,                 # the image starts from a USB stick (P166): disk drivers in the start-up image
-    'wifi': False,                  # the USB stick (P166): Wi-Fi drivers, firmware and the start-up password page
+    # Wi-Fi drivers, firmware and the start-up password page. On by default (owner, 7 December 2026): a PC without a
+    # cable showed a blank screen on a stick built without it.
+    'wifi': True,
     'printers': [],
     'default_printer': '',          # empty: the first printer
     'printer_retry_seconds': 60,
-    'time_wait_seconds': 15,        # how long the kiosk waits for the network clock (0: not at all)
+    # How long the start waits for the network clock (0: not at all). 5 (owner, 7 December 2026: "booting took very
+    # long"): a PC without a cable waited the whole time before its Wi-Fi page.
+    'time_wait_seconds': 5,
     'debian': {
         'suite': 'trixie',
         'snapshot': '20261201T000000Z',
@@ -57,11 +75,15 @@ DEFAULTS = {
     # chips, intel mediatek broadcom"): Realtek, Intel, MediaTek, Qualcomm/Atheros and the Broadcom chips Debian has.
     'firmware_packages': ['firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
                           'firmware-misc-nonfree', 'bluez-firmware',
+                          # Broadcom Wi-Fi (brcmfmac, brcmsmac; owner, 8 December 2026: a laptop's Wi-Fi did not work).
+                          'firmware-brcm80211',
                           # The screen: Intel's display and power firmware, and AMD's, without which amdgpu and
                           # radeon cards show nothing (first office PC, 2 December 2026).
                           'firmware-intel-graphics', 'firmware-amd-graphics'],
     'extra_packages': [],
-    'compression': 'xz',
+    # zstd (7 December 2026): the stick is read as the system runs, and zstd unpacks several times faster than xz on
+    # an older PC, for an image about 15 percent larger.
+    'compression': 'zstd',
     # Never all of kernel/drivers/media: every real graphics driver needs its cec module (through
     # drm_display_helper); dropping it left the first office PC without a screen (2 December 2026).
     'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media/usb', 'kernel/drivers/media/pci',
@@ -69,22 +91,59 @@ DEFAULTS = {
                          'kernel/drivers/media/radio', 'kernel/drivers/media/test-drivers',
                          'kernel/drivers/infiniband', 'kernel/drivers/net/wireless', 'kernel/drivers/isdn',
                          'kernel/drivers/staging'],
-    'boot': {
-        'server': '192.0.2.10',
-        'subnet': '192.0.2.0/24',
-        'http_path': '/thinclient',
-        'http_root': '/srv/thinclient/http',
-        'tftp_root': '/srv/thinclient/tftp',
-        'dnsmasq_tftp': True,
-        'interface': '',
-        'allowed_macs': [],         # empty: any machine that asks for a network boot
-        'retry_seconds': 30,
-        'menu_seconds': 3,          # the boot menu's wait before the normal entry (0: no menu)
-        'http_port': 80,
-        'firewall': 'none',         # 'iptables': the boot services open their own ports while they run
-        'tftp_ports': [50000, 50049],   # the ports TFTP transfers answer from (after the request on port 69)
-        'serial_log': False,
+    # P194 (owner, 7 December 2026): every image carries the private-network client and a screen-sharing (VNC) server,
+    # built in for every route, no switch. The node joins only when a login server is set and a single-use key is
+    # given (the stick's data partition); VNC listens only on the node's private-network address.
+    'tailnet': {
+        'login_server': '',          # the control server (Headscale), https://; '' = the node never joins
+        'hostname_prefix': 'thinclient',   # the node's name: prefix and the end of the network card's address
+        'vnc_port': 5900,            # the VNC port on the private-network address only
+        # P193: sign-in through the sign-in gate once joined (see tcsettings); '' and [] = off
+        'signin_address': '',
+        'signin_hosts': [],
     },
+    # P194 (owner, 7 December 2026): the image holds no operational values. With a settings address, the image carries
+    # only that address and the public key that signs the file; the Desk, hosts, printers, control server, consent
+    # rules and update address come from the signed file (made from this profile by `thinclient.py settings` and
+    # signed by sign_settings.py). Without one (development only), the profile's values are written into the image.
+    'settings': {
+        'url': '',                   # the signed settings file's address (http or https; the signature is the check)
+        'keyring_b64': '',           # base64 of the gpg keyring with the public key that signs it
+        'spare_keyring_b64': '',     # P222: a spare public key, private half offline; built into the same keyring
+    },
+    'support': {
+        'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
+        'max_session_minutes': 60,       # a support session ends by itself after this
+        'report_minutes': 60,            # how often the support report is sent (0 = never; see tcsettings)
+    },
+    'settings_interval_minutes': 5,  # how often the thin client fetches its settings file again
+    # The first screen (owner, 7 December 2026). logo_file: the logo to publish with the signed settings (a path on the
+    # signing computer, relative to the profile; an .svg or .png up to 2 MB); '' = the built-in logo. sign_settings.py
+    # copies it next to settings.json and signs its SHA-256 into the file, so a new logo needs no new image.
+    'start_screen': {
+        'logo_file': '',
+        'style': 'flip',             # 'flip' (lines flip in from left to right) or 'tiles'
+        'grid': 60,                  # flip: lines, 4 to 120; tiles: tiles per side, 4 to 24
+        'seconds': 4,                # how long the logo takes to come together, 1 to 10
+        # P207 (owner, 10 December 2026): the start screen stays until the sign-in page, and the lines go over the logo
+        # again and again, the other way each time. 'alternate' (left to right, right to left, ...) or 'once'.
+        'repeat': 'alternate',
+    },
+    # P218: the office desktop's boot menu (in the signed file; see tcsettings): how long it waits (1 to 30 seconds)
+    # and which line starts when nobody chooses ('thinclient', or 'other': the first other system found).
+    'boot_menu': {
+        'seconds': 5,
+        'default': 'thinclient',
+    },
+    'boot': {
+        'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)
+        # P219: sway draws with the processor (wlroots' pixman renderer), for a virtual PC without a GPU. Test images
+        # only: it needs serial_log on too; real thin clients pick their renderer themselves (a PC without a working
+        # GPU driver falls back to pixman by itself).
+        'software_render': False,
+    },
+    # P219: the "Web" app (sites, idle time, sizes, ports); defaults and ranges in tcsettings. No sites = off.
+    'web': copy.deepcopy(tcsettings.DEFAULTS['web']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -92,14 +151,31 @@ DEFAULTS = {
 CORE_PACKAGES = [
     'linux-image-amd64', 'live-boot', 'initramfs-tools', 'busybox', 'wget', 'tzdata',
     'systemd-sysv', 'systemd-resolved', 'systemd-timesyncd', 'udev', 'dbus', 'libpam-systemd',
-    'ca-certificates', 'cage', 'chromium', 'libegl-mesa0', 'libgl1-mesa-dri', 'xkb-data',
+    'ca-certificates', 'sway', 'chromium', 'libegl-mesa0', 'libgl1-mesa-dri', 'xkb-data',
+    'swayidle',   # P219 (owner, 11 December 2026): sway replaces cage; swayidle counts the Web app's idle time
     'fonts-dejavu-core', 'fonts-liberation',
     'cups', 'cups-client', 'cups-filters', 'zstd',
     'python3',   # the download helper (P190)
+    'gpgv',      # checks the signed settings file and the stick's updates (P194, P166); not pulled in by itself
+    'wayvnc', 'nftables',   # P194: screen sharing for support, on the private network only; its firewall rule
+    # P194 (owner, 7 December 2026): the stick's node state is encrypted and sealed to the PC's TPM 2.0.
+    'cryptsetup-bin', 'systemd-cryptsetup', 'e2fsprogs', 'ethtool',   # ethtool: the card's permanent address (no TPM)
+    'libtss2-esys-3.0.2-0t64', 'libtss2-rc0t64', 'libtss2-mu-4.0.1-0t64', 'libtss2-tcti-device0t64', 'libtss2-tctildr0t64',
+    # P218: the stick's install mode (a GPT, an EFI partition, the firmware's boot entry) and its TC_INSTALL drive
+    'gdisk', 'efibootmgr', 'dosfstools',
+    # P222: before new boot files go in, sbverify checks that this PC's firmware keys would start them
+    'sbsigntool',
 ]
+# P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
+# against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
+TAILSCALE = {'version': '1.104.4', 'sha256': '624ea093d47d62cf56f17b8332d74b8decda4a1faa610ebc60a1de334b2b3dc9',
+             'base': 'https://pkgs.tailscale.com/stable'}
+TAILNET_RESERVED_PORTS = {41641}
+COMPOSITOR = 'sway'   # the kiosk's compositor (thinclient-kiosk.service; owner, 11 December 2026: sway replaces cage)
+HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 BLUETOOTH_PACKAGES = ['bluez']
 WIFI_PACKAGES = ['iwd', 'wireless-regdb']
-# The start-up image is built for the network (MODULES=netboot). A stick needs the drivers that make a USB disk
+# The start-up image is built with the small network driver set (MODULES=netboot in its initramfs settings). A stick needs the drivers that make a USB disk
 # and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
 STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',
                  'ohci_hcd', 'ohci_pci', 'uhci_hcd', 'ahci', 'nvme', 'ext4', 'vfat', 'nls_cp437', 'nls_ascii',
@@ -114,23 +190,25 @@ COMPRESSION = {'xz': '-comp xz -Xbcj x86 -b 1M', 'zstd': '-comp zstd -Xcompressi
 LIMITS = {
     'allowed_hosts': (0, 50), 'ntp_servers': (0, 4), 'printers': (0, 8), 'printer_retry_seconds': (15, 3600),
     'time_wait_seconds': (0, 120), 'display_scale': (0.5, 3.0), 'firmware_packages': (0, 16), 'extra_packages': (0, 20),
-    'allowed_macs': (0, 500), 'retry_seconds': (5, 600), 'drop_module_dirs': (0, 20),
+    'drop_module_dirs': (0, 20),
 }
 
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
 PACKAGE = re.compile(r'^[a-z0-9][a-z0-9+.-]{1,62}$')
-MAC = re.compile(r'^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
 SNAPSHOT = re.compile(r'^\d{8}T\d{6}Z$')
+# The boot name goes into the boot menu (in double quotes), sed and bcdedit: no quote, $, \, & or |.
+BRAND_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$')
 LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
 TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
 LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
 PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
 MODULE_DIR = re.compile(r'^kernel/(sound|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
-RESERVED_PORTS = {22, 53, 67, 68, 69, 443, 4011}
-FIREWALLS = ('none', 'iptables')
+# Network boot was retired on 7 December 2026 (see the decision log): a profile may still carry these old keys, and they are ignored.
+RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 'dnsmasq_tftp', 'interface', 'allowed_macs',
+                     'retry_seconds', 'menu_seconds', 'http_port', 'firewall', 'tftp_ports'}
 KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/hid', 'kernel/drivers/usb',
                     'kernel/drivers/bluetooth', 'kernel/net/bluetooth', 'kernel/drivers/media/cec',
                     'kernel/drivers/media/rc', 'kernel/drivers/media/mc', 'kernel/drivers/video',
@@ -150,9 +228,11 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
+            if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
+                value = {k: v for k, v in value.items() if k not in RETIRED_BOOT_KEYS}
             extra = set(value) - set(DEFAULTS[key])
             if extra:
                 raise ProfileError(f'unknown {key} settings: ' + ', '.join(sorted(extra)))
@@ -205,17 +285,17 @@ def check_profile(profile):
     if not isinstance(s['update_max_kbps'], int) or isinstance(s['update_max_kbps'], bool) \
             or not 0 <= s['update_max_kbps'] <= 1000000:
         errors.append('update_max_kbps must be a whole number from 0 to 1000000')
-    if s['update_keyring_b64']:
-        try:
-            ok = isinstance(s['update_keyring_b64'], str) and len(base64.b64decode(s['update_keyring_b64'], validate=True)) <= 65536
-        except (ValueError, binascii.Error):
-            ok = False
-        if not ok:
-            errors.append('update_keyring_b64 must be base64 of a keyring up to 64 KB')
+    for name in ('update_keyring_b64', 'update_spare_keyring_b64'):
+        if s[name] and not _keyring_ok(s[name]):
+            errors.append(name + ' must be base64 of a keyring up to 64 KB')
+    if s['update_spare_keyring_b64'] and not s['update_keyring_b64']:
+        errors.append('update_spare_keyring_b64 needs update_keyring_b64 (the spare is kept beside the key in use)')
     if _count(errors, 'allowed_hosts', s['allowed_hosts']):
         for h in s['allowed_hosts']:
             if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
                 errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
+    if not isinstance(s['brand_name'], str) or not BRAND_NAME.match(s['brand_name']):
+        errors.append('brand_name: a letter or digit, then letters, digits, space, . _ ( ) + - (up to 32)')
     if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
         errors.append('language must look like en-US')
     if not isinstance(s['timezone'], str) or not TIMEZONE.match(s['timezone']):
@@ -286,7 +366,7 @@ def check_profile(profile):
         for pkg in s['extra_packages']:
             if not isinstance(pkg, str) or not PACKAGE.match(pkg):
                 errors.append(f'extra_packages: {pkg!r} is not a Debian package name')
-            elif pkg in ('openssh-server', 'xterm', 'foot', 'getty', 'sudo', 'dropbear'):
+            elif pkg in ('openssh-server', 'xterm', 'foot', 'getty', 'sudo', 'dropbear', 'xwayland'):
                 errors.append(f'extra_packages: {pkg} would give a way into the machine; not allowed')
     if s['compression'] not in COMPRESSION:
         errors.append('compression: one of ' + ', '.join(COMPRESSION))
@@ -298,43 +378,42 @@ def check_profile(profile):
                 errors.append(f'drop_module_dirs: {d} holds drivers the thin client needs (network, screen, '
                               'keyboard, USB, Bluetooth)')
 
-    boot = s['boot']
-    if not _host_ok(boot['server']):
-        errors.append('boot.server must be a host name or IPv4 address')
-    try:
-        net = ipaddress.IPv4Network(boot['subnet'], strict=True)
-        if net.prefixlen < 8 or net.prefixlen > 30:
-            errors.append('boot.subnet: a prefix from /8 to /30')
-    except (ValueError, TypeError):
-        errors.append('boot.subnet must be a network such as 192.0.2.0/24')
-    for key in ('http_path', 'http_root', 'tftp_root'):
-        if not isinstance(boot[key], str) or not PATH.match(boot[key]) or '..' in boot[key] or boot[key].endswith('/'):
-            errors.append(f'boot.{key} must be an absolute path without a trailing /')
-    if not isinstance(boot['dnsmasq_tftp'], bool) or not isinstance(boot['serial_log'], bool):
-        errors.append('boot.dnsmasq_tftp and boot.serial_log must be true or false')
-    if boot['interface'] and (not isinstance(boot['interface'], str) or not re.match(r'^[a-z][a-z0-9._-]{0,14}$',
-                                                                                     boot['interface'])):
-        errors.append('boot.interface must be a network interface name, or "" for every interface')
-    if _count(errors, 'allowed_macs', boot['allowed_macs']):
-        for m in boot['allowed_macs']:
-            if not isinstance(m, str) or not MAC.match(m.lower()):
-                errors.append(f'boot.allowed_macs: {m!r} is not a MAC address such as 52:54:00:12:34:56')
-    retry = boot['retry_seconds']
-    if isinstance(retry, bool) or not isinstance(retry, int) or not 5 <= retry <= 600:
-        errors.append('boot.retry_seconds: 5 to 600')
-    menu = boot['menu_seconds']
-    if isinstance(menu, bool) or not isinstance(menu, int) or not 0 <= menu <= 30:
-        errors.append('boot.menu_seconds: 0 to 30')
-    port = boot['http_port']
-    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535 or port in RESERVED_PORTS:
-        errors.append('boot.http_port: 1 to 65535, not ' + ', '.join(str(p) for p in sorted(RESERVED_PORTS)))
-    ports = boot['tftp_ports']
-    if not (isinstance(ports, list) and len(ports) == 2 and all(isinstance(p, int) and not isinstance(p, bool)
-                                                                 for p in ports)
-            and 1024 <= ports[0] <= ports[1] <= 65535 and ports[1] - ports[0] < 1000):
-        errors.append('boot.tftp_ports: [first, last], 1024 to 65535, at most 1000 ports')
-    if boot['firewall'] not in FIREWALLS:
-        errors.append('boot.firewall: one of ' + ', '.join(FIREWALLS))
+    tn = s['tailnet']
+    if tn['login_server']:
+        ls = urlsplit(tn['login_server']) if isinstance(tn['login_server'], str) else None
+        if not ls or ls.scheme != 'https' or not ls.hostname or not _host_ok(ls.hostname) or ls.username \
+                or ls.password or ls.query or ls.fragment or ls.path not in ('', '/') \
+                or any(c in tn['login_server'] for c in ' "\'\\<>`$'):
+            errors.append('tailnet.login_server must be a plain https:// address (or "" for no join)')
+    if not isinstance(tn['hostname_prefix'], str) or not HOSTNAME_PREFIX.match(tn['hostname_prefix']):
+        errors.append('tailnet.hostname_prefix: a lower-case letter, then letters, digits or - (up to 31)')
+    vp = tn['vnc_port']
+    if isinstance(vp, bool) or not isinstance(vp, int) or not 1024 <= vp <= 65535 or vp in TAILNET_RESERVED_PORTS:
+        errors.append('tailnet.vnc_port: 1024 to 65535, not 41641')
+    errors.extend(tcsettings.signin_errors(tn))
+
+    st = s['settings']
+    if st['url']:
+        if not tcsettings.plain_url(st['url'], schemes=('https', 'http')):
+            errors.append('settings.url must be a plain http(s):// address of the signed settings file')
+        if not st['keyring_b64']:
+            errors.append('settings.url needs settings.keyring_b64 (the public key that signs the settings)')
+    for name in ('keyring_b64', 'spare_keyring_b64'):
+        if st[name] and not _keyring_ok(st[name]):
+            errors.append(f'settings.{name} must be base64 of a keyring up to 64 KB')
+    if st['spare_keyring_b64'] and not st['keyring_b64']:
+        errors.append('settings.spare_keyring_b64 needs settings.keyring_b64 (the spare is kept beside the key in use)')
+    try:   # the operational part goes through the same checks as on the thin client
+        tcsettings.check(operational(s))
+    except tcsettings.SettingsError as exc:
+        errors += [line.strip() for line in str(exc).splitlines()[1:]]
+
+    if not isinstance(s['boot']['serial_log'], bool):
+        errors.append('boot.serial_log must be true or false')
+    if not isinstance(s['boot']['software_render'], bool):
+        errors.append('boot.software_render must be true or false')
+    elif s['boot']['software_render'] and s['boot']['serial_log'] is not True:
+        errors.append('boot.software_render is for a virtual PC\'s test image only: turn boot.serial_log on with it')
 
     if errors:
         raise ProfileError('the thin-client profile has problems:\n  ' + '\n  '.join(errors))
@@ -367,19 +446,13 @@ def fill(template_text, values):
     return out
 
 
-def http_base(s):
-    port = s['boot']['http_port']
-    return f"http://{s['boot']['server']}{'' if port == 80 else ':' + str(port)}{s['boot']['http_path']}"
-
-
-def kernel_args(s, version, messages=False, stick=False):
-    """The kernel command line. messages=True is the "show messages" entry: no quiet, systemd's status lines, and
-    every log line (the kiosk's own errors too) on the screen; it never opens a login."""
-    if stick:   # the USB stick: the system file is on the stick's slot (grub adds live-media), then held in memory
-        args = ['boot=live', 'components', 'toram', 'live-media-path=/live', 'sysrq_always_enabled=0', 'nosplash']
-    else:
-        args = ['boot=live', f"fetch={http_base(s)}/{version}/filesystem.squashfs", 'components',
-                'sysrq_always_enabled=0', 'nosplash']
+def kernel_args(s, version, messages=False, stick=True):
+    """The kernel command line of the stick and the desktop option (grub adds live-media). The stick reads its system
+    from its slot as it runs (no toram, 7 December 2026: copying the whole system into memory first made the start slow;
+    the stick stays in anyway, it holds TC_DATA). The desktop menu adds toram itself: its system sits on TC_DATA, which
+    must be free for the vault file. Version and stick stay in the signature for the callers. messages=True is the "show messages" entry: no quiet, systemd's status lines,
+    and every log line (the kiosk's own errors too) on the screen; it never opens a login."""
+    args = ['boot=live', 'components', 'live-media-path=/live', 'sysrq_always_enabled=0', 'nosplash']
     if messages:
         args += ['loglevel=6', 'systemd.show_status=1', 'systemd.journald.forward_to_console=1']
     else:
@@ -391,139 +464,48 @@ def kernel_args(s, version, messages=False, stick=False):
     return ' '.join(args)
 
 
-def chromium_flags(s):
-    flags = ['--kiosk', '--no-first-run', '--no-default-browser-check', '--noerrdialogs',
-             '--disable-session-crashed-bubble', '--disable-features=Translate,MediaRouter',
-             '--ozone-platform=wayland', '--password-store=basic',
-             f"--lang={s['language']}", f"--force-device-scale-factor={s['display_scale']}"]
-    if s['silent_printing']:
-        flags.append('--kiosk-printing')
-    return flags
+def _keyring_ok(value):
+    try:
+        return isinstance(value, str) and len(base64.b64decode(value, validate=True)) <= 65536
+    except (ValueError, binascii.Error):
+        return False
 
 
-def chromium_policy(s):
-    allow = []
-    # The Desk itself is always allowed, whatever the profile's list says.
-    for h in [urlsplit(s['desk_url']).hostname] + s['allowed_hosts']:
-        h = h[2:] if h.startswith('*.') else h
-        if h not in allow:
-            allow.append(h)
-    # Print preview and the PDF viewer are browser pages; blocking them breaks printing.
-    if s['wifi']:
-        allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
-    allow += ['chrome://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai', 'about:blank']
+def keyring_with_spare(main, spare):
+    """Base64 of one gpg keyring holding the key in use and the spare (P222): gpgv accepts a signature by either."""
+    if not spare:
+        return main
+    return base64.b64encode(base64.b64decode(main) + base64.b64decode(spare)).decode('ascii')
+
+
+def operational(s):
+    """The operational part of a profile: what the signed settings file carries (P194)."""
     return {
-        'URLBlocklist': ['*'],
-        'URLAllowlist': allow,
-        'DeveloperToolsAvailability': 2,
-        'BrowserSignin': 0,
-        'SyncDisabled': True,
-        'PasswordManagerEnabled': False,
-        'AutofillAddressEnabled': False,
-        'AutofillCreditCardEnabled': False,
-        'BrowserAddPersonEnabled': False,
-        'BrowserGuestModeEnabled': False,
-        'IncognitoModeAvailability': 1,
-        'DefaultBrowserSettingEnabled': False,
-        'MetricsReportingEnabled': False,
-        'TranslateEnabled': False,
-        'BookmarkBarEnabled': False,
-        'TaskManagerEndProcessEnabled': False,
-        'PrintingEnabled': True,
-        'HomepageLocation': s['desk_url'],
-        'RestoreOnStartup': 4,
-        'RestoreOnStartupURLs': [s['desk_url']],
-        'ExtensionInstallBlocklist': ['*'],
-        # P190: no login box from the browser. The mail server answers its session request with a 401 for a person
-        # without a mailbox, and Chromium turned that into a username and password box over the page (5 December).
-        # Our sign-in is by tokens, never by Basic authentication.
-        'AuthSchemes': 'negotiate',
-        # Downloads go to a folder in memory; the download helper lets the Desk save them into Drive.
-        'DownloadDirectory': '${home}/Downloads',
-        'PromptForDownloadLocation': False,
+        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'language': s['language'],
+        'keyboard_layout': s['keyboard_layout'], 'display_scale': s['display_scale'],
+        'silent_printing': s['silent_printing'], 'printers': copy.deepcopy(s['printers']),
+        'default_printer': s['default_printer'], 'printer_retry_seconds': s['printer_retry_seconds'],
+        'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps'], 'boot_server': '',
+        'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
+        'settings_interval_minutes': s['settings_interval_minutes'],
+        'start_screen': {'logo': '', 'logo_sha256': '', 'style': s['start_screen']['style'],
+                         'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds'],
+                         'repeat': s['start_screen']['repeat']},
+        'boot_menu': dict(s['boot_menu']),
+        'web': copy.deepcopy(s['web']),
     }
 
 
+def chromium_flags(s):
+    return tcsettings.chromium_flags(tcsettings.check(operational(s)))
+
+
+def chromium_policy(s):
+    return tcsettings.chromium_policy(tcsettings.check(operational(s)), wifi=s['wifi'])
+
+
 def printers_conf(s):
-    lines = ['# name|uri|description|location (rendered from the deployment profile; P166)']
-    for p in s['printers']:
-        uri = f"ipp://{p['address']}{p['path']}"
-        lines.append('|'.join([p['name'], uri, p['description'] or p['name'], p['location']]))
-    lines.append('default=' + s['default_printer'])
-    return '\n'.join(lines) + '\n'
-
-
-def dnsmasq_conf(s, version_hint='current'):
-    boot = s['boot']
-    net = ipaddress.IPv4Network(boot['subnet'])
-    url = f"{http_base(s)}/boot.ipxe"
-    lines = []
-    if boot['interface']:
-        lines += [f"interface={boot['interface']}", 'bind-interfaces']
-    lines.append(f"dhcp-range={net.network_address},proxy,{net.netmask}")
-    restrict = ''
-    if boot['allowed_macs']:
-        for mac in boot['allowed_macs']:
-            lines.append(f"dhcp-host={mac.lower()},set:thinclient")
-        restrict = 'tag:thinclient,'
-    lines += [
-        'dhcp-userclass=set:ipxe,iPXE',
-        f'pxe-service={restrict}tag:!ipxe,x86PC,"Thin client",undionly.kpxe',
-        f'pxe-service={restrict}tag:!ipxe,X86-64_EFI,"Thin client",ipxe.efi',
-        f'pxe-service={restrict}tag:!ipxe,BC_EFI,"Thin client",ipxe.efi',
-        f'pxe-service={restrict}tag:ipxe,x86PC,"Thin client",{url}',
-        f'pxe-service={restrict}tag:ipxe,X86-64_EFI,"Thin client",{url}',
-        f'pxe-service={restrict}tag:ipxe,BC_EFI,"Thin client",{url}',
-    ]
-    if boot['dnsmasq_tftp']:
-        # Transfers answer from a small known range, so a firewall opens port 69 and that range only.
-        # (dnsmasq's tftp-single-port was tried and made a 1 MB transfer take close to a minute.)
-        first, last = boot['tftp_ports']
-        lines += ['enable-tftp', f"tftp-root={boot['tftp_root']}", 'tftp-no-fail', f'tftp-port-range={first},{last}']
-    else:
-        lines.append(f"# TFTP: another server on this host serves {boot['tftp_root']} (undionly.kpxe, ipxe.efi)")
-    return fill((TEMPLATES / 'dnsmasq-thinclient.conf.template').read_text(encoding='utf-8'),
-                {'settings': '\n'.join(lines)})
-
-
-def nginx_conf(s):
-    return fill((TEMPLATES / 'nginx-thinclient.conf.template').read_text(encoding='utf-8'),
-                {'http_path': s['boot']['http_path'], 'http_root': s['boot']['http_root'],
-                 'subnet': s['boot']['subnet']})
-
-
-def nginx_server_conf(s):
-    """A small nginx of its own for the images, on the boot server's office address and port only."""
-    return fill((TEMPLATES / 'thinclient-http.conf.template').read_text(encoding='utf-8'),
-                {'server': s['boot']['server'], 'port': s['boot']['http_port'],
-                 'location': nginx_conf(s)})
-
-
-def unit(s, name, service):
-    hooks = ''
-    if s['boot']['firewall'] == 'iptables':
-        hooks = (f'ExecStartPre=/etc/thinclient/thinclient-firewall open {service}\n'
-                 f'ExecStopPost=/etc/thinclient/thinclient-firewall close {service}')
-    return fill((TEMPLATES / (name + '.template')).read_text(encoding='utf-8'), {'firewall': hooks})
-
-
-def firewall_script(s):
-    boot = s['boot']
-    iface = f"-i {boot['interface']} " if boot['interface'] else ''
-    return fill((TEMPLATES / 'thinclient-firewall.template').read_text(encoding='utf-8'),
-                {'subnet': boot['subnet'], 'iface': iface, 'http_port': boot['http_port'],
-                 'tftp': '1' if boot['dnsmasq_tftp'] else '0',
-                 'tftp_ports': '{}:{}'.format(*boot['tftp_ports'])})
-
-
-def boot_ipxe(s, version):
-    menu = s['boot']['menu_seconds']
-    choose = (f'choose --default normal --timeout {menu * 1000} target || goto normal\ngoto ${{target}}'
-              if menu else 'goto normal')
-    return fill((TEMPLATES / 'boot.ipxe.template').read_text(encoding='utf-8'),
-                {'version': version, 'base': f"{http_base(s)}/{version}", 'kernel_args': kernel_args(s, version),
-                 'kernel_args_messages': kernel_args(s, version, messages=True), 'choose': choose,
-                 'retry_seconds': s['boot']['retry_seconds']})
+    return tcsettings.printers_conf(tcsettings.check(operational(s)))
 
 
 def packages(s):
@@ -567,9 +549,12 @@ def build_env(s, version):
         'TC_TIMEZONE': s['timezone'],
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_WIFI': 'yes' if s['wifi'] else 'no',
-        'TC_UPDATE_KEYRING_B64': s['update_keyring_b64'],
+        'TC_UPDATE_KEYRING_B64': keyring_with_spare(s['update_keyring_b64'], s['update_spare_keyring_b64']),
+        'TC_SETTINGS_KEYRING_B64': keyring_with_spare(s['settings']['keyring_b64'], s['settings']['spare_keyring_b64']),
         'TC_LANGUAGE': s['language'],
         'TC_TIME_WAIT': s['time_wait_seconds'],
+        'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",
+        'TC_TAILSCALE_SHA256': TAILSCALE['sha256'],
         # Wi-Fi drivers left out: their firmware is dead weight (the network comes over the cable).
         'TC_DROP_WIFI_FIRMWARE': 'yes' if 'kernel/drivers/net/wireless' in s['drop_module_dirs'] else 'no',
     }
@@ -577,50 +562,95 @@ def build_env(s, version):
 
 
 def kiosk_launcher(s):
-    flags = ' \\\n  '.join(shlex.quote(f) for f in chromium_flags(s))
-    check = ('if /usr/local/sbin/thinclient-wifi needed; then url=http://127.0.0.1:8766/; fi\n' if s['wifi'] else '')
-    return fill((TEMPLATES / 'thinclient-browser.template').read_text(encoding='utf-8'),
-                {'flags': flags, 'desk_url': shlex.quote(s['desk_url']), 'wifi_check': check})
+    check = ('if [ -e /run/thinclient/wifi-needed ]; then url=http://127.0.0.1:8766/; fi\n' if s['wifi'] else '')
+    return fill((TEMPLATES / 'thinclient-browser.template').read_text(encoding='utf-8'), {'wifi_check': check})
 
 
 def rootfs_files(s):
-    """Rendered files of the system, by path inside it."""
+    """Rendered files of the system, by path inside it. With a settings address (P194) the operational files are
+    not in the image: thinclient-settings writes them at start from the signed file."""
     files = {
         'usr/local/bin/thinclient-browser': kiosk_launcher(s),
-        'etc/chromium/policies/managed/thinclient.json': json.dumps(chromium_policy(s), indent=2) + '\n',
-        'etc/thinclient/printers.conf': printers_conf(s),
-        'etc/thinclient/desk-origin': '{0.scheme}://{0.netloc}'.format(urlsplit(s['desk_url'])) + '\n',
-        'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
-            f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n",
+        # compositor (P219): which window interface the Web app uses (tcwindow.py).
+        'etc/thinclient/build.json': json.dumps({'wifi': s['wifi'], 'stick': s['stick'], 'compositor': COMPOSITOR},
+                                                indent=2) + '\n',
+        # P219: sway's renderer in a virtual PC's test image only (boot.software_render); empty on every other image.
+        'etc/thinclient/kiosk-test.env': 'WLR_RENDERER=pixman\n' if s['boot']['software_render'] else '',
         # Sign-in and HTTPS need a right clock; an old PC's own clock may be wrong. Wait briefly, never for ever.
         'etc/systemd/system/systemd-time-wait-sync.service.d/thinclient.conf':
             f"[Service]\nTimeoutStartSec={max(s['time_wait_seconds'], 1)}s\n",
-        'etc/thinclient/kiosk.env': f"XKB_DEFAULT_LAYOUT={s['keyboard_layout'].split('(')[0]}\n" + (
-            f"XKB_DEFAULT_VARIANT={s['keyboard_layout'].split('(')[1].rstrip(')')}\n"
-            if '(' in s['keyboard_layout'] else ''),
     }
+    if s['settings']['url']:
+        files['etc/thinclient/settings-source.json'] = json.dumps({'url': s['settings']['url']}, indent=2) + '\n'
+    else:   # development only: the profile's operational values written into the image
+        runtime = tcsettings.check(operational(s))
+        files.update({rel: text for rel, (text, _group) in tcsettings.files(runtime, {'wifi': s['wifi']}).items()})
     if s['stick']:
         files['etc/initramfs-tools/modules'] = '# The stick (P166): disks and their file systems.\n' + '\n'.join(STICK_MODULES) + '\n'
-    if s['update_url']:
-        files['etc/thinclient/update.json'] = json.dumps(
-            {'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps']}, indent=2) + '\n'
     if s['ntp_servers']:
         files['etc/systemd/timesyncd.conf.d/thinclient.conf'] = '[Time]\nNTP=' + ' '.join(s['ntp_servers']) + '\n'
     return files
 
 
-def server_files(s, version):
-    return {
-        f'http/{version}/boot.ipxe': boot_ipxe(s, version),
-        'dnsmasq-thinclient.conf': dnsmasq_conf(s),
-        'nginx-thinclient.conf': nginx_conf(s),
-        'thinclient-dnsmasq.service': unit(s, 'thinclient-dnsmasq.service', 'dnsmasq'),
-        'thinclient-http.conf': nginx_server_conf(s),
-        'thinclient-http.service': unit(s, 'thinclient-http.service', 'http'),
-    } | ({'thinclient-firewall': firewall_script(s)} if s['boot']['firewall'] == 'iptables' else {})
+def settings_file(s, serial):
+    """The operational settings as the signed file carries them (for sign_settings.py)."""
+    out = tcsettings.check(operational(s))
+    out['serial'] = serial
+    return leave_out_defaults(tcsettings.check(out))
 
 
-def render(s, out, version):
+def leave_out_defaults(out):
+    """An image refuses a signed file with keys it does not know, so keys added later stay out of the file while they
+    hold their defaults: older images in use still take the file (sign_settings.py calls this again after adding a
+    logo)."""
+    out = dict(out)
+    # Images built before the start screen: leave the group out while it holds only defaults, so a file without a
+    # logo still reaches them (sign_settings.py adds it with a logo).
+    if out.get('start_screen') == tcsettings.DEFAULTS['start_screen']:
+        del out['start_screen']
+    # The start screen's repeat (P207, 10 December 2026): only when it is not the default.
+    if 'start_screen' in out and out['start_screen'].get('repeat') == tcsettings.DEFAULTS['start_screen']['repeat']:
+        out['start_screen'] = {k: v for k, v in out['start_screen'].items() if k != 'repeat'}
+    # The same for the support report's interval (10 December 2026): only when it is not the default.
+    if out['support'].get('report_minutes') == tcsettings.DEFAULTS['support']['report_minutes']:
+        out['support'] = {k: v for k, v in out['support'].items() if k != 'report_minutes'}
+    # The desktop's boot menu (P218, 10 December 2026): only when it is not the default.
+    if out.get('boot_menu') == tcsettings.DEFAULTS['boot_menu']:
+        del out['boot_menu']
+    # The Web app (P219, 10 December 2026): only the keys that are not at their defaults, and no group at all while
+    # every key holds its default (no sites: the Web app is off), so images built before it still take the file.
+    if 'web' in out:
+        web = {k: v for k, v in out['web'].items() if v != tcsettings.DEFAULTS['web'][k]}
+        if web:
+            out['web'] = web
+        else:
+            del out['web']
+    # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
+    if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
+        out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}
+    return out
+
+
+def builtin_logo(profile, profile_path):
+    """The logo built into the image (owner, 10 December 2026: "replace the initial splash image"): the profile's
+    start_screen.logo_file, the same file the signed settings publish, so a new or rewritten stick shows the
+    deployment's own logo from the first second instead of ours until its first settings arrive. (bytes, name) or
+    None. The logo is the deployment's, so it lives with the private profile, never in this repository."""
+    rel = (profile.get('start_screen') or {}).get('logo_file') or ''
+    if not rel:
+        return None
+    path = (Path(profile_path).resolve().parent / rel).resolve()
+    blob = path.read_bytes()
+    if len(blob) > tcsettings.LOGO_MAX_BYTES:
+        raise ProfileError('start_screen.logo_file: larger than 2 MB')
+    if path.suffix.lower() == '.png' and blob.startswith(b'\x89PNG\r\n\x1a\n'):
+        return blob, 'builtin-logo.png'
+    if path.suffix.lower() == '.svg' and b'<svg' in blob[:4096]:
+        return blob, 'builtin-logo.svg'
+    raise ProfileError('start_screen.logo_file: an .svg or .png file')
+
+
+def render(s, out, version, logo=None):
     if not VERSION.match(version):
         raise ProfileError('version: letters, digits, dot, dash or underscore (up to 64)')
     out = Path(out)
@@ -629,32 +659,41 @@ def render(s, out, version):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8', newline='\n')
     for src in sorted(STATIC.rglob('*')):
-        if src.is_file():
+        if src.is_file() and '__pycache__' not in src.parts and src.suffix != '.pyc':
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
-    for rel, text in server_files(s, version).items():
-        path = out / 'server' / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding='utf-8', newline='\n')
+    if logo:   # the deployment's own logo, shown until (or without) a signed one
+        blob, name = logo
+        pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')
+        (pages / name).write_bytes(blob)
+        (pages / 'logo.js').write_text(tcsettings.logo_script(name), encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
+    (out / 'boot-name.txt').write_text(s['brand_name'] + '\n', encoding='utf-8', newline='\n')   # the boot menus (P206)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('command', choices=('check', 'render'))
+    ap.add_argument('command', choices=('check', 'render', 'settings'))
     ap.add_argument('--profile', required=True)
     ap.add_argument('--out')
     ap.add_argument('--version', default='dev')
+    ap.add_argument('--serial', type=int, default=0, help='settings: the serial of the signed file')
     a = ap.parse_args(argv)
     try:
-        s = check_profile(json.loads(Path(a.profile).read_text(encoding='utf-8')))
+        profile = json.loads(Path(a.profile).read_text(encoding='utf-8'))
+        s = check_profile(profile)
         if a.command == 'render':
             if not a.out:
                 raise ProfileError('render needs --out')
-            render(s, a.out, a.version)
-    except (ProfileError, json.JSONDecodeError) as exc:
+            render(s, a.out, a.version, logo=builtin_logo(profile, a.profile))
+        if a.command == 'settings':
+            if not a.out:
+                raise ProfileError('settings needs --out (the settings.json to sign)')
+            Path(a.out).write_text(json.dumps(settings_file(s, a.serial), indent=2) + '\n', encoding='utf-8',
+                                   newline='\n')
+    except (ProfileError, tcsettings.SettingsError, json.JSONDecodeError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
     # Never print the settings themselves: printer addresses and the Desk address are private.

@@ -53,7 +53,27 @@ repository so it can be rebuilt from it):
 7. Install `cloud-headscale.yaml` in the proxy's dynamic folder (register PROXY-8); check `https://<vpn host>/health`
    answers 200, that an administrator signs in, and that a person outside the group is refused.
 
-Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, and the key file.
+8. **The thin clients' settings file on the same name** (P194; owner, 7 December 2026): set `settings_port` (8086)
+   in the profile and render again, so the route also sends `/thinclient/settings/` to the settings server. Put the
+   signed `settings.json` and `settings.json.sig` (SOP `thin-client-image.md`, "The signed settings file") in
+   `<host folder>/thinclient-settings/`, then
+   `SETTINGS_BIND=<address> docker compose -p headscale-settings -f settings.compose.yml up -d`. Check:
+   `https://<vpn host>/thinclient/settings/settings.json` answers 200, and any other path under it answers 404.
+
+Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, the key file,
+and the settings-signing key (it stays on the production host, root-only).
+
+**Protected like every other stack** (owner, 7 December 2026; P201):
+8. `render.py` also writes `rendered-from.json` (the repository commit); copy it to the host folder with the other
+   files. The drift check reads it (stack `headscale` in its settings, `deployment/drift-check.example.json`), and
+   reports the stack behind when `integrations/headscale/` changed on main since.
+9. Add the stack to the nightly backup's settings: a stop-and-copy group `headscale` for the data volume (the
+   container stops for a few seconds; devices keep their connections) and the host folder in the paths
+   (`integrations/backup/backup-production.example.json`). Add the database to the restore drill's `sqlite_files`
+   (`restore-drill.example.json`): the drill checks it is present and intact.
+10. Add the server's health address to the outside probe's targets (health and certificate expiry), so a failure
+    reaches the admin through the alert path like the other public names.
+11. If the volume is lost or damaged: [control server recovery](../sop/private-network-server-recovery.md).
 
 ## 3. The workflow
 
@@ -76,6 +96,10 @@ Made by hand and not in the repository: the DNS record, the sign-in provider, ap
   never clash.
 - **Deny by default** (6 December 2026): admins reach everything; phones and thin clients reach only the server tag
   on 443. Each wider rule is a decision of its own.
+- **A build VM, reached only by a developer PC on SSH** (owner, 8 December 2026, "go headscale"): `tag:builddev`
+  reaches `tag:buildvm` on port 22; the VM reaches nothing and the PC reaches nothing else. Decision log, "A build VM
+  on the private network, reached only by a developer PC on SSH (P29)". How to add one: the
+  [devices SOP](../sop/private-network-devices.md), "A build VM or a developer PC joins".
 - **Keys are single-use, expiring and tagged** (6 December 2026): a leaked key is useless after minutes.
 - **The control server stays public** (owner, 7 December 2026, P191): a device enrols, renews and learns its peers
   through it. Everything else can close in stages, after the node release is in every phone.
@@ -88,9 +112,56 @@ Made by hand and not in the repository: the DNS record, the sign-in provider, ap
   ephemeral devices expire after 30 minutes of silence; the policy comes from a file; the public relay list is used
   (no own relay yet); the sign-in client secret is read from a file and never written in the template. These are
   deployment settings, set by the operator; they are not admin-panel settings.
-- `integrations/headscale/policy.hujson`: the four tags and the deny-by-default rules.
+- `integrations/headscale/policy.hujson`: the six tags (phone, thin client, server, admin, build VM, developer PC) and
+  the deny-by-default rules.
 - `tests/test_headscale_module.py`: the image is pinned, the port is bound to one address, the template holds no
   secret, the policy is deny-by-default.
+
+## 7. Devices on the Desk (P196)
+
+**Workflow.** An administrator opens **Devices** in the Desk menu (`/private-network`):
+- the list shows every device with its tag, owner, addresses, online, last seen and expiry; a PC with blank or
+  factory-default hardware IDs is flagged "weak PC IDs";
+- **a stick waits** (moved to another PC, repaired, or its 30 days ran out): it shows a code; the administrator
+  places the PC first, types the code twice, approves, then removes the stick's old device
+  ([SOP](../sop/private-network-devices.md));
+- **a lost device:** Remove (type its name);
+- **a new device:** make a one-time key (one tag, single-use, 1 to 24 hours, shown once).
+
+**Logic.**
+- Administrators only (owner, 7 December 2026); the role is a setting, default System Manager. Every change (approve,
+  remove, expire, one-time key) needs the same strong sign-in as an HR approval: the key phone and a check-in today
+  (owner, 7 December 2026); reading the list needs the role only. **The built-in `Administrator` account is refused for
+  every change** (owner, 7 December 2026): the presence rule treats it as the system's own work and skips it, so an admin
+  signs in with their own account. The server's own console (no web request) is not affected. **Decided (found 7 December 2026,
+  decided by the owner on 8 December 2026, option B):** from a computer the phone check refuses every change, because an
+  approval sent to the phone needs a document and these calls have none. The page therefore lists devices but changes
+  none from a browser for now; a named admin makes device changes on the key phone, in the app's own screens, when they
+  are built (P196). No phone route for these changes is built meanwhile, and the phone app release carries no new work for it.
+- A moved or expired stick waits for an administrator's approval (owner, 7 December 2026); it does not need a new key.
+- An approved stick is always `tag:thinclient` with a fresh expiry of `thinclient_expiry_days` (default 30).
+- Every action needs a typed confirmation and is written to the admin alert inbox with who and when.
+- A one-time key is shown once and never stored; the control server's API key never reaches a browser or a log.
+
+**In the code.** `erpnext_drive_integrations/private_network/` (`rules.py` settings and checks, `headscale.py` the
+REST calls, register HEADSCALE-1, `api.py` the page's calls, `desk.py` the menu entry); the page in
+`www/private-network.html` and `www/private_network.py`. Settings (`cloud_private_network` in the site config):
+
+| Setting | Default | Range | Who |
+|---|---|---|---|
+| `role` | System Manager | a role | owner |
+| `tags` | tag:thinclient, tag:phone, tag:server, tag:admin | 1 to 12 tags | owner |
+| `key_hours` | 1 | 1 to 24 | admin, per key |
+| `thinclient_expiry_days` | 30 | 1 to 365 | owner |
+| `base_url`, `api_key`, `service_user` | none, none, admin | deployment settings | operator |
+
+Refusals: "Not permitted" (not an administrator), "This is not the code a stick shows", "Type the code again to
+confirm", "Type the device name to confirm", "Type the tag to confirm", "This tag is not offered here", "A key lasts
+1 to 24 hours", "Unknown device", and the control server's status ("could not be reached", "answered 401").
+
+**Setup checklist.** 1. On the control server, `headscale apikeys create --expiration 90d`. 2. Put
+`cloud_private_network` (address, key, service user) in the ERP's deployment profile and deploy. 3. Open Devices as
+an administrator and check the list. 4. Put the key's renewal date in the operator's calendar.
 
 ## 6. SOPs and related guides
 
@@ -104,4 +175,5 @@ Made by hand and not in the repository: the DNS record, the sign-in provider, ap
   `allowed_groups` filter works by group name. Headscale maps users, not groups, so the administrators' list in the
   policy stays by hand. The email-verified claim is false by default and did not block sign-in; check before using
   `allowed_users` or `allowed_domains`.
+- SOP: [control server recovery](../sop/private-network-server-recovery.md) (P201).
 - Related: [The backup door](backup-door.md), [Leavers](leavers.md), [Roles and access](roles-and-access.md).

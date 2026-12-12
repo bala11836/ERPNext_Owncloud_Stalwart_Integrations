@@ -28,7 +28,9 @@
 | An invitation that expires while its walk goes on still closes | developer, for the owner's review | 10 Dec 2026 | Offline first: the walker may be in a tunnel when it expires |
 | Several zones per site, polygon or circle; inside any approved zone is inside | MD (GZ on #225) | 10 Dec 2026 | Sites spread over kilometres |
 | Who approves a new zone (default the PM) and outside every zone review or refuse: admin settings per site | MD (GZ on #225) | 10 Dec 2026 | Each site works differently |
-| Existing sites keep refusing outside the zones, new sites start at review | the owner to confirm | 10 Dec 2026 | Nothing loosens on migrate |
+| Outside every zone: new sites start at `review`, existing sites keep `refuse`; a check-in outside every zone is never approved by itself or in a batch | owner (answer on #225) | 11 Dec 2026 | Nothing loosens on migrate; a far check-in always gets a person's look |
+| The zone, invitation and people lists each read a person's role word once per list (one `role_word` cache per list) | agent (P215 follow-up) | 12 Dec 2026 | Same answers, fewer reads on long lists |
+| A zone walk refused `zone_too_far` leaves its invitation Issued (no `used_session`) and its Inbox item open; a test holds it | agent (P215 follow-up) | 12 Dec 2026 | A refused walk can be walked again, as above |
 | A new zone lies within 30 km of the site (a setting, 1–200 km) | agent, setting | 10 Dec 2026 | A mistyped centre opens no far fence |
 | Open invitations list and people search for the admin's phone | MD (NP-5 on #225) | 10 Dec 2026 | Every admin action on the phone |
 | One open invitation per person and site (`token_already_open`); people rows carry the department | agent (app review) | 11 Dec 2026 | A resend makes no second invitation; same names told apart |

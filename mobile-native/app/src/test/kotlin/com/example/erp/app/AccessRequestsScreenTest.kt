@@ -636,4 +636,116 @@ class AccessRequestsScreenTest {
             Session.lock()
         }
     }
+
+    /** S10 (SC23 to SC27): a new phone accepted at once, which its recorded confirmer may undo until `undo_until`. */
+    private val workerD = workerA + mapOf(
+        "name" to "PSR-D", "state" to "Enrolled", "kind" to "Re-key", "person_name" to "Worker D", "employee_name" to "Worker D", "rekey_reason" to "new_phone",
+        "face_passed_at" to "2026-12-06 09:00:00", "rekey_confirmer_role" to "auto", "rekey_confirmed_at" to "2026-12-06 09:01:00",
+        "undo_until" to "2030-01-01 18:00:00", "actions" to listOf("undo"),
+    )
+
+    private fun undo(reason: String = "Not his move, he called") {
+        tap("Undo new phone")
+        shown("Undo the new phone")
+        compose.onNode(hasSetTextAction()).performTextInput(reason)
+        tap("Undo with fingerprint")
+    }
+
+    @Test
+    fun aNewPhoneAcceptedAtOnce_isUndoneWithAReasonAndOneFingerprint() {
+        me = "pm@example.com"
+        photoInDetail = true
+        items = listOf(workerD)
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "name" to "PSR-D", "state" to "Undone", "keys_removed" to "1", "signin_sessions_ended" to "true"))
+        show()
+        shown("Undo possible until 18:00, 1 Jan 2030")
+        tap("Worker D")
+        shown("Moved to a new phone")
+        shown("Worker D moved to a new phone. Their passkey sign-in and face check passed, so it was accepted at once.")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("The person's photo").fetchSemanticsNodes().isNotEmpty() }
+        shown(SignupChecks.UNDO_WHAT)
+        absent("Confirm new phone with fingerprint")
+        checkLayout("the Undo page")
+        undo()
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        val one = sent.single()
+        assertEquals(SignupChecks.REKEY_UNDO, one.method)
+        assertEquals(mapOf("name" to "PSR-D", "reason" to "Not his move, he called", "request_id" to one.id), one.args)
+        assertEquals("Undo the new phone of Worker D. Its key is removed and they are signed out everywhere.", signed.single())
+        shown("Undo sent. The new phone is stopped and the person is signed out. HR is told.")
+    }
+
+    @Test
+    fun anUndoWithTooShortAReason_isSaidAndNothingIsSent() {
+        items = listOf(workerD)
+        show()
+        tap("Worker D")
+        undo("no")
+        shown(com.example.erp.core.Presence.REASON_SHORT)
+        assertTrue(sent.isEmpty())
+        assertTrue(signed.isEmpty())
+    }
+
+    @Test
+    fun anUndoWhoseAnswerIsLost_isKeptAndSendsByItself_noTryAgain() {
+        items = listOf(workerD)
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        show()
+        tap("Worker D")
+        undo()
+        shown(SignupChecks.UNDO_KEPT)
+        absent("Try again")
+        assertEquals(1, sent.size)
+    }
+
+    private fun refusedUndo(code: String, words: String) {
+        items = listOf(workerD)
+        answers += Reply.Answer(417, fields = mapOf("code" to code))
+        show()
+        tap("Worker D")
+        undo()
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown(words)
+    }
+
+    @Test
+    fun anUndoAfterItsTime_saysTheTimeIsOver() = refusedUndo("undo_window_over", "The time to undo this new phone is over. HR can still stop their key.")
+
+    @Test
+    fun anUndoFromAnotherPhone_saysUseTheKeyPhone() = refusedUndo("phone_only", "Do this in the app on your key phone. Nothing was decided.")
+
+    @Test
+    fun undoIsNotOfferedOnceItsTimeIsOver_orWithoutUndoInActions() {
+        items = listOf(workerD + ("undo_until" to "2026-01-01 10:00:00"), workerD + mapOf("name" to "PSR-E", "person_name" to "Worker E", "actions" to listOf("refuse")))
+        show()
+        tap("Worker D")
+        shown("The time to undo is over")
+        absent("Undo new phone")
+        absent(SignupChecks.UNDO_WHAT)
+    }
+
+    @Test
+    fun theUndoPhotoIsNeverWrittenToThePhone() {
+        photoInDetail = true
+        items = listOf(workerD)
+        show()
+        tap("Worker D")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("The person's photo").fetchSemanticsNodes().isNotEmpty() }
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val base64 = PHOTO.substringAfter(',')
+        val bytes = android.util.Base64.decode(base64, android.util.Base64.NO_WRAP)
+        val files = listOf(context.filesDir, context.cacheDir, context.noBackupFilesDir, context.dataDir).flatMap { it.walkTopDown().filter { f -> f.isFile }.toList() }
+        for (file in files) {
+            val data = file.readBytes()
+            assertFalse(file.path, String(data, Charsets.ISO_8859_1).contains(base64) || String(data, Charsets.ISO_8859_1).contains(String(bytes, Charsets.ISO_8859_1)))
+        }
+    }
+
+    @Test
+    fun hasPhotoWithoutThePhotoInline_saysItCannotBeShown() {
+        items = listOf(workerD + ("has_photo" to true))
+        show()
+        tap("Worker D")
+        shown(PHOTO_NOT_SHOWN)
+    }
 }

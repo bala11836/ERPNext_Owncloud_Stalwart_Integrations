@@ -578,6 +578,8 @@ class Account(
     private fun disabled(of: Int) {
         if (of != generation) return
         val erased = eraseOutbox()
+        // BG-1: the send copies, the token and the job go now, also while locked (the outbox's own erase may wait for it).
+        SendSafe.wipe(app)
         grantedBy++
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
         ended(of, SignInFailure.NOT_ALLOWED, faces = true)
@@ -614,6 +616,9 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
+        // BG-1 (B4, Opus review of 3a36a0bd): every ending, a sign-out for safety too, takes the second safe whole (the
+        // token, every copy, the key, the job); the unsent work stays only in the fingerprint-sealed outbox.
+        SendSafe.wipe(app)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
@@ -737,6 +742,8 @@ class Account(
                 // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
                 if (!use(startText(result.fields), firstHand = true, mine = mine)) return
                 tellAlerts()
+                // BG-1 (N1): the send-only token, only from the open app and the phone's own sign-in.
+                user?.let { me -> if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport) }
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
@@ -999,9 +1006,11 @@ class Account(
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
         val last = tokens() ?: fresh
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
+        // Made before the wipe: it takes the send-only token with it, to end it at the server (BG-1).
+        val tell = tellServer(last, alertAddress, registered)
         wipe()
         show(Door.Out(SIGNED_OUT))
-        return tellServer(last, alertAddress, registered)
+        return tell
     }
 
     /**
@@ -1009,8 +1018,11 @@ class Account(
      * and S34's sign-out after too long unused).
      */
     private fun tellServer(last: Tokens?, alertAddress: String?, registered: Boolean): () -> Unit {
+        val send = SendBox.token(app)
         return tell@{
             val http = http ?: return@tell
+            // BG-1: the send-only token ended first, with its own header alone (the server ends it at sign-out too).
+            send?.let { http.callWithSendToken(it.token, com.example.erp.core.BackgroundSend.REVOKE, emptyMap(), id()) }
             // SF1 (second review of b5014ac8): the gateway lets these calls in only with a live access token (the revoke
             // too: only `get_token` is open), so a pair past its life is renewed once first, and once more on a 401.
             var pair = last
@@ -1065,7 +1077,9 @@ class Account(
  * 12. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
  *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
  * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
- *     `Safe.wipe` through `lock.forget`; b61, `MailLink`).
+ *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
+ * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
+ *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */
@@ -1080,6 +1094,9 @@ class Account(
         freshKey = null
         alertsTold = null
         lock.forget()
+        // BG-1: the second safe (the waiting items' send copies, the send-only token), its key and the job. PhoneLock.forget
+        // does it too; here as well, so this list stays whole whatever the lock does.
+        SendSafe.wipe(app)
         // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
         // does it too; here as well, so this list stays whole whatever the lock does.
         com.example.erp.face.FaceKit.forget(app)

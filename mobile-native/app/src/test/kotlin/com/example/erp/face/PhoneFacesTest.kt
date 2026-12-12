@@ -1448,6 +1448,43 @@ class PhoneFacesTest {
         assertFalse(TeamMarks.anyWaiting(app))
     }
 
+    /**
+     * BG-1 (Opus review of 3a36a0bd): a kept mark gets its send copy through TeamMarks.Sender.sendCopy: its sync exactly
+     * (photos included), aged from its proven time, only while a token is held; `phone_revoked` takes every team copy.
+     */
+    @Test
+    fun bg1_aKeptMarksSendCopyIsItsSyncAndGoesWhenThePhoneIsRevoked() {
+        // The store is one per process and keeps the first test's application (its token is read there): a fresh one.
+        com.example.erp.app.OutboxStoreTest.newStore()
+        registeredWithFaces()
+        wiredOutbox()
+        // A phone that tells its boot count (Robolectric does not; without one nothing is copied, cleanup 2.83).
+        outbox.phoneClock = { com.example.erp.core.ClockMark(System.currentTimeMillis(), 1_000, 3) }
+        com.example.erp.app.SendSafe.chip = com.example.erp.app.PlayedChip()
+        try {
+            assertTrue(com.example.erp.app.SendSafe.ready(app))
+            val mark = teamMark()
+            assertTrue(keep(mark))
+            assertNull("no token: no copy", com.example.erp.app.SendBox.ids(app)?.firstOrNull())
+            outbox.remove(mark.requestId)
+            TeamMarks.wipe(app)
+            assertTrue(com.example.erp.app.SendBox.keepToken(app, com.example.erp.core.SendToken("S".repeat(43), me, System.currentTimeMillis())))
+            assertTrue(keep(mark))
+            val item = outbox.waiting.single()
+            val copy = com.example.erp.app.SendBox.items(app)!!.items.single()
+            assertEquals(com.example.erp.core.TeamOffline.syncArgs(PhoneFaces.deviceId(app), mark), copy.args)
+            assertEquals("aged from the mark's own time", mark.takenAtMs, copy.madeAt)
+            assertEquals("its clocks are the proven time, never the phone's wall clock", PhoneFaces.provenNowMs(app), copy.mark!!.wallMs)
+            val s = Server()
+            s.on(FacePhone.STATUS, { Reply.Answer(403, "x", mapOf("code" to "phone_revoked")) })
+            PhoneFaces.refusedFace(app, Reply.Answer(403, "x", mapOf("code" to "phone_revoked")))
+            assertTrue("revoked: no team copy left", com.example.erp.app.SendBox.ids(app)!!.isEmpty())
+        } finally {
+            com.example.erp.app.SendSafe.wipe(app)
+            com.example.erp.app.OutboxStoreTest.newStore()
+        }
+    }
+
     /** P216 (S9): the app paused by the server: both marks kept under their IDs with their photos, one request only. */
     @Test
     fun aPausedApp_keepsEveryMark_itsIdAndPhoto_andStopsThePass() {

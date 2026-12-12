@@ -226,6 +226,35 @@ class HttpTransportTest {
         }
     }
 
+    /** BG-1 (J15): the send-only token goes in its own header, alone: no `Authorization`, no waiting check-in's header. */
+    @Test
+    fun theSendTokenGoesAloneInItsOwnHeader() {
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.apply { pendingCheckIn = { "eyJ1Ijoi.MEUCIQ" } }
+                .callWithSendToken("send-token_123", "custom_hr.api.self_check_in", mapOf("payload" to "{}"), id)
+            val sent = server.request
+            assertTrue(sent, sent.contains("X-Unformat-Send-Token: send-token_123"))
+            assertFalse("never with Authorization", sent.contains("Authorization"))
+            assertFalse("never with the sign-in's waiting check-in", sent.contains("Pending-Check-In"))
+            assertFalse("no cookie", sent.contains("Cookie"))
+            assertTrue(sent.contains("X-App-Version: ${BuildConfig.VERSION_NAME}"))
+        }
+        Pretend(200, "{}").use { server ->
+            // SD10: even a decision's method, with a signer at hand, goes unsigned with the send token (the server refuses it).
+            HttpTransport(server.base) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1Ijoi.MEUCIQ" } }
+                .callWithSendToken("send-token_123", com.example.erp.core.OtherApprovals.DECIDE, mapOf("name" to "PE-1"), id)
+            assertTrue(server.request, server.request.contains("X-Unformat-Send-Token: send-token_123"))
+            assertFalse("never a decision's signature", server.request.contains("X-Signed-Decision"))
+        }
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base).callWithSendToken("send-token_123", com.example.erp.core.Requests.STATUS, mapOf("request_id" to "req-1"), id, read = true)
+            assertTrue(server.request, server.request.startsWith("GET /api/method/${com.example.erp.core.Requests.STATUS}?request_id=req-1 HTTP/1.1"))
+        }
+        Pretend(200, "{}").use { server ->
+            assertTrue("only plain text goes into the header", runCatching { HttpTransport(server.base).callWithSendToken("a\r\nX-Evil: 1", "frappe.ping", emptyMap(), id) }.isFailure)
+        }
+    }
+
     /** S10, SD2 and SD3: a decision carries `X-Signed-Decision`, signed over the exact body that is sent; nothing else does. */
     @Test
     fun sd2_aDecisionCarriesItsSignatureOverTheExactBodySent() {

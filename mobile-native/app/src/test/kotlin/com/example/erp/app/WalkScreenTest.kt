@@ -37,6 +37,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -114,10 +115,13 @@ class WalkScreenTest {
         }
     }
 
+    /** b97: what the key's question answers; null: signed. */
+    private var keyAnswer: KeyOutcome<ByteArray>? = null
+
     private val server = ServerWalk(
         reader, writer, Tracer(), user = { "walker@example.com" }, grants = { grants },
         load = { stored }, save = { stored = it; true },
-        sign = { _, signed, done -> signedDocs += signed; done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
+        sign = { _, signed, done -> signedDocs += signed; done(keyAnswer ?: KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
     )
 
     /** The fixes the phone gives, one per reading; none left: the reading waits. */
@@ -320,6 +324,28 @@ class WalkScreenTest {
         tap("Save with your fingerprint")
         shown(BoundaryWalk.ZONE_APPROVED)
         assertEquals("New camp opened", sent.single { it.method == BoundaryWalk.CLOSE }.args["reason"])
+    }
+
+    /** b97 (Opus): a close made while another fingerprint question is open is told so; its points stay and Save stays. */
+    @Test
+    fun aCloseWhileAnotherQuestionIsOpenKeepsThePoints() {
+        show()
+        fixes += listOf(fix(0), fix(1), fix(2))
+        tap("Start the walk")
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        // What MainActivity's guard answers when a question is open already (keySigned, keyOutcome).
+        keyAnswer = keyOutcome(null, LockResult.Trouble("Another fingerprint question is open. Try again."))
+        tap("Save with your fingerprint")
+        shown("Another fingerprint question is open. Try again.")
+        assertTrue("nothing sent", sent.none { it.method == BoundaryWalk.CLOSE })
+        assertNotNull("the walk and its points stay kept", stored)
+        shown("Save with your fingerprint")
+        keyAnswer = null
+        tap("Save with your fingerprint")
+        compose.waitUntil(5_000) { sent.any { it.method == BoundaryWalk.CLOSE } }
+        assertEquals(1, sent.count { it.method == BoundaryWalk.CLOSE })
     }
 
     /** b92 follow-up: only a person who may approve zones is asked for a reason; others see that it waits. */

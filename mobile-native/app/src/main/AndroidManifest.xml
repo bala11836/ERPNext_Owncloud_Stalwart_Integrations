@@ -156,6 +156,13 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- BG-1: sends what waits when a network is there, with the phone locked or the app closed. Only the phone's job
+             scheduler binds it (its permission); not direct-boot aware: nothing runs before the first unlock. -->
+        <service
+            android:name=".SendJob"
+            android:directBootAware="false"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The phone asks Google for a delivery address only when the app asks for one, never by itself. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <!-- MediaPipe (the face finder of the in-app camera) sends usage statistics to Google through Google's data

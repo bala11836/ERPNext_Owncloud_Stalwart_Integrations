@@ -142,8 +142,17 @@ class AppKeyTest {
 
     /** Second review, S3: the sign-in key never signs bytes the caller chose freely, so never a sign-in's bytes. */
     @Test
-    fun pk35WhatIsSignedAlwaysStartsWithOneOfTheTwoPrefixes() {
-        assertEquals("S10 adds the decision's", listOf("unformat-check-in-v1\n", "unformat-boundary-v1\n", "unformat-decision-v1\n"), AppKey.Purpose.entries.map { it.prefix })
+    fun pk35WhatIsSignedAlwaysStartsWithOneOfItsFixedPrefixes() {
+        assertEquals(
+            listOf(
+                "unformat-check-in-v1\n", "unformat-boundary-v1\n",
+                // BG-6 (sir's contract 4aec240c266b): the four late-save signatures.
+                "unformat-late-self-correct-v1\n", "unformat-late-self-check-out-v1\n", "unformat-late-task-add-v1\n", "unformat-late-task-act-v1\n",
+                // S10: the decision's.
+                "unformat-decision-v1\n",
+            ),
+            AppKey.Purpose.entries.map { it.prefix },
+        )
         val made = registered()
         val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
         // A payload shaped like a sign-in's bytes (authenticator data, then the client data's hash).
@@ -154,6 +163,131 @@ class AppKeyTest {
             assertFalse("never the payload alone", verify(pair, shaped, signature))
             assertFalse("CI-2: never the ASCII of `signed`", verify(pair, (purpose.prefix + WebAuthn.b64url(shaped)).toByteArray(Charsets.US_ASCII), signature))
         }
+    }
+
+    /** b97: each late save's purpose is core `LateSave`'s prefix (sir's LATE_KINDS: `unformat-<kind>-v1\n`). */
+    @Test
+    fun b97EachLateSaveSignsUnderItsOwnPrefix() {
+        for (late in com.example.erp.core.LateSave.entries) assertEquals(late.name, late.prefix, AppKey.Purpose.of(late).prefix)
+        assertEquals(4, com.example.erp.core.LateSave.entries.map { AppKey.Purpose.of(it) }.toSet().size)
+    }
+
+    private var plainAsked = 0
+    private var plainMatches = true
+    private var missWords: String? = null
+
+    /** What MainActivity's `keySigned` does for a late save: askOnce around askSigned, then lateAnswer. Null: not answered yet. */
+    private var leave: () -> Unit = {}
+
+    private fun late(document: String, ask: AskFingerprint = touch, kind: com.example.erp.core.LateSave = com.example.erp.core.LateSave.SELF_CHECK_OUT): LateAnswer? {
+        var result: LateAnswer? = null
+        var outcome: KeyOutcome<ByteArray>? = null
+        leave = askOnce<LockResult>({ answer ->
+            askSigned(
+                { a, signed -> key.sign(AppKey.Purpose.of(kind), document, a, PhoneLock.CONFIRM, signed) },
+                { t, signature, done, onMatch -> ask(t, signature, done, onMatch); {} },
+                { done -> plainAsked++; done(if (plainMatches) LockResult.Confirmed else LockResult.Trouble("Not recognised.")); {} },
+                { outcome = it }, answer,
+            )
+        }, LockResult.Trouble(FINGERPRINT_NOT_OPENED), LockResult.Cancelled, { false }) { r -> result = lateAnswer(outcome, r) { missWords } }
+        return result
+    }
+
+    /** The offline check-out as the screen keeps it, and its late document (core `BackgroundSend.lateSigned`). */
+    private val checkOut = com.example.erp.core.Attendance.offlineCheckOutFields(
+        "FAE-1", com.example.erp.core.PlaceRead.Fix(17.0, 78.0, 8.0, java.time.LocalDateTime.of(2026, 12, 6, 17, 55)),
+        "req-0000000000000009", -3, java.time.LocalDateTime.of(2026, 12, 6, 18, 0),
+    )
+    private val checkOutDocument = com.example.erp.core.BackgroundSend.lateSigned(com.example.erp.core.LateSave.SELF_CHECK_OUT, checkOut, "a@example.com")!!
+
+    /**
+     * b97: with a confirmed key, the save's one fingerprint signs the late document: one question, never the plain one,
+     * and the signature verifies as sir's `_late_check` verifies it (prefix, newline, the exact bytes of `late_signed`).
+     */
+    @Test
+    fun b97TheSavesOneFingerprintSignsItsLateDocument() {
+        val made = registered()
+        val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
+        asked = 0
+        val answer = late(checkOutDocument) as LateAnswer.Signed
+        assertEquals("exactly one fingerprint question", 1, asked)
+        assertEquals("never the plain question beside it", 0, plainAsked)
+        assertEquals("the plain question's title; the save's sentence is its second line", PhoneLock.CONFIRM, titles.last())
+        val raw = java.util.Base64.getUrlDecoder().decode(checkOutDocument)
+        assertTrue(verify(pair, "unformat-late-self-check-out-v1\n".toByteArray() + raw, answer.signature))
+        assertFalse("never under the check-in's prefix", verify(pair, "unformat-check-in-v1\n".toByteArray() + raw, answer.signature))
+        // Sir's signed_content: every field sent but NOT_SIGNED, plus `photo_sha256` (null) and `user`; the request ID and
+        // `device_captured_at` present (else `signature_mismatch`).
+        val document = org.json.JSONObject(String(raw, Charsets.UTF_8))
+        val sent = org.json.JSONObject(com.example.erp.core.Attendance.json(checkOut))
+        assertEquals(sent.keys().asSequence().toSet() + setOf("photo_sha256", "user"), document.keys().asSequence().toSet())
+        for (field in sent.keys()) assertEquals(field, sent.get(field).toString(), document.get(field).toString())
+        assertTrue(document.isNull("photo_sha256"))
+        assertEquals("a@example.com", document.getString("user"))
+        assertEquals("req-0000000000000009", document.getString("request_id"))
+        assertTrue(document.getString("device_captured_at").isNotEmpty())
+    }
+
+    /** b97: no key that can sign (none, no lock key): the plain question once, no key question; kept without a late signature. */
+    @Test
+    fun b97WithoutAKeyThatSignsThePlainQuestionOnce() {
+        assertEquals(LateAnswer.Confirmed, late(checkOutDocument))
+        assertEquals(0, asked)
+        assertEquals(1, plainAsked)
+        registered()
+        asked = 0
+        lockKey = false
+        plainMatches = false
+        assertEquals("Not recognised.", (late(checkOutDocument) as LateAnswer.No).why)
+        assertEquals("no key question", 0, asked)
+        assertEquals(2, plainAsked)
+    }
+
+    /** b97: the key's question asked and cancelled or missed: that is the answer; never a second (plain) question. */
+    @Test
+    fun b97AFailedKeyQuestionIsNeverAskedAgainPlainly() {
+        registered()
+        asked = 0
+        assertEquals(NOT_SIGNED, (late(checkOutDocument, cancel) as LateAnswer.No).why)
+        val missed: AskFingerprint = { _, _, done, _ -> asked++; done(LockResult.Trouble("missed")) }
+        assertEquals("missed", (late(checkOutDocument, missed) as LateAnswer.No).why)
+        // Review 3: closed after misses: the tries left, as the plain question says them, never the check-in's "no key".
+        missWords = "Not signed. 4 tries left."
+        assertEquals("Not signed. 4 tries left.", (late(checkOutDocument, cancel) as LateAnswer.No).why)
+        val erased: AskFingerprint = { _, _, done, _ -> asked++; done(LockResult.Erased) }
+        assertEquals("Not signed. 4 tries left.", (late(checkOutDocument, erased) as LateAnswer.No).why)
+        assertEquals(4, asked)
+        assertEquals(0, plainAsked)
+    }
+
+    /** b97, review 1: the page left while the key's question is open: closed at once, and a later match saves nothing. */
+    @Test
+    fun b97APageLeftDuringTheKeyQuestionSavesNothing() {
+        registered()
+        var match: (() -> Unit)? = null
+        val held: AskFingerprint = { _, signature, done, onMatch -> match = { done(onMatch(signature)) } }
+        var result: LateAnswer? = null
+        var outcome: KeyOutcome<ByteArray>? = null
+        leave = askOnce<LockResult>({ answer ->
+            askSigned({ a, signed -> key.sign(AppKey.Purpose.LATE_SELF_CHECK_OUT, checkOutDocument, a, PhoneLock.CONFIRM, signed) }, { t, s, d, m -> held(t, s, d, m); {} }, null, { outcome = it }, answer)
+        }, LockResult.Trouble(FINGERPRINT_NOT_OPENED), LockResult.Cancelled, { false }) { r -> result = lateAnswer(outcome, r) { null } }
+        assertNull("still open", result)
+        leave() // FingerprintQuestion.left: the page went
+        assertEquals(NOT_SIGNED, (result as LateAnswer.No).why)
+        match!!()
+        assertTrue("the late match is dropped", result is LateAnswer.No)
+    }
+
+    /** b97, review 1: the signed check-in through the same guard: no key is said as before; a page left is Cancelled. */
+    @Test
+    fun b97TheSignedCheckInsOutcomeThroughTheGuard() {
+        assertEquals(KeyOutcome.Gone, keyOutcome(KeyOutcome.Gone, LockResult.Cancelled))
+        assertEquals(KeyOutcome.Cancelled, keyOutcome(null, LockResult.Cancelled))
+        assertEquals(KeyOutcome.Cancelled, keyOutcome(KeyOutcome.Done(byteArrayOf(1)), LockResult.Cancelled))
+        assertEquals("Another fingerprint question is open. Try again.", (keyOutcome(null, LockResult.Trouble("Another fingerprint question is open. Try again.")) as KeyOutcome.Trouble).sentence)
+        assertEquals(KeyOutcome.Gone, keyOutcome(KeyOutcome.Gone, LockResult.Erased))
+        val done = KeyOutcome.Done(byteArrayOf(2))
+        assertEquals(done, keyOutcome(done, LockResult.Confirmed))
     }
 
     /** N1: a damaged count file does not stop a new key; the new key counts from its own start, the old key never restarts. */

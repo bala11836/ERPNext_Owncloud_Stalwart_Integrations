@@ -130,6 +130,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
     var note by mutableStateOf<Pair<StatusKind, String>?>(null)
         private set
     var told by mutableStateOf<String?>(null)
+
+    /** b97: the close's key question is open (this page's): a page left closes it (FingerprintQuestion). */
+    var keyAsking by mutableStateOf(false)
         private set
     var limits = BoundaryWalk.DEFAULT_LIMITS
         private set
@@ -242,7 +245,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         val user = server.user() ?: return run { told = WALK_NO_USER }
         told = null
         val signed = BoundaryWalk.signed(user, site, s, points, Attendance.serverTime(LocalDateTime.now(), 0))
+        keyAsking = true
         server.sign(activity, signed) { outcome ->
+            keyAsking = false
             when (outcome) {
                 is KeyOutcome.Done -> {
                     closing = signed to java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(outcome.value)
@@ -551,6 +556,8 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
     var name by remember { mutableStateOf(run.zone.orEmpty()) }
     var asking by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    // b97: as every page that asks: a page left (also by the app itself) closes its open question.
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(run.keyAsking) } }
     AutoRecover(run.failing && !run.busy) { run.retry() }
     if (run.recording) {
         // Recording only while this page is open (no location in the background: cleanup 3.56): the screen stays on.

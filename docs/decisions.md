@@ -4,6 +4,22 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The sign-up photo's limits are admin settings; `detail` has its own count (P231, 12 December 2026)
+
+- **Decision (the P229 review, points 2 to 4):** the photo stream's views per person and hour
+  (`photo_views_per_hour`, 30, 5 to 300) and the orphan purge's age (`photo_orphan_hours`, 1, 1 to 24) become Phone
+  Sign-up Settings with a default and a range, like S10's `queue_photo_per_hour`. `detail`'s copy of the photo (a
+  data URL, kept for the apps of today) is counted apart (`photo_detail_views_per_hour`, 120, 30 to 600): an app that
+  refreshes its list often never uses up the stream's count, and `detail` stays bounded (over its count it leaves the
+  photo out). Each view is written in the Access Log by Frappe's own `make_access_log`, as the viewer, in the request
+  itself (it stores the row on its own in a GET, or queues it on a read-only connection); the extra background job is
+  dropped.
+- **Why:** fixed numbers in code cannot be tuned without a release; a busy app could lock a confirmer out of the
+  stream; the job added a second, separately failing path for a log Frappe already writes.
+- **Where:** `phone_app/signup_rules.py` (`SETTINGS`), the Phone Sign-up Settings doctype, `phone_app/signup.py`
+  (`_photo_view`, `remove_orphans`), the phone_app README (settings table), API.md, `docs/guides/sign-in.md` (the
+  settings table); tests in `tests/test_phone_signup.py` (`PhotoStore`). AI-assisted by Claude Code.
+
 ### The sign-up photo is kept outside Frappe's files (P229, #225, 12 December 2026)
 
 Numbered P224 in pull request #341 at first; renumbered P229 by the owner (P224 was taken).
@@ -24,7 +40,8 @@ Numbered P224 in pull request #341 at first; renumbered P229 by the owner (P224 
     P217, also only while the person is active, owner, 12 December 2026), reads it with the new GET call `mobile_signup.photo`: on the key phone only
     (`phone_only`), `not_allowed` for anyone else and for a request that does not exist, `no_photo` once deleted,
     answered with `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`, at most 30 views per
-    person per hour (`rate_limited`), each view written in the Access Log (by a job: a GET does not commit);
+    person per hour (`rate_limited`; P231: an admin setting), each view written in the Access Log (P231: by Frappe's
+    `make_access_log` itself, no job of ours);
   - `detail` keeps `photo` (a data URL) for the apps of today, but only on the key phone and with the same count and
     log, and adds `has_photo`; over the hourly count it leaves only `photo` out (review point 4), the stream still
     answers `rate_limited`; the app moves to `photo`, then `detail`'s `photo` can go (a follow-up);

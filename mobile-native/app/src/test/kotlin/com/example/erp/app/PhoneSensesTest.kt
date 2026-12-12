@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.Looper
 import android.os.SystemClock
 import com.example.erp.core.NoPlace
@@ -9,7 +10,6 @@ import com.example.erp.core.PlaceRead
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -34,6 +34,7 @@ class PhoneSensesTest {
 
     @Before
     fun on() {
+        lastHandedNs = Long.MIN_VALUE
         shadow.setLocationEnabled(true)
         shadow.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
         shadow.setProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
@@ -47,9 +48,16 @@ class PhoneSensesTest {
         isMock = mock
     }
 
+    /** A fix the phone already has (stored before anything asks). */
+    private fun stored(location: Location) = shadow.simulateLocation(location)
+
     private fun read() = readPlace(context) { answers += it }
 
     private fun settle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    private fun accuracy(at: Int) = (answers[at] as PlaceRead.Fix).accuracyM
+
+    private fun looking(provider: String) = shadow.getLocationRequests(provider).isNotEmpty()
 
     @Test
     fun gpsSilentWhileTheNetworkAnswers_theNetworkFixIsTaken() {
@@ -58,28 +66,82 @@ class PhoneSensesTest {
         assertTrue("no answer before a fix", answers.isEmpty())
         shadow.simulateLocation(fix(LocationManager.NETWORK_PROVIDER, accuracy = 14f))
         settle()
-        val place = answers.single() as PlaceRead.Fix
-        assertEquals(14.0, place.accuracyM, 0.0)
-        assertFalse(place.mock)
+        assertEquals(14.0, accuracy(0), 0.0)
+        assertFalse((answers.single() as PlaceRead.Fix).mock)
         settle(30_000)
         assertEquals("one answer only", 1, answers.size)
     }
 
     @Test
-    fun theFusedProviderIsAskedWhenThePhoneHasIt() {
+    fun theFusedProviderIsAskedForHighAccuracyWhenThePhoneHasIt() {
         shadow.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
         read()
         settle()
+        assertEquals(LocationRequest.QUALITY_HIGH_ACCURACY, shadow.getLocationRequests(LocationManager.FUSED_PROVIDER).single().quality)
+        assertFalse("only the fused provider", looking(LocationManager.GPS_PROVIDER) || looking(LocationManager.NETWORK_PROVIDER))
         shadow.simulateLocation(fix(LocationManager.FUSED_PROVIDER, accuracy = 14f))
         settle()
-        assertEquals(14.0, (answers.single() as PlaceRead.Fix).accuracyM, 0.0)
+        assertEquals(14.0, accuracy(0), 0.0)
+    }
+
+    /** Review of c79f127a: a rough network fix first leaves the satellites looking; the next read gets their fix. */
+    @Test
+    fun aRoughFixFirst_theSatellitesKeepLooking_andTheNextReadGetsTheirFix() {
+        read()
+        settle()
+        shadow.simulateLocation(fix(LocationManager.NETWORK_PROVIDER, accuracy = 900f))
+        settle()
+        assertEquals(900.0, accuracy(0), 0.0)
+        assertTrue("the satellites still look", looking(LocationManager.GPS_PROVIDER))
+        settle(2_000)
+        shadow.simulateLocation(fix(LocationManager.GPS_PROVIDER, accuracy = 8f))
+        settle()
+        assertEquals("a late fix is not a second answer", 1, answers.size)
+        assertFalse("a satellite fix ends the request", looking(LocationManager.GPS_PROVIDER))
+        read()
+        assertEquals(8.0, accuracy(1), 0.0)
+    }
+
+    /** Review of c79f127a: a read again (after "not exact enough") never gets the fix it just had back from storage. */
+    @Test
+    fun aReadAgainDoesNotGetTheSameStoredFixBack() {
+        read()
+        settle()
+        shadow.simulateLocation(fix(LocationManager.NETWORK_PROVIDER, accuracy = 900f))
+        settle()
+        read()
+        assertEquals("asked afresh, not the stored 900 m again", 1, answers.size)
     }
 
     @Test
-    fun locationOnButNoFixInTime_isNoFixNotLocationOff() {
+    fun aSatelliteFixEndsEveryRequest() {
+        read()
+        settle()
+        shadow.simulateLocation(fix(LocationManager.GPS_PROVIDER, accuracy = 8f))
+        settle()
+        assertEquals(8.0, accuracy(0), 0.0)
+        assertFalse(looking(LocationManager.GPS_PROVIDER) || looking(LocationManager.NETWORK_PROVIDER))
+    }
+
+    /** Review of c79f127a: one CancellationSignal per request; at the time limit none is left looking. */
+    @Test
+    fun locationOnButNoFixInTime_isNoFix_andNothingKeepsLooking() {
         read()
         settle(20_000)
         assertEquals(PlaceRead.Missing(NoPlace.NO_FIX), answers.single())
+        assertFalse(looking(LocationManager.GPS_PROVIDER) || looking(LocationManager.NETWORK_PROVIDER))
+    }
+
+    @Test
+    fun oneProviderWithNothing_theOtherIsStillWaitedFor() {
+        read()
+        settle()
+        shadow.setProviderEnabled(LocationManager.GPS_PROVIDER, false)
+        settle()
+        assertTrue("no answer while the network still looks", answers.isEmpty())
+        shadow.simulateLocation(fix(LocationManager.NETWORK_PROVIDER, accuracy = 30f))
+        settle()
+        assertEquals(30.0, accuracy(0), 0.0)
     }
 
     @Test
@@ -104,23 +166,35 @@ class PhoneSensesTest {
         settle()
         shadow.simulateLocation(fix(LocationManager.GPS_PROVIDER, accuracy = null))
         settle()
-        assertEquals(100_000.0, (answers.single() as PlaceRead.Fix).accuracyM, 0.0)
+        assertEquals(100_000.0, accuracy(0), 0.0)
     }
 
     @Test
-    fun aRecentStoredFixIsTaken_anOldOneOrOneWithoutAccuracyIsNot() {
-        shadow.setLastKnownLocation(LocationManager.NETWORK_PROVIDER, fix(LocationManager.NETWORK_PROVIDER, accuracy = 20f, ageMs = 5_000))
+    fun aRecentStoredFixIsTaken() {
+        stored(fix(LocationManager.NETWORK_PROVIDER, accuracy = 20f, ageMs = 29_000))
         read()
-        assertEquals(20.0, (answers.single() as PlaceRead.Fix).accuracyM, 0.0)
-        answers.clear()
-        // Old, or without an accuracy: ignored; the phone is asked afresh. (15 s: past the platform's own 10 s reuse here.)
-        shadow.setLastKnownLocation(LocationManager.NETWORK_PROVIDER, fix(LocationManager.NETWORK_PROVIDER, accuracy = 20f, ageMs = 120_000))
-        shadow.setLastKnownLocation(LocationManager.GPS_PROVIDER, fix(LocationManager.GPS_PROVIDER, accuracy = null, ageMs = 15_000))
+        assertEquals("at once, from storage", 20.0, accuracy(0), 0.0)
+    }
+
+    /** The stored-fix checks answer at once; anything later came from asking the phone, so nothing is settled here. */
+    @Test
+    fun aStoredFixOlderThan30sIsNotTaken() {
+        stored(fix(LocationManager.NETWORK_PROVIDER, accuracy = 20f, ageMs = 31_000))
         read()
-        settle()
-        assertNull(answers.firstOrNull())
-        shadow.simulateLocation(fix(LocationManager.NETWORK_PROVIDER, accuracy = 9f))
-        settle()
-        assertEquals(9.0, (answers.single() as PlaceRead.Fix).accuracyM, 0.0)
+        assertTrue(answers.isEmpty())
+    }
+
+    @Test
+    fun aStoredFixFromTheFutureIsNotTaken() {
+        stored(fix(LocationManager.NETWORK_PROVIDER, accuracy = 20f, ageMs = -5_000))
+        read()
+        assertTrue(answers.isEmpty())
+    }
+
+    @Test
+    fun aStoredFixWithoutAccuracyIsNotTaken() {
+        stored(fix(LocationManager.NETWORK_PROVIDER, accuracy = null, ageMs = 15_000))
+        read()
+        assertTrue(answers.isEmpty())
     }
 }

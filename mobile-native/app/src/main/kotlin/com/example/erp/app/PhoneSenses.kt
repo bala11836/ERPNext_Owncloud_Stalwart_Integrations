@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
@@ -143,38 +144,60 @@ internal fun readPlace(context: Context, done: (PlaceRead) -> Unit) {
     val manager = context.getSystemService(LocationManager::class.java)
     if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) return done(PlaceRead.Missing(NoPlace.LOCATION_OFF))
     // b101 (Samsung, 12 Dec 2026): indoors the satellites stay silent, so asking them alone gave no place at all. The
-    // phone's fused provider (Android 12+) mixes satellites, Wi-Fi and cell towers; without it both are asked at once
-    // and the first fix wins. A fix too inexact for the site is read again by itself (Recovery L4 to L9).
-    val providers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
+    // phone's fused provider (Android 12+, high accuracy) mixes satellites, Wi-Fi and cell towers; without it both are
+    // asked at once and the first fix wins. A fix too inexact for the site is read again by itself (Recovery L4 to L9).
+    val fused = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER)
+    val providers = if (fused) {
         listOf(LocationManager.FUSED_PROVIDER)
     } else {
         listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { manager.isProviderEnabled(it) }
     }
     if (providers.isEmpty()) return done(PlaceRead.Missing(NoPlace.LOCATION_OFF))
-    // A fix the phone already has is taken only when it is a few seconds old (its own clock since start) and says how
-    // exact it is; never an old one. The server still judges the place and its time.
+    // A fix the phone already has is taken only when it is a few seconds old (its own clock since start), says how
+    // exact it is, and is not the one handed on last: a read again after "not exact enough" asks the phone afresh.
+    // The server still judges the place and its time.
     val nowNs = SystemClock.elapsedRealtimeNanos()
     providers.mapNotNull { manager.getLastKnownLocation(it) }
         .filter { it.hasAccuracy() && nowNs - it.elapsedRealtimeNanos in 0..RECENT_FIX_NS }
         .minByOrNull { it.accuracy }
-        ?.let { return done(placeOf(it)) }
+        ?.takeIf { it.elapsedRealtimeNanos > lastHandedNs }
+        ?.let { return done(handOn(it)) }
     val main = Handler(Looper.getMainLooper())
-    val cancel = CancellationSignal()
+    // One signal per request: a CancellationSignal keeps one listener, so a shared one stopped only the last request.
+    val asks = providers.associateWith { CancellationSignal() }
     var answered = false
     var silent = providers.size
     fun answer(read: PlaceRead) {
         if (answered) return
         answered = true
-        cancel.cancel() // the other provider stops looking
         done(read)
     }
-    main.postDelayed({ answer(PlaceRead.Missing(NoPlace.NO_FIX)) }, FIX_MS)
-    for (provider in providers) {
-        LocationManagerCompat.getCurrentLocation(manager, provider, cancel, ContextCompat.getMainExecutor(context)) { location ->
-            // One provider with nothing is not the end while another still looks.
-            if (location != null) answer(placeOf(location)) else if (--silent == 0) answer(PlaceRead.Missing(NoPlace.NO_FIX))
+    main.postDelayed({ asks.values.forEach { it.cancel() }; answer(PlaceRead.Missing(NoPlace.NO_FIX)) }, FIX_MS)
+    for ((provider, signal) in asks) {
+        val got = { location: Location? ->
+            // A satellite fix ends every request; a rougher one first leaves the satellites looking until [FIX_MS],
+            // so the next read again finds their better fix stored (the minimum accuracy above).
+            // Satellites with nothing stop only themselves: the network may still answer.
+            if (provider == LocationManager.GPS_PROVIDER && location != null) asks.values.forEach { it.cancel() }
+            // A late fix is only stored by the phone, never marked as handed on.
+            if (location != null) { if (!answered) answer(handOn(location)) } else if (--silent == 0) answer(PlaceRead.Missing(NoPlace.NO_FIX))
+        }
+        val executor = ContextCompat.getMainExecutor(context)
+        if (provider == LocationManager.FUSED_PROVIDER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val request = LocationRequest.Builder(0L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(FIX_MS).build()
+            manager.getCurrentLocation(provider, request, signal, executor) { got(it) }
+        } else {
+            LocationManagerCompat.getCurrentLocation(manager, provider, signal, executor) { got(it) }
         }
     }
+}
+
+/** The phone's own time of the last fix handed on (main thread only): a read again never gets it back from storage. */
+internal var lastHandedNs = Long.MIN_VALUE
+
+private fun handOn(location: Location): PlaceRead.Fix {
+    lastHandedNs = maxOf(lastHandedNs, location.elapsedRealtimeNanos)
+    return placeOf(location)
 }
 
 /** How old a fix the phone already has may be (b101). */

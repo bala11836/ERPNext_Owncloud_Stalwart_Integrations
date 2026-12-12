@@ -8050,7 +8050,7 @@ check themselves in keep their existing workflows.
     role reads; no route serves the folder, so neither a file's owner nor a reader of the capture opens it (Frappe's
     `File.is_downloadable` lets both); the patch `face_queue_photos_private` moves earlier capture photos the same way
     and deletes their File records and Attachment comments; a photo no capture names (a worker stopped before its
-    commit) is deleted by the daily purge once a day old (`remove_orphans`); the hook rule on File stays as an extra
+    commit) is deleted by the daily purge once a day old (`remove_orphans`); the hook rule on File (False for a queue photo, True for every other file, since Frappe 16 takes None as a refusal) stays as an extra
     layer; the photo
     goes with its own type, JPEG, PNG or WebP only (S9);
   - a signature's one-use mark lasts twice `decision_signature_seconds`, the resend time and a minute (M5), and is

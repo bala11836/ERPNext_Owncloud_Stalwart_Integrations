@@ -229,7 +229,9 @@ class PhotoForTheProjectManager(unittest.TestCase):
             for kind in ('read', 'write', None):
                 self.assertIs(face_queue.file_permission(Bag(attached_to_doctype='Field Face Capture'), kind, user),
                               False)
-        self.assertIsNone(face_queue.file_permission(Bag(attached_to_doctype='Field Attendance Entry'), 'read', 'x'))
+        # Any other file is not refused here: Frappe 16 takes None from a has_permission hook as a refusal.
+        self.assertIs(face_queue.file_permission(Bag(attached_to_doctype='Field Attendance Entry'), 'read', 'x'), True)
+        self.assertIs(face_queue.file_permission({'attached_to_doctype': None}, 'read', 'x'), True)
         # Registered beside the sign-up photo's rule, both kept (Frappe asks each File rule in turn).
         source = (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8')
         rule = source[source.index('has_permission["File"] ='):].split('\n\n', 1)[0]

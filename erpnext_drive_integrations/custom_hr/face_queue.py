@@ -485,9 +485,11 @@ def image_type(content):
 def file_permission(doc, ptype=None, user=None):
     """The `has_permission` hook of File (B2): a queued capture's photo is never opened as a file, by anyone
     (Frappe's built-in Administrator account aside, which no hook can stop); `face_queue_photo` streams it to its
-    project manager. Every other file: no opinion."""
+    project manager. Every other file: True, which only means "not refused here": Frappe 16 takes any falsy answer of
+    a has_permission hook, None included, as a refusal (permissions.has_controller_permissions), and a hook can never
+    grant what the roles, shares and File's own check do not."""
     attached = doc.get('attached_to_doctype') if isinstance(doc, dict) else getattr(doc, 'attached_to_doctype', None)
-    return False if attached == QUEUE else None
+    return attached != QUEUE
 
 
 def record_photo_view(name, viewer):

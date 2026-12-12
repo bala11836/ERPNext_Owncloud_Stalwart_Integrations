@@ -68,8 +68,8 @@ scheduler_events.setdefault("cron", {}).setdefault("*/5 * * * *", []).append(
     "erpnext_drive_integrations.phone_app.signup.sweep")
 # P82: a sign-up request's face photo is opened only through the sign-up's own call, never as a file.
 # P217 (S10, B2): a queued face capture's photo likewise, only through `face_queue_photo`. Both rules, beside any a
-# feature's hooks named for File (a list: Frappe asks each until one answers; these answer only False, for their own
-# photos, and nothing for every other file).
+# feature's hooks named for File (a list: Frappe 16 asks each, and any falsy answer, None included, refuses; these
+# answer False for their own photos and True, "not refused here", for every other file).
 has_permission["File"] = _values(has_permission.get("File", [])) + [
     "erpnext_drive_integrations.phone_app.signup.file_permission",
     "erpnext_drive_integrations.custom_hr.face_queue.file_permission"]

@@ -125,6 +125,9 @@ interface KeyAsk {
     fun discard(credentialId: ByteArray): Boolean
 }
 
+/** b102: what More → Test builds only needs to make a key from an invitation; a real build never draws its screen. */
+class InviteHere(val desk: SignupDesk, val keys: KeyAsk)
+
 /**
  * The Welcome screens' side of the P82 sign-up, enrolment and the app's own sign-in, while nobody is signed in: the
  * form sent once per request ID, the waiting screen's `status` polls, the invitation run at once, the key made, the
@@ -138,13 +141,15 @@ class SignupDesk internal constructor(
     private val http: HttpTransport?,
     private val scope: KeyScope?,
     private val bases: Pair<String, String>?,
-    private val erpHost: String,
+    internal val erpHost: String,
     /** Runs a block on the main thread (the screens' state changes there only). */
     private val main: (() -> Unit) -> Unit,
     /** Runs a block off the main thread (the network). */
     private val worker: (() -> Unit) -> Unit = { block -> thread { block() } },
     /** The phone's date, for RK11's "not again today". */
     private val today: () -> LocalDate = LocalDate::now,
+    /** b102: a test build also takes an administrator's first-enrolment invitation ([testInvitation]); a real build never. */
+    private val invitations: Boolean = TestParts.invitations,
 ) {
     private val app = context.applicationContext
     private val store = SignupStore(app)
@@ -197,6 +202,13 @@ class SignupDesk internal constructor(
         private set
 
     var enrolling by mutableStateOf(false)
+        private set
+
+    /**
+     * b102, test builds only: an invitation link opened while signed in, with no open request of this phone, waits here
+     * for More → Test builds only (memory only: never kept, shown or logged). A real build never sets it.
+     */
+    var offered by mutableStateOf<Invitation?>(null)
         private set
 
     /** Whom the key being made is for (the registration's user name), shown before the fingerprint. */
@@ -547,6 +559,32 @@ class SignupDesk internal constructor(
             trouble = NOT_ASKED
             return
         }
+        start(given, keys)
+    }
+
+    /**
+     * b102, test builds only (More → Test builds only): the key made from an administrator's single-use first-enrolment
+     * invitation (sign-in service contract 5), for a test site where no administrator has a key phone to approve a
+     * sign-up. The same steps as [enrol], without this phone's own request; never while one is open. A real build
+     * ([invitations] false) refuses it, and has no screen that calls it (checkReleaseContents).
+     */
+    fun testInvitation(given: Invitation, keys: KeyAsk) {
+        offered = null
+        when {
+            // A real build refuses first, whatever else holds.
+            !invitations || !ready -> trouble = NOT_ASKED
+            enrolling || busy != null -> trouble = ALREADY_MAKING
+            // Review of b102: a second invitation would overwrite the confirmed key's record and leave none confirmed.
+            store.enrolled -> trouble = ALREADY_HOLDS
+            record?.state?.closed == false -> trouble = NOT_ASKED
+            else -> {
+                trouble = null
+                start(given, keys)
+            }
+        }
+    }
+
+    private fun start(given: Invitation, keys: KeyAsk) {
         invitation = given
         // A new start: a key of an earlier attempt that never finished is deleted here (sir, b1b67a5).
         dropUnsent(keys)
@@ -565,8 +603,12 @@ class SignupDesk internal constructor(
     fun link(link: String, keys: KeyAsk): Boolean {
         if (!link.startsWith("https://$erpHost${Signup.INVITE_PATH}")) return false
         val found = Signup.invitation(link, erpHost)
+        offered = null
         when {
             enrolling || busy != null -> trouble = ALREADY_MAKING
+            // b102: a test build, signed in (someone's data is held; a cold start is not yet unlocked), with no open request of
+            // its own: the link waits for More → Test builds only.
+            invitations && found != null && record?.state?.closed != false && account.user != null -> offered = found
             found == null || record?.state != SignupState.APPROVED -> trouble = NOT_ASKED
             else -> enrol(found, keys)
         }
@@ -585,7 +627,8 @@ class SignupDesk internal constructor(
                 if (erases != null) {
                     val asked = record // the wipe clears it here too ([wiped])
                     account.forgetEarlier(now.userName)
-                    asked?.let {
+                    // Only a request still open is this person's own; a closed one of the earlier person goes with the wipe.
+                    asked?.takeIf { !it.state.closed }?.let {
                         store.keep(it)
                         record = it
                     }
@@ -642,6 +685,7 @@ class SignupDesk internal constructor(
      * sign-in or enrolment with the lost key goes on, and the person asks for access again.
      */
     fun keyLost() {
+        offered = null
         store.forgetKey()
         keyChanged++
         newKey = false
@@ -812,6 +856,7 @@ class SignupDesk internal constructor(
         shot = null // RK24: the photos at once
         main {
             record = store.record
+            offered = null // b102: a link the earlier person opened is not offered to the next
             newKey = false
             drop()
             rekeyForm = null
@@ -850,6 +895,7 @@ class SignupDesk internal constructor(
         const val UNREADABLE = "The answer could not be read, so nothing was changed. Try again; if it stays, ask your admin."
         const val CANNOT_CHECK = "Cannot check right now: no connection. The app asks again by itself while this screen is open."
         const val NOT_ASKED = "That link is not for a request sent from this phone, so it was not used."
+        const val ALREADY_HOLDS = "This phone already holds your sign-in key."
         const val NOT_MADE = "No key was made. Tap Make my key and touch the sensor."
         const val ALREADY = "The login service already holds a key from this phone for this account. Ask your admin to approve your request again."
         const val ALREADY_MAKING = "A key is being made already, so that link was not used."

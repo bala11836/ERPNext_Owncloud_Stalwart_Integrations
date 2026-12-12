@@ -15,6 +15,9 @@ object TestParts {
     /** A real build signs in only with the app's own key (P82): no browser sign-in. */
     const val browserSignIn = false
 
+    /** b102: a real build makes its key only from its own approved sign-up request, never from an administrator's invitation. */
+    const val invitations = false
+
     val serverSettings: Map<String, Any?> get() = emptyMap()
 
     @Composable
@@ -64,6 +67,9 @@ object TestParts {
 
     @Composable
     fun FaceTest(onBack: () -> Unit) = Unit
+
+    @Composable
+    fun Invite(here: InviteHere?) = Unit
 
     @Composable
     fun AlertSignals(actions: AlertActions, remind: String, remindHours: Int) = Unit

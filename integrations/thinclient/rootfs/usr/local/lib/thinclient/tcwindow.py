@@ -220,7 +220,7 @@ class Sway(Compositor):
     # ---------- what is on the screen ----------
 
     def views(self):
-        """Every window: {'id', 'uid', 'workspace', 'focused', 'fullscreen', 'app'} in sway's order (oldest first);
+        """Every window: {'id', 'pid', 'uid', 'app_id', 'workspace', 'focused', 'fullscreen', 'app'}, oldest first;
         app: Chromium's app windows (app id "chrome-..."), the Desk's own window when the Web app is on."""
         try:
             tree = self._query(GET_TREE)
@@ -232,7 +232,8 @@ class Sway(Compositor):
             if node.get('type') == 'workspace':
                 ws = node.get('name')
             if node.get('pid') and isinstance(node.get('id'), int):
-                out.append({'id': node['id'], 'uid': owner_uid(node.get('pid'), self.proc), 'workspace': ws,
+                out.append({'id': node['id'], 'pid': node.get('pid'), 'uid': owner_uid(node.get('pid'), self.proc),
+                            'app_id': str(node.get('app_id') or ''), 'workspace': ws,
                             'focused': bool(node.get('focused')), 'fullscreen': bool(node.get('fullscreen_mode')),
                             'app': str(node.get('app_id') or '').startswith('chrome-')})
             for child in reversed(node.get('nodes', []) + node.get('floating_nodes', [])):
@@ -395,6 +396,13 @@ class Sway(Compositor):
                 return cmd
         return None
 
+    def sweep(self, web_uid, kiosk_uid):
+        """Every window already there is placed as if it were new: windows made while the watch was not connected
+        (sway and the kiosk browser start together, and a kiosk restart starts both again; seen in the virtual PC,
+        12 December 2026: the Desk stayed full screen)."""
+        return [self.place({'id': v['id'], 'pid': v['pid'], 'app_id': v['app_id'],
+                            'fullscreen_mode': 1 if v['fullscreen'] else 0}, web_uid, kiosk_uid) for v in self.views()]
+
     def watch(self, web_uid, kiosk_uid, stop, retry_seconds=2):
         """Follow sway's window events: place every new window, and refuse full screen where it does not belong.
         Reconnects after a kiosk restart; returns when stop is set."""
@@ -405,6 +413,7 @@ class Sway(Compositor):
                 ipc = self.connect()
                 if not ipc.request(SUBSCRIBE, json.dumps(['window'])).get('success'):
                     raise IpcError('sway refused the subscription')
+                self.sweep(web_uid, kiosk_uid)
                 while not stop.is_set():
                     if not ipc.wait(1.0):
                         continue

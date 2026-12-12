@@ -349,6 +349,11 @@ class Window(unittest.TestCase):
         self.sway.watch(WEB_UID, KIOSK_UID, self.fake.stop, retry_seconds=0)
         self.assertEqual(self.fake.sent[0], (tcwindow.SUBSCRIBE, '["window"]'))
         commands = self.fake.commands()
+        # first the windows already there (sway and the Desk start before the watch connects), oldest first
+        self.assertEqual(commands[0], '[con_id=5] move container to workspace desk; [con_id=5] floating disable; '
+                                      '[con_id=5] fullscreen disable')
+        self.assertTrue(commands[1].startswith('[con_id=7] move container to workspace desk; [con_id=7] floating enable'))
+        commands = commands[2:]
         self.assertEqual(len(commands), 3)
         self.assertTrue(commands[0].startswith('[con_id=7] move container to workspace desk; [con_id=7] floating enable'))
         self.assertTrue(commands[1].startswith('[con_id=7] fullscreen disable; '))

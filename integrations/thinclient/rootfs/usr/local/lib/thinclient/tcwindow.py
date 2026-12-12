@@ -37,6 +37,7 @@ import os
 import select
 import socket
 import struct
+import threading
 import time
 
 import tcwayland
@@ -50,6 +51,7 @@ RUN_COMMAND, GET_WORKSPACES, SUBSCRIBE, GET_OUTPUTS, GET_TREE = 0, 1, 2, 3, 4
 # with "Web". Until it does: the Desk bar's 44 CSS pixels at the default display_scale 1.0. A report outside the range
 # is refused by the helper and clamped here.
 TOP_DEFAULT, TOP_MIN, TOP_MAX = 44, 24, 400
+REPLACE_SECONDS = 0.5     # how long after a refused full screen the Web window is placed once more
 IPC_MAX = 16 * 1024 * 1024
 
 
@@ -195,6 +197,8 @@ class Sway(Compositor):
         self.web_uid = self.kiosk_uid = None
         self.top = TOP_DEFAULT          # the Desk bar's height, in screen pixels (the Desk's last report)
         self.shown = False              # whether the Web window belongs on the screen (a new one is placed so)
+        # runs a call a moment later, off the event loop (tests run it at once)
+        self.later = lambda seconds, call: threading.Timer(seconds, call).start()
 
     def users(self, web_uid, kiosk_uid):
         self.web_uid, self.kiosk_uid = web_uid, kiosk_uid
@@ -384,6 +388,7 @@ class Sway(Compositor):
             return None
         uid = owner_uid(container.get('pid'), self.proc)
         if uid == web_uid:
+            self.settle(container, web_uid, kiosk_uid)
             return self.place(container, web_uid, kiosk_uid)
         if uid == kiosk_uid:
             desk = self.desk_window()
@@ -395,6 +400,19 @@ class Sway(Compositor):
                     pass
                 return cmd
         return None
+
+    def settle(self, container, web_uid, kiosk_uid):
+        """A Web window is placed once more a moment later: Chromium sets its own size again just after it opens and
+        after it leaves full screen, and sway keeps what a floating window's program asks for (seen in the virtual PC,
+        12 December 2026: a new Web window 640 by 800, and as high as the screen after a refused full screen)."""
+        again = {'id': container.get('id'), 'pid': container.get('pid')}
+        self.later(REPLACE_SECONDS, lambda: self._place_quietly(again, web_uid, kiosk_uid))
+
+    def _place_quietly(self, container, web_uid, kiosk_uid):
+        try:
+            self.place(container, web_uid, kiosk_uid)
+        except (IpcError, OSError):
+            pass
 
     def sweep(self, web_uid, kiosk_uid):
         """Every window already there is placed as if it were new: windows made while the watch was not connected
@@ -422,7 +440,8 @@ class Sway(Compositor):
                         continue
                     con = event.get('container') or {}
                     if event.get('change') == 'new':
-                        self.place(con, web_uid, kiosk_uid)
+                        if self.place(con, web_uid, kiosk_uid) and owner_uid(con.get('pid'), self.proc) == web_uid:
+                            self.settle(con, web_uid, kiosk_uid)
                     elif event.get('change') == 'fullscreen_mode':
                         self.refuse_fullscreen(con, web_uid, kiosk_uid)
             except IpcError:

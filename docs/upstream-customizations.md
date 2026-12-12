@@ -3164,7 +3164,10 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
     floating window drawn above the tiled Desk window, and never above a full-screen one (sway 1.10.1 also ignores a
     move onto a workspace whose window is full screen: seen in the virtual PC, 12 December 2026), hence the Desk as an
     app window kept out of full screen; floating windows without a border (`default_floating_border none`), and
-    Chromium's app windows drawing no title bar of their own on sway (server-side decorations);
+    Chromium's app windows drawing no title bar of their own on sway (server-side decorations); sway keeping the size
+    a floating window's program asks for, so a Web window is placed again half a second after it opens and after a
+    refused full screen (Chromium sets its own size then: seen in the virtual PC, 12 December 2026); the watch
+    placing the windows already there when it connects (`sweep`);
   - `wp_security_context_manager_v1` (wayland-protocols staging): sway hides from a client on such a socket
     screencopy, export-dmabuf, data-control, foreign-toplevel, virtual keyboard and pointer, layer-shell, session lock,
     shortcut inhibiting, input method, output management and the security-context manager itself

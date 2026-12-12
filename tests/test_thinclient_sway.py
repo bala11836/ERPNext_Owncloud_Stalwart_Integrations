@@ -341,6 +341,8 @@ class Window(unittest.TestCase):
     def test_the_watch_places_new_windows_and_refuses_full_screen(self):
         self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], floating=[view(7, WEB_PID)])
         self.sway.shown = True
+        later = []
+        self.sway.later = lambda seconds, call: later.append((seconds, call))
         self.fake.events = [{'change': 'new', 'container': {'id': 7, 'pid': WEB_PID}},
                             {'change': 'focus', 'container': {'id': 7, 'pid': WEB_PID}},
                             {'change': 'fullscreen_mode', 'container': {'id': 7, 'pid': WEB_PID, 'fullscreen_mode': 1}},
@@ -359,6 +361,13 @@ class Window(unittest.TestCase):
         self.assertTrue(commands[1].startswith('[con_id=7] fullscreen disable; '))
         self.assertTrue(commands[1].endswith('[con_id=7] move position 0 44; [con_id=7] focus'))
         self.assertEqual(commands[2], '[con_id=5] fullscreen disable')
+        # Chromium sets its own size again after it opens and after leaving full screen: the Web window is placed
+        # once more, later (the Desk's window is not)
+        self.assertEqual([seconds for seconds, _ in later], [tcwindow.REPLACE_SECONDS] * 2)
+        later[1][1]()
+        again = self.fake.commands()[-1]
+        self.assertTrue(again.startswith('[con_id=7] move container to workspace desk; [con_id=7] floating enable'))
+        self.assertTrue(again.endswith('[con_id=7] move position 0 44; [con_id=7] focus'))
 
     def test_a_full_screen_kiosk_desk_or_another_window_keeps_its_full_screen(self):
         self.screen(tiled=[view(5, DESK_PID, 'thinclient-desk', fullscreen=1)])

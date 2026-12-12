@@ -8352,7 +8352,8 @@ check themselves in keep their existing workflows.
     sites the screen is as before: the Desk alone, no bar;
   - the Desk and the Web app are two workspaces; the bar "web" ("← Desk", "Close", from `thinclient-web-bar`) is
     invisible except on the Web workspace; `thinclient-web-ctl` switches over sway's IPC socket at
-    `/run/thinclient-sway/ipc.sock`;
+    `/run/thinclient-sway/ipc.sock` (**replaced 12 December 2026** by P231: the Web window below the Desk bar, no bar
+    of its own; see "Thin client: the Web window opens below the Desk bar (P231)");
   - every new window is placed by the user its program runs as (the Web user's to the Web workspace and never full
     screen, the kiosk's to the Desk, anything else closed), because sway 1.10.1 has no criteria for the security
     context; `FullscreenAllowed: false` in the Web policy as well;
@@ -8699,7 +8700,9 @@ check themselves in keep their existing workflows.
 - **Decision (owner: "go", 10 December 2026):** the thin client builds the window, its helper (`127.0.0.1:8768`) and
   the switching; the Desk builds, against the agreed calls:
   - a **Web** button at the end of the bar, only in a browser the thin client marked (`?thinclient=1`), only for people
-    Desk App Access allows (new application `Web`), and only while the helper answers. Its menu: open the web window,
+    Desk App Access allows (new application `Web`), and only while the helper answers (**replaced in part
+    12 December 2026** by P231: the button itself shows the web window below the Desk bar, and opens the menu when
+    pressed again; the menu item "open the web window" is gone). Its menu: open the web window,
     one row per site, "Add a file from Drive…", and whether downloads wait to be saved;
   - **"Add a file from Drive"**: a Desk dialog lists the person's spaces and folders and copies one file (at most
     `handover_max_mb`) into the web browser's handover folder;
@@ -8743,3 +8746,47 @@ check themselves in keep their existing workflows.
   with it.
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P190"), guide `docs/guides/desk-portal.md`;
   test `tests/test_desk_web_app.py` (`DownloadHelperOnlyOnThinClients`). AI-assisted by Claude Code.
+
+### Thin client: the Web window opens below the Desk bar (P231, 12 December 2026)
+
+- **Why (owner, 12 December 2026):** "the browser should be opened as any other app below the desk bar without needing
+  close or back buttons", then "yes, do it / give all the changes in a single update".
+- **Decision:**
+  - one sway workspace. The Desk's window fills it; the Web browser's window floats above it at x 0, y the Desk bar's
+    height, the screen's width and the rest of its height, with no bar or buttons of its own. The Web swaybar
+    ("← Desk", "Close") and `thinclient-web-bar` are removed;
+  - "Web" on the Desk bar shows the Web window and marks Web as the app in front; any other app or Home hides it in
+    sway's scratchpad with its pages kept; "Web" shows it again as it was. Pressed while the Web window is in front,
+    "Web" opens its menu (the sites, "Add a file from Drive"); the menu item "Open the web browser" is gone (design:
+    the menu needs a place, and the button already shows the window);
+  - the Desk measures its bar (CSS pixels times `devicePixelRatio`, rounded up, so the display scale is included) and
+    sends it with every "Web": `POST /web/show {"top"}`, a whole number from 24 to 400 screen pixels, refused
+    otherwise; tcwindow divides it by sway's output scale and uses 44 until the Desk reports (design, as the work item
+    asks: the bar as rendered, never a fixed number);
+  - the Web window is hidden (`POST /web/hide`) while a Desk menu or dialog is open, which it would otherwise cover,
+    and shown again when it closes;
+  - a Web session ends at sign-out, idle or when the Web browser ends by itself (its last window closed); there is no
+    Close; downloads are saved to Drive first, as before. The root service's `close` call is removed;
+  - **the Desk as an app window when there are sites:** sway never draws a floating window over a full-screen one (and
+    ignores a move onto such a workspace), and a kiosk window out of full screen shows Chromium's tabs, address bar
+    and window buttons (both seen in the virtual PC, 12 December 2026). An app window (`--app`) out of full screen
+    shows none of them. So with `web.sites` the settings write `/etc/thinclient/desk-window` = `app`, the kiosk
+    launcher adds `--app` to the unchanged kiosk flags, and the watch keeps the Desk's window (the kiosk user's first)
+    out of full screen. A link the Desk opens in a new window then opens a normal browser window: the watch makes any
+    other kiosk window full screen, so it shows no browser bars, as a new tab of the full-screen kiosk did. The kiosk
+    extension's Ctrl+N rule now keeps a normal window only when it is the only window of any type. Without sites the
+    kiosk is unchanged (one full-screen kiosk window). Alternatives tried and set aside: the Desk out of full screen
+    with its bars pushed above the screen (sway refuses negative gaps; a floating Desk would be raised over the Web
+    window at every click); the Desk resized to its bar while the Web window shows (the Desk's apps would be resized
+    and lose their scroll positions).
+- **Unchanged:** the sandbox, the Web browser's security-context socket (no screenshots, no fake input), the firewall,
+  the allowed sites, the Web extension's one-window rules, downloads and the handover folder, idle, the wipe.
+- **Replaces:** the two-workspace design of "Thin client: sway replaces cage; the Web app's workspaces, bar and security
+  context (P219, 11 December 2026)" and, on the Desk, the menu item "Open the web browser" of "The Web app on thin
+  clients, the Desk's side (P219, 10 December 2026)".
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwindow.py`, `tcsettings.py`
+  (`desk-window`), `rootfs/usr/local/sbin/thinclient-web-ctl`, `thinclient-web-helper`,
+  `rootfs/usr/share/thinclient/sway/config`, `consent-extension/background.js`, `templates/thinclient-browser.template`,
+  `customize.sh`; `erpnext_drive_integrations/www/place_holder.html`; tests `test_thinclient_sway.py`,
+  `test_thinclient_web.py`, `test_desk_web_app.py`; guides `docs/guides/thin-clients.md` (section 7),
+  `thin-client-web.md`, `desk-portal.md`; the module README; register THINCLIENT-10. AI-assisted by Claude Code.

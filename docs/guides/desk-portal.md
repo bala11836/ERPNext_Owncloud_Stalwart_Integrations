@@ -28,7 +28,8 @@ and the reports. They sign in once, open each application inside the Desk, and s
 4. **The applications on the bar** come from the rendered runtime. After a pinned image changes, run
    `tools/about_components.py` (a test fails otherwise), so About lists the right versions.
 5. **The proxy rule** that keeps applications inside the Desk is on by default (`apps_only_inside_desk`). Leave it
-   on unless a deployment has a reason to switch it off.
+   on unless a deployment has a reason to switch it off. On production the same rule is in the route files of Drive,
+   the DMS and Mail (`deployment/production/*.traefik.yaml`); a test keeps the two the same (owner, 8 December 2026).
 6. **On the test site,** the TEST SITE marker shows automatically: hosts starting with `test.` or `test-`, enforced
    by the renderer. The refresh button shows in the bar.
 7. **Check:**
@@ -126,7 +127,8 @@ There is no full-screen button, no bell and no search box. Each application keep
 - `tests/test_portal_deep_link.py`;
 - `tests/test_logout_and_signin.py`;
 - `tests/test_app_menu_link.py`;
-- `tests/test_brand_assets.py`.
+- `tests/test_brand_assets.py`;
+- `tests/test_desk_web_app.py` (P219).
 
 ## 6. SOPs and related guides
 
@@ -141,7 +143,7 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Rule:** "the person shouldn't see the apps he has no access" (owner), decided by the admin and changed without a
   release: "he keeps changing that".
 - **Setting it up:** open **Desk App Access** (System Manager only). Add a row per application (Mail, Chat, Drive, DMS,
-  Cameras) and role. An application with **no row** is shown to everyone (the default). An application with rows is shown
+  Cameras, Web) and role. An application with **no row** is shown to everyone (the default). An application with rows is shown
   only to people who hold at least one of its roles; System Manager and Administrator always see everything. Give
   people the role in the usual way (User, Role Profile). Example: a role **Mail User**, a row Mail / Mail User, and the
   role on each person who has a mailbox.
@@ -160,9 +162,23 @@ There is no full-screen button, no bell and no search box. Each application keep
   already there gets " (2)".
 - **If it fails:** after three tries the note says it could not be saved and the file stays in the PC's memory until the
   next start. Open Drive once (it signs in) and download again.
-- **Not for other computers:** on a normal computer the helper does not exist and the Desk does nothing.
+- **Not for other computers:** on a normal computer the helper does not exist and the Desk does not call it at all. It
+  calls only in a browser the thin client marked (`?thinclient=1`, kept as `localStorage['thinclient']` and the cookie
+  `cloud_thinclient`; see the Web app below). Before 11 December 2026 it tried on every computer, and Chrome asked
+  people on office PCs whether the site may reach their local network (owner, 11 December 2026: call it only on thin
+  clients).
 - **Code:** the helper `integrations/thinclient/rootfs/usr/local/sbin/thinclient-downloads`, the Desk's
   `www/place_holder.html` (block "P190"), the Drive page `integrations/drive/workspace.js` (`saveDownload`).
+
+## The Web app on thin clients (P219; owner, 10 December 2026)
+
+- **What a person sees:** on a thin client only, a **Web** button (a globe) at the end of the applications. Its menu
+  opens a separate browser window with the allowed government sites, lists the sites, and offers **Add a file from
+  Drive…**. Downloads from the sites are saved at once into Drive, Personal, Downloads. Signing out with a download not
+  saved yet first shows "Your downloads are not saved yet": Save (preselected), Delete (asked twice), Stay signed in.
+- **Not for other computers:** only a browser the thin client marked (`?thinclient=1`) shows the button or calls the
+  thin client; Desk App Access (application Web) decides who sees it.
+- **Settings and code:** the guide [The Web app on thin clients](thin-client-web.md).
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

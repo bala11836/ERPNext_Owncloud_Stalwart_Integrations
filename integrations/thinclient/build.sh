@@ -1,6 +1,7 @@
 #!/bin/bash
-# Build the diskless thin-client image (P166): Debian 13 with live-boot, cage and Chromium, packed into one
-# squashfs that the thin client loads whole into memory.
+# Build the thin-client system image (P166): Debian 13 with live-boot, cage and Chromium, packed into one
+# squashfs that the thin client loads whole into memory from its USB stick or its desktop-option partition
+# (build_stick.sh and build_desktop.sh pack it; network boot was retired on 7 December 2026).
 #
 #   sudo ./build.sh --profile PROFILE.json --out DIR [--version VERSION]
 #
@@ -9,10 +10,7 @@
 # in the profile, so the same profile and commit give the same package versions.
 #
 # Writes into DIR (mode 700; the image holds the profile's private values, such as printer addresses):
-#   VERSION/vmlinuz, initrd.img, filesystem.squashfs, boot.ipxe, packages.txt, build-info.json, SHA256SUMS
-#   tftp/undionly.kpxe, tftp/ipxe.efi              (from Debian's ipxe package, same snapshot)
-#   server/dnsmasq-thinclient.conf, thinclient-dnsmasq.service, thinclient-http.conf, thinclient-http.service,
-#   nginx-thinclient.conf (the same location block for an existing nginx), thinclient-firewall (boot.firewall)
+#   VERSION/vmlinuz, initrd.img, filesystem.squashfs, stick-cmdline.txt, boot-name.txt, packages.txt, build-info.json, SHA256SUMS
 set -euo pipefail
 
 die() { echo "build.sh: $*" >&2; exit 1; }
@@ -71,24 +69,19 @@ mkdir -p "$out"
 chmod 700 "$out"
 dest="$out/$version"
 rm -rf "$dest"
-mkdir -p "$dest" "$out/tftp" "$out/server"
+mkdir -p "$dest"
 cp "$root"/boot/vmlinuz-* "$dest/vmlinuz"
 cp "$root"/boot/initrd.img-* "$dest/initrd.img"
 cp "$work/packages.txt" "$dest/packages.txt"
 cp "$work/render/stick-cmdline.txt" "$dest/stick-cmdline.txt"
-cp "$work/ipxe/usr/lib/ipxe/undionly.kpxe" "$work/ipxe/usr/lib/ipxe/ipxe.efi" "$out/tftp/"
-cp "$work/render/server/http/$version/boot.ipxe" "$dest/boot.ipxe"
-# Every boot-server file the profile renders (dnsmasq, nginx, units and, with boot.firewall, the firewall script).
-rm -f "$out"/server/*
-find "$work/render/server" -maxdepth 1 -type f -exec cp {} "$out/server/" \;
-if [ -f "$out/server/thinclient-firewall" ]; then chmod 755 "$out/server/thinclient-firewall"; fi
+cp "$work/render/boot-name.txt" "$dest/boot-name.txt"   # the boot menus' name (brand_name, P206)
 
 echo "== squashfs ($TC_SQUASHFS_OPTIONS)"
 # shellcheck disable=SC2086
 mksquashfs "$root" "$dest/filesystem.squashfs" -noappend -no-progress -quiet $TC_SQUASHFS_OPTIONS \
   -xattrs-exclude '^system[.]posix_acl' -wildcards -e 'boot/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
 
-(cd "$dest" && sha256sum vmlinuz initrd.img filesystem.squashfs boot.ipxe > SHA256SUMS)
+(cd "$dest" && sha256sum vmlinuz initrd.img filesystem.squashfs > SHA256SUMS)
 python3 - "$dest" "$version" "$TC_SUITE" "$started" "$root" <<'PY'
 import json, os, sys, time
 dest, version, suite, started, root = sys.argv[1:]

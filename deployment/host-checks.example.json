@@ -18,9 +18,9 @@
         "port": 53
       },
       {
-        "name": "mail-imaps",
+        "name": "mail-submissions",
         "host": "100.64.0.10",
-        "port": 993
+        "port": 465
       }
     ],
     "ignore_prefixes": [

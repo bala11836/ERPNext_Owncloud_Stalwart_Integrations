@@ -1,22 +1,40 @@
 #!/usr/bin/python3
-"""The thin client's start-up Wi-Fi page (P166, the USB stick; owner, 6 December 2026).
+"""The thin client's Wi-Fi page (P166, P194; owner, 6 and 8 December 2026).
 
-A PC with a cable needs nothing. On Wi-Fi the password is typed at the start, goes into iwd's settings in this
-machine's memory, and is gone when the PC is switched off. Nothing is written to the stick.
+A PC with a cable needs nothing. Without one, the page lists the networks this PC can see (strongest first); the
+person picks one and types its password once. After it connects, the network is kept in the stick's vault (sealed to
+this PC's TPM 2.0, or bound to its hardware fingerprint on a PC without one; see thinclient-tailnet), and the PC
+connects to it by itself at every later start. A stick moved to another PC gets a new vault there and asks once more.
+Without a vault (no stick data) the password stays in this PC's memory only, as before.
 
   thinclient-wifi needed   exit 0 when there is no network after waiting a little and a Wi-Fi adapter exists
                            (the kiosk launcher then opens this page instead of the Desk), else 1
-  thinclient-wifi serve    the page, on 127.0.0.1 only
+  thinclient-wifi restore  put the vault's networks back where iwd reads them, before iwd starts
+                           (thinclient-wifi-restore.service), so iwd connects to a saved one by itself at once
+  thinclient-wifi serve    serve the page on 127.0.0.1 only; when there is still no network after the wait (20 s, or
+                           45 s when this stick has a saved network) and a Wi-Fi adapter exists, it marks
+                           /run/thinclient/wifi-needed and restarts the kiosk (the kiosk never waits for this)
 
+- Each start leaves a short note on the stick's data partition (wifi-start.log, the last 200 lines): whether the vault
+  was open, how many networks were put back, and whether the PC got a network or the page was shown. No password is
+  ever in it (owner's HP, 9 December 2026: the saved network was not used at the next start, and the stick's own log
+  was out of reach).
+
+- Before it scans, the Wi-Fi card is switched on: a soft block is lifted and iwd's adapter and device are powered.
+  A card that still cannot be used (no driver in this system, a hardware switch, or held by Windows' Fast startup)
+  is named on the page instead of an empty list (owner, 8 December 2026).
 - Listens on 127.0.0.1 only; accepts a request only from the page it serves (Host and Origin checked).
 - The password is never logged or put on a command line: it is written to iwd's file for that network (mode 600, in
-  memory) and iwd is asked to connect.
-- The network name is limited to letters, digits, space, dot, dash and underscore (iwd's plain file names).
+  memory), and to the vault only after the network accepted it. A refused password is not kept.
+- Every network name is allowed (1 to 32 bytes, no control characters); the file name follows iwd's rule (plain for
+  letters, digits, '-' and '_', else '=' and the name in hex), so names with spaces or dots work.
+- Talks to iwd over D-Bus (busctl), so the list and the reasons come from iwd itself.
 """
 import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,29 +45,91 @@ PORT = int(os.environ.get('THINCLIENT_WIFI_PORT', '8766'))
 IWD_DIR = os.environ.get('THINCLIENT_IWD_DIR', '/var/lib/iwd')
 DESK_ORIGIN_FILE = os.environ.get('THINCLIENT_DESK_ORIGIN_FILE', '/etc/thinclient/desk-origin')
 WAIT_SECONDS = int(os.environ.get('THINCLIENT_WIFI_WAIT', '20'))
-SSID = re.compile(r'^[A-Za-z0-9._ -]{1,32}$')
+SAVED_WAIT_SECONDS = int(os.environ.get('THINCLIENT_WIFI_SAVED_WAIT', '45'))   # a saved network: card, scan, join
+PAGES = os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages')      # the start page reads wifi.js here
+NOTE = 'wifi-start.log'     # on the stick's data partition
+NOTE_LINES = 200
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
+SAVED = 'wifi'          # folder in the vault
+SAVED_MAX = 5           # networks kept per stick; the oldest goes first
 PASSPHRASE = re.compile(r'^[\x20-\x7e]{8,63}$|^[0-9a-fA-F]{64}$')
+PLAIN = re.compile(r'^[A-Za-z0-9_-]+$')
+BUSCTL = os.environ.get('THINCLIENT_BUSCTL', 'busctl')
+IWD = 'net.connman.iwd'
+SECURITY = {'psk': '.psk', 'open': '.open', '8021x': '.8021x'}
+
+REASONS = {
+    'no-card': 'This PC has no Wi-Fi card. Connect a network cable.',
+    'no-driver': 'This PC\'s Wi-Fi card has no driver in this system. Connect a network cable, and tell the '
+                 'administrator the PC\'s model.',
+    'switched-off': 'The Wi-Fi card is switched off by the PC itself: check a Wi-Fi switch or key. On a PC that also '
+                    'runs Windows, start Windows once, choose Restart (not Shut down), and start this system again.',
+    'not-ready': 'The Wi-Fi card is not ready. Wait a moment and try again.',
+}
+ERRORS = {
+    f'{IWD}.Failed': 'Could not connect. Check the password and try again.',
+    f'{IWD}.NotFound': 'That network is not in range any more.',
+    f'{IWD}.NotSupported': 'This network\'s kind of security is not supported here.',
+    f'{IWD}.InvalidFormat': 'This network\'s kind of security is not supported here.',
+    f'{IWD}.Aborted': 'The network did not answer. Try again.',
+    f'{IWD}.Timeout': 'The network did not answer. Try again.',
+    f'{IWD}.Busy': 'The Wi-Fi card is busy. Try again in a moment.',
+    f'{IWD}.InProgress': 'Already connecting. Wait a moment.',
+}
 
 PAGE = """<!doctype html><meta charset=utf-8><title>Wi-Fi</title>
-<style>body{font:26px sans-serif;margin:8vh 12vw;color:#222}input,button{font:inherit;padding:.4em;margin:.3em 0;width:100%;box-sizing:border-box}
-button{background:#1a56db;color:#fff;border:0;border-radius:6px}#m{color:#555;min-height:2em}</style>
-<h1>Connect to Wi-Fi</h1><p>This computer has no network cable. Type the Wi-Fi name and password. The password is kept in this
-computer's memory only and is forgotten when it is switched off.</p>
-<form id=f><label>Wi-Fi name<input id=s autocomplete=off></label>
-<label>Password<input id=p type=password autocomplete=off></label><button>Connect</button></form><p id=m></p>
+<style>body{font:22px sans-serif;margin:6vh 12vw;color:#222}h1{font-size:34px;margin:0 0 .3em}
+#list{list-style:none;padding:0;margin:.6em 0;max-height:46vh;overflow:auto;border:1px solid #ddd;border-radius:8px}
+#list li{display:flex;justify-content:space-between;padding:.55em .8em;border-bottom:1px solid #eee;cursor:pointer}
+#list li:last-child{border-bottom:0}#list li.sel{background:#e8efff}#list li:focus{outline:3px solid #9bc5e5}
+.bars{letter-spacing:-2px;color:#1a56db}.lock{margin-left:.5em}
+input,button{font:inherit;padding:.45em;margin:.3em 0;box-sizing:border-box}input{width:100%}
+button{background:#1a56db;color:#fff;border:0;border-radius:6px;padding:.45em 1.2em}button.plain{background:#eee;color:#222}
+#m{color:#555;min-height:2em}#m.err{color:#b42318}</style>
+<h1>Choose a Wi-Fi network</h1>
+<p>Pick your network and type its password once. This PC keeps it and connects by itself next time.</p>
+<ul id=list></ul>
+<p><button class=plain id=again type=button>Look again</button> <button class=plain id=other type=button>Other network</button></p>
+<form id=f hidden><label id=nl hidden>Network name<input id=s autocomplete=off maxlength=32></label>
+<label id=pl>Password for <b id=chosen></b><input id=p type=password autocomplete=off></label>
+<button>Connect</button></form><p id=m></p>
 <script>
-const m=document.getElementById('m'),s=document.getElementById('s');
-fetch('/status').then(r=>r.json()).then(d=>{if(d.ssid)s.value=d.ssid;if(d.online)go(d)});
-function go(d){m.textContent='Connected. Opening the Desk...';location=d.desk}
+const $=id=>document.getElementById(id),m=$('m');let pick=null;
+function say(t,err){m.textContent=t;m.className=err?'err':''}
+function go(d){if(!d.desk||d.desk==='/'){say('Connected. Waiting for the settings of this computer...');return}
+ say('Connected. Opening the Desk...');location=d.desk}
+function bars(n){return '\\u2582\\u2584\\u2586\\u2588'.slice(0,Math.max(1,Math.ceil(n/25)))}
+function choose(n,li){pick=n;for(const x of document.querySelectorAll('#list li'))x.classList.remove('sel');
+ if(li)li.classList.add('sel');$('f').hidden=false;$('nl').hidden=!!n.name;$('pl').hidden=n.security==='open';
+ $('chosen').textContent=n.name||'';$('p').value='';(n.name?$('p'):$('s')).focus();
+ if(n.security==='open'&&n.name)say('This network has no password.')}
+async function look(){say('Looking for networks...');$('list').textContent='';
+ const d=await (await fetch('/networks')).json();if(d.online)return go(d);
+ if(!d.card.ok)return say(d.card.text,true);
+ if(!d.networks.length)return say('No networks found. Look again, or choose Other network.',true);
+ say('');for(const n of d.networks){const li=document.createElement('li');li.tabIndex=0;
+  li.innerHTML='<span></span><span><span class=bars></span><span class=lock></span></span>';
+  li.firstChild.textContent=n.name;li.querySelector('.bars').textContent=bars(n.signal);
+  li.querySelector('.lock').textContent=n.security==='open'?'':'\\uD83D\\uDD12';
+  li.onclick=()=>choose(n,li);li.onkeydown=e=>{if(e.key==='Enter')choose(n,li)};$('list').append(li)}
+ if(d.preferred){const i=d.networks.findIndex(n=>n.name===d.preferred);if(i>=0)choose(d.networks[i],$('list').children[i])}}
 async function poll(n){const d=await (await fetch('/status')).json();if(d.online)return go(d);
- if(n>0)setTimeout(()=>poll(n-1),2000);else m.textContent='Could not connect. Check the name and password.'}
-document.getElementById('f').onsubmit=async e=>{e.preventDefault();m.textContent='Connecting...';
+ if(n>0)setTimeout(()=>poll(n-1),2000);else say('Connected to the network, but it gives no way out. Check the network.',true)}
+$('again').onclick=look;$('other').onclick=()=>choose({name:'',security:'psk'},null);
+$('f').onsubmit=async e=>{e.preventDefault();if(!pick)return;say('Connecting...');
  const r=await fetch('/connect',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({ssid:s.value,password:document.getElementById('p').value})});
- document.getElementById('p').value='';
- if(!r.ok){m.textContent=(await r.json()).error||'Not accepted';return}poll(15)};
+  body:JSON.stringify({ssid:pick.name||$('s').value,security:pick.security,password:$('p').value})});
+ $('p').value='';const d=await r.json();if(!r.ok)return say(d.error||'Not accepted',true);
+ say(d.saved?'Connected. This PC will connect by itself next time.':'Connected.');poll(15)};
+fetch('/status').then(r=>r.json()).then(d=>{if(d.online)go(d);else look()});
+// A saved network can connect while this page is up: move on by itself then (owner's HP, 9 December 2026).
+setInterval(async()=>{try{const d=await (await fetch('/status')).json();if(d.online)go(d)}catch(e){}},3000);
 </script>"""
 
+
+# ---- the card ----
 
 def default_route():
     try:
@@ -63,22 +143,282 @@ def wifi_devices():
     return sorted(os.path.basename(p.rsplit('/wireless', 1)[0]) for p in glob.glob('/sys/class/net/*/wireless'))
 
 
+def read(path):
+    try:
+        with open(path, encoding='ascii') as handle:
+            return handle.read().strip()
+    except OSError:
+        return ''
+
+
+def card_without_driver():
+    """A PCI network controller of class 0x0280 (wireless) that no driver took."""
+    for device in glob.glob('/sys/bus/pci/devices/*'):
+        if read(os.path.join(device, 'class')).startswith('0x0280') and not os.path.exists(os.path.join(device, 'driver')):
+            return True
+    return False
+
+
+def unblock():
+    """Lift a soft block on every Wi-Fi switch; answer whether one is still blocked in hardware."""
+    hard = False
+    for switch in glob.glob('/sys/class/rfkill/rfkill*'):
+        if read(os.path.join(switch, 'type')) != 'wlan':
+            continue
+        if read(os.path.join(switch, 'soft')) == '1':
+            try:
+                with open(os.path.join(switch, 'soft'), 'w', encoding='ascii') as handle:
+                    handle.write('0')
+            except OSError:
+                pass
+        hard = hard or read(os.path.join(switch, 'hard')) == '1'
+    return hard
+
+
+def bus(*args, timeout=15):
+    """busctl against iwd; (ok, parsed JSON or the error name)."""
+    try:
+        done = subprocess.run([BUSCTL, '--system', '--json=short', *args], capture_output=True, text=True,
+                              timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return False, f'{IWD}.Timeout'
+    if done.returncode:
+        found = re.search(r'net\.connman\.iwd\.[A-Za-z]+', done.stderr or '')
+        return False, found.group(0) if found else f'{IWD}.Failed'
+    try:
+        return True, json.loads(done.stdout) if done.stdout.strip() else None
+    except ValueError:
+        return True, None
+
+
+def plain(value):
+    """busctl's JSON wraps every variant as {"type": ..., "data": ...}."""
+    if isinstance(value, dict) and set(value) == {'type', 'data'}:
+        return plain(value['data'])
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value
+
+
+def objects():
+    ok, data = bus('call', IWD, '/', 'org.freedesktop.DBus.ObjectManager', 'GetManagedObjects')
+    if not ok or not data:
+        return {}
+    payload = plain(data.get('data', [{}]))
+    return payload[0] if isinstance(payload, list) and payload else {}
+
+
+def find(objs, interface):
+    return sorted(path for path, ifaces in objs.items() if f'{IWD}.{interface}' in ifaces)
+
+
+def card():
+    """Make the card usable; {'ok': bool, 'reason', 'text', 'station'}."""
+    hard = unblock()
+    if not wifi_devices():
+        reason = 'no-driver' if card_without_driver() else 'no-card'
+        return {'ok': False, 'reason': reason, 'text': REASONS[reason], 'station': ''}
+    if hard:
+        return {'ok': False, 'reason': 'switched-off', 'text': REASONS['switched-off'], 'station': ''}
+    objs = objects()
+    for kind in ('Adapter', 'Device'):
+        for path in find(objs, kind):
+            if not objs[path][f'{IWD}.{kind}'].get('Powered', True):
+                bus('set-property', IWD, path, f'{IWD}.{kind}', 'Powered', 'b', 'true')
+    stations = find(objects() if objs else objs, 'Station')
+    if not stations:
+        return {'ok': False, 'reason': 'not-ready', 'text': REASONS['not-ready'], 'station': ''}
+    return {'ok': True, 'reason': '', 'text': '', 'station': stations[0]}
+
+
+def networks():
+    """The networks in range, strongest first: [{'name', 'security', 'signal' 0..100, 'path'}]."""
+    state = card()
+    if not state['ok']:
+        return state, []
+    station = state['station']
+    bus('call', IWD, station, f'{IWD}.Station', 'Scan')
+    for _ in range(16):   # a scan takes a few seconds; the list is there when Scanning turns false
+        ok, data = bus('get-property', IWD, station, f'{IWD}.Station', 'Scanning')
+        if ok and not plain(data):
+            break
+        time.sleep(0.5)
+    ok, data = bus('call', IWD, station, f'{IWD}.Station', 'GetOrderedNetworks')
+    ordered = plain(data.get('data', [[]]))[0] if ok and data else []
+    objs, out, seen = objects(), [], set()
+    for path, strength in ordered:
+        props = objs.get(path, {}).get(f'{IWD}.Network', {})
+        name, kind = props.get('Name'), props.get('Type')
+        if not name or name in seen or kind not in SECURITY:
+            continue
+        seen.add(name)
+        dbm = strength / 100
+        out.append({'name': name, 'security': kind, 'signal': int(max(0, min(100, 2 * (dbm + 100)))), 'path': path})
+    return state, out
+
+
+# ---- names, files and the vault ----
+
+def valid_name(ssid):
+    raw = (ssid or '').encode('utf-8')
+    return 1 <= len(raw) <= 32 and not any(ch < 0x20 or ch == 0x7f for ch in raw)
+
+
+def iwd_file(ssid, security):
+    """iwd's own file name for a network: plain for letters, digits, '-' and '_', else '=' and hex."""
+    stem = ssid if PLAIN.match(ssid) else '=' + ssid.encode('utf-8').hex()
+    return stem + SECURITY[security]
+
+
+def vault_open():
+    return read(os.path.join(RUN, 'vault-status')) == 'open' and os.path.ismount(VAULT)
+
+
+def saved_dir():
+    return os.path.join(VAULT, SAVED)
+
+
+def save(name):
+    """Keep a network iwd accepted in the vault (the newest SAVED_MAX). Answers whether it was kept."""
+    if not vault_open():
+        return False
+    folder = saved_dir()
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    with open(os.path.join(IWD_DIR, name), 'rb') as source:
+        data = source.read()
+    target = os.path.join(folder, name)
+    fd = os.open(target + '.new', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'wb') as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())   # on the stick now, not in a few seconds: a PC switched off at once keeps it
+    os.replace(target + '.new', target)
+    kept = sorted((os.path.getmtime(os.path.join(folder, f)), f) for f in os.listdir(folder) if SAVED_NAME.fullmatch(f))
+    for _, old in kept[:-SAVED_MAX]:
+        os.remove(os.path.join(folder, old))
+    sync_dir(folder)
+    note(f'saved a network in the vault ({len(kept[-SAVED_MAX:])} kept)')
+    return True
+
+
+SAVED_NAME = re.compile(r'(=[0-9a-f]{2,64}|[A-Za-z0-9_-]{1,32})\.(psk|open)')
+
+
+def sync_dir(folder):
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def saved_names():
+    if not vault_open() or not os.path.isdir(saved_dir()):
+        return []
+    return [name for name in os.listdir(saved_dir()) if SAVED_NAME.fullmatch(name)]
+
+
+def restore():
+    """Put the vault's networks back where iwd reads them; iwd then connects to a known one in range by itself.
+    Also tells the start page the network it waits for (wifi.js), so it says "Connecting to ..."."""
+    names = saved_names()
+    if names:
+        os.makedirs(IWD_DIR, mode=0o700, exist_ok=True)
+    for name in names:
+        path = os.path.join(IWD_DIR, name)
+        shutil.copyfile(os.path.join(saved_dir(), name), path)
+        os.chmod(path, 0o600)
+    start_page_hint(preferred() if names else '')
+    return len(names)
+
+
+def start_page_hint(name):
+    """wifi.js for the start page: the saved network it is connecting to, or nothing."""
+    try:
+        os.makedirs(PAGES, exist_ok=True)
+        with open(os.path.join(PAGES, '.wifi.js'), 'w', encoding='utf-8') as handle:
+            handle.write('window.TC_WIFI = ' + json.dumps({'saved': name}) + ';\n')
+        os.replace(os.path.join(PAGES, '.wifi.js'), os.path.join(PAGES, 'wifi.js'))
+    except OSError:
+        pass
+
+
+def note(text):
+    """One line in the start note on the stick's data partition (never a password); nothing without the partition."""
+    if not os.path.ismount(DATA):
+        return
+    path = os.path.join(DATA, NOTE)
+    try:
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            lines = handle.read().splitlines()[-(NOTE_LINES - 1):]
+    except OSError:
+        lines = []
+    lines.append(time.strftime('%Y-%m-%d %H:%M:%S ') + text)
+    try:
+        with open(path + '.new', 'w', encoding='utf-8') as handle:
+            handle.write('\n'.join(lines) + '\n')
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(path + '.new', path)
+    except OSError:
+        pass
+
+
+def preferred():
+    """The network name to select first: the newest saved one, else the name kept on the stick's data partition."""
+    if vault_open() and os.path.isdir(saved_dir()):
+        names = sorted((os.path.getmtime(os.path.join(saved_dir(), f)), f) for f in os.listdir(saved_dir()))
+        for _, name in reversed(names):
+            stem = name.rsplit('.', 1)[0]
+            try:
+                return bytes.fromhex(stem[1:]).decode('utf-8') if stem.startswith('=') else stem
+            except ValueError:
+                continue
+    return stick_ssid()
+
+
+def kernel_value(key):
+    """A value from the kernel command line ('' when absent)."""
+    try:
+        with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def data_device():
+    """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    uuid = kernel_value('tc_data')
+    if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
+        return f'/dev/disk/by-uuid/{uuid}'
+    return '/dev/disk/by-label/TC_DATA'
+
+
 def stick_ssid():
     """The Wi-Fi name (not a secret) saved on the stick's small data partition, if the stick is attached."""
-    label = '/dev/disk/by-label/TC_DATA'
+    if os.path.ismount(DATA):
+        name = read(os.path.join(DATA, 'wifi-name'))
+        return name if valid_name(name) else ''
+    label = data_device()
     if not os.path.exists(label):
         return ''
     with tempfile.TemporaryDirectory() as folder:
         if subprocess.run(['mount', '-o', 'ro,nosuid,nodev,noexec', label, folder], capture_output=True).returncode:
             return ''
         try:
-            with open(os.path.join(folder, 'wifi-name'), encoding='utf-8') as handle:
-                name = handle.read().strip()
-        except OSError:
-            name = ''
+            name = read(os.path.join(folder, 'wifi-name'))
         finally:
             subprocess.run(['umount', folder], capture_output=True)
-    return name if SSID.match(name) else ''
+    return name if valid_name(name) else ''
 
 
 def desk_url():
@@ -88,26 +428,64 @@ def desk_url():
         return '/'
 
 
-def connect(ssid, password):
-    """Write iwd's file for this network (memory only) and ask iwd to connect. Returns an error text or ''."""
-    if not SSID.match(ssid or ''):
-        return 'The Wi-Fi name may hold letters, digits, space, dot, dash and underscore.'
-    if not PASSPHRASE.match(password or ''):
-        return 'The password must be 8 to 63 characters (or 64 hex digits).'
-    devices = wifi_devices()
-    if not devices:
-        return 'No Wi-Fi adapter was found.'
+# ---- connecting ----
+
+def connect(ssid, password, security='psk'):
+    """Write iwd's file for this network (memory only), ask iwd to connect and wait for its answer. On success the
+    network is kept in the vault. Returns (error text or '', saved)."""
+    if not valid_name(ssid):
+        return 'The network name must be 1 to 32 characters.', False
+    if security == '8021x':
+        return 'This network needs a company certificate (802.1X), which is not supported here.', False
+    if security not in ('psk', 'open'):
+        return 'Unknown kind of network.', False
+    if security == 'psk' and not PASSPHRASE.match(password or ''):
+        return 'The password must be 8 to 63 characters (or 64 hex digits).', False
+    state = card()
+    if not state['ok']:
+        return state['text'], False
     os.makedirs(IWD_DIR, mode=0o700, exist_ok=True)
-    path = os.path.join(IWD_DIR, ssid + '.psk')
+    name = iwd_file(ssid, security)
+    path = os.path.join(IWD_DIR, name)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-        key = 'PreSharedKey' if len(password) == 64 else 'Passphrase'
-        handle.write(f'[Security]\n{key}={password}\n')
-    subprocess.run(['iwctl', 'station', devices[0], 'scan'], capture_output=True, timeout=20)
-    subprocess.Popen(['iwctl', 'station', devices[0], 'connect', ssid], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        if security == 'psk':
+            key = 'PreSharedKey' if len(password) == 64 else 'Passphrase'
+            handle.write(f'[Security]\n{key}={password}\n')
+        else:
+            handle.write('[Settings]\nAutoConnect=true\n')
+    target = network_path(state['station'], ssid, security)
+    if not target:
+        forget(path)
+        return ERRORS[f'{IWD}.NotFound'], False
+    ok, error = bus('call', IWD, target, f'{IWD}.Network', 'Connect', timeout=45)
+    if not ok:
+        forget(path)
+        return ERRORS.get(error, ERRORS[f'{IWD}.Failed']), False
+    return '', save(name)
+
+
+def network_path(station, ssid, security):
+    """iwd's object for this name and kind, after a fresh scan if it is not known yet."""
+    for attempt in range(2):
+        for path, ifaces in objects().items():
+            props = ifaces.get(f'{IWD}.Network', {})
+            if props.get('Name') == ssid and props.get('Type') == security:
+                return path
+        if attempt == 0:
+            bus('call', IWD, station, f'{IWD}.Station', 'Scan')
+            time.sleep(5)
     return ''
 
+
+def forget(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+# ---- the page ----
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'thinclient-wifi'
@@ -137,7 +515,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/':
             return self._send(200, PAGE, 'text/html; charset=utf-8')
         if self.path == '/status':
-            return self._send(200, json.dumps({'online': default_route(), 'ssid': stick_ssid(), 'desk': desk_url()}))
+            return self._send(200, json.dumps({'online': default_route(), 'desk': desk_url()}))
+        if self.path == '/networks':
+            state, found = networks()
+            card_view = {k: state[k] for k in ('ok', 'reason', 'text')}
+            return self._send(200, json.dumps({
+                'online': default_route(), 'desk': desk_url(), 'card': card_view, 'preferred': preferred(),
+                'networks': [{k: n[k] for k in ('name', 'security', 'signal')} for n in found]}))
         self._send(404, '{"error":"unknown"}')
 
     def do_POST(self):
@@ -148,26 +532,84 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(size, 4096)) or b'{}')
         except (ValueError, OSError):
             return self._send(400, '{"error":"bad request"}')
-        error = connect(str(body.get('ssid', '')), str(body.get('password', '')))
+        error, saved = connect(str(body.get('ssid', '')), str(body.get('password', '')),
+                               str(body.get('security', 'psk')))
         if error:
             return self._send(400, json.dumps({'error': error}))
-        self._send(200, '{"ok":true}')
+        self._send(200, json.dumps({'ok': True, 'saved': saved}))
+
+
+FLAG = os.environ.get('THINCLIENT_WIFI_FLAG', '/run/thinclient/wifi-needed')
+# The start page's sign (P207): the start page checks for this script every 2 seconds and opens the Wi-Fi page when it
+# is there, so the browser is not restarted (every restart blanked the screen and played the start again).
+MARKER = 'wifi-needed.js'
+
+
+def show_page(on):
+    """Raise or clear the flag (for a kiosk that starts later) and the start page's sign."""
+    os.makedirs(os.path.dirname(FLAG), exist_ok=True)
+    marker = os.path.join(PAGES, MARKER)
+    if on:
+        open(FLAG, 'w').close()
+        os.makedirs(PAGES, exist_ok=True)
+        with open(marker + '.tmp', 'w', encoding='utf-8') as handle:
+            handle.write('// the Wi-Fi page is needed (thinclient-wifi, P207)\n')
+        os.replace(marker + '.tmp', marker)
+        return
+    for path in (FLAG, marker):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+
+def watch():
+    """After the wait: no network and a Wi-Fi adapter: show the page (the start page opens it). Online: clear it."""
+    started = time.time()
+    if needed() == 0:
+        note(f'no network after {int(time.time() - started)} s: the Wi-Fi page is shown')
+        show_page(True)
+        while not default_route():
+            time.sleep(2)
+        note(f'network up {int(time.time() - started)} s after the page started')
+    else:
+        note(f'network up after {int(time.time() - started)} s' if default_route() else 'no Wi-Fi card and no network')
+    show_page(False)
+
+
+def wait_seconds():
+    """Longer when this stick has a saved network: iwd needs the card, a scan and the join before the address."""
+    return SAVED_WAIT_SECONDS if saved_names() else WAIT_SECONDS
 
 
 def needed():
-    deadline = time.time() + WAIT_SECONDS
+    deadline = time.time() + wait_seconds()
     while time.time() < deadline:
         if default_route():
             return 1
         time.sleep(1)
-    return 0 if wifi_devices() else 1
+    return 0 if wifi_devices() or card_without_driver() else 1
+
+
+def cmd_restore():
+    unblock()
+    count = restore()
+    note(f'start: vault {"open" if vault_open() else "not open"}, {count} saved network(s) put back for iwd')
+    return 0
 
 
 def main(argv):
     if len(argv) == 2 and argv[1] == 'needed':
         return needed()
+    if len(argv) == 2 and argv[1] == 'restore':
+        return cmd_restore()
     if len(argv) == 2 and argv[1] == 'serve':
-        ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+        import threading
+        unblock()
+        restore()          # again, in case the early step ran before the vault opened (iwd also reads it later)
+        server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)   # listening before the kiosk is sent here
+        threading.Thread(target=watch, daemon=True).start()
+        server.serve_forever()
         return 0
     print(__doc__.split('\n\n')[0], file=sys.stderr)
     return 2

@@ -97,6 +97,10 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   match (`match_not_confirmed`).
 - **A made-up location is refused** for team marks as for one's own check-in (owner, 30 November 2026; P136).
 - **Marks of someone removed since** reach the project manager, marked (owner, 1 December 2026, G4).
+- **The supervisor is told early when a phone's marks can never go** (TM-W1, 10 December 2026, the MD's yes): when
+  the phone failed the hardware check in a way no phone can turn around (unlocked, modified, no hardware key, or a
+  revoked key), the answer says `marks_final`, and the app tells the supervisor at once to mark those people another way (by hand
+  on another phone, or by the project manager), instead of waiting.
 - **The face engine:** AuraFace with MiniFASNet (owner and management, 29 November 2026; ~~SFace~~, 26 November),
   accepted with a recorded exception to "actively maintained" (owner, 30 November 2026), to be reviewed before real
   production use or by 28 February 2027. Live-person step on the phone, a site setting (owner, 30 November 2026).
@@ -129,6 +133,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   verifies or flags (`Flag` with a remark), never returns.
 - **The engineer's check is a site setting**, off by default (owner, 30 November 2026); nobody checks their own marks.
 - **The face queue**: the project manager approves only the server's suggestion or rejects (owner, 1 December 2026).
+  Approvals follow the admin setting `face_approve_on_phone` (no by default). **While it is no, a face capture can
+  only be rejected (approvals happen only on the key phone):** the app shows only the rejection, and the server
+  refuses every approval, from any device, a computer and a QR sign-in included, with `approve_off`, before any phone
+  request is opened. A rejection always works (MDD-3, MDD-3b, 10 December 2026, until the project manager may see the
+  capture's photo, NP-9, P217).
 - **A rejected day is not counted**; HR records a corrected day in HR's own screen while the exception is open
   (owner, 1 December 2026).
 - **The approval screen** (owner, 1 December 2026): team setup, team change, a project manager's away check-in, the
@@ -148,6 +157,21 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   person's days with an own check-in or check-out without a location (a day once) in a rolling 7 days, at the admin's number (default 3), open a
   **no-location review** for whom the approval screen names. Why: anyone can switch location off, so the fence must
   not rest on the phone having one.
+- **A correction made without signal may be sent later, within an age limit; decisions stay online only** (owner,
+  6 December 2026: "go with recommendation 1 to 5", item 3, on the developer's OUT-1 on #225; decision "Late saves
+  from the phone"). The phone keeps the correction of a returned own check-in (`self_correct`) and sends it later
+  with the time it was made (`made_at`, its own clock, and `clock_offset_s`); the server takes it up to
+  `late_save_max_days` after it was made (admin setting, 7 by default, 1 to 30) and refuses it after that
+  (`too_old_to_save`): the person corrects it again. Its location must be fresh at the time it was made, not at its
+  arrival. Approving, rejecting, verifying and paying are never kept for later. Why: a person in the field often has
+  no signal; the write should not be lost, and its real time is kept beside its arrival. Replaces: a correction had
+  to be sent at once.
+- **An online check-in keeps the time it was taken** (OUT-2, 10 December 2026, the MD's yes): every online check-in
+  that sends the time it was taken (a resend after a lost answer, or a first send) keeps it, with the phone's clock
+  difference (not signed); the server takes that time only within the check-in step's window: never before the step
+  was given, never more than `check_in_cue_seconds` before arrival, never after its arrival. Why:
+  the person checked in when they did; a lost answer should not move the time. Limit: past the step's window the
+  check-in is still refused (`cue_expired`) and the person checks in again.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the
   fence, or without a location (at a Poor GPS site only), it is accepted and the HR Head confirms it (owner,
   1 December 2026), the check-out too. A check-out inside the fence after a confirmed away check-in waits for nobody
@@ -204,10 +228,15 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **Refusal codes** (the full tables are API.md's "How a call refuses" and "Face refusal codes"): `not_allowed`,
   `own_record`, `own_request`, `no_team`, `other_department`, `already_marked`, `shift_moves_off`, `pm_also_marks`,
   `self_added`, `face_not_registered`, `face_needed`, `mark_by_hand_not_open`, `match_not_confirmed`,
-  `phone_sync_too_old`, `own_face_not_matched`, `no_suggestion`, `not_suggested`, `worker_has_no_site`,
+  `phone_sync_too_old`, `own_face_not_matched`, `no_suggestion`, `not_suggested`, `approve_off`, `worker_has_no_site`,
   `no_manual_removal`, `return_off`, `mock_location`, `outside_fence`, `location_inaccurate`, `location_old`,
   `already_checked_in`, `rejected_final`, `changed`, `version_needed`, `request_id_used`, `in_progress`, `engine_off`,
   `limit_reached`.
+- **Late saves** (owner, 6 December 2026): `custom_hr/late_save.py` (`made_time`, the rule without Frappe; `when` and
+  `stamp` on a site; `capture_time` for a late correction's location), called by `api.self_correct` before
+  `request_log.once`, which keeps the corrected time on the `App Request` row (`made_on_phone_at`, beside the row's
+  arrival time). Refusal codes `too_old_to_save`, `time_future`, `time_invalid`, `clock_invalid`. A resend whose first
+  answer is kept gets that answer, whatever its age now. Leave from the phone (P145) will use the same helper.
 
 **Settings** (each with its default and range, checked on save, changes logged):
 
@@ -221,6 +250,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 | Field Site | Poor GPS site (`poor_gps_site`) | off | on, off |
 | Field Site | Engineer checks attendance before the project manager | off | on, off |
 | Field Approval Settings | team setup / team change / away check-in / supervisor review / no-location review approver | Either / Either / HR Head / Either / Either | Project manager, HR Head, Either |
+| Phone App Settings | `late_save_max_days` | 7 | 1 to 30 |
+| Phone App Settings | `face_approve_on_phone` (the project manager may approve a face capture on the key phone; while no, a capture can only be rejected; admin) | no | yes, no |
 | Field Attendance Exception Settings | `reminder_days` | 3 | 1 to 14 |
 | Field Attendance Exception Settings | `no_location_review_count` | 3 | 1 to 7 |
 | Field Face Settings | `match_line` (owner) | 0.45 | 0.38 to 0.70 |
@@ -250,3 +281,6 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - Guide: [the phone app](phone-app.md).
 - Work items: P95, P122, P125, P135, P136, P155, P156, P157, P158, P159, P110 (delegation, waiting for the owner's
   matrix).
+
+**The phone is told why it wipes (owner, 6 December 2026, TM-S6):** every answer to a field attendance phone carries
+`phone_state.wipe_reason`, `phone_removed` or `role_ended`, so the app shows the right sentence (`face_offline.phone_state`).

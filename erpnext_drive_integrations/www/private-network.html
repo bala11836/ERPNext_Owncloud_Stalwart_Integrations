@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="csrf-token" content="{{ csrf_token|e }}"><meta name="robots" content="noindex,nofollow"><title>Devices</title><link rel="icon" type="image/svg+xml" href="/assets/erpnext_drive_integrations/company-favicon.svg"><link rel="stylesheet" href="/assets/erpnext_drive_integrations/private_network/devices.css?v=1"><script defer src="/assets/erpnext_drive_integrations/session.js"></script><script defer src="/assets/erpnext_drive_integrations/private_network/devices.js?v=1"></script></head><body>
+<header class="pn-head"><h1>Devices</h1><p class="pn-note">The private network's devices. A moved stick, or one whose {{ expiry_days|e }} days ran out, waits for your approval.</p></header>
+<main class="pn-main">
+<section class="pn-card" aria-labelledby="pn-approve-title"><h2 id="pn-approve-title">Approve a waiting stick</h2>
+<p class="pn-hint">Type the code the stick shows on its screen, then type it again to confirm. It joins as a thin client for {{ expiry_days|e }} days.</p>
+<form id="pn-approve" class="pn-form"><label>Code <input name="code" autocomplete="off" required maxlength="80"></label><label>Type it again <input name="confirm" autocomplete="off" required maxlength="80"></label><button type="submit" class="pn-primary">Approve</button></form></section>
+<section class="pn-card" aria-labelledby="pn-key-title"><h2 id="pn-key-title">Make a one-time key</h2>
+<p class="pn-hint">For one new device. The key is shown once, here only; it is not kept anywhere.</p>
+<form id="pn-key" class="pn-form"><label>Tag <select name="tag">{% for tag in tags %}<option>{{ tag|e }}</option>{% endfor %}</select></label><label>Hours <input name="hours" type="number" min="{{ key_low }}" max="{{ key_high }}" value="{{ key_hours }}" required></label><label>Type the tag to confirm <input name="confirm" autocomplete="off" required maxlength="40"></label><button type="submit" class="pn-primary">Make key</button></form>
+<p class="pn-key" id="pn-key-out" hidden></p></section>
+<section class="pn-card" aria-labelledby="pn-list-title"><div class="pn-row"><h2 id="pn-list-title">Devices</h2><button type="button" id="pn-refresh">Refresh</button></div>
+<div class="pn-table-wrap"><table class="pn-table"><thead><tr><th>Name</th><th>Tag</th><th>User</th><th>Address</th><th>Online</th><th>Last seen</th><th>Expires</th><th></th></tr></thead><tbody id="pn-devices"><tr><td colspan="8" class="pn-hint">Loading…</td></tr></tbody></table></div></section>
+<p class="pn-status" id="pn-status" role="status"></p>
+</main>
+<noscript>Enable JavaScript to manage devices.</noscript>
+</body></html>

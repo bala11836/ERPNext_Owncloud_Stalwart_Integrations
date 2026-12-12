@@ -111,6 +111,68 @@ class Stick(unittest.TestCase):
         self.assertEqual(info['files']['vmlinuz'], {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
 
 
+class Desktop(unittest.TestCase):
+    """The office desktop (owner, 10 December 2026: updates for the Windows option too): its slots are folders on its
+    one partition, TC_DATA, and nothing else on that partition is touched."""
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        cmd = self.root / 'cmdline'
+        cmd.write_text('boot=live toram tc_route=desktop tc_slot=A tc_data=1A2B-3C4D quiet\n', encoding='utf-8')
+        self.mod = load(str(cmd))
+        self.data = self.root / 'TC_DATA'
+        (self.data / 'live').mkdir(parents=True)
+        for name in ('vmlinuz', 'initrd.img', 'filesystem.squashfs'):
+            (self.data / 'live' / name).write_bytes(b'old')
+        (self.data / 'vault.img').write_bytes(b'v' * 64)
+        (self.data / 'wifi-start.log').write_text('note\n', encoding='utf-8')
+        self.state = self.data / 'grubenv'
+        self.mod.write_state(str(self.state), {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': 'v1', 'version_b': ''})
+        seen = self.seen = []
+
+        @contextlib.contextmanager
+        def mounted(label, rw=True):
+            seen.append(label)
+            yield str(self.data)
+        self.patch = mock.patch.object(self.mod, 'mounted', mounted)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def test_the_partition_is_found_by_its_id(self):
+        self.assertTrue(self.mod.desktop())
+        self.assertEqual(self.mod.data_device(), '/dev/disk/by-uuid/1A2B-3C4D')
+        self.assertEqual(self.mod.state_path(str(self.data)), str(self.state))
+
+    def test_an_update_goes_into_live_b_as_a_trial_and_keeps_everything_else(self):
+        conf = Stick.serve(self, 'v2')
+        with mock.patch.object(self.mod, 'verify_manifest', return_value=True):
+            self.assertEqual(self.mod.update(conf), 0)
+        state = self.mod.read_state(str(self.state))
+        self.assertEqual((state['slot'], state['trial'], state['tries'], state['version_b']), ('A', 'B', '2', 'v2'))
+        for name in ('vmlinuz', 'initrd.img', 'filesystem.squashfs', 'version'):
+            self.assertTrue((self.data / 'live-b' / name).exists(), name)
+        self.assertEqual((self.data / 'live' / 'vmlinuz').read_bytes(), b'old', 'the slot in use is never touched')
+        self.assertEqual((self.data / 'vault.img').read_bytes(), b'v' * 64, 'the vault, so the approval, is kept')
+        self.assertTrue((self.data / 'wifi-start.log').exists())
+        self.assertEqual(set(self.seen), {'TC_DATA'}, 'no stick partition is ever mounted on a desktop')
+
+    def test_a_bad_file_clears_only_the_idle_folder(self):
+        conf = Stick.serve(self, 'v2', corrupt='vmlinuz')
+        with mock.patch.object(self.mod, 'verify_manifest', return_value=True):
+            self.assertEqual(self.mod.update(conf), 3)
+        self.assertEqual(list((self.data / 'live-b').iterdir()), [])
+        self.assertTrue((self.data / 'vault.img').exists())
+        self.assertEqual(self.mod.read_state(str(self.state))['trial'], '')
+
+    def test_good_marks_the_desktop_slot(self):
+        self.mod.write_state(str(self.state), {'slot': 'B', 'trial': 'A', 'tries': '1'})
+        self.mod.good()
+        self.assertEqual(self.mod.read_state(str(self.state))['slot'], 'A')
+
+    def test_a_desktop_set_up_before_the_state_file_counts_as_slot_a(self):
+        self.state.unlink()
+        self.assertEqual(self.mod.read_state(str(self.state)), {})
+
+
 class StickDrivers(unittest.TestCase):
     def profile(self, **extra):
         base = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))

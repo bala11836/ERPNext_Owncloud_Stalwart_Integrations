@@ -1,0 +1,32 @@
+# The thin clients' signed settings file, served next to the private network's server (P194; owner, 7 December
+# 2026: production desktops fetch it from the server's own public name, under a path for that file only).
+# One pinned nginx, read-only, serving only /thinclient/settings/settings.json and its signature from a folder the
+# administrator fills with sign_settings.py, and the sticks' signed updates under /thinclient/updates/. Bound to one host address only (the same as Headscale), never 0.0.0.0;
+# the proxy route in deployment/config/proxy/cloud-headscale.yaml sends that one path here.
+#   SETTINGS_BIND=<address> docker compose -p headscale-settings -f settings.compose.yml up -d
+services:
+  settings:
+    image: nginx@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5   # nginx 1.30.9-alpine
+    restart: always
+    mem_limit: 64m
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    ports:
+      - "${SETTINGS_BIND:?set SETTINGS_BIND to the address to listen on}:${SETTINGS_PORT:-8086}:8080"
+    volumes:
+      - ${SETTINGS_NGINX:-./settings-nginx.conf}:/etc/nginx/conf.d/default.conf:ro
+      - ${SETTINGS_FOLDER:-./thinclient-settings}:/srv/thinclient-settings:ro
+      # The sticks' updates (owner, 9 December 2026): latest.json, its signature and one folder per version, filled by
+      # the operator with stick_manifest.py (docs/sop/thin-client-image.md, 3.1).
+      - ${UPDATES_FOLDER:-./thinclient-updates}:/srv/thinclient-updates:ro
+      # The thin clients' support reports (owner, 10 December 2026): the only folder this server writes to. Owned by
+      # nginx's user (101) with a .incoming folder inside; root-only on the host otherwise (docs/sop/thin-client-image.md).
+      - ${REPORTS_FOLDER:-./thinclient-reports}:/srv/thinclient-reports:rw
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS -o /dev/null http://127.0.0.1:8080/healthz || wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

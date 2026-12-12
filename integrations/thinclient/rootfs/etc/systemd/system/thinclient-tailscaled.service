@@ -1,0 +1,19 @@
+# The private-network node (P194): tailscaled, its state on the stick's data partition (or in memory).
+# Runs only when a login server is set in the image (/etc/thinclient/tailnet.json).
+[Unit]
+Description=Thin client private-network node
+After=network-online.target
+Wants=network-online.target
+# Never in the stick's install mode (P218): it must not open the stick's vault or use its identity.
+ConditionKernelCommandLine=!tc_mode=install
+ConditionKernelCommandLine=!tc_mode=remove
+
+[Service]
+ExecCondition=/usr/local/sbin/thinclient-tailnet enabled
+ExecStartPre=/usr/local/sbin/thinclient-tailnet prepare
+ExecStart=/usr/local/sbin/thinclient-tailnet daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

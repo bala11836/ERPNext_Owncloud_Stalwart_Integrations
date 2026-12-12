@@ -1,0 +1,273 @@
+#!/usr/bin/python3
+"""The thin client's settings from a signed file (P194; owner, 7 December 2026).
+
+  thinclient-settings once   at start, before the kiosk: the last good copy (if any); no network needed
+  thinclient-settings run    at once, then every settings_interval_minutes: fetch, check, apply, restart only
+                             what changed
+
+The image carries only the file's address (/etc/thinclient/settings-source.json) and the public key that signs it
+(/etc/thinclient/settings-keyring.gpg). A file is applied only when gpgv accepts its signature, its settings pass
+the checks in tcsettings.py, and its serial is not lower than the last good one. The last good copy (the file and its
+signature, checked again when read) is kept on the stick's or the desktop's TC_DATA partition, so a missing or bad
+file never locks a branch out. Nothing is printed but the outcome and the serial; the journal stays in memory.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcsettings  # noqa: E402
+
+SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
+KEYRING = os.environ.get('THINCLIENT_SETTINGS_KEYRING', '/etc/thinclient/settings-keyring.gpg')
+BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
+ROOT = os.environ.get('THINCLIENT_ROOT', '/')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
+DATA_LABEL = ''   # set below from the kernel command line (data_device)
+KEEP = 'settings'          # the folder on TC_DATA with the last good copy
+FETCH_TIMEOUT = 20
+RESTART = {                # what each group of changed files needs
+    'kiosk': [['systemctl', 'restart', 'thinclient-kiosk.service']],
+    'printers': [['systemctl', 'daemon-reload'], ['systemctl', 'restart', 'thinclient-printers.service']],
+    'tailnet': [['systemctl', 'restart', 'thinclient-tailnet.service'],
+                ['systemctl', 'try-restart', 'thinclient-vnc.service']],
+    'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
+    'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
+    # P219: the Web app reads its files at its next start; an open Web window is never restarted under the person.
+    'web': [['systemctl', 'daemon-reload']],
+    'update': [],
+    'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
+}
+
+
+def kernel_value(key):
+    """A value from the kernel command line ('' when absent)."""
+    try:
+        with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def data_device():
+    """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    uuid = kernel_value('tc_data')
+    if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
+        return f'/dev/disk/by-uuid/{uuid}'
+    return '/dev/disk/by-label/TC_DATA'
+
+
+DATA_LABEL = data_device()
+
+
+def log(text):
+    print('thinclient-settings: ' + text, flush=True)
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return default
+
+
+def data_mounted():
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            return any(line.split()[1] == DATA for line in handle if len(line.split()) > 1)
+    except OSError:
+        return False
+
+
+def keep_dir():
+    """The folder for the last good copy: on TC_DATA when there is one (mounted here if nobody has yet), else
+    in memory (a network-booted PC fetches it again at every start)."""
+    if not data_mounted() and os.path.exists(DATA_LABEL) and DATA == '/run/thinclient-data':
+        os.makedirs(DATA, mode=0o700, exist_ok=True)
+        subprocess.run(['mount', '-o', 'rw,nosuid,nodev,noexec', DATA_LABEL, DATA], capture_output=True)
+    base = DATA if (data_mounted() or DATA != '/run/thinclient-data') else RUN
+    folder = os.path.join(base, KEEP)
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    return folder
+
+
+def run_command(command):
+    subprocess.run(command, capture_output=True)
+
+
+def fetch(url):
+    """The file and its detached signature (url + '.sig'), or None when either cannot be fetched."""
+    try:
+        parts = []
+        for address in (url, url + '.sig'):
+            with urllib.request.urlopen(address, timeout=FETCH_TIMEOUT) as answer:
+                parts.append(answer.read(256 * 1024 + 1))
+        if any(len(p) > 256 * 1024 for p in parts):
+            log('the settings file is larger than 256 KB; refused')
+            return None
+        return parts[0], parts[1]
+    except OSError as exc:
+        log('could not fetch the settings file (' + type(exc).__name__ + '); the last good copy stays')
+        return None
+
+
+def load(data, signature):
+    """A signed pair, checked. Settings a newer version added are left out and named in the log, which the support
+    report carries (P222, 11 December 2026: before, the whole file was refused, so new settings waited for every thin
+    client to update first)."""
+    ignored = []
+    s = tcsettings.load_signed(data, signature, KEYRING, RUN, ignored)
+    if ignored:
+        log(f"serial {s['serial']}: left out settings this version does not know: " + ', '.join(sorted(ignored)))
+    return s
+
+
+def last_good(folder):
+    """The kept copy, checked again (signature and settings), or None."""
+    try:
+        with open(os.path.join(folder, 'settings.json'), 'rb') as a, open(os.path.join(folder, 'settings.json.sig'), 'rb') as b:
+            return load(a.read(), b.read())
+    except (OSError, tcsettings.SettingsError):
+        return None
+
+
+def keep(folder, data, signature):
+    for name, blob in (('settings.json', data), ('settings.json.sig', signature)):
+        tmp = os.path.join(folder, '.' + name)
+        with open(tmp, 'wb') as handle:
+            handle.write(blob)
+        os.replace(tmp, os.path.join(folder, name))
+
+
+def read_bytes(path):
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read(tcsettings.LOGO_MAX_BYTES + 1)
+    except OSError:
+        return None
+
+
+def fetch_logo(url):
+    try:
+        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as answer:
+            return answer.read(tcsettings.LOGO_MAX_BYTES + 1)
+    except OSError as exc:
+        log('could not fetch the logo (' + type(exc).__name__ + ')')
+        return None
+
+
+def install_logo(source, folder, s, may_fetch=True):
+    """Put the logo the signed settings name into the start page's folder: the kept copy when it matches, else a fresh
+    fetch from next to the settings file, checked against the signed SHA-256. A missing or wrong logo is refused and
+    the built-in one shows. Return True when the logo in force changed (the kiosk then restarts)."""
+    pages = os.path.join(ROOT, tcsettings.PAGES_DIR.lstrip('/'))
+    name = s['start_screen']['logo'] if s else ''
+    blob = None
+    if name:
+        kept = os.path.join(folder, name)
+        blob = read_bytes(kept)
+        if not tcsettings.logo_ok(blob, s) and may_fetch:
+            blob = fetch_logo(source['url'].rsplit('/', 1)[0] + '/' + name)
+            if tcsettings.logo_ok(blob, s):
+                tmp = os.path.join(folder, '.' + name)
+                with open(tmp, 'wb') as handle:
+                    handle.write(blob)
+                os.replace(tmp, kept)
+                log('new logo kept')
+            elif blob is not None:
+                log('the fetched logo does not match the signed settings; refused')
+        if not tcsettings.logo_ok(blob, s):
+            blob, name = None, ''
+    os.makedirs(pages, exist_ok=True)
+    changed = False
+    if blob is not None:
+        target = os.path.join(pages, name)
+        if read_bytes(target) != blob:
+            tmp = os.path.join(pages, '.' + name)
+            with open(tmp, 'wb') as handle:
+                handle.write(blob)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, target)
+            changed = True
+    script = tcsettings.logo_script(name or tcsettings.builtin_logo(pages))
+    path = os.path.join(pages, 'logo.js')
+    try:
+        with open(path, encoding='utf-8') as handle:
+            same = handle.read() == script
+    except OSError:
+        same = False
+    if not same:
+        with open(path + '.tmp', 'w', encoding='utf-8') as handle:
+            handle.write(script)
+        os.chmod(path + '.tmp', 0o644)
+        os.replace(path + '.tmp', path)
+        changed = True
+    return changed
+
+
+def step(source, folder, current, restart=True):
+    """One round: fetch, check, keep, apply. Return the settings now in force (or the current ones)."""
+    pair = fetch(source['url'])
+    if pair is None:
+        return current
+    try:
+        candidate = load(pair[0], pair[1])
+    except tcsettings.SettingsError as exc:
+        log(str(exc).splitlines()[0] + '; the last good copy stays')
+        return current
+    if not tcsettings.newer(candidate, current):
+        log(f"the fetched file has serial {candidate['serial']}, older than {current['serial']}; not applied")
+        return current
+    keep(folder, pair[0], pair[1])
+    changed = tcsettings.apply(candidate, ROOT, read_json(BUILD, {}), previous=current)
+    if install_logo(source, folder, candidate):
+        changed.add('kiosk')
+    if changed:
+        log(f"applied serial {candidate['serial']}; changed: {', '.join(sorted(changed))}")
+        if restart:
+            for group in sorted(changed):
+                for command in RESTART.get(group, []):
+                    run_command(command)
+    return candidate
+
+
+def main(argv):
+    command = argv[1] if len(argv) > 1 else ''
+    source = read_json(SOURCE)
+    if not source or not source.get('url'):
+        log('no settings address in this image; nothing to do')
+        return 0
+    if not tcsettings.plain_url(source['url'], schemes=('https', 'http')):
+        log('the settings address in this image is not a plain address; refused')
+        return 1
+    os.makedirs(RUN, exist_ok=True)
+    folder = keep_dir()
+    current = last_good(folder)
+    if command == 'once':
+        if current is not None:
+            tcsettings.apply(current, ROOT, read_json(BUILD, {}))
+            install_logo(source, folder, current, may_fetch=False)
+            log(f"last good copy applied, serial {current['serial']}")
+        if current is None:
+            log('no settings yet: the kiosk shows the waiting page and this keeps trying')
+        return 0
+    if command == 'run':
+        current = last_good(folder)
+        while True:
+            current = step(source, folder, current)
+            # No settings yet (no network at start, a Wi-Fi password not typed yet): try again every 30 seconds.
+            time.sleep(current['settings_interval_minutes'] * 60 if current else 30)
+    print(__doc__)
+    return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv))

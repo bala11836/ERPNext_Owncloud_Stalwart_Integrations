@@ -32,7 +32,10 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    `tools/prepare_runtime.py` and register the stack.
 4. The proxy sends the chat host's `/_matrix`, `/_synapse/client` and `/_synapse/mas` to Synapse, and the login,
    logout and refresh paths and the whole `chat-auth` host to MAS. `/_synapse/admin` is not routed, and client
-   registration is refused.
+   registration is refused. On the test site the route builder makes these routes; on production they are the
+   route file `deployment/production/chat.traefik.yaml` (rendered with the production domain), and a test keeps the
+   two the same. The profile puts Synapse, MAS and the chat screen on the proxy's network under the aliases
+   `chat-synapse`, `chat-mas` and `chat-web` (`extra_networks`).
 5. **Chat names:** every person needs a chat name (`firstname.initial`, a number on a clash), made once at
    onboarding and held by the sign-in service. In the ERP, the User field **Chat name** carries the same value and
    can't be changed once set.
@@ -151,6 +154,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 - Work items: P18, P73, P108, P129, P139, P146, P147.
 
 ## The chat library in the phone app (owner, 6 December 2026)
+
+Each conversation is a thread in the department rooms; a one-to-one chat keeps a plain timeline (owner, 6 December
+2026, CF-4). The app's ERP and mail connections trust the same roots as chat (CH3-ERP).
 
 `matrix-rust-sdk` through its Kotlin bindings, at 0.19.0 or later (the developer moves up once a release is 14 days
 old); about 50 MB, 64-bit ARM phones first; the phone's normal trust store for the chat server, no certificate

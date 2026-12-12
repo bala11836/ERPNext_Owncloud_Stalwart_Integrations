@@ -29,6 +29,34 @@ def test_identity_origin(profile):
 MAIL_PASSWORD_HEADER = 'HeaderRegexp(`Authorization`, `(?i)^[ \\t]*basic`)'
 
 
+# P112: an application is not opened on its own. A person's page visit to an application's own address (a browser
+# says so: a GET with "Sec-Fetch-Dest: document"; inside the Desk it says "iframe") goes to the Desk, which opens that
+# application at the same place ("#drive:/files/..."). Only the listed page addresses are redirected. Everything a
+# program uses keeps answering as before: sync clients, mail programs, the phone application, the editor's callbacks,
+# sign-in callbacks, public share links, webmail's pop-out windows, and the applications' own files.
+# Production's route files (deployment/production/*.traefik.yaml) carry the same rules; tests/test_rebuild_templates.py
+# checks that they agree (owner, 8 December 2026: a rule built here alone never reached production).
+DESK_ONLY_VISIT='Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`)'
+DESK_ONLY=[
+    ('drive','drive',['Path(`/`)','PathPrefix(`/files/spaces`)','PathPrefix(`/files/shares`)',
+        'PathPrefix(`/files/trash`)','PathPrefix(`/files/search`)','PathPrefix(`/files/favorites`)','PathPrefix(`/f/`)',
+        'Path(`/account`)','PathPrefix(`/external-onlyoffice/`)','PathPrefix(`/text-editor/`)'],
+        # Mail's "Files" button opens Drive in embed mode as a window of its own, to pick a file (DRIVE-2);
+        # that window must stay Drive (found by acts-d1, 30 November 2026).
+        'Query(`embed`, `true`)'),
+    ('dms','dms',['Path(`/`)','PathRegexp(`^/(dashboard|documents|view|tags|correspondents|'
+        'documenttypes|storagepaths|customfields|savedviews|sharelinks|workflows|mail|trash|settings|config|'
+        'usersgroups|tasks|logs)(/|$)`)'],None),
+    ('mail','mail',['Path(`/`)','PathRegexp(`^(/[a-z]{2}(-[A-Za-z]{2,4})?)?/(mail|calendar|'
+        'contacts|settings)(/|$)`)'],None),
+]
+
+
+def desk_only_rule(pages,unless=None):
+    """The part of a desk-only route's rule after Host(...)."""
+    return '('+DESK_ONLY_VISIT+' && ('+' || '.join(pages)+')'+(' && !'+unless if unless else '')+')'
+
+
 def prepare(source, profile):
     source=Path(source)
     hosts=profile['hosts']
@@ -75,11 +103,31 @@ def prepare(source, profile):
         'Content-Security-Policy':"frame-ancestors 'self' https://"+hosts['erp']}}}
     admin_networks=profile.get('admin_networks',['100.64.0.0/10','127.0.0.1/32'])
     # The relay's source on this host (it forwards public visitors) must never count as private, or every
-    # private-only route below would be public through the relay (P72 stage 2).
-    for relay in profile.get('proxy_protocol_trusted_ips') or []:
-        address=ipaddress.ip_network(relay if '/' in relay else relay+('/128' if ':' in relay else '/32'))
-        if any(address.overlaps(ipaddress.ip_network(n)) for n in admin_networks):
-            raise ValueError('The relay source '+relay+' lies in admin_networks')
+    # private-only route below would be public through the relay (P72 stage 2; P169). The admin check uses the
+    # client address Traefik sees. For relayed traffic that is the relay's own source unless its forwarded header
+    # is trusted (the entry point's forwardedheaders.trustedips, set from proxy_protocol_trusted_ips in
+    # coolify_proxy_hosts.py); a relay often sits in the same tailnet range as real admin devices (admin_networks),
+    # so a relay inside that range would otherwise grant admin to the whole internet. Exclude every declared relay
+    # source from admin_networks so its own address can never pass, even on a request that carries no forwarded
+    # header, while real tailnet admins keep access.
+    relay_sources=[ipaddress.ip_network(relay if '/' in relay else relay+('/128' if ':' in relay else '/32'))
+                   for relay in profile.get('proxy_protocol_trusted_ips') or []]
+    admin_nets=[ipaddress.ip_network(n) for n in admin_networks]
+    for relay in relay_sources:
+        kept=[]
+        for net in admin_nets:
+            if not net.overlaps(relay):
+                kept.append(net)                       # unrelated range: keep
+            elif relay.subnet_of(net) and relay!=net:
+                kept.extend(net.address_exclude(relay))  # relay sits inside: carve it out
+            # else net == relay, or net is wholly inside the relay range: drop it entirely
+        admin_nets=kept
+    # A relayed host must declare its relay source, so the entry point trusts the relay's forwarded header and the
+    # admin check sees each visitor's real address, not the relay's. Without it the relay's source is the client for
+    # every public visitor (P169).
+    if profile.get('relay_target') and not relay_sources:
+        raise ValueError('A relayed test host must declare its relay source in proxy_protocol_trusted_ips (P169)')
+    admin_networks=[str(n) for n in sorted(admin_nets, key=lambda n:(n.version, n.network_address.packed, n.prefixlen))]
     middlewares['private-admin']={'ipAllowList':{'sourceRange':admin_networks}}
     route('erp',hosts['erp'],'erp',middleware=['identity-clean','sso-auth'])
     if profile.get('website_front_page'):
@@ -180,30 +228,14 @@ def prepare(source, profile):
                 'service':'chat-turn','tls':{'certResolver':profile.get('cert_resolver','letsencrypt')}}
             tcp_services['chat-turn']={'loadBalancer':{'servers':[{'address':
                 profile.get('call_host_address','host.docker.internal')+':5349'}]}}
-    # P112: an application is not opened on its own. A person's page visit to an application's own address
-    # (a browser says so: a GET with "Sec-Fetch-Dest: document"; inside the Desk it says "iframe") goes to the
-    # Desk, which opens that application at the same place ("#drive:/files/..."). Only the listed page
-    # addresses are redirected. Everything a program uses keeps answering as before: sync clients, mail
-    # programs, the phone application, the editor's callbacks, sign-in callbacks, public share links, webmail's
-    # pop-out windows, and the applications' own files.
+    # P112: a person's page visit to an application's own address goes to the Desk (DESK_ONLY above).
     if profile.get('apps_only_inside_desk',True):
-        visit='Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`)'
         def desk_only(name,host,label,pages,unless=None):
             middlewares['desk-only-'+name]={'redirectRegex':{'regex':'^https://'+re.escape(host)+'(/.*)?$',
                 'replacement':'https://'+hosts['erp']+'/place_holder#'+label+':${1}','permanent':False}}
-            route('desk-only-'+name,host,'noop@internal',350,'('+visit+' && ('+' || '.join(pages)+')'+(' && !'+unless if unless else '')+')',
+            route('desk-only-'+name,host,'noop@internal',350,desk_only_rule(pages,unless),
                   middleware=['desk-only-'+name])
-        desk_only('drive',hosts['drive'],'drive',['Path(`/`)','PathPrefix(`/files/spaces`)','PathPrefix(`/files/shares`)',
-            'PathPrefix(`/files/trash`)','PathPrefix(`/files/search`)','PathPrefix(`/files/favorites`)','PathPrefix(`/f/`)',
-            'Path(`/account`)','PathPrefix(`/external-onlyoffice/`)','PathPrefix(`/text-editor/`)'],
-            # Mail's "Files" button opens Drive in embed mode as a window of its own, to pick a file (DRIVE-2);
-            # that window must stay Drive (found by acts-d1, 30 November 2026).
-            unless='Query(`embed`, `true`)')
-        desk_only('dms',hosts['dms'],'dms',['Path(`/`)','PathRegexp(`^/(dashboard|documents|view|tags|correspondents|'
-            'documenttypes|storagepaths|customfields|savedviews|sharelinks|workflows|mail|trash|settings|config|'
-            'usersgroups|tasks|logs)(/|$)`)'])
-        desk_only('mail',hosts['mail'],'mail',['Path(`/`)','PathRegexp(`^(/[a-z]{2}(-[A-Za-z]{2,4})?)?/(mail|calendar|'
-            'contacts|settings)(/|$)`)'])
+        for name,label,pages,unless in DESK_ONLY:desk_only(name,hosts[name],label,pages,unless)
         # The chat screen keeps its place after "#", which a server never sees: its own address opens the Desk's chat.
         if 'chat-web' in hosts and 'chat' in hosts:desk_only('chat-web',hosts['chat-web'],'chat',['Path(`/`)'])
         # The business system's own pages, opened on their own, open inside the Desk too ("#open:/desk/...").

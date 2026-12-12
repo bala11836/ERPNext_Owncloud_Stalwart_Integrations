@@ -64,6 +64,7 @@ private companion.
 | B8 | Change the phone app's settings (modules by role, lock times, formats, chat and mail, automatic check-out, location age), checked by the numbered settings version (P141) | admin, owner (security settings) | when the organisation changes how it works | designed | [phone app settings](phone-app-settings.md) | no |
 | B9 | Register the native app with a site: its OAuth client ID, app ID and signing-key fingerprint into the private profile (P134) | owner (fingerprint), operator | first sign-in on a site, new signing key | designed | [native app link](native-app-link.md) | yes |
 | B10 | Diskless thin clients: build, try and roll out an image; roll back; a PC that will not start (P166) | operator, owner go | security fix, profile change, monthly | designed | [thin-client image](thin-client-image.md) (draft) | yes |
+| B11 | The "thin client only" group: adding and removing a person (P193) | admin, owner decides | owner names a person; thin client on their desk | designed | [thin-client-only group](thin-client-only-group.md) | yes |
 
 ### C. Attendance and HR
 
@@ -117,6 +118,7 @@ private companion.
 | F4 | Full restore or rehearsal on a clean server | operator | disaster, rehearsal | in use | [full restore](full-restore.md) | yes |
 | F5 | Watching backup, restore-drill and monitoring results: the admin receives the alerts, plus a Desk widget for the sign-in admin (P72, P53) | admin | daily | partly | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
 | F6 | Restore one file, record or mailbox | operator | user request | **gap** | [restore one item](restore-one-item.md) | yes |
+| F7 | The private network's control server lost or damaged: restore its volume, or enrol every device again (P201) | operator, owner decides | probe or drill failure, host lost | designed | [control server recovery](private-network-server-recovery.md) | yes |
 
 ### G. Releases and deployments
 
@@ -190,6 +192,12 @@ private companion.
 | L1 | Sending a full copy by email with a legal reason (P17) | sender, admin | legal need | partly (server rule and record built, not yet on test; no screens yet; the reasons wait for the lawyer) | [legal copy](legal-copy-by-email.md) | yes |
 | L4 | Sending a file by link on our own page; a link sent to the wrong person; a recipient who cannot open it (P182; owner, 4 Dec) | sender, admin, owner | every file sent; on a wrong send or a complaint | partly (server built, not yet on test; no screens yet) | [file links](file-links.md) | yes |
 | L5 | ERP attachments in Drive and links in ERP mail: switching on, listing record types, a file that does not open (P17, P20; owner, 4 Dec) | admin | at switch-on; a new record type; a reported file or mail | partly (server built, not yet on test) | [ERP attachments and mail links](erp-attachments-and-mail-links.md) | yes |
+
+### M. Office phone system (P167)
+
+| # | Procedure | Who | When | Status | SOP | Private |
+|---|---|---|---|---|---|---|
+| M1 | Install the phone system on its own VM, sign-in, the backup-door password, adding and removing people (P167) | operator, owner, admin | install, joiner, leaver | partly (trial) | [office phone system](office-phone-system.md) | yes |
 
 ### Gaps to settle (no procedure yet, or only a draft)
 

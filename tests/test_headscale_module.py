@@ -3,7 +3,8 @@ import re
 import unittest
 from pathlib import Path
 
-MODULE = Path(__file__).resolve().parents[1] / "integrations/headscale"
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / "integrations/headscale"
 
 
 class HeadscaleModuleTest(unittest.TestCase):
@@ -41,6 +42,8 @@ class HeadscaleModuleTest(unittest.TestCase):
 
 import sys
 import tempfile
+
+import yaml
 
 sys.path.insert(0, str(MODULE))
 import render  # noqa: E402  (integrations/headscale/render.py, imported for real)
@@ -88,6 +91,16 @@ class RenderTest(unittest.TestCase):
         self.assertIn({"action": "accept", "src": ["group:admins"], "dst": ["*:*"]}, policy["acls"])
         self.assertEqual([r for r in policy["acls"] if "tag:phone" in r["src"]][0]["dst"], ["tag:server:443"])
 
+    def test_the_build_vm_is_reached_only_by_the_developer_pc_on_ssh(self):
+        policy = _policy((MODULE / "policy.hujson").read_text(encoding="utf-8"))
+        for tag in ("tag:buildvm", "tag:builddev"):
+            self.assertIn(tag, policy["tagOwners"])
+        dev = [r for r in policy["acls"] if "tag:builddev" in r["src"]]
+        self.assertEqual(dev, [{"action": "accept", "src": ["tag:builddev"], "dst": ["tag:buildvm:22"]}])
+        self.assertFalse([r for r in policy["acls"] if "tag:buildvm" in r["src"]])
+        others = [r for r in policy["acls"] if r["src"] not in (["group:admins"], ["tag:admin"], ["tag:builddev"])]
+        self.assertFalse([d for r in others for d in r["dst"] if d.startswith("tag:buildvm") or d.startswith("*")])
+
     def test_the_repository_policy_names_nobody(self):
         policy = _policy((MODULE / "policy.hujson").read_text(encoding="utf-8"))
         self.assertEqual(policy["groups"]["group:admins"], ["admin@"])
@@ -116,10 +129,129 @@ class RenderTest(unittest.TestCase):
         with self.assertRaises(render.ProfileError):
             render.render(dict(PROFILE, oidc=dict(PROFILE["oidc"], client_secret="x")), tempfile.mkdtemp())
 
-    def test_render_writes_three_files(self):
+    def test_settings_route_only_with_settings_port(self):
+        # P194: the thin clients' settings file on the same name, under /thinclient/settings/ only
+        without = render.render_route(PROFILE)
+        self.assertNotIn("cloud-headscale-thinclient-settings", yaml.safe_load(without)["http"]["routers"])
+        self.assertNotIn("cloud-headscale-thinclient-settings", yaml.safe_load(without)["http"]["services"])
+        self.assertNotIn("__SETTINGS", without)
+        with_settings = render.render_route(dict(PROFILE, settings_port=8086))
+        self.assertIn("Host(`vpn.example.com`) && (PathPrefix(`/thinclient/settings/`) || PathPrefix(`/thinclient/updates/`))",
+                      with_settings)
+        self.assertIn("url: http://192.0.2.20:8086", with_settings)
+        self.assertIn("url: http://192.0.2.20:8085", with_settings)
+        self.assertNotIn("__SETTINGS", with_settings)
+        routers = yaml.safe_load(with_settings)["http"]["routers"]
+        self.assertGreater(routers["cloud-headscale-thinclient-settings"]["priority"], len(routers["cloud-headscale-https"]["rule"]))
+        self.assertGreater(routers["cloud-headscale-acme-validation"]["priority"], routers["cloud-headscale-thinclient-settings"]["priority"])
+        for bad in (8085, 80, 70000):
+            with self.assertRaises(render.ProfileError):
+                render.render_route(dict(PROFILE, settings_port=bad))
+
+    def test_settings_server_serves_only_the_signed_file(self):
+        compose = yaml.safe_load((MODULE / "settings.compose.yml").read_text(encoding="utf-8"))["services"]["settings"]
+        self.assertRegex(compose["image"], r"^nginx@sha256:[0-9a-f]{64}$")
+        self.assertTrue(compose["read_only"])
+        self.assertEqual(len(compose["ports"]), 1)
+        self.assertTrue(compose["ports"][0].startswith("${SETTINGS_BIND:?"))
+        # Read-only, except the support reports' own folder (10 December 2026)
+        self.assertEqual([v for v in compose["volumes"] if not v.endswith(":ro")],
+                         ["${REPORTS_FOLDER:-./thinclient-reports}:/srv/thinclient-reports:rw"])
+        conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
+        # The signed file, its signature and the start-screen logo the file names (7 December 2026); nothing else.
+        self.assertIn(r"^/thinclient/settings/(settings\.json|settings\.json\.sig|logo\.svg|logo\.png)$", conf)
+        self.assertIn("autoindex off;", conf)
+        self.assertRegex(conf, r"location / \{\s*return 404;")
+        self.assertIn("limit_except GET HEAD { deny all; }", conf)
+
+    def test_reports_route_only_with_reports_from_and_only_from_the_gate(self):
+        # Owner, 10 December 2026: a thin client's support report reaches the server only through the sign-in gate.
+        with_settings = yaml.safe_load(render.render_route(dict(PROFILE, settings_port=8086)))["http"]
+        self.assertNotIn("cloud-headscale-thinclient-reports", with_settings["routers"])
+        self.assertNotIn("middlewares", with_settings)
+        text = render.render_route(dict(PROFILE, settings_port=8086, reports_from="10.0.1.250"))
+        self.assertNotIn("__REPORTS", text)
+        http = yaml.safe_load(text)["http"]
+        router = http["routers"]["cloud-headscale-thinclient-reports"]
+        self.assertEqual(router["rule"], "Host(`vpn.example.com`) && PathPrefix(`/thinclient/reports/`)")
+        self.assertEqual(router["middlewares"], ["cloud-headscale-reports-from-gate"])
+        self.assertEqual(http["middlewares"]["cloud-headscale-reports-from-gate"]["ipAllowList"]["sourceRange"],
+                         ["10.0.1.250/32"])
+        self.assertNotIn("ipStrategy", http["middlewares"]["cloud-headscale-reports-from-gate"]["ipAllowList"],
+                         "the address the proxy saw, never a forwarded header")
+        for bad in (dict(PROFILE, reports_from="10.0.1.250"), dict(PROFILE, settings_port=8086, reports_from="x"),
+                    dict(PROFILE, settings_port=8086, reports_from="10.0.1.0/24")):
+            with self.assertRaises(render.ProfileError, msg=str(bad)):
+                render.render_route(bad)
+
+    def test_the_settings_server_takes_reports_by_put_only_and_never_serves_them(self):
+        conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
+        self.assertIn(r'location ~ "^/thinclient/reports/([a-z][a-z0-9-]{0,62})/report\.txt$"', conf)
+        self.assertIn("limit_except PUT { deny all; }", conf)
+        self.assertIn("client_max_body_size 256k;", conf)
+        self.assertIn("dav_methods PUT;", conf)
+        self.assertNotIn("dav_methods PUT DELETE", conf)
+
+    def test_settings_server_serves_the_sticks_signed_updates_and_nothing_else(self):
+        # Owner, 9 December 2026: the sticks fetch new versions by themselves (thinclient-stick update).
+        conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
+        self.assertIn(r"^/thinclient/updates/(latest\.json|latest\.json\.sig)$", conf)
+        # quoted, or nginx reads the {0,63} as the start of the block and refuses to start
+        # P218: and the version's install bundle, with which a stick refreshes its TC_INSTALL drive; P222: its boot files
+        self.assertIn(r'location ~ "^/thinclient/updates/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(vmlinuz|initrd\.img|filesystem\.squashfs|install\.tar|boot\.tar)$" {',
+                      conf)
+        self.assertEqual(conf.count("root /srv/thinclient-updates;"), 2)
+        self.assertEqual(conf.count("limit_except GET HEAD { deny all; }"), 3)
+        compose = yaml.safe_load((MODULE / "settings.compose.yml").read_text(encoding="utf-8"))["services"]["settings"]
+        self.assertIn("${UPDATES_FOLDER:-./thinclient-updates}:/srv/thinclient-updates:ro", compose["volumes"])
+        # the stick's own names: the three files stick_manifest.py lists, and its version pattern
+        stick = (ROOT / "integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick").read_text(encoding="utf-8")
+        self.assertIn("FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')",
+                      (ROOT / "integrations/thinclient/stick_manifest.py").read_text(encoding="utf-8"))
+        self.assertIn("VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')", stick)
+
+    def test_render_writes_the_files_and_the_commit_record(self):
         out = Path(tempfile.mkdtemp())
-        render.render(PROFILE, out)
-        self.assertEqual(sorted(p.name for p in out.iterdir()), ["cloud-headscale.yaml", "config.yaml", "policy.hujson"])
+        render.render(PROFILE, out, commit="a" * 40)
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ["cloud-headscale.yaml", "config.yaml", "policy.hujson", "rendered-from.json"])
+        # P201: the drift check reads the commit the files came from (deployment/drift-check.example.json).
+        self.assertEqual(json.loads((out / "rendered-from.json").read_text()), {"stack": "headscale", "commit": "a" * 40})
+
+    def test_commit_must_be_a_full_commit(self):
+        for bad in ("abc1234", "main", "A" * 40):
+            with self.assertRaises(render.ProfileError, msg=bad):
+                render.render(PROFILE, tempfile.mkdtemp(), commit=bad)
+
+    def test_rendering_outside_a_checkout_is_refused(self):
+        with self.assertRaises(render.ProfileError):
+            render.repository_commit(tempfile.mkdtemp())
+
+
+class DriftAndBackupTest(unittest.TestCase):
+    """P201: the stack is in the drift check, its volume in the nightly backup and its database in the restore drill."""
+
+    ROOT = MODULE.parents[1]
+
+    def test_the_promotion_map_names_the_headscale_stack(self):
+        rules = json.loads((self.ROOT / "deployment/promotion-map.json").read_text(encoding="utf-8"))
+        rules = rules["rules"] if isinstance(rules, dict) else rules
+        rule = [r for r in rules if "integrations/headscale/**" in r["paths"]][0]
+        self.assertEqual(rule["stacks"], ["headscale"])
+
+    def test_the_drift_example_reads_the_commit_record(self):
+        config = json.loads((self.ROOT / "deployment/drift-check.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["stacks"]["headscale"]["commit_from"],
+                         {"profile": "/opt/headscale/rendered-from.json", "key": "commit"})
+
+    def test_the_backup_example_stops_and_copies_the_volume_and_the_drill_checks_the_database(self):
+        backup = json.loads((self.ROOT / "integrations/backup/backup-production.example.json").read_text(encoding="utf-8"))
+        group = [g for g in backup["stop_and_copy"] if g["name"] == "headscale"][0]
+        self.assertEqual(group["containers"], ["headscale-prod-headscale-1"])
+        self.assertIn("/var/lib/docker/volumes/headscale-prod_headscale-data/_data", group["paths"])
+        self.assertIn("/opt/headscale", backup["paths"])
+        drill = json.loads((self.ROOT / "integrations/backup/restore-drill.example.json").read_text(encoding="utf-8"))
+        self.assertTrue(drill["sqlite_files"]["headscale"].endswith("headscale-prod_headscale-data/_data/db.sqlite"))
 
 
 if __name__ == "__main__":

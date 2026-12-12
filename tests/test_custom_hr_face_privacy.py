@@ -259,7 +259,7 @@ class People(Base):
 
 
 PASSED = {'challenge': ['blink', 'turn_left'], 'passed': True}
-CONSENT = {'accepted': True, 'agreement_version': '2026-12-4', 'language': 'English', 'identity_checked': True}
+CONSENT = {'accepted': True, 'agreement_version': '2026-12-5', 'language': 'English', 'identity_checked': True}
 TWIN_REASON = 'Identical twin; both identity documents checked.'
 
 

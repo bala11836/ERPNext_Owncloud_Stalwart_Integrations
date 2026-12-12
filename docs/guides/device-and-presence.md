@@ -180,7 +180,8 @@ it and the three steps are the product's rule.
 (`number_verified` on each `pending` item).
 Calls: `person_block`, `number_check_receiver_add`, `number_check_receiver_remove` (POST), `admin_face_phones`,
 `admin_blocked_tablets`, `admin_number_check_receivers`, `admin_request_trace` (GET; TR-1, P216: one person's newest app request outcomes, or that person's phone sign-ins, `portal/trace.py`, also
-the Desk report "App Request Trace");
+the Desk report "App Request Trace"; the person shown carries their name and role word, S4's `service.role_word` without
+a site: Admin, HR Head or none, none for a disabled account);
 what each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md). Refusal codes:
 `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error`, and
 those of every approval (`no_check_in`, `away_today`, `key_suspended`); for the trace also `person_needed`,

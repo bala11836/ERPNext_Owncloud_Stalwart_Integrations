@@ -226,13 +226,14 @@ def about(doctype):
 
 
 # P230 (owner, 12 December 2026): a new phone accepted at once is a decision in its confirmers' Inbox (they may Undo
-# it), but it needs nothing from them unless something is wrong: it rings once and is never reminded or mailed. Only
-# a move is a sign-up decision made in the state Approved (the others wait in Pending, Confirmed or Face matched).
+# it), but it needs nothing from them unless something is wrong: it rings once (a confirmer without the app gets the
+# usual decision mail once instead, the owner's answer on #349) and is never reminded. Only a move is a sign-up
+# decision made in the state Approved (the others wait in Pending, Confirmed or Face matched; a test guards it).
 MOVED = ('Phone Sign-up Request', 'Approved')
 
 
 def told_once(row):
-    """Whether a waiting decision is a move (P230): no reminder and no mail for it."""
+    """Whether a waiting decision is a move (P230): never reminded."""
     return (row.get('reference_doctype'), row.get('state')) == MOVED
 
 

@@ -14,8 +14,10 @@ discussion that led to a decision is not repeated here.
   and the 5-minute sweep closes it when the window ends (`close_moved`, which reads only requests with an open item,
   so a repeat sweep does nothing; each request in its own transaction, and the items of a request that no longer
   exists are closed too). A move needs nothing unless something is wrong, so it rings once and is never reminded
-  nor mailed to a confirmer without a phone (`notifications.rules.told_once`: a sign-up decision in the state
-  Approved, which only a move is); other decisions are reminded and mailed as before. The item opens the sign-up
+  (`notifications.rules.told_once`: a sign-up decision in the state Approved, which only a move is; a test fails if
+  anything but `tell_moved` could make one); other decisions are reminded as before. The owner's answer on #349
+  (12 December 2026): a recorded confirmer without the app (no key or no push) gets the usual decision mail once
+  instead (no personal data, the link to the sign-up check page, as every decision mail), and is not reminded either. The item opens the sign-up
   check page, where Undo shows; in the last few minutes after the window ends (at most the 5 minutes to the next
   sweep) it may still be listed, and Undo then answers that the time is over. The owner's answer: the admin does not
   see or undo moves; only recorded confirmers; the admin keeps the normal route to remove a wrong phone.

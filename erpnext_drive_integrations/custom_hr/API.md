@@ -2096,7 +2096,7 @@ used.
    used (`rekey_signin_way`: `synced`, `hybrid`, `unknown`). Its answer is then `{signup_id, state: "approved"}`, the person is told
    by mail, and every recorded confirmer (project managers, line manager, HR Heads; never the admin as such) gets an
    Inbox item (`decide`, reason `verify`, doctype `Phone Sign-up Request`, state `Approved`; its push carries no name,
-   P230; it rings once and is never reminded or mailed), open for the Undo window also after the enrolment and closed
+   P230; it rings once, or for a confirmer without the app is mailed once, and is never reminded), open for the Undo window also after the enrolment and closed
    by the Undo, a refusal or at the window's end. Never at once within `rekey_auto_cooldown_days` (30, owner
    only, 1-365) of an Undo of the same person's new phone. When a check does not hold, the answer is `{signup_id, state: "face_mismatch_review"}` (not a refusal) and the request
    waits for `confirm_rekey` as above. The front photo is kept privately for the Undo window (O9), then deleted.

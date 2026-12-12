@@ -390,7 +390,14 @@ _Client = authentik.Client
 authentik.Client = lambda url, token, send=None, timeout=15: _Client(url, token, send=SERVICE[0].send)
 TOLD, SETTLED = [], []
 REAL_SETTLE = signup.settle
-signup.tell = lambda users, doc: TOLD.append((sorted(users), doc.name, doc.state))
+def _told(users, doc):
+    # P230 guard: a sign-up decision is only ever asked for while the request waits (told_once in the notification
+    # service keys on the state Approved, which only the move of tell_moved may use); every test that tells fails here.
+    assert doc.state in rules.OPEN, f'a decision asked for in the state {doc.state}'
+    TOLD.append((sorted(users), doc.name, doc.state))
+
+
+signup.tell = _told
 signup.settle = lambda doc: SETTLED.append((doc.name, doc.state))
 signup._alerts = lambda: None
 signup.MIN_ANSWER_SECONDS = 0  # the padding has its own test
@@ -2440,6 +2447,39 @@ class SignInRecord(unittest.TestCase):
         fake.local.cloud_native_binding = {'browser': 'br-1', 'oidc_sid': 'oidc-1', 'signed_in': 100, 'created': 100}
         self.sql('UPDATE browsers SET revoked=1')
         self.assertIsNone(signup._sign_in(), "a token from a revoked browser's sign-in")
+
+
+class OnlyTheMoveIsApproved(unittest.TestCase):
+    """P230: the notification service never reminds a sign-up decision in the state Approved (`told_once`), because
+    only a move is one. This fails if any other code path could ask for such a decision: only `tell` and `tell_moved`
+    call the notification service, `tell_moved` is called once (after an accept at once, which sets Approved), and
+    `tell` runs only for waiting requests (checked at run time by every test above through the fake `tell`)."""
+
+    def test_only_tell_and_tell_moved_ask_for_decisions_and_the_move_only_after_an_accept(self):
+        import ast
+        root = Path(__file__).resolve().parents[1] / 'erpnext_drive_integrations'
+        callers = {}
+        for path in root.rglob('*.py'):
+            text = path.read_text(encoding='utf-8')
+            if 'Phone Sign-up Request' not in text and 'phone_app' not in str(path):
+                continue
+            tree = ast.parse(text)
+            for func in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+                for call in (c for c in ast.walk(func) if isinstance(c, ast.Call)):
+                    name = getattr(call.func, 'attr', None) or getattr(call.func, 'id', None)
+                    if name in ('notify', 'tell_moved'):
+                        callers.setdefault(name, set()).add(f'{path.name}:{func.name}')
+        from erpnext_drive_integrations.phone_app import number_check_rules
+        self.assertNotEqual(number_check_rules.DOCTYPE, signup.DOCTYPE, 'the number check notifies its own records')
+        self.assertEqual({c for c in callers['notify'] if not c.startswith('number_check.py:')},
+                         {'signup.py:tell', 'signup.py:tell_moved'})
+        self.assertEqual(callers['tell_moved'], {'signup.py:rekey_face'})
+        source = (root / 'phone_app' / 'signup.py').read_text(encoding='utf-8')
+        face = source.split('\ndef rekey_face(')[1].split('\ndef ')[0]
+        self.assertEqual(face.count('tell_moved('), 1)
+        self.assertRegex(face, r'if accepted:\n(?:\s+.*\n)*?\s+tell_moved\(', 'only in the accepted branch')
+        self.assertIn("rules.APP_STATE[rules.APPROVED] if accepted", face)
+        self.assertNotIn(rules.APPROVED, rules.OPEN)
 
 
 class Settings(unittest.TestCase):

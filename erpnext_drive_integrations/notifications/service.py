@@ -125,8 +125,6 @@ def _send(record):
                 {record.user: _mark(record.user, record.reference_doctype, record.reference_name)},
                 rules.phone_fields(record.kind), seqs={record.user: rules.sequence(record.waiting_since)}):
             return rules.PHONE
-        if rules.told_once(record):
-            return None  # P230: a move is seen in the Inbox; no mail for it
         if record.reason == 'approval' and _workflow(record.reference_doctype, 'send_email_alert'):
             return rules.OWN_MAIL  # the workflow mails its approvers itself; a second mail would say the same
         return _mail(record)

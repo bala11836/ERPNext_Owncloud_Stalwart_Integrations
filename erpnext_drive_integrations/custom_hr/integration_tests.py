@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 import frappe
 from frappe.utils import now_datetime,nowdate,add_days,get_datetime
-from erpnext_drive_integrations.custom_hr import service,api,attendance_exception
+from erpnext_drive_integrations.custom_hr import service,api,attendance_exception,teams
 from erpnext_drive_integrations.custom_hr.access import entry_access
 
 
@@ -28,7 +28,16 @@ def run():
     def worker(label,**kw):
         values=dict(doctype='Employee',first_name='FIELD TEST '+label,gender=gender,department=department,date_of_birth='1990-01-01',date_of_joining=add_days(nowdate(),-10),company=company,status='Active',custom_field_attendance_required=1,custom_field_initial_site=site.name,custom_field_initial_supervisor=a,custom_field_machine_required=1)
         values.update(kw)
-        return frappe.get_doc(values).insert(ignore_permissions=True)
+        employee=frappe.get_doc(values).insert(ignore_permissions=True)
+        # P159: a new worker's first team waits as a team request; approved here at once, as the face-queue check does.
+        waiting=teams.pending_for(employee.name)
+        if waiting:
+            current=frappe.session.user;frappe.set_user('Administrator')
+            try:
+                teams.apply(frappe.get_doc(teams.REQUEST,waiting.name),'Administrator')
+                frappe.db.set_value(teams.REQUEST,waiting.name,'state',teams.rules.APPROVED)
+            finally:frappe.set_user(current)
+        return employee
     frappe.set_user('Administrator')
     try:
         company=frappe.get_all('Company',pluck='name',limit=1)[0]

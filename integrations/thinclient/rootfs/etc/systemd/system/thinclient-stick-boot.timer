@@ -1,0 +1,10 @@
+[Unit]
+Description=Bring the boot files up to the good slot's version (P222)
+ConditionKernelCommandLine=tc_slot
+
+[Timer]
+OnBootSec=7min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

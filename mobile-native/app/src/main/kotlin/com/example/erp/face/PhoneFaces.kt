@@ -764,7 +764,11 @@ object PhoneFaces {
     /** A refusal of a phone call: P8 wipes for `phone_revoked` and `face_part_not_granted`. */
     private fun refused(app: Context, reply: Reply.Answer) {
         val code = reply.fields["code"]
-        if (FacePhone.wipeCode(code)) FaceKit.withdraw(app)
+        if (FacePhone.wipeCode(code)) {
+            FaceKit.withdraw(app)
+            // BG-1: a revoked phone uploads nothing in the background either (its marks stay sealed for the open app).
+            com.example.erp.app.SendBox.removeMethod(app, com.example.erp.core.TeamOffline.SYNC)
+        }
         said(FilesNow.Kind.STOPPED, FacePhone.refusal(code))
     }
 

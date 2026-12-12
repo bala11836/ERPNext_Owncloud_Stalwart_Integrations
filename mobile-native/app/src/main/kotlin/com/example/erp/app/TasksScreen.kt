@@ -90,7 +90,19 @@ class TasksActions(
      * null with why and whether reading again may help. Null: no list of finished tasks here.
      */
     val finished: ((team: Boolean, start: Int, done: (Triple<FinishedPage?, String, Boolean>) -> Unit) -> Unit)? = null,
+    /**
+     * b97: the one fingerprint of a write that may be kept to send later ([save]): it also signs that write's late
+     * document (BG-S6), so the background job may send it; where it cannot, it is [sign]'s question. Never two
+     * questions. Null: [sign] only.
+     */
+    val signLate: ((what: String, save: TaskSave, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit)? = null,
 )
+
+/** b97: the task write a fingerprint is asked for, so its late document can be signed with it. */
+sealed interface TaskSave {
+    class Act(val name: String, val revision: Int, val action: TaskAction, val input: TaskInput) : TaskSave
+    class Add(val task: NewTask) : TaskSave
+}
 
 /**
  * The unsent new task and its request ID, held outside the Tasks screens by whoever shows them (like HR's [HrDraft]),
@@ -242,11 +254,14 @@ fun TasksScreen(
     // Small steps (start, waiting, a task for oneself) are signed only where the setting asks for it (B50); every other
     // step, and every one for someone else, always is.
     val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }
-    fun signed(what: String, small: Boolean, go: () -> Unit) {
+    fun signed(what: String, small: Boolean, save: TaskSave, go: () -> Unit) {
         if (busy || sending) return
         if (!signs(small)) return go()
         busy = true
-        actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }
+        val answered = { signed: Boolean, why: String? -> busy = false; if (signed) go() else trouble = why }
+        // b97: one question either way: the late signature's where the screen has it, else the plain one.
+        val late = actions.signLate
+        if (late != null) late(what, save, answered) else actions.sign(what, answered)
     }
     val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }
     val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }
@@ -331,14 +346,14 @@ fun TasksScreen(
         val missing = Tasks.missing(chosen, target, input)
         if (missing != null) { trouble = missing.sentence; return }
         trouble = null
-        signed(Tasks.question(chosen, target, input, names), small = smallStep(target, chosen)) { go(Sent(target, chosen, input)) }
+        signed(Tasks.question(chosen, target, input, names), small = smallStep(target, chosen), TaskSave.Act(target.name, target.revision, chosen, input)) { go(Sent(target, chosen, input)) }
     }
 
     /** Try again: exactly what was sent, so the server knows it by its request ID and does it once. */
     fun again() {
         val each = sent ?: return
         if (busy || sending || step != TasksStep.RESULT || gap.tooSoon()) return
-        signed(Tasks.question(each.action, each.task, each.input, names), small = smallStep(each.task, each.action)) { gap.mark(); go(each) }
+        signed(Tasks.question(each.action, each.task, each.input, names), small = smallStep(each.task, each.action), TaskSave.Act(each.task.name, each.task.revision, each.action, each.input)) { gap.mark(); go(each) }
     }
 
     fun add(new: NewTask, again: Boolean = false) {
@@ -350,7 +365,7 @@ fun TasksScreen(
         val missing = if (again) null else Tasks.missingNew(me.level, new, today)
         if (missing != null) { trouble = missing.sentence; return }
         trouble = null
-        signed(Tasks.questionNew(new, names), small = forMe(new)) {
+        signed(Tasks.questionNew(new, names), small = forMe(new), TaskSave.Add(new)) {
             gap.mark()
             sending = true
             // Locked as sent before it leaves: leaving the place ends the screen's work with it, and the answer is then

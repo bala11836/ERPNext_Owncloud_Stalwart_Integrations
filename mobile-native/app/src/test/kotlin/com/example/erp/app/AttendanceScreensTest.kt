@@ -140,6 +140,12 @@ class AttendanceScreensTest {
         var at = now
         var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
         val keySigned = mutableListOf<String>()
+        /** b97: true: the key's question stays open until the page closes it. */
+        var holdKey = false
+        var keyClosed = 0
+        /** b97: true: the key signs a late document with the save's fingerprint; false: it cannot (the plain question). */
+        var lateKey = false
+        val lateSigned = mutableListOf<Pair<com.example.erp.core.LateSave, String>>()
         val answers = ArrayDeque(replies.toList())
         val sent = mutableListOf<Sent>()
         var place: PlaceRead = inside
@@ -199,7 +205,17 @@ class AttendanceScreensTest {
             now = { at },
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
-                sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
+                sign = { text, done ->
+                    keySigned += text
+                    onFingerprint()
+                    // b97: held open as MainActivity's guard holds it: leaving the page closes it (Cancelled).
+                    if (holdKey) FingerprintQuestion.close = { keyClosed++; done(KeyOutcome.Cancelled) } else done(keyOutcome)
+                },
+                // b97: MainActivity's late question: the key's where it can sign ([lateKey]), else the plain one (as `askSigned`).
+                signLate = { what, late, text, done ->
+                    if (!lateKey) sign(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
+                    else { lateSigned += late to text; onFingerprint(); done(LateAnswer.Signed(byteArrayOf(1, 2, 3))) }
+                },
             ),
             status = if (!asks) null else { key -> asked += key; status },
             outbox = outbox,
@@ -2112,6 +2128,45 @@ class AttendanceScreensTest {
         assertEquals(1, script.cuesAsked)
     }
 
+    /** b97 (Opus recheck): the page left while the check-in's key question is open closes it; nothing is sent. */
+    @Test
+    fun b97_aPageLeftDuringTheCheckInsKeyQuestionSendsNothing() {
+        val script = Script(checkedIn, signing = true).apply { holdKey = true }
+        try {
+            showOwn(script, me, settings = fingerprintOn)
+            tap("Take a selfie and check in, with your fingerprint")
+            assertEquals(1, script.keySigned.size)
+            onScreen = false
+            compose.waitForIdle()
+            assertEquals("the question was closed with its page", 1, script.keyClosed)
+            assertTrue("nothing sent", script.sent.isEmpty())
+        } finally {
+            FingerprintQuestion.close = {}
+        }
+    }
+
+    /** b97 (Opus): the same for a check-in without signal: the page left closes its key question; nothing is kept. */
+    @Test
+    fun b97_aPageLeftDuringTheOfflineCheckInsKeyQuestionKeepsNothing() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        val script = Script(signing = true, outbox = box).apply { holdKey = true }
+        try {
+            showOwn(script, me.copy(online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            assertEquals(1, script.keySigned.size)
+            onScreen = false
+            compose.waitForIdle()
+            assertEquals("the question was closed with its page", 1, script.keyClosed)
+            assertTrue("nothing kept", box.waiting.isEmpty())
+            assertTrue("nothing sent", script.sent.isEmpty())
+        } finally {
+            FingerprintQuestion.close = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /** The phone's clocks, the same at the start answer and at the check-in (OB9). */
     private val steady = com.example.erp.core.ClockMark(1_000_000, 50_000, 3)
 
@@ -2308,6 +2363,50 @@ class AttendanceScreensTest {
             shown(NO_SERVER_TIME)
             assertEquals("no selfie taken", 0, script.photos)
             assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b97: an offline check-out's one fingerprint also signs its late document (BG-S6), so the background job may send it. */
+    @Test
+    fun b97_anOfflineCheckOutsOneFingerprintSignsItsLateDocument() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box).apply { lateKey = true }
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            assertEquals("exactly one fingerprint question", 1, script.lateSigned.size)
+            assertEquals("never the plain question beside it", 0, signed.size)
+            val (late, document) = script.lateSigned.single()
+            assertEquals(com.example.erp.core.LateSave.SELF_CHECK_OUT, late)
+            val item = box.waiting.single()
+            val payload = JSONObject(item.args.getValue("payload")!!)
+            assertEquals("kept with the document signed", document, payload.getString("late_signed"))
+            assertEquals("AQID", payload.getString("late_signature"))
+            assertTrue("offline", payload.getBoolean("offline"))
+            assertTrue("the job may send it", com.example.erp.core.BackgroundSend.may(item, item.user))
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b97: where the key cannot sign, the one plain question: kept without a late signature, for the open app (L3). */
+    @Test
+    fun b97_withoutAKeyThatSignsTheCheckOutIsKeptForTheOpenApp() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            assertEquals("exactly one fingerprint question", 1, signed.size)
+            val item = box.waiting.single()
+            assertFalse("no late signature", "late_signed" in JSONObject(item.args.getValue("payload")!!).keys().asSequence().toList())
+            assertFalse("the job leaves it to the open app", com.example.erp.core.BackgroundSend.may(item, item.user))
         } finally {
             box.forget()
             Session.lock()

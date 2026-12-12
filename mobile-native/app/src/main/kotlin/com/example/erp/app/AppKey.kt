@@ -16,6 +16,7 @@ import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
 import com.example.erp.core.GetRequest
 import com.example.erp.core.KeyScope
+import com.example.erp.core.LateSave
 import com.example.erp.core.WebAuthn
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
@@ -78,6 +79,78 @@ internal interface KeyChip {
 internal typealias AskFingerprint = (title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult) -> Unit
 
 /**
+ * b97: the app key's questions, each asked through MainActivity's one guard (the app-wide "a question is open" flag,
+ * `askOnce`, `FingerprintQuestion.close`: a page left closes its question and nothing is saved from it). [checkIn]:
+ * the signed check-in of P172, its key's outcome. [late]: the one question of a save kept to send later: the late
+ * document signed with it where the key can sign, else the plain question ([askSigned]).
+ */
+class KeyQuestions(
+    val checkIn: (signed: String, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    val late: (what: String, late: LateSave, document: String, done: (LateAnswer) -> Unit) -> Unit,
+)
+
+/**
+ * b97 (MD: one fingerprint per save, never a second touch), as `askDecision`: [sign] has the app key sign through the
+ * question [question] opens; its outcome goes to [signed], then [answer] gets the question's answer once. Where the key
+ * cannot sign before any question is opened (no confirmed key, no lock key, another sign-in service, the chip not
+ * answering), [plain] is asked instead (null: [answer] gets Cancelled and [signed] says why). Once the key's question
+ * was opened, its answer is the answer: never a second question. Gives back how to close the open question.
+ */
+internal fun askSigned(
+    sign: (ask: AskFingerprint, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    question: (title: String, signature: java.security.Signature, done: (LockResult) -> Unit, onMatch: (java.security.Signature) -> LockResult) -> () -> Unit,
+    plain: ((done: (LockResult) -> Unit) -> () -> Unit)?,
+    signed: (KeyOutcome<ByteArray>) -> Unit,
+    answer: (LockResult) -> Unit,
+): () -> Unit {
+    var close: () -> Unit = {}
+    var opened = false
+    sign({ title, signature, done, onMatch -> opened = true; close = question(title, signature, done, onMatch) }) { outcome ->
+        signed(outcome)
+        when {
+            outcome is KeyOutcome.Done -> answer(LockResult.Confirmed)
+            !opened && plain != null -> close = plain(answer)
+            !opened || outcome is KeyOutcome.Cancelled -> answer(LockResult.Cancelled)
+            outcome is KeyOutcome.Trouble -> answer(LockResult.Trouble(outcome.sentence))
+            else -> answer(LockResult.Erased)
+        }
+    }
+    return { close() }
+}
+
+/**
+ * b97: a late save's answer from the key's [outcome] and the guarded question's [result]: signed only when both say so;
+ * the plain question confirmed: kept without a late signature; else the words the plain question gives ([missWords]:
+ * the tries left, as MainActivity's own question says them), never the check-in's "no key" sentence.
+ */
+internal fun lateAnswer(outcome: KeyOutcome<ByteArray>?, result: LockResult, missWords: () -> String?): LateAnswer = when {
+    result is LockResult.Confirmed && outcome is KeyOutcome.Done -> LateAnswer.Signed(outcome.value)
+    result is LockResult.Confirmed -> LateAnswer.Confirmed
+    else -> LateAnswer.No((result as? LockResult.Trouble)?.sentence ?: missWords() ?: NOT_SIGNED)
+}
+
+/** b97: a signed document's outcome (the check-in's, the walk's) from the key's [outcome] and the guarded question's [result] (a page left: Cancelled). */
+internal fun keyOutcome(outcome: KeyOutcome<ByteArray>?, result: LockResult): KeyOutcome<ByteArray> = when {
+    result is LockResult.Confirmed && outcome is KeyOutcome.Done -> outcome
+    result is LockResult.Cancelled -> outcome?.takeIf { it !is KeyOutcome.Done } ?: KeyOutcome.Cancelled
+    result is LockResult.Trouble -> outcome?.takeIf { it is KeyOutcome.Trouble } ?: KeyOutcome.Trouble(result.sentence)
+    result is LockResult.Erased -> KeyOutcome.Gone
+    else -> KeyOutcome.Cancelled
+}
+
+/** b97: what the one fingerprint of a save kept to send later gave ([KeyQuestions.late]). */
+sealed interface LateAnswer {
+    /** The key signed the late document: sent with the record, so the background job may send it. Never logged. */
+    class Signed(val signature: ByteArray) : LateAnswer
+
+    /** The plain question was answered (the key could not sign): kept without a late signature, for the open app. */
+    data object Confirmed : LateAnswer
+
+    /** Nothing signed or confirmed; [why] for the person. Nothing is kept. */
+    class No(val why: String) : LateAnswer
+}
+
+/**
  * The app's own sign-in key (P82, sir 2 Dec 2026): one key per account, made in the phone's chip (StrongBox where the
  * phone has one, else its trusted environment), usable only for one strong fingerprint match each time, destroyed by
  * the chip when a fingerprint is added, never exported and never in a backup. The chip's rules are the lock's
@@ -109,7 +182,7 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered. The server removes a person's old key for a new one only in a re-key (contract 5.7 and 9; not built in the app yet): a first enrolment for a person who has an enrolled key is refused there (`already-enrolled`) |
  * | PK34 | a sign-in's counter (sir's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
- * | PK35 | sign a `signed` document for one of two fixed purposes (the signed check-in of P172, a boundary) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, sir 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
+ * | PK35 | sign a `signed` document for one of its fixed purposes (the signed check-in of P172, a boundary, and the four late-save signatures of BG-6) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, sir 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -150,15 +223,32 @@ class AppKey internal constructor(
 
     /**
      * PK35: what the sign-in key may sign besides a sign-in, each with its own fixed first line. The key is a WebAuthn
-     * key, so it never signs bytes a caller chose freely: what is signed always starts with one of these two prefixes,
-     * which no sign-in's bytes can (those start with the SHA-256 of the sign-in host's name).
+     * key, so it never signs bytes a caller chose freely: what is signed always starts with one of these prefixes,
+     * which no sign-in's bytes can (those start with the SHA-256 of the sign-in host's name). The four LATE_ ones are
+     * the late-save signatures of BG-6 (sir's contract 4aec240c266b): made with the fingerprint when a correction, an
+     * offline check-out or a task write is saved to be sent later, so the send-only token alone can make none of them.
      */
     internal enum class Purpose(val prefix: String) {
         CHECK_IN("unformat-check-in-v1\n"),
         BOUNDARY("unformat-boundary-v1\n"),
+        LATE_SELF_CORRECT("unformat-late-self-correct-v1\n"),
+        LATE_SELF_CHECK_OUT("unformat-late-self-check-out-v1\n"),
+        LATE_TASK_ADD("unformat-late-task-add-v1\n"),
+        LATE_TASK_ACT("unformat-late-task-act-v1\n"),
 
         /** S10 (core `SignedDecision`): a verify, approve or pay, signed through [arm]. */
         DECISION("unformat-decision-v1\n"),
+        ;
+
+        companion object {
+            /** b97: a late save's purpose (core `LateSave` names the same four prefixes; AppKeyTest holds them equal). */
+            fun of(late: LateSave): Purpose = when (late) {
+                LateSave.SELF_CORRECT -> LATE_SELF_CORRECT
+                LateSave.SELF_CHECK_OUT -> LATE_SELF_CHECK_OUT
+                LateSave.TASK_ADD -> LATE_TASK_ADD
+                LateSave.TASK_ACT -> LATE_TASK_ACT
+            }
+        }
     }
 
     /**

@@ -255,8 +255,8 @@ object AlertCenter {
 
     /**
      * S7 (BG-S9): set while the app's screen exists (also in the background): a `send_wake` runs the outbox's sending,
-     * after the 0 to 60 s spread. It sends only while the app is unlocked ([Session.isOpen]); a closed or locked app sends nothing (no
-     * send-only token in this app yet).
+     * after the 0 to 60 s spread. It sends only while the app is unlocked ([Session.isOpen]); a closed or locked app sends
+     * through the background job instead (BG-1, `SendJob`, planned by [AlertService] on the same wake-up).
      */
     @Volatile
     var sendWake: (() -> Unit)? = null
@@ -644,7 +644,12 @@ class AlertService : FirebaseMessagingService() {
         // S7 (BG-S9): a wake-up shows nothing and is not an alert; `send_wake` only runs the sending (this app has no
         // receiver module, so `receiver_wake` is dropped).
         if (message.data["kind"] in AlertCenter.WAKE_KINDS) {
-            if (message.data["kind"] == com.example.erp.core.Alerts.SEND_WAKE) AlertCenter.sendWake?.invoke()
+            if (message.data["kind"] == com.example.erp.core.Alerts.SEND_WAKE) {
+                AlertCenter.sendWake?.invoke()
+                // BG-1: also with the app closed or locked: the job sends the send copies with the send-only token once a
+                // network is there. Without Google's services this never comes; the job still runs at a network's return.
+                SendJob.plan(this)
+            }
             return
         }
         AlertCenter.receive(this, message.data)

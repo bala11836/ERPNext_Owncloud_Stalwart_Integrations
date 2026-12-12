@@ -102,6 +102,9 @@ class TasksScreensTest {
     private var holdAct = false
     private var heldAct: ((TaskResult) -> Unit)? = null
 
+    /** b97: set, the save's one fingerprint goes through `signLate` (what it was asked for, and for which save). */
+    private var lateSigns: MutableList<Pair<String, TaskSave>>? = null
+
     private fun direct(
         draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection, reload: (() -> Unit)? = null,
         photo: ((done: (String?) -> Unit) -> Unit)? = null,
@@ -118,6 +121,7 @@ class TasksScreensTest {
                         open = { name, done -> done(lists.all().firstOrNull { it.name == name }?.let { Opened.Task(it) } ?: Opened.Failed("That task is no longer in your list.", retry = false)) },
                         photo = photo,
                         finished = finished,
+                        signLate = lateSigns?.let { list -> { what, save, done -> list += what to save; done(true, null) } },
                     ),
                     draft,
                     smallStepsSigned,
@@ -384,6 +388,23 @@ class TasksScreensTest {
         back()
         shown("A task you open is shown here.")
         checkLayout("tablet")
+    }
+
+    /** b97: a step's one fingerprint is the late signature's question (with the step it is for), never a second one. */
+    @Test
+    fun b97_aStepsOneFingerprintAlsoSignsItsLateDocument() {
+        val a = com.example.erp.core.TeamTask("TASK-A", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
+        val asked = mutableListOf<Pair<String, TaskSave>>()
+        lateSigns = asked
+        direct(sequenced(), TaskLists(listOf(a), emptyList(), emptyList(), null))
+        tap("Clear the drain")
+        tap("Start")
+        tap("Start with your fingerprint")
+        compose.waitUntil(5_000) { acts.size == 1 }
+        assertEquals("exactly one fingerprint question", 1, asked.size)
+        assertEquals("never the plain question beside it", 0, signed.size)
+        val save = asked.single().second as TaskSave.Act
+        assertEquals(listOf<Any?>(save.name, save.revision, save.action, save.input), acts.single())
     }
 
     /** On a tablet the list stays beside the page: while an answer is awaited or the fingerprint is asked, a tap on another card or on New task does nothing. */

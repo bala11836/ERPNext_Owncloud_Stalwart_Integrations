@@ -257,7 +257,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['CHAT'])
         # A real build has Inbox, Tasks and Cockpit only with the server's part: without it, never the stand-in.
         self.assertIn('val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }', frame)
-        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it })', frame)
+        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it }, keys = keys)', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -489,8 +489,10 @@ class MobileNativeTests(unittest.TestCase):
         # unsigned; every other step, and every one on someone else's task, is signed whatever the setting says.
         tasks = kotlin['TasksScreen.kt']
         self.assertIn('val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }', tasks)
-        signed = tasks.split('fun signed(what: String, small: Boolean, go: () -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }'))
+        signed = tasks.split('fun signed(what: String, small: Boolean, save: TaskSave, go: () -> Unit) {')[1].split('\n    }\n')[0]
+        self.assertIn('val answered = { signed: Boolean, why: String? -> busy = false; if (signed) go() else trouble = why }', signed)
+        # b97: one question either way (the late signature's, else the plain one), only after the setting's check.
+        self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('if (late != null) late(what, save, answered) else actions.sign(what, answered)'))
         # A second tap while the fingerprint is asked, or while a request is on its way, asks nothing more.
         self.assertLess(signed.index('if (busy || sending) return'), signed.index('if (!signs(small)) return go()'))
         self.assertEqual(tasks.count('actions.sign('), 1)
@@ -793,7 +795,7 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt', 'SignUp.kt'])
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1)
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
         signup = kotlin['SignUp.kt']
@@ -1158,8 +1160,18 @@ class MobileNativeTests(unittest.TestCase):
         once = main.split('internal fun <T> askOnce(')[1].split('\n}\n')[0]
         self.assertIn('open { result -> if (answered.compareAndSet(false, true)) done(result) }', once)
         self.assertIn('if (erasing() || !answered.compareAndSet(false, true)) throw e', once)
-        signing = main.split('private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertIn('open = { answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) }', signing)
+        # b97: every question, the app key's too, goes through the one guard (`guarded`).
+        signing = main.split('private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) =')[1].split('    /**\n     * b97: one question in which')[0]
+        self.assertIn('guarded({ answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) })', signing)
+        self.assertIn('guarded({ answer ->\n            askSigned(', main)
+        self.assertEqual(main.count('askOnce(open = '), 1)
+        # Opus recheck: the signed check-in, the site walk and the late saves ask through keySigned, handed to the screens.
+        self.assertIn('checkIn = { signed, done -> keySigned(SIGN_CHECK_IN, null, AppKey.Purpose.CHECK_IN, signed, plainIfNoKey = false)', main)
+        self.assertIn('else keySigned(SIGN_WALK, null, AppKey.Purpose.BOUNDARY, signed, plainIfNoKey = false)', main)
+        self.assertIn('keySigned(PhoneLock.CONFIRM, what, AppKey.Purpose.of(late), document, plainIfNoKey = true)', main)
+        self.assertIn('keys = keyQuestions,', main)
+        self.assertEqual(main.count('appKey.sign('), 1)  # only inside keySigned
+        self.assertNotIn('appKey.sign(activity, AppKey.Purpose.CHECK_IN', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         self.assertIn('DECISIONS.disarm()', signing)
         # S10 (SD4): only a decision screen's question is the app key's (it arms one decision signature); the others the lock's.
         self.assertIn('private fun sign(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = false, done)', main)
@@ -1363,7 +1375,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
         # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
         self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
@@ -1550,7 +1562,7 @@ class MobileNativeTests(unittest.TestCase):
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
         for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',
@@ -1709,9 +1721,15 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(main.count('appKey.getAssertion('), 1)
         self.assertIn('Counters(java.io.File(app.noBackupFilesDir, COUNTERS))', key)
         self.assertIn('java.nio.file.StandardCopyOption.ATOMIC_MOVE', key)
-        # The sign-in key signs nothing a caller chose freely: two fixed purposes, each with its own first line.
+        # The sign-in key signs nothing a caller chose freely: fixed purposes, each with its own first line.
         self.assertIn(r'CHECK_IN("unformat-check-in-v1\n")', key)
         self.assertIn(r'BOUNDARY("unformat-boundary-v1\n")', key)
+        # BG-6 (sir's contract 4aec240c266b): the four late-save signatures; S10 (b95): the decision's; no other purpose.
+        for late in ('SELF_CORRECT', 'SELF_CHECK_OUT', 'TASK_ADD', 'TASK_ACT'):
+            prefix = late.lower().replace('_', '-')
+            self.assertIn(f'LATE_{late}("unformat-late-{prefix}-v1\\n")', key)
+        self.assertIn(r'DECISION("unformat-decision-v1\n")', key)
+        self.assertEqual(key.count('-v1\\n"),'), 7)
         self.assertNotIn('fun signBytes', key)
         # CI-2 (sir, 6 Dec): every purpose signs its prefix and the JSON bytes `signed` decodes to, never its ASCII.
         self.assertIn('val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))', key)
@@ -2412,6 +2430,43 @@ class MobileNativeTests(unittest.TestCase):
         main = manifest.split('android:name=".MainActivity"')[1].split('>')[0]
         self.assertIn('android:launchMode="singleTask"', main)
         self.assertIn('android:taskAffinity=""', main)
+
+    def test_background_sending_keeps_to_its_own_safe_and_calls(self):
+        # BG-1 (owner, 6 Dec; sir's contract 4aec240c266b): a second key without a fingerprint, the platform's job
+        # scheduler (no new library), the send-only token alone, and only the calls the token takes.
+        safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
+        self.assertIn('.setUserAuthenticationRequired(false)', safe)
+        self.assertIn('.setUnlockedDeviceRequired(false)', safe)
+        self.assertIn('ChipKey.preferStrongBox(strongBox)', safe)
+        self.assertIn('Seal.seal(it, name, value.toByteArray())', safe)
+        self.assertIn('private val NAMES = setOf(ITEMS, CLOCK, TOKEN, ANSWERS)', safe)
+        self.assertIn('SendSafe.putItem(context, item.id, itemText(item.copy(what = "")))', safe)
+        self.assertIn('dir(context).deleteRecursively()', safe)
+        for banned in ('Account.TOKENS', 'erp-tokens', 'Session.open', 'Safe(', 'NotificationCompat'):
+            self.assertNotIn(banned, safe)
+        job = (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8')
+        for banned in ('putExtra', 'setExtras', 'setTransientExtras', 'Session.open', 'Notification', 'callAs(', 'bootstrap'):
+            self.assertNotIn(banned, job)
+        self.assertIn('http.callWithSendToken(token, method, args, trackingId', job)
+        self.assertIn('NetworkCapabilities.NET_CAPABILITY_VALIDATED', job)
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertRegex(manifest, r'android:name="\.SendJob"\s+android:directBootAware="false"\s+android:exported="false"\s+android:permission="android.permission.BIND_JOB_SERVICE"')
+        self.assertNotIn('androidx.work', (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8'))
+        http = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertIn('require(bearer == null || sendToken == null) { "the send token goes alone" }', http)
+        # Every wipe takes the second safe; the server's ending takes only the token.
+        lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
+        self.assertEqual(lock.count('SendSafe.wipe(app)'), 3)
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        self.assertIn('SendSafe.wipe(app)', account)
+        # B4: every ending, a sign-out for safety too, takes the whole second safe.
+        self.assertIn('SendSafe.wipe(app)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
+        self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
+        # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.
+        self.assertIn('if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport)', account)
+        self.assertIn('http.callWithSendToken(it.token, com.example.erp.core.BackgroundSend.REVOKE, emptyMap(), id())', account)
+        self.assertIn('private val UNSIGNED = setOf("signed", "signature", LATE_SIGNED, LATE_SIGNATURE, "photo")', rules)
 
 
 if __name__ == '__main__':

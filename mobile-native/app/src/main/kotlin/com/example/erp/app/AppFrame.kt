@@ -416,6 +416,8 @@ fun AppFrame(
     today: () -> LocalDate = LocalDate::now,
     /** S10 (SD4): the decision screens' question: it also unlocks the decision's one signature. Others use [sign]. */
     decide: (what: String, done: (Boolean, String?) -> Unit) -> Unit = sign,
+    /** b97: the app key's questions (the signed check-in, a save kept to send later); null: none here. */
+    keys: KeyQuestions? = null,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
@@ -639,7 +641,7 @@ fun AppFrame(
                         else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
                     },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
-                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide,
+                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide, keys = keys,
                 )
             }
             val onLead = { lead: Lead ->
@@ -679,7 +681,7 @@ fun AppFrame(
                 }
                 Place.TASKS -> {
                     val server = state.tasks
-                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it })
+                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it }, keys = keys)
                     else MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 }
                 Place.INBOX -> {
@@ -815,6 +817,8 @@ private fun MoreScreen(
     madeUp: Boolean = false,
     incident: String? = null,
     decide: (what: String, done: (Boolean, String?) -> Unit) -> Unit = sign,
+    /** b97: the app key's questions (the signed check-in, a save kept to send later); null: none here. */
+    keys: KeyQuestions? = null,
 ) {
     // AD0: how many requests wait, in words, read from the server's own list each time More is shown; unreadable: no count.
     val accessCount = if (tool == null && Tool.ACCESS in shown) state.accessRequests?.let { server ->
@@ -908,7 +912,7 @@ private fun MoreScreen(
     }
     if (tool == Tool.ATTENDANCE) {
         val server = state.attendance
-        if (server != null) ServerAttendanceScreen(server, sign, onLeave = { onTool(null) }, settings = settings)
+        if (server != null) ServerAttendanceScreen(server, sign, onLeave = { onTool(null) }, settings = settings, keys = keys)
         else TestParts.Attendance(sign, onLeave = { onTool(null) }, settings = settings)
         return
     }

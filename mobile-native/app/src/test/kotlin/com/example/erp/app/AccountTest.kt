@@ -954,6 +954,63 @@ class AccountTest {
         }
     }
 
+    /**
+     * BG-1 K9, B4 (Opus reviews of dec9cbf7, 3a36a0bd): the server ending the sign-in (each ending code: a sign-out for
+     * safety) takes the whole second safe, the token and every copy; the unsent work stays in the sealed outbox.
+     */
+    @Test
+    fun bg1K9TheServersEndingTakesTheWholeSecondSafe() {
+        for ((code, _) in SignIn.ENDING_CODES) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val chip = PlayedChip()
+            SendSafe.chip = chip
+            try {
+                val account = signedInAndOpen(server)
+                until("the start answer is used") { account.door is Door.In }
+                seedSecondSafe()
+                SendJob.plan(app)
+                OutboxStore.of(app).keep(waitingCheckIn())
+                server.requests.clear()
+                server.valid.clear()
+                server.renewStatus = 401
+                server.renewCode = code
+                account.reader.call(ping, emptyMap(), callId)
+                assertTrue(code, account.door is Door.Out)
+                assertNull("$code: the token goes", SendBox.token(app))
+                assertFalse("$code: B4: every copy goes too (the outbox keeps the unsent work)", SendSafe.has(app, SendSafe.ITEMS))
+                assertNotNull("$code: the unsent work stays in the sealed outbox", Safe(app).sealed(OutboxStore.NAME))
+                assertFalse("$code: the send key goes", chip.made)
+                assertTrue("$code: the job goes", app.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs.isEmpty())
+            } finally {
+                SendSafe.wipe(app)
+            }
+        }
+    }
+
+    /** BG-1: `account_disabled` takes the whole second safe, the token and the copies. */
+    @Test
+    fun bg1AccountDisabledTakesTheSecondSafe() = Pretend().use { server ->
+        SendSafe.chip = PlayedChip()
+        try {
+            switchedOff(server) { account ->
+                seedSecondSafe()
+                server.valid.clear()
+                server.tokenCode = "account_disabled"
+                account.reader.call(ping, emptyMap(), callId)
+                assertFalse("the second safe is empty", SendSafe.has(app, SendSafe.TOKEN) || SendSafe.has(app, SendSafe.ITEMS))
+            }
+        } finally {
+            SendSafe.wipe(app)
+        }
+    }
+
+    private fun seedSecondSafe() {
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, com.example.erp.core.SendToken("S".repeat(43), "a@example.com", System.currentTimeMillis())))
+        val id = "req-bg1-0000000001"
+        assertTrue(SendBox.keep(app, com.example.erp.core.Pending(id, com.example.erp.core.Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "", "own|SITE-A|2026-12-11", "in", "a@example.com", System.currentTimeMillis())))
+    }
+
     /** b93: `refresh_reused` on the call after a good renewal also takes the faces and keeps the unsent work. */
     @Test
     fun b93AReusedPairAfterARenewalTakesTheFacesAndKeepsTheOutbox() = Pretend().use { server ->

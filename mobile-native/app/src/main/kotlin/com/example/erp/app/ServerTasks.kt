@@ -19,7 +19,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
+import com.example.erp.core.BackgroundSend
 import com.example.erp.core.FinishedPage
+import com.example.erp.core.LateSave
 import com.example.erp.core.NewTask
 import com.example.erp.core.Opened
 import com.example.erp.core.Outbox
@@ -122,10 +124,11 @@ class ServerTasks(
         if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
         val id = TaskIds.of(key)
         val args = Tasks.actArgs(name, revision, action, input, id)
+        val signed = take(key)
         val result = saver.save(id, action.label, Tasks.ACT, args)
         val nested = ServerAttendance.nested(result.fields["task"])
         val answer = Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }
-        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own, result.paused) else answer
+        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own, result.paused, signed) else answer
         return late.also { if (!keeps(it)) TaskIds.forget(key) }
     }
 
@@ -134,10 +137,52 @@ class ServerTasks(
         val key = "add|${task.requestId}"
         if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
         val args = Tasks.addArgs(task)
+        val signed = take(key)
         val result = saver.save(task.requestId, "Add a task", Tasks.ADD, args)
         val answer = Tasks.written(result, codes.take(task.requestId), null) { Tasks.added(task, names) }
-        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key, paused = result.paused)
+        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key, paused = result.paused, signed = signed)
     }
+
+    /**
+     * b97: what the fingerprint of an `act` signs as its late document (BG-S6), before it is sent: the late copy's exact
+     * arguments with `made_at` (now) and `clock_offset_s`. Null where it would never be kept (`Outbox.keeps`), is kept
+     * already, or cannot be stamped (no outbox, server time or person): then the plain question, and nothing signed.
+     */
+    fun planAct(name: String, revision: Int, action: TaskAction, input: TaskInput, own: Boolean): LatePlan? {
+        if (!Outbox.keeps(Tasks.ACT, action.wire, own)) return null
+        val kind = BackgroundSend.late(Tasks.ACT, action.wire) ?: return null
+        val key = Tasks.actKey(name, revision, action, input)
+        if (outbox?.idOf(key) != null) return null
+        return plan(kind, key, Tasks.actArgs(name, revision, action, input, TaskIds.of(key)))
+    }
+
+    /** b97: as [planAct], for `add`. */
+    fun planAdd(task: NewTask): LatePlan? {
+        val key = "add|${task.requestId}"
+        if (outbox?.idOf(key) != null) return null
+        return plan(LateSave.TASK_ADD, key, Tasks.addArgs(task))
+    }
+
+    private fun plan(kind: LateSave, key: String, args: Map<String, String?>): LatePlan? {
+        val box = outbox ?: return null
+        if (box.unreadable) return null
+        val offset = box.checked(Outbox.TASK_CLOCK_RESTARTED, Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED).offsetS ?: return null
+        val me = box.user() ?: return null
+        val made = clock()
+        val late = stamped(args, made, offset)
+        val document = BackgroundSend.lateSigned(kind, late, me) ?: return null
+        return LatePlan(kind, key, args, late, made, offset, me, document)
+    }
+
+    /**
+     * b97: the late signature of [plan], made by the save's one fingerprint, held in memory for that save only (taken by
+     * the next `act` or `add` of its key, whatever its answer). Never logged.
+     */
+    fun hold(plan: LatePlan, signature: ByteArray) = synchronized(held) { held[plan.key] = plan to signature }
+
+    private fun take(key: String): Pair<LatePlan, ByteArray>? = synchronized(held) { held.remove(key) }
+
+    private val held = HashMap<String, Pair<LatePlan, ByteArray>>()
 
     /**
      * L1: no answer (no signal, or lost on the way): kept in the outbox as a late save, with when it was made and the
@@ -146,7 +191,7 @@ class ServerTasks(
      * answer as it was (Try again).
      */
     /** [paused] (P216): the server does not take this app for now; kept the same way, and said so. */
-    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true, paused: Boolean = false): TaskResult {
+    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true, paused: Boolean = false, signed: Pair<LatePlan, ByteArray>? = null): TaskResult {
         if (!keeps(answer)) return answer
         val box = outbox ?: return answer
         // Damaged and left as it is (never written over): said in its own words, not as a lost answer.
@@ -160,13 +205,20 @@ class ServerTasks(
         val me = box.user() ?: return answer
         // PP4: the phone's storage limit for waiting photos, said plainly; Try again sends the same request.
         if (args["photo"]?.let(box::photosFull) == true) return TaskResult.Lost(OutboxStore.PHOTOS_FULL)
-        val made = clock()
+        // b97: signed at the fingerprint (BG-S6): kept exactly as signed, with its two late fields, so the background job
+        // may send it. Only while the same request, offset and person still hold; else kept as before, for the open app.
+        val proof = signed?.takeIf { (plan, _) -> plan.args == args && plan.offset == offset && plan.user == me }
+        val made = proof?.first?.made ?: clock()
         // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and
         // `clock_offset_s` under the same ID, sent only after `request_status` said it never arrived (`tried`).
-        val late = args + Outbox.lateFields(made, ZoneId.systemDefault(), offset)
+        val late = proof?.let { (plan, signature) -> plan.late + BackgroundSend.lateFields(plan.document, signature) }
+            ?: stamped(args, made, offset)
         val item = Pending(id, method, late, what, doc, key, me, made, lateDays() * Outbox.ONE_DAY_MS, tried = true, own = own, offsetS = offset)
         return if (box.keep(item)) TaskResult.Lost(if (paused) Outbox.PAUSED_KEPT else Outbox.KEPT, kept = true) else answer
     }
+
+    /** L1: a kept copy's arguments with when it was made: only ever for the outbox, never on a send made now. */
+    private fun stamped(args: Map<String, String?>, made: Long, offset: Long) = args + Outbox.lateFields(made, ZoneId.systemDefault(), offset)
 
     /** I6: the task writes waiting on this phone. */
     fun waiting(): List<Pending> = outbox?.waiting.orEmpty().filter { it.method == Tasks.ADD || it.method == Tasks.ACT }
@@ -176,6 +228,41 @@ class ServerTasks(
 
     private fun keeps(result: TaskResult) = result is TaskResult.Lost || result == TaskResult.NoConnection
 }
+
+/**
+ * b97: Tasks' one question for a write that may be kept to send later: its late document planned here (on the main
+ * thread, before the question opens, so a page left meanwhile has no question left open) and signed with that one
+ * fingerprint through [keys] (MainActivity's guard); signed: held for that write ([ServerTasks.hold]). Nothing to plan:
+ * the plain question [sign]. [own]: whether the task is the person's own.
+ */
+internal fun lateSign(
+    server: ServerTasks, keys: KeyQuestions, sign: (String, (Boolean, String?) -> Unit) -> Unit, own: (String) -> Boolean,
+): (String, TaskSave, (Boolean, String?) -> Unit) -> Unit = { what, save, done ->
+    val plan = when (save) {
+        is TaskSave.Act -> server.planAct(save.name, save.revision, save.action, save.input, own(save.name))
+        is TaskSave.Add -> server.planAdd(save.task)
+    }
+    if (plan == null) sign(what, done)
+    else keys.late(what, plan.kind, plan.document) { answer ->
+        when (answer) {
+            is LateAnswer.Signed -> { server.hold(plan, answer.signature); done(true, null) }
+            LateAnswer.Confirmed -> done(true, null)
+            is LateAnswer.No -> done(false, answer.why)
+        }
+    }
+}
+
+/** b97: a task write's late document as signed at its fingerprint ([ServerTasks.planAct], [ServerTasks.planAdd]). */
+class LatePlan internal constructor(
+    val kind: LateSave,
+    internal val key: String,
+    internal val args: Map<String, String?>,
+    internal val late: Map<String, String?>,
+    internal val made: Long,
+    internal val offset: Long,
+    internal val user: String,
+    val document: String,
+)
 
 /**
  * The request ID of each task action not yet answered for good, in memory only: a retry after a lost answer, or after
@@ -214,7 +301,7 @@ internal fun forgetServerTasks() {
  * @param onCount the number on the bar (B51), from the lists the server sent.
  */
 @Composable
-fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, onCount: (Int) -> Unit) {
+fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, keys: KeyQuestions? = null, onCount: (Int) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     // The last book read stays on screen while it is read again; [online] says whether the last reading worked.
@@ -284,6 +371,8 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
             val names = shown.names
             val actions = TasksActions(
                 sign = sign,
+                // b97: the write's one fingerprint signs its late document too (BG-S6), so the job may send it if kept.
+                signLate = keys?.let { lateSign(server, it, sign) { name -> ownTask(shown.lists, name, user) } },
                 act = { name, revision, action, input, done ->
                     val task = shown.lists.all().firstOrNull { it.name == name }
                     scope.launch {

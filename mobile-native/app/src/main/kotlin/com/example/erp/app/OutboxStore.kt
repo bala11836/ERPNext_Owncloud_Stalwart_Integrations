@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.BackgroundSend
 import com.example.erp.core.ClockMark
 import com.example.erp.core.Outbox
 import com.example.erp.core.Pending
@@ -76,6 +77,13 @@ class OutboxStore private constructor(private val app: Context) {
 
         /** The outbox went (`no_access`): its own store goes too. */
         fun forget() {}
+
+        /**
+         * BG-1 (MD, 11 Dec 2026): [item]'s send copy, exactly what it sends (the team's mark: its sync with the photos,
+         * aged from its proven time), read while the app is open; null when it cannot be read now (no copy: the open app
+         * sends it).
+         */
+        fun sendCopy(item: Pending): Pending? = null
     }
 
     /**
@@ -192,6 +200,32 @@ class OutboxStore private constructor(private val app: Context) {
      * `Outbox.ROUTES`), checked here as well.
      */
     fun keep(item: Pending): Boolean {
+        if (!keepHere(item)) return false
+        // BG-1 (MD, 11 Dec 2026): its send copy, exactly what it sends (a step's proof photo itself, not its file's name),
+        // never its words, only while a send-only token is held for the person and only one the job may send (B1, B3);
+        // the job is planned. Otherwise nothing is copied and the open app sends it as before.
+        val stored = kept().items.firstOrNull { it.id == item.id } ?: return true
+        if (copy(if (ProofPhotos.FILE in stored.args) stored.copy(args = item.args) else stored)) SendJob.plan(app)
+        return true
+    }
+
+    /**
+     * BG-1: the send copy of [item] (as sent: a sender's own, or as given, with the phone's clocks now to age it). Made
+     * outside this store's lock (a sender reads its own store under its own lock), written under it only while the item
+     * is still kept, so a settle never leaves a copy behind. False: none.
+     */
+    private fun copy(item: Pending): Boolean {
+        if (SendBox.token(app)?.user != item.user) return false
+        // A phone that does not tell its boot count: no background sending there (the job could never age a copy);
+        // the open app sends as before (cleanup row 2.83, known limit).
+        if (phoneClock().boot < 0) return false
+        val own = senders[item.method]
+        val copy = if (own == null) item.copy(mark = phoneClock()) else own.sendCopy(item) ?: return false
+        if (!BackgroundSend.may(copy, item.user)) return false
+        return synchronized(this) { kept().items.any { it.id == item.id } && SendBox.keep(app, copy) }
+    }
+
+    private fun keepHere(item: Pending): Boolean {
         if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false
         // OB8: an online item's minutes run from the phone's clocks now (the time since boot, not the wall clock).
         val stamped = if (item.online && item.mark == null) item.copy(mark = phoneClock()) else item
@@ -253,6 +287,7 @@ class OutboxStore private constructor(private val app: Context) {
         val gone = kept().items.firstOrNull { it.id == id }
         change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
         ProofPhotos.delete(app, gone?.args?.get(ProofPhotos.FILE))
+        SendBox.remove(app, id)
     }
 
     /** The person read what they were told. */
@@ -262,6 +297,7 @@ class OutboxStore private constructor(private val app: Context) {
 
     /** At every start answer: the offset an offline check-in sends (API.md `clock_offset_s`), and the phone's clocks then (OB9). */
     fun keepClock(seconds: Long) {
+        SendBox.keepOffset(app, seconds) // BG-1: the job needs it for "too old" (I8, the same rule as the open app)
         val at = phoneClock()
         change { now -> now.copy(clock = seconds, clockAt = at) }
     }
@@ -292,6 +328,7 @@ class OutboxStore private constructor(private val app: Context) {
             safe.remove(NAME)
             parked.clear()
             ProofPhotos.wipe(app)
+            SendSafe.wipe(app) // BG-1: the send copies, the token and the job go too
             forgetMemory()
             count
         }
@@ -318,6 +355,7 @@ class OutboxStore private constructor(private val app: Context) {
         val written = change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
         gone = gone && written
         ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
+        SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
         if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
     }
@@ -325,6 +363,8 @@ class OutboxStore private constructor(private val app: Context) {
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
     private fun replace(item: Pending, next: Pending?) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id } + listOfNotNull(next)) }
+        SendBox.remove(app, item.id)
+        next?.let { copy(it) }
         item.args[ProofPhotos.FILE]?.takeIf { it != next?.args?.get(ProofPhotos.FILE) }?.let { ProofPhotos.delete(app, it) }
     }
 
@@ -342,13 +382,57 @@ class OutboxStore private constructor(private val app: Context) {
             still = now.items.any { it.id == item.id }
             if (!still) null else now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = true) else it })
         }
+        if (done && still) SendBox.markTried(app, item.id) // BG-1: the job asks request_status first too
         return done && still
+    }
+
+    /**
+     * BG-1 (U1): what the job learnt while the app was locked or closed becomes what the person is told, once; an item
+     * the job sent without an answer is asked about (`request_status`) before it is sent again (I4). The IDs the job
+     * sent at least once; null: the run ends, as with a locked outbox: the outbox cannot be read, or an item's tried mark
+     * could not be written. A send list that cannot be read (MD: never a stuck phone): every kept item is marked tried
+     * ("cannot know" is never "not tried"), so each asks `request_status` first, and only the second safe is wiped (its
+     * key and the job; the next unlocked start asks for a new token); the run goes on.
+     */
+    private fun adoptAnswers(): Set<String>? {
+        // Only while what is kept here can be read: a locked or damaged outbox decides nothing about the copies.
+        val here = opened()?.items ?: return null
+        val tried = SendBox.tried(app) ?: run {
+            Log.e(TAG, "the send list could not be read; every waiting item is asked about first")
+            // Every mark saved first: a mark not saved leaves the unreadable list, so the next run takes this path again.
+            for (item in here) if (!markTried(item)) return null
+            SendSafe.wipe(app)
+            return here.map { it.id }.toSet()
+        }
+        for ((id, _) in SendBox.ids(app).orEmpty()) {
+            // A copy whose item went by a way that took no copy with it (or whose removal could not be written): it goes.
+            if (here.none { it.id == id }) SendBox.remove(app, id)
+        }
+        // I4 first: what the job sent once is asked about (`request_status`) before anything is decided, its copy kept,
+        // dropped or gone with the token.
+        for (id in tried) here.firstOrNull { it.id == id }?.let { if (!markTried(it)) return null }
+        SendBox.tidy(app, here.map { it.id }.toSet())
+        // Kept before the token came (or a copy that could not be written then): copied now. Not a step whose photo is
+        // only its file's name here (it is copied when kept, with its photo).
+        val have = SendBox.ids(app).orEmpty().map { it.first }.toSet()
+        var copied = false
+        for (item in here) if (item.id !in have && ProofPhotos.FILE !in item.args && copy(item)) copied = true
+        if (copied) SendJob.plan(app)
+        // Answers that cannot be read: their items are still tried (kept above), so each asks `request_status` first.
+        val answers = SendBox.answers(app) ?: return tried
+        if (answers.isEmpty()) return tried
+        for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { item ->
+            // A team mark the job sent: its sender reads the first answer by sending again under the same ID (TM-S3).
+            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) { if (!markTried(item)) return null } else settle(item, BackgroundSend.told(answer, item))
+        }
+        SendBox.forgetAnswers(app)
+        return tried
     }
 
     /**
      * Sends what waits (I4, I7, I8, OB1-OB5), through [writer] and [reader] of the sign-in that is open now, so nothing
      * goes under another person's sign-in. Asked again a few times while the server says `in_progress`. Blocks. The pass
-     * uses only this store and the credential in [writer] and [reader] (BG-1 later runs it from a background job).
+     * uses only this store and the credential in [writer] and [reader] (BG-1's job runs its own pass on the send copies, `SendJob`).
      * [progress]: called after each item. [wait]: a run on its way is waited for, then this one runs (the last sync
      * before a wipe, G4); otherwise this call does nothing then. Never throws: a failure is logged and ends the run.
      */
@@ -357,6 +441,7 @@ class OutboxStore private constructor(private val app: Context) {
         progress: () -> Unit = {}, wait: Boolean = false, spread: Spread = Spread.SHARED,
     ) {
         var mine = false
+        var job = false
         try {
             while (!running.compareAndSet(false, true)) {
                 if (!wait) return
@@ -365,11 +450,15 @@ class OutboxStore private constructor(private val app: Context) {
                 if (passed.get() != seen) progress()
             }
             mine = true
+            // BG-1: one run of sending at a time, the background job's included (its pass takes seconds).
+            while (!SendBox.sending.compareAndSet(false, true)) pause(WAIT_MS)
+            job = true
+            val boxTried = adoptAnswers() ?: return
             nextSend = Long.MAX_VALUE
             for (owner in senders.values) owner.mend()
             tidyPhotos()
             for (round in 1..ROUNDS) {
-                if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
+                if (!once(writer, reader, tracer, now, progress, boxTried) || round == ROUNDS) return
                 // b56 S1: spread, so the phones of one site do not ask again in the same second.
                 pause(spread.wait(AGAIN_MS))
             }
@@ -380,6 +469,7 @@ class OutboxStore private constructor(private val app: Context) {
             // Kept as it was: the next run starts from what is stored (MainActivity runs this on a bare thread).
             Log.e(TAG, "an outbox run failed (${e.javaClass.simpleName}); what waits stays")
         } finally {
+            if (job) SendBox.sending.set(false)
             if (mine) {
                 running.set(false)
                 nextSend.takeIf { it != Long.MAX_VALUE }?.let { sendIn(maxOf(it, Spread.MIN_MS)) }
@@ -388,7 +478,7 @@ class OutboxStore private constructor(private val app: Context) {
     }
 
     /** One pass over what waits; true when something waits for `in_progress` (or a server failure) and is asked again soon. */
-    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit): Boolean {
+    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit, boxTried: Set<String>): Boolean {
         val me = user() ?: return false
         val held = mutableSetOf<String>()
         var keepDays = Requests.KEEP_DAYS
@@ -420,7 +510,9 @@ class OutboxStore private constructor(private val app: Context) {
                 slowDown.release(Requests.STATUS)
                 parked -= item.id
             }
-            if (item.tried) {
+            // BG-1: tried here or by the job (read once at the run's start).
+            val tried = item.tried || item.id in boxTried
+            if (tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
                 // OB5: no signal, refused as not safe, signed out or locked: nothing more this run.
                 if (reply is Reply.NoConnection || reply is Reply.Unsafe || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
@@ -475,7 +567,7 @@ class OutboxStore private constructor(private val app: Context) {
                 val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
                 val result = Saver(tracer, codes).save(item.id, item.what, item.method, args)
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
-                if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
+                if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
                 Outbox.settle(item, result, codes.take(item.id))
             }

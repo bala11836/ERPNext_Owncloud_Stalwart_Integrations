@@ -8100,10 +8100,11 @@ check themselves in keep their existing workflows.
 - **Replaces:** decisions proven by the session alone; the check-in signature next to a late correction's; "every new
   phone waits for the project manager"; the photo address in `face_queue_pending`.
 - **Limits:** the `amr` mark `hybrid` is reported by the browser to the sign-in service and is not signed by the
-  passkey, so O5 = 1 says how the sign-in was made, not that the old phone was there; ending the sign-in service's
+  passkey, so it says how the sign-in was made, not that the old phone was there (the server's live face match is
+  what proves the person); ending the sign-in service's
   sessions needs the ERP token's permission to view and delete authenticated sessions there; older apps send no
   `X-Signed-Decision`: the minimum app version is raised when this is released; until
-  the sign-in service sends `amr`, every new phone goes to the project manager (O5's default); approving a capture
+  the sign-in service sends an `amr` that shows a passkey, every new phone goes to the project manager (O5); approving a capture
   also needs S1's `face_approve_on_phone` (absent, it stays off); the capture photos are not in `bench backup
   --with-files` (they live for the queue only); the provider's idempotency key's lifetime is not documented by
   RazorpayX; the vendor's own two-factor `auth_id` lasts 25 minutes, so a payout resent later is refused by the vendor
@@ -8120,7 +8121,9 @@ check themselves in keep their existing workflows.
   tests `test_presence_gates.py`, `test_late_saves.py`, `test_team_tasks.py`, `test_phone_signup.py`,
   `test_face_queue_photo.py`, `test_custom_hr_app_settings.py`, `custom_hr/signed_decision_integration_tests.py`
   (on a site); guides `docs/guides/device-and-presence.md`,
-  `docs/guides/sign-in.md`, `docs/guides/field-attendance.md`; `custom_hr/API.md`. AI-assisted by Claude Code.
+  `docs/guides/sign-in.md`, `docs/guides/field-attendance.md`; SOPs `docs/sop/app-key-enrolment-and-rekey.md`
+  (re-keying: accepted at once, Undo, the watch) and `docs/sop/attendance-approval.md` step 7 (open the photo first;
+  decisions only on the app's own screens) and `docs/sop/field-phones.md` step A.4 (O3); `custom_hr/API.md`. AI-assisted by Claude Code.
 
 ### Face captures approved only on the key phone and only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
 

@@ -989,6 +989,10 @@ URL-encoded), for a thing the app has no screen of its own for (point 4.1). An a
 `approval`, `verify` or `returned` by its state, and since 2 December 2026 `hr_confirm` while it waits for HR's
 confirmation (see `hr_confirmations`, 4.5).
 
+Since 12 December 2026 (P230) each item also carries `state`: the state the thing waited in when it was asked for
+(empty when none was recorded). A `signup` item with reason `verify` and state `Approved` is a new phone accepted at
+once (Undo in the app), not an identity check. Additive; older apps ignore it.
+
 ### `approvals` (GET) and `approval` (GET)
 
 `approvals` takes `after` (optional: the `next` of the page before) and answers `items` (oldest first, at most 100),

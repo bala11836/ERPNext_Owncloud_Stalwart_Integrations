@@ -273,7 +273,9 @@ def waiting_items(rows, mark_of):
              'doctype': row['reference_doctype'], 'docname': row['reference_name'], 'site': row.get('site') or None,
              'waiting_since': _stamp(row['waiting_since']),
              'deadline': _stamp(row['deadline']) if row.get('deadline') else None,
-             'path': desk_path(row['reference_doctype'], row['reference_name'])}
+             'path': desk_path(row['reference_doctype'], row['reference_name']),
+             # P230: the state the thing waited in, so the app words a sign-up `verify` in Approved as a move.
+             'state': row.get('state') or ''}
             for row in sorted(rows, key=lambda r: (r['waiting_since'], r['reference_doctype'], r['reference_name']))]
 
 

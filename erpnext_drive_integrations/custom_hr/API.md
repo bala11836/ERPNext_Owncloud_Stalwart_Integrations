@@ -1927,8 +1927,8 @@ for that check (and for a re-key's confirmer while its face matched), while the 
 is active, and for the confirmers of a new phone accepted at once during its Undo window (P217), when the photo is still
 kept. On the key phone it
 also carries `photo` (a data URL; kept for the apps of today, `photo` below is the way to read it), and that counts as
-a view of the photo (rate limited, written in the Access Log). **Refusals:** `not_found`, `not_allowed`,
-`not_signed_in`, `not_available`, `rate_limited`.
+a view of the photo (written in the Access Log); over the hourly count of photo views `photo` is left out and
+`has_photo` stays true. **Refusals:** `not_found`, `not_allowed`, `not_signed_in`, `not_available`.
 
 ### `photo` (GET), the one who confirms (P224)
 

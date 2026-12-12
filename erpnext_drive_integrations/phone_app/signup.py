@@ -1100,9 +1100,10 @@ def view(doc, user, with_photo=False):
     out['link_handed'] = bool(doc.get('link_handed_at'))
     path = photo_path(doc.get('photo'))
     out['has_photo'] = may_see_photo(doc, out['actions']) and bool(path) and os.path.isfile(path)
-    if with_photo and out['has_photo'] and _on_key_phone():
+    if with_photo and out['has_photo'] and _on_key_phone() and _photo_view(doc, user):
         # P224: kept in `detail` for the apps of today (a data URL), with the stream's own checks; `photo` streams it.
-        out['photo'] = photo_url(_open_photo(doc, user))
+        # Over the hourly count `photo` is left out (review point 4); the rest of the request still answers.
+        out['photo'] = photo_url(doc)
     out['undo_until'] = str(doc.rekey_undo_until) if doc.get('rekey_undo_until') else None
     return out
 
@@ -1123,12 +1124,20 @@ def _on_key_phone():
     return presence.request_device() == presence_rules.PHONE
 
 
-def _open_photo(doc, user):
-    """Every view of a photo: counted per person (`rate_limited`) and written in the Access Log, by a job (a GET does
-    not commit)."""
-    limited('signup-photo', user, 3600, PHOTO_VIEWS_HOUR)
+def _photo_view(doc, user):
+    """Every view of a photo: counted per person and written in the Access Log, by a job (a GET does not commit).
+    False, and no view, once the person is over `PHOTO_VIEWS_HOUR` this hour."""
+    if not count('signup-photo', user, 3600, PHOTO_VIEWS_HOUR):
+        return False
     frappe.enqueue('erpnext_drive_integrations.phone_app.signup.record_photo_view', queue='short',
                    enqueue_after_commit=False, name=doc.name, viewer=user)
+    return True
+
+
+def _open_photo(doc, user):
+    """A view of the stream: as `_photo_view`, refused `rate_limited` over the count."""
+    if not _photo_view(doc, user):
+        refuse('Too many requests. Try again later.', 'rate_limited', _rate_error())
     return doc
 
 

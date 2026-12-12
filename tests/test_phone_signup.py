@@ -1465,6 +1465,20 @@ class Rekey(unittest.TestCase):
         as_user(user)
         return signup.confirm_rekey(name, version(name))
 
+    def test_a_matched_re_key_shows_no_photo_once_expired_or_for_an_inactive_person_review_1(self):
+        _, name = self.passed()
+        row = TABLES['Phone Sign-up Request'][name]
+        stream = lambda: (as_user('pm@example.com'), mobile_signup.photo(name))[1]
+        self.assertEqual(stream().mimetype, 'image/jpeg')
+        self.assertTrue(signup.may_see_photo(signup.lock(name), ['confirm_rekey']))
+        row['expires_at'] = NOW[0] - timedelta(seconds=1)
+        self.assertFalse(signup.may_see_photo(signup.lock(name), ['confirm_rekey']), 'expired')
+        self.assertEqual(code_of(stream)[0], 'not_allowed')
+        row['expires_at'] = NOW[0] + timedelta(hours=1)
+        TABLES['Employee']['EMP-1']['status'] = 'Left'
+        self.assertFalse(signup.may_see_photo(signup.lock(name), ['confirm_rekey']), 'not active')
+        self.assertEqual(code_of(stream)[0], 'not_allowed')
+
     def test_answers_alike_for_anyone_and_makes_a_request_only_for_a_person_with_a_registered_face(self):
         found = self.ask()
         self.assertEqual(sorted(found), ['expires_at', 'signup_id', 'state'])
@@ -1829,7 +1843,11 @@ class PhotoStore(unittest.TestCase):
             self.stream()
         self.assertEqual(code_of(self.stream)[0], 'rate_limited')
         as_user('pm@example.com')
-        self.assertEqual(code_of(lambda: signup.detail(self.name))[0], 'rate_limited', 'detail\'s photo counts too')
+        queued = len(QUEUED)
+        item = signup.detail(self.name)
+        self.assertEqual((item['has_photo'], 'photo' in item, len(QUEUED)), (True, False, queued),
+                         'over the count detail leaves only the photo out, and logs no view (review point 4)')
+        self.assertEqual(code_of(self.stream)[0], 'rate_limited', 'the stream still refuses')
 
     def test_detail_keeps_the_data_url_for_todays_apps_only_on_the_key_phone(self):
         as_user('pm@example.com')
@@ -1898,8 +1916,7 @@ class PhotoPatch(unittest.TestCase):
     def setUp(self):
         reset()
         self.events = []
-        fake.db.sql = lambda query: [(r['name'], r.get('photo'), r['state'])
-                                     for r in TABLES['Phone Sign-up Request'].values()]
+        fake.db.sql = lambda query, as_dict=False: [dict(r) for r in TABLES['Phone Sign-up Request'].values()]
         fake.db.delete = lambda doctype, filters: [TABLES.get(doctype, {}).pop(n) for n in
                                                    [r['name'] for r in fake.db.rows(doctype, filters)]]
         self._commit, self._delete = DB.commit, Doc.delete
@@ -1940,6 +1957,18 @@ class PhotoPatch(unittest.TestCase):
         moved = (stored(), dict(rows))
         self.patch.execute()
         self.assertEqual((stored(), dict(rows)), moved, 'safe to run again')
+
+    def test_a_new_phone_accepted_at_once_keeps_its_photo_inside_its_undo_window_only(self):
+        inside, past = self.old_request(rules.ENROLLED, b'in'), self.old_request(rules.APPROVED, b'past')
+        rows = TABLES['Phone Sign-up Request']
+        for name, until in ((inside, NOW[0] + timedelta(hours=1)), (past, NOW[0] - timedelta(seconds=1))):
+            rows[name].update(kind=rules.REKEY, rekey_confirmer_role=rules.AUTO, rekey_undo_until=until)
+        self.patch.execute()
+        with open(os.path.join(STORE, rows[inside]['photo']), 'rb') as kept:
+            self.assertEqual(kept.read(), b'in', 'the Undo safeguard keeps its photo')
+        self.assertIsNone(rows[past]['photo'], 'past its Undo window: not copied')
+        self.assertEqual(stored(), [rows[inside]['photo']])
+        self.assertEqual(TABLES['File'], {})
 
     def test_a_stop_after_the_copies_loses_no_photo(self):
         waiting = self.old_request(rules.PENDING)
@@ -1985,6 +2014,19 @@ class AutoAccept(Rekey):
     def undo(self, name, user='pm@example.com', reason='not this person at all'):
         as_user(user)
         return mobile_signup.rekey_undo(name=name, reason=reason, request_id='ru-' + str(time.time_ns()) + 'x' * 8)
+
+    def test_the_undo_photo_streams_only_to_a_confirmer_on_the_key_phone_within_the_window(self):
+        answer, name = self.started()
+        self.face(answer)
+        stream = lambda user='pm@example.com': (as_user(user), mobile_signup.photo(name))[1]
+        self.assertEqual(stream().mimetype, 'image/jpeg', 'the recorded confirmer, in the Undo window')
+        self.assertEqual(code_of(lambda: stream('sup@example.com'))[0], 'not_allowed')
+        on_device('tablet')
+        self.assertEqual(code_of(stream)[0], 'phone_only')
+        on_device('phone')
+        NOW[0] += timedelta(hours=72, seconds=1)
+        self.assertTrue(TABLES['Phone Sign-up Request'][name]['photo'], 'not yet swept')
+        self.assertEqual(code_of(stream)[0], 'not_allowed', 'past the Undo window, before the sweep')
 
     def test_a_fresh_sign_in_and_a_match_at_the_line_accept_at_once(self):
         answer, name = self.started()

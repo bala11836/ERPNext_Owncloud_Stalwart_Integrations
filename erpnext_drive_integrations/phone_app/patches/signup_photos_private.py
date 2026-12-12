@@ -2,7 +2,8 @@
 
 A File is opened by anyone who may read the record it is attached to (Frappe's own `File.is_downloadable`, which the
 private file route asks without the apps' hooks), so a System Manager could download a sign-up photo by its address.
-This patch moves the photo of every request that still waits for it (an identity check, a re-key's confirmation) into
+This patch moves the photo of every request that still waits for it (an identity check, a re-key's confirmation, and
+S10's new phone accepted at once while it may still be undone, P217 O9) into
 the store `signup.write_photo` writes (a random name in `private/signup-photo/`, which no route serves), sets the
 request's `photo` to that name, and deletes every sign-up File record and its timeline comment. Safe to run again: a
 request that already holds a store name is skipped.
@@ -20,11 +21,14 @@ def execute():
     deleted (Frappe removes a File's data at once, not at the commit), so a stop in between loses no photo: the next run
     finds the request moved and deletes what is left."""
     moved = 0
-    for name, photo, state in frappe.db.sql(f'SELECT name, photo, state FROM `tab{DOCTYPE}`'):
-        if signup.photo_path(photo):
+    rows = frappe.db.sql(f'SELECT name, photo, state, kind, rekey_confirmer_role, rekey_undo_until FROM `tab{DOCTYPE}`',
+                         as_dict=True)
+    for row in rows:
+        name = row['name']
+        if signup.photo_path(row.get('photo')):
             continue
         content = None
-        if state in WAITING:
+        if row.get('state') in WAITING or signup.undo_open(row):
             for file_name in signup._photo_files(name):
                 try:
                     content = frappe.get_doc('File', file_name).get_content()

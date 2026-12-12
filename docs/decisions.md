@@ -24,12 +24,13 @@ discussion that led to a decision is not repeated here.
     answered with `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`, at most 30 views per
     person per hour (`rate_limited`), each view written in the Access Log (by a job: a GET does not commit);
   - `detail` keeps `photo` (a data URL) for the apps of today, but only on the key phone and with the same count and
-    log, and adds `has_photo`; the app moves to `photo`, then `detail`'s `photo` can go (a follow-up);
+    log, and adds `has_photo`; over the hourly count it leaves only `photo` out (review point 4), the stream still
+    answers `rate_limited`; the app moves to `photo`, then `detail`'s `photo` can go (a follow-up);
   - the stored photo is deleted when the request is decided or closed (as before), once that is committed; a write is
     undone when its transaction rolls back; the 5-minute sweep deletes any stored photo no request names that is more
     than an hour old (orphans);
-  - the patch `phone_app.patches.signup_photos_private` moves the photos of requests still waiting for them into the
-    store and commits, then deletes every sign-up File and its timeline comment; safe to run again;
+  - the patch `phone_app.patches.signup_photos_private` moves the photos of requests still waiting for them (and of a
+    new phone accepted at once while its Undo window is open, P217) into the store and commits, then deletes every sign-up File and its timeline comment; safe to run again;
   - the File `has_permission` hook stays, refusing any sign-up File left from before and answering True for every
     other file (Frappe 16 takes None as a refusal).
   - Not in `bench backup --with-files` (which takes `private/files` only): the copy is temporary by design.

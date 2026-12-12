@@ -1099,9 +1099,10 @@ def view(doc, user, with_photo=False):
     out['link_handed'] = bool(doc.get('link_handed_at'))
     path = photo_path(doc.get('photo'))
     out['has_photo'] = may_see_photo(doc, out['actions']) and bool(path) and os.path.isfile(path)
-    if with_photo and out['has_photo'] and _on_key_phone() and _photo_view(doc, user, 'photo_detail_views_per_hour'):
+    if (with_photo and out['has_photo'] and _on_key_phone()
+            and _photo_view(doc, user, 'photo_detail_views_per_hour', strict=False)):
         # P229: kept in `detail` for the apps of today (a data URL), with the stream's own checks; `photo` streams it.
-        # Over the hourly count `photo` is left out (review point 4); the rest of the request still answers.
+        # Over the hourly count, or when the view cannot be logged, `photo` is left out; the rest still answers.
         out['photo'] = photo_url(doc)
     out['undo_until'] = str(doc.rekey_undo_until) if doc.get('rekey_undo_until') else None
     return out
@@ -1123,14 +1124,22 @@ def _on_key_phone():
     return presence.request_device() == presence_rules.PHONE
 
 
-def _photo_view(doc, user, limit='photo_views_per_hour'):
+def _photo_view(doc, user, limit='photo_views_per_hour', strict=True):
     """Every view of a photo: counted per person under its own setting (the stream and `detail` apart, P231) and
-    written in the Access Log as the viewer (Frappe's `make_access_log` stores it itself in a GET: committed, or
-    queued on a read-only connection). False, and no view, once the person is over the count this hour."""
+    written in the Access Log through Frappe's `make_access_log`, as the viewer (a deferred insert: the row appears
+    when the scheduler flushes the queue). False, and no view, once the person is over the count this hour. When the
+    log cannot be written, the stream fails closed (`strict`, the error goes up); `detail` (not strict) logs the error
+    without the call's values and leaves the photo out, so the request still opens."""
     if not count('signup-' + limit, user, 3600, settings()[limit]):
         return False
     from frappe.core.doctype.access_log.access_log import make_access_log
-    make_access_log(doctype=DOCTYPE, document=doc.name, method='phone_signup_photo', file_type='jpg')
+    try:
+        make_access_log(doctype=DOCTYPE, document=doc.name, method='phone_signup_photo', file_type='jpg')
+    except Exception:  # noqa: BLE001 - no photo without its log; see the docstring
+        if strict:
+            raise
+        log('Phone sign-up: a photo view could not be written in the Access Log')
+        return False
     return True
 
 

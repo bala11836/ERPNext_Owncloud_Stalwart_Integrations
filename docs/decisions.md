@@ -11,9 +11,10 @@ discussion that led to a decision is not repeated here.
   Sign-up Settings with a default and a range, like S10's `queue_photo_per_hour`. `detail`'s copy of the photo (a
   data URL, kept for the apps of today) is counted apart (`photo_detail_views_per_hour`, 120, 30 to 600): an app that
   refreshes its list often never uses up the stream's count, and `detail` stays bounded (over its count it leaves the
-  photo out). Each view is written in the Access Log by Frappe's own `make_access_log`, as the viewer, in the request
-  itself (it stores the row on its own in a GET, or queues it on a read-only connection); the extra background job is
-  dropped.
+  photo out). Each view is written in the Access Log through Frappe's deferred insert as the viewer (Frappe 16's
+  `make_access_log`, called in the request; rows appear when the queue is flushed by the scheduler); the extra
+  background job is dropped. When that call fails, the stream fails closed, and `detail` logs the error (without the
+  call's values) and leaves only the photo out, so the confirmer can still open the request.
 - **Why:** fixed numbers in code cannot be tuned without a release; a busy app could lock a confirmer out of the
   stream; the job added a second, separately failing path for a log Frappe already writes.
 - **Where:** `phone_app/signup_rules.py` (`SETTINGS`), the Phone Sign-up Settings doctype, `phone_app/signup.py`
@@ -40,8 +41,8 @@ Numbered P224 in pull request #341 at first; renumbered P229 by the owner (P224 
     P217, also only while the person is active, owner, 12 December 2026), reads it with the new GET call `mobile_signup.photo`: on the key phone only
     (`phone_only`), `not_allowed` for anyone else and for a request that does not exist, `no_photo` once deleted,
     answered with `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`, at most 30 views per
-    person per hour (`rate_limited`; P231: an admin setting), each view written in the Access Log (P231: by Frappe's
-    `make_access_log` itself, no job of ours);
+    person per hour (`rate_limited`; P231: an admin setting), each view written in the Access Log (P231: through
+    Frappe's deferred insert as the viewer, no job of ours);
   - `detail` keeps `photo` (a data URL) for the apps of today, but only on the key phone and with the same count and
     log, and adds `has_photo`; over the hourly count it leaves only `photo` out (review point 4), the stream still
     answers `rate_limited`; the app moves to `photo`, then `detail`'s `photo` can go (a follow-up);

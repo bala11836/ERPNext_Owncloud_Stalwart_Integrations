@@ -16,6 +16,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -1872,6 +1873,23 @@ class PhotoStore(unittest.TestCase):
         self.assertEqual((item['has_photo'], 'photo' in item, len(ACCESS)), (True, False, logged),
                          'over its count detail leaves only the photo out, and logs no view')
         self.assertEqual(code_of(self.stream)[0], 'rate_limited', 'the stream still refuses')
+
+    def test_a_view_the_access_log_cannot_take_detail_leaves_out_the_stream_refuses_p231(self):
+        def broken(**kwargs):
+            raise RuntimeError('the Access Log queue is down')
+        errors = []
+        with mock.patch.object(_access_log, 'make_access_log', side_effect=broken), \
+                mock.patch.object(fake, 'log_error', side_effect=lambda **kw: errors.append(kw), create=True):
+            as_user('pm@example.com')
+            item = signup.detail(self.name)
+            self.assertEqual((item['has_photo'], 'photo' in item, item['name']), (True, False, self.name),
+                             'the request still opens, without the photo')
+            self.assertEqual([e['title'] for e in errors],
+                             ['Phone sign-up: a photo view could not be written in the Access Log'])
+            self.assertNotIn('ravi', json.dumps(errors, default=str).lower(), 'no personal data in the error')
+            with self.assertRaises(RuntimeError):
+                self.stream()
+        self.assertEqual(ACCESS, [])
 
     def test_detail_keeps_the_data_url_for_todays_apps_only_on_the_key_phone(self):
         as_user('pm@example.com')

@@ -1937,7 +1937,8 @@ P231); over that count `photo` is left out and `has_photo` stays true. **Refusal
 `X-Content-Type-Options: nosniff`), never a file address: only on the key phone, only for whoever `detail` gives
 `has_photo`. At most `photo_views_per_hour` (30, 5 to 300, P231) views of the stream per person per hour; `detail`'s
 copy has its own count, so an app that refreshes often never uses this one up. Each view is written in the Access Log
-(Frappe's `make_access_log`, as the viewer). The photo is kept outside Frappe's files (a random name in the site's private store, no address; the
+through Frappe's deferred insert as the viewer (rows appear when the scheduler flushes the queue); when that fails the
+stream fails closed and `detail` leaves only the photo out. The photo is kept outside Frappe's files (a random name in the site's private store, no address; the
 request's `photo` field holds only that name, at a level no role reads), so nobody, an admin included, downloads it
 as a file. **Refusals:** `phone_only`, `not_allowed` (also for a request that does not exist), `no_photo` (deleted:
 decided or expired), `rate_limited`, `not_signed_in`, `not_available`.

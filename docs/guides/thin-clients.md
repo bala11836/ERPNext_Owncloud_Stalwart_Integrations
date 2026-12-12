@@ -267,6 +267,12 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
       the private-network key, settings. So it starts "verified" and shows its own approval code, like a stick written
       from the image. Why not a copy of the disk: a used stick carries its identity, and a copy would be a second
       device with the same one (on a PC without TPM 2.0, it could join as the original).
+    - **A release stick makes a release stick** (P221 with P226, found when both were tested as one update,
+      13 December 2026): when the source slot passed the image check with its signed list and the source is a release
+      stick (the slot's `release-stick` mark, or the start-up check found one), the new stick gets the same three marks
+      `build_stick.sh --signed-list` writes (TC_EFI's `EFI/thinclient/`, slot A, slot B) and its install drive's
+      `live/` gets one, so a slot without its list is refused on the copy as on the original. A test stick makes a
+      test stick.
     - **The source is checked first:** the slot's signed list (the start-time image check, `tc-verify-slot`), the boot
       set's and the bundle's checksums, both of the same version as the system, and `boot.tar` and `install.tar` as
       the signed list names them. A slot refused by the check, or damaged boot files, stop it; a slot without a signed

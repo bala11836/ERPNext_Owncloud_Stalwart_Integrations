@@ -247,9 +247,20 @@ def check_source(src):
         raise Refused(f'this version ({size // MIB} MB) does not fit a {SLOT_MB} MB slot')
     bundle = (sum(len(b) for b in install.values()) if install is not None else 0) + sum(
         os.path.getsize(p) for p in files.values())
+    # A release stick (P221) makes a release stick: its new stick carries the marks too, so deleting the new stick's
+    # list later is refused there as it is here. Only with the list checked ("verified"): a release stick never starts
+    # a slot without one.
+    release = done.returncode == 0 and (ts.release_stick() or os.path.isfile(os.path.join(folder, ts.RELEASE_MARK)))
     return {'version': version, 'files': files, 'boot': boot, 'boot_tar': boot_tar, 'install': install,
             'install_tar': install_tar if install is not None else '', 'list': has_list, 'verify': verify,
-            'verified': done.returncode == 0, 'install_mb': install_mb_for(bundle)}
+            'verified': done.returncode == 0, 'release': release, 'install_mb': install_mb_for(bundle)}
+
+
+def release_mark(info):
+    """The text of the release-stick mark a new stick gets (as build_stick.sh writes one), or None."""
+    if not info.get('release'):
+        return None
+    return f'release stick, made by "Make a new stick" from {info["version"]}\n'.encode()
 
 
 # ---------- the target ----------
@@ -382,6 +393,9 @@ def efi_files(info):
         'EFI/thinclient/boot/current/SHA256SUMS': boot['SHA256SUMS'],
         tcsdboot.LOADER_CONF: tcsdboot.loader_conf(0).encode(),
     }
+    mark = release_mark(info)
+    if mark:   # P221: one of a release stick's three marks (TC_EFI, slot A, slot B)
+        out['EFI/thinclient/' + ts.RELEASE_MARK] = mark
     line = tcsdboot.base_cmdline(boot['cmdline'].decode('utf-8', 'replace').strip())
     name = boot['name'].decode('utf-8', 'replace').strip() or 'Unformat'
     for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version}).items():
@@ -470,12 +484,20 @@ def write_stick(disk, info, src, code):
         if info['list']:
             for name in ts.LIST_NAMES:
                 copy(os.path.join(src['dir'], name), os.path.join(slot, name))
+        mark = release_mark(info)
+        if mark:
+            write_blob(os.path.join(slot, ts.RELEASE_MARK), mark)
+    if mark:
+        with mounted_dev(parts[3], rw=True) as slot_b:
+            write_blob(os.path.join(slot_b, ts.RELEASE_MARK), mark)
     with mounted_dev(parts[4], rw=True) as data:
         write_blob(os.path.join(data, 'wifi-name'), b'\n')   # no network name: the new stick asks
     if info['install'] is not None:
         say('Writing the install drive (TC_INSTALL)...')
         with mounted_dev(parts[6], rw=True) as drive:
             problem = ts.fill_install(drive, src['dir'], info['install'])
+            if not problem and mark:   # an office desktop installed from it is a release one too
+                write_blob(os.path.join(drive, 'live', ts.RELEASE_MARK), mark)
         if problem:
             raise Refused(f'the install drive was not written: {problem}')
     run(['sgdisk', '-A', '6:set:60', disk])

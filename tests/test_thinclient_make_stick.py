@@ -147,6 +147,16 @@ class TheNewStick(unittest.TestCase):
         modules = sorted(n for n in files if n.startswith('EFI/debian/i386-pc/'))
         self.assertEqual(modules, ['EFI/debian/i386-pc/command.lst', 'EFI/debian/i386-pc/part_gpt.mod'],
                          'core.img goes into the gap, boot.img into the MBR')
+        self.assertNotIn('EFI/thinclient/release-stick', files)
+        release = self.mod.efi_files(dict(self.info, release=True))
+        self.assertIn(b'release stick', release['EFI/thinclient/release-stick'], 'as build_stick.sh --signed-list')
+
+    def test_a_release_copy_marks_all_three_places_and_the_install_drive(self):
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        body = text[text.index('def write_stick'):text.index('# ---------- the note')]
+        self.assertIn("write_blob(os.path.join(slot, ts.RELEASE_MARK), mark)", body)
+        self.assertIn("with mounted_dev(parts[3], rw=True) as slot_b:", body)
+        self.assertIn("write_blob(os.path.join(drive, 'live', ts.RELEASE_MARK), mark)", body)
 
     def test_its_state_is_a_fresh_stick_s(self):
         self.assertEqual(self.mod.fresh_state('v9'),
@@ -209,6 +219,28 @@ class TheSource(unittest.TestCase):
     def test_a_slot_without_a_list_is_copied_unverified(self):
         info = self.check(10, 'unverified no signed list in this slot')
         self.assertFalse(info['verified'])
+        self.assertFalse(info['release'])
+
+    def test_a_release_stick_makes_a_release_stick(self):
+        """P221 with P226 (single update, 13 December 2026): a stick made from a release stick carries the marks."""
+        (self.slot / 'latest.json').write_text('{"version": "v9"}', encoding='utf-8')
+        (self.slot / 'latest.json.sig').write_bytes(b'sig')
+        self.assertFalse(self.check(0, 'verified v9')['release'], 'a test stick makes a test stick')
+        (self.slot / 'release-stick').write_text('release stick\n', encoding='utf-8')
+        info = self.check(0, 'verified v9')
+        self.assertTrue(info['release'])
+        self.assertIn(b'release stick', self.mod.release_mark(info))
+        self.assertFalse(self.check(10, 'unverified no signed list in this slot')['release'],
+                         'never without the checked list')
+        verify = self.tmp / 'thinclient-verify'
+        verify.write_text('slot=A\nresult=verified v9\nseconds=3\nrelease=1\n', encoding='utf-8')
+        (self.slot / 'release-stick').unlink()
+        self.mod = load('boot=live tc_mode=makestick\n', THINCLIENT_VERIFY_SLOT=str(self.verify),
+                        THINCLIENT_VERIFY=str(verify))
+        try:
+            self.assertTrue(self.check(0, 'verified v9')['release'], 'the start-up check found a mark elsewhere')
+        finally:
+            os.environ.pop('THINCLIENT_VERIFY', None)
 
     def test_a_refused_slot_or_a_boot_set_the_list_does_not_name_is_refused(self):
         with self.assertRaisesRegex(self.mod.Refused, 'image check refused'):

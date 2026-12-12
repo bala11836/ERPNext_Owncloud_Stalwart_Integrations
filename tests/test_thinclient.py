@@ -18,8 +18,9 @@ README = (MODULE / 'README.md').read_text(encoding='utf-8')
 # Names and addresses that may appear in the module: reserved for documentation (RFC 2606, RFC 5737, RFC 6761),
 # loopback, and the public projects the build downloads from.
 RESERVED_SUFFIXES = ('example.com', 'example.org', 'example.net', '.example', '.test', '.invalid', '.localhost')
-PUBLIC_HOSTS = {'snapshot.debian.org', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
-                'chromium.googlesource.com', 'example.com'}
+PUBLIC_HOSTS = {'snapshot.debian.org', 'pkgs.tailscale.com', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
+                'chromium.googlesource.com', 'example.com',
+                'www.w3.org'}   # the SVG namespace in the built-in logo
 DOC_NETS = [ipaddress.IPv4Network(n) for n in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '127.0.0.0/8',
                                                 '0.0.0.0/32', '255.255.255.0/24', '1.1.1.1/32')]
 IPV4 = re.compile(r'(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![\d.])')
@@ -37,9 +38,24 @@ def texts(folder):
     return {p.relative_to(folder).as_posix(): p.read_text(encoding='utf-8') for p in folder.rglob('*') if p.is_file()}
 
 
+CIDR = re.compile(r'(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/(\d{1,2})(?![\d.])')
+
+
 def leaks(text):
     found = []
+    # A whole range that is not public (P219: the ranges the Web app's firewall refuses, 10.0.0.0/8 and the like)
+    # names no machine.
+    ranges = set()
+    for ip, bits in CIDR.findall(text):
+        try:
+            net = ipaddress.IPv4Network(f'{ip}/{bits}')
+            if not net.is_global or net.is_multicast:
+                ranges.add(ip)
+        except ValueError:
+            pass
     for ip in IPV4.findall(text):
+        if ip in ranges:
+            continue
         try:
             addr = ipaddress.IPv4Address(ip)
         except ValueError:
@@ -89,18 +105,8 @@ class ProfileChecks(unittest.TestCase):
         self.bad(firmware_packages=['openssh-server'])
         self.bad(extra_packages=['openssh-server'])
         self.bad(extra_packages=['bad name'])
-        self.bad(boot={'subnet': '192.0.2.1/24'})
-        self.bad(boot={'subnet': '192.0.2.0/31'})
-        self.bad(boot={'http_path': '/thinclient/'})
-        self.bad(boot={'retry_seconds': 1})
-        self.bad(boot={'allowed_macs': ['not-a-mac']})
         self.bad(boot={'unknown': 1})
-        self.bad(boot={'http_port': 443})
-        self.bad(boot={'http_port': 70000})
-        self.bad(boot={'firewall': 'ufw'})
-        self.bad(boot={'menu_seconds': 31})
-        self.bad(boot={'tftp_ports': [60000, 50000]})
-        self.bad(boot={'tftp_ports': [1000, 1010]})
+        self.bad(boot={'serial_log': 'yes'})
         self.bad(unknown_setting=1)
 
     def test_the_network_screen_and_input_drivers_cannot_be_dropped(self):
@@ -146,8 +152,11 @@ class RenderedFiles(unittest.TestCase):
                        ntp_servers=['time.example'], display_scale=1.25)
         _, folder = render(profile)
         files = texts(folder)
-        self.assertIn('https://desk.example.org/app', files['rootfs/usr/local/bin/thinclient-browser'])
-        self.assertIn('--force-device-scale-factor=1.25', files['rootfs/usr/local/bin/thinclient-browser'])
+        # Without a settings address (development only) the profile's values are written into the image as the
+        # same files the signed settings would write (P194).
+        self.assertEqual(files['rootfs/etc/thinclient/desk-url'], 'https://desk.example.org/app' + chr(10))
+        self.assertIn('--force-device-scale-factor=1.25', files['rootfs/etc/thinclient/browser-flags'])
+        self.assertIn('/etc/thinclient/desk-url', files['rootfs/usr/local/bin/thinclient-browser'])
         self.assertIn('XKB_DEFAULT_VARIANT=nodeadkeys', files['rootfs/etc/thinclient/kiosk.env'])
         self.assertIn('NTP=time.example', files['rootfs/etc/systemd/timesyncd.conf.d/thinclient.conf'])
         printers = files['rootfs/etc/thinclient/printers.conf']
@@ -159,23 +168,48 @@ class RenderedFiles(unittest.TestCase):
         _, folder = render()
         files = texts(folder)
         launcher = files['rootfs/usr/local/bin/thinclient-browser']
-        self.assertIn('--kiosk', launcher)
+        flags = files['rootfs/etc/thinclient/browser-flags']
+        self.assertIn('--kiosk', flags)
         self.assertIn('rm -rf "$profile_dir"', launcher)
-        self.assertNotIn('--kiosk-printing', launcher)
+        self.assertNotIn('--kiosk-printing', flags)
         policy = json.loads(files['rootfs/etc/chromium/policies/managed/thinclient.json'])
-        self.assertEqual(policy['URLBlocklist'], ['*'])
+        self.assertEqual(policy['URLBlocklist'][0], '*')
         self.assertIn('example.com', policy['URLAllowlist'])
         self.assertIn('desk.example.com', policy['URLAllowlist'])
         other = tc.chromium_policy(tc.check_profile({'desk_url': 'https://desk.example.org/', 'allowed_hosts': ['sso.example.net']}))
         self.assertEqual(other['URLAllowlist'][:2], ['desk.example.org', 'sso.example.net'], 'the Desk is always allowed')
         self.assertIn('chrome://print', policy['URLAllowlist'])
+        # Local Network Access (owner's HP, 10 December 2026): our own sites may call the sign-in gate's private
+        # address; no other site may, and no browser page or extension is on the list.
+        self.assertEqual(other['LocalNetworkAccessAllowedForUrls'],
+                         ['https://[*.]desk.example.org', 'https://[*.]sso.example.net'])
+        self.assertIn('https://[*.]desk.example.com', policy['LocalNetworkAccessAllowedForUrls'])
+        self.assertFalse([u for u in policy['LocalNetworkAccessAllowedForUrls'] if not u.startswith('https://')])
+        by_ip = tc.chromium_policy(tc.check_profile({'desk_url': 'https://desk.example.org/', 'allowed_hosts': ['192.0.2.7']}))
+        self.assertIn('https://192.0.2.7', by_ip['LocalNetworkAccessAllowedForUrls'])
+        # P193, 11 December 2026: the Desk's frames (the Drive, the DMS) may use the same allowance; only together with
+        # the list above, which still names our sites alone.
+        self.assertIs(policy['LocalNetworkAccessPermissionsPolicyDefaultEnabled'], True)
+        self.assertIs(other['LocalNetworkAccessPermissionsPolicyDefaultEnabled'], True)
+        self.assertNotIn('LocalNetworkAccessRestrictionsTemporaryOptOut', policy)
         self.assertEqual(policy['DeveloperToolsAvailability'], 2)
         self.assertFalse(policy['PasswordManagerEnabled'])
-        self.assertEqual(policy['ExtensionInstallBlocklist'], ['*'])
+        # P194, 11 December 2026: the "no extensions" rule is replaced. Chromium 156 refuses --load-extension under
+        # ExtensionInstallBlocklist ["*"], our consent extension included; extensions placed by other programs are
+        # refused instead, and the store and the extensions page stay blocked.
+        self.assertNotIn('ExtensionInstallBlocklist', policy)
+        self.assertIs(policy['BlockExternalExtensions'], True)
+        self.assertNotIn('ExtensionAllowedTypes', policy)
+        self.assertNotIn('ExtensionDeveloperModeSettings', policy)
+        self.assertEqual(policy['ExtensionInstallAllowlist'], ['oeamfjpiepmaannnpmndjggndklooipa'])
+        self.assertIn('chrome://extensions', policy['URLBlocklist'])
+        self.assertIn('chrome://*', policy['URLBlocklist'])
         kiosk = files['rootfs/etc/systemd/system/thinclient-kiosk.service']
         self.assertIn('User=kiosk', kiosk)
-        self.assertIn('ExecStart=/usr/bin/cage -d -- /usr/local/bin/thinclient-browser', kiosk)
-        self.assertNotRegex(kiosk, r'cage[^\n]* -s\b', 'cage -s would allow switching to a console')
+        # P219: sway in place of cage, with our configuration only (no key bindings, no console switch:
+        # test_thinclient_sway checks the file).
+        self.assertIn('ExecStart=/usr/bin/sway --config /usr/share/thinclient/sway/config', kiosk)
+        self.assertNotIn('/usr/bin/cage', kiosk)
         self.assertIn('NAutoVTs=0', files['rootfs/etc/systemd/logind.conf.d/thinclient.conf'])
         self.assertIn('kernel.sysrq = 0', files['rootfs/etc/sysctl.d/90-thinclient.conf'])
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
@@ -185,84 +219,27 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('--shell /usr/sbin/nologin', customize)
         self.assertIn('usermod --lock', customize)
 
-    def test_dnsmasq_is_proxy_dhcp_only(self):
-        for profile in (EXAMPLE, dict(EXAMPLE, boot={'allowed_macs': ['52:54:00:12:34:56'], 'interface': 'eth0',
-                                                      'dnsmasq_tftp': False})):
-            _, folder = render(profile)
-            conf = (folder / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8')
-            lines = [ln for ln in conf.splitlines() if ln and not ln.startswith('#')]
-            ranges = [ln for ln in lines if ln.startswith('dhcp-range=')]
-            self.assertEqual(len(ranges), 1)
-            self.assertRegex(ranges[0], r'^dhcp-range=[\d.]+,proxy,[\d.]+$')
-            for forbidden in ('dhcp-authoritative', 'dhcp-option', 'dhcp-boot'):
-                self.assertFalse([ln for ln in lines if ln.startswith(forbidden)], forbidden)
-            self.assertIn('port=0', lines)
-            self.assertIn('pxe-service=tag:!ipxe,x86PC,"Thin client",undionly.kpxe',
-                          conf.replace('tag:thinclient,', ''))
-            self.assertIn('/thinclient/boot.ipxe', conf)
-        self.assertIn('dhcp-host=52:54:00:12:34:56,set:thinclient', conf)
-        self.assertNotIn('enable-tftp', conf)
-        self.assertIn('interface=eth0', conf)
-
-    def test_tftp_serves_only_the_boot_loaders_and_http_only_the_office(self):
+    def test_the_browsers_own_pages_are_blocked_by_scheme_and_by_name(self):
+        # P194, 11 December 2026: since Chromium 147 "*" no longer covers the browser's own pages; on Chromium 156
+        # Ctrl+H, Ctrl+J, Ctrl+Shift+Delete and Ctrl+Shift+O opened them until each scheme was listed.
         _, folder = render()
-        conf = (folder / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8')
-        self.assertIn('tftp-root=/srv/thinclient/tftp', conf)
-        nginx = (folder / 'server' / 'nginx-thinclient.conf').read_text(encoding='utf-8')
-        self.assertIn('allow 192.0.2.0/24;', nginx)
-        self.assertIn('deny all;', nginx)
-        self.assertIn('autoindex off;', nginx)
-
-    def test_own_nginx_and_firewall_on_a_shared_host(self):
-        profile = dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'interface': 'eth0',
-                                      'http_port': 8090, 'firewall': 'iptables'})
-        settings, folder = render(profile, version='v1')
-        server = folder / 'server'
-        nginx = (server / 'thinclient-http.conf').read_text(encoding='utf-8')
-        self.assertIn('listen 192.0.2.10:8090;', nginx)
-        self.assertIn('allow 192.0.2.0/24;', nginx)
-        self.assertIn('pid /run/thinclient-http.pid;', nginx)
-        self.assertIn('fetch=http://192.0.2.10:8090/thinclient/v1/filesystem.squashfs',
-                      (server / 'http' / 'v1' / 'boot.ipxe').read_text(encoding='utf-8'))
-        self.assertIn('http://192.0.2.10:8090/thinclient/boot.ipxe',
-                      (server / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
-        firewall = (server / 'thinclient-firewall').read_text(encoding='utf-8')
-        self.assertIn('-i eth0 -p udp --dport 67 -j ACCEPT', firewall)
-        self.assertIn('-i eth0 -s 192.0.2.0/24 -p tcp --dport 8090 -j ACCEPT', firewall)
-        self.assertNotIn('iptables -P', firewall, 'never changes the host policy')
-        self.assertNotIn('{{', firewall)
-        for name, service in (('thinclient-dnsmasq.service', 'dnsmasq'), ('thinclient-http.service', 'http')):
-            text = (server / name).read_text(encoding='utf-8')
-            self.assertIn(f'ExecStartPre=/etc/thinclient/thinclient-firewall open {service}', text)
-            self.assertIn(f'ExecStopPost=/etc/thinclient/thinclient-firewall close {service}', text)
-        _, plain = render(EXAMPLE)
-        self.assertFalse((plain / 'server' / 'thinclient-firewall').exists())
-        self.assertNotIn('thinclient-firewall', (plain / 'server' / 'thinclient-http.service').read_text(encoding='utf-8'))
-        self.assertIn('tftp-port-range=50000,50049', (plain / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
-        self.assertIn('-s 192.0.2.0/24 -p udp --dport 50000:50049 -j ACCEPT', firewall)
-
-    def test_ipxe_script_points_at_its_own_version(self):
-        settings, folder = render(dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24',
-                                                       'serial_log': False}), version='20261202-abc1234')
-        script = (folder / 'server' / 'http' / '20261202-abc1234' / 'boot.ipxe').read_text(encoding='utf-8')
-        self.assertTrue(script.startswith('#!ipxe'))
-        self.assertIn('set base http://192.0.2.10/thinclient/20261202-abc1234', script)
-        self.assertIn('boot=live fetch=http://192.0.2.10/thinclient/20261202-abc1234/filesystem.squashfs', script)
-        self.assertNotIn('console=ttyS0', script)
-        self.assertIn('item messages Thin client (show messages)', script)
-        self.assertIn('choose --default normal --timeout 3000 target', script)
-        normal = [ln for ln in script.splitlines() if ln.startswith('set args ')]
-        self.assertEqual(len(normal), 2)
-        self.assertIn(' quiet ', normal[0] + ' ')
-        self.assertNotIn('quiet', normal[1])
-        self.assertIn('systemd.show_status=1', normal[1])
-        self.assertIn('systemd.journald.forward_to_console=1', normal[1])
-        _, plain = render(dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'menu_seconds': 0}),
-                          version='v2')
-        self.assertNotIn('choose', (plain / 'server' / 'http' / 'v2' / 'boot.ipxe').read_text(encoding='utf-8'))
-        self.assertNotIn('{{', script)
-        with self.assertRaises(tc.ProfileError):
-            tc.render(settings, Path(tempfile.mkdtemp()), '../escape')
+        policy = json.loads(texts(folder)['rootfs/etc/chromium/policies/managed/thinclient.json'])
+        block, allow = policy['URLBlocklist'], policy['URLAllowlist']
+        for scheme in ('chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*'):
+            self.assertIn(scheme, block)
+        for page in ('chrome://history', 'chrome://downloads', 'chrome://settings', 'chrome://bookmarks',
+                     'chrome://policy', 'chrome://flags', 'chrome://inspect', 'chrome://task-manager'):
+            self.assertIn(page, block, 'the shortcuts\' pages are also blocked by name')
+        # Printing needs print preview, its preview pane and the PDF viewer: allowed by their exact names, which
+        # win over the scheme entries because they are more specific.
+        for page in ('chrome://print', 'chrome-untrusted://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai'):
+            self.assertIn(page, allow)
+            self.assertNotIn(page, block)
+        self.assertFalse([u for u in allow if u in block])
+        self.assertFalse([u for u in allow if u.startswith(('chrome://', 'chrome-untrusted://')) and u.endswith('*')],
+                         'no whole internal scheme is ever allowed')
+        self.assertFalse([u for u in allow if u.startswith(('devtools:', 'view-source:'))])
+        self.assertEqual(policy['DeveloperToolsAvailability'], 2, 'developer tools: never')
 
     def test_build_env_is_shell_quoted_and_pinned(self):
         _, folder = render()
@@ -270,26 +247,34 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('TC_SUITE=trixie', env)
         self.assertIn('snapshot.debian.org/archive/debian/20261201T000000Z trixie main non-free-firmware', env)
         self.assertIn('debian-security/20261201T000000Z trixie-security', env)
-        self.assertRegex(env, r"TC_PACKAGES='?[a-z0-9,.+-]*chromium[a-z0-9,.+-]*cage|cage[a-z0-9,.+-]*chromium")
+        self.assertRegex(env, r"TC_PACKAGES='?[a-z0-9,.+-]*sway[a-z0-9,.+-]*chromium|chromium[a-z0-9,.+-]*sway")
+        self.assertNotRegex(env, r"[',]cage[',]")
         self.assertIn('bluez', env)
         for firmware in ('firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
-                         'firmware-misc-nonfree', 'bluez-firmware', 'firmware-intel-graphics', 'firmware-amd-graphics'):
+                         'firmware-misc-nonfree', 'bluez-firmware', 'firmware-brcm80211', 'firmware-intel-graphics',
+                         'firmware-amd-graphics'):
             self.assertIn(firmware, env, 'Bluetooth firmware for every common chip (owner, 2 December 2026)')
-        self.assertIn('TC_DROP_WIFI_FIRMWARE=yes', env)
+        self.assertIn('TC_DROP_WIFI_FIRMWARE=no', env)   # Wi-Fi is on by default (7 December 2026)
+        _, folder = render({'wifi': False})
+        self.assertIn('TC_DROP_WIFI_FIRMWARE=yes', (folder / 'build.env').read_text(encoding='utf-8'))
         _, folder = render({'bluetooth': False})
         self.assertNotRegex((folder / 'build.env').read_text(encoding='utf-8'), r'TC_PACKAGES=\S*(=|,)bluez(,|\n)')
 
-    def test_boot_server_scripts_stay_in_their_lane(self):
-        install = (MODULE / 'install_boot_server.sh').read_text(encoding='utf-8')
-        remove = (MODULE / 'remove_boot_server.sh').read_text(encoding='utf-8')
-        self.assertIn('install -y --no-install-recommends dnsmasq-base', install)
-        self.assertNotRegex(install, r'apt-get[^\n]* dnsmasq(\s|$)', 'never the dnsmasq package with its own service')
-        for text in (install, remove):
-            self.assertNotIn('iptables -P', text)
-            self.assertNotRegex(text, r'apt-get[^\n]*autoremove')
-            self.assertNotIn('netfilter-persistent', text)
-        self.assertIn('sha256sum -c', install)
-        self.assertIn('mv -T', install)
+    def test_network_boot_is_retired(self):
+        """Network boot was built and tried out, then retired (7 December 2026): the USB stick and the desktop option
+        do not need a boot server. An old profile that still carries its keys is accepted; they change nothing."""
+        old = dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'http_port': 80, 'firewall': 'none',
+                                  'tftp_ports': [50000, 50049], 'allowed_macs': [], 'serial_log': True})
+        settings, folder = render(old)
+        self.assertTrue(settings['boot']['serial_log'])
+        self.assertEqual(sorted(settings['boot']), ['serial_log', 'software_render'])   # P219: the test image's renderer
+        self.assertFalse((folder / 'server').exists(), 'no boot-server files are rendered any more')
+        args = tc.kernel_args(settings, 'v')
+        self.assertIn('live-media-path=/live', args)
+        self.assertNotIn('fetch=', args)
+        self.assertIn('console=ttyS0', args)
+        for name in ('boot.ipxe', 'dnsmasq', 'nginx', 'tftp'):
+            self.assertNotIn(name, ' '.join(texts(folder)))
 
     def test_the_build_refuses_to_drop_what_a_needed_driver_uses(self):
         # The first office PC lost its screen: kernel/drivers/media was dropped and i915 needs media/cec's cec.ko.
@@ -316,7 +301,7 @@ class RenderedFiles(unittest.TestCase):
         self.assertFalse(orphan.exists(), 'a module that needs a dropped one goes with it')
 
     def test_scripts_pin_the_build_container(self):
-        for name in ('build_in_container.sh', 'qemu_netboot_test.sh'):
+        for name in ('build_in_container.sh',):
             text = (MODULE / name).read_text(encoding='utf-8')
             self.assertRegex(text, r"IMAGE='debian:trixie-slim@sha256:[0-9a-f]{64}'")
 

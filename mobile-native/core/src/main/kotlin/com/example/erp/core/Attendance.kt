@@ -28,7 +28,8 @@ import java.util.Locale
  * |     | location off, no fix in time             | answer says it goes to the approver; ONLY at a Poor GPS site (O24)    |
  * | O24 | no location at a site that is not a Poor | never offered: "Turn on location to check in." (or out), no button;   |
  * |     | GPS site (`no_location_allowed` false;   | `location_needed` says the same (ead47fb, owner 2 Dec 2026)           |
- * |     | ead47fb)                                 |                                                                       |
+ * |     | ead47fb)                                 | b101: location on but no fix yet: only the no-fix line, never "Turn   |
+ * |     |                                          | on location" (also O39); the app keeps looking by itself              |
  * | O25 | no location at a Poor GPS site           | offered; a check-in takes the selfie with the live face check of      |
  * |     | (`no_location_face_required`)            | oneself, whatever the site's selfie settings say; a check-out none    |
  * | O27 | sent without a location, refused         | "Turn on location to check in." (or out), no "without a location",   |
@@ -1393,6 +1394,13 @@ object Attendance {
 
     /** O24: what a site that is not a Poor GPS site says without a location. */
     fun turnOnLocation(doing: Doing): String = "Turn on location to ${doing.words}."
+
+    /**
+     * O24, O39: what is said under a missing place where a location is needed. Location on but no fix yet ([NoPlace.NO_FIX]):
+     * nothing more, the place line already says to go outside and the app keeps looking; "Turn on location" only when
+     * something is to be switched on (b101: it was said with location on, indoors).
+     */
+    fun locationNeeded(why: NoPlace, doing: Doing): String? = if (why == NoPlace.NO_FIX) null else turnOnLocation(doing)
 
     /**
      * O25: a Poor GPS check-in without a location: either flag is enough (API.md: the face check wherever no location

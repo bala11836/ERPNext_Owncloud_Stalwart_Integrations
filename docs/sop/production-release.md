@@ -53,6 +53,10 @@ when nothing that runs changed: owner, 26 November 2026, P91); never on the oper
    (`mount-record.json` in the runtime folder). **When you replace one mounted file by hand** (a one-file
    promotion, as P97 did), record it right after: `python3 tools/runtime_mounts.py record --runtime RUNTIME
    --mount NAME --commit SHA` (SHA: the main commit the file came from).
+   **When the plan lists the proxy** (the route builder or a route file changed): render production's route files
+   (`deployment/production/*.traefik.yaml`, `deployment/config/proxy/`) from main with the production hosts, compare
+   them with the files installed on the proxy, and install every difference; a route on test that production lacks is
+   part of this release (owner, 8 December 2026).
 8. **Check what test could not cover**, right after promotion: a browser and protocol check of the affected apps
    (production-only route files, sign-in).
 9. **Drift check.** Run `tools/drift_check.py` on production with its config. Every stack must be clean (exit 0).
@@ -60,6 +64,8 @@ when nothing that runs changed: owner, 26 November 2026, P91); never on the oper
    "changed by hand" or "behind" is drift; "not compared" means no record yet (listed, not a failure).
 10. **Record**, in the same session: the release entry (tested commit, rollback point, what test could not
     cover, checks run, failed or skipped checks), the event receipt, the work item's status, and the handover.
+    A step left for later (a stack not promoted, a route not installed) is opened as a work item the same day and
+    named in the record; "follow-up" in a record alone is not enough.
 11. **Owner's browser check** of the main sites, when the release changes what users see.
 
 ## Checks

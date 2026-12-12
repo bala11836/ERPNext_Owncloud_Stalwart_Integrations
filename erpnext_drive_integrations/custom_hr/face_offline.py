@@ -50,6 +50,8 @@ CODES = (
     'worker_has_no_site',
     # Owner, 1 December 2026: the project manager approves the face queue's suggestion or rejects the capture.
     'no_suggestion', 'not_suggested',
+    # MDD-3b: while the admin setting `face_approve_on_phone` is no, a face capture can only be rejected.
+    'approve_off',
     # P159 (owner, 1 December 2026): nobody removes a face by hand; it goes when the employee leaves.
     'no_manual_removal',
     # Owner, 2 December 2026 (5.9 on #225): a re-registration is asked for within the worker's department only.
@@ -565,10 +567,16 @@ def phone_limits(rules):
     return out
 
 
+WIPE_REMOVED, WIPE_ROLE_ENDED = 'phone_removed', 'role_ended'
+
+
 def phone_state(granted, revoked, last_contact, now, rules):
-    """{face_part, wipe, ...} for every answer to a field attendance phone. A phone whose face part was taken away
-    (the role ended, the phone revoked) wipes at this contact."""
-    return {'face_part': bool(granted and not revoked), 'wipe': bool(revoked or not granted),
+    """{face_part, wipe, wipe_reason, ...} for every answer to a field attendance phone. A phone whose face part
+    was taken away (the role ended, the phone revoked) wipes at this contact; `wipe_reason` (TM-S6, owner,
+    6 December 2026) says which: `phone_removed` or `role_ended`, else None."""
+    wipe = bool(revoked or not granted)
+    reason = WIPE_REMOVED if revoked else WIPE_ROLE_ENDED if wipe else None
+    return {'face_part': bool(granted and not revoked), 'wipe': wipe, 'wipe_reason': reason,
             'stop_marking_after_days': rules['days_without_sync_stop'],
             'wipe_after_days': rules['days_without_contact_wipe'], 'server_now': str(now),
             'last_contact': str(last_contact) if last_contact else None}

@@ -1,0 +1,85 @@
+#!/usr/bin/python3
+"""The consent prompt's helper (P194): Chromium starts it for our consent extension through native messaging (a web
+page cannot reach it). It joins the extension to the support gate's socket (/run/thinclient/consent.sock, only the
+kiosk user's group may open it) and passes messages both ways: requests, answers, the banner and "End now"."""
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+
+SOCK = os.environ.get('THINCLIENT_CONSENT_SOCK', '/run/thinclient/consent.sock')
+# P219: the Web app's token, made at every kiosk start by thinclient-web-ctl; only the kiosk user can read it. The
+# extension asks for it for the Desk's page only.
+WEB_TOKEN = os.environ.get('THINCLIENT_WEB_TOKEN', '/run/thinclient/web-token')
+
+
+def web_token():
+    try:
+        with open(WEB_TOKEN, encoding='ascii') as handle:
+            return handle.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return ''
+
+
+def read_native(stream):
+    head = stream.read(4)
+    if len(head) < 4:
+        return None
+    size = struct.unpack('=I', head)[0]
+    if size > 65536:
+        return None
+    return json.loads(stream.read(size).decode('utf-8'))
+
+
+def write_native(stream, msg, lock):
+    data = json.dumps(msg).encode('utf-8')
+    with lock:
+        stream.write(struct.pack('=I', len(data)) + data)
+        stream.flush()
+
+
+def connect():
+    while True:
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect(SOCK)
+            return s
+        except OSError:
+            time.sleep(5)
+
+
+def main():
+    out, lock = sys.stdout.buffer, threading.Lock()
+    joined = {}   # the gate's socket, once it answers (the extension's token requests do not wait for it)
+
+    def from_gate():
+        gate = joined['gate'] = connect()
+        buffer = b''
+        while True:
+            chunk = gate.recv(4096)
+            if not chunk:
+                os._exit(0)   # the extension reconnects and starts a fresh helper
+            buffer += chunk
+            while b'\n' in buffer:
+                line, buffer = buffer.split(b'\n', 1)
+                try:
+                    write_native(out, json.loads(line.decode('utf-8')), lock)
+                except ValueError:
+                    pass
+
+    threading.Thread(target=from_gate, daemon=True).start()
+    while True:
+        msg = read_native(sys.stdin.buffer)
+        if msg is None:
+            return 0
+        if isinstance(msg, dict) and msg.get('type') == 'web-token':
+            write_native(out, {'type': 'web-token', 'token': web_token()}, lock)
+        elif isinstance(msg, dict) and msg.get('type') in ('answer', 'end') and joined.get('gate'):
+            joined['gate'].sendall((json.dumps({k: msg[k] for k in ('type', 'id', 'answer') if k in msg}) + '\n').encode())
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

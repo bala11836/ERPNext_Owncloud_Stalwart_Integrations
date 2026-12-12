@@ -258,5 +258,38 @@ class SnapshotGuardTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
 
 
+
+class DrillSqliteTests(unittest.TestCase):
+    """P201: the private network's control server keeps its state in SQLite; the drill opens the restored copy."""
+
+    def _tree(self):
+        import sqlite3
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        db = root / 'staging/stopped/headscale/data/db.sqlite'
+        db.parent.mkdir(parents=True)
+        connection = sqlite3.connect(str(db))
+        for name in ('users', 'nodes', 'pre_auth_keys'):
+            connection.execute('create table %s (id integer primary key)' % name)
+        connection.commit(); connection.close()
+        return root
+
+    def test_an_intact_database_counts_its_tables(self):
+        entry = restore_drill.check_sqlite(self._tree(), 'staging/stopped/headscale/data/db.sqlite')
+        self.assertEqual((entry['integrity'], entry['tables']), ('ok', 3))
+
+    def test_a_missing_or_damaged_database_fails(self):
+        root = self._tree()
+        self.assertNotIn('tables', restore_drill.check_sqlite(root, 'staging/stopped/headscale/data/nothing.sqlite'))
+        bad = root / 'staging/stopped/headscale/data/bad.sqlite'
+        bad.write_bytes(b'not a database' * 100)
+        entry = restore_drill.check_sqlite(root, 'staging/stopped/headscale/data/bad.sqlite')
+        self.assertNotIn('tables', entry)
+
+    def test_paths_stay_inside_the_restored_backup(self):
+        for bad in ('/etc/passwd', '../outside.sqlite'):
+            with self.assertRaises(ValueError):
+                restore_drill.check_sqlite(self._tree(), bad)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

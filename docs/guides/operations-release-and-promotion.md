@@ -82,6 +82,15 @@ tested.
 - **Every pull request carries its promotion plan; a release is finished only when the drift check is clean.**
   Decision log, "Every release lists the stacks it reaches and ends with a clean drift check (P59)" (owner,
   21 November 2026): a release missed the website stack.
+- **A route built for test reaches production in the same release** (owner, 8 December 2026): the route builder
+  (`tools/prepare_ingress.py`, `tools/signin_pkce.py`) belongs to the production proxy as well as to the test site in
+  `deployment/promotion-map.json`. Production's routes are not built by it: they are the route files in
+  `deployment/production/*.traefik.yaml` and `deployment/config/proxy/`. So a route built there for an application
+  production runs is written into those files too, in the same pull request (the stay-inside-the-Desk rule is checked
+  by a test); the release renders production's route files from main and compares them with the installed ones. A
+  route that is on test but not on production is a release item, never skipped. Found when Drive opened outside the Desk on production: the rule that keeps it inside
+  (P112) was on test only, and the 7 December release left the proxy for a follow-up that was never opened as a work
+  item. A step left for later in a release record is opened as a work item the same day.
 - **Deployments move to GitHub Actions (decided, built in part):** a pull request deploys its branch to test and
   records it; closing without merging resets test (built); a merge promotes the same tested build to production after
   the owner's approval in a protected environment; public job logs stay neutral, secrets stay on the servers, forks

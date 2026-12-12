@@ -1,0 +1,62 @@
+#!/bin/bash
+# Make the install bundle (P195, owner 7 December 2026; built into the stick since P218, owner 10 December 2026: "we'll
+# not have a separate efi folder for download now. i'll get just a usb stick image and thats it"). build_stick.sh runs
+# this and puts the bundle on the stick's TC_INSTALL partition, where Windows and Linux see it as a drive; it is no
+# longer handed out on its own.
+#
+#   sudo ./build_desktop.sh --out DIR --version VERSION [--menu-seconds 5] [--dest FOLDER]
+#
+# Writes FOLDER (default DIR/VERSION/desktop/): efi/ (Debian's Microsoft-signed shim, signed grub, the boot menu), live/
+# (kernel, start-up image, system image), install.cmd, install-thinclient.ps1, uninstall-thinclient.ps1, README.txt,
+# linux/ and SHA256SUMS. No key and no secret: the first join of each desktop is approved by an administrator with the
+# code it shows (approve-thinclient.sh).
+# --menu-seconds: how long the menu waits before the thin client starts (default 5, 1 to 30) when the signed settings
+# do not say (boot_menu.seconds); every other system the PC has gets a line in the menu.
+# Runs as root on a Debian host with shim-signed and grub-efi-amd64-signed (stick_in_container.sh runs it, through
+# build_stick.sh, in a pinned Debian container).
+set -euo pipefail
+die() { echo "build_desktop.sh: $*" >&2; exit 1; }
+out='' version='' seconds=5 dest=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) out=$2; shift 2 ;;
+    --version) version=$2; shift 2 ;;
+    --menu-seconds) seconds=$2; shift 2 ;;
+    --dest) dest=$2; shift 2 ;;
+    *) die "unknown argument $1" ;;
+  esac
+done
+[ -n "$out" ] && [ -n "$version" ] || die "usage: build_desktop.sh --out DIR --version VERSION [--menu-seconds N] [--dest FOLDER]"
+case "$seconds" in ''|*[!0-9]*) die "--menu-seconds: a whole number from 1 to 30" ;; esac
+[ "$seconds" -ge 1 ] && [ "$seconds" -le 30 ] || die "--menu-seconds: 1 to 30"
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+src="$out/$version"
+for f in vmlinuz initrd.img filesystem.squashfs stick-cmdline.txt; do [ -f "$src/$f" ] || die "$src/$f is missing (build.sh writes it)"; done
+shim=/usr/lib/shim/shimx64.efi.signed; mm=/usr/lib/shim/mmx64.efi.signed; grub=/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed
+for f in "$shim" "$mm" "$grub"; do [ -e "$f" ] || die "$f is missing (apt install shim-signed grub-efi-amd64-signed)"; done
+
+dest=${dest:-$src/desktop}
+rm -rf "$dest"; mkdir -p "$dest/efi" "$dest/live"
+cp "$shim" "$dest/efi/shimx64.efi"; cp "$mm" "$dest/efi/mmx64.efi"; cp "$grub" "$dest/efi/grubx64.efi"
+# The menu names its own slot folder (live-media-path=/live or /live-b), so the stick's folder is taken out here.
+cmdline=$(sed -e 's/ *live-media-path=[^ ]*//g' "$src/stick-cmdline.txt")
+# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
+boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
+sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" -e "s|@NAME@|$boot_name|" "$here/templates/desktop-grub.cfg" \
+  > "$dest/efi/grub.cfg"
+# @DATA_UUID@ stays in the bundle's menu: the installer writes in the ID of the partition it made (or found).
+grep -q '@DATA_UUID@' "$dest/efi/grub.cfg" || die "the menu template has no @DATA_UUID@"
+cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
+cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
+cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)
+printf '%s\n' "$version" > "$dest/version"
+printf '%s\n' "$boot_name" > "$dest/boot-name"   # the installers name the PC's boot entry with it (P206)
+( cd "$dest" && find efi live version boot-name -type f | sort | xargs sha256sum > SHA256SUMS )
+# One click on Windows (owner, 8 December 2026): install.cmd runs the installer as administrator with this build's
+# fingerprint (the SHA-256 of SHA256SUMS). It is not in SHA256SUMS itself; the fingerprint is also printed here and
+# goes into the release record and the message to the administrator, the copy that proves a bundle unchanged.
+sums=$(sha256sum "$dest/SHA256SUMS" | cut -d' ' -f1)
+sed "s/@SUMS@/$sums/" "$here/windows/install.cmd" | sed 's/$/\r/' > "$dest/install.cmd"
+echo "== install bundle fingerprint (SHA-256 of SHA256SUMS): $sums"
+echo "== install bundle $(du -sh "$dest" | cut -f1) at $dest (version $version, menu $seconds s)"

@@ -1,0 +1,47 @@
+# The Admin board
+
+**State:** built on branch `p196/admin-devices` (P196), not yet merged or deployed. Read only.
+
+## 1. What it is for, and who uses it
+
+The Admin board is the first page an administrator opens: a gear in the Desk's application menu. It gathers what
+the administrator would otherwise look for in several places, and links to the page that owns each change.
+
+- **An administrator** (the alert inbox's admin role): opens it, reads the state, follows a link to act.
+- **The operator:** wires each new check into the alert inbox so it appears on the board. Nobody edits the board.
+- **Everyone else:** never sees the gear, and the page refuses them.
+
+## 2. Setting it up from scratch
+
+1. The admin alert inbox is on (`cloud_features.admin_alerts` not false) and its role is set (`cloud_alerts.role`,
+   default System Manager).
+2. Optional: the tool links the board shows are `cloud_alerts.links` (label, address, note).
+3. Optional: the device totals need the private network's settings (see `private-network.md`).
+4. Sign in as an administrator, open the Desk menu and choose Admin.
+
+## 3. The workflow
+
+Open Admin. Read the three tiles (critical, warning, info). If anything is open, read the newest ones and follow
+"Where to act". The table "What reports here" shows each source and whether it is all passing; a source that is
+missing has not reported to the inbox. For devices, follow "Devices". For the full inbox, follow "Alerts".
+
+## 4. The rules (logic)
+
+- **Read only** (owner, 7 December 2026, "all" of the Devices actions kept on the Devices page): the board changes
+  nothing. Changes keep the strong sign-in of the page that makes them.
+- **Only what already reports** (owner, 7 December 2026): a row exists only for a source that reports to the alert
+  inbox. A check that is not wired is not on the board; it is added by wiring it, not by editing the board.
+- **Administrators only:** the gear and the page need the alert inbox's admin role, checked on every call.
+- **A control server that does not answer does not stop the board:** the device block says so and the rest shows.
+
+## 5. In the code
+
+- `erpnext_drive_integrations/admin_board/rules.py`: counts, sources, newest open, device totals, shortcuts.
+- `erpnext_drive_integrations/admin_board/api.py`: `allowed`, `collect`, and the call `board`.
+- `erpnext_drive_integrations/admin_board/desk.py`: the menu entry. `www/admin_board.py` and `www/admin-board.html`: the page (Frappe finds a page's Python file under the same name with underscores).
+- Settings: none of its own (see the module README).
+
+## 6. SOPs and related guides
+
+- `admin-alerts.md`: the inbox and the tool links. `private-network.md`: the devices and the Devices page.
+- `operations-monitoring-and-alerts.md`: how checks report to the inbox.

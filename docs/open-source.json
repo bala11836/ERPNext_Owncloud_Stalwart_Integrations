@@ -442,12 +442,15 @@
       "repo": "https://github.com/tailscale/tailscale",
       "licence": "BSD-3-Clause",
       "used_in": [
-        "hosts (mesh)"
+        "hosts (mesh)",
+        "P194",
+        "thinclient"
       ],
       "status": "adopted",
       "watch": [
         "tailscale"
-      ]
+      ],
+      "note": "Thin clients (P194): the publisher's static build 1.104.4, pinned by version and the SHA-256 the publisher lists, built into the image."
     },
     {
       "name": "Headscale",
@@ -1286,8 +1289,41 @@
         "P166",
         "thinclient"
       ],
+      "status": "retired",
+      "note": "thin clients (P166): the Wayland kiosk compositor that showed one full-screen browser; retired 11 December 2026 (P219): it shows one window only, so the Web app needs sway, and its Debian package pulls in Xwayland"
+    },
+    {
+      "name": "sway",
+      "repo": "https://github.com/swaywm/sway",
+      "licence": "MIT (LICENSE file at tag 1.10.1, read 11 December 2026)",
+      "used_in": [
+        "P219",
+        "thinclient"
+      ],
+      "status": "adopted",
+      "not_watched": "a Debian 13 package (1.10.1-2) from the thin-client image's pinned snapshot, not an image or a lock entry: its Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP; register THINCLIENT-10)",
+      "note": "thin clients (P219; chosen by the owner 11 December 2026): the kiosk's Wayland compositor in place of cage; the Desk and the Web app on two workspaces, the Web browser on a socket with a security context, no key bindings, no Xwayland. With swaybar (part of sway), swayidle 1.8.0-1 and swaybg 1.2.1-1 (both MIT, LICENSE files read 11 December 2026)"
+    },
+    {
+      "name": "labwc",
+      "repo": "https://github.com/labwc/labwc",
+      "licence": "GPL-2.0 (LICENSE file read 11 December 2026; whether \"only\" or \"or later\" was not checked)",
+      "used_in": [
+        "P219"
+      ],
       "status": "evaluating",
-      "note": "thin clients (P166): the Wayland kiosk compositor that shows one full-screen browser"
+      "note": "thin clients (P219): the alternative on record to sway, set aside 11 December 2026: its Debian 13 package (0.8.3-1) depends on Xwayland, and it needs waybar and wlrctl for the bar and the switching. Not installed"
+    },
+    {
+      "name": "wayvnc",
+      "repo": "https://github.com/any1/wayvnc",
+      "licence": "ISC (Debian copyright file; to be read from the built image)",
+      "used_in": [
+        "P194",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P194): VNC server for wlroots compositors (sway), the administrator's support screen, on the private network only; the Debian 13 package from the image's snapshot"
     },
     {
       "name": "iPXE",
@@ -1298,8 +1334,8 @@
         "P48",
         "thinclient"
       ],
-      "status": "evaluating",
-      "note": "thin clients (P166): the network boot loader served over TFTP by the branch router; also a candidate to carry in coreboot firmware"
+      "status": "retired",
+      "note": "thin clients (P166): the network boot loader served over TFTP by the branch router. Built and tried out in a virtual office network, then retired on 7 December 2026: the USB stick and the desktop option boot the thin client without a boot server"
     },
     {
       "name": "Alpine Linux",
@@ -1364,6 +1400,61 @@
       "note": "thin clients (P166): builds the Debian system for the image from the pinned snapshot (build tool, not shipped)"
     },
     {
+      "name": "GPT fdisk (gdisk, sgdisk)",
+      "repo": "https://sourceforge.net/projects/gptfdisk/",
+      "licence": "GPL-2.0 (to verify from the Debian copyright file in the built image)",
+      "used_in": [
+        "thinclient",
+        "P218"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P218): in the image for the stick's install mode (a GPT and an EFI partition on a blank disk) and for adding the TC_INSTALL partition to a stick in use; the Debian 13 package from the image's snapshot (the build already used it outside the image)"
+    },
+    {
+      "name": "efibootmgr",
+      "repo": "https://github.com/rhboot/efibootmgr",
+      "licence": "GPL-2.0-or-later (to verify from the Debian copyright file in the built image)",
+      "used_in": [
+        "thinclient",
+        "P218"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P218): in the image for the stick's install mode, which adds the PC's firmware boot entry (the Linux installer used it on the PC before); the Debian 13 package from the image's snapshot"
+    },
+    {
+      "name": "GNU GRUB (BIOS loader, grub-pc-bin)",
+      "repo": "https://www.gnu.org/software/grub/",
+      "licence": "GPL-3.0-or-later (Debian copyright file of grub2 2.12-9+deb13u4)",
+      "used_in": [
+        "thinclient",
+        "P221"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P221): GRUB's BIOS loader (i386-pc) on every stick, so old BIOS PCs start it; the Debian 13 package grub-pc-bin 2.12-9+deb13u4 from the build's snapshot, used only while the stick image is made (the UEFI way keeps Debian's signed grub)"
+    },
+    {
+      "name": "dosfstools",
+      "repo": "https://github.com/dosfstools/dosfstools",
+      "licence": "GPL-3.0-or-later (to verify from the Debian copyright file in the built image)",
+      "used_in": [
+        "thinclient",
+        "P218"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P218): in the image to format a blank disk's EFI partition and a stick's new TC_INSTALL partition (FAT32); the Debian 13 package from the image's snapshot (the stick build already used it)"
+    },
+    {
+      "name": "sbsigntool",
+      "repo": "https://git.kernel.org/pub/scm/linux/kernel/git/jejb/sbsigntools.git",
+      "licence": "GPL-3.0-or-later with an OpenSSL exception (to verify from the Debian copyright file in the built image)",
+      "used_in": [
+        "thinclient",
+        "P222"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P222): in the image so the thin client checks, with sbverify, that new boot files from an update are signed by a key this PC's firmware trusts before it puts them in; the Debian 13 package from the image's snapshot"
+    },
+    {
       "name": "squashfs-tools",
       "repo": "https://github.com/plougher/squashfs-tools",
       "licence": "GPL-2.0-or-later (to verify)",
@@ -1382,8 +1473,8 @@
         "thinclient",
         "P166"
       ],
-      "status": "evaluating",
-      "note": "thin clients (P166): proxy-DHCP and TFTP on the boot server for the network boot; never a normal DHCP server. Tried in the virtual office network on the test VM; not yet on the boot server"
+      "status": "retired",
+      "note": "thin clients (P166): proxy-DHCP and TFTP on the boot server for the network boot; never a normal DHCP server. Built and tried out in the virtual office network on the test VM, then retired on 7 December 2026 with network boot"
     },
     {
       "name": "CUPS",
@@ -1428,6 +1519,85 @@
       ],
       "status": "evaluating",
       "note": "thin clients (P166): the virtual machine that tries each image on the test VM before a PC gets it (testing only, not shipped)"
+    },
+    {
+      "name": "FusionPBX",
+      "repo": "https://github.com/fusionpbx/fusionpbx",
+      "licence": "MPL-1.1",
+      "used_in": [
+        "pbx (P167 trial)"
+      ],
+      "status": "evaluating",
+      "note": "office phone system's admin screen, on trial on its own VM (P167): pinned 5.6 branch commit, sign-in through authentik being tried; installed by its official installer (fusionpbx/fusionpbx-install.sh, pinned commit, run not copied)",
+      "watch": [
+        "fusionpbx"
+      ]
+    },
+    {
+      "name": "FreeSWITCH",
+      "repo": "https://github.com/signalwire/freeswitch",
+      "licence": "MPL-1.1",
+      "used_in": [
+        "pbx (P167 trial)"
+      ],
+      "status": "evaluating",
+      "note": "the office phone system's telephone engine under FusionPBX (P167 trial), 1.11.4 built from source",
+      "watch": [
+        "freeswitch"
+      ]
+    },
+    {
+      "name": "sofia-sip",
+      "repo": "https://github.com/freeswitch/sofia-sip",
+      "licence": "LGPL-2.1",
+      "used_in": [
+        "pbx (P167 trial)"
+      ],
+      "status": "evaluating",
+      "note": "FreeSWITCH's SIP library (P167 trial), pinned commit after 1.13.19",
+      "watch": [
+        "sofia-sip"
+      ]
+    },
+    {
+      "name": "spandsp",
+      "repo": "https://github.com/freeswitch/spandsp",
+      "licence": "LGPL-2.1",
+      "used_in": [
+        "pbx (P167 trial)"
+      ],
+      "status": "evaluating",
+      "note": "FreeSWITCH's fax and tone library (P167 trial), pinned commit"
+    },
+    {
+      "name": "libks",
+      "repo": "https://github.com/signalwire/libks",
+      "licence": "MIT",
+      "used_in": [
+        "pbx (P167 trial)"
+      ],
+      "status": "evaluating",
+      "note": "FreeSWITCH's support library (P167 trial), pinned commit"
+    },
+    {
+      "name": "Asterisk",
+      "repo": "https://github.com/asterisk/asterisk",
+      "licence": "GPL-2.0",
+      "used_in": [
+        "P167"
+      ],
+      "status": "evaluating",
+      "note": "alternative on record for the office phone system (P167, decision log 2 December 2026); not installed"
+    },
+    {
+      "name": "FusionPBX OpenID Connect app",
+      "repo": "https://github.com/fusionpbx/fusionpbx-app-open_id",
+      "licence": "MPL-1.1",
+      "used_in": [
+        "pbx (P167 trial)"
+      ],
+      "status": "evaluating",
+      "note": "sign-in to the phone system's admin page through authentik, with its generic plugin (P167 trial); pinned commit, no licence file (MPL 1.1 file headers)"
     }
   ]
 }

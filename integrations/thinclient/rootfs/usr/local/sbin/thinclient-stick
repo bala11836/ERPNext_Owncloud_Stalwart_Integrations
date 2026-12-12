@@ -1,18 +1,49 @@
 #!/usr/bin/python3
-"""The USB stick's slot and update helper (P166, decided 6 December 2026).
+"""The USB stick's and the office desktop's slot and update helper (P166, decided 6 December 2026; the desktop
+option since 10 December 2026, owner: "capability for admin to push live upgrades for windows efi image too").
 
   thinclient-stick good     this start worked: make the slot we started from the good one (called by a timer a
                             minute after the kiosk is up)
   thinclient-stick update   fetch a newer system from the update address, check it, write it into the idle slot and
                             make it the next start's trial (grub falls back to the good slot after two failed tries)
   thinclient-stick status   print the slot we are running and grub's state
+  thinclient-stick install  (a stick) bring the TC_INSTALL drive up to the good slot's version (P218): its install
+                            bundle (install.tar, kept in the slot with the update) and the slot's system files; on a
+                            stick made before P218, first add TC_INSTALL as partition 6 when there is room after the
+                            last partition (else it is logged and skipped: such a stick is rewritten once)
+  thinclient-stick menu     (a desktop) write the boot menu's wait and default line from the signed settings
+                            (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218)
+  thinclient-stick boot     (a stick or a desktop) take the good slot's boot files (shim, grub, the menu) when they
+                            are newer: the menu is tried at the next starts and falls back by itself; shim and grub
+                            only when this PC's firmware would start them (P222)
 
 The stick's boot partition keeps grub's small state file (EFI/debian/grubenv): slot (good), trial (a slot just
 written), tries (starts left), version_a, version_b. Nothing secret is on the stick.
 
+An office desktop (P195, kernel command line tc_route=desktop) has one partition, TC_DATA, found by the ID on the
+command line (tc_data=), never by its label (a stick plugged in has a TC_DATA too). Its slots are folders on it: slot A
+is live/, slot B is live-b/, each with vmlinuz, initrd.img, filesystem.squashfs and version. The state file is
+TC_DATA/grubenv, read by the desktop's menu (templates/desktop-grub.cfg). Only the idle slot's folder is ever cleared:
+the vault file, the settings and the Wi-Fi note on TC_DATA are never touched.
+
+The stick's TC_INSTALL partition (P218, owner 10 December 2026: "make this stick accessible from inside the windows
+and linux and install efi boot image by using script") is the install bundle Windows and Linux see as a drive. It is
+refreshed only from a slot that has started well (the timer runs after "good"), so a trial that fails never reaches
+it. While it is written its install.cmd and SHA256SUMS are taken away first and put back last, after every file was
+checked: a half-written drive is refused by the installers instead of used. GPT attribute 60 (read-only, which Windows
+honours) is lifted while it is written and set again after. None of this touches the other partitions, and a failure
+only leaves the drive as it was or incomplete: the thin client never starts from it.
+
 An update is trusted only when its list of files (latest.json) carries a signature that gpgv accepts with the
 keyring built into this system (/etc/thinclient/update-keyring.gpg), and every file matches its listed SHA-256. It
 is fetched slowly (update_max_kbps) so a branch's internet line is not taken.
+
+The image check at every start (P221; owner, 11 December 2026): an update keeps its signed list (latest.json and
+latest.json.sig) in the slot it wrote, and the start-up image checks the slot's system against it before using it
+(/usr/local/lib/thinclient/tc-verify-slot, live-boot step 0031-thinclient-verify; the result is /run/thinclient-verify).
+A slot without a list (a stick written before P221, or a slot an older system updated) starts "unverified"; "good"
+then fetches the published list and, when it is for this very version and the slot's files match it, keeps it in the
+slot, so the next start is checked.
 """
 import contextlib
 import hashlib
@@ -32,6 +63,22 @@ CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 STATE_SIZE = 1024
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')   # where the other helpers mount TC_DATA
+DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}
+INSTALL_TAR = 'install.tar'
+INSTALL_LABEL = 'TC_INSTALL'
+INSTALL_PART = 6                     # after TC_VAULT (build_stick.sh)
+INSTALL_LAST = ('SHA256SUMS', 'install.cmd')   # taken away first and written last: without them the drive is refused
+INSTALL_NAME = re.compile(r'^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}/){0,3}[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+INSTALL_MAX = 64 * 1024 * 1024       # the install bundle without its system files is a few MB
+BASIC_DATA = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'
+SHA256 = re.compile(r'^[0-9a-f]{64}$')
+MENU_CONF = os.environ.get('THINCLIENT_MENU_CONF', '/etc/thinclient/boot-menu.json')
+MENU_DEFAULTS = {'seconds': 5, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu']
+LIST_NAMES = ('latest.json', 'latest.json.sig')   # P221: the signed list kept in each slot
+VERIFY = os.environ.get('THINCLIENT_VERIFY', '/run/thinclient-verify')
+MEDIUM = os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium')   # live-boot's mount of the running slot (a stick)
+UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
 
 
 def my_slot():
@@ -40,8 +87,27 @@ def my_slot():
     return match.group(1) if match else ''
 
 
+def cmdline_value(key):
+    with open(CMDLINE, encoding='utf-8') as handle:
+        match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    return match.group(1) if match else ''
+
+
+def desktop():
+    """True on an office desktop (P195): its slots are folders on TC_DATA, not partitions."""
+    return cmdline_value('tc_route') == 'desktop'
+
+
+def data_device():
+    """The desktop's TC_DATA, by the ID its menu passed (tc_data=); the label only for a desktop set up before."""
+    uuid = cmdline_value('tc_data')
+    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else '/dev/disk/by-label/TC_DATA'
+
+
 def read_state(path):
     out = {}
+    if not os.path.exists(path):   # a desktop set up before its menu kept a state: slot A, nothing else
+        return out
     with open(path, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()[1:]
     for line in lines:
@@ -64,7 +130,14 @@ def write_state(path, state):
 
 @contextlib.contextmanager
 def mounted(label, rw=True):
-    device = f'/dev/disk/by-label/{label}'
+    if label == 'TC_DATA':
+        # Mounted already by the vault, settings or Wi-Fi helper: use it there, and leave it mounted.
+        if os.path.ismount(DATA):
+            yield DATA
+            return
+        device = data_device()
+    else:
+        device = f'/dev/disk/by-label/{label}'
     if not os.path.exists(device):
         raise RuntimeError(f'the stick partition {label} is not there')
     with tempfile.TemporaryDirectory() as folder:
@@ -77,21 +150,71 @@ def mounted(label, rw=True):
             subprocess.run(['umount', folder], capture_output=True)
 
 
+def state_label():
+    return 'TC_DATA' if desktop() else 'TC_EFI'
+
+
 def state_path(folder):
-    return os.path.join(folder, 'EFI', 'debian', 'grubenv')
+    return os.path.join(folder, 'grubenv') if desktop() else os.path.join(folder, 'EFI', 'debian', 'grubenv')
+
+
+@contextlib.contextmanager
+def slot_folder(slot):
+    """The folder an update writes into: the stick's slot partition, or the desktop's slot folder on TC_DATA."""
+    if desktop():
+        with mounted('TC_DATA') as data:
+            folder = os.path.join(data, DESKTOP_DIRS[slot])
+            os.makedirs(folder, exist_ok=True)
+            yield folder
+    else:
+        with mounted(f'TC_{slot}') as folder:
+            yield folder
+
+
+def file_path(folder, name):
+    """Where a file of the system goes in a slot: all three in the desktop's slot folder; on a stick the system image
+    in live/ and the kernel and start-up image at the top."""
+    if desktop() or name != 'filesystem.squashfs':
+        return os.path.join(folder, name)
+    return os.path.join(folder, 'live', name)
+
+
+def used(folder):
+    total = 0
+    for base, _, names in os.walk(folder):
+        total += sum(os.path.getsize(os.path.join(base, n)) for n in names)
+    return total
 
 
 def good():
     slot = my_slot()
     if not slot:
         return 0   # not started from a stick
-    with mounted('TC_EFI') as efi:
+    with mounted(state_label()) as efi:
         state = read_state(state_path(efi))
-        if state.get('slot') == slot and not state.get('trial'):
-            return 0
-        state.update(slot=slot, trial='', tries='0')
-        write_state(state_path(efi), state)
-        print(f'slot {slot} is now the good slot')
+        if state.get('slot') != slot or state.get('trial'):
+            state.update(slot=slot, trial='', tries='0')
+            write_state(state_path(efi), state)
+            print(f'slot {slot} is now the good slot')
+    try:
+        backfill_list(slot)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'signed list not kept: {exc}', file=sys.stderr)
+    if cmdline_value('tc_boot') == 'next':   # P222: this start came from new boot files, and it worked
+        try:
+            promote()
+            with mounted(state_label()) as efi:
+                state = read_state(state_path(efi))
+                if state.get('boot_trial'):
+                    state.update(boot_trial='', boot_tries='0')
+                    write_state(state_path(efi), state)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+            print(f'boot files not moved to current: {exc}', file=sys.stderr)
+    if desktop():
+        try:
+            menu()
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+            print(f'boot menu settings not written: {exc}', file=sys.stderr)
     return 0
 
 
@@ -148,23 +271,39 @@ def update(conf=None):
         if not VERSION.match(version) or set(files) != set(FILES):
             print('update refused: the list of files is not in the expected shape', file=sys.stderr)
             return 3
-        with mounted('TC_EFI') as efi:
+        bundle = info.get('install')
+        if bundle is not None and not install_entry_ok(bundle):
+            print('update refused: the install bundle in the list is not in the expected shape', file=sys.stderr)
+            return 3
+        boot_set = info.get('boot')   # P222: the boot files, kept in the slot like the install bundle
+        if boot_set is not None and not boot_entry_ok(boot_set):
+            print('update refused: the boot files in the list are not in the expected shape', file=sys.stderr)
+            return 3
+        if desktop():
+            bundle = None   # a desktop has no TC_INSTALL drive
+        with mounted(state_label()) as efi:
             state = read_state(state_path(efi))
         good_slot = state.get('slot', 'A')
         idle = 'B' if good_slot == 'A' else 'A'
-        if state.get('trial'):
-            return 0   # a trial is still running: one update at a time
+        if state.get('trial') or state.get('boot_trial'):
+            return 0   # a trial (of a slot or of boot files) is still running: one at a time
         if version in (state.get('version_a'), state.get('version_b')):
             return 0   # already on it
-        with mounted(f'TC_{idle}') as target:
-            need = sum(int(files[f]['size']) for f in FILES)
-            if shutil.disk_usage(target).free < need * 1.05:
+        with slot_folder(idle) as target:
+            need = sum(int(files[f]['size']) for f in FILES) + (int(bundle['size']) if bundle else 0) + \
+                (int(boot_set['size']) if boot_set else 0)
+            if shutil.disk_usage(target).free + used(target) < need * 1.05:
                 print('update skipped: the idle slot is too small', file=sys.stderr)
                 return 4
             clear(target)
-            os.makedirs(os.path.join(target, 'live'))
-            for name in FILES:
-                dest = os.path.join(target, 'live' if name == 'filesystem.squashfs' else '', name)
+            if not desktop():
+                os.makedirs(os.path.join(target, 'live'))
+            wanted = [(name, file_path(target, name), files[name]) for name in FILES]
+            if bundle:   # P218: kept in the slot; TC_INSTALL is refreshed from it once this version has started well
+                wanted.append((INSTALL_TAR, os.path.join(target, INSTALL_TAR), bundle))
+            if boot_set:   # P222: kept in the slot; the boot files are taken from it once this version started well
+                wanted.append((BOOT_TAR, os.path.join(target, BOOT_TAR), boot_set))
+            for name, dest, expect in wanted:
                 digest, size = hashlib.sha256(), 0
                 with open(dest, 'wb') as handle:
                     for chunk in fetch(f'{base}/{version}/{name}', kbps):
@@ -173,13 +312,15 @@ def update(conf=None):
                         size += len(chunk)
                     handle.flush()
                     os.fsync(handle.fileno())
-                if digest.hexdigest() != files[name]['sha256'] or size != int(files[name]['size']):
+                if digest.hexdigest() != expect['sha256'] or size != int(expect['size']):
                     print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
                     clear(target)
                     return 3
+            for name, path in zip(LIST_NAMES, (manifest, signature)):   # P221: checked again at every start
+                shutil.copyfile(path, os.path.join(target, name))
             with open(os.path.join(target, 'version'), 'w', encoding='utf-8') as handle:
                 handle.write(version + '\n')
-        with mounted('TC_EFI') as efi:
+        with mounted(state_label()) as efi:
             state = read_state(state_path(efi))
             state.update(trial=idle, tries='2')
             state[f'version_{idle.lower()}'] = version
@@ -188,17 +329,850 @@ def update(conf=None):
     return 0
 
 
+# ---------- the image check's signed list (P221) ----------
+
+def verify_result():
+    """What the start-up image's check said: {'slot', 'result', 'seconds'}; {} when it did not run."""
+    out = {}
+    try:
+        with open(VERIFY, encoding='utf-8') as handle:
+            for line in handle:
+                key, _, value = line.strip().partition('=')
+                if key:
+                    out[key] = value
+    except OSError:
+        pass
+    return out
+
+
+def slot_matches(folder, info):
+    """True when the slot's files are the ones the list names (sizes and SHA-256)."""
+    for name in FILES:
+        path = file_path(folder, name)
+        expect = info['files'][name]
+        if not os.path.isfile(path) or os.path.getsize(path) != int(expect['size']):
+            return False
+        if file_sha256(path) != expect['sha256']:
+            return False
+    return True
+
+
+@contextlib.contextmanager
+def running_slot_writable(slot):
+    """The running slot's folder, writable for a moment: on a stick live-boot keeps it mounted read-only at MEDIUM
+    (remounted read-write, then back); on a desktop the slot folder on TC_DATA."""
+    if desktop():
+        with slot_folder(slot) as folder:
+            yield folder
+        return
+    if not os.path.ismount(MEDIUM):
+        with mounted(f'TC_{slot}') as folder:
+            yield folder
+        return
+    subprocess.run(['mount', '-o', 'remount,rw', MEDIUM], check=True, capture_output=True)
+    try:
+        yield MEDIUM
+    finally:
+        subprocess.run(['sync'])
+        subprocess.run(['mount', '-o', 'remount,ro', MEDIUM], capture_output=True)
+
+
+def backfill_list(slot, conf=None):
+    """A slot that started "unverified" (no signed list) gets the published list when it is for this slot's version
+    and its files match; else nothing changes. Returns what was done."""
+    if not verify_result().get('result', '').startswith('unverified no signed list'):
+        return 'nothing to do'
+    if conf is None:
+        with open(CONF, encoding='utf-8') as handle:
+            conf = json.load(handle)
+    base = conf.get('update_url', '').rstrip('/')
+    if not base:
+        return 'no update address'
+    with tempfile.TemporaryDirectory() as work:
+        manifest, signature = os.path.join(work, LIST_NAMES[0]), os.path.join(work, LIST_NAMES[1])
+        for name, path in zip(LIST_NAMES, (manifest, signature)):
+            with open(path, 'wb') as handle:
+                for chunk in fetch(f'{base}/{name}', 0):
+                    handle.write(chunk)
+        if not verify_manifest(manifest, signature):
+            print('signed list not kept: not signed by our key', file=sys.stderr)
+            return 'not ours'
+        with open(manifest, encoding='utf-8') as handle:
+            info = json.load(handle)
+        if not isinstance(info.get('files'), dict) or set(info['files']) != set(FILES):
+            return 'not in the expected shape'
+        with running_slot_writable(slot) as folder:
+            try:
+                with open(os.path.join(folder, 'version'), encoding='utf-8') as handle:
+                    have = handle.read().strip()
+            except OSError:
+                have = ''
+            if info.get('version') != have:
+                print(f'signed list not kept: it is for {info.get("version")}, this slot holds {have or "no version"}')
+                return 'another version'
+            if not slot_matches(folder, info):
+                print('THIS SLOT DOES NOT MATCH ITS SIGNED LIST: its files were changed', file=sys.stderr)
+                return 'mismatch'
+            for name, path in zip(LIST_NAMES, (manifest, signature)):
+                shutil.copyfile(path, os.path.join(folder, name))
+    print(f'signed list kept in slot {slot}: the next start is checked')
+    return 'kept'
+
+
+# ---------- the desktop's boot menu settings (P218) ----------
+
+def menu_settings():
+    """The signed settings' boot_menu (written by thinclient-settings), checked again; the defaults without a file."""
+    try:
+        with open(MENU_CONF, encoding='utf-8') as handle:
+            conf = json.load(handle)
+    except (OSError, ValueError):
+        return dict(MENU_DEFAULTS)
+    seconds, default = conf.get('seconds'), conf.get('default')
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 1 <= seconds <= 30:
+        seconds = MENU_DEFAULTS['seconds']
+    if default not in ('thinclient', 'other'):
+        default = MENU_DEFAULTS['default']
+    return {'seconds': seconds, 'default': default}
+
+
+def menu():
+    """Write menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
+    if not desktop() or not my_slot():
+        return 0
+    wanted = menu_settings()
+    with mounted('TC_DATA') as data:
+        path = state_path(data)
+        state = read_state(path)
+        new = dict(state)
+        new.update(menu_seconds=str(wanted['seconds']), menu_default=wanted['default'])
+        if new != state:
+            new.setdefault('slot', my_slot())
+            write_state(path, new)
+            print(f"boot menu: {wanted['seconds']} s, default {wanted['default']}")
+    return 0
+
+
+# ---------- the stick's install drive, TC_INSTALL (P218) ----------
+
+def install_entry_ok(entry):
+    return (isinstance(entry, dict) and entry.get('name') == INSTALL_TAR and isinstance(entry.get('size'), int)
+            and not isinstance(entry.get('size'), bool) and 0 < entry['size'] <= INSTALL_MAX
+            and isinstance(entry.get('sha256'), str) and bool(SHA256.match(entry['sha256'])))
+
+
+def run(command, check=True):
+    return subprocess.run(command, check=check, capture_output=True, text=True)
+
+
+def lsblk(device):
+    """The device and its partitions: name, path, partition label, partition type, file system and label."""
+    done = run(['lsblk', '-J', '-b', '-p', '-o', 'NAME,PATH,TYPE,SIZE,PTTYPE,PARTLABEL,PARTTYPE,FSTYPE,LABEL', device])
+    return json.loads(done.stdout)['blockdevices'][0]
+
+
+def stick_disk(slot):
+    """The whole disk this stick's running slot is on (never another stick's: found from the slot we started)."""
+    device = os.path.realpath(f'/dev/disk/by-label/TC_{slot}')
+    parent = run(['lsblk', '-ndo', 'PKNAME', device]).stdout.strip()
+    if not parent:
+        raise RuntimeError(f'the disk of {device} was not found')
+    return '/dev/' + parent
+
+
+def part_number(device):
+    with open(f'/sys/class/block/{os.path.basename(os.path.realpath(device))}/partition', encoding='ascii') as handle:
+        return int(handle.read().strip())
+
+
+def find_install(disk):
+    """TC_INSTALL on this stick: (device, number, file system type), or None."""
+    for child in lsblk(disk).get('children') or []:
+        if child.get('partlabel') == INSTALL_LABEL:
+            return child['path'], part_number(child['path']), child.get('fstype') or ''
+    return None
+
+
+def sector_numbers(disk):
+    """(logical sector size, disk size in sectors, end of the last partition in sectors) from the kernel's view."""
+    name = os.path.basename(os.path.realpath(disk))
+    size = int(open(f'/sys/class/block/{name}/size', encoding='ascii').read())          # in 512-byte units
+    logical = int(open(f'/sys/class/block/{name}/queue/logical_block_size', encoding='ascii').read())
+    last = 0
+    for entry in os.listdir(f'/sys/class/block/{name}'):
+        start_file = f'/sys/class/block/{name}/{entry}/start'
+        if entry.startswith(name) and os.path.exists(start_file):
+            start = int(open(start_file, encoding='ascii').read())
+            length = int(open(f'/sys/class/block/{name}/{entry}/size', encoding='ascii').read())
+            last = max(last, start + length)
+    factor = logical // 512
+    return logical, size // factor, -(-last // factor)
+
+
+def add_install(disk, want_mb, need_mb):
+    """A stick made before P218: add TC_INSTALL as partition 6 in the room after the last partition. First the GPT's
+    backup header moves to the disk's end (a stick larger than its image keeps it at the image's end), then the
+    partition is added. No other partition is touched. Without room it says so and returns None."""
+    tree = lsblk(disk)
+    if tree.get('pttype') != 'gpt':
+        print('install drive skipped: the stick has no GPT partition table', file=sys.stderr)
+        return None
+    numbers = [part_number(c['path']) for c in tree.get('children') or []]
+    if INSTALL_PART in numbers:
+        print('install drive skipped: partition 6 is in use and is not TC_INSTALL', file=sys.stderr)
+        return None
+    logical, sectors, last_end = sector_numbers(disk)
+    mib = 1048576 // logical
+    start = -(-last_end // mib) * mib
+    end_usable = sectors - 34 - 1   # the backup table at the disk's end (33 sectors at most) and one spare
+    room_mb = (end_usable - start) * logical // 1048576 if end_usable > start else 0
+    if room_mb < need_mb:
+        print(f'install drive skipped: {room_mb} MB free after the last partition, {need_mb} MB needed; write this '
+              'stick again from a new image to get it', file=sys.stderr)
+        return None
+    size_mb = min(want_mb, room_mb - 1)
+    run(['sgdisk', '-e', disk])
+    run(['sgdisk', '-n', f'{INSTALL_PART}:{start}:+{size_mb}M', '-t', f'{INSTALL_PART}:0700',
+         '-c', f'{INSTALL_PART}:{INSTALL_LABEL}', '-A', f'{INSTALL_PART}:set:60', disk])
+    run(['partx', '-a', '--nr', str(INSTALL_PART), disk], check=False)   # the stick is in use: tell the kernel of this one
+    run(['udevadm', 'settle'], check=False)
+    found = find_install(disk)
+    if not found:
+        raise RuntimeError('the new partition TC_INSTALL did not appear')
+    print(f'install drive added: partition {INSTALL_PART}, {size_mb} MB')
+    return found
+
+
+def tar_members(path):
+    """The install bundle's files, checked: plain files with plain relative names only, nothing else."""
+    import tarfile
+    out = {}
+    with tarfile.open(path, 'r:') as archive:
+        for member in archive.getmembers():
+            name = member.name[2:] if member.name.startswith('./') else member.name
+            if member.isdir():
+                continue
+            if not member.isfile() or not INSTALL_NAME.match(name) or '..' in name.split('/') or name.startswith('live/'):
+                raise ValueError(f'the install bundle holds an unexpected entry: {member.name!r}')
+            out[name] = archive.extractfile(member).read()
+    for name in INSTALL_LAST + ('version',):
+        if name not in out:
+            raise ValueError(f'the install bundle has no {name}')
+    return out
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_file(path, blob=None, source=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as handle:
+        if source is not None:
+            with open(source, 'rb') as src:
+                shutil.copyfileobj(src, handle, 1 << 20)
+        else:
+            handle.write(blob)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def fill_install(drive, slot_dir, members):
+    """Write the bundle onto the mounted drive: the two last files away first, everything else, a check of every
+    file against the bundle's SHA256SUMS, then the two last files. Return '' or the reason it stopped."""
+    for name in INSTALL_LAST:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(os.path.join(drive, name))
+    clear(drive)
+    for name, blob in members.items():
+        if name not in INSTALL_LAST:
+            write_file(os.path.join(drive, name), blob)
+    for name in FILES:
+        write_file(os.path.join(drive, 'live', name), source=file_path(slot_dir, name))
+    for line in members['SHA256SUMS'].decode('ascii', 'replace').splitlines():
+        if not line.strip():
+            continue
+        digest, _, rel = line.partition(' ')
+        rel = rel.lstrip(' *')
+        if not INSTALL_NAME.match(rel) or not os.path.isfile(os.path.join(drive, rel)) or \
+                file_sha256(os.path.join(drive, rel)) != digest.lower():
+            return f'{rel} does not match the bundle\'s SHA256SUMS'
+    for name in INSTALL_LAST:
+        write_file(os.path.join(drive, name), members[name])
+    return ''
+
+
+def install():
+    """Bring TC_INSTALL up to the good slot's version. A stick only; safe to run at every start (nothing to do when it
+    is up to date)."""
+    slot = my_slot()
+    if not slot or desktop():
+        return 0
+    with mounted(state_label(), rw=False) as efi:
+        state = read_state(state_path(efi))
+    if state.get('trial') or state.get('slot', 'A') != slot:
+        return 0   # only from the good slot, never from a trial
+    with mounted(f'TC_{slot}', rw=False) as slot_dir:
+        try:
+            with open(os.path.join(slot_dir, 'version'), encoding='utf-8') as handle:
+                version = handle.read().strip()
+        except OSError:
+            version = ''
+        bundle = os.path.join(slot_dir, INSTALL_TAR)
+        if not VERSION.match(version) or not os.path.isfile(bundle):
+            print('install drive: this slot carries no install bundle (an update from before P218); nothing to do')
+            return 0
+        members = tar_members(bundle)
+        if members['version'].decode('ascii', 'replace').strip() != version:
+            print('install drive: the slot\'s install bundle is for another version; not used', file=sys.stderr)
+            return 3
+        need = sum(len(b) for b in members.values()) + sum(os.path.getsize(file_path(slot_dir, n)) for n in FILES)
+        need_mb = need // 1048576 + 16
+        disk = stick_disk(slot)
+        found = find_install(disk) or add_install(disk, need_mb * 5 // 4 + 64, need_mb)
+        if not found:
+            return 0
+        device, number, fstype = found
+        with drive_writable(disk, number):
+            if fstype != 'vfat':   # ours by its name on the stick we started from, and holding nothing yet
+                run(['mkfs.vfat', '-F', '32', '-n', INSTALL_LABEL, device])
+            with mounted_device(device) as drive:
+                current = ''
+                with contextlib.suppress(OSError):
+                    with open(os.path.join(drive, 'version'), encoding='utf-8') as handle:
+                        current = handle.read().strip()
+                if current == version and all(os.path.isfile(os.path.join(drive, n)) for n in INSTALL_LAST):
+                    return 0
+                if shutil.disk_usage(drive).free + used(drive) < need:
+                    print(f'install drive skipped: {need // 1048576} MB needed, the drive is smaller', file=sys.stderr)
+                    return 4
+                problem = fill_install(drive, slot_dir, members)
+                if problem:
+                    print(f'install drive left incomplete: {problem}', file=sys.stderr)
+                    return 3
+                print(f'install drive brought to version {version}')
+    return 0
+
+
+@contextlib.contextmanager
+def drive_writable(disk, number):
+    """GPT attribute 60 (read-only) lifted while the drive is written, set again after, whatever happens."""
+    run(['sgdisk', '-A', f'{number}:clear:60', disk])
+    try:
+        yield
+    finally:
+        run(['sgdisk', '-A', f'{number}:set:60', disk], check=False)
+        run(['partx', '-u', '--nr', str(number), disk], check=False)
+
+
+@contextlib.contextmanager
+def mounted_device(device):
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(['mount', '-t', 'vfat', '-o', 'rw,nosuid,nodev,noexec', device, folder], check=True,
+                       capture_output=True)
+        try:
+            yield folder
+        finally:
+            subprocess.run(['sync'])
+            subprocess.run(['umount', folder], capture_output=True)
+
+
+# ---------- the boot files: shim, grub and the menu (P222) ----------
+#
+# Owner, 11 December 2026: "do you think this could be our last build". The boot files sit outside the slots, so before
+# P222 they never changed after the stick was written. Microsoft's 2011 UEFI CA, which signed the shim in use, expired
+# in 2026, and Debian revokes grub versions after flaws (SBAT): both mean new boot files. Each update now carries them
+# as a set (boot.tar, kept in the slot). Once that version has started well:
+#   - the new menu is written into EFI/thinclient/boot/next/ and tried at the next starts (the first menu file, the
+#     loader, counts the tries and falls back to current/ by itself, as a slot falls back);
+#   - a new shim, grub or MokManager is put in only if this PC's firmware would start it: signed by a key in the
+#     firmware's db (Secure Boot on), not in its dbx, and not older than its SBAT level; grub signed by the new
+#     shim's own Debian key. Else the binaries stay as they are and only the menu moves on;
+#   - when a start from next/ worked (tc_boot=next), next/ becomes current/, the set before becomes prev/, and the
+#     binaries are swapped one by one (a new copy beside the old, synced, then renamed over it), the old ones kept
+#     in prev/.
+# On a desktop (tc_route=desktop) the same happens on the PC's own EFI partition, in our folders only
+# (\EFI\thinclient and our \EFI\debian\grub.cfg); the state is TC_DATA's grubenv. A stick or desktop made before
+# P222 has its menu as grub.cfg: at the first run that menu becomes current/ and the loader takes its place.
+
+BOOT_TAR = 'boot.tar'
+BOOT_MAX = 64 * 1024 * 1024
+BOOT_NAMES = ('SHA256SUMS', 'shimx64.efi', 'mmx64.efi', 'grubx64.efi', 'menu.cfg', 'loader.cfg', 'desktop-loader.cfg',
+              'desktop-menu.cfg', 'version')
+BIOS_MODULES = 'EFI/debian/i386-pc'   # P221: where core.img's prefix (/EFI/debian) finds grub's BIOS modules
+BIOS_NAME = re.compile(r'^i386-pc/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')   # P221's BIOS loader, when the set carries one
+BINARIES = ('mmx64.efi', 'grubx64.efi', 'shimx64.efi')   # the order they are swapped in: shim, the first stage, last
+STICK_BINARY = {'shimx64.efi': 'EFI/BOOT/BOOTX64.EFI', 'mmx64.efi': 'EFI/BOOT/mmx64.efi',
+                'grubx64.efi': 'EFI/BOOT/grubx64.efi'}
+DESKTOP_BINARY = {name: f'EFI/thinclient/{name}' for name in BINARIES}
+STICK_LOADER = ('EFI/debian/grub.cfg', 'EFI/BOOT/grub.cfg')
+DESKTOP_LOADER = ('EFI/debian/grub.cfg',)
+SETS = 'EFI/thinclient/boot'
+LOADER_MARK = {'stick': '# thinclient-stick-loader', 'desktop': '# thinclient-desktop loader'}
+DESKTOP_MARK = '# thinclient-desktop'   # the installers' mark on the first line of our \EFI\debian\grub.cfg
+ESP_TYPE = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b'
+BIOS_BOOT_TYPE = '21686148-6449-6e6f-744e-656564454649'
+EFIVARS = os.environ.get('THINCLIENT_EFIVARS', '/sys/firmware/efi/efivars')
+GLOBAL = '8be4df61-93ca-11d2-aa0d-00e098032b8c'
+IMAGE_DB = 'd719b2cb-3d3a-4596-a3bc-dad00e67656f'
+SHIM_LOCK = '605dab50-e046-4300-abb6-3dd810dd8b23'
+CERT_X509 = bytes.fromhex('a159c0a5e494a74a87b5ab155c2bf072')
+CERT_SHA256 = bytes.fromhex('2616c4c14c509240aca941f936934328')
+
+
+def boot_entry_ok(entry):
+    return (isinstance(entry, dict) and entry.get('name') == BOOT_TAR and isinstance(entry.get('size'), int)
+            and not isinstance(entry.get('size'), bool) and 0 < entry['size'] <= BOOT_MAX
+            and isinstance(entry.get('sha256'), str) and bool(SHA256.match(entry['sha256'])))
+
+
+def boot_members(path):
+    """The boot set's files, checked: known names only, every file as its SHA256SUMS says."""
+    import tarfile
+    out = {}
+    with tarfile.open(path, 'r:') as archive:
+        for member in archive.getmembers():
+            name = member.name[2:] if member.name.startswith('./') else member.name
+            if member.isdir():
+                continue
+            if not member.isfile() or (name not in BOOT_NAMES and not BIOS_NAME.match(name)):
+                raise ValueError(f'the boot set holds an unexpected entry: {member.name!r}')
+            out[name] = archive.extractfile(member).read()
+    for name in BOOT_NAMES:
+        if name not in out:
+            raise ValueError(f'the boot set has no {name}')
+    listed = {}
+    for line in out['SHA256SUMS'].decode('ascii', 'replace').splitlines():
+        digest, _, rel = line.strip().partition(' ')
+        if rel:
+            listed[rel.lstrip(' *')] = digest.lower()
+    for name, blob in out.items():
+        if name != 'SHA256SUMS' and listed.get(name) != hashlib.sha256(blob).hexdigest():
+            raise ValueError(f'{name} does not match the boot set\'s SHA256SUMS')
+    return out
+
+
+def safe_write(path, blob):
+    """A new copy beside the old one, synced, then renamed over it: the old file stays whole until the rename."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    new = path + '.new'
+    with open(new, 'wb') as handle:
+        handle.write(blob)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(new, path)
+    with contextlib.suppress(OSError):
+        folder = os.open(os.path.dirname(path), os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+
+
+def read_or_empty(path):
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read()
+    except OSError:
+        return b''
+
+
+# -- what the firmware would start --
+
+def pe_sections(blob):
+    """The sections of a PE file (an EFI program): name -> bytes."""
+    import struct
+    if blob[:2] != b'MZ':
+        raise ValueError('not an EFI program')
+    pe = struct.unpack_from('<I', blob, 0x3c)[0]
+    if blob[pe:pe + 4] != b'PE\0\0':
+        raise ValueError('not an EFI program')
+    count, optional = struct.unpack_from('<H', blob, pe + 6)[0], struct.unpack_from('<H', blob, pe + 20)[0]
+    symbols, symbol_count = struct.unpack_from('<II', blob, pe + 12)
+    strings = symbols + 18 * symbol_count   # names longer than 8 bytes ("/4") point into the COFF string table
+    table = pe + 24 + optional
+    out = {}
+    for i in range(count):
+        entry = table + 40 * i
+        name = blob[entry:entry + 8].rstrip(b'\0').decode('ascii', 'replace')
+        if name.startswith('/') and name[1:].isdigit() and symbols:
+            start = strings + int(name[1:])
+            name = blob[start:blob.index(b'\0', start)].decode('ascii', 'replace')
+        size, offset = struct.unpack_from('<II', blob, entry + 16)
+        virtual = struct.unpack_from('<I', blob, entry + 8)[0]
+        out[name] = blob[offset:offset + min(size, virtual or size)]
+    return out
+
+
+def sbat_of(blob):
+    """component -> generation from a program's .sbat section (empty when it has none)."""
+    out = {}
+    text = pe_sections(blob).get('.sbat', b'').split(b'\0')[0].decode('ascii', 'replace')
+    for line in text.splitlines():
+        parts = line.split(',')
+        if len(parts) >= 2 and parts[1].strip().isdigit():
+            out[parts[0].strip()] = int(parts[1])
+    return out
+
+
+def efivar(name, guid):
+    data = read_or_empty(os.path.join(EFIVARS, f'{name}-{guid}'))
+    return data[4:] if len(data) > 4 else b''   # the first four bytes are the variable's attributes
+
+
+def secure_boot_on():
+    data = efivar('SecureBoot', GLOBAL)
+    return bool(data) and data[-1] == 1
+
+
+def sbat_level():
+    """The firmware's SBAT level (what shim keeps there): component -> lowest generation still allowed."""
+    out = {}
+    for line in efivar('SbatLevelRT', SHIM_LOCK).decode('ascii', 'replace').split('\0')[0].splitlines():
+        parts = line.split(',')
+        if len(parts) >= 2 and parts[1].strip().isdigit() and parts[0] != 'sbat':
+            out[parts[0].strip()] = int(parts[1])
+    return out
+
+
+def signature_lists(data):
+    """(type GUID bytes, payload) for each entry of an EFI signature list (db, dbx)."""
+    import struct
+    at = 0
+    while at + 28 <= len(data):
+        kind = data[at:at + 16]
+        total, header, size = struct.unpack_from('<III', data, at + 16)
+        if total < 28 or size < 16 or at + total > len(data):
+            return
+        body = at + 28 + header
+        while body + size <= at + total:
+            yield kind, data[body + 16:body + size]   # each entry: its owner's GUID, then the certificate or hash
+            body += size
+        at += total
+
+
+def authenticode_sha256(blob):
+    """The SHA-256 the firmware compares with dbx: the PE file without its checksum, its certificate table entry and
+    the certificates."""
+    import struct
+    pe = struct.unpack_from('<I', blob, 0x3c)[0]
+    optional = pe + 24
+    magic = struct.unpack_from('<H', blob, optional)[0]
+    checksum = optional + 64
+    directory = optional + (144 if magic == 0x20b else 128) + 8 * 4   # the certificate table entry
+    cert_offset, cert_size = struct.unpack_from('<II', blob, directory)
+    headers = struct.unpack_from('<I', blob, optional + 60)[0]
+    digest = hashlib.sha256()
+    digest.update(blob[:checksum])
+    digest.update(blob[checksum + 4:directory])
+    digest.update(blob[directory + 8:headers])
+    count, size_optional = struct.unpack_from('<H', blob, pe + 6)[0], struct.unpack_from('<H', blob, pe + 20)[0]
+    table = pe + 24 + size_optional
+    sections = sorted((struct.unpack_from('<II', blob, table + 40 * i + 16)[::-1] for i in range(count)))
+    done = headers
+    for offset, size in sections:
+        if size:
+            digest.update(blob[offset:offset + size])
+            done = max(done, offset + size)
+    end = cert_offset if cert_size else len(blob)
+    if end > done:
+        digest.update(blob[done:end])
+    return digest.digest()
+
+
+def vendor_cert(shim):
+    """The Debian key built into a shim (.vendor_cert): the key that grub and MokManager are signed with."""
+    import struct
+    section = pe_sections(shim).get('.vendor_cert', b'')
+    if len(section) < 16:
+        return b''
+    size, _dbx, offset, _dbx_offset = struct.unpack_from('<IIII', section, 0)
+    return section[offset:offset + size]
+
+
+def signed_by(blob, ders):
+    """True when sbverify accepts the program's signature with one of the certificates (DER)."""
+    import ssl
+    if not shutil.which('sbverify'):
+        return False
+    with tempfile.TemporaryDirectory() as work:
+        program = os.path.join(work, 'program.efi')
+        with open(program, 'wb') as handle:
+            handle.write(blob)
+        for i, der in enumerate(ders):
+            pem = os.path.join(work, f'{i}.pem')
+            try:
+                text = ssl.DER_cert_to_PEM_cert(der)
+            except ValueError:
+                continue
+            with open(pem, 'w', encoding='ascii') as handle:
+                handle.write(text)
+            if subprocess.run(['sbverify', '--cert', pem, program], capture_output=True).returncode == 0:
+                return True
+    return False
+
+
+def binaries_ok(new, live):
+    """'' when this PC's firmware would start the new shim, grub and MokManager; else the reason they are kept."""
+    changed = [n for n in BINARIES if new.get(n) and new[n] != live.get(n)]
+    if not changed:
+        return ''
+    level = sbat_level()
+    for name in changed:
+        try:
+            have = sbat_of(new[name])
+        except (ValueError, IndexError) as exc:
+            return f'{name} is not a readable EFI program ({exc})'
+        for component, generation in have.items():
+            if component in level and generation < level[component]:
+                return f'{name}: {component} generation {generation} is revoked on this PC (level {level[component]})'
+    shim = new['shimx64.efi']
+    try:
+        # grub and MokManager must be signed by the new shim's own Debian key on every PC (P221: also when this start
+        # came the BIOS way or with Secure Boot off, since the stick may later start a UEFI PC that checks them).
+        debian = vendor_cert(shim)
+        for name in ('grubx64.efi', 'mmx64.efi'):
+            if name in changed and not signed_by(new[name], [debian]):
+                return f'{name} is not signed by the new shim\'s key'
+        if not secure_boot_on():
+            return ''   # no db or dbx to check here; the signed update list vouched for the files
+        if 'shimx64.efi' in changed:
+            dbx = {payload for kind, payload in signature_lists(efivar('dbx', IMAGE_DB)) if kind == CERT_SHA256}
+            if authenticode_sha256(shim) in dbx:
+                return 'the new shim is revoked by this PC\'s firmware (dbx)'
+            db = [payload for kind, payload in signature_lists(efivar('db', IMAGE_DB)) if kind == CERT_X509]
+            if not signed_by(shim, db):
+                return 'this PC\'s firmware would not start the new shim (not signed by a key in its db)'
+    except (ValueError, IndexError) as exc:
+        return f'the boot files could not be checked ({exc})'
+    return ''
+
+
+# -- where the boot files are --
+
+@contextlib.contextmanager
+def boot_esp():
+    """(folder, kind): the stick's TC_EFI, or the desktop PC's own EFI partition (ours: it holds \\EFI\\thinclient)."""
+    if not desktop():
+        with mounted('TC_EFI') as folder:
+            yield folder, 'stick'
+        return
+    disk = '/dev/' + run(['lsblk', '-ndo', 'PKNAME', os.path.realpath(data_device())]).stdout.strip()
+    for child in lsblk(disk).get('children') or []:
+        if (child.get('parttype') or '').lower() != ESP_TYPE:
+            continue
+        with mounted_device(child['path']) as folder:
+            if os.path.isfile(os.path.join(folder, DESKTOP_BINARY['shimx64.efi'])):
+                yield folder, 'desktop'
+                return
+    raise RuntimeError('the EFI partition with the thin client\'s boot files was not found')
+
+
+def set_files(members, kind):
+    """The files of one boot set as they lie in EFI/thinclient/boot/<set>/ (the desktop's with this PC's ID)."""
+    if kind == 'stick':
+        menu = members['menu.cfg']
+    else:
+        menu = members['desktop-menu.cfg'].replace(b'@DATA_UUID@', cmdline_value('tc_data').encode())
+    out = {'menu.cfg': menu, 'version': members['version']}
+    out.update({name: members[name] for name in BINARIES})
+    out['loader.cfg'] = loader_of(members, kind)
+    out.update({name: blob for name, blob in members.items() if BIOS_NAME.match(name)})
+    return out
+
+
+def loader_of(members, kind):
+    if kind == 'stick':
+        return members['loader.cfg']
+    return members['desktop-loader.cfg'].replace(b'@DATA_UUID@', cmdline_value('tc_data').encode())
+
+
+def migrate(esp, kind, members):
+    """A stick or desktop from before P222: its menu is grub.cfg. That menu becomes current/ and the loader takes its
+    place (one small file, written beside and renamed over). Nothing to do when the loader is there."""
+    loader_paths = STICK_LOADER if kind == 'stick' else DESKTOP_LOADER
+    first = read_or_empty(os.path.join(esp, loader_paths[0]))
+    if first.startswith(LOADER_MARK[kind].encode()):
+        return False
+    if kind == 'desktop' and not first.startswith(DESKTOP_MARK.encode()):
+        raise RuntimeError('\\EFI\\debian\\grub.cfg is not the thin client\'s menu: not touched')
+    current = os.path.join(esp, SETS, 'current')
+    if not os.path.isfile(os.path.join(current, 'menu.cfg')):
+        safe_write(os.path.join(current, 'menu.cfg'), first)
+        safe_write(os.path.join(current, 'version'), b'before-P222\n')
+    for rel in loader_paths:
+        safe_write(os.path.join(esp, rel), loader_of(members, kind))
+    print('boot files: the menu moved to EFI/thinclient/boot/current; the loader is in place')
+    return True
+
+
+def boot():
+    """Write the good slot's boot set as next/ (a trial) when it is newer than current/; safe to run at every start."""
+    slot = my_slot()
+    if not slot:
+        return 0
+    with mounted(state_label(), rw=False) as folder:
+        state = read_state(state_path(folder))
+    if state.get('trial') or state.get('slot', 'A') != slot:
+        return 0   # only from the good slot, never from a trial
+    with slot_folder(slot) as slot_dir:
+        bundle = os.path.join(slot_dir, BOOT_TAR)
+        if not os.path.isfile(bundle):
+            print('boot files: this slot carries no boot set (an update from before P222); nothing to do')
+            return 0
+        members = boot_members(bundle)
+    version = members['version'].decode('ascii', 'replace').strip()
+    if not VERSION.match(version):
+        print('boot files: the boot set has no proper version; not used', file=sys.stderr)
+        return 3
+    if desktop() and not UUID.match(cmdline_value('tc_data')):
+        print('boot files: this desktop was started without its TC_DATA ID; nothing done', file=sys.stderr)
+        return 0
+    with boot_esp() as (esp, kind):
+        migrate(esp, kind, members)
+        sets = os.path.join(esp, SETS)
+        nxt = os.path.join(sets, 'next')
+        with mounted(state_label()) as folder:
+            state = read_state(state_path(folder))
+            if state.get('boot_trial'):
+                return 0   # a trial of new boot files is running: wait for it
+            if os.path.isdir(nxt):   # a trial that never got the good mark: those boot files failed on this PC
+                failed = read_or_empty(os.path.join(nxt, 'version')).decode('ascii', 'replace').strip()
+                shutil.rmtree(nxt)
+                if failed:
+                    state['boot_failed'] = failed
+                    write_state(state_path(folder), state)
+                    print(f'boot files {failed} did not start on this PC: kept the boot files before them',
+                          file=sys.stderr)
+        current = read_or_empty(os.path.join(sets, 'current', 'version')).decode('ascii', 'replace').strip()
+        if version in (current, state.get('boot_failed')):
+            return 0
+        files = set_files(members, kind)
+        binaries = STICK_BINARY if kind == 'stick' else DESKTOP_BINARY
+        live = {name: read_or_empty(os.path.join(esp, rel)) for name, rel in binaries.items()}
+        reason = binaries_ok(files, live)
+        if reason:
+            print(f'boot files: shim and grub kept as they are: {reason}', file=sys.stderr)
+            for name in BINARIES:
+                files.pop(name)
+        staging = nxt + '.new'
+        if os.path.isdir(staging):
+            shutil.rmtree(staging)
+        for name, blob in files.items():
+            write_file(os.path.join(staging, name), blob)
+        for name, blob in files.items():
+            if read_or_empty(os.path.join(staging, name)) != blob:
+                shutil.rmtree(staging)
+                print(f'boot files: {name} did not read back as written; not used', file=sys.stderr)
+                return 3
+        os.rename(staging, nxt)
+        subprocess.run(['sync'])
+        with mounted(state_label()) as folder:
+            state = read_state(state_path(folder))
+            state.update(boot_trial=version, boot_tries='2')
+            write_state(state_path(folder), state)
+    print(f'boot files {version} written; tried at the next start' + (' (menu only)' if reason else ''))
+    return 0
+
+
+def promote():
+    """The start from next/ worked: its binaries go in (each beside the old, then renamed over it), next/ becomes
+    current/ and the set before becomes prev/."""
+    with boot_esp() as (esp, kind):
+        sets = os.path.join(esp, SETS)
+        nxt, cur, prev = (os.path.join(sets, n) for n in ('next', 'current', 'prev'))
+        if not os.path.isdir(nxt):
+            return
+        binaries = STICK_BINARY if kind == 'stick' else DESKTOP_BINARY
+        loader_paths = STICK_LOADER if kind == 'stick' else DESKTOP_LOADER
+        kept = {}
+        for name in BINARIES:
+            blob = read_or_empty(os.path.join(nxt, name))
+            target = os.path.join(esp, binaries[name])
+            old = read_or_empty(target)
+            if blob and blob != old:
+                kept[name] = old
+                safe_write(target, blob)
+        loader = read_or_empty(os.path.join(nxt, 'loader.cfg'))
+        if loader:
+            for rel in loader_paths:
+                if read_or_empty(os.path.join(esp, rel)) != loader:
+                    safe_write(os.path.join(esp, rel), loader)
+        bios_loader(nxt, kind)
+        if os.path.isdir(prev):
+            shutil.rmtree(prev)
+        if os.path.isdir(cur):
+            os.rename(cur, prev)
+        for name, blob in kept.items():   # the binaries before, kept with the set before
+            write_file(os.path.join(prev, name), blob)
+        os.rename(nxt, cur)
+        subprocess.run(['sync'])
+        version = read_or_empty(os.path.join(cur, 'version')).decode('ascii', 'replace').strip()
+        print(f'boot files {version} are now the current set' + (f" ({', '.join(kept)} replaced)" if kept else ''))
+
+
+def bios_loader(set_dir, kind):
+    """P221's hook: a set that carries i386-pc/core.img brings the stick's BIOS loader up to date too. grub's BIOS
+    modules go into TC_EFI/EFI/debian/i386-pc, where core.img's prefix (/EFI/debian) looks for them (a new folder beside
+    the old, renamed over it); then core.img into the BIOS boot partition, written whole and read back. It already
+    carries the list of its own sectors, which never move (the partition always starts at sector 34), so the MBR's
+    start code stays as it is. core.img holds everything a start needs (disk, GPT, FAT, search, the menu, linux), so
+    a stop between the two steps still starts. A stick only; nothing to do when the set has no BIOS loader."""
+    core = read_or_empty(os.path.join(set_dir, 'i386-pc', 'core.img'))
+    if kind != 'stick' or not core:
+        return
+    disk = stick_disk(my_slot())
+    parts = [c for c in lsblk(disk).get('children') or [] if (c.get('parttype') or '').lower() == BIOS_BOOT_TYPE]
+    if len(parts) != 1:
+        print('boot files: no BIOS boot partition on this stick; the BIOS loader is not refreshed', file=sys.stderr)
+        return
+    device = parts[0]['path']
+    if len(core) > int(parts[0].get('size') or 0):
+        print('boot files: the new BIOS loader is larger than its partition; not written', file=sys.stderr)
+        return
+    with mounted('TC_EFI') as efi:
+        modules = os.path.join(efi, BIOS_MODULES)
+        staging = modules + '.new'
+        if os.path.isdir(staging):
+            shutil.rmtree(staging)
+        for name in os.listdir(os.path.join(set_dir, 'i386-pc')):
+            if name != 'core.img':
+                write_file(os.path.join(staging, name), read_or_empty(os.path.join(set_dir, 'i386-pc', name)))
+        if os.path.isdir(modules):
+            os.rename(modules, modules + '.old')
+        os.rename(staging, modules)
+        shutil.rmtree(modules + '.old', ignore_errors=True)
+        subprocess.run(['sync'])
+    with open(device, 'r+b') as handle:
+        if handle.read(len(core)) != core:
+            handle.seek(0)
+            handle.write(core)
+            handle.flush()
+            os.fsync(handle.fileno())
+            handle.seek(0)
+            if handle.read(len(core)) != core:
+                raise RuntimeError('the BIOS loader did not read back as written')
+
+
 def status():
     slot = my_slot()
-    print('not started from a stick' if not slot else f'running slot {slot}')
+    print('not started from a stick or a desktop slot' if not slot else
+          f"running {'desktop' if desktop() else 'stick'} slot {slot}")
     if slot:
-        with mounted('TC_EFI', rw=False) as efi:
+        with mounted(state_label(), rw=False) as efi:
             print(read_state(state_path(efi)))
+        check = verify_result()
+        print('image check at start: ' + (f"{check.get('result', '')} ({check.get('seconds', '?')} s)" if check
+                                          else 'did not run (a system from before P221)'))
     return 0
 
 
 def main(argv):
-    commands = {'good': good, 'update': update, 'status': status}
+    commands = {'good': good, 'update': update, 'status': status, 'install': install, 'menu': menu, 'boot': boot}
     if len(argv) == 2 and argv[1] in commands:
         return commands[argv[1]]()
     print(__doc__.split('\n\n')[0], file=sys.stderr)

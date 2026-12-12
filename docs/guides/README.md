@@ -31,6 +31,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Leavers](leavers.md) | Closing every way in when someone leaves |
 | [The backup door](backup-door.md) | Getting in when single sign-on is down |
 | [The private network](private-network.md) | Headscale, the control server for phones, thin clients and admin tools (trial, not on production) |
+| [The Admin board](admin-board.md) | The administrator's first page, a gear in the Desk menu: alerts, what reports, device totals, tool links (read only) |
 | [The Desk](desk-portal.md) | The way in, the top bar, and signing out |
 
 **Field attendance and the phone app** (on #218's line until it merges)
@@ -56,6 +57,8 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Cameras](cameras.md) | Recording and watching through the business system |
 | [Insights and the front page](insights-and-website.md) | Reports and the company front page |
 | [Thin clients](thin-clients.md) | Diskless office PCs that start from the network into one full-screen browser |
+| [The Web app on thin clients](thin-client-web.md) | Government sites in a separate window beside the Desk; files from Drive; downloads saved to Drive (P219) |
+| [The "thin client only" group](thin-client-only.md) | Members sign in only on our thin clients, through the sign-in gate (P193) |
 | [Files and links](files-and-links.md) | Drive as the one home, and links that expire: our own link page, files in chat and a project's Drive space in the app are built (server side), the rest is planned (P181, P182, P73, P74) |
 
 **Files, approvals and contacts (planned, 4 December 2026)**

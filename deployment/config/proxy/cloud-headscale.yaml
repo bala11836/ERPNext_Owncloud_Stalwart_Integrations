@@ -4,6 +4,10 @@
 # server address, 192.0.2.10:8085 the profile's bind address and port, letsencrypt the profile's certificate resolver.
 # Phones and thin clients reach it over the internet (their first join), so it is on the public https entry point;
 # what a node may reach is decided by Headscale's own policy, not here. Register entry PROXY-8.
+# P194 (owner, 7 December 2026): the thin clients' signed settings file is served on the same name, under
+# /thinclient/settings/ only, by integrations/headscale/settings.compose.yml (port 8086). The lines between the
+# settings markers are kept only when the profile names settings_port. The same server and route carry the sticks'
+# signed updates under /thinclient/updates/ (owner, 9 December 2026).
 http:
   routers:
     cloud-headscale-https:
@@ -12,6 +16,28 @@ http:
       service: cloud-headscale
       tls:
         certResolver: letsencrypt
+    # __SETTINGS_ROUTER_BEGIN__
+    cloud-headscale-thinclient-settings:
+      rule: Host(`vpn.example.com`) && (PathPrefix(`/thinclient/settings/`) || PathPrefix(`/thinclient/updates/`))
+      entryPoints: [https]
+      priority: 1000
+      service: cloud-headscale-thinclient-settings
+      tls:
+        certResolver: letsencrypt
+    # __SETTINGS_ROUTER_END__
+    # The thin clients' support reports (owner, 10 December 2026): an HTTP PUT of one text file per node to the same
+    # settings server, accepted only from the sign-in gate's internal address (reports_from), so only an approved thin
+    # client on the private network can send one. Kept only when the profile names settings_port and reports_from.
+    # __REPORTS_ROUTER_BEGIN__
+    cloud-headscale-thinclient-reports:
+      rule: Host(`vpn.example.com`) && PathPrefix(`/thinclient/reports/`)
+      entryPoints: [https]
+      priority: 1001
+      middlewares: [cloud-headscale-reports-from-gate]
+      service: cloud-headscale-thinclient-settings
+      tls:
+        certResolver: letsencrypt
+    # __REPORTS_ROUTER_END__
     # P11: the name's own certificate through the HTTP challenge; the priority is above every port-80 route for it.
     cloud-headscale-acme-validation:
       rule: Host(`vpn.example.com`) && PathPrefix(`/.well-known/acme-challenge/`)
@@ -24,3 +50,16 @@ http:
         passHostHeader: true
         servers:
           - url: http://192.0.2.10:8085
+    # __SETTINGS_SERVICE_BEGIN__
+    cloud-headscale-thinclient-settings:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://192.0.2.10:8086
+    # __SETTINGS_SERVICE_END__
+  # __REPORTS_MIDDLEWARE_BEGIN__
+  middlewares:
+    cloud-headscale-reports-from-gate:
+      ipAllowList:
+        sourceRange: [192.0.2.250/32]
+  # __REPORTS_MIDDLEWARE_END__

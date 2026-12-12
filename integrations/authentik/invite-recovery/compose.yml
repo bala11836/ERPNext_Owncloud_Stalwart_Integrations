@@ -1,6 +1,6 @@
 services:
   invitations:
-    image: nginx@sha256:6437a63b5c529f0e06162b3f593c0154cff6fa2ea0f94fd7c27928cb399e022d
+    image: nginx@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
     container_name: cloud-invitations
     user: "101:101"
     entrypoint: ["nginx", "-g", "daemon off;"]

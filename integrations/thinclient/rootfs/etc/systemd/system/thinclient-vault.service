@@ -1,0 +1,27 @@
+# The stick's vault (sealed to this PC's TPM 2.0, or bound to its hardware fingerprint), opened at the start so the
+# Wi-Fi page can put back the networks kept there before the network is up (owner, 8 December 2026). The private
+# network's node uses the same vault afterwards (its own prepare step finds it already open).
+# It starts after thinclient-settings.service (P203, 10 December 2026): with a settings address the private-network
+# settings (tailnet.json, the condition below) are written at start by that service, not built into the image.
+# Before, the condition was checked first and failed, the vault stayed shut until the node's own prepare step, and
+# a saved network was put back too late: the Wi-Fi page showed although the network was saved (owner's laptop).
+[Unit]
+Description=Thin client: open the stick's vault
+DefaultDependencies=no
+After=local-fs.target systemd-udev-settle.service systemd-udev-trigger.service thinclient-settings.service
+Wants=systemd-udev-trigger.service
+Before=thinclient-wifi-restore.service thinclient-wifi.service thinclient-tailscaled.service
+ConditionPathExists=/etc/thinclient/tailnet.json
+# Never in the stick's install mode (P218): it must not open the stick's vault or use its identity.
+ConditionKernelCommandLine=!tc_mode=install
+ConditionKernelCommandLine=!tc_mode=remove
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecCondition=/usr/local/sbin/thinclient-tailnet enabled
+ExecStart=/usr/local/sbin/thinclient-tailnet prepare
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

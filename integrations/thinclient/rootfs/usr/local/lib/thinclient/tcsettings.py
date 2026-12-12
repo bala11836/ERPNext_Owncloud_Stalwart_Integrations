@@ -1,0 +1,776 @@
+"""The thin client's operational settings, from a signed file (P194; owner, 7 December 2026).
+
+The image holds no operational values. It carries only the address of one settings file and the public key that signs
+it (/etc/thinclient/settings-source.json and /etc/thinclient/settings-keyring.gpg). The Desk address, the hosts the
+browser may open, the printers, the private network's control server, the support-screen consent rules, the update
+address and the like are in that file. It is fetched at every start and every few minutes (a pull: a thin client
+behind a branch router cannot take a push), and applied only when gpgv accepts its signature with the keyring built
+into the image. The last good copy is kept (on the stick or the desktop's TC_DATA partition when there is one), so a
+missing or bad file never locks a branch out, and an older file (a lower serial) is never applied over a newer one.
+The per-device network key is never in the file.
+
+Every setting has a default (DEFAULTS) and a range checked in code (check). This module is used inside the image
+(thinclient-settings) and at build and signing time (integrations/thinclient/thinclient.py, sign_settings.py), so
+the same rules apply everywhere. Written with AI assistance (Claude).
+"""
+import copy
+import ipaddress
+import json
+import os
+import re
+import shlex
+import subprocess
+import tempfile
+from urllib.parse import urlsplit
+
+DEFAULTS = {
+    'serial': 0,                     # raised by the signing tool at every signature; an older file is never applied
+    'desk_url': '',                  # the Desk, https://; '' = no Desk yet (the kiosk shows a waiting page)
+    'allowed_hosts': [],             # empty: the Desk's domain and its subdomains
+    'language': 'en-US',
+    'keyboard_layout': 'us',
+    'display_scale': 1.0,
+    'silent_printing': False,
+    'printers': [],
+    'default_printer': '',           # empty: the first printer
+    'printer_retry_seconds': 60,
+    'update_url': '',                # the stick's update address (https folder with latest.json); '' = no updates
+    'update_max_kbps': 512,
+    'boot_server': '',               # retired (network boot, 7 December 2026): accepted and ignored so an earlier signed file still passes
+    'tailnet': {
+        'login_server': '',          # the control server (Headscale), https://; '' = the node never joins
+        'hostname_prefix': 'thinclient',
+        'vnc_port': 5900,
+        # P193 (owner, 9 December 2026): the "thin client only" group signs in only through our thin clients. Once
+        # the node has joined, these sign-in host names are sent to the sign-in gate's private address (the hosts
+        # file), so the sign-in service sees the request come through the gate. '' and [] = off.
+        'signin_address': '',        # the sign-in gate's private-network IPv4 address
+        'signin_hosts': [],          # the sign-in host names (e.g. the single sign-on host), at most 10
+    },
+    'support': {
+        'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
+        'max_session_minutes': 60,       # a support session ends by itself after this
+        # How often the thin client sends its support report (the Wi-Fi start note and its own services' log since
+        # this start) to the settings server, through the sign-in gate (owner, 10 December 2026: the HP's Wi-Fi log was
+        # out of reach). 0 = never. Sent only when the gate is set (tailnet.signin_address).
+        'report_minutes': 60,
+    },
+    'settings_interval_minutes': 5,  # how often the thin client fetches this file again
+    # The first screen at every start (owner, 7 December 2026): the logo comes together from small square tiles, then
+    # the Desk opens. The logo is not in the image: it is published next to this file (logo.svg or logo.png) and this
+    # file carries its SHA-256, so it is changed like any other setting. '' = the logo built into the image (ours).
+    'start_screen': {
+        'logo': '',                  # '' (built in), 'logo.svg' or 'logo.png' (next to the settings file)
+        'logo_sha256': '',           # the logo file's SHA-256 (64 hex digits); required with a logo
+        # owner, 8 December 2026: "60 lines, flip left to right" (replaces the 12 by 12 tiles of 7 December)
+        'style': 'flip',             # 'flip': vertical lines flip in from left to right; 'tiles': square tiles
+        'grid': 60,                  # flip: how many lines; tiles: tiles per side (at most 24)
+        'seconds': 4,                # how long the logo takes to come together
+        # P207 (owner, 10 December 2026): "make it stay always but reverse the animation 2nd time": the start screen
+        # stays until the next page, and the lines go over the logo again, left to right, then right to left, ...
+        'repeat': 'alternate',       # 'alternate' or 'once' (the logo comes together once and stays)
+    },
+    # P218 (owner, 10 December 2026): the office desktop's boot menu, which lists every system the PC has. How long it
+    # waits, and which line starts when nobody chooses: 'thinclient', or 'other' (the first other system found, Windows
+    # when there is one). Written into the desktop's TC_DATA/grubenv, where the menu reads it at the next start.
+    'boot_menu': {
+        'seconds': 5,                # 1 to 30
+        'default': 'thinclient',     # 'thinclient' or 'other'
+    },
+    # P219 (owner, 10 December 2026): the "Web" app, a second, sandboxed browser for a short list of outside sites
+    # (government portals and their payment pages), opened from the Desk bar. Off while the list of sites is empty, so
+    # an image or a signed file without sites behaves as before. The group is left out of the signed file while it
+    # holds only defaults (thinclient.leave_out_defaults), so images built before P219 still take the file.
+    'web': {
+        # The sites: [{id, name, url, hosts, icon}]. id: a short name (a-z, 0-9, -); name: the tile's text; url: the
+        # https address the tile opens; hosts: the host names the site may open, each with its subdomains (default:
+        # the url's host); icon: '' (the Desk draws the first letter) or an inline image, a data:image/... address
+        # of at most 16 KB (the Desk cannot load an image from this machine or from the site).
+        'sites': [],
+        'idle_minutes': 15,          # no key or mouse input in the Web window for this long: saved, then wiped
+        'save_seconds': 60,          # after the idle time, how long the Desk has to save downloads before the wipe
+        'handover_mb': 256,          # the handover folder's size in memory (files from Drive and downloads)
+        'memory_max_mb': 1200,       # the Web browser's memory ceiling, so it can never push the Desk out
+        'ports': [80, 443],          # the outside ports the Web browser may reach (443 also over UDP, for HTTP/3)
+        'pdf_download': True,        # PDFs are downloaded (and saved to Drive), not opened in the browser
+    },
+}
+LIMITS = {
+    'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
+    'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
+    'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
+    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (1, 30),
+    'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
+    'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
+    'web.ports': (1, 10), 'web.port': (1, 65535),
+}
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web')
+MENU_DEFAULTS = ('thinclient', 'other')
+LOGO_NAMES = ('logo.svg', 'logo.png')
+LOGO_MAX_BYTES = 2 * 1024 * 1024
+SHA256 = re.compile(r'^[0-9a-f]{64}$')
+PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings and the logo in force
+START_PAGE = 'file://' + PAGES_DIR + '/start.html'
+TAILNET_RESERVED_PORTS = {41641}
+HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
+HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
+PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
+PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
+LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
+LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
+HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
+UNSAFE = set(' "\'\\<>`$')
+# The consent extension's fixed identity (its public key is in the extension's manifest).
+CONSENT_EXTENSION_ID = 'oeamfjpiepmaannnpmndjggndklooipa'
+CONSENT_EXTENSION_DIR = '/usr/share/thinclient/consent-extension'
+# P219: the Web app. Its browser runs as the user tcweb in its own sandbox, which sees WEB_ETC in place of the kiosk's
+# policy folder; its pages and its extension are in the image.
+WEB_EXTENSION_ID = 'lhoaaknafkhmaobgejemdbnnmagkahfd'
+WEB_EXTENSION_DIR = '/usr/share/thinclient/web-extension'
+WEB_PAGES_DIR = '/usr/share/thinclient/web'
+WEB_TILES = 'file://' + WEB_PAGES_DIR + '/tiles.html'
+WEB_ETC = '/etc/thinclient-web'
+WEB_HOME = '/home/tcweb'
+WEB_DOWNLOADS = WEB_HOME + '/Files'          # the handover folder, as the Web browser sees it
+WEB_DESK_MARKER = 'thinclient=1'            # the query parameter on the Desk's start address (the Desk side reads it)
+SITE_ID = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
+SITE_NAME = re.compile(r'^[\w][\w .,()&/-]{0,39}$')
+ICON = re.compile(r'^data:image/(png|svg\+xml|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$')
+ICON_MAX = 16 * 1024
+# The browser's own pages (P194, 11 December 2026). Since Chromium 147 the blocklist's "*" no longer covers them: on the
+# kiosk's Chromium 156, Ctrl+H, Ctrl+J, Ctrl+Shift+Delete and Ctrl+Shift+O opened history, downloads, "clear browsing
+# data" and bookmarks, and chrome://settings, policy and flags opened as well (checked on the test VM). Chromium 156
+# honours an entry per scheme; the pages the shortcuts and the menu open are also listed by name, so they stay blocked
+# if a later Chromium narrows the scheme entries as it narrowed "*".
+INTERNAL_SCHEMES = ['chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*']
+INTERNAL_PAGES = ['chrome://history', 'chrome://downloads', 'chrome://settings', 'chrome://bookmarks',
+                  'chrome://policy', 'chrome://flags', 'chrome://extensions', 'chrome://inspect', 'chrome://version',
+                  'chrome://about', 'chrome://chrome-urls', 'chrome://net-internals', 'chrome://task-manager',
+                  'chrome://newtab', 'chrome://password-manager', 'chrome://management']
+# The browser pages the kiosk itself needs: print preview, its preview pane and the PDF viewer (printing needs them).
+KIOSK_BROWSER_PAGES = ['chrome://print', 'chrome-untrusted://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai']
+
+
+class SettingsError(ValueError):
+    pass
+
+
+def host_ok(text):
+    """A host name or an IPv4 address."""
+    if not isinstance(text, str):
+        return False
+    try:
+        ipaddress.IPv4Address(text)
+        return True
+    except ValueError:
+        return bool(HOST.match(text.lower())) and not text.replace('.', '').isdigit()
+
+
+def is_ip(text):
+    try:
+        ipaddress.IPv4Address(text)
+        return True
+    except ValueError:
+        return False
+
+
+def plain_url(text, schemes=('https',), path_ok=True):
+    """A plain address: the scheme, a host, no user, no query, no shell or HTML characters."""
+    if not isinstance(text, str) or any(c in UNSAFE for c in text):
+        return False
+    u = urlsplit(text)
+    return (u.scheme in schemes and bool(u.hostname) and host_ok(u.hostname) and not u.username and not u.password
+            and not u.query and not u.fragment and (path_ok or u.path in ('', '/')))
+
+
+def in_tailnet_range(address):
+    """The shared range private networks use (100.64/10): first number 100, second 64 to 127."""
+    first, second = ipaddress.IPv4Address(address).packed[:2]
+    return first == 100 and 64 <= second <= 127
+
+
+def signin_errors(tn):
+    """P193: the sign-in gate's address (a private-network address) and the host names sent there, both or neither."""
+    errors, address, hosts = [], tn.get('signin_address', ''), tn.get('signin_hosts', [])
+    if not isinstance(hosts, list) or len(hosts) > LIMITS['signin_hosts'][1]:
+        return ['tailnet.signin_hosts: a list of at most 10 host names']
+    if address:
+        try:
+            ok = in_tailnet_range(address)
+        except (ValueError, TypeError):
+            ok = False
+        if not ok:
+            errors.append('tailnet.signin_address: a private-network address (100.64/10)')
+    if any(not isinstance(h, str) or is_ip(h) or not host_ok(h) for h in hosts):
+        errors.append('tailnet.signin_hosts: host names only, no addresses')
+    if bool(address) != bool(hosts):
+        errors.append('tailnet.signin_address and tailnet.signin_hosts go together')
+    return errors
+
+
+def _int(errors, name, value, key=None):
+    low, high = LIMITS[key or name]
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        errors.append(f'{name}: a whole number from {low} to {high}')
+
+
+def _list(errors, name, value):
+    low, high = LIMITS[name]
+    if not isinstance(value, list):
+        errors.append(f'{name} must be a list')
+        return False
+    if not low <= len(value) <= high:
+        errors.append(f'{name}: {low} to {high} entries')
+        return False
+    return True
+
+
+def merged(raw, ignored=None):
+    """The defaults with the file's values. A name this version does not know is refused, unless `ignored` is a list:
+    then it is left out and its name added there (P222, 11 December 2026: a thin client takes a signed file written
+    for a newer version; the signing tool and the profile check stay strict)."""
+    if not isinstance(raw, dict):
+        raise SettingsError('the settings must be a JSON object')
+    out = copy.deepcopy(DEFAULTS)
+    unknown = set(raw) - set(DEFAULTS) - {'_comment'}
+    if unknown and ignored is None:
+        raise SettingsError('unknown settings: ' + ', '.join(sorted(unknown)))
+    for key, value in raw.items():
+        if key == '_comment':
+            continue
+        if key in unknown:
+            ignored.append(key)
+            continue
+        if key in GROUPS:
+            if not isinstance(value, dict):
+                raise SettingsError(key + ' must be an object')
+            extra = set(value) - set(DEFAULTS[key])
+            if extra and ignored is None:
+                raise SettingsError(f'unknown {key} settings: ' + ', '.join(sorted(extra)))
+            if extra:
+                ignored.extend(f'{key}.{name}' for name in sorted(extra))
+            out[key].update({k: v for k, v in value.items() if k not in extra})
+        else:
+            out[key] = value
+    if ignored is not None:
+        ignored.sort()
+    return out
+
+
+def check(raw, ignored=None):
+    """Return the complete settings, or raise SettingsError listing every problem. With `ignored` (a list), names this
+    version does not know are left out and listed there instead of refused; every known value is checked as before."""
+    s = merged(raw, ignored)
+    errors = []
+    _int(errors, 'serial', s['serial'])
+    if s['desk_url'] and not plain_url(s['desk_url']):
+        errors.append('desk_url must be a plain https:// address')
+    if _list(errors, 'allowed_hosts', s['allowed_hosts']):
+        for h in s['allowed_hosts']:
+            if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
+                errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
+    if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
+        errors.append('language must look like en-US')
+    if not isinstance(s['keyboard_layout'], str) or not LAYOUT.match(s['keyboard_layout']):
+        errors.append('keyboard_layout must be an XKB layout such as us or de(nodeadkeys)')
+    scale = s['display_scale']
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not \
+            LIMITS['display_scale'][0] <= scale <= LIMITS['display_scale'][1]:
+        errors.append('display_scale: 0.5 to 3.0')
+    if not isinstance(s['silent_printing'], bool):
+        errors.append('silent_printing must be true or false')
+    names = []
+    if _list(errors, 'printers', s['printers']):
+        for i, p in enumerate(s['printers']):
+            if not isinstance(p, dict):
+                errors.append(f'printers[{i}] must be an object')
+                continue
+            extra = set(p) - {'name', 'address', 'path', 'description', 'location'}
+            if extra and ignored is None:
+                errors.append(f'printers[{i}]: unknown keys ' + ', '.join(sorted(extra)))
+            elif extra:
+                ignored.extend(f'printers[{i}].{name}' for name in sorted(extra))
+                for name in extra:
+                    del p[name]
+            name = p.get('name')
+            if not isinstance(name, str) or not PRINTER_NAME.match(name):
+                errors.append(f'printers[{i}].name: a letter, then letters, digits, - or _ (up to 32)')
+            elif name in names:
+                errors.append(f'printers[{i}].name: {name} is used twice')
+            else:
+                names.append(name)
+            if not host_ok(p.get('address')):
+                errors.append(f'printers[{i}].address must be a host name or IPv4 address')
+            p.setdefault('path', '/ipp/print')
+            if not isinstance(p['path'], str) or not PATH.match(p['path']):
+                errors.append(f'printers[{i}].path must start with / (default /ipp/print)')
+            for text in ('description', 'location'):
+                p.setdefault(text, '')
+                if not isinstance(p[text], str) or len(p[text]) > 80 or re.search(r'[^\w .,()/-]', p[text]):
+                    errors.append(f'printers[{i}].{text}: up to 80 letters, digits, spaces and .,()/-')
+    if s['default_printer'] and s['default_printer'] not in names:
+        errors.append('default_printer must be the name of one of the printers')
+    _int(errors, 'printer_retry_seconds', s['printer_retry_seconds'])
+    if s['update_url'] and not plain_url(s['update_url']):
+        errors.append('update_url must be a plain https:// folder address')
+    _int(errors, 'update_max_kbps', s['update_max_kbps'])
+    if s['boot_server'] and not host_ok(s['boot_server']):
+        errors.append('boot_server must be a host name or IPv4 address')
+    tn = s['tailnet']
+    if tn['login_server'] and not plain_url(tn['login_server'], path_ok=False):
+        errors.append('tailnet.login_server must be a plain https:// address (or "" for no join)')
+    if not isinstance(tn['hostname_prefix'], str) or not HOSTNAME_PREFIX.match(tn['hostname_prefix']):
+        errors.append('tailnet.hostname_prefix: a lower-case letter, then letters, digits or - (up to 31)')
+    _int(errors, 'tailnet.vnc_port', tn['vnc_port'], 'vnc_port')
+    if tn['vnc_port'] in TAILNET_RESERVED_PORTS:
+        errors.append('tailnet.vnc_port: not 41641')
+    errors.extend(signin_errors(tn))
+    _int(errors, 'support.consent_timeout_seconds', s['support']['consent_timeout_seconds'], 'consent_timeout_seconds')
+    _int(errors, 'support.max_session_minutes', s['support']['max_session_minutes'], 'max_session_minutes')
+    _int(errors, 'support.report_minutes', s['support']['report_minutes'], 'report_minutes')
+    _int(errors, 'settings_interval_minutes', s['settings_interval_minutes'])
+    ss = s['start_screen']
+    if ss['logo'] not in ('',) + LOGO_NAMES:
+        errors.append('start_screen.logo: "", "logo.svg" or "logo.png"')
+    if ss['logo'] and not (isinstance(ss['logo_sha256'], str) and SHA256.match(ss['logo_sha256'])):
+        errors.append("start_screen.logo_sha256: the logo file's SHA-256, 64 lower-case hex digits")
+    if not ss['logo'] and ss['logo_sha256']:
+        errors.append('start_screen.logo_sha256 without a logo')
+    if ss['style'] not in ('flip', 'tiles'):
+        errors.append('start_screen.style: "flip" or "tiles"')
+    _int(errors, 'start_screen.grid', ss['grid'], 'grid')
+    if ss['style'] == 'tiles' and isinstance(ss['grid'], int) and ss['grid'] > 24:
+        errors.append('start_screen.grid: at most 24 tiles per side')
+    _int(errors, 'start_screen.seconds', ss['seconds'], 'seconds')
+    if ss['repeat'] not in ('alternate', 'once'):
+        errors.append('start_screen.repeat: "alternate" or "once"')
+    _int(errors, 'boot_menu.seconds', s['boot_menu']['seconds'], 'menu_seconds')
+    if s['boot_menu']['default'] not in MENU_DEFAULTS:
+        errors.append('boot_menu.default: "thinclient" or "other"')
+    errors.extend(web_errors(s))
+    if errors:
+        raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
+    if s['desk_url'] and not s['allowed_hosts']:
+        host = urlsplit(s['desk_url']).hostname.lower()
+        parts = host.split('.')
+        s['allowed_hosts'] = [host if len(parts) <= 2 or is_ip(host) else '.'.join(parts[1:])]
+    s['default_printer'] = s['default_printer'] or (names[0] if names else '')
+    s['web']['sites'] = [dict(site, hosts=[h.lower() for h in site.get('hosts') or [urlsplit(site['url']).hostname]],
+                              icon=site.get('icon', '')) for site in s['web']['sites']]
+    return s
+
+
+def _under(host, domain):
+    return host == domain or host.endswith('.' + domain)
+
+
+def desk_domains(s):
+    """The Desk's own host, its allowed hosts and the sign-in hosts: the Web browser must never open them, so it can
+    never carry the Desk's session."""
+    out = [(urlsplit(s['desk_url']).hostname or '').lower()] if s['desk_url'] else []
+    for h in list(s['allowed_hosts']) + list(s['tailnet'].get('signin_hosts') or []):
+        if isinstance(h, str):
+            out.append(h.lower()[2:] if h.startswith('*.') else h.lower())
+    return [h for h in out if h]
+
+
+def web_errors(s):
+    """P219: the Web app's settings. The sites' hosts are host names (no addresses, no private names), never the
+    Desk's own domains."""
+    errors, w = [], s['web']
+    for key in ('idle_minutes', 'save_seconds', 'handover_mb', 'memory_max_mb'):
+        _int(errors, 'web.' + key, w[key])
+    if not isinstance(w['pdf_download'], bool):
+        errors.append('web.pdf_download must be true or false')
+    ports = w['ports']
+    low, high = LIMITS['web.ports']
+    if not isinstance(ports, list) or not low <= len(ports) <= high or any(
+            isinstance(p, bool) or not isinstance(p, int) or not 1 <= p <= 65535 for p in ports) \
+            or len(set(ports)) != len(ports):
+        errors.append(f'web.ports: {low} to {high} different port numbers from 1 to 65535')
+    sites = w['sites']
+    if not isinstance(sites, list) or not LIMITS['web.sites'][0] <= len(sites) <= LIMITS['web.sites'][1]:
+        return errors + ['web.sites: a list of at most 20 sites']
+    ids, total = [], 0
+    try:
+        desk = desk_domains(s)
+    except (TypeError, ValueError, AttributeError):   # a bad Desk address is reported by its own check
+        desk = []
+    for i, site in enumerate(sites):
+        where = f'web.sites[{i}]'
+        if not isinstance(site, dict):
+            errors.append(where + ' must be an object')
+            continue
+        extra = set(site) - {'id', 'name', 'url', 'hosts', 'icon'}
+        if extra:
+            errors.append(f'{where}: unknown keys ' + ', '.join(sorted(extra)))
+        sid = site.get('id')
+        if not isinstance(sid, str) or not SITE_ID.match(sid):
+            errors.append(f'{where}.id: a lower-case letter, then letters, digits or - (up to 32)')
+        elif sid in ids:
+            errors.append(f'{where}.id: {sid} is used twice')
+        else:
+            ids.append(sid)
+        if not isinstance(site.get('name'), str) or not SITE_NAME.match(site['name']):
+            errors.append(f'{where}.name: up to 40 letters, digits, spaces and .,()&/-')
+        url = site.get('url')
+        if not plain_url(url) or is_ip(urlsplit(url).hostname or ''):
+            errors.append(f'{where}.url must be a plain https:// address with a host name')
+            url = None
+        hosts = site.get('hosts', [urlsplit(url).hostname if url else ''])
+        low, high = LIMITS['web.site_hosts']
+        if not isinstance(hosts, list) or not low <= len(hosts) <= high:
+            errors.append(f'{where}.hosts: {low} to {high} host names')
+            continue
+        total += len(hosts)
+        for h in hosts:
+            if not isinstance(h, str) or is_ip(h) or not host_ok(h) or '.' not in h:
+                errors.append(f'{where}.hosts: {h!r} is not a host name with a domain (no addresses)')
+                continue
+            h = h.lower()
+            if h.endswith(('.local', '.lan', '.internal', '.home.arpa', '.ts.net', '.localhost')) or h == 'localhost':
+                errors.append(f'{where}.hosts: {h} is a private name')
+            if any(_under(h, d) or _under(d, h) for d in desk):
+                errors.append(f"{where}.hosts: {h} is the Desk's own domain (the Web browser never opens the Desk)")
+        if url and isinstance(hosts, list) and all(isinstance(h, str) for h in hosts) and \
+                not any(_under(urlsplit(url).hostname.lower(), h.lower()) for h in hosts):
+            errors.append(f"{where}.url: its host is not under the site's hosts")
+        icon = site.get('icon', '')
+        if icon and not (isinstance(icon, str) and ICON.match(icon) and len(icon) <= ICON_MAX):
+            errors.append(f'{where}.icon: "" or a data:image/png, svg+xml, jpeg or webp base64 address up to 16 KB')
+    if total > LIMITS['web.hosts_total'][1]:
+        errors.append('web.sites: at most 100 host names together')
+    return errors
+
+
+# ---------- what the settings become on the thin client ----------
+
+def chromium_flags(s, consent=True):
+    flags = ['--kiosk', '--no-first-run', '--no-default-browser-check', '--noerrdialogs',
+             '--disable-session-crashed-bubble', '--disable-features=Translate,MediaRouter',
+             '--ozone-platform=wayland', '--password-store=basic',
+             f"--lang={s['language']}", f"--force-device-scale-factor={s['display_scale']}"]
+    if s['silent_printing']:
+        flags.append('--kiosk-printing')
+    if consent:   # the support-screen consent prompt and banner (P194): our own extension, loaded from the image
+        flags[5] = '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch'
+        flags.append('--load-extension=' + CONSENT_EXTENSION_DIR)
+    if (s.get('web') or {}).get('sites'):
+        # P219: while the Web app is in front the Desk's window is hidden, and Chromium would slow its timers; the Desk
+        # must keep saving the Web app's downloads within seconds (its download sweep), so it is never slowed.
+        flags += ['--class=thinclient-desk', '--disable-backgrounding-occluded-windows',
+                  '--disable-renderer-backgrounding', '--disable-background-timer-throttling']
+    return flags
+
+
+def chromium_policy(s, wifi=False, consent=True):
+    allow = []
+    desk_host = urlsplit(s['desk_url']).hostname if s['desk_url'] else None
+    for h in ([desk_host] if desk_host else []) + s['allowed_hosts']:
+        h = h[2:] if h.startswith('*.') else h
+        if h not in allow:
+            allow.append(h)
+    # Chromium's Local Network Access (owner's HP, 10 December 2026): the sign-in host is reached through the sign-in
+    # gate's private-network address (P193), and Chromium blocks a page on a public address (the Drive) from calling
+    # an address on a private network unless a policy allows that page. Our own sites are allowed; nothing else is.
+    local_network = [('https://' if is_ip(h) else 'https://[*.]') + h for h in allow]
+    allow.append('file://' + PAGES_DIR)          # the start page (logo, then the Desk; or why it waits)
+    if wifi:
+        allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
+    allow.append('http://127.0.0.1:8767')       # the administrator-approval page (thinclient-tailnet)
+    # Print preview and the PDF viewer are browser pages; blocking them breaks printing. An allowed entry wins over a
+    # blocked one when it is the more specific (chrome://print over chrome://*).
+    allow += KIOSK_BROWSER_PAGES + ['about:blank']
+    policy = {
+        'URLBlocklist': ['*'] + INTERNAL_SCHEMES + INTERNAL_PAGES,
+        'URLAllowlist': allow,
+        'LocalNetworkAccessAllowedForUrls': local_network,
+        # The Desk shows the Drive and the DMS in frames. Chromium 156 lets a frame use the allowance above only when
+        # its parent page passes it on, which the Desk does not; this makes frames of the listed sites count as
+        # allowed too. It widens nothing: a site not in the list above stays blocked (owner's laptop, 11 December 2026).
+        'LocalNetworkAccessPermissionsPolicyDefaultEnabled': True,
+        'DeveloperToolsAvailability': 2,
+        'BrowserSignin': 0,
+        'SyncDisabled': True,
+        'PasswordManagerEnabled': False,
+        'AutofillAddressEnabled': False,
+        'AutofillCreditCardEnabled': False,
+        'BrowserAddPersonEnabled': False,
+        'BrowserGuestModeEnabled': False,
+        'IncognitoModeAvailability': 1,
+        'DefaultBrowserSettingEnabled': False,
+        'MetricsReportingEnabled': False,
+        'TranslateEnabled': False,
+        'BookmarkBarEnabled': False,
+        'TaskManagerEndProcessEnabled': False,
+        'PrintingEnabled': True,
+        # Our own extensions load again (P194, owner, 11 December 2026: "go, remove the no-extn rule"). Chromium 156
+        # refuses every --load-extension under ExtensionInstallBlocklist ["*"], our consent extension included. No other
+        # extension can arrive: the store and the extensions page are blocked, Chromium refuses extension files from
+        # websites, the profile is empty at every start, and extensions placed by other programs are refused here.
+        'BlockExternalExtensions': True,
+        # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
+        'AuthSchemes': 'negotiate',
+        'DownloadDirectory': '${home}/Downloads',
+        'PromptForDownloadLocation': False,
+    }
+    if s['desk_url']:
+        policy.update({'HomepageLocation': s['desk_url'], 'RestoreOnStartup': 4,
+                       'RestoreOnStartupURLs': [s['desk_url']]})
+    if consent:
+        policy['ExtensionInstallAllowlist'] = [CONSENT_EXTENSION_ID]
+        policy['NativeMessagingAllowlist'] = ['in.unformat.thinclient_consent']
+        policy['NativeMessagingBlocklist'] = ['*']
+    return policy
+
+
+def desk_start_url(desk_url):
+    """The Desk's start address with the thin-client marker (P219): the Desk shows its "Web" button only when a thin
+    client opened it. Any query and fragment are kept (the kiosk launcher does the same in shell)."""
+    if not desk_url:
+        return ''
+    base, hash_, fragment = desk_url.partition('#')
+    sep = '' if base.endswith(('?', '&')) else ('&' if '?' in base else '?')
+    return base + sep + WEB_DESK_MARKER + hash_ + fragment
+
+
+def web_hosts(s):
+    """Every host the Web browser may open (each with its subdomains), in the sites' order."""
+    out = []
+    for site in s['web']['sites']:
+        for h in site['hosts']:
+            if h not in out:
+                out.append(h)
+    return out
+
+
+def web_flags(s):
+    """The Web browser's flags (P219). --app gives one window with no address bar and no tabs; the policy folder is
+    its own (the sandbox shows WEB_ETC/policy in place of the kiosk's); the profile is in memory and wiped."""
+    return ['--class=thinclient-web', '--ozone-platform=wayland', '--no-first-run', '--no-default-browser-check',
+            '--noerrdialogs', '--disable-session-crashed-bubble', '--password-store=basic',
+            '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch',
+            f"--lang={s['language']}", f"--force-device-scale-factor={s['display_scale']}",
+            '--load-extension=' + WEB_EXTENSION_DIR]
+
+
+def web_policy(s):
+    """The Web browser's own policy (P219): only the sites' hosts, no way to this machine or the office network
+    (the firewall is the real wall), no printing, downloads into the handover folder, nothing kept."""
+    allow = ['https://' + h for h in web_hosts(s)]
+    content = ['https://[*.]' + h for h in web_hosts(s)]
+    return {
+        # Since Chromium 147 "*" no longer covers chrome:// pages; they are listed on their own.
+        'URLBlocklist': ['*', 'chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*', 'file://*'],
+        'URLAllowlist': allow + ['file://' + WEB_PAGES_DIR, 'about:blank'],
+        'LocalNetworkAccessBlockedForUrls': ['*'],
+        'LocalNetworkBlockedForUrls': ['*'],
+        'LoopbackNetworkBlockedForUrls': ['*'],
+        # Pop-ups only from the sites (payment pages); where a new window may go is our extension's rule.
+        'DefaultPopupsSetting': 2,
+        'PopupsAllowedForUrls': content,
+        'DeveloperToolsAvailability': 2,
+        # Not ExtensionInstallBlocklist "*": Chromium then refuses our own unpacked extension too (owner, 11 December
+        # 2026). No extension from outside the image; the Web Store and the extensions page are behind the URL filter.
+        'BlockExternalExtensions': True,
+        'ExtensionInstallAllowlist': [WEB_EXTENSION_ID],
+        'NativeMessagingBlocklist': ['*'],
+        'BrowserSignin': 0,
+        'SyncDisabled': True,
+        'PasswordManagerEnabled': False,
+        'AutofillAddressEnabled': False,
+        'AutofillCreditCardEnabled': False,
+        'BrowserAddPersonEnabled': False,
+        'BrowserGuestModeEnabled': False,
+        'IncognitoModeAvailability': 1,
+        'DefaultBrowserSettingEnabled': False,
+        'MetricsReportingEnabled': False,
+        'TranslateEnabled': False,
+        'BookmarkBarEnabled': False,
+        'TaskManagerEndProcessEnabled': False,
+        'ForceEphemeralProfiles': True,
+        'DiskCacheSize': 64 * 1024 * 1024,
+        'DownloadDirectory': WEB_DOWNLOADS,
+        'PromptForDownloadLocation': False,
+        'AllowFileSelectionDialogs': True,     # uploads (the dialog sees only the handover folder: the sandbox)
+        'DownloadRestrictions': 1,             # known-dangerous file types never reach Drive
+        'AlwaysOpenPdfExternally': s['web']['pdf_download'],
+        'PrintingEnabled': False,
+        # A page cannot go full screen: the bar with "Desk" and "Close" stays reachable (sway: no key switches back).
+        'FullscreenAllowed': False,
+        'AuthSchemes': 'negotiate',
+        'DnsOverHttpsMode': 'off',
+        'ScreenCaptureAllowed': False,
+        'AudioCaptureAllowed': False,
+        'VideoCaptureAllowed': False,
+        'DefaultGeolocationSetting': 2,
+        'DefaultNotificationsSetting': 2,
+    }
+
+
+def web_settings(s):
+    """What the Web app's root service reads (thinclient-web-ctl): the sites, the idle time, the sizes and ports."""
+    w = s['web']
+    return {'sites': [{k: site[k] for k in ('id', 'name', 'url', 'hosts', 'icon')} for site in w['sites']],
+            **{k: w[k] for k in ('idle_minutes', 'save_seconds', 'handover_mb', 'memory_max_mb', 'ports')}}
+
+
+def printers_conf(s):
+    lines = ['# name|uri|description|location (from the signed settings; P166, P194)']
+    for p in s['printers']:
+        uri = f"ipp://{p['address']}{p['path']}"
+        lines.append('|'.join([p['name'], uri, p['description'] or p['name'], p['location']]))
+    lines.append('default=' + s['default_printer'])
+    return '\n'.join(lines) + '\n'
+
+
+def kiosk_env(s):
+    layout = s['keyboard_layout']
+    return f"XKB_DEFAULT_LAYOUT={layout.split('(')[0]}\n" + (
+        f"XKB_DEFAULT_VARIANT={layout.split('(')[1].rstrip(')')}\n" if '(' in layout else '')
+
+
+def files(s, build=None):
+    """The files the settings become, by path inside the system, and the group each belongs to (what to restart)."""
+    build = build or {}
+    out = {
+        'etc/thinclient/desk-url': (s['desk_url'] + '\n' if s['desk_url'] else '', 'kiosk'),
+        'etc/thinclient/desk-origin': ('{0.scheme}://{0.netloc}\n'.format(urlsplit(s['desk_url']))
+                                       if s['desk_url'] else '', 'kiosk'),
+        'etc/thinclient/browser-flags': (' '.join(shlex.quote(f) for f in chromium_flags(s)) + '\n', 'kiosk'),
+        'etc/chromium/policies/managed/thinclient.json':
+            (json.dumps(chromium_policy(s, wifi=bool(build.get('wifi'))), indent=2) + '\n', 'kiosk'),
+        'etc/thinclient/kiosk.env': (kiosk_env(s), 'kiosk'),
+        'etc/thinclient/printers.conf': (printers_conf(s), 'printers'),
+        'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
+            (f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n", 'printers'),
+        'etc/thinclient/tailnet.json': (json.dumps(
+            {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port', 'signin_address',
+                                          'signin_hosts')}, indent=2) + '\n', 'tailnet'),
+        'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
+        'etc/systemd/system/thinclient-support-report.timer.d/interval.conf':
+            (f"[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec={max(s['support']['report_minutes'], 1)}min\n", 'report'),
+        # The start page's settings (a script: a page opened from a file cannot read a JSON file).
+        PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
+            {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
+             'seconds': s['start_screen']['seconds'], 'repeat': s['start_screen']['repeat']})
+            + ';\n', 'kiosk'),
+        # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
+        # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
+        CONSENT_EXTENSION_DIR.lstrip('/') + '/desk.json': (json.dumps({'desk': desk_start_url(s['desk_url'])}) + '\n',
+                                                         'kiosk'),
+        # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv; nothing on a stick).
+        'etc/thinclient/boot-menu.json': (json.dumps(s['boot_menu'], indent=2) + '\n', 'bootmenu'),
+        # P219: the Web app. Its browser reads these at its next start (an open Web window keeps its settings).
+        WEB_ETC.lstrip('/') + '/flags': (' '.join(shlex.quote(f) for f in web_flags(s)) + '\n', 'web'),
+        WEB_ETC.lstrip('/') + '/policy/web.json': (json.dumps(web_policy(s), indent=2) + '\n', 'web'),
+        WEB_ETC.lstrip('/') + '/web.json': (json.dumps(web_settings(s), indent=2) + '\n', 'web'),
+        'etc/systemd/system/thinclient-web.service.d/memory.conf':
+            (f"[Service]\nMemoryMax={s['web']['memory_max_mb']}M\nMemorySwapMax=0\n", 'web'),
+        WEB_PAGES_DIR.lstrip('/') + '/config.js': ('window.TCWEB = ' + json.dumps(
+            {'sites': [{k: site[k] for k in ('id', 'name', 'url', 'icon')} for site in s['web']['sites']]}) + ';\n',
+            'web'),
+        WEB_EXTENSION_DIR.lstrip('/') + '/sites.json': (json.dumps(
+            {'hosts': web_hosts(s), 'tiles': WEB_TILES}) + '\n', 'web'),
+    }
+    if s['update_url']:
+        out['etc/thinclient/update.json'] = (json.dumps(
+            {'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps']}, indent=2) + '\n', 'update')
+    return out
+
+
+def apply(s, root='/', build=None, previous=None):
+    """Write the files the settings become under root. Return the groups whose files changed. A file that the
+    previous settings wrote but these do not (update.json when the update address is removed) is removed."""
+    changed = set()
+    wanted = files(s, build)
+    for rel, (text, group) in wanted.items():
+        path = os.path.join(root, rel)
+        try:
+            with open(path, encoding='utf-8') as handle:
+                if handle.read() == text:
+                    continue
+        except OSError:
+            pass
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.settings-')
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        changed.add(group)
+    if previous is not None:
+        for rel, (_text, group) in files(previous, build).items():
+            if rel not in wanted:
+                try:
+                    os.unlink(os.path.join(root, rel))
+                    changed.add(group)
+                except FileNotFoundError:
+                    pass
+    return changed
+
+
+# ---------- the signed file ----------
+
+def verify(data_path, signature_path, keyring):
+    """True when gpgv accepts the detached signature with the keyring built into the image (as the stick's updates)."""
+    if not os.path.exists(keyring):
+        return False
+    done = subprocess.run(['gpgv', '--keyring', keyring, signature_path, data_path], capture_output=True)
+    return done.returncode == 0
+
+
+def load_signed(data, signature, keyring, workdir, ignored=None):
+    """Check a fetched pair: the signature first, then the settings. Return the settings or raise SettingsError. With
+    `ignored` (a list), names this version does not know are left out and listed there (P222)."""
+    os.makedirs(workdir, exist_ok=True)
+    fd, data_path = tempfile.mkstemp(dir=workdir, prefix='settings-')
+    with os.fdopen(fd, 'wb') as handle:
+        handle.write(data)
+    fd, sig_path = tempfile.mkstemp(dir=workdir, prefix='settings-sig-')
+    with os.fdopen(fd, 'wb') as handle:
+        handle.write(signature)
+    try:
+        if not verify(data_path, sig_path, keyring):
+            raise SettingsError('the settings file does not carry a good signature')
+        try:
+            raw = json.loads(data.decode('utf-8'))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise SettingsError('the settings file is not JSON: ' + str(exc)) from None
+        return check(raw, ignored)
+    finally:
+        for path in (data_path, sig_path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+def logo_ok(blob, s):
+    """True when a fetched or kept logo is the one the signed settings name (size and SHA-256)."""
+    import hashlib
+    ss = s['start_screen']
+    return bool(ss['logo']) and blob is not None and len(blob) <= LOGO_MAX_BYTES and \
+        hashlib.sha256(blob).hexdigest() == ss['logo_sha256']
+
+
+BUILTIN_LOGOS = ('builtin-logo.svg', 'builtin-logo.png')   # the deployment's own logo, built in (owner, 10 December 2026)
+
+
+def builtin_logo(pages=PAGES_DIR):
+    """The logo the start page shows before (or without) a signed logo: the deployment's own, when the image was built
+    with one (start_screen.logo_file in the build profile), else ours (default-logo.svg)."""
+    for name in BUILTIN_LOGOS:
+        if os.path.isfile(os.path.join(pages, name)):
+            return name
+    return 'default-logo.svg'
+
+
+def logo_script(name):
+    """The start page's choice of logo: a file in PAGES_DIR."""
+    return 'window.TC_LOGO = ' + json.dumps(name) + ';\n'
+
+
+def newer(candidate, last):
+    """A fetched file replaces the last good one only when its serial is not lower (no rollback to an old file)."""
+    return last is None or candidate['serial'] >= last['serial']

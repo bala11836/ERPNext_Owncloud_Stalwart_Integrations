@@ -97,6 +97,12 @@ def request_device():
     device, whatever cookie it carries."""
     if _local('p172_device', False) is not False:
         return _local('p172_device')
+    from erpnext_drive_integrations.custom_hr import send_token
+    if send_token.in_use():
+        # BG-1b: a send-only token is issued only to the key phone's own app sign-in, and is accepted only by the
+        # calls that send what the phone already made (send_token.CALLS); verify, approve and pay refuse it (guard).
+        _set_local('p172_device', rules.PHONE)
+        return rules.PHONE
     from erpnext_drive_integrations.portal import mobile, sso
     binding = mobile.token_binding_now()
     if binding is not None:
@@ -367,6 +373,9 @@ def guard(action, doctype=None, name=None, amount=None):
     grace window. Each action is checked once per request."""
     if not applies():
         return
+    from erpnext_drive_integrations.custom_hr import send_token
+    if send_token.in_use() and action in rules.PHONE_ONLY_ACTIONS:
+        send_token.refuse_send_only()  # BG-1b: a send-only token never verifies, approves or pays
     done = _local('p172_passed') or set()
     if action in done:
         return
@@ -734,13 +743,15 @@ def _enqueue(method, **kwargs):
 
 def end_all_sessions(user):
     """Every ERP session of the person ends. At once, in the sign-in registry (every browser revoked: the next request
-    of each is signed out, and the phone app's tokens bound to them stop working); then a job revokes the tokens and
-    Frappe's own sessions."""
+    of each is signed out, and the phone app's tokens bound to them stop working) and the send-only token (BG-1b);
+    then a job revokes the tokens and Frappe's own sessions."""
+    from erpnext_drive_integrations.custom_hr import send_token
     from erpnext_drive_integrations.portal import sso
     try:
         sso.end_sessions(user)
     except Exception:  # noqa: BLE001 - no registry on this site: the job still ends Frappe's sessions
         frappe.log_error(title='Sessions not ended in the sign-in registry')
+    send_token.end(user, send_token.SESSIONS_ENDED)  # BG-1b: the phone's send-only token ends with them
     _enqueue('end_sessions_job', user=user)
 
 
@@ -1090,6 +1101,20 @@ def issue_cue():
     frappe.cache.set_value(_cue_key(cue_id), {'user': user, 'cue': cue, 'at': int(time.time())},
                            expires_in_sec=window + 60)
     return {'cue_id': cue_id, 'cue': cue, 'expires_in_s': window}
+
+
+def cue_issued_at(cue_id):
+    """OUT-2: when the server gave this person's cue (epoch seconds), read without using it up; None when there is
+    no such cue of theirs. `check_in_proof` still takes it once and checks it."""
+    if not isinstance(cue_id, str) or not 16 <= len(cue_id) <= 64:
+        return None
+    issued = frappe.cache.get_value(_cue_key(cue_id))
+    if not isinstance(issued, dict) or issued.get('user') != frappe.session.user:
+        return None
+    try:
+        return int(issued.get('at'))
+    except (TypeError, ValueError):
+        return None
 
 
 def take_cue(cue_id):

@@ -1746,6 +1746,9 @@ class Response:
     def __init__(self, body, status=200, mimetype=None):
         self.body, self.status, self.mimetype, self.headers = body, status, mimetype, {}
 
+    def get_data(self):
+        return self.body
+
 
 try:
     import werkzeug.wrappers  # noqa: F401
@@ -1787,7 +1790,7 @@ class PhotoStore(unittest.TestCase):
     def test_the_confirmer_streams_it_on_the_key_phone_unstored_and_logged(self):
         answer = self.stream()
         with open(os.path.join(STORE, only_request()['photo']), 'rb') as kept:
-            self.assertEqual(answer.body, kept.read())
+            self.assertEqual(answer.get_data(), kept.read())
         self.assertEqual(answer.mimetype, 'image/jpeg')
         self.assertEqual(answer.headers['Cache-Control'], 'no-store, private')
         self.assertEqual(answer.headers['X-Content-Type-Options'], 'nosniff')

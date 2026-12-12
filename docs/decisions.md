@@ -35,7 +35,11 @@ Numbered P224 in pull request #341 at first; renumbered P229 by the owner (P224 
     new phone accepted at once while its Undo window is open, P217) into the store and commits, then deletes every sign-up File and its timeline comment; safe to run again;
   - the File `has_permission` hook stays, refusing any sign-up File left from before and answering True for every
     other file (Frappe 16 takes None as a refusal).
-  - Not in `bench backup --with-files` (which takes `private/files` only): the copy is temporary by design.
+  - Not in `bench backup --with-files` (which takes `private/files` only): the copy is temporary by design. But the
+    nightly Restic backup copies the whole ERP sites volume, `private/signup-photo/` included, and keeps it up to
+    6 months, so a backup taken while a photo waited still holds that photo until the backup expires (as do backups
+    taken before P229, which hold the older File photos). Leaving the folder out of the backup is a separate decision
+    for the owner; the backups are not changed here.
 - **Where:** `phone_app/signup.py`, `phone_app/mobile_signup.py` (`photo`), the Phone Sign-up Request doctype,
   `phone_app/patches/signup_photos_private.py`, `custom_hr/contract.py` (fingerprint), API.md,
   `docs/guides/sign-in.md`, `docs/sop/onboarding-identity-and-biometrics.md`; tests in `tests/test_phone_signup.py`

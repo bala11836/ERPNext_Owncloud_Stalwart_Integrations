@@ -1,12 +1,13 @@
 """Rollback-only integration checks against the installed Frappe/HRMS version.
 Creates synthetic users/employees; never uses real photographs or marks real attendance.
 """
-import base64,io,uuid,os
+import base64,io,json,uuid,os
 from datetime import timedelta
 from pathlib import Path
 import frappe
 from frappe.utils import now_datetime,nowdate,add_days,get_datetime
-from erpnext_drive_integrations.custom_hr import service,api,attendance_exception,teams
+from frappe.utils.password import encrypt
+from erpnext_drive_integrations.custom_hr import service,api,attendance_exception,teams,face_service,face_attempts,face_offline
 from erpnext_drive_integrations.custom_hr.access import entry_access
 
 
@@ -37,7 +38,22 @@ def run():
                 teams.apply(frappe.get_doc(teams.REQUEST,waiting.name),'Administrator')
                 frappe.db.set_value(teams.REQUEST,waiting.name,'state',teams.rules.APPROVED)
             finally:frappe.set_user(current)
+        # P155: a worker without a registered face is not marked. A synthetic confirmed registration (made-up numbers,
+        # no photograph, rolled back with the rest): the face-queue check enrols through its stand-in engine, which
+        # gives every photo the same numbers, so it could register only one worker of this check.
+        consent=frappe.get_doc(dict(doctype=face_service.CONSENT,employee=employee.name,status='Active',agreement_version='synthetic',
+            language='English',accepted_at=now_datetime(),recorded_by='Administrator',identity_checked_by='Administrator')).insert(ignore_permissions=True)
+        frappe.get_doc(dict(doctype=face_service.ENROLMENT,employee=employee.name,site=site.name,model_id='integration-check',angle_count=1,
+            consent=consent.name,enrolled_by='Administrator',enrolled_at=now_datetime(),
+            templates=encrypt(json.dumps([[1.0,0.0,0.0,0.0]])))).insert(ignore_permissions=True)
         return employee
+    def matched(employee,at=None):
+        # P155: a `matched` team mark needs the server's own match of this worker by the person marking (face_identify);
+        # recorded here as that match, at `at` for an offline mark.
+        attempt=uuid.uuid4().hex
+        face_attempts.record(employee,face_offline.MATCH,at or now_datetime(),False,'Online',frappe.session.user,site=site.name,
+                             attempt_id=attempt,outcome='match')
+        return attempt
     frappe.set_user('Administrator')
     try:
         company=frappe.get_all('Company',pluck='name',limit=1)[0]
@@ -66,7 +82,7 @@ def run():
         photo='data:image/jpeg;base64,'+base64.b64encode(buf.getvalue()).decode()
         def payload(employee):return dict(employee=employee,site=site.name,shift=day.name,request_id=uuid.uuid4().hex,capture_id=uuid.uuid4().hex,
             revision=0,attendance_status='Present',work_mode='Standby',remarks='Synthetic integration check',photo=photo,
-            latitude=17,longitude=78,accuracy_m=10,gps_captured_at=str(now_datetime()))
+            latitude=17,longitude=78,accuracy_m=10,gps_captured_at=str(now_datetime()),chosen_by='matched',attempt_id=matched(employee))
         frappe.set_user(outsider)
         denied('an account without a site or an employee may not use the app (P134)',api.bootstrap)
         frappe.set_user(b)
@@ -281,7 +297,7 @@ def run():
         check('a refusal carries its code',frappe.local.response.get('code')=='not_returned')
         frappe.set_user(a)
         then=now_datetime()-timedelta(hours=3);q=payload(w3.name)
-        q.update(offline=1,device_captured_at=str(then),clock_offset_s=60,gps_captured_at=str(then))
+        q.update(offline=1,device_captured_at=str(then),clock_offset_s=60,gps_captured_at=str(then),attempt_id=matched(w3.name,then+timedelta(seconds=60)))
         odoc=frappe.get_doc('Field Attendance Entry',service.capture(q)['name']);files.append(odoc.photo)
         check('offline team capture keeps its corrected time',odoc.captured_offline==1 and odoc.entry_type=='Team'
               and abs((get_datetime(odoc.captured_at)-(then+timedelta(seconds=60))).total_seconds())<1)
@@ -324,7 +340,7 @@ def run():
 
         def absent(employee, **kwargs):
             values = payload(employee.name)
-            values.update(attendance_status='Absent', work_mode='Not applicable', photo=None)
+            values.update(attendance_status='Absent', work_mode='Not applicable', photo=None, chosen_by=None, attempt_id=None)
             values.update(kwargs)
             return values
 

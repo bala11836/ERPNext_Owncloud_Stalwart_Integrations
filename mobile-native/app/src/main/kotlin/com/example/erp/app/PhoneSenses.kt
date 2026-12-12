@@ -174,7 +174,10 @@ internal fun readPlace(context: Context, done: (PlaceRead) -> Unit) {
     }
     main.postDelayed({ asks.values.forEach { it.cancel() }; answer(PlaceRead.Missing(NoPlace.NO_FIX)) }, FIX_MS)
     for ((provider, signal) in asks) {
-        val got = { location: Location? ->
+        val got = got@{ location: Location? ->
+            // b103: the phone may answer a new ask with the fix it gave before (its own short cache): that is no
+            // answer; the other request or the time limit decides.
+            if (location != null && location.elapsedRealtimeNanos <= lastHandedNs) return@got
             // A satellite fix ends every request; a rougher one first leaves the satellites looking until [FIX_MS],
             // so the next read again finds their better fix stored (the minimum accuracy above).
             // Satellites with nothing stop only themselves: the network may still answer.

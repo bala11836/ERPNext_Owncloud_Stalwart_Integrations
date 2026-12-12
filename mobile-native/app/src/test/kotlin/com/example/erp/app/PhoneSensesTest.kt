@@ -197,4 +197,74 @@ class PhoneSensesTest {
         read()
         assertTrue(answers.isEmpty())
     }
+
+    /** b103: the phone answering a new ask with the fix it handed on before is no answer; the satellites decide. */
+    @Test
+    fun theSameFixAgainFromTheAsk_isNoAnswer() {
+        read()
+        settle()
+        val rough = fix(LocationManager.NETWORK_PROVIDER, accuracy = 900f)
+        shadow.simulateLocation(rough)
+        settle()
+        read() // the stored 900 m is not taken; the phone's ask gives the same fix back from its own cache
+        settle()
+        shadow.simulateLocation(rough)
+        settle()
+        assertEquals("the handed-on fix again is no answer", 1, answers.size)
+        settle(2_000)
+        shadow.simulateLocation(fix(LocationManager.GPS_PROVIDER, accuracy = 8f))
+        settle()
+        assertEquals(8.0, accuracy(1), 0.0)
+    }
+
+    @Test
+    fun aStoredFixOnTheFusedPathIsTaken() {
+        shadow.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
+        stored(fix(LocationManager.FUSED_PROVIDER, accuracy = 12f, ageMs = 15_000))
+        read()
+        assertEquals(12.0, accuracy(0), 0.0)
+    }
+
+    @Test
+    fun aMadeUpStoredFixIsStillMarked() {
+        stored(fix(LocationManager.NETWORK_PROVIDER, ageMs = 15_000, mock = true))
+        read()
+        assertTrue((answers.single() as PlaceRead.Fix).mock)
+    }
+
+    @Test
+    fun satellitesAndNetworkBothWithNothing_isNoFixBeforeTheTimeLimit() {
+        read()
+        settle()
+        shadow.setProviderEnabled(LocationManager.GPS_PROVIDER, false)
+        shadow.setProviderEnabled(LocationManager.NETWORK_PROVIDER, false)
+        settle()
+        assertEquals(PlaceRead.Missing(NoPlace.NO_FIX), answers.single())
+    }
+
+    @Test
+    fun aFixAfterTheTimeLimitIsNotMarkedAsHandedOn() {
+        read()
+        settle(20_000)
+        assertEquals(PlaceRead.Missing(NoPlace.NO_FIX), answers.single())
+        shadow.simulateLocation(fix(LocationManager.GPS_PROVIDER, accuracy = 8f))
+        settle()
+        assertEquals(Long.MIN_VALUE, lastHandedNs)
+        read()
+        assertEquals("the late fix is found stored", 8.0, accuracy(1), 0.0)
+    }
+
+    /** An answer at once (a stored fix) leaves nothing busy: the next read asks the phone. */
+    @Test
+    fun anAnswerAtOnceLeavesNothingBusy() {
+        stored(fix(LocationManager.NETWORK_PROVIDER, accuracy = 20f, ageMs = 15_000))
+        read()
+        assertEquals(1, answers.size)
+        read()
+        settle()
+        assertTrue(looking(LocationManager.GPS_PROVIDER) && looking(LocationManager.NETWORK_PROVIDER))
+        shadow.simulateLocation(fix(LocationManager.GPS_PROVIDER, accuracy = 8f))
+        settle()
+        assertEquals(8.0, accuracy(1), 0.0)
+    }
 }

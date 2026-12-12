@@ -1,4 +1,4 @@
-"""P224 (#225): the sign-up photos leave Frappe's files.
+"""P229 (#225): the sign-up photos leave Frappe's files.
 
 A File is opened by anyone who may read the record it is attached to (Frappe's own `File.is_downloadable`, which the
 private file route asks without the apps' hooks), so a System Manager could download a sign-up photo by its address.
@@ -51,5 +51,5 @@ def execute():
     frappe.db.delete('Comment', {'reference_doctype': DOCTYPE, 'comment_type': 'Attachment'})
     frappe.db.commit()
     if moved:
-        frappe.log_error(title='P224: sign-up photos moved out of Frappe files',
+        frappe.log_error(title='P229: sign-up photos moved out of Frappe files',
                          message=f'{moved} sign-up photo(s) moved to the private sign-up photo store.')

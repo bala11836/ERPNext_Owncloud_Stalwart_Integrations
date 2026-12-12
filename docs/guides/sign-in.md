@@ -99,7 +99,7 @@ it takes two people besides the person.
    the phone's list of fingerprints and faces (only the person's own), and the **check code on the person's phone**,
    which they type in (`confirm_identity`). This proves the phone in front of them is the one that asked. The photo
    is deleted then, and the account to invite is fixed. Until then it is kept outside the business system's files
-   (P224): only the project manager who checks sees it, in the app on the key phone (`photo`), and each view is in
+   (P229): only the project manager who checks sees it, in the app on the key phone (`photo`), and each view is in
    the Access Log; no admin can download it. A person with no project manager is checked by the HR Head.
    Never the person themselves, under any of their accounts.
 3. **An admin approves** (`approve`), never the person and never the one who checked the identity (under any of

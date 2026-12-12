@@ -4,7 +4,9 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### The sign-up photo is kept outside Frappe's files (P224, #225, 12 December 2026)
+### The sign-up photo is kept outside Frappe's files (P229, #225, 12 December 2026)
+
+Numbered P224 in pull request #341 at first; renumbered P229 by the owner (P224 was taken).
 
 - **Why:** the sign-up face photo was a private Frappe File attached to its Phone Sign-up Request. Frappe's own
   `File.is_downloadable` lets anyone who may read the attached record open the file, and the private file route asks
@@ -19,7 +21,7 @@ discussion that led to a decision is not repeated here.
   - whoever must see it, as before (the project manager who confirms the identity while it waits; a re-key's
     confirmer while its face matched; both only while the request has not expired and the person is active, review
     point 1; from 12 December 2026 also the confirmers of a new phone accepted at once, during its Undo window,
-    P217), reads it with the new GET call `mobile_signup.photo`: on the key phone only
+    P217, also only while the person is active, owner, 12 December 2026), reads it with the new GET call `mobile_signup.photo`: on the key phone only
     (`phone_only`), `not_allowed` for anyone else and for a request that does not exist, `no_photo` once deleted,
     answered with `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`, at most 30 views per
     person per hour (`rate_limited`), each view written in the Access Log (by a job: a GET does not commit);

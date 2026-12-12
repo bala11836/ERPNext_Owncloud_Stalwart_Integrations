@@ -675,7 +675,7 @@ class Request(unittest.TestCase):
     def test_the_photo_is_kept_privately_without_metadata_and_never_in_the_arguments(self):
         ask()
         row = only_request()
-        # P224: no Frappe File (a System Manager could download that by its address); a store of its own.
+        # P229: no Frappe File (a System Manager could download that by its address); a store of its own.
         self.assertEqual(TABLES['File'], {})
         self.assertRegex(row['photo'], r'^su-[0-9a-f]{32}\.jpg$', 'a random name, nothing of the person')
         self.assertEqual(stored(), [row['photo']])
@@ -1757,7 +1757,7 @@ except ImportError:
 
 
 class PhotoStore(unittest.TestCase):
-    """P224 (#225): the sign-up photo is no Frappe File: a random name in a private store, read only through the
+    """P229 (#225): the sign-up photo is no Frappe File: a random name in a private store, read only through the
     stream (or `detail`, for the apps of today) by the one who confirms, on the key phone; deleted at the decision,
     and by the orphan purge; the patch moves the older File photos."""
 
@@ -2028,6 +2028,17 @@ class AutoAccept(Rekey):
         self.assertTrue(TABLES['Phone Sign-up Request'][name]['photo'], 'not yet swept')
         self.assertEqual(code_of(stream)[0], 'not_allowed', 'past the Undo window, before the sweep')
 
+    def test_the_undo_photo_is_hidden_once_the_person_is_inactive_owner_12_december(self):
+        answer, name = self.started()
+        self.face(answer)
+        as_user('pm@example.com')
+        self.assertTrue(signup.detail(name)['has_photo'])
+        TABLES['Employee']['EMP-1']['status'] = 'Left'
+        as_user('pm@example.com')
+        item = signup.detail(name)
+        self.assertEqual((item['has_photo'], 'photo' in item), (False, False), 'deactivated: no photo in detail')
+        self.assertEqual(code_of(lambda: (as_user('pm@example.com'), mobile_signup.photo(name)))[0], 'not_allowed')
+
     def test_a_fresh_sign_in_and_a_match_at_the_line_accept_at_once(self):
         answer, name = self.started()
         self.assertEqual(answer['state'], 'face_needed')
@@ -2041,7 +2052,7 @@ class AutoAccept(Rekey):
         moved = [r for r in TABLES['Notification Log'].values() if r.get('subject') == signup.MOVED]
         self.assertEqual([r['for_user'] for r in moved], ['pm@example.com'])
         self.assertNotIn('Ravi', signup.MOVED, 'S7: no name in a notice')
-        self.assertIn(row['photo'], stored(), 'the straight photo is kept for the Undo window (P224: no File)')
+        self.assertIn(row['photo'], stored(), 'the straight photo is kept for the Undo window (P229: no File)')
         self.assertEqual(TABLES['File'], {})
         fake.session.user = 'Guest'
         self.assertIn('invitation_url', mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL))

@@ -230,7 +230,7 @@ short:
    old keys; the enrolment flow removes them when the new key enrols, and the ERP removes any it left (an admin alert
    if it cannot).
 
-**The face photo** serves only the identity check: kept without the camera's metadata, not as a Frappe File (P224:
+**The face photo** serves only the identity check: kept without the camera's metadata, not as a Frappe File (P229:
 a File is downloadable by anyone who may read its record, an admin included) but in the site's `private/signup-photo/`
 folder under a random name (mode 0600), which no route serves; the request's `photo` field holds only that name, at
 a level no role reads. It is shown only to whoever may check the identity while the request waits for that check

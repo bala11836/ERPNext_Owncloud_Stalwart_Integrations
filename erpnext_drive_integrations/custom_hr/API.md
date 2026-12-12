@@ -1922,15 +1922,16 @@ Each item: `name`, `state`, `kind` (`First phone` or `Replacement`, known at the
 reads it from the person's phone. A project manager's `pending` holds the re-keys whose face matched and that they may
 confirm; an admin's holds every waiting re-key (to refuse).
 
-`detail` (`name`) answers one item, with `has_photo` (P224): true for the one who checks the identity while it waits
+`detail` (`name`) answers one item, with `has_photo` (P229): true for the one who checks the identity while it waits
 for that check (and for a re-key's confirmer while its face matched), while the request has not expired and the person
-is active, and for the confirmers of a new phone accepted at once during its Undo window (P217), when the photo is still
+is active, and for the confirmers of a new phone accepted at once during its Undo window (P217) while the person is
+active, when the photo is still
 kept. On the key phone it
 also carries `photo` (a data URL; kept for the apps of today, `photo` below is the way to read it), and that counts as
 a view of the photo (written in the Access Log); over the hourly count of photo views `photo` is left out and
 `has_photo` stays true. **Refusals:** `not_found`, `not_allowed`, `not_signed_in`, `not_available`.
 
-### `photo` (GET), the one who confirms (P224)
+### `photo` (GET), the one who confirms (P229)
 
 `name`. Answers the request's face photo itself (`image/jpeg`, `Cache-Control: no-store, private`,
 `X-Content-Type-Options: nosniff`), never a file address: only on the key phone, only for whoever `detail` gives

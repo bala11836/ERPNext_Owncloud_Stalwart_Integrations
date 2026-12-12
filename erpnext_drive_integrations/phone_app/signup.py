@@ -420,7 +420,7 @@ def decode_photo(data):
         raise SignupError('Take the face photo again.', 'photo_invalid')
 
 
-# P224 (#225): the photo is not a Frappe File. A File is opened by its owner and by anyone who may read the record it
+# P229 (#225): the photo is not a Frappe File. A File is opened by its owner and by anyone who may read the record it
 # is attached to (Frappe's own `File.is_downloadable`, which the private file route asks without the apps' hooks), so
 # a System Manager could download it by its /private/files address. It is a file of its own in the site's
 # `private/signup-photo/` folder, which no route serves, under a random name (mode 0600); the request's `photo` field
@@ -477,7 +477,7 @@ def remove_photo_file(file_name, only_unused=False):
 
 
 def _photo_files(name):
-    """File records of a request: only requests from before P224 have them (the patch moves them)."""
+    """File records of a request: only requests from before P229 have them (the patch moves them)."""
     return frappe.get_all('File', filters={'attached_to_doctype': DOCTYPE, 'attached_to_name': name}, pluck='name')
 
 
@@ -524,7 +524,7 @@ def remove_orphans(older_than_hours=ORPHAN_HOURS):
 
 
 def file_permission(doc, ptype=None, user=None):
-    """The `has_permission` hook of File: a sign-up request's photo is no File since P224; one left from before (until
+    """The `has_permission` hook of File: a sign-up request's photo is no File since P229; one left from before (until
     the patch moves it) is never opened as a file, not even by an admin in the Desk. Every other file: True, which only
     means "not refused here": Frappe 16 takes any falsy answer of a has_permission hook, None included, as a refusal
     (permissions.has_controller_permissions), and a hook can never grant what the roles and File's own check do not."""
@@ -994,7 +994,7 @@ def username(doc):
 
 def sweep():
     """Every 5 minutes (and on each `status`, since a test site runs no scheduler): expire what waited too long, find
-    enrolments, remove invitations that could not be removed before, and stored photos no request names (P224). It
+    enrolments, remove invitations that could not be removed before, and stored photos no request names (P229). It
     runs while the feature is switched off too, so a waiting photo is still deleted on time."""
     names = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.OPEN) + [rules.APPROVED]]}, pluck='name')
     left = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.CLOSED)], 'invitation_name': ['is', 'set']},
@@ -1101,7 +1101,7 @@ def view(doc, user, with_photo=False):
     path = photo_path(doc.get('photo'))
     out['has_photo'] = may_see_photo(doc, out['actions']) and bool(path) and os.path.isfile(path)
     if with_photo and out['has_photo'] and _on_key_phone() and _photo_view(doc, user):
-        # P224: kept in `detail` for the apps of today (a data URL), with the stream's own checks; `photo` streams it.
+        # P229: kept in `detail` for the apps of today (a data URL), with the stream's own checks; `photo` streams it.
         # Over the hourly count `photo` is left out (review point 4); the rest of the request still answers.
         out['photo'] = photo_url(doc)
     out['undo_until'] = str(doc.rekey_undo_until) if doc.get('rekey_undo_until') else None
@@ -1111,12 +1111,12 @@ def view(doc, user, with_photo=False):
 def may_see_photo(doc, actions_now):
     """Who sees the photo: the one who confirms the identity, while it waits for that; for a re-key, the one who
     confirms it, while its face matched (the straight photo); only while the request has not expired and the person
-    is active (P224 review, 1). P217 (S10, O9): a new phone accepted at once, for its recorded confirmers during its Undo
-    window (`undo`, which has its own time limit)."""
+    is active (P229 review, 1). P217 (S10, O9): a new phone accepted at once, for its recorded confirmers during its Undo
+    window (`undo`, which has its own time limit), also only while the person is active (owner, 12 December 2026)."""
     waiting = ((doc.state == rules.PENDING and 'confirm_identity' in actions_now)
                or (doc.state == rules.FACE_MATCHED and 'confirm_rekey' in actions_now))
-    return ((waiting and now_datetime() <= get_datetime(doc.expires_at) and person_active(doc))
-            or 'undo' in actions_now)
+    return (((waiting and now_datetime() <= get_datetime(doc.expires_at)) or 'undo' in actions_now)
+            and person_active(doc))
 
 
 def _on_key_phone():

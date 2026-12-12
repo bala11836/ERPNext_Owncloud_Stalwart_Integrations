@@ -387,7 +387,7 @@ gradle.taskGraph.whenReady {
 }
 
 // A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page, the
-// comparison page and OpenCV; and its 64-bit libraries must suit 16 KB memory pages. R8 renames nothing in a release
+// comparison page, the invitation key page (b102) and OpenCV; and its 64-bit libraries must suit 16 KB memory pages. R8 renames nothing in a release
 // (proguard-rules.pro), so the class names in the dex files are the source's; with renaming this needs mapping.txt.
 val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
 // The release variant's merged manifest (the app's and every library's) and its version, as the APK gets them.
@@ -450,8 +450,9 @@ fun checkApk(apk: File, notices: File) {
         val dex = zip.entries().asSequence().filter { it.name.endsWith(".dex") }
             .joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) }
         // Class names only (Lpackage/Name;): a real setting may be called "standIn" and is false in a real build.
-        val found = Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
-            listOf("madeUpTraces", "Lorg/opencv/").filter { it in dex }
+        val found = Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare|InvitedKey)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
+            // b102: the administrator's-invitation path (its screen and the desk's step only it calls) is test builds' only.
+            listOf("madeUpTraces", "testInvitation", "Lorg/opencv/").filter { it in dex }
         check(found.isEmpty()) { "Test material inside the release APK: $found" }
         // The licences the app shows (More → Licences) are inside, and are the repository's file as it is.
         val entry = zip.getEntry("assets/THIRD-PARTY-NOTICES.md") ?: error("The open-source notices are not inside the release APK")

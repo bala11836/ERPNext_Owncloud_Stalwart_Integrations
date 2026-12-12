@@ -269,7 +269,7 @@ class MobileNativeTests(unittest.TestCase):
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
         # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
         # EXCEPTIONS (AD3: Attendance exceptions, the admin, HR and a project manager) only with `state.exceptions`.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FILES', 'PRESENCE', 'WALK', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'ZONES', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FILES', 'PRESENCE', 'WALK', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'ZONES', 'INVITE', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         # ZONES (P215, b86: Site zones, the admin and a project manager) only with `state.zones`, never a stand-in.
         self.assertIn('(it != Tool.ZONES || state.zones != null)', frame)
@@ -295,13 +295,13 @@ class MobileNativeTests(unittest.TestCase):
         # What runs against a stand-in is in test builds only: Mail, Delegation, Welcome and the Settings preview. HR is
         # real (read only, Release 1): a real build shows it only with the server's.
         test_tools = re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', tool_block, re.M)
-        self.assertEqual(test_tools, ['MAIL', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertEqual(test_tools, ['MAIL', 'DELEGATION', 'WELCOME', 'INVITE', 'SETTINGS'])
         self.assertIn('(it != Tool.HR || state.testBuild || state.hr != null)', frame)
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
         self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'ZONES': 'ADMIN',
-                                  'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
+                                  'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'INVITE': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
                 self.assertIn(tool, test_tools)
@@ -389,8 +389,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(release, r'Preview|StandIn|Pretend|FaceTestPage|example\.com')
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('tasks.register("checkReleaseContents")', build)
-        self.assertIn('(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare)', build)
-        self.assertIn('"Lorg/opencv/"', build)
+        self.assertIn('(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare|InvitedKey)', build)
+        self.assertIn('listOf("madeUpTraces", "testInvitation", "Lorg/opencv/")', build)
+        # b102: a real build never takes an administrator's invitation: its TestParts refuses and draws nothing.
+        self.assertIn('const val invitations = false', release)
+        self.assertIn('fun Invite(here: InviteHere?) = Unit', release)
+        self.assertFalse((APP.parent / 'release/kotlin/com/example/erp/app/InvitedKey.kt').exists())
+        self.assertIn('private val invitations: Boolean = TestParts.invitations,', main['SignUp.kt'])
         self.assertIn('":app:checkReleaseContents"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
 
     def test_stand_ins_never_reach_a_real_build(self):
@@ -1349,8 +1354,10 @@ class MobileNativeTests(unittest.TestCase):
         # b11: one map from an alert's lead to its place, in the frame; MainActivity only follows it.
         self.assertIn('Lead.MAIL -> Place.MORE to Tool.MAIL', frame)
         self.assertIn('val (place, tool) = alertPlace(lead)', main)
-        self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null|place)', main))), ['Place.INBOX', 'null', 'place'])
-        self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null|tool)', main))), ['null', 'tool'])
+        # b102: an administrator's invitation link opens More → Test builds only (test builds; a real build never sets `offered`).
+        self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null|place)', main))), ['Place.INBOX', 'Place.MORE', 'null', 'place'])
+        self.assertIn('desk.offered != null -> {\n                        goTo = Place.MORE\n                        goTool = Tool.INVITE', main)
+        self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null|tool)', main))), ['Tool.INVITE', 'null', 'tool'])
         self.assertIn('tool == Tool.MAIL -> alertActions.seen("mail")', frame)
         # Google's messaging only: no analytics, no settings file, no build plug-in; its values are set privately.
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8') + (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8')

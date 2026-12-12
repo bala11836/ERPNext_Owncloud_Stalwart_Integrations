@@ -1136,6 +1136,16 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   came from the default, the server or a change on this phone, and lets the tester change them for the stand-ins.
   Until the bootstrap exists, test builds start from a stand-in server that sends only the made-up mail domain. Like
   the other previews it ships as unreachable code: it cannot be reached in a real build.
+- **Test builds only (b102):** More → Test builds only → *Make my key from an invitation* makes the sign-in key from
+  an administrator's single-use first-enrolment invitation (sign-in service contract 5), for a test site where no
+  administrator has a key phone to approve a sign-up. The link is pasted (a hidden field) or opened: while someone is
+  signed in and this phone has no open request of its own, the app link brings it to this page (otherwise it is
+  refused as before). It is read with `Signup.invitation` (https, this ERP host, the invite path, the fragment only,
+  the app's own flow), held in memory only, and run by the sign-up's own key steps (`SignupDesk.testInvitation`): the
+  fingerprint question names the account, another person's data is named and wiped only on the tap. A real build has
+  no such page (src/release TestParts draws nothing, `invitations = false`) and `checkReleaseContents` fails if the
+  page or the desk step is inside the release APK. **This phone** says in every build whether the phone holds the
+  person's sign-in key (the key the login service took).
 
 ## Contents
 
@@ -1299,7 +1309,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1240), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1806, one of them skipped) and a
+runs the rules module's unit tests (1240), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1813, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -498,6 +498,94 @@ class SignUpTest {
         assertTrue(sso.requests.isEmpty())
     }
 
+    private val inviteLink get() = "${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment"
+
+    /** b102: a test build makes the key from an administrator's invitation without a request of its own, by the sign-up's steps. */
+    @Test
+    fun aTestBuildMakesTheKeyFromAnAdministratorsInvitation() {
+        org.robolectric.shadows.ShadowLog.clear()
+        val given = Signup.invitation(inviteLink, "erp.example.com")!!
+        assertFalse("never printed", given.toString().contains(token))
+        desk.testInvitation(given, keys)
+        assertNull(desk.trouble)
+        assertEquals("the fingerprint question names the invitation's account", listOf("name@example.com"), keys.names)
+        assertNotNull(sentKey)
+        assertTrue(desk.hasKey)
+        assertFalse(desk.enrolling)
+        assertTrue("signed in at once with the new key", account.door is Door.In)
+        assertTrue("no request was sent", sent(Signup.REQUEST).isEmpty() && sent(Signup.STATUS).isEmpty())
+        // The token is in no log and in nothing kept.
+        assertTrue(org.robolectric.shadows.ShadowLog.getLogs().none { token in (it.msg ?: "") || token in (it.throwable?.toString() ?: "") })
+        val kept = (app.getSharedPreferences(SignupStore.FILE, Context.MODE_PRIVATE).all.values + app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).all.values).joinToString()
+        assertFalse(kept.contains(token))
+    }
+
+    /** b102: another person's data is named first and wiped only on the tap, as on the sign-up's path (Account S24). */
+    @Test
+    fun aTestInvitationForAnotherPersonWipesOnlyAfterTheTap() {
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        assertEquals("other@example.com", desk.erases)
+        assertEquals("nothing made before the tap", 0, keys.pairs.size)
+        desk.makeAgain(keys)
+        assertNull(desk.erases)
+        assertTrue(desk.hasKey)
+        assertEquals("name@example.com", account.user)
+    }
+
+    /** b102: never while this phone's own request is open (its invitation comes from `status`). */
+    @Test
+    fun aTestInvitationIsNotTakenWhileTheOwnRequestIsOpen() {
+        desk.send(form, keys, size = 640 to 480)
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
+        assertTrue(sso.requests.isEmpty())
+    }
+
+    /** b102: a real build ([SignupDesk] without invitations) takes no administrator's invitation, by the page or the link. */
+    @Test
+    fun aRealBuildTakesNoAdministratorsInvitation() {
+        approve() // signed in, the request done: what would open the test page in a test build
+        val requests = sso.requests.size
+        val real = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() }, invitations = false)
+        assertTrue(real.link(inviteLink, keys))
+        assertEquals(SignupDesk.NOT_ASKED, real.trouble)
+        assertNull(real.offered)
+        real.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        assertEquals(SignupDesk.NOT_ASKED, real.trouble)
+        assertFalse(real.enrolling)
+        assertEquals("nothing went to the login service", requests, sso.requests.size)
+    }
+
+    /** b102: in a test build, signed in with no open request, the link waits for the test page; a wrong one does not. */
+    @Test
+    fun aTestBuildSendsTheLinkToTheTestPageOnlyWhenSignedIn() {
+        // Not signed in: as before.
+        assertTrue(desk.link(inviteLink, keys))
+        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
+        assertNull(desk.offered)
+        approve()
+        val requests = sso.requests.size
+        desk.trouble = null
+        assertTrue(desk.link(inviteLink, keys))
+        assertNull(desk.trouble)
+        assertEquals(token, desk.offered?.token)
+        assertEquals("nothing runs before the tap", requests, sso.requests.size)
+        // Wrong path, query or flow: not taken; another host is not an invitation link at all.
+        for (bad in listOf(
+            "${WEB}erp.example.com/erp-mobile-invite?itoken=$token&flow=erp-mobile-enrollment",
+            "${WEB}erp.example.com/erp-mobile-invite/#itoken=$token&flow=erp-mobile-enrollment",
+            "${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=default-enrollment",
+        )) {
+            assertTrue(bad, desk.link(bad, keys))
+            assertEquals(bad, SignupDesk.NOT_ASKED, desk.trouble)
+            assertNull(bad, desk.offered)
+        }
+        assertFalse(desk.link("${WEB}other.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertNull(Signup.invitation("${WEB}other.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", "erp.example.com"))
+        assertEquals(requests, sso.requests.size)
+    }
+
     private fun approve() {
         desk.send(form, keys, size = 640 to 480)
         statusState = "approved"

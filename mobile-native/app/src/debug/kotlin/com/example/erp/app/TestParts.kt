@@ -20,6 +20,9 @@ object TestParts {
     /** Test builds keep the sign-in in the phone's browser beside the app's own (P82), for a session made the old way (cleanup list). */
     const val browserSignIn = true
 
+    /** b102: test builds also make the sign-in key from an administrator's first-enrolment invitation (cleanup list). */
+    const val invitations = true
+
     /** The settings a test build starts from when no server sent any. */
     val serverSettings: Map<String, Any?> get() = STAND_IN_SERVER
 
@@ -88,6 +91,10 @@ object TestParts {
 
     @Composable
     fun FaceTest(onBack: () -> Unit) = com.example.erp.face.FaceTestPage(onBack = onBack)
+
+    /** b102: More → Test builds only → "Make my key from an invitation"; null: nothing to make a key with (screen tests). */
+    @Composable
+    fun Invite(here: InviteHere?) = InvitedKeyScreen(here)
 
     /** The test signals on the Alerts screen (they name things of the made-up Inbox). */
     @Composable

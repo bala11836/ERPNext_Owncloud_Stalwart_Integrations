@@ -492,6 +492,11 @@ class MainActivity : FragmentActivity() {
                     // b61: the mail sign-in's return goes to mail only.
                     mail.isReturn(link) -> work { mail.returned(link); runOnUiThread { mailVersion++ } }
                     !desk.link(link, keys) -> work { account.returned(link) }
+                    // b102 (test builds): an invitation link while signed in, with no own request, opens its test page.
+                    desk.offered != null -> {
+                        goTo = Place.MORE
+                        goTool = Tool.INVITE
+                    }
                 }
             }
             return
@@ -771,6 +776,9 @@ class MainActivity : FragmentActivity() {
                         mail = if (now is Door.In && mail.config.ready) {
                             MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
+                        holdsKey = desk.hasKey,
+                        // b102: test builds only (the tool is test-only; a real build's TestParts draws nothing).
+                        invite = if (testBuild && desk.ready) InviteHere(desk, keys) else null,
                     ),
                     sign = ::sign,
                     decide = ::decide,

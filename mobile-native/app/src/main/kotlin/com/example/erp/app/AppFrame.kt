@@ -253,6 +253,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** P215 (S8, b86): each site's zones and their settings; the admin and a project manager, with the server's part. */
     ZONES("Site zones", "Where a check-in counts as at the site: zones, their approval and settings.", R.drawable.ic_fact_check, Group.ADMIN),
 
+    /** b102: the sign-in key made from an administrator's single-use invitation, for a test site without a key phone. Test builds only. */
+    INVITE("Make my key from an invitation", "Open or paste the invitation link from your administrator. Test builds.", R.drawable.ic_key, Group.TEST, testOnly = true),
+
     /** Every setting, where it came from, and a way to change it for the stand-ins. Test builds only. */
     SETTINGS("Settings preview", "Every setting, its value and where it came from. Change them for the stand-ins. Test builds.", R.drawable.ic_display, Group.TEST, testOnly = true),
 }
@@ -353,6 +356,10 @@ class FrameState(
     val chat: ChatHere? = null,
     /** b74: Mail with the person's own mailboxes, while someone is signed in in a build with the mail values; null: the stand-in (test builds). */
     val mail: MailHere? = null,
+    /** b102: This phone holds the sign-in key the login service took (the sign-up's record, as the phone beat reads it). */
+    val holdsKey: Boolean = false,
+    /** b102: More → Test builds only → "Make my key from an invitation"; null: no sign-in service here (a real build: never drawn). */
+    val invite: InviteHere? = null,
 )
 
 /**
@@ -942,7 +949,7 @@ private fun MoreScreen(
                 Tool.MAIL -> Unit // drawn above
                 Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
-                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
+                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey)
                 Tool.LICENCES -> LicencesScreen()
                 Tool.COMPUTER -> ComputerScreen(state.signInScope)
                 Tool.WELCOME -> TestParts.Welcome()
@@ -950,6 +957,7 @@ private fun MoreScreen(
                 Tool.DELEGATION -> MadeUp(madeUp) { TestParts.Delegation(testState, sign, realInbox = state.inbox != null) }
                 Tool.ALERTS -> AlertsScreen(state.alerts, state.testBuild, alertActions, settings.remindHours)
                 Tool.SETTINGS -> TestParts.Settings(settings, state.settingProblems, onSettings)
+                Tool.INVITE -> TestParts.Invite(state.invite)
                 Tool.DISPLAY -> DisplayScreen(
                     state.palette,
                     hasLightSensor = state.hasLightSensor,

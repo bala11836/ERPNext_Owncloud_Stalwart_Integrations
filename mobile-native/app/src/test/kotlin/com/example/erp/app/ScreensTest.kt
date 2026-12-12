@@ -694,6 +694,9 @@ class ScreensTest {
             assertEquals("${unfinished.title} is not in the real app", 0, compose.onAllNodesWithText(unfinished.title).fetchSemanticsNodes().size)
         }
         assertEquals("the Welcome stand-in is not in the real app", 0, compose.onAllNodesWithText(Tool.WELCOME.title).fetchSemanticsNodes().size)
+        // b102: no key from an administrator's invitation in a real build.
+        absent(Tool.INVITE.title)
+        absent(Group.TEST.title)
         // No made-up number on the bar of a real build (review, 30 Nov).
         assertEquals("no stand-in count on the bar", 0, compose.onAllNodesWithContentDescription(":", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
         tool(Tool.TRACE)
@@ -707,6 +710,7 @@ class ScreensTest {
         absent("Delivery address")
         tool(Tool.PHONE)
         assertEquals(0, compose.onAllNodesWithText("Safe", substring = true).fetchSemanticsNodes().size)
+        shown(NO_KEY_YET)
         tool(Tool.DISPLAY)
         assertEquals(0, compose.onAllNodesWithText("lux", substring = true).fetchSemanticsNodes().size)
     }
@@ -1981,6 +1985,28 @@ class ScreensTest {
         // An HR user who is neither the HR Head nor an HR Exec has no face files (6fb435cb).
         val hr = com.example.erp.core.Access.facts(mapOf("user" to "hr@example.com", "hr" to true, "hr_head" to false, "sites" to emptyList<Any>()))!!
         assertEquals(false, com.example.erp.core.Access.faceWork(hr))
+    }
+
+    /** b102: This phone says whether it holds the person's sign-in key, in plain words, in every build. */
+    @Test
+    fun thisPhoneSaysWhetherItHoldsTheSignInKey() {
+        var holds by mutableStateOf(false)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PhoneScreen(phone, "Test Phone", "0.1.0", holdsKey = holds) } }
+        shown(NO_KEY_YET)
+        absent(HOLDS_KEY)
+        holds = true
+        compose.waitForIdle()
+        shown(HOLDS_KEY)
+        absent(NO_KEY_YET)
+    }
+
+    /** b102: the test page without a login service says so and offers nothing to tap but Back. */
+    @Test
+    fun theInvitationPageWithoutALoginServiceMakesNothing() {
+        show(Palettes.LIGHT)
+        tool(Tool.INVITE)
+        shown("This build has no login service")
+        assertEquals(0, compose.onAllNodes(hasText("Make my key") and hasClickAction()).fetchSemanticsNodes().size)
     }
 
     /** Second review, fix 6: while the alert line shows, the screen ends above it, so it covers no bottom button. */

@@ -45,6 +45,9 @@ fun checkPhone(context: Context): PhoneCheck {
     return PhoneCheck(lines, usable = strong == BiometricManager.BIOMETRIC_SUCCESS)
 }
 
+const val HOLDS_KEY = "This phone holds your sign-in key."
+const val NO_KEY_YET = "This phone does not hold your sign-in key yet."
+
 @Composable
 fun PhoneScreen(
     check: PhoneCheck, model: String, version: String,
@@ -53,6 +56,8 @@ fun PhoneScreen(
     updateNotice: String? = null,
     /** P135: the face work part (phone check, face files) for whom the server's facts give face work; null for others. */
     faceWork: (@Composable () -> Unit)? = null,
+    /** b102: whether this phone holds the person's sign-in key ([SignupDesk.hasKey]). */
+    holdsKey: Boolean = false,
 ) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     // One centred column, so text lines stay readable on a tablet.
@@ -62,6 +67,7 @@ fun PhoneScreen(
             Text(model, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
             // Who this phone works for, and with which server (its name only).
             RowCard(R.drawable.ic_person, "Signed in", signedIn ?: "Nobody: this test build has nothing to sign in to, and what it shows is made up.")
+            RowCard(R.drawable.ic_key, "Sign-in key", if (holdsKey) HOLDS_KEY else NO_KEY_YET)
             if (newerServer) Notice(StatusKind.INFO, "The company system is newer than this app. If something looks wrong, ask for the new version of the app.")
             for (line in check.lines) RowCard(line.icon, line.title, line.text, pill = line.kind to line.kind.word)
             Notice(

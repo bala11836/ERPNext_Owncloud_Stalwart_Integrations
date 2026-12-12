@@ -428,7 +428,7 @@ class AccountTest {
         assertEquals(com.example.erp.core.SignedDecision.KEPT, result.sentence)
         assertEquals(com.example.erp.core.SignedDecision.USED, codes.take(callId))
         val box = OutboxStore.of(app)
-        assertTrue("first sent now", System.currentTimeMillis() - box.decisionMadeAt(callId)!! < 60_000)
+        assertTrue("first sent now", System.currentTimeMillis() - box.keptDecision(callId)!!.madeAt < 60_000)
         // Asked again by the outbox, still within the server's abandoned-call time: still kept, nothing told.
         val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
         server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(20) { notReceived })
@@ -448,7 +448,8 @@ class AccountTest {
         val account = signedInAndOpen(server)
         val method = com.example.erp.core.OtherApprovals.DECIDE
         val box = OutboxStore.of(app)
-        assertTrue(box.keepDecision(method, mapOf("name" to "PE-1", "request_id" to callId), callId, "eyJ1Ijoi.MEUCIQ", madeAt = System.currentTimeMillis() - com.example.erp.core.SignedDecision.USED_LOST_AFTER_MS))
+        assertTrue(box.keepDecision(method, mapOf("name" to "PE-1", "request_id" to callId), callId, "eyJ1Ijoi.MEUCIQ",
+            mark = box.phoneClock().let { it.copy(wallMs = it.wallMs - com.example.erp.core.SignedDecision.USED_LOST_AFTER_MS, sinceBootMs = it.sinceBootMs - com.example.erp.core.SignedDecision.USED_LOST_AFTER_MS) }))
         val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
         server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(notReceived, notReceived, notReceived, notReceived))
         server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}""", 417 to """{"code": "signature_used"}"""))

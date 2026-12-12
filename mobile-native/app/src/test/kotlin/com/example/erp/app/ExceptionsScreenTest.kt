@@ -522,4 +522,32 @@ class ExceptionsScreenTest {
             Session.lock()
         }
     }
+
+    /** Opus recheck 3: this page sent it, the outbox kept it, the outbox finished it while the page is open: read again, nothing stale. */
+    @Test
+    fun sd13_aReviewThisPageSentAndTheOutboxFinishedIsReadAgainWithNothingStale() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            answers += Reply.NoConnection("timeout", sent = true, kept = true)
+            show(open = "FAX-1")
+            tap("Process")
+            type("Spoke to the supervisor.")
+            tap("Save, keep open with your fingerprint")
+            waitSent(1)
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
+            absent("with your fingerprint")
+            val before = read.count { it.method == Exceptions.DETAIL }
+            box.forget()
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Site").fetchSemanticsNodes(); read.count { it.method == Exceptions.DETAIL } > before }
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
+            absent("Try again")
+            assertEquals("never sent again from the page", 1, sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
 }

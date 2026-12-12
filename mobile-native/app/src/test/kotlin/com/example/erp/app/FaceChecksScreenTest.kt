@@ -652,4 +652,32 @@ class FaceChecksScreenTest {
         absent(FaceQueue.SEE_PHOTO)
         shown("Reject")
     }
+
+    /** Opus recheck 3: this page sent it, the outbox kept it, the outbox finished it while the page is open: the list, read again. */
+    @Test
+    fun sd13_aDecisionThisPageSentAndTheOutboxFinishedLeadsBackToAFreshList() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            answers += Reply.NoConnection("timeout", sent = true, kept = true)
+            show()
+            tap("Taken by Sam Supervisor")
+            reason("Not this worker.")
+            tap("Reject")
+            compose.waitUntil(WAIT_MS) { sent.size == 1 }
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT, substring = true).fetchSemanticsNodes().size == 1 }
+            val before = reads.count { it.first == FaceQueue.PENDING }
+            box.forget()
+            waitFor("Team photos to check")
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Team").fetchSemanticsNodes(); reads.count { it.first == FaceQueue.PENDING } > before }
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
+            assertEquals("never sent again from the page", 1, sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
 }

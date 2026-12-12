@@ -122,8 +122,22 @@ object SignedDecision {
      */
     const val USED_LOST_AFTER_MS = 15 * 60_000L
 
-    /** SD12: the pair closes only when the kept decision's first send [madeAt] lies [USED_LOST_AFTER_MS] or more before [now]. */
-    fun usedLost(madeAt: Long?, now: Long): Boolean = madeAt != null && now - madeAt >= USED_LOST_AFTER_MS
+    /**
+     * SD12: the pair closes only when the kept decision [item]'s first send lies [USED_LOST_AFTER_MS] or more before
+     * [now] on both clocks: the wall clock corrected by the server offsets then and now ([offsetNowS], as
+     * [Outbox.deadline]), and, within the same boot, the time since boot from its [Pending.mark] (a wall clock moved
+     * forward never closes it early). No item: never.
+     */
+    fun usedLost(item: Pending?, now: ClockMark, offsetNowS: Long?): Boolean {
+        item ?: return false
+        val then = item.offsetS ?: offsetNowS ?: 0
+        val made = item.madeAt + (then - (offsetNowS ?: then)) * 1000
+        if (now.wallMs - made < USED_LOST_AFTER_MS) return false
+        val at = item.mark ?: return true
+        // Another boot (both counts known): the time since boot says nothing; the corrected wall clock decides.
+        if (at.boot >= 0 && now.boot >= 0 && at.boot != now.boot) return true
+        return now.sinceBootMs - at.sinceBootMs >= USED_LOST_AFTER_MS
+    }
 
     /**
      * SD13 (b99, cleanup 3.62 a): the outbox still keeps a signed decision by one of [methods] on the document [value]

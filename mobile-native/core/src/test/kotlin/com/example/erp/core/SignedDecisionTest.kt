@@ -150,10 +150,19 @@ class SignedDecisionTest {
         assertEquals(SignedDecision.USED_LOST, SignedDecision.sentence(SignedDecision.USED_LOST_CODE))
         assertEquals("This approval was not carried out. Open it again and decide again.", SignedDecision.USED_LOST)
         // Opus review 1: a slow first call answers `not_received` too: closed only past the abandoned-call time.
-        assertFalse("just sent", SignedDecision.usedLost(t0, t0))
-        assertFalse("within 15 minutes", SignedDecision.usedLost(t0, t0 + SignedDecision.USED_LOST_AFTER_MS - 1))
-        assertTrue("past them", SignedDecision.usedLost(t0, t0 + SignedDecision.USED_LOST_AFTER_MS))
-        assertFalse("nothing kept: never closed", SignedDecision.usedLost(null, t0 + SignedDecision.USED_LOST_AFTER_MS))
+        val after = SignedDecision.USED_LOST_AFTER_MS
+        val sent = kept().copy(madeAt = t0, offsetS = 0, mark = ClockMark(t0, 1_000, 3))
+        fun at(wall: Long, sinceBoot: Long, boot: Int = 3) = ClockMark(wall, sinceBoot, boot)
+        assertFalse("just sent", SignedDecision.usedLost(sent, at(t0, 1_000), 0))
+        assertFalse("within 15 minutes", SignedDecision.usedLost(sent, at(t0 + after - 1, 1_000 + after - 1), 0))
+        assertTrue("past them on both clocks", SignedDecision.usedLost(sent, at(t0 + after, 1_000 + after), 0))
+        assertFalse("nothing kept: never closed", SignedDecision.usedLost(null, at(t0 + after, 1_000 + after), 0))
+        // Opus recheck 1: the phone's wall clock moved forward an hour a minute later: never closed early.
+        assertFalse("a forward clock jump", SignedDecision.usedLost(sent, at(t0 + 60 * 60_000L, 1_000 + 60_000), 0))
+        // The same jump seen by the server (the next start answer's offset says the phone runs an hour ahead): corrected.
+        assertFalse("a forward jump the offset corrects", SignedDecision.usedLost(sent.copy(mark = null), at(t0 + 60 * 60_000L + 60_000, 0), -3_600))
+        assertTrue("past them once corrected", SignedDecision.usedLost(sent.copy(mark = null), at(t0 + 60 * 60_000L + after, 0), -3_600))
+        assertTrue("after a restart the corrected wall clock decides", SignedDecision.usedLost(sent, at(t0 + after, 5, boot = 4), 0))
         assertTrue("longer than the server's 10 minutes", SignedDecision.USED_LOST_AFTER_MS >= 15 * 60_000L)
     }
 

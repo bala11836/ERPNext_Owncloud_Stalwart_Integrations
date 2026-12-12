@@ -311,8 +311,8 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
             if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
             // SD13 (cleanup 3.62 a): the outbox still keeps this exception's signed review: said so, no button.
             val held = heldDecision(setOf(Exceptions.REVIEW), name)
-            // Opus review 4: once the outbox finished it, the page and the list are read again.
-            WhenHeldEnds(held) { onSaved(); version++ }
+            // Opus review 4: once the outbox finished it, the page and the list are read again; nothing said before stays.
+            WhenHeldEnds(held) { answer = null; kept = null; onSaved(); version++ }
             answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
             when (val now = read) {
                 null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the exception.")

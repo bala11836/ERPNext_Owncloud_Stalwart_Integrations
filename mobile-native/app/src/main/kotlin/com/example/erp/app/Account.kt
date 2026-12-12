@@ -373,9 +373,9 @@ class Account(
         var answer = reply
         if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {
             val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
-            // SD12 (the outbox's own clock, as its madeAt): still not received long after the first send (the server's abandoned-call time has passed): it can
+            // SD12 (the outbox's own clocks, corrected as its deadlines): still not received long after the first send (the server's abandoned-call time has passed): it can
             // never pass, so it is closed once. Sooner, a slow first call may still be running: kept like `in_progress`.
-            if (status?.state == RequestProgress.NOT_RECEIVED && SignedDecision.usedLost(outbox.decisionMadeAt(requestId), System.currentTimeMillis())) {
+            if (status?.state == RequestProgress.NOT_RECEIVED && outbox.usedLost(requestId)) {
                 return Reply.Answer(reply.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
             }
             if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)

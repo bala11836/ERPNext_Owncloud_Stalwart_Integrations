@@ -216,12 +216,16 @@ class OutboxStore private constructor(private val app: Context) {
      * `decision_resend_hours`. Marked as sent, so `request_status` is asked first (I4). False: not kept (not one the
      * outbox sends again, nobody signed in, or the safe could not take it). Kept already: true, unchanged.
      */
-    fun keepDecision(method: String, args: Map<String, String?>, id: String, header: String, madeAt: Long = System.currentTimeMillis()): Boolean {
+    fun keepDecision(
+        method: String, args: Map<String, String?>, id: String, header: String,
+        /** SD12: the phone's clocks at the first send (its time since boot too, so a wall clock moved never closes it early). */
+        mark: ClockMark? = phoneClock(), madeAt: Long = mark?.wallMs ?: System.currentTimeMillis(),
+    ): Boolean {
         if (!SignedDecision.resends(method)) return false
         val me = user() ?: return false
         val item = Pending(
             id, method, args, SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
-            limitMs = SignedDecision.resendMs(SettingsInUse.now), tried = true, offsetS = clockOffsetS, decision = header,
+            limitMs = SignedDecision.resendMs(SettingsInUse.now), tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
         )
         return change { now -> if (now.items.any { it.id == id }) null else now.copy(items = now.items + item) }
     }
@@ -229,8 +233,11 @@ class OutboxStore private constructor(private val app: Context) {
     /** SD5: the kept decision's header for request ID [id], or null. */
     fun decisionHeader(id: String): String? = kept().items.firstOrNull { it.id == id && it.user == user() }?.decision
 
-    /** SD12: when the kept decision of request ID [id] was first sent (wall clock, ms), or null when none is kept. */
-    fun decisionMadeAt(id: String): Long? = kept().items.firstOrNull { it.id == id && it.user == user() && it.decision != null }?.madeAt
+    /** SD12: the kept decision of request ID [id], or null when none is kept. */
+    fun keptDecision(id: String): Pending? = kept().items.firstOrNull { it.id == id && it.user == user() && it.decision != null }
+
+    /** SD12: the kept decision [id]'s `signature_used` with `not_received` has waited long enough on both clocks to close. */
+    fun usedLost(id: String): Boolean = SignedDecision.usedLost(keptDecision(id), phoneClock(), clockOffsetS)
 
     /** PP4: no room for this photo on the phone (a safety limit for its storage only). */
     fun photosFull(photo: String): Boolean = ProofPhotos.full(app, photo)

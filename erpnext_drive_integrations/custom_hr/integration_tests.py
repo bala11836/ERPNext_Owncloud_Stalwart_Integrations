@@ -11,8 +11,22 @@ from erpnext_drive_integrations.custom_hr import service,api,attendance_exceptio
 from erpnext_drive_integrations.custom_hr.access import entry_access
 
 
+ENGINE='erpnext_drive_integrations.custom_hr.integration_tests.StandInEngine'
+
+
+class StandInEngine:
+    """Every photograph gives the same numbers and a live face: enough for the own check-in's face check (P172)
+    without a face model. Usable only inside this check's own run."""
+    model_id='field-stand-in-1'
+    def examine(self,jpeg_bytes):
+        return self.embed(jpeg_bytes),0.99
+    def embed(self,jpeg_bytes):
+        if not frappe.flags.get('field_integration_test'):raise ValueError('the stand-in engine works only inside its own test run')
+        return [1.0,0.0,0.0,0.0]
+
+
 def run():
-    original=frappe.session.user
+    original,previous_face=frappe.session.user,frappe.conf.get('custom_hr_face')
     token='ft'+uuid.uuid4().hex[:10]
     files=[];checks=[];test_users=[]
     def check(label,condition):
@@ -27,26 +41,32 @@ def run():
         d=frappe.get_doc(dict(doctype='User',email=name,first_name='FIELD TEST '+label,enabled=1,user_type='System User',send_welcome_email=0,roles=[{'role':r} for r in roles]))
         d.flags.no_welcome_mail=True;d.insert(ignore_permissions=True);test_users.append(name);return name
     def worker(label,**kw):
+        # Made by the admin, whoever the check is acting as (P159: only the HR Exec, the HR Head or the admin asks for a
+        # first team).
+        current=frappe.session.user;frappe.set_user('Administrator')
+        try:return new_worker(label,**kw)
+        finally:frappe.set_user(current)
+    def new_worker(label,**kw):
         values=dict(doctype='Employee',first_name='FIELD TEST '+label,gender=gender,department=department,date_of_birth='1990-01-01',date_of_joining=add_days(nowdate(),-10),company=company,status='Active',custom_field_attendance_required=1,custom_field_initial_site=site.name,custom_field_initial_supervisor=a,custom_field_machine_required=1)
         values.update(kw)
         employee=frappe.get_doc(values).insert(ignore_permissions=True)
         # P159: a new worker's first team waits as a team request; approved here at once, as the face-queue check does.
         waiting=teams.pending_for(employee.name)
         if waiting:
-            current=frappe.session.user;frappe.set_user('Administrator')
-            try:
-                teams.apply(frappe.get_doc(teams.REQUEST,waiting.name),'Administrator')
-                frappe.db.set_value(teams.REQUEST,waiting.name,'state',teams.rules.APPROVED)
-            finally:frappe.set_user(current)
-        # P155: a worker without a registered face is not marked. A synthetic confirmed registration (made-up numbers,
-        # no photograph, rolled back with the rest): the face-queue check enrols through its stand-in engine, which
-        # gives every photo the same numbers, so it could register only one worker of this check.
-        consent=frappe.get_doc(dict(doctype=face_service.CONSENT,employee=employee.name,status='Active',agreement_version='synthetic',
-            language='English',accepted_at=now_datetime(),recorded_by='Administrator',identity_checked_by='Administrator')).insert(ignore_permissions=True)
-        frappe.get_doc(dict(doctype=face_service.ENROLMENT,employee=employee.name,site=site.name,model_id='integration-check',angle_count=1,
-            consent=consent.name,enrolled_by='Administrator',enrolled_at=now_datetime(),
-            templates=encrypt(json.dumps([[1.0,0.0,0.0,0.0]])))).insert(ignore_permissions=True)
+            teams.apply(frappe.get_doc(teams.REQUEST,waiting.name),'Administrator')
+            frappe.db.set_value(teams.REQUEST,waiting.name,'state',teams.rules.APPROVED)
+        # P155: a worker without a registered face is not marked.
+        register(employee.name)
         return employee
+    def register(employee):
+        # A synthetic confirmed registration (made-up numbers, no photograph, rolled back with the rest): the face-queue
+        # check enrols through its stand-in engine, which gives every photo the same numbers, so it could register
+        # only one worker of this check.
+        consent=face_service.save_doc(frappe.get_doc(dict(doctype=face_service.CONSENT,employee=employee,status='Active',agreement_version='synthetic',
+            language='English',accepted_at=now_datetime(),recorded_by='Administrator',identity_checked_by='Administrator')))
+        face_service.save_doc(frappe.get_doc(dict(doctype=face_service.ENROLMENT,employee=employee,site=site.name,model_id=StandInEngine.model_id,angle_count=1,
+            consent=consent.name,enrolled_by='Administrator',enrolled_at=now_datetime(),
+            templates=encrypt(json.dumps([[1.0,0.0,0.0,0.0]])))))
     def matched(employee,at=None):
         # P155: a `matched` team mark needs the server's own match of this worker by the person marking (face_identify);
         # recorded here as that match, at `at` for an offline mark.
@@ -61,6 +81,7 @@ def run():
         # P220 follow-up: P159's team rule refuses a worker without a department (no_department); the supervisors and
         # engineers mark for this one.
         department=frappe.get_doc(dict(doctype='Department',department_name='FIELD TEST '+token,company=company)).insert(ignore_permissions=True).name
+        other_department=frappe.get_doc(dict(doctype='Department',department_name='FIELD TEST OTHER '+token,company=company)).insert(ignore_permissions=True).name
         a=user('a',['Field Supervisor','Field Attendance Approver'])
         b=user('b',['Field Supervisor']);c=user('c',['Field Supervisor'])
         boss=user('boss',['Field Attendance Approver'])
@@ -70,7 +91,7 @@ def run():
         night=frappe.get_doc(dict(doctype='Shift Type',name=token+' Night',start_time='20:00:00',end_time='08:00:00',enable_auto_attendance=0)).insert(ignore_permissions=True)
         project=frappe.get_doc(dict(doctype='Project',project_name=token,company=company,status='Open')).insert(ignore_permissions=True)
         site=frappe.get_doc(dict(doctype='Field Site',site_name=token,company=company,project=project.name,day_shift=day.name,night_shift=night.name,enabled=1,maximum_accuracy_m=200,
-            members=[{'user':u,'team_role':r,'enabled':1,'department':department if r=='Supervisor' else None} for u,r in [(a,'Supervisor'),(b,'Supervisor'),(c,'Supervisor'),(boss,'Approver')]])).insert(ignore_permissions=True)
+            members=[{'user':u,'team_role':r,'enabled':1,'department':department if r=='Supervisor' else None} for u,r in [(a,'Supervisor'),(b,'Supervisor'),(c,'Supervisor'),(boss,'Approver'),(hr,'HR Exec')]])).insert(ignore_permissions=True)
         # Owner, 1 December 2026: a site's project manager cannot also be its supervisor or engineer.
         site.append('members',{'user':a,'team_role':'Approver','enabled':1})
         denied('the same person cannot be the project manager and a supervisor of a site',lambda:site.save(ignore_permissions=True))
@@ -88,7 +109,12 @@ def run():
         frappe.set_user(b)
         check('every site of the bootstrap says whether a present mark needs a photograph (P134)',
               all(s['team_photo_required'] is True for s in api.bootstrap()['sites']))
-        denied('other supervisor cannot capture',lambda:service.capture(payload(w.name)))
+        # P159: a supervisor of the worker's department may mark another team's worker (flagged); one of another
+        # department may not. Here b marks for another department while trying.
+        brow=frappe.get_all('Field Site Member',filters={'parent':site.name,'user':b,'team_role':'Supervisor'},pluck='name')[0]
+        frappe.db.set_value('Field Site Member',brow,'department',other_department,update_modified=False)
+        denied('a supervisor of another department cannot capture',lambda:service.capture(payload(w.name)))
+        frappe.db.set_value('Field Site Member',brow,'department',department,update_modified=False)
         frappe.set_user(a)
         denied('a team mark with a made-up location is refused (P136)',lambda:service.capture(dict(payload(w.name),mock_location=1)))
         p=payload(w.name);saved=service.capture(p)
@@ -136,19 +162,22 @@ def run():
               and frappe.db.count('Field Attendance Exception',{'entry':rejected['name']})==1)
         check('HR is told, with no name in the text',frappe.db.exists('Notification Log',{'for_user':hr,'document_name':exc})
               and wr.employee_name not in (frappe.db.get_value('Notification Log',{'for_user':hr,'document_name':exc},'subject') or ''))
-        denied('the project manager cannot review the exception',lambda:api.attendance_exception_review(exc,'Supervisor','Talked to them','Closed'))
+        frappe.set_user(a)
+        denied('the supervisor who marked it cannot review the exception',lambda:api.attendance_exception_review(exc,'Supervisor','Talked to them','Closed'))
         frappe.set_user(hr)
         check('HR lists the open exception',exc in [r['name'] for r in api.attendance_exceptions()])
         check('HR may open the rejected entry',api.entry(rejected['name'])['name']==rejected['name'])
-        denied('closing needs a cause',lambda:api.attendance_exception_review(exc,None,'Talked to them','Closed'))
-        # The worker did work after all: HR records the day itself and links it (owner, 1 December 2026).
+        denied('HR does not review a rejection (P159: the project manager does)',lambda:api.attendance_exception_review(exc,'Supervisor','Talked to them','Closed'))
+        # The worker did work after all: HR records the day itself, and the project manager links it (P159).
         day_of=frappe.db.get_value('Field Attendance Entry',rejected['name'],'attendance_date')
         hr_day=frappe.get_doc(dict(doctype='Attendance',employee=wr.name,company=company,attendance_date=day_of,status='Present')).insert(ignore_permissions=True)
+        frappe.set_user(boss)
+        denied('closing needs a cause',lambda:api.attendance_exception_review(exc,None,'Talked to them','Closed'))
         denied('a link needs its reason',lambda:api.attendance_exception_review(exc,attendance_record=hr_day.name))
         linked=api.attendance_exception_review(exc,attendance_record=hr_day.name,correction_reason='The site log shows the worker')
-        check('HR links the attendance it recorded, with the reason',linked['attendance_record']==hr_day.name and linked['state']=='Under review')
+        check('the project manager links the attendance HR recorded, with the reason',linked['attendance_record']==hr_day.name and linked['state']=='Under review')
         closed=api.attendance_exception_review(exc,'Supervisor','Talked to the supervisor','Closed',revision=linked['revision'],request_id='rq'+uuid.uuid4().hex)
-        check('HR closes the exception with a cause and the action taken',closed['state']=='Closed' and closed['attendance_record']==hr_day.name)
+        check('the project manager closes the exception with a cause and the action taken',closed['state']=='Closed' and closed['attendance_record']==hr_day.name)
         denied('a closed exception is final',lambda:api.attendance_exception_review(exc,None,'more'))
         frappe.set_user('Administrator')
         # A supervisor who marked many workers by hand opens one review, once in seven days (P155 calls this).
@@ -183,27 +212,24 @@ def run():
         attendance=frappe.get_doc('Attendance',approved['attendance'])
         frappe.set_user('Administrator')
         denied('direct cancellation blocked',attendance.cancel)
+        # P159 (owner, 1 December 2026): nobody moves a worker directly. The HR Exec (or the HR Head or the admin) asks
+        # for an ongoing team change, which waits for its approver; a move for one shift is gone (another supervisor of
+        # the worker's department marks them instead, flagged).
         frappe.set_user(b)
-        denied('wrong supervisor cannot transfer',lambda:service.transfer([w2.name],site.name,c,'Ongoing',day.name))
-        frappe.set_user('Administrator')
-        service.transfer([w2.name],site.name,b,'Ongoing',day.name)
-        # Owner, 1 December 2026: HR and the admin move workers; the project manager never does.
+        denied('a supervisor cannot move workers',lambda:service.transfer([w2.name],site.name,c,'Ongoing',day.name))
         frappe.set_user(boss)
-        denied('the project manager cannot move workers',lambda:service.transfer([w2.name],site.name,c,'This shift',night.name))
+        denied('the project manager cannot move workers',lambda:service.transfer([w2.name],site.name,c,'Ongoing',day.name))
         frappe.set_user(hr)
-        service.transfer([w2.name],site.name,c,'This shift',night.name)
-        frappe.set_user(b)
-        denied('locked ongoing assignment cannot be moved by peer',lambda:service.transfer([w2.name],site.name,c,'Ongoing',day.name))
+        denied('nobody moves a worker for one shift',lambda:service.transfer([w2.name],site.name,c,'This shift',night.name))
+        asked=service.transfer([w2.name],site.name,c,'Ongoing',day.name)
+        check('HR asks for a team change, which moves nobody yet',asked['pending'] and not asked['moved']
+              and service.assignment(w2.name)[0].supervisor==a)
+        frappe.set_user(boss)
+        change=frappe.get_doc(teams.REQUEST,asked['requested'][0])
+        teams.decide(change.name,'Approve','Synthetic check',change.revision)
+        check('the approved team change moves the worker',service.assignment(w2.name)[0].supervisor==c)
         frappe.set_user('Administrator')
-        # Explicit initial enrollment is unlocked; this worker is independently assigned to b.
         w4=worker('four',custom_field_initial_supervisor=b,custom_field_machine_required=0)
-        frappe.set_user(b)
-        service.transfer([w4.name],site.name,c,'Ongoing',day.name)
-        check('peer transfer effective immediately',service.assignment(w4.name)[0].supervisor==c)
-        frappe.set_user(c)
-        service.transfer([w4.name],site.name,b,'This shift',day.name)
-        check('peer receiving supervisor can reassign',service.assignment(w4.name,site.name,details['attendance_date'],day.name)[2]['supervisor']==b)
-        check('permanent supervisor preserved for shift transfer',service.assignment(w4.name)[0].supervisor==c)
         frappe.set_user('Administrator')
         ud=frappe.get_doc('User',c);ud.enabled=0
         denied('supervisor cannot be disabled with workers',lambda:ud.save(ignore_permissions=True))
@@ -217,15 +243,20 @@ def run():
         check('approver roster returns all assigned active workers',roster['total']==6)  # five, and the one whose entry was rejected
         check('approver pending queue empty after approval',api.approvals(site.name)==[])
         frappe.set_user(b)
-        check('supervisor roster excludes peers',all(r.supervisor==b for r in api.team(site.name,day.name)['workers']))
+        # P159: a peer's workers of the supervisor's department are listed too, marked as another team's.
+        check('supervisor roster marks peers\' workers as another team',all(r.supervisor==b or r.other_team for r in api.team(site.name,day.name)['workers']))
         frappe.set_user('Administrator')
         check('assignment audit preserved',frappe.db.count('Field Assignment Event',{'site':site.name})>=7)
         # Self check-in (owner, 22 November 2026): Staff members check in themselves with a selfie inside the
         # site's fence; the site's approvers approve, one by one or in bulk; offline captures keep a corrected time.
         frappe.set_user('Administrator')
         staff=user('staff',[])
-        frappe.get_doc(dict(doctype='Employee',first_name='FIELD TEST staff',gender=gender,date_of_birth='1990-01-01',date_of_joining=add_days(nowdate(),-10),
+        staff_employee=frappe.get_doc(dict(doctype='Employee',first_name='FIELD TEST staff',gender=gender,date_of_birth='1990-01-01',date_of_joining=add_days(nowdate(),-10),
             company=company,status='Active',user_id=staff,custom_field_attendance_required=0)).insert(ignore_permissions=True)
+        # P172: every own check-in checks the selfie against the person's registered face, here with the stand-in engine.
+        frappe.flags.field_integration_test=True
+        frappe.conf['custom_hr_face']={'engine':ENGINE}
+        register(staff_employee.name)
         site.reload();site.latitude=17;site.longitude=78;site.radius_m=500
         site.append('members',{'user':staff,'team_role':'Staff','enabled':1});site.save(ignore_permissions=True)
         # Use a different image from the supervisor evidence. Frappe deduplicates by content and
@@ -238,7 +269,9 @@ def run():
         frappe.set_user(staff)
         check('staff see their check-in site',[s['name'] for s in api.bootstrap()['check_in_sites']]==[site.name])
         denied('self check-in needs a selfie',lambda:service.self_capture(self_payload(photo=None)))
-        denied('self check-in outside the fence is refused',lambda:service.self_capture(self_payload(latitude=17.1)))
+        # P215: a new site keeps a check-in outside every zone for review; this site is set to refuse, as before P215.
+        frappe.db.set_value('Field Site',site.name,'outside_zones','refuse',update_modified=False)
+        denied('self check-in outside the fence is refused where the site refuses',lambda:service.self_capture(self_payload(latitude=17.1)))
         old=str(now_datetime()-timedelta(days=2))
         denied('offline check-in older than a day is refused',lambda:service.self_capture(self_payload(offline=1,device_captured_at=old,clock_offset_s=0,gps_captured_at=old)))
         sp=self_payload();mine=service.self_capture(sp)
@@ -262,7 +295,10 @@ def run():
               api.bootstrap()['check_in_sites'][0]['shift_now'] in (day.name,night.name))
         denied('a made-up location is refused',lambda:service.self_capture(self_payload(shift=night.name,mock_location=1)))
         # Owner, 2 December 2026 (1.10, 1.11): without a location only at a "Poor GPS site", and there with the selfie
-        # checked against the person's own registered face (this staff user has none).
+        # checked against the person's own registered face (for this part this staff user has none: their synthetic
+        # registration is set aside and put back after it).
+        kept_face=frappe.db.get_value(face_service.ENROLMENT,staff_employee.name,'templates')
+        frappe.db.set_value(face_service.ENROLMENT,staff_employee.name,'templates','',update_modified=False)
         nowhere=dict(shift=night.name,no_location=1,latitude=None,longitude=None,accuracy_m=None,gps_captured_at=None)
         check('bootstrap says no location is not taken here',not api.bootstrap()['check_in_sites'][0]['no_location_allowed'])
         denied('a check-in without a location is refused at a site that is not a Poor GPS site',
@@ -276,9 +312,10 @@ def run():
                lambda:service.self_capture(self_payload(**nowhere)))
         check('a person without a registered face is told so',frappe.local.response.get('code') in ('face_not_registered','engine_off'))
         frappe.set_user('Administrator');frappe.db.set_value('Field Site',site.name,'poor_gps_site',0);frappe.set_user(staff)
+        frappe.db.set_value(face_service.ENROLMENT,staff_employee.name,'templates',kept_face,update_modified=False)
         # A check-in kept without a location before 2 December 2026: made with a place here, then marked as such.
         nl=service.self_capture(self_payload(shift=night.name))
-        frappe.db.set_value('Field Attendance Entry',nl['name'],{'location_missing':1,'latitude':None,'longitude':None,'accuracy_m':None})
+        frappe.db.set_value('Field Attendance Entry',nl['name'],{'location_missing':1,'latitude':0,'longitude':0,'accuracy_m':0})  # Float columns hold no null
         ndoc=frappe.get_doc('Field Attendance Entry',nl['name']);files.append(ndoc.photo)
         check('a check-in without a location keeps its mark and waits for an approver',
               ndoc.location_missing==1 and ndoc.latitude in (None,0) and ndoc.state=='Submitted')
@@ -329,14 +366,17 @@ def run():
         site.reload()
         site.approval_required = 1
         site.engineer_verification = 1  # the engineer's check is a site setting, off by default
-        site.append('members', dict(user=engineer, team_role='Verifier', enabled=1, department=department))
-        site.append('members', dict(user=peer, team_role='Verifier', enabled=1, department=department))
+        # No department on the engineers' rows: they mark only the team they check, not (P159) every worker of a
+        # department.
+        site.append('members', dict(user=engineer, team_role='Verifier', enabled=1))
+        site.append('members', dict(user=peer, team_role='Verifier', enabled=1))
         for member in site.members:
             if member.user == b and member.team_role == 'Supervisor':
                 member.verifier = engineer
         site.save(ignore_permissions=True)
         manual = worker('manual verification', custom_field_initial_supervisor=b)
-        automatic = worker('engineer capture', custom_field_initial_supervisor=c)
+        # P159: nobody moves a worker for one shift, so this worker is in b's team from the start.
+        automatic = worker('engineer capture', custom_field_initial_supervisor=b)
 
         def absent(employee, **kwargs):
             values = payload(employee.name)
@@ -344,14 +384,10 @@ def run():
             values.update(kwargs)
             return values
 
-        frappe.set_user(hr)
-        service.transfer([automatic.name], site.name, b, 'This shift', day.name)
         frappe.set_user(engineer)
-        check('engineer roster uses the effective shift supervisor',
+        check('engineer roster: the team of the supervisor they check',
               {r.employee for r in api.team(site.name, day.name)['workers'] if r.can_capture}
               == {r.employee for r in api.team(site.name, day.name)['workers'] if r.supervisor == b})
-        denied('engineer cannot capture outside the assigned team',
-               lambda: service.capture(absent(automatic, shift=night.name)))
         denied('engineer cannot capture for an unrelated supervisor',
                lambda: service.capture(absent(w)))
         frappe.set_user(b)
@@ -425,6 +461,9 @@ def run():
         print('FIELD_INTEGRATION_PASS',len(checks),checks)
     finally:
         frappe.db.rollback()
+        frappe.flags.field_integration_test=False
+        if previous_face is None:frappe.conf.pop('custom_hr_face',None)
+        else:frappe.conf['custom_hr_face']=previous_face
         frappe.clear_document_cache('HR Settings','HR Settings')  # the cached copy would keep the test's values
         frappe.set_user(original)
         for url in files:

@@ -197,7 +197,7 @@ if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',locat
 if(thinClient&&button&&menu&&Number.isInteger(W.downloads_check_seconds)){
 const WEB='http://127.0.0.1:8768',DRIVE='https://drive.example.com',MB=1048576;
 const EVERY=Math.max(2,Math.min(60,W.downloads_check_seconds))*1000,MAX=Math.max(1,Math.min(100,Number(W.handover_max_mb)||100))*MB;
-let current=false,sent=false,openedAt=0;   // P231: the web window is the app in front; shown; when opened
+let current=false,sent=false,openedAt=0,firstLook=true;   // P231: the web window is the app in front; shown; when opened
 const state={available:false,open:false,sites:[],unsaved:[],waiting:0},jobs=new Map(),fails=new Map(),later=new Map(),stored=new Set(),asked=new Map();
 /* The thin client hands this page a token for this start (its browser extension sets window.thinclientWebToken);
    every call to the helper carries it. Without it the call goes without, and the helper decides. */
@@ -230,9 +230,11 @@ stored.delete(f.id);fails.delete(f.id);later.delete(f.id);say('Saved to Drive â†
 async function look(){let s;try{s=await (await helper('/web/status')).json();}catch(_){state.available=false;button.hidden=true;return false;}
 state.available=s?.available===true;state.open=s?.open===true;
 /* P231: the web browser ended by itself (its last window closed): the app it covered is in front again. A Desk page
-   loaded while the web window shows (a reload) takes it as the app in front. */
+   loaded while the web window shows (a reload) takes it as the app in front, at its first look only (later, an
+   answer sent before a hide arrived must not undo it). */
+const first=firstLook;firstLook=false;
 if(current&&!state.open&&Date.now()-openedAt>5000){current=false;sent=false;mark(false);show(fromHash().id,false);}
-else if(!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}
+else if(first&&!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}
 state.sites=(Array.isArray(s?.sites)?s.sites:[]).filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string').slice(0,30);
 state.unsaved=(Array.isArray(s?.unsaved)?s.unsaved:[]).filter(x=>x&&typeof x.id==='string').slice(0,200);button.hidden=!state.available;return state.available;}
 async function sweep(force){if(!force&&!state.open&&!state.unsaved.length)return;let list;try{list=await (await helper('/web/downloads')).json();}catch(_){return;}if(!Array.isArray(list))return;

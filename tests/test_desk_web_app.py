@@ -189,7 +189,7 @@ const post=(path,data)=>{calls.push(data===undefined?[path]:[path,data]);return 
 const say=()=>{};const state={open:false};const appShown=[];
 class MutationObserver{constructor(fn){observers.push(fn);}observe(){}}
 const addEventListener=(type,fn)=>{listeners[type]=fn;};
-let current=false,sent=false,openedAt=0;
+let current=false,sent=false,openedAt=0,firstLook=true;
 """
 
 PROBE_RUN = r"""
@@ -238,7 +238,9 @@ class WebBelowTheDeskBar(unittest.TestCase):
 
     def test_the_web_window_ending_by_itself_brings_back_the_app_it_covered(self):
         self.assertIn('if(current&&!state.open&&Date.now()-openedAt>5000){current=false;sent=false;mark(false);show(fromHash().id,false);}', BLOCK)
-        self.assertLess(BLOCK.index('let current=false,sent=false,openedAt=0;'), BLOCK.index('async function look()'))
+        self.assertLess(BLOCK.index('let current=false,sent=false,openedAt=0,firstLook=true;'), BLOCK.index('async function look()'))
+        # a reload while the web window shows: taken as the app in front, at the first look only
+        self.assertIn('else if(first&&!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}', BLOCK)
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_calls_in_order(self):

@@ -572,6 +572,8 @@ class SignupDesk internal constructor(
         offered = null
         when {
             enrolling || busy != null -> trouble = ALREADY_MAKING
+            // Review of b102: a second invitation would overwrite the confirmed key's record and leave none confirmed.
+            store.enrolled -> trouble = ALREADY_HOLDS
             !invitations || !ready || record?.state?.closed == false -> trouble = NOT_ASKED
             else -> {
                 trouble = null
@@ -623,7 +625,8 @@ class SignupDesk internal constructor(
                 if (erases != null) {
                     val asked = record // the wipe clears it here too ([wiped])
                     account.forgetEarlier(now.userName)
-                    asked?.let {
+                    // Only a request still open is this person's own; a closed one of the earlier person goes with the wipe.
+                    asked?.takeIf { !it.state.closed }?.let {
                         store.keep(it)
                         record = it
                     }
@@ -680,6 +683,7 @@ class SignupDesk internal constructor(
      * sign-in or enrolment with the lost key goes on, and the person asks for access again.
      */
     fun keyLost() {
+        offered = null
         store.forgetKey()
         keyChanged++
         newKey = false
@@ -850,6 +854,7 @@ class SignupDesk internal constructor(
         shot = null // RK24: the photos at once
         main {
             record = store.record
+            offered = null // b102: a link the earlier person opened is not offered to the next
             newKey = false
             drop()
             rekeyForm = null
@@ -888,6 +893,7 @@ class SignupDesk internal constructor(
         const val UNREADABLE = "The answer could not be read, so nothing was changed. Try again; if it stays, ask your admin."
         const val CANNOT_CHECK = "Cannot check right now: no connection. The app asks again by itself while this screen is open."
         const val NOT_ASKED = "That link is not for a request sent from this phone, so it was not used."
+        const val ALREADY_HOLDS = "This phone already holds your sign-in key."
         const val NOT_MADE = "No key was made. Tap Make my key and touch the sensor."
         const val ALREADY = "The login service already holds a key from this phone for this account. Ask your admin to approve your request again."
         const val ALREADY_MAKING = "A key is being made already, so that link was not used."

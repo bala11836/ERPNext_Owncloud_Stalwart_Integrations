@@ -533,6 +533,62 @@ class SignUpTest {
         assertEquals("name@example.com", account.user)
     }
 
+    /** b102 review 1: a phone that holds its key takes no second invitation (its confirmed key's record would be replaced). */
+    @Test
+    fun aPhoneThatHoldsItsKeyTakesNoSecondInvitation() {
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        assertTrue(desk.hasKey)
+        val requests = sso.requests.size
+        val name = SignupStore(app).name
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        assertEquals(SignupDesk.ALREADY_HOLDS, desk.trouble)
+        assertTrue(desk.hasKey)
+        assertEquals(name, SignupStore(app).name)
+        assertEquals("one key", 1, keys.pairs.size)
+        assertEquals("nothing went to the login service", requests, sso.requests.size)
+    }
+
+    /** b102 review 2: a link one person opened is not offered to the next after a wipe (sign-out, another person). */
+    @Test
+    fun aWipeTakesTheOfferedLinkWithIt() {
+        approve()
+        assertTrue(desk.link(inviteLink, keys))
+        assertNotNull(desk.offered)
+        account.forgetEarlier("someone-else@example.com") // the wipe of another person's sign-in
+        assertNull(desk.offered)
+        assertTrue(desk.link(inviteLink, keys))
+        assertNull(desk.offered)
+        desk.keyLost()
+        assertNull(desk.offered)
+    }
+
+    /** b102 review 3: after the erase tap the earlier person's closed request goes with the wipe; it is not kept again. */
+    @Test
+    fun theEarlierPersonsClosedRequestIsNotKeptAfterTheWipe() {
+        SignupStore(app).keep(com.example.erp.core.SignupRecord(signupId, "042517", SignupState.REFUSED, java.time.Instant.parse("2026-12-05T10:00:00Z")))
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
+        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        assertEquals(SignupState.REFUSED, fresh.record?.state)
+        fresh.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        assertEquals("other@example.com", fresh.erases)
+        fresh.makeAgain(keys)
+        assertTrue(fresh.hasKey)
+        assertNull(fresh.record)
+        assertNull(SignupStore(app).record)
+    }
+
+    /** b102 review 4: signed in, with this phone's own request still pending, a link is not offered. */
+    @Test
+    fun aLinkWhileTheOwnRequestIsPendingIsNotOffered() {
+        approve()
+        desk.send(form, keys, size = 640 to 480)
+        assertEquals(SignupState.PENDING_IDENTITY, desk.record?.state)
+        assertNotNull(account.user)
+        assertTrue(desk.link(inviteLink, keys))
+        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
+        assertNull(desk.offered)
+    }
+
     /** b102: never while this phone's own request is open (its invitation comes from `status`). */
     @Test
     fun aTestInvitationIsNotTakenWhileTheOwnRequestIsOpen() {

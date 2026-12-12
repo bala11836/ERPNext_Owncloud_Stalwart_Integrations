@@ -48,7 +48,10 @@ internal fun InvitedKeyScreen(here: InviteHere?) {
             }
             val desk = here.desk
             val offered = desk.offered
+            // A phone that holds its key takes no second invitation (it would replace the confirmed key's record).
+            val holds = desk.hasKey && !desk.enrolling
             when {
+                holds -> Notice(StatusKind.OK, HOLDS_KEY)
                 desk.enrolling -> desk.enrolName?.let { Text("The key is for $it.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 offered != null -> Notice(StatusKind.INFO, "An invitation link opened the app. Tap Make my key to use it.")
                 else -> OutlinedTextField(
@@ -63,8 +66,7 @@ internal fun InvitedKeyScreen(here: InviteHere?) {
             desk.erases?.let { Notice(StatusKind.WARN, "This phone holds the work of $it. The new key is for ${desk.enrolName ?: "another account"}. Making this key erases everything of $it on this phone, also anything not sent yet, and signs $it out. Go on only if that is right.") }
             desk.busy?.let { Notice(StatusKind.WAIT, it) }
             (desk.trouble ?: desk.words.takeIf { !desk.enrolling })?.let { Notice(StatusKind.WARN, it) }
-            if (desk.hasKey && !desk.enrolling) Notice(StatusKind.OK, HOLDS_KEY)
-            MainButton("Make my key", {
+            if (!holds) MainButton("Make my key", {
                 if (desk.enrolling) {
                     desk.makeAgain(here.keys)
                 } else {

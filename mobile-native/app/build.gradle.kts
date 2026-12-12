@@ -23,6 +23,36 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
     "erpFaceModels names a folder without the face models: $faceModels"
 }
 
+// b98: the private network's node library (the gomobile binding of mobile-native/pn) is never in this repository: it is
+// built from the pinned source by pn/build-aar.sh on a build machine (or CI) and checked here against pn/pn-aar.sha256
+// (checkPnLibrary, before every build). Absent: the app is built without it and PrivateLink.library stays null.
+// -PpnAar=<path, from mobile-native> names another place for it. It is built in only when asked with -PpnShip=true
+// (review of b98: not merely because a file is there), and a release with it needs every module of pn/go.mod in the
+// notices (checkReleaseContents; cleanup 3.63 b).
+val pnAar: File = rootProject.file(providers.gradleProperty("pnAar").getOrElse("pn/out/pn.aar"))
+val pnShip = providers.gradleProperty("pnShip").getOrElse("") == "true"
+if (pnShip && !pnAar.isFile) throw GradleException("-PpnShip=true but there is no node library at $pnAar: build it with pn/build-aar.sh")
+val pnInBuild = pnShip
+
+/** The modules of pn/go.mod ("path version") that the notices' section 7 does not name. */
+fun pnNoticesMissing(goMod: String, notices: String): List<String> {
+    val section = notices.substringAfterLast("\n## 7. ", "")
+    return Regex("""^\s*(?:require\s+)?([\w.\-]+(?:/[\w.\-~]+)+|[\w\-]+\.[\w.\-]+)\s+(v[\w.\-+]+)""", RegexOption.MULTILINE).findAll(goMod)
+        .map { "${it.groupValues[1]} ${it.groupValues[2]}" }.filter { it !in section }.toList()
+}
+
+fun sha256Of(f: File): String = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
+/** Why the node library [aar] must not be built in, or null (also when there is none: then the app is built without it). */
+fun pnLibraryProblem(aar: File, pin: File): String? {
+    if (!aar.isFile) return null
+    val want = pin.takeIf { it.isFile }?.readLines()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+        ?.substringBefore(' ')?.lowercase()?.takeIf { Regex("[0-9a-f]{64}").matches(it) }
+        ?: return "pn/pn-aar.sha256 holds no SHA-256, so ${aar.name} cannot be checked: it is not built in"
+    val got = sha256Of(aar)
+    return if (got == want) null else "${aar.name} is not the pinned node library (SHA-256 $got, pinned $want): build it with pn/build-aar.sh from the pinned source, or remove it"
+}
+
 // A release for the download page (release plan, step 5) is built with -PerpProduction=true (RC5, RC16). It refuses to
 // build without every private value, when a host it talks to or links to is the test site's (erpTestServer, also
 // private: the test site's address, compared by host) and with the face models inside. Any other build says "-test"
@@ -230,6 +260,8 @@ android {
         }
     }
     if (faceModels.isNotEmpty()) sourceSets["main"].assets.srcDir(faceModels)
+    // The real binding only with the library (PnBinding.kt in src/pn); without it the empty one (src/nopn).
+    sourceSets["main"].kotlin.srcDir(if (pnInBuild) "src/pn/kotlin" else "src/nopn/kotlin")
     // Chat's library is for 64-bit ARM only (plan, Q4: 32-bit phones are left out first; core ChatConnect.ABI): its
     // 32-bit part (35 MB) is not packed, so a 32-bit phone has no chat engine and its Chat place says so.
     packaging { jniLibs { excludes += setOf("lib/armeabi-v7a/libmatrix_sdk_ffi.so", "lib/armeabi-v7a/libjnidispatch.so") } }
@@ -311,11 +343,39 @@ dependencies {
         // Activity Result API: every permission question crashed the app (camera, location; Samsung, 30 Nov 2026).
         implementation("androidx.fragment:fragment:1.8.9") { because("fragment 1.3+ accepts the Activity Result API's request codes") }
     }
+    // b98: the node library, only when present and pinned (checkPnLibrary); see pnAar above.
+    if (pnInBuild) implementation(files(pnAar))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// b98: the node library's check, run before every build (preBuild). First over made-up files, so a check that lets a
+// changed library through stops here too; then over the real one, if there is one.
+val checkPnLibrary = tasks.register("checkPnLibrary") {
+    group = "verification"
+    description = "Refuses a node library (pn/out/pn.aar) whose SHA-256 is not the one in pn/pn-aar.sha256."
+    val aar = pnAar
+    val ship = pnInBuild
+    val pin = rootProject.file("pn/pn-aar.sha256")
+    val dir = temporaryDir
+    doLast {
+        val lib = File(dir, "made-up.aar").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val right = File(dir, "right.sha256").apply { writeText("# made-up\n${sha256Of(lib)}  made-up.aar\n") }
+        val wrong = File(dir, "wrong.sha256").apply { writeText("${"0".repeat(64)}  made-up.aar\n") }
+        check(pnLibraryProblem(lib, right) == null) { "checkPnLibrary refuses the pinned library" }
+        check(pnLibraryProblem(lib, wrong)?.contains("not the pinned") == true) { "checkPnLibrary lets a changed library through" }
+        check(pnLibraryProblem(lib, File(dir, "absent.sha256")) != null) { "checkPnLibrary lets a library without a pin through" }
+        check(pnLibraryProblem(File(dir, "absent.aar"), wrong) == null) { "checkPnLibrary refuses a build without the library" }
+        // The notices' check of checkReleaseContents, over made-up text.
+        val mod = "module example.com/x\n\ngo 1.27\n\nrequire a.example/b v1.2.3\n\nrequire (\n\tc.example/d/e v0.0.0-2024-abc // indirect\n)\n"
+        check(pnNoticesMissing(mod, "x\n### 7. a.example/b v1.2.3\n## 7. Node\na.example/b v1.2.3, c.example/d/e v0.0.0-2024-abc").isEmpty()) { "the node library's notices check refuses complete notices" }
+        check(pnNoticesMissing(mod, "## 6. x\na.example/b v1.2.3\n### 7. a.example/b v1.2.3\n## 7. Node\nc.example/d/e v0.0.0-2024-abc") == listOf("a.example/b v1.2.3")) { "the node library's notices check misses a module" }
+        if (ship) pnLibraryProblem(aar, pin)?.let { throw GradleException(it) }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkPnLibrary) }
 
 // A production build (a release that reaches a server) carries the app's own name: without erpAppName it stops here.
 gradle.taskGraph.whenReady {
@@ -437,6 +497,8 @@ tasks.register("checkReleaseContents") {
     val versionName = releaseVersionName
     val versionCode = releaseVersionCode
     val productionBuild = production
+    val pnShipped = pnInBuild
+    val pnGoMod = rootProject.file("pn/go.mod")
     val tools = buildTools()
     val minSdk = android.defaultConfig.minSdk ?: error("minSdk is not set")
     inputs.file(manifest)
@@ -454,6 +516,10 @@ tasks.register("checkReleaseContents") {
         val section = notices.readText().substringAfter("## 2. Libraries in the app").substringBefore("## 3.")
         val inNotices = Regex("""^\| ([\w.\-]+:[\w.\-]+) \| ([^ |]+) \|""", RegexOption.MULTILINE).findAll(section)
             .map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSortedSet()
+        // b98: a release with the node library names every module of pn/go.mod in the notices' section 7.
+        if (pnShipped) pnNoticesMissing(pnGoMod.readText(), notices.readText()).let { missing ->
+            check(missing.isEmpty()) { "THIRD-PARTY-NOTICES.md section 7 does not name these modules of the node library (pn/go.mod): $missing" }
+        }
         check(inBuild == inNotices) { "THIRD-PARTY-NOTICES.md is not the release build's: not in the notices ${inBuild - inNotices}, not in the build ${inNotices - inBuild}; run tools/notices.py" }
         // RC1: unsigned. The key holder signs it; a signing setting in the release build stops it here.
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()

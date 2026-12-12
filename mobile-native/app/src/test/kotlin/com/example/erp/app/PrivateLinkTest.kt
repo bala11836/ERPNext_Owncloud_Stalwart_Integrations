@@ -213,8 +213,36 @@ class PrivateLinkTest {
         go.countDown()
         join.join(5_000)
         assertTrue("the node that came up after the wipe left", left.await(5, TimeUnit.SECONDS))
+        assertFalse(join.isAlive)
         assertNull(PrivateLink.proxyFor("erp.example.com"))
         assertTrue(Safe(app).names().none { it.startsWith("pn.") })
+        // Cleanup 3.60 b: the folder the late node made after the wipe is gone too.
+        assertFalse("the node's folder is gone", File(app.noBackupFilesDir, "pn").exists())
+    }
+
+    @Test
+    fun aLeavingNodeNeverRemovesANewerJoin() {
+        // Cleanup 3.60 a: the old node is still leaving (slow network) when the next sign-in joins; its cleanup afterwards
+        // must leave the newer node's sealed state and folder alone.
+        val leaving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        onLeave = { _, _ ->
+            leaving.countDown()
+            release.await(5, TimeUnit.SECONDS)
+        }
+        follow()
+        Safe.wipe(app)
+        assertTrue(leaving.await(5, TimeUnit.SECONDS))
+        onLeave = { _, _ -> }
+        follow() // the newer join, while the old node is still leaving
+        assertEquals(2, joins.size)
+        assertNotNull(PrivateLink.proxyFor("erp.example.com"))
+        release.countDown()
+        Thread.getAllStackTraces().keys.filter { it.name == "pn-leave" }.forEach { it.join(5_000) }
+        assertTrue("the newer node's state is kept", Safe(app).names().any { it.startsWith("pn.state.") })
+        assertTrue(Safe(app).names().contains("pn.joined"))
+        assertTrue("the newer node's folder is kept", File(app.noBackupFilesDir, "pn").exists())
+        assertNotNull(PrivateLink.proxyFor("erp.example.com"))
     }
 
     @Test

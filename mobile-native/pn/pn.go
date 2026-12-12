@@ -60,6 +60,10 @@ type Node struct {
 
 const user = "pn"
 
+// The proxy's time limits: a request's header must arrive within headerWait, a kept-open connection without a request
+// closes after idleWait, a tunnel to the private network must open within dialWait. Variables only for the test.
+var headerWait, idleWait, dialWait = 10 * time.Second, 60 * time.Second, 15 * time.Second
+
 type sealed struct{ s Store }
 
 func (k sealed) ReadState(id ipn.StateKey) ([]byte, error) {
@@ -79,7 +83,7 @@ func quiet(string, ...any) {}
 
 // Start joins (or rejoins with the kept state) and opens the proxy. On any failure nothing keeps running.
 func Start(c *Config, s Store) (*Node, error) {
-	if c == nil || s == nil || c.ControlURL == "" || c.Dir == "" || c.Host == "" || c.Target == "" {
+	if c == nil || s == nil || c.ControlURL == "" || c.Dir == "" || c.Hostname == "" || c.Host == "" || c.Target == "" {
 		return nil, errors.New("pn: incomplete config")
 	}
 	u, err := url.Parse(c.ControlURL)
@@ -127,7 +131,7 @@ func Start(c *Config, s Store) (*Node, error) {
 
 // serve: a slow or idle client cannot hold the proxy (a tunnel, once open, has no time limit of its own).
 func (n *Node) serve(host, target string) {
-	(&http.Server{Handler: n.handler(host, target), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}).Serve(n.ln)
+	(&http.Server{Handler: n.handler(host, target), ReadHeaderTimeout: headerWait, IdleTimeout: idleWait}).Serve(n.ln)
 }
 
 // handler: CONNECT only, to Host only, with the password only; the tunnel goes to Target on the private network.
@@ -147,7 +151,7 @@ func (n *Node) handler(host, target string) http.Handler {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), dialWait)
 		up, err := n.dial(ctx, "tcp", target)
 		cancel()
 		if err != nil {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,6 +67,12 @@ func TestAgainstControl(t *testing.T) {
 	if control == "" || phoneKey == "" || serverKey == "" {
 		t.Skip("no test control server given (PN_CONTROL, PN_PHONE_KEY, PN_SERVER_KEY)")
 	}
+	// The network monitor reads the interfaces only through the app's lines (as on a phone, where the kernel's list is
+	// refused), here made from this computer's own list in the same form as the app's interfacesText. Before any
+	// node starts, as in the app (the monitor reads the getter without a lock).
+	lines := &fromLines{}
+	SetInterfaces(lines)
+
 	// The "ERP" on the private network: a made-up server node answering one line on port 443.
 	server := &tsnet.Server{Dir: t.TempDir(), Hostname: "test-server", ControlURL: control, AuthKey: serverKey, Ephemeral: true, UserLogf: quiet, Logf: quiet}
 	defer server.Close()
@@ -124,6 +131,9 @@ func TestAgainstControl(t *testing.T) {
 		}
 	}
 	through(phone)
+	if lines.calls.Load() == 0 {
+		t.Fatal("the network monitor never asked the app's list")
+	}
 	if len(store.m) == 0 {
 		t.Fatal("nothing kept in the sealed store")
 	}
@@ -140,4 +150,31 @@ func TestAgainstControl(t *testing.T) {
 	if err := phone2.Leave(); err != nil {
 		t.Fatal("leave:", err)
 	}
+}
+
+// fromLines gives this computer's interfaces in the app's line form (app: PnLibrary.kt interfacesText) and counts the asks.
+type fromLines struct{ calls atomic.Int32 }
+
+func (f *fromLines) Get() (string, error) {
+	f.calls.Add(1)
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for _, i := range ifs {
+		fmt.Fprintf(&b, "%s %d %d %t %t %t %t |", i.Name, i.Index, i.MTU, i.Flags&net.FlagUp != 0, i.Flags&net.FlagLoopback != 0, i.Flags&net.FlagPointToPoint != 0, i.Flags&net.FlagMulticast != 0)
+		addrs, err := i.Addrs()
+		if err != nil {
+			return "", err
+		}
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				ones, _ := n.Mask.Size()
+				fmt.Fprintf(&b, " %s/%d", n.IP.String(), ones)
+			}
+		}
+		b.WriteString("\n")
+	}
+	return b.String(), nil
 }

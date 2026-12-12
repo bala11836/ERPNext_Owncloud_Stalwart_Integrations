@@ -1144,10 +1144,17 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
 - `pn/`: the private network's node (b94, stage 1, not in the app yet): a small Go package on `tailscale.com/tsnet`
   v1.106.4 (userspace, no VPN; Go 1.27.4; the build tags of `pn/tags.txt`, so no log upload), with a proxy on
   127.0.0.1 that lets the app's own HTTPS reach exactly the server's name, carried to its private address. Its test
-  runs only against a test control server (`PN_CONTROL`, two one-time keys) and is skipped otherwise. **Not live:**
-  the app has no node library yet (`PrivateLink.library` is null), so the setting `private_network` (B71, no by
-  default) on gives one quiet line and changes nothing; the build of the Android library and the owner's control
-  server are stage 2. Off, every connection is opened exactly as before.
+  runs only against a test control server (`PN_CONTROL`, two one-time keys) and is skipped otherwise. Stage 2 (b98):
+  `pn/build-aar.sh` builds the Android library (`pn/out/pn.aar`, arm64-v8a only, gomobile from go.mod's pinned tool
+  lines, NDK r27d and a Temurin JDK checked by SHA-256, 16 KB pages) on a build machine only; the library is never
+  committed. Gradle builds it in only with `-PpnShip=true` and when its SHA-256 is the one in `pn/pn-aar.sha256`
+  (`checkPnLibrary`, before every build), through `PnLibrary` and `app/src/pn/.../PnBinding.kt`; a release with it
+  needs every module of `pn/go.mod` in the notices' section 7 (`checkReleaseContents`). Otherwise (`app/src/nopn`)
+  `PrivateLink.library` stays null. A pin change is merged only after a second machine with empty caches built the
+  same SHA-256. A 32-bit phone cannot load the library: its join fails and the app works as before.
+  **Not live:** the regular build has no library, so the setting `private_network` (B71, no by default) on gives one
+  quiet line and changes nothing; the owner's control server and how the library reaches the build are his to
+  decide. Off, every connection is opened exactly as before; the Go library is loaded only at a first join.
 - `build.gradle.kts`: pinned versions and the one check command.
 - `gradle/verification-metadata.xml`: the SHA-256 checksum of every library and build tool; a changed or
   unexpected file stops the build.
@@ -1292,7 +1299,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1231), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1778, one of them skipped) and a
+runs the rules module's unit tests (1231), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1785, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

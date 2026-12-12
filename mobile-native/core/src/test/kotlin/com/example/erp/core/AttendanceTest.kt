@@ -622,6 +622,17 @@ class AttendanceTest {
         assertTrue(Attendance.OTHER_TEAM in Approvals.cautions(page))
     }
 
+    /** O24, O39 (b101): "Turn on location" only when something is to be switched on; location on without a fix: nothing more. */
+    @Test
+    fun o24_turnOnLocationOnlyWhenItIsOffNotWhenThereIsNoFixYet() {
+        assertNull(Attendance.locationNeeded(NoPlace.NO_FIX, Doing.CHECK_IN))
+        assertNull(Attendance.locationNeeded(NoPlace.NO_FIX, Doing.CHECK_OUT))
+        assertEquals("Turn on location to check in.", Attendance.locationNeeded(NoPlace.LOCATION_OFF, Doing.CHECK_IN))
+        assertEquals("Turn on location to check out.", Attendance.locationNeeded(NoPlace.LOCATION_OFF, Doing.CHECK_OUT))
+        assertEquals("Turn on location to check in.", Attendance.locationNeeded(NoPlace.PERMISSION_REFUSED, Doing.CHECK_IN))
+        assertEquals("Turn on location to check in.", Attendance.locationNeeded(NoPlace.CHOSEN, Doing.CHECK_IN))
+    }
+
     /** O24 (ead47fb): a site that is not a Poor GPS site says plainly to turn the location on, in and out. */
     @Test
     fun o24_withoutAPoorGpsSiteTheLocationMustBeOn() {

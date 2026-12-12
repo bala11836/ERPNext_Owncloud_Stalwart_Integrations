@@ -598,11 +598,17 @@ class AttendanceScreensTest {
     /** O39 (P174): a Poor GPS site on a work-from-home day: no location means no check-in without one. */
     @Test
     fun o39_aWorkFromHomeDayAtAPoorGpsSite_offersNoCheckInWithoutALocation() {
-        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.NO_FIX) }
+        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
         showOwn(script, OwnFacts("EMP-ME", listOf(poorGps.copy(workFromHomeToday = true)), emptyList()))
         shown("Turn on location to check in.")
         absent("without a location")
         absent("You can go on without a location")
+        // b101: location on, no fix yet: the no-fix words, never "Turn on location"; still nothing offered.
+        script.place = PlaceRead.Missing(NoPlace.NO_FIX)
+        tap("Read the place again")
+        shown("No location yet. Go outside or near a window, then try again.")
+        absent("Turn on location")
+        absent("without a location")
         assertEquals(0, script.sent.size)
     }
 
@@ -821,6 +827,22 @@ class AttendanceScreensTest {
         absent("Go on without a location")
         assertEquals("the site data is read again", 1, script.refreshed)
         assertEquals(true, script.sent.single().payload.get("no_location"))
+    }
+
+    /**
+     * O24 (b101, the Samsung indoors): location on and allowed, no fix yet, at a normal site: the no-fix words and the app
+     * keeps looking; never "Turn on location", no phone settings, nothing offered.
+     */
+    @Test
+    fun o24_locationOnButNoFixYet_saysGoOutsideNotTurnOnLocation() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.NO_FIX) }
+        showOwn(script)
+        shown("No location yet. Go outside or near a window, then try again.")
+        absent("Turn on location")
+        absent("Phone settings for location")
+        absent("without a location")
+        assertEquals(0, buttons("Check in"))
+        assertEquals(0, script.sent.size)
     }
 
     /** O24 (ead47fb): at a site that is not a Poor GPS site nothing is offered without a location, in or out. */

@@ -989,7 +989,7 @@ private fun OwnHome(
                 // Without signal and without the days: a check-in can still be kept, unless one waits already.
                 if (waitingHere.isEmpty()) {
                     PlacePart(site.fence, site.label, place, actions, onRead)
-                    if (place is PlaceRead.Missing && !site.noLocationAllowed) Notice(StatusKind.WARN, Attendance.turnOnLocation(Doing.CHECK_IN))
+                    if (place is PlaceRead.Missing && !site.noLocationAllowed) Attendance.locationNeeded(place.why, Doing.CHECK_IN)?.let { Notice(StatusKind.WARN, it) }
                     if (trouble != null) RefusalNotice(trouble)
                     if (place != null && !(place is PlaceRead.Missing && !site.noLocationAllowed)) {
                         MainButton("Take a selfie and check in without signal" + (if (place is PlaceRead.Missing) " without a location" else "") + ", with your fingerprint", { onCheckIn(site, place) })
@@ -1008,7 +1008,7 @@ private fun OwnHome(
                     // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
                     if (place is PlaceRead.Missing) {
                         if (site.withoutLocation) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
-                        else Notice(StatusKind.WARN, Attendance.turnOnLocation(if (now.action == OwnAction.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN))
+                        else Attendance.locationNeeded(place.why, if (now.action == OwnAction.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN)?.let { Notice(StatusKind.WARN, it) }
                     }
                 }
                 // P172: a signed check-in always takes the selfie with its step, and always the fingerprint of the key.

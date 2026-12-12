@@ -389,6 +389,7 @@ SERVICE = [None]
 _Client = authentik.Client
 authentik.Client = lambda url, token, send=None, timeout=15: _Client(url, token, send=SERVICE[0].send)
 TOLD, SETTLED = [], []
+REAL_SETTLE = signup.settle
 signup.tell = lambda users, doc: TOLD.append((sorted(users), doc.name, doc.state))
 signup.settle = lambda doc: SETTLED.append((doc.name, doc.state))
 signup._alerts = lambda: None
@@ -1679,6 +1680,27 @@ class Rekey(unittest.TestCase):
         self.assertEqual(set(rules.CUES), {'turn_left', 'turn_right'})
 
 
+class FakeNotices:
+    """The notification service as the sign-up uses it (P230): one open decision per person and thing; `resolve` keeps
+    the items made for the state the thing is in now."""
+    RECORD, DECIDE = 'Notification Record', 'decide'
+
+    def notify(self, users, kind, doctype, name, reason=None, state=None):
+        for user in sorted(set(users)):
+            key = f'{kind}|{doctype}|{name}|{user}'
+            if any(r['open_key'] == key for r in TABLES['Notification Record'].values()):
+                continue
+            record = f'NR-{len(TABLES["Notification Record"]) + 1}'
+            TABLES['Notification Record'][record] = {
+                'name': record, 'user': user, 'kind': kind, 'reason': reason, 'state': state or '',
+                'reference_doctype': doctype, 'reference_name': name, 'open_key': key}
+
+    def resolve(self, doctype, name, current_state=None):
+        for r in TABLES['Notification Record'].values():
+            if r['reference_name'] == name and r['open_key'] and (current_state is None or r['state'] != current_state):
+                r['open_key'] = None
+
+
 class AutoAccept(Rekey):
     """P217 (S10, Q26): a new phone started from its own fresh passkey sign-in is accepted at once after the server's
     face check, and its confirmers may undo it. These fail if it is accepted without a fresh sign-in, for a suspended
@@ -1697,6 +1719,70 @@ class AutoAccept(Rekey):
             patch.start()
             self.addCleanup(patch.stop)
         self.mock = mock
+        TABLES['Notification Record'] = {}
+        notices = FakeNotices()
+        for patch in (mock.patch.object(signup, '_notices', side_effect=lambda: (notices, notices)),
+                      mock.patch.object(signup, 'settle', side_effect=REAL_SETTLE)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def inbox(self, name, open_only=True):
+        return sorted((r for r in TABLES['Notification Record'].values() if r['reference_name'] == name
+                       and (r['open_key'] or not open_only)), key=lambda r: r['user'])
+
+    def test_every_recorded_confirmer_gets_one_inbox_item_the_admin_none_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        row = TABLES['Phone Sign-up Request'][name]
+        confirmers = sorted(signup.recorded_confirmers(row))
+        self.assertGreater(len(confirmers), 1, 'the project manager and the HR Head at least')
+        self.assertNotIn('admin@example.com', confirmers)
+        items = self.inbox(name)
+        self.assertEqual([r['user'] for r in items], confirmers, 'one each, nobody else, never the admin as such')
+        self.assertEqual({(r['kind'], r['reason'], r['state']) for r in items}, {('decide', 'verify', rules.APPROVED)})
+        self.assertFalse([r for r in TABLES['Notification Log'].values() if r.get('document_name') == name],
+                         'no bell notice any more')
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        SERVICE[0].key('new-key', 7)
+        NOW[0] += timedelta(minutes=1)
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.ENROLLED)
+        self.assertEqual(len(self.inbox(name)), len(confirmers), 'the enrolment leaves them open for the Undo')
+        signup.sweep()
+        self.assertEqual(len(self.inbox(name, open_only=False)), len(confirmers), 'no second item on a sweep')
+
+    def test_the_undo_closes_every_inbox_item_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        self.assertTrue(self.inbox(name))
+        self.undo(name)
+        self.assertEqual(self.inbox(name), [])
+
+    def test_the_end_of_the_undo_window_closes_them_once_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        SERVICE[0].key('new-key', 7)
+        NOW[0] += timedelta(minutes=1)
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.ENROLLED)
+        count = len(self.inbox(name))
+        NOW[0] += timedelta(hours=71)
+        signup.sweep()
+        self.assertEqual(len(self.inbox(name)), count, 'still open inside the window')
+        NOW[0] += timedelta(hours=2)
+        signup.sweep()
+        self.assertEqual(self.inbox(name), [])
+        self.assertEqual(signup.close_moved(), 0, 'a repeat sweep finds nothing to do')
+        self.assertEqual(len(self.inbox(name, open_only=False)), count, 'and makes no new item')
+
+    def test_the_push_carries_no_name_p230(self):
+        from erpnext_drive_integrations.mobile_push import rules as push_rules
+        data = push_rules.message('token', 'decide', about='signup', mark='m-1')['message']['data']
+        self.assertFalse({'ravi', 'Ravi', 'Ravi Kumar', 'ravi@example.com'} & set(map(str, data.values())))
+        self.assertEqual(set(data), {'v', 'kind', 'about', 'mark'})
 
     def start(self, install=INSTALL, reason='new_phone', request_id=None):
         as_user('ravi@example.com')
@@ -1722,9 +1808,8 @@ class AutoAccept(Rekey):
         self.assertEqual((row['state'], row['rekey_confirmer_role'], row['rekey_confirmed_by']),
                          (rules.APPROVED, 'auto', None))
         self.assertEqual(row['rekey_undo_until'], NOW[0] + timedelta(hours=72))
-        moved = [r for r in TABLES['Notification Log'].values() if r.get('subject') == signup.MOVED]
-        self.assertEqual([r['for_user'] for r in moved], ['pm@example.com'])
-        self.assertNotIn('Ravi', signup.MOVED, 'S7: no name in a notice')
+        self.assertEqual([r['user'] for r in self.inbox(name)], sorted(signup.recorded_confirmers(row)),
+                         'P230: every recorded confirmer in the Inbox')
         self.assertTrue([f for f in TABLES['File'].values() if f.get('attached_to_name') == name],
                         'the straight photo is kept for the Undo window')
         fake.session.user = 'Guest'

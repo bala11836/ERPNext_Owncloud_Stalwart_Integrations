@@ -4,6 +4,21 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The "moved to a new phone" notice reaches the Inbox of every recorded confirmer (P230, 12 December 2026)
+
+- **Decision (owner, 12 December 2026):** a new phone accepted at once (P217, S10) is no longer a bell notice to the
+  first confirmers only. Every recorded confirmer (`identity_checkers`: project managers, line manager, HR Heads)
+  gets one Inbox item, a decision (`decide`, reason `verify`, state `Approved`), through the notification service;
+  the push is content-free as for every decision (no name, no data). The item stays open for the Undo window, also
+  after the new phone enrolled (`settle` keeps the items made at the accept while `undo_open`); the Undo closes it,
+  and the 5-minute sweep closes it when the window ends (`close_moved`, which reads only requests with an open item,
+  so a repeat sweep does nothing). The owner's answer: the admin does not see or undo moves; only recorded
+  confirmers; the admin keeps the normal route to remove a wrong phone.
+- **Why:** the bell reached only the first confirmers and was not in the app's Inbox, so a move could go unseen in
+  the 72 hours in which it can still be undone.
+- **Where:** `phone_app/signup.py` (`tell_moved`, `settle`, `close_moved`, `sweep`), API.md, `docs/guides/sign-in.md`;
+  tests in `tests/test_phone_signup.py` (`AutoAccept`, `*_p230`). AI-assisted by Claude Code.
+
 ### Names and role words beside every other person on the phone's rows; the HR Head sees the face phones (NP-8, NP-11, NM-1, NP-14, 10 December 2026)
 
 - **Decision (the developer's items on #225, 10 December 2026; for the owner's review):** the

@@ -571,10 +571,12 @@ class SignupDesk internal constructor(
     fun testInvitation(given: Invitation, keys: KeyAsk) {
         offered = null
         when {
+            // A real build refuses first, whatever else holds.
+            !invitations || !ready -> trouble = NOT_ASKED
             enrolling || busy != null -> trouble = ALREADY_MAKING
             // Review of b102: a second invitation would overwrite the confirmed key's record and leave none confirmed.
             store.enrolled -> trouble = ALREADY_HOLDS
-            !invitations || !ready || record?.state?.closed == false -> trouble = NOT_ASKED
+            record?.state?.closed == false -> trouble = NOT_ASKED
             else -> {
                 trouble = null
                 start(given, keys)

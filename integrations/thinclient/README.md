@@ -450,13 +450,14 @@ SMB share or the office network.
                                        policy folder, the handover folder as ~/Files, the internet only, its own
                                        Wayland socket with a security context
 
- sway (user kiosk): workspace "desk" (the kiosk browser) and "web" (the Web browser + the bar "web":
- "← Desk", "Close" from thinclient-web-bar); thinclient-web-ctl switches over sway's IPC socket
- (/run/thinclient-sway/ipc.sock); swayidle -> thinclient-web-ctl seat idle / active
+ sway (user kiosk): one workspace "desk": the kiosk browser fills it (an app window when there are sites); the Web
+ browser floats above it under the Desk bar, or waits in sway's scratchpad (P231); thinclient-web-ctl shows and hides
+ it over sway's IPC socket (/run/thinclient-sway/ipc.sock); swayidle -> thinclient-web-ctl seat idle / active
 ```
 
-- **The Desk's calls** (`thinclient-web-helper`, 127.0.0.1:8768, JSON): `GET /web/status`, `POST /web/show`
-  (`{"site": id}` or nothing), `POST /web/handover?name=` (the bytes, at most 100 MB), `GET /web/downloads`,
+- **The Desk's calls** (`thinclient-web-helper`, 127.0.0.1:8768, JSON): `GET /web/status` (with `shown`),
+  `POST /web/show` (`{"site": id, "top": px}`, both optional; `top` is the Desk bar's height in screen pixels, a whole
+  number from 24 to 400), `POST /web/hide` (the window hidden, its pages kept), `POST /web/handover?name=` (the bytes, at most 100 MB), `GET /web/downloads`,
   `GET /web/downloads/<id>`, `POST /web/downloads/<id>/saved`, `POST /web/delete-unsaved`, `POST /web/end`. Errors
   are `{"error", "message"}` with the codes `not-allowed` (403), `not-available` (409), `unknown-site`, `no-such-file`,
   `unknown` (404), `bad-name`, `bad-request` (400), `too-large` (413), `no-room` (507), `not-running` (503) and
@@ -473,9 +474,10 @@ SMB share or the office network.
   profile and a second tmpfs of `web.handover_mb` for the files. The kiosk user never touches it; every read and write
   goes through `thinclient-web-ctl`, which opens names inside the folder only and never through a link, never
   overwrites ("name (2).pdf"), and lists a download only when it is finished (not `.crdownload`, unchanged for two
-  seconds). Saved downloads stay until Close or the wipe.
-- **The end:** "Close" in the Web bar stops the browser and brings the Desk to the front; the session is wiped as soon
-  as every download is saved (the Desk saves them) or the person chooses at sign-out. The Desk's sign-out
+  seconds). Saved downloads stay until the wipe.
+- **The end:** there is no Close (P231; owner, 12 December 2026). When the Web browser ends by itself (its last window
+  closed), the session is wiped as soon as every download is saved (the Desk saves them) or the person chooses at
+  sign-out. The Desk's sign-out
   (`/web/end`), idle (`web.idle_minutes` without input in the Web window, then `web.save_seconds` for the Desk to
   save) and every kiosk start (a browser restart without the sign-out button: unsaved downloads are deleted) wipe
   everything: the browser's whole control group, any process of `tcweb`, both memory folders.
@@ -491,13 +493,19 @@ SMB share or the office network.
   site may open one second window (a payment or sign-in page) only to an allowed address; Ctrl+N, Ctrl+T, a third
   window or one to another site is closed; a site the Desk asks for while the Web browser runs loads in the first
   window; a blocked page goes back (or to the tiles page).
-- **The window side** is behind one small interface, `tcwindow.py` (`show_desk`, `show_web`, `web_running`,
-  `web_focused`, `sandbox_socket`, `watch`); the image names its compositor in `/etc/thinclient/build.json`. With
-  **sway** (owner, 11 December 2026; labwc was the alternative): "Web" runs `workspace web; bar web mode dock`, "← Desk"
-  and Close run `bar web mode invisible; workspace desk`, over sway's IPC socket, as root. The bar is invisible on the
-  Desk and without sites. Every new window is placed by the user its program runs as (sway reads the process from the
-  socket, so a program cannot pretend): the Web user's go to the Web workspace and are never full screen (the policy's
-  `FullscreenAllowed: false` too), the kiosk's stay on the Desk, anything else is closed. A support request brings
+- **The window side** is behind one small interface, `tcwindow.py` (`show_desk`, `show_web(top)`, `web_running`,
+  `web_shown`, `web_focused`, `users`, `sandbox_socket`, `watch`); the image names its compositor in
+  `/etc/thinclient/build.json`. With **sway** (owner, 11 December 2026; labwc was the alternative; P231, owner,
+  12 December 2026: the Web window below the Desk bar, no bar of its own): "Web" brings the Web windows out of the
+  scratchpad, floating, at x 0, y the Desk bar's height (the Desk's report in screen pixels, divided by sway's output
+  scale; 44 until it reports, clamped to 24 to 400), the screen's width and the rest of its height, with the keyboard;
+  another app sends them to the scratchpad, over sway's IPC socket, as root. sway never draws a window over a
+  full-screen one, and a kiosk window out of full screen shows Chromium's tabs and address bar, so with sites the
+  kiosk launcher starts the Desk as an app window (`--app`, from `/etc/thinclient/desk-window`; the kiosk flags are
+  unchanged), which the watch keeps out of full screen; any other kiosk window beside it is made full screen (no
+  browser bars). Every new window is placed by the user its program runs as (sway reads the process from the
+  socket, so a program cannot pretend): the Web user's float under the Desk bar and are never full screen (the
+  policy's `FullscreenAllowed: false` too), the kiosk's stay on the Desk, anything else is closed. A support request brings
   the Desk to the front first (`thinclient-vnc-gate`), so the consent prompt is seen. With cage (older images) the Web
   app is unavailable.
 - **The Web browser's Wayland socket** (`tcwayland.py`): `thinclient-web-ctl` makes `wayland-web` in the session folder
@@ -510,7 +518,7 @@ SMB share or the office network.
   and when someone is back; the idle time counts from the last input in the Web window.
 - **The hidden Desk keeps its speed:** with sites, the kiosk browser runs with
   `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`,
-  so the Desk saves the Web app's downloads within seconds while the Web workspace is in front.
+  so the Desk saves the Web app's downloads within seconds while the Web window is in front.
 
 ## Build, try and roll out
 

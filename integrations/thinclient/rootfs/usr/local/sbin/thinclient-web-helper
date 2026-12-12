@@ -14,8 +14,12 @@ A request is answered only when all of these hold:
 - it carries X-Thinclient-Web-Token, the token made at this kiosk start (only the kiosk user can read it; the kiosk's
   own extension gives it to the Desk's page as window.thinclientWebToken).
 
-    GET  /web/status                  {available, open, sites: [{id, name, url, icon}], unsaved: [{id, name, size}], ending}
-    POST /web/show                    {"site": id} or nothing: start or bring the Web window to the front
+    GET  /web/status                  {available, open, shown, sites: [{id, name, url, icon}], unsaved: [{id, name, size}],
+                                      ending}
+    POST /web/show                    {"site": id, "top": px}, both optional: start the Web window or show it under
+                                      the Desk bar; top: the bar's height in screen pixels (CSS px x devicePixelRatio,
+                                      an integer from 24 to 400)
+    POST /web/hide                    hide the Web window, its pages kept (another app on the Desk bar, a Desk menu)
     POST /web/handover?name=NAME      the file's bytes (at most 100 MB) into the Web app's folder
     GET  /web/downloads               [{id, name, size, saved, time}]
     GET  /web/downloads/ID            the file's bytes
@@ -34,6 +38,7 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True
 import tcweb  # noqa: E402
+import tcwindow  # noqa: E402
 from tcweb import CtlError  # noqa: E402
 
 ORIGIN_FILE = os.environ.get('THINCLIENT_DESK_ORIGIN_FILE', '/etc/thinclient/desk-origin')
@@ -154,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             if path == '/web/status':
                 answer, _ = self.ctl.call('status')
-                return self._json(200, {k: answer.get(k) for k in ('available', 'open', 'sites', 'unsaved',
+                return self._json(200, {k: answer.get(k) for k in ('available', 'open', 'shown', 'sites', 'unsaved',
                                                                     'ending')})
             if path == '/web/downloads':
                 answer, _ = self.ctl.call('downloads')
@@ -195,15 +200,26 @@ class Handler(BaseHTTPRequestHandler):
                 answer, _ = self.ctl.call('handover', {'name': name}, body=self.rfile, size=length)
                 return self._json(200, {k: answer[k] for k in ('id', 'name', 'size')})
             if path == '/web/show':
-                site = self._body_json().get('site')
+                data = self._body_json()
+                site, top = data.get('site'), data.get('top')
                 if site is not None and not isinstance(site, str):
                     raise CtlError('bad-request', 'site must be a site id', 400)
-                answer, _ = self.ctl.call('show', {'site': site} if site else {})
+                if top is not None and (not isinstance(top, int) or isinstance(top, bool) or
+                                        not tcwindow.TOP_MIN <= top <= tcwindow.TOP_MAX):
+                    raise CtlError('bad-request', f'top must be a whole number of pixels from {tcwindow.TOP_MIN} to '
+                                                  f'{tcwindow.TOP_MAX}', 400)
+                args = {'site': site} if site else {}
+                if top is not None:
+                    args['top'] = top
+                answer, _ = self.ctl.call('show', args)
                 return self._json(200, {'open': True})
             self._body_json()   # read and drop any body, so the connection can be reused
             if len(parts) == 5 and parts[:3] == ['', 'web', 'downloads'] and parts[3] and parts[4] == 'saved':
                 answer, _ = self.ctl.call('saved', {'id': parts[3]})
                 return self._json(200, {'id': parts[3], 'saved': True})
+            if path == '/web/hide':
+                self.ctl.call('desk')
+                return self._json(200, {'shown': False})
             if path == '/web/delete-unsaved':
                 answer, _ = self.ctl.call('delete-unsaved')
                 return self._json(200, {'deleted': answer.get('deleted', 0)})

@@ -3144,22 +3144,33 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   CRX not installed.
 - **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text).
 
-### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context and swaybar
+### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context, floating windows and scratchpad
 
-- **What and why (P219; sway chosen by the owner, 11 December 2026, in place of cage):** the Desk and the Web app run on
-  two workspaces of one sway, and the Web browser must not be able to see or drive the Desk. Against the Debian 13
+- **What and why (P219; sway chosen by the owner, 11 December 2026, in place of cage; P231, owner, 12 December 2026:
+  the Web window below the Desk bar, swaybar no longer used):** the Desk fills one workspace of sway and the Web
+  browser's window floats above it under the Desk bar, and the Web browser must not be able to see or drive the Desk. Against the Debian 13
   packages sway 1.10.1-2 (with swaybar), swayidle 1.8.0-1, swaybg 1.2.1-1 and libwlroots-0.18 0.18.2-3, it relies on:
   - `sway --config FILE` reading only that file, and the commands in it (`xwayland disable`, `swaynag_command -`,
     `default_border none`, `focus_on_window_activation none`, `floating_modifier none`, `tiling_drag disable`,
-    `workspace desk output *`, a `bar` with `mode invisible`, `modifier none` and `status_command`);
+    `workspace desk output *`; since P231 no `bar`);
   - sway switching consoles only on the `XF86Switch_VT_1` to `_12` keysyms (`sway/input/keyboard.c`), so
     `xkb_options srvrkeys:none` (plain F1 to F12 under Ctrl+Alt) closes the way to a text console; no other built-in
     key does anything without a binding;
   - libxkbcommon taking `XKB_DEFAULT_LAYOUT` and `_VARIANT` from the environment for what the configuration leaves
     empty (sway creates its xkb context without `XKB_CONTEXT_NO_ENVIRONMENT_NAMES`);
   - `SWAYSOCK` from the environment as the IPC socket's place when nothing is there (`sway/ipc-server.c`), and the
-    i3 IPC messages `RUN_COMMAND`, `GET_WORKSPACES`, `GET_TREE` and `SUBSCRIBE` to `window` events, with each window's
-    `pid` (from the client socket's credentials) and `fullscreen_mode`; `bar <id> mode dock|invisible` at run time;
+    i3 IPC messages `RUN_COMMAND`, `GET_WORKSPACES`, `GET_OUTPUTS` (`scale`), `GET_TREE` and `SUBSCRIBE` to `window`
+    events, with each window's `pid` (from the client socket's credentials), `app_id`, `focused` and `fullscreen_mode`,
+    and the scratchpad as the workspace `__i3_scratch` in the tree;
+  - (P231) the commands `floating enable|disable`, `resize set width W px height H px`, `move position X Y` (relative to
+    the workspace), `move scratchpad`, `[con_id=N] scratchpad show`, `fullscreen enable|disable` and `focus`; a
+    floating window drawn above the tiled Desk window, and never above a full-screen one (sway 1.10.1 also ignores a
+    move onto a workspace whose window is full screen: seen in the virtual PC, 12 December 2026), hence the Desk as an
+    app window kept out of full screen; floating windows without a border (`default_floating_border none`), and
+    Chromium's app windows drawing no title bar of their own on sway (server-side decorations); sway keeping the size
+    a floating window's program asks for, so a Web window is placed again half a second after it opens and after a
+    refused full screen (Chromium sets its own size then: seen in the virtual PC, 12 December 2026); the watch
+    placing the windows already there when it connects (`sweep`);
   - `wp_security_context_manager_v1` (wayland-protocols staging): sway hides from a client on such a socket
     screencopy, export-dmabuf, data-control, foreign-toplevel, virtual keyboard and pointer, layer-shell, session lock,
     shortcut inhibiting, input method, output management and the security-context manager itself
@@ -3167,7 +3178,8 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
     until the close fd hangs up;
   - sway avoiding `wayland-0` (its main socket is `wayland-1` as a rule), found by `tcwindow.wayland_display` and
     `thinclient-vnc` in the kiosk user's runtime folder;
-  - swaybar's i3bar protocol with `click_events` (`thinclient-web-bar`), and swayidle's `timeout` and `resume` hooks;
+  - swayidle's `timeout` and `resume` hooks (swaybar's i3bar protocol is no longer used: `thinclient-web-bar` was removed
+    with P231);
   - wlroots choosing its renderer itself on real PCs, and `WLR_RENDERER=pixman` drawing with the processor in the
     virtual PC (`boot.software_render`, test images only).
 - **Known limits:** sway 1.10.1 has no window criteria for the security context, so windows are placed by the user
@@ -3177,14 +3189,17 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   stops the build if the package is installed).
 - **How:** `rootfs/usr/share/thinclient/sway/config`, `rootfs/etc/systemd/system/thinclient-kiosk.service`,
   `rootfs/usr/local/lib/thinclient/tcwindow.py` (`Sway`, `SwayIPC`), `rootfs/usr/local/lib/thinclient/tcwayland.py`,
-  `rootfs/usr/local/sbin/thinclient-web-bar`, `thinclient-web-ctl` (`seat`), `thinclient.py` (`CORE_PACKAGES`,
+  `rootfs/usr/local/sbin/thinclient-web-ctl` (`seat`, `show`, `desk`), `thinclient-web-helper` (`/web/show` `top`,
+  `/web/hide`), `templates/thinclient-browser.template` (`--app` with sites), `thinclient.py` (`CORE_PACKAGES`,
   `COMPOSITOR`, `boot.software_render`), `customize.sh`.
 - **Upgrade:** **re-check** at every move of `debian.snapshot` that changes sway, swayidle, swaybg or wlroots, and at a
   move to a new Debian release, on the test VM's virtual PC: Ctrl+Alt+F1 to F12 do nothing; no key switches workspaces
-  or ends sway; the bar shows on the Web workspace only; in the Web browser, a screenshot tool and a fake-input tool
+  or ends sway; the Web window shows under the Desk bar, hides to the scratchpad and comes back on the same page, and
+  the Desk window shows no browser bars; in the Web browser, a screenshot tool and a fake-input tool
   run through its socket find no screencopy or virtual-keyboard global (`wayland-info`), while the support screen's
   wayvnc still works; a Web window asking for full screen is put back. Read sway's release notes for changes to
-  `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling and the bar commands. **Silent:** a sway that showed a
+  `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling, floating and scratchpad commands, and how floating windows
+  are drawn over full-screen ones. **Silent:** a sway that showed a
   privileged global to sandboxed clients would let the Web browser capture or drive the Desk with no error: the
   `wayland-info` check is the only guard. Advisories: security-tracker.debian.org (sway, swayidle, swaybg, wlroots) and
   OSV (`Debian:13`), recorded in the release record.

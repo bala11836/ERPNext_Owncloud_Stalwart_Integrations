@@ -1263,7 +1263,7 @@
       ],
       "status": "adopted",
       "not_watched": "a Debian 13 package (1.10.1-2) from the thin-client image's pinned snapshot, not an image or a lock entry: its Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP; register THINCLIENT-10)",
-      "note": "thin clients (P219; chosen by the owner 11 December 2026): the kiosk's Wayland compositor in place of cage; the Desk and the Web app on two workspaces, the Web browser on a socket with a security context, no key bindings, no Xwayland. With swaybar (part of sway), swayidle 1.8.0-1 and swaybg 1.2.1-1 (both MIT, LICENSE files read 11 December 2026)"
+      "note": "thin clients (P219; chosen by the owner 11 December 2026): the kiosk's Wayland compositor in place of cage; the Desk and the Web app on one workspace (P231: the Web window floating below the Desk bar, swaybar no longer used), the Web browser on a socket with a security context, no key bindings, no Xwayland. With swaybar (part of sway), swayidle 1.8.0-1 and swaybg 1.2.1-1 (both MIT, LICENSE files read 11 December 2026)"
     },
     {
       "name": "labwc",

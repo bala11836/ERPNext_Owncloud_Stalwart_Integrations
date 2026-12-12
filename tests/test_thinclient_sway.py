@@ -1,7 +1,8 @@
 """Thin clients: sway in place of cage (P219; owner, 11 December 2026).
 
-The image runs sway with our configuration only: no key bindings, no console switch, no Xwayland; the Desk and the
-Web app on two workspaces, switched by thinclient-web-ctl over sway's IPC socket; the Web browser on its own Wayland
+The image runs sway with our configuration only: no key bindings, no console switch, no Xwayland; one workspace where
+the Desk fills the screen and the Web window floats under the Desk bar or waits in the scratchpad (P231; owner,
+12 December 2026), shown and hidden by thinclient-web-ctl over sway's IPC socket; the Web browser on its own Wayland
 socket with a security context; a test-only software renderer for the virtual PC. The IPC and Wayland wire tests run
 where there are unix sockets (Linux, the CI); the rest everywhere. Written with AI assistance (Claude).
 """
@@ -16,6 +17,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
@@ -78,13 +80,13 @@ class Config(unittest.TestCase):
                      'workspace desk output *', 'input type:keyboard xkb_options srvrkeys:none'):
             self.assertIn(line, lines)
 
-    def test_the_bar_is_invisible_until_the_web_workspace(self):
-        text = CONFIG.read_text(encoding='utf-8')
-        bar = text[text.index('bar {'):text.index('\n}', text.index('bar {'))]
-        for line in ('id ' + tcwindow.BAR, 'mode invisible', 'modifier none', 'workspace_buttons no',
-                     'tray_output none', 'status_command /usr/local/sbin/thinclient-web-bar'):
-            self.assertIn(line, bar)
-        self.assertTrue((RFS / 'usr/local/sbin/thinclient-web-bar').is_file())
+    def test_one_workspace_and_no_bar_of_its_own(self):
+        # P231 (owner, 12 December 2026): the Web window opens below the Desk bar, without "← Desk" or "Close"
+        lines = config_lines()
+        self.assertFalse([line for line in lines if line.split()[0] == 'bar' or line.startswith('bar ')], lines)
+        self.assertEqual([line for line in lines if line.startswith('workspace ')], ['workspace desk output *'])
+        self.assertIn('default_floating_border none', lines)
+        self.assertFalse((RFS / 'usr/local/sbin/thinclient-web-bar').exists())
 
     def test_idle_hooks_and_the_kiosk_browser(self):
         lines = config_lines()
@@ -116,7 +118,7 @@ class KioskUnit(unittest.TestCase):
             tc.check_profile({'extra_packages': ['xwayland']})
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
         self.assertIn('xwayland must not be in the image', customize)
-        self.assertIn('"$root/usr/local/sbin/thinclient-web-bar"', customize)
+        self.assertNotIn('thinclient-web-bar', customize)
         self.assertEqual(tc.COMPOSITOR, 'sway')
 
     def test_software_rendering_only_in_a_test_image(self):
@@ -142,6 +144,25 @@ class Browsers(unittest.TestCase):
                      '--disable-renderer-backgrounding', '--disable-background-timer-throttling'):
             self.assertIn(flag, web)
         self.assertEqual(web[:len(plain)], plain)
+
+    def test_with_the_web_app_the_desk_is_an_app_window(self):
+        # P231: sway never draws a window over a full-screen one, and a kiosk window out of full screen shows
+        # Chromium's tabs and address bar; an app window shows neither
+        plain = tcsettings.files(tcsettings.check({'desk_url': 'https://desk.example.com/'}))
+        self.assertEqual(plain['etc/thinclient/desk-window'], ('', 'kiosk'))
+        web = tcsettings.files(tcsettings.check({'desk_url': 'https://desk.example.com/', 'web': {'sites': SITES}}))
+        self.assertEqual(web['etc/thinclient/desk-window'], ('app\n', 'kiosk'))
+        launcher = (MODULE / 'templates/thinclient-browser.template').read_text(encoding='utf-8')
+        self.assertIn('if [ "$(cat /etc/thinclient/desk-window 2>/dev/null || true)" = app ]; then', launcher)
+        self.assertIn('--app="$start"', launcher)
+        self.assertLess(launcher.index('--app="$start"'), launcher.rindex('  "$start"'))
+        self.assertIn('--kiosk', tcsettings.chromium_flags(tcsettings.check({'desk_url': 'https://desk.example.com/',
+                                                                             'web': {'sites': SITES}})))
+
+    def test_a_keyboard_window_beside_an_app_window_desk_is_closed(self):
+        background = (RFS / 'usr/share/thinclient/consent-extension/background.js').read_text(encoding='utf-8')
+        self.assertIn("if (!win || win.type !== 'normal' || all.length < 2) return;", background)
+        self.assertIn("if (tabs.some((t) => t.openerTabId !== undefined)) return;", background)
 
     def test_a_web_page_cannot_go_full_screen(self):
         policy = tcsettings.web_policy(tcsettings.check({'desk_url': 'https://desk.example.com/',
@@ -178,30 +199,87 @@ class FakeIPC:
         pass
 
 
+DESK_PID, WEB_PID, OTHER_PID = 41, 42, 43
+KIOSK_UID, WEB_UID = 1000, 1999
+UIDS = {DESK_PID: KIOSK_UID, WEB_PID: WEB_UID, OTHER_PID: 7}
+
+
+def view(cid, pid, app_id='', focused=False, fullscreen=0):
+    return {'type': 'con', 'id': cid, 'pid': pid, 'app_id': app_id, 'focused': focused, 'fullscreen_mode': fullscreen,
+            'nodes': [], 'floating_nodes': []}
+
+
+def tree(tiled=(), floating=(), scratch=()):
+    """sway's tree: the screen with the workspace "desk", and sway's own output with the scratchpad."""
+    return {'type': 'root', 'nodes': [
+        {'type': 'output', 'name': '__i3', 'nodes': [
+            {'type': 'workspace', 'name': tcwindow.SCRATCH, 'nodes': [], 'floating_nodes': list(scratch)}]},
+        {'type': 'output', 'name': 'Virtual-1', 'nodes': [
+            {'type': 'workspace', 'name': 'desk', 'nodes': list(tiled), 'floating_nodes': list(floating)}]}]}
+
+
 class FakeSway:
-    def __init__(self):
-        self.sent, self.down, self.refuse, self.events, self.answers = [], False, False, [], {}
+    def __init__(self, width=1280, height=800, scale=1.0):
+        self.sent, self.down, self.refuse, self.events = [], False, False, []
         self.stop = threading.Event()
+        self.answers = {tcwindow.GET_TREE: tree(),
+                        tcwindow.GET_WORKSPACES: [{'name': 'desk', 'focused': True, 'output': 'Virtual-1',
+                                                   'rect': {'x': 0, 'y': 0, 'width': width, 'height': height}}],
+                        tcwindow.GET_OUTPUTS: [{'name': 'Virtual-1', 'scale': scale}]}
 
     def commands(self):
         return [p for k, p in self.sent if k == tcwindow.RUN_COMMAND]
 
 
 class Window(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.proc = Path(self.tmp.name) / 'proc'
-        (self.proc / '41').mkdir(parents=True)
-        self.uid = os.stat(self.proc / '41').st_uid          # the test's own user plays the window's owner
-        self.fake = FakeSway()
-        self.sway = tcwindow.Sway(connect=lambda: FakeIPC(self.fake), proc=str(self.proc))
+    """P231 (owner, 12 December 2026): the Web window floats under the Desk bar, or waits in the scratchpad."""
 
-    def test_switching_shows_the_bar_on_the_web_workspace_only(self):
-        self.sway.show_web()
+    def setUp(self):
+        patcher = mock.patch.object(tcwindow, 'owner_uid', lambda pid, proc='/proc': UIDS.get(pid))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.fake = FakeSway()
+        self.sway = tcwindow.Sway(connect=lambda: FakeIPC(self.fake))
+        self.sway.users(WEB_UID, KIOSK_UID)
+
+    def screen(self, **kwargs):
+        self.fake.answers[tcwindow.GET_TREE] = tree(**kwargs)
+
+    def test_web_shows_its_window_under_the_desk_bar(self):
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], scratch=[view(7, WEB_PID, 'chrome-web')])
+        self.sway.show_web(60)
+        self.assertEqual(self.fake.commands(), [
+            '[con_id=7] scratchpad show; [con_id=7] floating enable; '
+            '[con_id=7] resize set width 1280 px height 740 px; [con_id=7] move position 0 60; [con_id=7] focus'])
+
+    def test_the_bar_height_is_in_screen_pixels_and_kept(self):
+        self.fake = FakeSway(width=640, height=400, scale=2.0)          # a screen scaled 2:1 by sway
+        self.sway = tcwindow.Sway(connect=lambda: FakeIPC(self.fake))
+        self.sway.users(WEB_UID, KIOSK_UID)
+        self.screen(floating=[view(7, WEB_PID)])
+        self.sway.show_web(89)                                          # 44.5 of sway's pixels: rounded up
+        self.assertIn('[con_id=7] resize set width 640 px height 355 px; [con_id=7] move position 0 45',
+                      self.fake.commands()[-1])
+        self.sway.show_web()                                            # no new height: the last one
+        self.assertIn('move position 0 45', self.fake.commands()[-1])
+        self.assertNotIn('scratchpad show', self.fake.commands()[-1])   # already on the screen
+
+    def test_a_height_out_of_range_is_clamped_and_a_wrong_one_ignored(self):
+        self.screen(floating=[view(7, WEB_PID)])
+        for given, kept in ((5, tcwindow.TOP_MIN), (10000, tcwindow.TOP_MAX), (True, tcwindow.TOP_MAX),
+                            ('44', tcwindow.TOP_MAX), (44.0, tcwindow.TOP_MAX), (50, 50)):
+            self.sway.show_web(given)
+            self.assertEqual(self.sway.top, kept, given)
+        self.assertEqual(tcwindow.Sway().top, tcwindow.TOP_DEFAULT)
+
+    def test_another_app_hides_the_web_window_with_its_pages(self):
+        self.screen(tiled=[view(5, DESK_PID)], floating=[view(7, WEB_PID, focused=True), view(9, WEB_PID)])
         self.sway.show_desk()
-        self.assertEqual(self.fake.commands(), ['workspace web; bar web mode dock',
-                                                'bar web mode invisible; workspace desk'])
+        self.assertEqual(self.fake.commands(), ['[con_id=7] move scratchpad; [con_id=9] move scratchpad'])
+        self.assertNotIn('kill', self.fake.commands()[0])
+        self.screen(tiled=[view(5, DESK_PID, focused=True)], scratch=[view(7, WEB_PID), view(9, WEB_PID)])
+        self.sway.show_desk()
+        self.assertEqual(len(self.fake.commands()), 1)                  # nothing to hide: no command
 
     def test_without_sway_the_desk_is_all_there_is(self):
         self.fake.down = True
@@ -210,73 +288,114 @@ class Window(unittest.TestCase):
             self.sway.show_web()
         self.assertFalse(self.sway.web_focused())
         self.assertFalse(self.sway.web_running())
+        self.assertFalse(self.sway.web_shown())
         self.fake.down, self.fake.refuse = False, True
+        self.screen(scratch=[view(7, WEB_PID)])
         with self.assertRaises(tcwindow.NotAvailable):
             self.sway.show_web()
 
-    def test_focus_and_running_come_from_sway(self):
-        self.fake.answers[tcwindow.GET_WORKSPACES] = [{'name': 'desk', 'focused': False},
-                                                       {'name': 'web', 'focused': True}]
-        self.fake.answers[tcwindow.GET_TREE] = {'type': 'root', 'nodes': [{'type': 'output', 'nodes': [
-            {'type': 'workspace', 'name': 'desk', 'nodes': [{'type': 'con', 'pid': 7}]},
-            {'type': 'workspace', 'name': 'web', 'nodes': [{'type': 'con', 'pid': 9}]}]}]}
-        self.assertTrue(self.sway.web_focused())
-        self.assertTrue(self.sway.web_running())
-        self.fake.answers[tcwindow.GET_WORKSPACES] = [{'name': 'desk', 'focused': True}]
-        self.fake.answers[tcwindow.GET_TREE] = {'type': 'root', 'nodes': []}
-        self.assertFalse(self.sway.web_focused())
-        self.assertFalse(self.sway.web_running())
+    def test_running_shown_and_focused_come_from_sway(self):
+        self.screen(tiled=[view(5, DESK_PID)], floating=[view(7, WEB_PID, focused=True)])
+        self.assertEqual((self.sway.web_running(), self.sway.web_shown(), self.sway.web_focused()), (True, True, True))
+        self.screen(tiled=[view(5, DESK_PID, focused=True)], floating=[view(7, WEB_PID)])
+        self.assertEqual((self.sway.web_running(), self.sway.web_shown(), self.sway.web_focused()), (True, True, False))
+        self.screen(tiled=[view(5, DESK_PID, focused=True)], scratch=[view(7, WEB_PID)])
+        self.assertEqual((self.sway.web_running(), self.sway.web_shown(), self.sway.web_focused()), (True, False, False))
+        self.screen(tiled=[view(5, DESK_PID, focused=True)])
+        self.assertEqual((self.sway.web_running(), self.sway.web_shown(), self.sway.web_focused()), (False, False, False))
+        self.assertEqual(self.sway.desk_window()['id'], 5)
 
-    def test_windows_are_placed_by_the_user_their_program_runs_as(self):
-        web = self.sway.place({'id': 5, 'pid': 41, 'fullscreen_mode': 1}, self.uid, -1)
-        self.assertEqual(web, '[con_id=5] move container to workspace web; [con_id=5] fullscreen disable')
-        desk = self.sway.place({'id': 6, 'pid': 41}, -1, self.uid)
-        self.assertEqual(desk, '[con_id=6] move container to workspace desk')
-        other = self.sway.place({'id': 8, 'pid': 41}, -1, -2)
-        self.assertEqual(other, '[con_id=8] kill')
-        gone = self.sway.place({'id': 9, 'pid': 999}, self.uid, self.uid)
-        self.assertEqual(gone, '[con_id=9] kill')              # no such process: not ours
-        self.assertIsNone(self.sway.place({'pid': 41}, self.uid, -1))
+    def test_a_new_web_window_is_placed_as_the_web_app_is(self):
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], floating=[view(7, WEB_PID)])
+        self.sway.shown = False
+        hidden = self.sway.place({'id': 7, 'pid': WEB_PID}, WEB_UID, KIOSK_UID)
+        self.assertEqual(hidden, '[con_id=7] floating enable; [con_id=7] resize set width 1280 px height 756 px; '
+                                 '[con_id=7] move position 0 44; [con_id=7] move scratchpad')
+        self.sway.shown = True
+        shown = self.sway.place({'id': 8, 'pid': WEB_PID, 'fullscreen_mode': 1}, WEB_UID, KIOSK_UID)
+        self.assertEqual(shown, '[con_id=8] fullscreen disable; [con_id=8] move container to workspace desk; '
+                                '[con_id=8] floating enable; [con_id=8] resize set width 1280 px height 756 px; '
+                                '[con_id=8] move position 0 44; [con_id=8] focus')
+
+    def test_kiosk_windows_and_strangers(self):
+        # the Desk as an app window (the Web app on): out of full screen, filling the workspace
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')])
+        self.assertEqual(self.sway.place({'id': 5, 'pid': DESK_PID, 'app_id': 'chrome-desk'}, WEB_UID, KIOSK_UID),
+                         '[con_id=5] move container to workspace desk; [con_id=5] floating disable; '
+                         '[con_id=5] fullscreen disable')
+        # a page the Desk opened in a new (normal) window: full screen, so it shows no browser bars
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk'), view(6, DESK_PID, 'thinclient-desk')])
+        self.assertEqual(self.sway.place({'id': 6, 'pid': DESK_PID}, WEB_UID, KIOSK_UID),
+                         '[con_id=6] move container to workspace desk; [con_id=6] fullscreen enable')
+        # without the Web app the Desk is a full-screen kiosk window: left as it is
+        self.screen(tiled=[view(5, DESK_PID, 'thinclient-desk', fullscreen=1)])
+        self.assertEqual(self.sway.place({'id': 5, 'pid': DESK_PID, 'app_id': 'thinclient-desk'}, WEB_UID, KIOSK_UID),
+                         '[con_id=5] move container to workspace desk')
+        self.screen(tiled=[view(5, DESK_PID, 'thinclient-desk', fullscreen=1), view(6, DESK_PID)])
+        self.assertEqual(self.sway.place({'id': 6, 'pid': DESK_PID}, WEB_UID, KIOSK_UID),
+                         '[con_id=6] move container to workspace desk')
+        self.assertEqual(self.sway.place({'id': 8, 'pid': OTHER_PID}, WEB_UID, KIOSK_UID), '[con_id=8] kill')
+        self.assertEqual(self.sway.place({'id': 9, 'pid': 999}, WEB_UID, KIOSK_UID), '[con_id=9] kill')
+        self.assertIsNone(self.sway.place({'pid': WEB_PID}, WEB_UID, KIOSK_UID))
 
     def test_the_watch_places_new_windows_and_refuses_full_screen(self):
-        self.fake.events = [{'change': 'new', 'container': {'id': 5, 'pid': 41}},
-                            {'change': 'focus', 'container': {'id': 5, 'pid': 41}},
-                            {'change': 'fullscreen_mode', 'container': {'id': 5, 'pid': 41, 'fullscreen_mode': 1}}]
-        self.sway.watch(self.uid, -1, self.fake.stop, retry_seconds=0)
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], floating=[view(7, WEB_PID)])
+        self.sway.shown = True
+        later = []
+        self.sway.later = lambda seconds, call: later.append((seconds, call))
+        self.fake.events = [{'change': 'new', 'container': {'id': 7, 'pid': WEB_PID}},
+                            {'change': 'focus', 'container': {'id': 7, 'pid': WEB_PID}},
+                            {'change': 'fullscreen_mode', 'container': {'id': 7, 'pid': WEB_PID, 'fullscreen_mode': 1}},
+                            {'change': 'fullscreen_mode', 'container': {'id': 5, 'pid': DESK_PID, 'fullscreen_mode': 1}},
+                            {'change': 'fullscreen_mode', 'container': {'id': 5, 'pid': DESK_PID, 'fullscreen_mode': 0}}]
+        self.sway.watch(WEB_UID, KIOSK_UID, self.fake.stop, retry_seconds=0)
         self.assertEqual(self.fake.sent[0], (tcwindow.SUBSCRIBE, '["window"]'))
-        self.assertEqual(self.fake.commands(), [
-            '[con_id=5] move container to workspace web',
-            '[con_id=5] move container to workspace web; [con_id=5] fullscreen disable'])
+        commands = self.fake.commands()
+        # first the windows already there (sway and the Desk start before the watch connects), oldest first
+        self.assertEqual(commands[0], '[con_id=5] move container to workspace desk; [con_id=5] floating disable; '
+                                      '[con_id=5] fullscreen disable')
+        self.assertTrue(commands[1].startswith('[con_id=7] move container to workspace desk; [con_id=7] floating enable'))
+        commands = commands[2:]
+        self.assertEqual(len(commands), 3)
+        self.assertTrue(commands[0].startswith('[con_id=7] move container to workspace desk; [con_id=7] floating enable'))
+        self.assertTrue(commands[1].startswith('[con_id=7] fullscreen disable; '))
+        self.assertTrue(commands[1].endswith('[con_id=7] move position 0 44; [con_id=7] focus'))
+        self.assertEqual(commands[2], '[con_id=5] fullscreen disable')
+        # Chromium sets its own size again after it opens and after leaving full screen: the Web window is placed
+        # once more, later (the Desk's window is not)
+        self.assertEqual([seconds for seconds, _ in later], [tcwindow.REPLACE_SECONDS] * 2)
+        later[1][1]()
+        again = self.fake.commands()[-1]
+        self.assertTrue(again.startswith('[con_id=7] move container to workspace desk; [con_id=7] floating enable'))
+        self.assertTrue(again.endswith('[con_id=7] move position 0 44; [con_id=7] focus'))
+
+    def test_a_full_screen_kiosk_desk_or_another_window_keeps_its_full_screen(self):
+        self.screen(tiled=[view(5, DESK_PID, 'thinclient-desk', fullscreen=1)])
+        self.assertIsNone(self.sway.refuse_fullscreen({'id': 5, 'pid': DESK_PID, 'fullscreen_mode': 1},
+                                                      WEB_UID, KIOSK_UID))
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk'), view(6, DESK_PID, fullscreen=1)])
+        self.assertIsNone(self.sway.refuse_fullscreen({'id': 6, 'pid': DESK_PID, 'fullscreen_mode': 1},
+                                                      WEB_UID, KIOSK_UID))
 
     def test_the_web_socket_needs_sways_display(self):
-        sway = tcwindow.Sway(connect=lambda: FakeIPC(self.fake), runtime=self.tmp.name)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        sway = tcwindow.Sway(connect=lambda: FakeIPC(self.fake), runtime=tmp.name)
         with self.assertRaises(tcwindow.NotAvailable):
-            sway.sandbox_socket(os.path.join(self.tmp.name, 'w'), 0)
-        (Path(self.tmp.name) / 'wayland-1').write_text('')
-        (Path(self.tmp.name) / 'wayland-1.lock').write_text('')
-        self.assertEqual(tcwindow.wayland_display(self.tmp.name), os.path.join(self.tmp.name, 'wayland-1'))
+            sway.sandbox_socket(os.path.join(tmp.name, 'w'), 0)
+        (Path(tmp.name) / 'wayland-1').write_text('')
+        (Path(tmp.name) / 'wayland-1.lock').write_text('')
+        self.assertEqual(tcwindow.wayland_display(tmp.name), os.path.join(tmp.name, 'wayland-1'))
 
 
-class Bar(unittest.TestCase):
-    def setUp(self):
-        self.bar = load('thinclient_web_bar', RFS / 'usr/local/sbin/thinclient-web-bar')
 
-    def test_two_buttons_with_click_events(self):
-        head, opening, blocks = self.bar.header().splitlines()[:3]
-        self.assertEqual(json.loads(head), {'version': 1, 'click_events': True})
-        self.assertEqual(opening, '[')
-        self.assertEqual([b['name'] for b in json.loads(blocks.rstrip(','))], ['desk', 'close'])
-
-    def test_a_click_is_passed_on(self):
-        sent = []
-        call = sent.append
-        self.assertIsNone(self.bar.click('[\n', call))
-        self.assertEqual(self.bar.click('{"name": "desk", "button": 1}\n', call), 'desk')
-        self.assertEqual(self.bar.click(',{"name": "close", "button": 1, "x": 3}\n', call), 'close')
-        self.assertIsNone(self.bar.click(',{"name": "close", "button": 3}\n', call))   # right button
-        self.assertIsNone(self.bar.click(',{"name": "other", "button": 1}\n', call))
-        self.assertIsNone(self.bar.click(',not json\n', call))
-        self.assertEqual(sent, ['desk', 'close'])
+class Owner(unittest.TestCase):
+    def test_owner_uid_reads_the_process_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / '41').mkdir()
+            self.assertEqual(tcwindow.owner_uid(41, tmp), os.stat(Path(tmp) / '41').st_uid)
+            self.assertIsNone(tcwindow.owner_uid(999, tmp))
+            self.assertIsNone(tcwindow.owner_uid(None, tmp))
 
 
 @unittest.skipUnless(UNIX, 'needs unix sockets')
@@ -299,11 +418,11 @@ class IpcWire(unittest.TestCase):
                 conn.close()
             worker = threading.Thread(target=serve)
             worker.start()
-            tcwindow.Sway(socket_path=path).show_desk()
+            tcwindow.Sway(socket_path=path).command('[con_id=7] move scratchpad')
             worker.join(5)
             server.close()
         self.assertEqual(got, {'magic': b'i3-ipc', 'kind': tcwindow.RUN_COMMAND,
-                               'payload': 'bar web mode invisible; workspace desk'})
+                               'payload': '[con_id=7] move scratchpad'})
 
 
 class FakeCompositor(threading.Thread):

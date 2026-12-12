@@ -158,8 +158,8 @@ class TheHelper(unittest.TestCase):
 
     def test_only_the_agreed_calls(self):
         calls = set(re.findall(r"'(/web/[a-z-]+)", BLOCK))
-        self.assertEqual(calls, {'/web/status', '/web/show', '/web/handover', '/web/downloads', '/web/delete-unsaved',
-                                 '/web/end'})
+        self.assertEqual(calls, {'/web/status', '/web/show', '/web/hide', '/web/handover', '/web/downloads',
+                                 '/web/delete-unsaved', '/web/end'})
         self.assertIn("'/web/downloads/'+encodeURIComponent(f.id)+'/saved'", BLOCK)
         self.assertIn("helper('/web/handover?name='+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:d.buffer})", BLOCK)
         self.assertNotIn('/web/desk', BLOCK)
@@ -175,6 +175,97 @@ class TheHelper(unittest.TestCase):
         self.assertIn(r"/^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/.test(s.icon)", BLOCK)
         self.assertNotIn('innerHTML', BLOCK)
         self.assertIn('t.textContent=s.name.slice(0,80)', BLOCK)
+
+
+PROBE_STUBS = r"""
+const calls=[],listeners={},observers=[],pops=[{hidden:true}],dialogs=[];let dpr=1.25,bottom=45;
+const window={get devicePixelRatio(){return dpr;}};
+const $=id=>({getBoundingClientRect:()=>({bottom})});
+const document={querySelectorAll:()=>pops,querySelector:q=>dialogs.find(d=>d.open)||null,body:{}};
+const attrs={};const button={setAttribute:(k,v)=>{attrs[k]=v;},removeAttribute:k=>{delete attrs[k];},
+ addEventListener:(type,fn,capture)=>{listeners['button-'+type+(capture?'-capture':'')]=fn;}};
+const strip={querySelectorAll:()=>[]};const markStatus=()=>{};const closePops=()=>{pops[0].hidden=true;};
+const post=(path,data)=>{calls.push(data===undefined?[path]:[path,data]);return Promise.resolve({ok:true});};
+const say=()=>{};const state={open:false};const appShown=[];
+class MutationObserver{constructor(fn){observers.push(fn);}observe(){}}
+const addEventListener=(type,fn)=>{listeners[type]=fn;};
+let current=false,sent=false,openedAt=0,firstLook=true;
+"""
+
+PROBE_RUN = r"""
+const click=()=>{let stopped=false;listeners['button-click-capture']({stopImmediatePropagation:()=>{stopped=true;}});return stopped;};
+const tick=()=>{for(const o of observers)o();};
+(async()=>{
+const out={};
+out.firstClickStopsTheMenu=click();await null;
+out.afterWeb=calls.splice(0);out.marked=attrs['aria-current'];
+out.secondClickOpensTheMenu=!click();pops[0].hidden=false;tick();out.menuOpen=calls.splice(0);
+pops[0].hidden=true;tick();out.menuClosed=calls.splice(0);
+dialogs.push({open:true});tick();out.dialog=calls.splice(0);dialogs[0].open=false;tick();out.dialogClosed=calls.splice(0);
+tick();out.nothingChanged=calls.splice(0);
+dpr=2;listeners.resize();out.resized=calls.splice(0);
+appShown[0]('drive');out.otherApp=calls.splice(0);out.unmarked=attrs['aria-current']===undefined;
+pops[0].hidden=false;tick();pops[0].hidden=true;tick();out.menuWhileHidden=calls.splice(0);
+click();await null;out.webAgain=calls.splice(0);
+console.log(JSON.stringify(out));})();
+"""
+
+
+class WebBelowTheDeskBar(unittest.TestCase):
+    """P231 (owner, 12 December 2026): the web window opens below the Desk bar like any other app."""
+
+    def part(self):
+        return BLOCK[BLOCK.index('const barTop='):BLOCK.index("addEventListener('resize'")]
+
+    def test_the_button_shows_the_window_and_is_marked_as_the_app_in_front(self):
+        self.assertIn("button.addEventListener('click',e=>{if(!current){e.stopImmediatePropagation();void openWeb('');}},true);", BLOCK)
+        self.assertIn("button.setAttribute('aria-current','page')", BLOCK)
+        self.assertIn('#ph-top #ph-web[aria-current=page]{background:var(--ph-hover);box-shadow:inset 0 -2px 0 var(--ph-accent)}', PAGE)
+        self.assertNotIn('ph-web-open', PAGE)            # no "Open the web browser": the button itself opens it
+        self.assertIn("post('/web/show',Object.assign(site?{site}:{},{top:barTop()}))", BLOCK)
+
+    def test_every_other_app_hides_it(self):
+        self.assertIn('const appShown=[];\nfunction show(id,push=true){', SCRIPT)
+        self.assertIn("for(const h of appShown)try{h(id);}catch(_){}}", SCRIPT)
+        self.assertIn('appShown.push(()=>{if(!current)return;current=false;mark(false);place();});', BLOCK)
+
+    def test_the_bar_height_is_measured_in_screen_pixels(self):
+        self.assertIn("const barTop=()=>Math.ceil(Math.max(1,$('ph-top').getBoundingClientRect().bottom)*(window.devicePixelRatio||1));", BLOCK)
+
+    def test_desk_menus_and_dialogs_are_never_under_the_web_window(self):
+        self.assertIn("const covered=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh')].some(e=>!e.hidden)||!!document.querySelector('dialog[open]');", BLOCK)
+        self.assertIn("new MutationObserver(()=>place()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open']});", BLOCK)
+
+    def test_the_web_window_ending_by_itself_brings_back_the_app_it_covered(self):
+        self.assertIn('if(current&&!state.open&&Date.now()-openedAt>5000){current=false;sent=false;mark(false);show(fromHash().id,false);}', BLOCK)
+        self.assertLess(BLOCK.index('let current=false,sent=false,openedAt=0,firstLook=true;'), BLOCK.index('async function look()'))
+        # a reload while the web window shows: taken as the app in front, at the first look only
+        self.assertIn('else if(first&&!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}', BLOCK)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_calls_in_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'probe.js'
+            path.write_text(PROBE_STUBS + self.part() + "addEventListener('resize',()=>{if(sent)place(true);});" +
+                            PROBE_RUN, encoding='utf-8')
+            done = subprocess.run(['node', str(path)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[:600])
+        out = json.loads(done.stdout)
+        show = lambda top: [['/web/show', {'top': top}]]  # noqa: E731
+        self.assertTrue(out['firstClickStopsTheMenu'])
+        self.assertEqual(out['afterWeb'], show(57))          # 45 CSS px x 1.25, rounded up
+        self.assertEqual(out['marked'], 'page')
+        self.assertTrue(out['secondClickOpensTheMenu'])
+        self.assertEqual(out['menuOpen'], [['/web/hide']])
+        self.assertEqual(out['menuClosed'], show(57))
+        self.assertEqual(out['dialog'], [['/web/hide']])
+        self.assertEqual(out['dialogClosed'], show(57))
+        self.assertEqual(out['nothingChanged'], [])
+        self.assertEqual(out['resized'], show(90))
+        self.assertEqual(out['otherApp'], [['/web/hide']])
+        self.assertTrue(out['unmarked'])
+        self.assertEqual(out['menuWhileHidden'], [])          # a Desk menu over another app: no call at all
+        self.assertEqual(out['webAgain'], show(90))
 
 
 class Downloads(unittest.TestCase):

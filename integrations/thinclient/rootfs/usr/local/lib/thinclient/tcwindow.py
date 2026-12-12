@@ -1,21 +1,30 @@
-"""The window side of the Web app (P219), behind one small interface.
+"""The window side of the Web app (P219, P231), behind one small interface.
 
 The Web app's root service (thinclient-web-ctl) starts and stops the Web browser itself (a systemd unit) and never
 talks to the compositor except through this interface:
 
-    show_desk()     bring the Desk to the front (after Close, at the wipe, for a support request)
-    show_web()      bring the Web window to the front (the Desk's "Web" button)
-    web_running()   whether the Web window exists on the screen
-    web_focused()   whether the Web window is the one in front (the idle time counts input there only)
+    show_desk()     hide the Web window (its pages stay) and give the Desk the keyboard (another app on the Desk bar,
+                    a Desk menu, the wipe, a support request)
+    show_web(top)   show the Web window under the Desk bar (the Desk's "Web" button); top: the bar's height in the
+                    screen's pixels, as the Desk measured it
+    web_running()   whether a Web window exists, shown or hidden
+    web_shown()     whether a Web window is on the screen
+    web_focused()   whether a Web window has the keyboard (the idle time counts input there only)
+    users(web_uid, kiosk_uid)   whose windows are whose (the root service tells it once, at its start)
     sandbox_socket(path, gid)   the Web browser's own Wayland socket, with a security context; returns what keeps it
                     accepting (close it at the wipe), or None where the compositor has none
     watch(web_uid, kiosk_uid, stop)   keep every window where it belongs, for as long as the service runs
 
 The compositor in use is named in /etc/thinclient/build.json ("compositor"), written when the image is built:
 
-- sway (owner, 11 December 2026): two workspaces, "desk" (the kiosk's full-screen browser, as before) and "web" (the
-  Web browser, with a bar that holds "Desk" and "Close"). It is driven over its IPC socket (the i3 IPC protocol), as
-  root, from this module only.
+- sway (owner, 11 December 2026; P231, owner, 12 December 2026): one workspace, "desk". The Desk's window fills the
+  screen; the Web window floats above it, under the Desk bar (x 0, y the bar's height, the screen's width, the rest
+  of its height), and is hidden in sway's scratchpad while another app is in front, so its pages stay. sway never
+  draws a floating window over a full-screen one, so with the Web app the Desk runs as an app window (the kiosk
+  launcher's --app; a full-screen kiosk window that leaves full screen shows Chromium's tabs and address bar) and is
+  kept out of full screen; any other kiosk window (a page the Desk opened in a new window) is made full screen, so it
+  shows no browser bars either, as a new tab of the full-screen kiosk did before. Driven over sway's IPC socket (the
+  i3 IPC protocol), as root, from this module only.
 - cage, the kiosk's compositor until P219 (retired 11 December 2026), shows one window only and cannot switch: an image
   that names it reports the Web app as unavailable, and the Desk shows no "Web" button.
 
@@ -23,18 +32,26 @@ Written with AI assistance (Claude).
 """
 import glob
 import json
+import math
 import os
 import select
 import socket
 import struct
+import threading
 import time
 
 import tcwayland
 
 SWAYSOCK = os.environ.get('THINCLIENT_SWAYSOCK', '/run/thinclient-sway/ipc.sock')   # thinclient-kiosk.service
-DESK, WEB, BAR = 'desk', 'web', 'web'       # the two workspaces, and the Web bar's id (sway config)
+DESK = 'desk'               # the one workspace (sway config)
+SCRATCH = '__i3_scratch'    # sway's scratchpad, where a hidden Web window waits
 IPC_MAGIC = b'i3-ipc'
-RUN_COMMAND, GET_WORKSPACES, SUBSCRIBE, GET_TREE = 0, 1, 2, 4
+RUN_COMMAND, GET_WORKSPACES, SUBSCRIBE, GET_OUTPUTS, GET_TREE = 0, 1, 2, 3, 4
+# The Desk bar's height in the screen's pixels (CSS pixels times the page's devicePixelRatio), as the Desk reports it
+# with "Web". Until it does: the Desk bar's 44 CSS pixels at the default display_scale 1.0. A report outside the range
+# is refused by the helper and clamped here.
+TOP_DEFAULT, TOP_MIN, TOP_MAX = 44, 24, 400
+REPLACE_SECONDS = 0.5     # how long after a refused full screen the Web window is placed once more
 IPC_MAX = 16 * 1024 * 1024
 
 
@@ -55,8 +72,14 @@ class Compositor:
     def web_running(self):
         return False
 
+    def web_shown(self):
+        return False
+
     def web_focused(self):
         return False
+
+    def users(self, web_uid, kiosk_uid):
+        """Nothing to tell: one window only."""
 
     def sandbox_socket(self, path, gid):
         return None
@@ -150,10 +173,19 @@ def wayland_display(runtime):
     return None
 
 
+def clamp_top(top):
+    """The Desk bar's height as given (an integer number of screen pixels), within TOP_MIN to TOP_MAX."""
+    if not isinstance(top, int) or isinstance(top, bool):
+        return None
+    return max(TOP_MIN, min(TOP_MAX, top))
+
+
 class Sway(Compositor):
-    """sway (owner, 11 December 2026): the Desk and the Web browser on two workspaces; the Web bar (swaybar, id "web")
-    is shown on the Web workspace only. Every call is a short IPC request; when sway is not running (between kiosk
-    starts) show_desk does nothing and show_web says the Web app cannot be shown."""
+    """sway (owner, 11 December 2026; P231, owner, 12 December 2026): the Desk's window fills the one workspace; the
+    Web browser's windows float above it under the Desk bar, or wait in the scratchpad. Every call is a short IPC
+    request; when sway is not running (between kiosk starts) show_desk does nothing and show_web says the Web app
+    cannot be shown. Which window is whose comes from the user its program runs as (sway reads the process from the
+    socket, so a program cannot pretend), never from its title or app id."""
     name = 'sway'
     supports_web = True
 
@@ -162,6 +194,14 @@ class Sway(Compositor):
         self.connect = connect or (lambda: SwayIPC(self.socket_path))
         self.proc = proc
         self.runtime = runtime          # the kiosk user's runtime folder (/run/user/<uid>); found when None
+        self.web_uid = self.kiosk_uid = None
+        self.top = TOP_DEFAULT          # the Desk bar's height, in screen pixels (the Desk's last report)
+        self.shown = False              # whether the Web window belongs on the screen (a new one is placed so)
+        # runs a call a moment later, off the event loop (tests run it at once)
+        self.later = lambda seconds, call: threading.Timer(seconds, call).start()
+
+    def users(self, web_uid, kiosk_uid):
+        self.web_uid, self.kiosk_uid = web_uid, kiosk_uid
 
     def command(self, text):
         ipc = self.connect()
@@ -181,47 +221,118 @@ class Sway(Compositor):
         finally:
             ipc.close()
 
-    def show_desk(self):
-        try:
-            self.command(f'bar {BAR} mode invisible; workspace {DESK}')
-        except IpcError:
-            pass                        # no sway (the kiosk is starting): the Desk is all there is
+    # ---------- what is on the screen ----------
 
-    def show_web(self):
-        try:
-            self.command(f'workspace {WEB}; bar {BAR} mode dock')
-        except IpcError as exc:
-            raise NotAvailable(str(exc)) from None
-
-    def _focused_workspace(self):
-        try:
-            for ws in self._query(GET_WORKSPACES):
-                if ws.get('focused'):
-                    return ws
-        except IpcError:
-            pass
-        return None
-
-    def web_running(self):
-        ws = self._web_workspace()
-        return bool(ws and (ws.get('nodes') or ws.get('floating_nodes')))
-
-    def _web_workspace(self):
+    def views(self):
+        """Every window: {'id', 'pid', 'uid', 'app_id', 'workspace', 'focused', 'fullscreen', 'app'}, oldest first;
+        app: Chromium's app windows (app id "chrome-..."), the Desk's own window when the Web app is on."""
         try:
             tree = self._query(GET_TREE)
         except IpcError:
-            return None
-        stack = [tree]
+            return []
+        out, stack = [], [(tree, None)]
         while stack:
-            n = stack.pop()
-            if n.get('type') == 'workspace' and n.get('name') == WEB:
-                return n
-            stack.extend(n.get('nodes', []))
-        return None
+            node, ws = stack.pop()
+            if node.get('type') == 'workspace':
+                ws = node.get('name')
+            if node.get('pid') and isinstance(node.get('id'), int):
+                out.append({'id': node['id'], 'pid': node.get('pid'), 'uid': owner_uid(node.get('pid'), self.proc),
+                            'app_id': str(node.get('app_id') or ''), 'workspace': ws,
+                            'focused': bool(node.get('focused')), 'fullscreen': bool(node.get('fullscreen_mode')),
+                            'app': str(node.get('app_id') or '').startswith('chrome-')})
+            for child in reversed(node.get('nodes', []) + node.get('floating_nodes', [])):
+                stack.append((child, ws))
+        return sorted(out, key=lambda v: v['id'])
+
+    def _web(self, views=None):
+        return [v for v in (self.views() if views is None else views)
+                if self.web_uid is not None and v['uid'] == self.web_uid]
+
+    def desk_window(self, views=None):
+        """The Desk's own window: the kiosk user's oldest (the kiosk browser's first window, made at sway's start)."""
+        kiosk = [v for v in (self.views() if views is None else views)
+                 if self.kiosk_uid is not None and v['uid'] == self.kiosk_uid]
+        return kiosk[0] if kiosk else None
+
+    def web_running(self):
+        return bool(self._web())
+
+    def web_shown(self):
+        return any(v['workspace'] != SCRATCH for v in self._web())
 
     def web_focused(self):
-        ws = self._focused_workspace()
-        return bool(ws and ws.get('name') == WEB)
+        return any(v['focused'] for v in self._web())
+
+    def area(self):
+        """Where the Web window goes, relative to the Desk's workspace: (y, width, height) in sway's pixels. The Desk
+        bar's height is in the screen's pixels; sway's are those divided by the screen's scale."""
+        width = height = None
+        output, scale = None, 1.0
+        try:
+            for ws in self._query(GET_WORKSPACES):
+                if ws.get('name') == DESK:
+                    rect = ws.get('rect') or {}
+                    width, height, output = rect.get('width'), rect.get('height'), ws.get('output')
+            for out in self._query(GET_OUTPUTS):
+                if out.get('name') == output and isinstance(out.get('scale'), (int, float)) and out['scale'] > 0:
+                    scale = float(out['scale'])
+        except IpcError:
+            pass
+        if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
+            return None
+        top = min(math.ceil(self.top / scale), height - 1)
+        return top, width, height - top
+
+    def _web_commands(self, view, show, area):
+        """The commands that put one Web window where it belongs: floating, never full screen, under the Desk bar;
+        shown (with the keyboard) or in the scratchpad."""
+        c = f"[con_id={view['id']}]"
+        cmds = []
+        if view['fullscreen']:
+            cmds.append(f'{c} fullscreen disable')
+        if show and view['workspace'] == SCRATCH:
+            cmds.append(f'{c} scratchpad show')
+        elif show and view['workspace'] != DESK:
+            cmds.append(f'{c} move container to workspace {DESK}')
+        cmds.append(f'{c} floating enable')
+        if area:
+            top, width, height = area
+            cmds += [f'{c} resize set width {width} px height {height} px', f'{c} move position 0 {top}']
+        if not show and view['workspace'] != SCRATCH:
+            cmds.append(f'{c} move scratchpad')
+        return cmds
+
+    # ---------- the interface ----------
+
+    def show_desk(self):
+        """The Web windows go to the scratchpad; sway then gives the keyboard to the window under them (the Desk).
+        Nothing else is focused here: focusing past a full-screen kiosk window would end its full screen."""
+        self.shown = False
+        try:
+            cmds = [f"[con_id={v['id']}] move scratchpad" for v in self._web() if v['workspace'] != SCRATCH]
+            if cmds:
+                self.command('; '.join(cmds))
+        except IpcError:
+            pass                        # no sway (the kiosk is starting): the Desk is all there is
+
+    def show_web(self, top=None):
+        top = clamp_top(top)
+        if top is not None:
+            self.top = top
+        self.shown = True
+        try:
+            self._query(GET_WORKSPACES)             # sway is there (the browser may still be starting)
+            web = self._web()
+            area = self.area()
+            cmds = []
+            for view in web:
+                cmds += self._web_commands(view, True, area)
+            if web:
+                cmds.append(f"[con_id={web[-1]['id']}] focus")      # the newest: a site's second window, if open
+            if cmds:
+                self.command('; '.join(cmds))
+        except IpcError as exc:
+            raise NotAvailable(str(exc)) from None
 
     def sandbox_socket(self, path, gid):
         runtime = self.runtime
@@ -237,36 +348,90 @@ class Sway(Compositor):
             raise NotAvailable(str(exc)) from None
 
     def place(self, container, web_uid, kiosk_uid):
-        """Where a new window belongs, by the user its program runs as (sway reads the pid from the socket's peer
-        credentials, so a program cannot pretend): the Web user's windows go to the Web workspace and are never full
-        screen (the bar must stay reachable); the kiosk's stay on the Desk; anything else is closed."""
+        """Where a new window belongs, by the user its program runs as: the Web user's float under the Desk bar, shown
+        or hidden as the Web app is, and never full screen (the Desk bar must stay reachable); the kiosk's Desk
+        window fills the workspace (out of full screen when it is an app window, so the Web window can float above
+        it); any other kiosk window beside an app-window Desk is made full screen (no browser bars); anything else is
+        closed."""
         cid = container.get('id')
         uid = owner_uid(container.get('pid'), self.proc)
         if not isinstance(cid, int):
             return None
+        c = f'[con_id={cid}]'
         if uid == web_uid:
-            cmd = f'[con_id={cid}] move container to workspace {WEB}'
-            if container.get('fullscreen_mode'):
-                cmd += f'; [con_id={cid}] fullscreen disable'
+            view = {'id': cid, 'workspace': None, 'fullscreen': bool(container.get('fullscreen_mode'))}
+            cmds = self._web_commands(view, self.shown, self.area())
+            if self.shown:
+                cmds.append(f'{c} focus')
+            cmd = '; '.join(cmds)
         elif uid == kiosk_uid:
-            cmd = f'[con_id={cid}] move container to workspace {DESK}'
+            cmd = f'{c} move container to workspace {DESK}'
+            desk = self.desk_window()
+            if desk is None or desk['id'] == cid:           # the Desk's own window
+                if str(container.get('app_id') or '').startswith('chrome-'):
+                    cmd += f'; {c} floating disable; {c} fullscreen disable'
+            elif desk['app']:                               # a page the Desk opened in a new window
+                cmd += f'; {c} fullscreen enable'
         else:
-            cmd = f'[con_id={cid}] kill'
+            cmd = f'{c} kill'
         try:
             self.command(cmd)
         except IpcError:
             pass
         return cmd
 
+    def refuse_fullscreen(self, container, web_uid, kiosk_uid):
+        """A window asked for full screen: a Web window never gets it (it is placed again under the Desk bar); the
+        Desk's app window neither (the Web window could not float above it). Returns the command, or None."""
+        cid = container.get('id')
+        if not isinstance(cid, int) or not container.get('fullscreen_mode'):
+            return None
+        uid = owner_uid(container.get('pid'), self.proc)
+        if uid == web_uid:
+            self.settle(container, web_uid, kiosk_uid)
+            return self.place(container, web_uid, kiosk_uid)
+        if uid == kiosk_uid:
+            desk = self.desk_window()
+            if desk and desk['id'] == cid and desk['app']:
+                cmd = f'[con_id={cid}] fullscreen disable'
+                try:
+                    self.command(cmd)
+                except IpcError:
+                    pass
+                return cmd
+        return None
+
+    def settle(self, container, web_uid, kiosk_uid):
+        """A Web window is placed once more a moment later: Chromium sets its own size again just after it opens and
+        after it leaves full screen, and sway keeps what a floating window's program asks for (seen in the virtual PC,
+        12 December 2026: a new Web window 640 by 800, and as high as the screen after a refused full screen)."""
+        again = {'id': container.get('id'), 'pid': container.get('pid')}
+        self.later(REPLACE_SECONDS, lambda: self._place_quietly(again, web_uid, kiosk_uid))
+
+    def _place_quietly(self, container, web_uid, kiosk_uid):
+        try:
+            self.place(container, web_uid, kiosk_uid)
+        except (IpcError, OSError):
+            pass
+
+    def sweep(self, web_uid, kiosk_uid):
+        """Every window already there is placed as if it were new: windows made while the watch was not connected
+        (sway and the kiosk browser start together, and a kiosk restart starts both again; seen in the virtual PC,
+        12 December 2026: the Desk stayed full screen)."""
+        return [self.place({'id': v['id'], 'pid': v['pid'], 'app_id': v['app_id'],
+                            'fullscreen_mode': 1 if v['fullscreen'] else 0}, web_uid, kiosk_uid) for v in self.views()]
+
     def watch(self, web_uid, kiosk_uid, stop, retry_seconds=2):
-        """Follow sway's window events and place every new window (and any Web window that asks for full screen).
+        """Follow sway's window events: place every new window, and refuse full screen where it does not belong.
         Reconnects after a kiosk restart; returns when stop is set."""
+        self.users(web_uid, kiosk_uid)
         while not stop.is_set():
             ipc = None
             try:
                 ipc = self.connect()
                 if not ipc.request(SUBSCRIBE, json.dumps(['window'])).get('success'):
                     raise IpcError('sway refused the subscription')
+                self.sweep(web_uid, kiosk_uid)
                 while not stop.is_set():
                     if not ipc.wait(1.0):
                         continue
@@ -274,10 +439,11 @@ class Sway(Compositor):
                     if not kind & 0x80000000 or not isinstance(event, dict):
                         continue
                     con = event.get('container') or {}
-                    if event.get('change') == 'new' or (event.get('change') == 'fullscreen_mode' and
-                                                        con.get('fullscreen_mode') and
-                                                        owner_uid(con.get('pid'), self.proc) == web_uid):
-                        self.place(con, web_uid, kiosk_uid)
+                    if event.get('change') == 'new':
+                        if self.place(con, web_uid, kiosk_uid) and owner_uid(con.get('pid'), self.proc) == web_uid:
+                            self.settle(con, web_uid, kiosk_uid)
+                    elif event.get('change') == 'fullscreen_mode':
+                        self.refuse_fullscreen(con, web_uid, kiosk_uid)
             except IpcError:
                 pass
             finally:

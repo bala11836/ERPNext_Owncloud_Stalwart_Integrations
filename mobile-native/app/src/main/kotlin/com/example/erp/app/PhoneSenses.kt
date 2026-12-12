@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.location.LocationRequest
 import android.net.Uri
@@ -178,17 +179,31 @@ internal fun readPlace(context: Context, done: (PlaceRead) -> Unit) {
             // b103: the phone may answer a new ask with the fix it gave before (its own short cache): that is no
             // answer; the other request or the time limit decides.
             if (location != null && location.elapsedRealtimeNanos <= lastHandedNs) return@got
-            // A satellite fix ends every request; a rougher one first leaves the satellites looking until [FIX_MS],
-            // so the next read again finds their better fix stored (the minimum accuracy above).
+            // A fix timed in the future is no answer either (as for a stored one): handed on, it would block every later fix.
+            if (location != null && location.elapsedRealtimeNanos > SystemClock.elapsedRealtimeNanos()) return@got
+            // A satellite or fused fix ends every request; a rougher network fix first leaves the satellites looking
+            // until [FIX_MS], so the next read again finds their better fix stored (the minimum accuracy above).
             // Satellites with nothing stop only themselves: the network may still answer.
-            if (provider == LocationManager.GPS_PROVIDER && location != null) asks.values.forEach { it.cancel() }
+            if (location != null && provider != LocationManager.NETWORK_PROVIDER) asks.values.forEach { it.cancel() }
             // A late fix is only stored by the phone, never marked as handed on.
-            if (location != null) { if (!answered) answer(handOn(location)) } else if (--silent == 0) answer(PlaceRead.Missing(NoPlace.NO_FIX))
+            if (location != null) {
+                if (!answered) answer(handOn(location))
+            } else if (--silent == 0) {
+                asks.values.forEach { it.cancel() }
+                answer(PlaceRead.Missing(NoPlace.NO_FIX))
+            }
         }
         val executor = ContextCompat.getMainExecutor(context)
         if (provider == LocationManager.FUSED_PROVIDER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val request = LocationRequest.Builder(0L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(FIX_MS).build()
-            manager.getCurrentLocation(provider, request, signal, executor) { got(it) }
+            // Updates, not one answer: when the first is the fix handed on before (ignored above), the fused provider
+            // keeps looking until a newer one or [FIX_MS]; the listener goes at the answer, the limit or a cancel.
+            val request = LocationRequest.Builder(FUSED_EVERY_MS).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(FIX_MS).build()
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) = got(location)
+                override fun onProviderDisabled(provider: String) = got(null)
+            }
+            signal.setOnCancelListener { manager.removeUpdates(listener) }
+            manager.requestLocationUpdates(provider, request, executor, listener)
         } else {
             LocationManagerCompat.getCurrentLocation(manager, provider, signal, executor) { got(it) }
         }
@@ -202,6 +217,9 @@ private fun handOn(location: Location): PlaceRead.Fix {
     lastHandedNs = maxOf(lastHandedNs, location.elapsedRealtimeNanos)
     return placeOf(location)
 }
+
+/** How often the fused provider is asked for a newer fix while a read waits (b103). */
+private const val FUSED_EVERY_MS = 1_000L
 
 /** How old a fix the phone already has may be (b101). */
 private const val RECENT_FIX_NS = 30_000_000_000L

@@ -267,4 +267,68 @@ class PhoneSensesTest {
         settle()
         assertEquals(8.0, accuracy(1), 0.0)
     }
+
+    /** b103 review: the fused provider keeps looking past the fix handed on before, and stops at the answer. */
+    @Test
+    fun fusedGivesTheSameFixAgainThenANewerOne_theNewerIsHandedOn() {
+        shadow.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
+        read()
+        settle()
+        val first = fix(LocationManager.FUSED_PROVIDER, accuracy = 30f)
+        shadow.simulateLocation(first)
+        settle()
+        assertEquals(30.0, accuracy(0), 0.0)
+        assertFalse("removed at the answer", looking(LocationManager.FUSED_PROVIDER))
+        read()
+        settle()
+        shadow.simulateLocation(first)
+        settle()
+        assertEquals("the same fix again is no answer", 1, answers.size)
+        assertTrue("still looking", looking(LocationManager.FUSED_PROVIDER))
+        settle(2_000)
+        shadow.simulateLocation(fix(LocationManager.FUSED_PROVIDER, accuracy = 10f))
+        settle()
+        assertEquals(10.0, accuracy(1), 0.0)
+        assertFalse(looking(LocationManager.FUSED_PROVIDER))
+    }
+
+    @Test
+    fun fusedWithNothingInTime_isNoFix_andTheListenerIsRemoved() {
+        shadow.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
+        read()
+        settle(20_000)
+        assertEquals(PlaceRead.Missing(NoPlace.NO_FIX), answers.single())
+        assertFalse(looking(LocationManager.FUSED_PROVIDER))
+    }
+
+    /** b103 review: a fix timed in the future is no answer, so it cannot block every later fix. */
+    @Test
+    fun aFixTimedInTheFutureIsNoAnswer_andLaterFixesStillCome() {
+        read()
+        settle()
+        shadow.simulateLocation(fix(LocationManager.NETWORK_PROVIDER, accuracy = 20f, ageMs = -60_000))
+        settle()
+        assertTrue(answers.isEmpty())
+        settle(1_000)
+        shadow.simulateLocation(fix(LocationManager.GPS_PROVIDER, accuracy = 8f))
+        settle()
+        assertEquals(8.0, accuracy(0), 0.0)
+        assertTrue(lastHandedNs <= SystemClock.elapsedRealtimeNanos())
+    }
+
+    /** b103 review: the same fix ignored, then the satellites with nothing: no early "no fix"; the time limit decides. */
+    @Test
+    fun anIgnoredFixAndSatellitesWithNothing_noEarlyNoFix() {
+        read()
+        settle()
+        shadow.simulateLocation(fix(LocationManager.NETWORK_PROVIDER, accuracy = 900f))
+        settle()
+        read() // the phone's own cache gives the same 900 m back: ignored
+        settle()
+        shadow.setProviderEnabled(LocationManager.GPS_PROVIDER, false)
+        settle()
+        assertEquals("no early answer", 1, answers.size)
+        settle(20_000)
+        assertEquals(PlaceRead.Missing(NoPlace.NO_FIX), answers[1])
+    }
 }

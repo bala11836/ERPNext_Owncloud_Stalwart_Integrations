@@ -150,8 +150,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   person's details and photo), with exactly the server's decisions: confirm the identity (the 6-digit code typed from
   the person's phone, the document's type, the phone's fingerprints and faces checked), approve, refuse with a reason,
   each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID). **Access
-  requests (AD0 to AD3, the designer's spec of 6 December 2026):** for the admin and a project manager (core
-  `Access.accessRequests`, R16; not the HR Head as such, whose few sign-ups wait in Inbox) More has a fourth group,
+  requests (AD0 to AD3, the designer's spec of 6 December 2026):** for the admin, a project manager and HR (core
+  `Access.accessRequests`, R16), and for anyone else (a line manager told of a new phone, b104) while `pending`, read
+  each time More is shown, lists them a request, More has a fourth group,
   "Admin", with one row, Access requests, and its count in words from `pending` ("3 waiting"); the admin also sees one
   recessed note of what is done on a computer. The list (`AccessRequestsScreen.kt`, `pending` read strictly: one
   damaged item makes it unreadable) is in the design's sections (To approve; Approved, not on their phone yet;
@@ -168,7 +169,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   fingerprint" (`name`, `version`, `request_id`); done names the role the server recorded; `key_suspended` is said. **Undo new phone (b104, S10 / P217, SC23-SC27):** a new phone accepted at once (passkey + face
   match, `rekey_confirmer_role` `auto`) is listed to its recorded confirmers with `undo` in actions: "<name> moved to a new
   phone", "Undo possible until HH:MM, date" (`undo_until`), the kept photo in memory only (`has_photo` read; the P224
-  photo call not used yet, cleanup 3.68), and "Undo new phone" before `undo_until` only, with a reason (5 visible to 1,000
+  photo call not used yet, cleanup 3.69), and "Undo new phone" whenever the server lists `undo` (it decides the window, never the phone's clock), with a reason (5 visible to 1,000
   characters as the server counts them, never cut), signed with one fingerprint and kept and sent again by itself after a
   lost answer (`rekey_undo`: `name`, `reason`, `request_id`); `undo_window_over`, `decided`, `not_allowed`, `phone_only`
   and the signature refusals are said in plain words.
@@ -1315,7 +1316,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1241), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1832, one of them skipped) and a
+runs the rules module's unit tests (1246), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1845, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

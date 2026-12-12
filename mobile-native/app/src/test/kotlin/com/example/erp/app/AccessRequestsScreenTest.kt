@@ -63,8 +63,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * Access requests (AD0 to AD3) against a pretend server: who sees the Admin group (the admin, a project manager; not
- * the HR Head as such, nobody else), the list's sections in the design's order with kind, state and time left, one
+ * Access requests (AD0 to AD3) against a pretend server: who sees the Admin group (the admin, a project manager,
+ * HR (b104), a line manager while `pending` lists one, nobody else), the list's sections in the design's order with kind, state and time left, one
  * request with its checks (`number_verified` yes and no), the reader's own check warned, never a photo for the admin,
  * the refusal sheet's counter and sentences, a decision signed and sent once, in every look, double font, tablet width;
  * 48 dp targets and no clipped text on the list, the page and the sheet; the project manager's identity check; on a
@@ -507,9 +507,9 @@ class AccessRequestsScreenTest {
 
     private val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
 
-    /** R16, AD0: the Admin group by the server's facts: the admin (with the computer note), a project manager; not the HR Head as such, nobody else. */
+    /** R16, AD0: the Admin group by the server's facts: the admin (with the computer note), a project manager, HR (b104); nobody else. */
     @Test
-    fun theAdminGroupInMore_forTheAdminAndAProjectManagerOnly() {
+    fun theAdminGroupInMore_forTheAdminAProjectManagerAndHr() {
         fun facts(vararg answer: Pair<String, Any?>) = Access.facts(mapOf("user" to "a@example.com", *answer))
         val admin = facts("manager" to true)
         val pm = facts("employee" to "E1", "sites" to listOf(mapOf("name" to "S1", "approver" to true)))
@@ -536,13 +536,71 @@ class AccessRequestsScreenTest {
         compose.waitForIdle()
         shown(Tool.ACCESS.title)
         absent(COMPUTER_NOTE)
-        for (other in listOf(hrHead, staff)) {
-            who = other
-            compose.waitForIdle()
-            absent(Tool.ACCESS.title)
-            assertEquals(0, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
-            absent(COMPUTER_NOTE)
+        who = hrHead
+        compose.waitForIdle()
+        shown(Tool.ACCESS.title)
+        absent(COMPUTER_NOTE)
+        who = staff
+        compose.waitForIdle()
+        absent(Tool.ACCESS.title)
+        assertEquals(0, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
+        absent(COMPUTER_NOTE)
+    }
+
+    /** b104 (R16): More wired as MainActivity wires it for [who]: the list's server for anyone signed in, always only by the facts. */
+    private fun showMore(who: com.example.erp.core.Facts?) {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                val state = FrameState(
+                    Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                    accessRequests = if (who != null) server else null, accessAlways = Access.accessRequests(who),
+                )
+                AppFrame(state, { what, done -> signed += what; done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
         }
+        compose.onNode(hasText("More") and isSelectable()).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun more(vararg answer: Pair<String, Any?>) = Access.facts(mapOf("user" to "a@example.com", *answer))
+
+    /** b104: an HR-only user with an Undo item sees Access requests and can undo. */
+    @Test
+    fun anHrUserWithAnUndoItem_seesAccessRequestsAndUndoes() {
+        me = "hr@example.com"
+        items = listOf(workerD)
+        showMore(more("employee" to "E2", "hr" to true, "hr_head" to true))
+        tap(Tool.ACCESS.title)
+        tap("Worker D")
+        undo()
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        assertEquals(SignupChecks.REKEY_UNDO, sent.single().method)
+        shown("Undo sent.")
+    }
+
+    /** b104: a plain employee who is someone's line manager sees Access requests while `pending` lists them an Undo, and can undo. */
+    @Test
+    fun aLineManagerWithAnUndoItem_seesAccessRequestsAndUndoes() {
+        me = "lm@example.com"
+        items = listOf(workerD)
+        showMore(more("employee" to "E4", "check_in_sites" to listOf(mapOf("name" to "S1"))))
+        shown("1 waiting")
+        tap(Tool.ACCESS.title)
+        tap("Worker D")
+        undo()
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        assertEquals(mapOf("name" to "PSR-D", "reason" to "Not his move, he called", "request_id" to sent.single().id), sent.single().args)
+    }
+
+    /** b104: a plain employee with nothing listed sees no Access requests (the list was asked). */
+    @Test
+    fun aPlainEmployeeWithNoItems_seesNoAccessRequests() {
+        items = emptyList()
+        showMore(more("employee" to "E5", "check_in_sites" to listOf(mapOf("name" to "S1"))))
+        compose.waitUntil(WAIT_MS) { pendingAnswers.get() >= 1 }
+        compose.waitForIdle()
+        absent(Tool.ACCESS.title)
+        assertEquals(0, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
     }
 
     /** Review of 2332a226: a resize (rotation, split screen) while a decision is on its way keeps the page, and its answer is shown. */
@@ -715,13 +773,41 @@ class AccessRequestsScreenTest {
     fun anUndoFromAnotherPhone_saysUseTheKeyPhone() = refusedUndo("phone_only", "Do this in the app on your key phone. Nothing was decided.")
 
     @Test
-    fun undoIsNotOfferedOnceItsTimeIsOver_orWithoutUndoInActions() {
-        items = listOf(workerD + ("undo_until" to "2026-01-01 10:00:00"), workerD + mapOf("name" to "PSR-E", "person_name" to "Worker E", "actions" to listOf("refuse")))
+    fun undoIsOfferedWhileTheServerListsIt_evenPastUndoUntilOnThisPhone() {
+        items = listOf(workerD + ("undo_until" to "2026-01-01 10:00:00"))
         show()
         tap("Worker D")
-        shown("The time to undo is over")
+        shown("Undo possible until 10:00, 1 Jan 2026")
+        shown("Undo new phone")
+    }
+
+    @Test
+    fun anItemWithoutUndo_showsNoUndoButton() {
+        items = listOf(workerD + mapOf("name" to "PSR-E", "person_name" to "Worker E", "employee_name" to "Worker E", "actions" to listOf("refuse")))
+        show()
+        tap("Worker E")
+        shown("Refuse")
         absent("Undo new phone")
         absent(SignupChecks.UNDO_WHAT)
+    }
+
+    /** SD13: an Undo the outbox still keeps: its own sentence, no button. */
+    @Test
+    fun aKeptUndoInTheOutbox_saysSoAndOffersNoButton() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(SignupChecks.REKEY_UNDO, mapOf("name" to "PSR-D", "reason" to "Not his move", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            items = listOf(workerD)
+            show()
+            tap("Worker D")
+            shown(SignupChecks.UNDO_KEPT)
+            absent("Undo new phone")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
     }
 
     @Test

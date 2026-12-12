@@ -261,14 +261,14 @@ fun SignupRequestPage(
                         Facts(history)
                     }
                     // SC18, SC20: only the one who checks the identity or confirms a re-key ever has the photo; the admin never.
-                    // SC23: the Undo's photo, in memory only (P224: `has_photo` without it inline: not shown here; cleanup 3.68).
+                    // SC23: the Undo's photo, in memory only (P224: `has_photo` without it inline: not shown here; cleanup 3.69).
                     val photo = current.photo
                     if (photo != null) Photo(photo) else if (current.hasPhoto == true) Notice(StatusKind.NONE, PHOTO_NOT_SHOWN)
                     // PP3: a changed version is said above the decisions.
                     above()
                     // SD13 (cleanup 3.62 a): the outbox still keeps this request's signed decision: said so, no decision.
                     val held = heldDecision(setOf(SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY, SignupChecks.REKEY_UNDO), name)
-                    val choices = if (held) emptyList() else SignupChecks.choices(current, now)
+                    val choices = if (held) emptyList() else SignupChecks.choices(current)
                     if (held) Notice(StatusKind.WAIT, if ("undo" in current.actions) SignupChecks.UNDO_KEPT else SignedDecision.KEPT) else if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
                     // P5: a refusal is said right above the decisions; the item stays open.
                     trouble?.let { RefusalNotice(it) }

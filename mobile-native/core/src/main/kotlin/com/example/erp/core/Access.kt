@@ -35,9 +35,10 @@ import java.time.LocalDateTime
  * | R14 | removing a face                                    | nobody (P159: `face_withdraw` is refused `no_manual_removal`; a face goes only |
  * |     |                                                    | when the employee leaves, and `face_people` lists it in `removed[]`)           |
  * | R15 | face work withdrawn (no face work by these facts)  | the workers' face records on the phone are wiped ([faceWithdrawn])             |
- * | R16 | Access requests under More, group Admin (AD0)      | the admin (`manager`) and a project manager (`approver` at any site), who decide |
- * |     |                                                    | sign-ups (`pending`); not the HR Head as such (their few sign-ups, people with no |
- * |     |                                                    | project manager, wait in Inbox); nobody else ([accessRequests])                |
+ * | R16 | Access requests under More, group Admin (AD0)      | always: the admin (`manager`), a project manager (`approver` at any site) and HR |
+ * |     |                                                    | (`hr`, `hr_head`: an HR Head is a recorded confirmer of a new phone, b104);     |
+ * |     |                                                    | anyone else (a line manager) only while `pending` lists them a request: the app |
+ * |     |                                                    | reads it when More is shown ([accessRequests]; app FrameState.accessAlways)  |
  * | R17 | Phones and Number-check receivers under More,      | the admin (`manager`) only: both lists are the admin's on the key phone (sir's |
  * |     | group Admin (AD5, AD6)                             | API.md "The admin's phone"); not the HR Head, a PM or anyone else ([adminLists])|
  * | R18 | Attendance exceptions under More, group Work (AD3) | the admin, HR (the HR Head and an HR Exec) and a project manager, whom the     |
@@ -154,8 +155,8 @@ object Access {
         }
     }
 
-    /** R16: the Access requests list (AD0, AD1) under More: the admin and a project manager. The server decides each item. */
-    fun accessRequests(facts: Facts?): Boolean = facts != null && (facts.manager || facts.approves)
+    /** R16: the Access requests list (AD0, AD1) under More always: the admin, a project manager, HR. The server decides each item. */
+    fun accessRequests(facts: Facts?): Boolean = facts != null && (facts.manager || facts.approves || facts.hr || facts.hrHead)
 
     /** R17: Phones and Number-check receivers under More (AD5, AD6): the admin only. The server decides each call. */
     fun adminLists(facts: Facts?): Boolean = facts?.manager == true

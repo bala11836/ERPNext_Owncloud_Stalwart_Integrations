@@ -58,9 +58,10 @@ import java.time.LocalDateTime
  * | SC21 | `confirm_rekey` done                                      | said with the role the server recorded (`confirmer_role`)       |
  * | SC22 | `key_suspended` (403, before the version check; sir RK-S4)| the reader's own key is suspended: said; nothing decided        |
  * | SC23 | a new phone accepted at once, `undo` in actions (P217, S10)| "<name> moved to a new phone", "Undo possible until <when>"     |
- * |      |                                                           | (`undo_until`; "The time to undo is over" once it passed); the  |
- * |      |                                                           | photo kept with `undo` too; `has_photo` read when sent (P224)   |
- * | SC24 | the Undo button                                           | only with `undo` in actions and before `undo_until`             |
+ * |      |                                                           | (`undo_until`, wording only); the photo kept with `undo` too;   |
+ * |      |                                                           | `has_photo` read when sent (P224)                               |
+ * | SC24 | the Undo button                                           | whenever `undo` is in actions: the server decides the window,   |
+ * |      |                                                           | never this phone's clock                                        |
  * | SC25 | Undo's reason                                             | as the server counts it (presence_rules: 5 visible to 1,000),   |
  * |      |                                                           | never cut; otherwise said and nothing sent                      |
  * | SC26 | `rekey_undo`'s fields                                     | `name`, `reason` (trimmed), `request_id` only (API.md; no       |
@@ -239,17 +240,16 @@ object SignupChecks {
     }
 
     /** SC16: how long it stays open; the first value: it has run out. Null when the server gave no end. */
-    fun timeLeft(item: SignupItem, now: LocalDateTime): Pair<Boolean, String>? = if ("undo" in item.actions) undoLeft(item, now) else item.expiresAt?.let { end ->
+    fun timeLeft(item: SignupItem, now: LocalDateTime): Pair<Boolean, String>? = if ("undo" in item.actions) undoLeft(item) else item.expiresAt?.let { end ->
         if (end.isAfter(now)) false to "Runs out ${Format.inSentence(end, now)}" else true to "Has run out"
     }
 
-    /** SC23: how long the new phone may still be undone; the first value: the time is over. Null without `undo_until`. */
-    fun undoLeft(item: SignupItem, now: LocalDateTime): Pair<Boolean, String>? = item.undoUntil?.let { end ->
-        if (now.isAfter(end)) true to "The time to undo is over" else false to "Undo possible until ${Format.time(end)}, ${Format.date(end.toLocalDate())}"
-    }
-
-    /** SC24: Undo is offered only when the server lists it and its time is not over on this phone's clock. */
-    fun undoOpen(item: SignupItem, now: LocalDateTime): Boolean = "undo" in item.actions && item.undoUntil?.let { !now.isAfter(it) } == true
+    /**
+     * SC23: until when the new phone may be undone, in words (`undo_until`); null without it. Never judged by this phone's
+     * clock: while the server lists `undo` the window is open (SC24).
+     */
+    fun undoLeft(item: SignupItem): Pair<Boolean, String>? =
+        item.undoUntil?.let { end -> false to "Undo possible until ${Format.time(end)}, ${Format.date(end.toLocalDate())}" }
 
     /** The list's count in words for More (never a bare number). */
     fun waitingWords(count: Int): String = if (count == 0) "None" else "$count waiting"
@@ -318,8 +318,7 @@ object SignupChecks {
     }
 
     /** SC3: the decisions this person may make on it, in the page's order. */
-    fun choices(item: SignupItem, now: LocalDateTime = LocalDateTime.now()): List<SignupDecision> =
-        SignupDecision.entries.filter { it.action in item.actions && (it != SignupDecision.UNDO || undoOpen(item, now)) }
+    fun choices(item: SignupItem): List<SignupDecision> = SignupDecision.entries.filter { it.action in item.actions }
 
     /** SC4, SC13: the problem with what was typed, or null. */
     fun problem(decision: SignupDecision, code: String, document: String?, listSeen: Boolean, reason: String): String? = when (decision) {
@@ -399,7 +398,8 @@ object SignupChecks {
             "decided" -> return SignupSaid("This new phone was undone already, or it moved on. Read it again.", reread = true)
             "not_allowed" -> return SignupSaid("You cannot undo this new phone. Their project manager, line manager or the HR Head can.")
             "reason_needed" -> return SignupSaid(Presence.REASON_SHORT)
-            "signin_service_error" -> return SignupSaid("The login service did not answer, so the new phone was not undone yet. Try again in a moment.", keepId = false)
+            // Not sent again by itself (cleanup 3.70): the person opens it again and undoes once more, with a new fingerprint.
+            "signin_service_error" -> return SignupSaid("The login service did not answer, so the new phone was not undone yet. Open it again and undo once more.", reread = true)
             "signin_service_not_configured" -> return SignupSaid("The login service is not set up for this. Tell the operator. Nothing was undone.")
         }
         return when (code) {

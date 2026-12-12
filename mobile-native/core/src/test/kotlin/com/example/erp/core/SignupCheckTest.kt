@@ -313,18 +313,17 @@ class SignupCheckTest {
         assertTrue(words.toString(), words.any { it.startsWith("Accepted at once (") })
         assertFalse("never \"by the checker\"", words.any { "checker" in it })
         assertEquals(false to "Undo possible until 09:00, 9 Dec 2026", SignupChecks.timeLeft(one, now))
-        assertEquals(true to "The time to undo is over", SignupChecks.timeLeft(one, now.plusDays(4)))
+        assertEquals("never judged by this phone's clock", false to "Undo possible until 09:00, 9 Dec 2026", SignupChecks.timeLeft(one, now.plusDays(4)))
     }
 
     @Test
-    fun sc24_undoOnlyWithUndoInActionsAndBeforeItsEnd() {
+    fun sc24_undoWheneverTheServerListsIt() {
         val one = SignupChecks.item(moved)!!
-        assertEquals(listOf(SignupDecision.UNDO), SignupChecks.choices(one, now))
-        assertEquals("at the end itself still open", listOf(SignupDecision.UNDO), SignupChecks.choices(one, one.undoUntil!!))
-        assertEquals(emptyList<SignupDecision>(), SignupChecks.choices(one, one.undoUntil!!.plusSeconds(1)))
-        assertEquals("no undo_until: not offered", emptyList<SignupDecision>(), SignupChecks.choices(one.copy(undoUntil = null), now))
-        assertEquals("not in actions: not offered", emptyList<SignupDecision>(), SignupChecks.choices(one.copy(actions = emptySet()), now))
-        assertEquals("the admin's refuse stays", listOf(SignupDecision.UNDO, SignupDecision.REFUSE), SignupChecks.choices(one.copy(actions = setOf("refuse", "undo")), now))
+        assertEquals(listOf(SignupDecision.UNDO), SignupChecks.choices(one))
+        assertEquals("the server decides the window, not this phone's clock", listOf(SignupDecision.UNDO), SignupChecks.choices(one.copy(undoUntil = java.time.LocalDateTime.of(2020, 1, 1, 0, 0))))
+        assertEquals("no undo_until: still offered", listOf(SignupDecision.UNDO), SignupChecks.choices(one.copy(undoUntil = null)))
+        assertEquals("not in actions: not offered", emptyList<SignupDecision>(), SignupChecks.choices(one.copy(actions = emptySet())))
+        assertEquals("the admin's refuse stays", listOf(SignupDecision.UNDO, SignupDecision.REFUSE), SignupChecks.choices(one.copy(actions = setOf("refuse", "undo"))))
     }
 
     @Test
@@ -363,7 +362,9 @@ class SignupCheckTest {
         assertEquals("You cannot undo this new phone. Their project manager, line manager or the HR Head can.", SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "not_allowed", "x").sentence)
         assertEquals("Do this in the app on your key phone. Nothing was decided.", SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "phone_only", "x").sentence)
         assertEquals(Presence.REASON_SHORT, SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "reason_needed", "x").sentence)
-        assertTrue(SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "signin_service_error", "x").sentence.contains("not undone yet"))
+        val service = SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "signin_service_error", "x")
+        assertEquals("The login service did not answer, so the new phone was not undone yet. Open it again and undo once more.", service.sentence)
+        assertTrue(service.reread && !service.keepId && !service.done)
         assertEquals(SignedDecision.sentence("signature_mismatch"), SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "signature_mismatch", "x").sentence)
         assertTrue("a lost answer: the same request again", SignupChecks.said(SignupDecision.UNDO, Outcome.NO_CONNECTION, null, "x").keepId)
     }

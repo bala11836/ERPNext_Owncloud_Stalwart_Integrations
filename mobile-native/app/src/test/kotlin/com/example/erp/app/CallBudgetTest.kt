@@ -104,6 +104,7 @@ class CallBudgetTest {
             "people" -> ok("ok" to "true", "people" to """[{"user": "$ME", "label": "Supervisor B", "department": "Civil"}]""")
             "waiting" -> ok("items" to """[{"mark": "${"2".repeat(32)}", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-2", "waiting_since": "2026-12-01 08:00:00", "deadline": null}]""", "count" to "1")
             "phone_pending" -> ok("items" to "[]")
+            "pending" -> ok("items" to "[]")
             "cockpit_cards" -> ok("cards" to "[$card]", "skipped" to "[]")
             "get_result" -> ok("value" to "7")
             "check_in_cue" -> ok("cue_id" to "cue-1", "cue" to "blink", "expires_in_s" to "30")
@@ -213,6 +214,8 @@ class CallBudgetTest {
                         attendance = attendance, inbox = inbox, hr = ServerHr(reader, openWeb = { true }), cockpit = ServerCockpit(reader, openWeb = { true }),
                         tasks = ServerTasks(reader, meter, tracer) to ME, sessions = ServerSessions(reader, meter, tracer),
                         numberCheck = ServerNumberCheck(meter, meter, tracer, openSms = { _, _ -> true }), person = "Supervisor B",
+                        // b104 (R16): as MainActivity: a supervisor sees Access requests only while `pending` lists them one.
+                        accessRequests = inbox.signups, accessAlways = false,
                     ),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
                 )
@@ -273,7 +276,8 @@ class CallBudgetTest {
         budget("open Inbox (from Tasks)", mapOf("waiting" to 1, "phone_pending" to 1, "mine" to 1), step { bar(Place.INBOX) })
         // Cockpit reads all its parts again (seconds after the open; b58), and Inbox, just left, once for the bar.
         budget("back to Cockpit", mapOf("bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "cockpit_cards" to 1, "get_result" to 1), step { bar(Place.COCKPIT) })
-        budget("open More", emptyMap(), step { bar(Place.MORE) })
+        // b104 (R16): More asks `pending` once: a line manager told of a new phone sees Access requests only while it lists one.
+        budget("open More", mapOf("pending" to 1), step { bar(Place.MORE) })
     }
 
     /** CB3: My attendance from More: the start answer and the person's days. */

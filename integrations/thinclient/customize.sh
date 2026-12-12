@@ -57,7 +57,7 @@ mkdir -p "$root/home/kiosk/Downloads"; in_root chown kiosk:kiosk /home/kiosk/Dow
 
 echo "== the Web app (P219): its own user, no home, no shell; its services (off while the settings list no sites)"
 chmod 755 "$root/usr/local/sbin/thinclient-web-ctl" "$root/usr/local/sbin/thinclient-web-helper" \
-  "$root/usr/local/bin/thinclient-web-browser" "$root/usr/local/sbin/thinclient-web-bar"
+  "$root/usr/local/bin/thinclient-web-browser"
 chmod 644 "$root/usr/share/thinclient/sway/config"
 # sway (owner, 11 December 2026) runs without Xwayland: an X11 program would bypass the Web browser's security context.
 if in_root dpkg-query -W -f='${Status}' xwayland 2>/dev/null | grep -q 'install ok installed'; then

@@ -638,6 +638,10 @@ def files(s, build=None):
         'etc/thinclient/desk-origin': ('{0.scheme}://{0.netloc}\n'.format(urlsplit(s['desk_url']))
                                        if s['desk_url'] else '', 'kiosk'),
         'etc/thinclient/browser-flags': (' '.join(shlex.quote(f) for f in chromium_flags(s)) + '\n', 'kiosk'),
+        # P231 (owner, 12 December 2026): with the Web app the Desk runs as an app window (the launcher's --app), which
+        # shows no browser bars when it is not full screen, so the Web window can float above it under the Desk bar.
+        # Without sites: '' (the kiosk exactly as before, one full-screen window).
+        'etc/thinclient/desk-window': ('app\n' if (s.get('web') or {}).get('sites') else '', 'kiosk'),
         'etc/chromium/policies/managed/thinclient.json':
             (json.dumps(chromium_policy(s, wifi=bool(build.get('wifi'))), indent=2) + '\n', 'kiosk'),
         'etc/thinclient/kiosk.env': (kiosk_env(s), 'kiosk'),

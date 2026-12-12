@@ -241,7 +241,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** Registering faces kept on this phone only (test mode), for the stand-in's workers (walk F1). Test builds only. */
     FACE_PHONE("Face test (this phone only)", "Register faces on this phone only, without the company system. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
 
-    /** AD0, AD1: the sign-up requests this person may decide (core `Access.accessRequests`: the admin, a project manager); only with the server's part. */
+    /** AD0, AD1: the sign-up requests this person may decide (core `Access.accessRequests`: the admin, a PM, HR; anyone else while `pending` lists one, b104); only with the server's part. */
     ACCESS("Access requests", "Phone sign-ups waiting for your check or approval.", R.drawable.ic_access_key_person, Group.ADMIN),
 
     /** AD5 (R17): the phones with the face part, Remove and Lift; the admin only, with the server's part. */
@@ -324,8 +324,10 @@ class FrameState(
     val sessions: ServerSessions? = null,
     /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen, and the computer note under Admin (AD0). */
     val sessionsAdmin: Boolean = false,
-    /** AD0, AD1: the sign-up requests against the server, for the admin and a project manager (core `Access.accessRequests`); null otherwise (never a stand-in). */
+    /** AD0, AD1: the sign-up requests against the server, for anyone signed in (b104; shown by [accessAlways] or while `pending` lists one) (never a stand-in). */
     val accessRequests: ServerSignups? = null,
+    /** R16 (b104): Access requests is shown whatever `pending` says (the admin, a PM, HR); false: only while it lists a request. */
+    val accessAlways: Boolean = true,
     /** AD5, AD6 (R17): Phones and Number-check receivers against the server, for the admin only; null otherwise (never a stand-in). */
     val adminLists: ServerAdminLists? = null,
     /** P215 (S8, b86): Site zones against the server, for the admin and a project manager (core `Access.zones`); null otherwise (never a stand-in). */
@@ -827,19 +829,22 @@ private fun MoreScreen(
     /** b97: the app key's questions (the signed check-in, a save kept to send later); null: none here. */
     keys: KeyQuestions? = null,
 ) {
-    // AD0: how many requests wait, in words, read from the server's own list each time More is shown; unreadable: no count.
-    val accessCount = if (tool == null && Tool.ACCESS in shown) state.accessRequests?.let { server ->
-        androidx.compose.runtime.produceState<String?>(null, server) {
-            value = (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { server.pending() } as? com.example.erp.core.Part.Shown)?.value?.size?.let(com.example.erp.core.SignupChecks::waitingWords)
+    // AD0: how many requests wait, read from the server's own list each time More is shown; unreadable: no count. R16
+    // (b104): the same one read decides whether someone outside the admin, a PM and HR (a line manager) sees the row.
+    val accessItems = if (tool == null && Tool.ACCESS in shown) state.accessRequests?.let { server ->
+        androidx.compose.runtime.produceState<Int?>(null, server) {
+            value = (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { server.pending() } as? com.example.erp.core.Part.Shown)?.value?.size
         }.value
     } else null
+    val accessCount = accessItems?.let(com.example.erp.core.SignupChecks::waitingWords)
+    val accessShown = state.accessAlways || (accessItems ?: 0) > 0
     if (tool == null) CockpitType {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("More", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                 for (group in Group.entries) {
                     // Faces of the team is listed for HR and the admin only; others reach it from My team (walk F1).
-                    val items = shown.filter { it.group == group && (it != Tool.FACES || state.faceEverywhere) }
+                    val items = shown.filter { it.group == group && (it != Tool.FACES || state.faceEverywhere) && (it != Tool.ACCESS || accessShown) }
                     if (items.isEmpty()) continue
                     // The delta of 5 Dec: one card per group, its rows divided by a hairline; headings in words, never in capitals.
                     Text(group.title, Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)

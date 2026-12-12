@@ -55,7 +55,7 @@ object SignedDecision {
         Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM, SheetReview.METHOD, Exceptions.REVIEW, HR + "team_request_decide",
         OtherApprovals.DECIDE, FaceRegistration.DECIDE, FaceQueue.RESOLVE, FaceQueue.REJECT, Presence.DECIDE,
         AdminLists.LIFT, AdminLists.BLOCK, Sessions.TABLET_ALLOW, NumberCheck.IN_PERSON,
-        SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY,
+        SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY, SignupChecks.REKEY_UNDO,
         Zones.SETTINGS, Zones.DECIDE, Zones.RETIRE, Zones.CIRCLE,
     )
 

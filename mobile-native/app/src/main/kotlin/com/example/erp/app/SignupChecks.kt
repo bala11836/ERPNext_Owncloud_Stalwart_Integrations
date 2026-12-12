@@ -52,6 +52,7 @@ import com.example.erp.core.CheckLine
 import com.example.erp.core.HrRead
 import com.example.erp.core.Outcome
 import com.example.erp.core.Part
+import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Saver
@@ -107,7 +108,7 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
         val result = saver.save(id, "${decision.word} (phone sign-up)", decision.method, args)
         val saved = result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY
         // SD6: kept on the phone with its signature; it sends by itself.
-        if (result.kept) return SignupSaid(result.sentence, keepId = true, kept = true)
+        if (result.kept) return SignupSaid(if (decision == SignupDecision.UNDO) SignupChecks.UNDO_KEPT else result.sentence, keepId = true, kept = true)
         return SignupChecks.said(decision, result.outcome, if (saved) result.fields["code"] else codes.take(id), result.sentence, result.fields["confirmer_role"]?.takeIf { saved })
     }
 }
@@ -144,7 +145,9 @@ fun SignupRequestPage(
     var document by remember(key) { mutableStateOf<String?>(null) }
     var listSeen by remember(key) { mutableStateOf(false) }
     var reason by remember(key) { mutableStateOf("") }
-    var refusing by remember(key) { mutableStateOf(false) }
+    // The reason sheet open, and for which decision (Refuse, or S10's Undo new phone); null: closed.
+    var sheetFor by remember(key) { mutableStateOf<SignupDecision?>(null) }
+    val refusing = sheetFor != null
     var sheetTrouble by remember(key) { mutableStateOf<String?>(null) }
     // Set: sheetTrouble came from the reason's own checks (empty, too long), so typing takes it away; a failed fingerprint's stays.
     var sheetTroubleFromTyping by remember(key) { mutableStateOf(false) }
@@ -201,7 +204,7 @@ fun SignupRequestPage(
                 }
                 return@sign
             }
-            refusing = false
+            sheetFor = null
             val idKey = SignupChecks.idKey(decision, current, code, document, reason)
             val id = InboxIds.of(idKey)
             val args = SignupChecks.args(decision, current, code, document, reason, id)
@@ -222,7 +225,7 @@ fun SignupRequestPage(
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = back)
             val current = item?.let { SignupChecks.withList(it, listed) }
-            Text(heading ?: current?.let(SignupChecks::heading) ?: "Phone sign-up waiting", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            Text(current?.takeIf { "undo" in it.actions }?.let(SignupChecks::heading) ?: heading ?: current?.let(SignupChecks::heading) ?: "Phone sign-up waiting", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val answer = said
             when {
                 answer != null -> {
@@ -258,13 +261,15 @@ fun SignupRequestPage(
                         Facts(history)
                     }
                     // SC18, SC20: only the one who checks the identity or confirms a re-key ever has the photo; the admin never.
-                    current.photo?.let { Photo(it) }
+                    // SC23: the Undo's photo, in memory only (P224: `has_photo` without it inline: not shown here; cleanup 3.69).
+                    val photo = current.photo
+                    if (photo != null) Photo(photo) else if (current.hasPhoto == true) Notice(StatusKind.NONE, PHOTO_NOT_SHOWN)
                     // PP3: a changed version is said above the decisions.
                     above()
                     // SD13 (cleanup 3.62 a): the outbox still keeps this request's signed decision: said so, no decision.
-                    val held = heldDecision(setOf(SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY), name)
+                    val held = heldDecision(setOf(SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY, SignupChecks.REKEY_UNDO), name)
                     val choices = if (held) emptyList() else SignupChecks.choices(current)
-                    if (held) Notice(StatusKind.WAIT, SignedDecision.KEPT) else if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
+                    if (held) Notice(StatusKind.WAIT, if ("undo" in current.actions) SignupChecks.UNDO_KEPT else SignedDecision.KEPT) else if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
                     // P5: a refusal is said right above the decisions; the item stays open.
                     trouble?.let { RefusalNotice(it) }
                     if (busy) Status(StatusKind.WAIT, "Sending. Wait for the answer.")
@@ -283,6 +288,15 @@ fun SignupRequestPage(
                         Notice(StatusKind.INFO, SignupChecks.SPEAK_FIRST)
                         MainButton("Confirm new phone with fingerprint", { decide(SignupDecision.CONFIRM_REKEY) }, enabled = !busy)
                     }
+                    if (SignupDecision.UNDO in choices) {
+                        Notice(StatusKind.WARN, SignupChecks.UNDO_WHAT)
+                        OutlineButton("Undo new phone", {
+                            if (!busy) {
+                                sheetTrouble = null
+                                sheetFor = SignupDecision.UNDO
+                            }
+                        }, danger = true)
+                    }
                     if (SignupDecision.APPROVE in choices) {
                         // Approving an approved request again replaces its lost link (API.md `approve`).
                         MainButton(if (current.state == SignupChecks.APPROVED) "Approve again (new link)" else "Approve with fingerprint", { decide(SignupDecision.APPROVE) }, enabled = !busy)
@@ -291,11 +305,12 @@ fun SignupRequestPage(
                         OutlineButton("Refuse", {
                             if (!busy) {
                                 sheetTrouble = null
-                                refusing = true
+                                sheetFor = SignupDecision.REFUSE
                             }
                         }, danger = true)
                     }
                     OutlineButton("Back to the list", back)
+                    val undoing = sheetFor == SignupDecision.UNDO
                     if (refusing) {
                         RefuseSheet(
                             // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent;
@@ -307,8 +322,13 @@ fun SignupRequestPage(
                                     sheetTroubleFromTyping = false
                                 }
                             }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY,
-                            trouble = SignupChecks.problem(SignupDecision.REFUSE, "", null, false, reason).takeIf { SignupChecks.reasonLength(reason) > SignupChecks.REASON_MAX } ?: sheetTrouble,
-                            onRefuse = { decide(SignupDecision.REFUSE) }, onCancel = { if (!busy) refusing = false },
+                            trouble = if (undoing) {
+                                // SC25: as the server counts it; never cut, over the most it is said at once.
+                                Presence.reasonProblem(reason).takeIf { reason.trim().let { r -> r.codePointCount(0, r.length) } > Presence.REASON_MAX } ?: sheetTrouble
+                            } else {
+                                SignupChecks.problem(SignupDecision.REFUSE, "", null, false, reason).takeIf { SignupChecks.reasonLength(reason) > SignupChecks.REASON_MAX } ?: sheetTrouble
+                            },
+                            onRefuse = { decide(sheetFor ?: SignupDecision.REFUSE) }, onCancel = { if (!busy) sheetFor = null }, undo = undoing,
                         )
                     }
                 }
@@ -401,7 +421,7 @@ private fun CheckRow(line: CheckLine) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck: Boolean, trouble: String?, onRefuse: () -> Unit, onCancel: () -> Unit) {
+private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck: Boolean, trouble: String?, onRefuse: () -> Unit, onCancel: () -> Unit, undo: Boolean = false) {
     ModalBottomSheet(
         onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         // Its own window: no screenshot of it either, in any build (not only inherited from the page's window).
@@ -414,27 +434,32 @@ private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck:
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val title = MaterialTheme.typography.titleMedium
-                Text("Refuse this request", style = title.copy(fontSize = (title.fontSize.value + 3).sp, lineHeight = (title.lineHeight.value + 3).sp), color = Look.Ink)
+                Text(if (undo) "Undo the new phone" else "Refuse this request", style = title.copy(fontSize = (title.fontSize.value + 3).sp, lineHeight = (title.lineHeight.value + 3).sp), color = Look.Ink)
                 OutlinedTextField(
-                    reason, onReason, Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 168.dp), label = { Text("Why it is refused") },
+                    reason, onReason, Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 168.dp), label = { Text(if (undo) "Why it is undone" else "Why it is refused") },
                     textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
                 )
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (trouble != null) Status(StatusKind.BAD, trouble, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
-                    Text("${SignupChecks.reasonLength(reason)} / ${SignupChecks.REASON_MAX}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
+                    val counted = if (undo) reason.trim().let { it.codePointCount(0, it.length) } else SignupChecks.reasonLength(reason)
+                    Text("$counted / ${if (undo) Presence.REASON_MAX else SignupChecks.REASON_MAX}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
                 }
                 // Before the identity check the person's phone shows "waiting" until the request ends (API.md `status`).
                 Text(
-                    if (beforeCheck) "They will see the request as waiting until it ends; tell them in person." else "The person is told.",
+                    when {
+                        undo -> "The person and HR are told."
+                        beforeCheck -> "They will see the request as waiting until it ends; tell them in person."
+                        else -> "The person is told."
+                    },
                     style = MaterialTheme.typography.bodyMedium, color = Look.Muted,
                 )
                 if (LocalDensity.current.fontScale < 1.5f) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlineButton("Cancel", onCancel, Modifier.weight(0.38f))
-                        OutlineButton("Refuse with fingerprint", onRefuse, Modifier.weight(0.62f), danger = true)
+                        OutlineButton(if (undo) "Undo with fingerprint" else "Refuse with fingerprint", onRefuse, Modifier.weight(0.62f), danger = true)
                     }
                 } else {
-                    OutlineButton("Refuse with fingerprint", onRefuse, danger = true)
+                    OutlineButton(if (undo) "Undo with fingerprint" else "Refuse with fingerprint", onRefuse, danger = true)
                     OutlineButton("Cancel", onCancel)
                 }
             }

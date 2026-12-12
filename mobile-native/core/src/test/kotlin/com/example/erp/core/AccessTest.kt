@@ -154,11 +154,12 @@ class AccessTest {
     }
 
     @Test
-    fun r16_accessRequestsForTheAdminAndAProjectManagerOnly() {
+    fun r16_accessRequestsAlwaysForTheAdminAProjectManagerAndHr() {
         fun sees(vararg extra: Pair<String, Any?>) = Access.accessRequests(Access.facts(answer(*extra)))
         assertEquals("the admin", true, sees("manager" to true))
         assertEquals("a project manager", true, sees("employee" to "E1", "sites" to listOf(site("approver"))))
-        assertEquals("the HR Head as such: their sign-ups wait in Inbox", false, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("the HR Head (b104: a recorded confirmer of a new phone)", true, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("an HR Exec", true, sees("employee" to "E1", "hr" to true))
         assertEquals("staff", false, sees("employee" to "E1", "check_in_sites" to listOf(site())))
         assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
         assertEquals("nobody known", false, Access.accessRequests(null))

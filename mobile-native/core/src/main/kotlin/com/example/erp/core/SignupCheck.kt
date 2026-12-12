@@ -57,6 +57,18 @@ import java.time.LocalDateTime
  * |      |                                                           | or the HR Head when there is none or it waited too long)        |
  * | SC21 | `confirm_rekey` done                                      | said with the role the server recorded (`confirmer_role`)       |
  * | SC22 | `key_suspended` (403, before the version check; sir RK-S4)| the reader's own key is suspended: said; nothing decided        |
+ * | SC23 | a new phone accepted at once, `undo` in actions (P217, S10)| "<name> moved to a new phone", "Undo possible until <when>"     |
+ * |      |                                                           | (`undo_until`, wording only); the photo kept with `undo` too;   |
+ * |      |                                                           | `has_photo` read when sent (P224)                               |
+ * | SC24 | the Undo button                                           | whenever `undo` is in actions: the server decides the window,   |
+ * |      |                                                           | never this phone's clock                                        |
+ * | SC25 | Undo's reason                                             | as the server counts it (presence_rules: 5 visible to 1,000),   |
+ * |      |                                                           | never cut; otherwise said and nothing sent                      |
+ * | SC26 | `rekey_undo`'s fields                                     | `name`, `reason` (trimmed), `request_id` only (API.md; no       |
+ * |      |                                                           | version: "never stale"); a signed decision, kept and sent again |
+ * |      |                                                           | by itself (SD6)                                                 |
+ * | SC27 | Undo's answers                                            | done; `undo_window_over`, `decided`, `not_allowed`, `phone_only`,|
+ * |      |                                                           | `reason_needed`, `signin_service_*`, `signature_*`: own words   |
  */
 
 /**
@@ -88,6 +100,8 @@ data class SignupItem(
     val facePassedAt: LocalDateTime? = null,
     val rekeyConfirmerRole: String? = null,
     val rekeyConfirmedAt: LocalDateTime? = null,
+    val undoUntil: LocalDateTime? = null,
+    val hasPhoto: Boolean? = null,
 ) {
     override fun toString(): String = "SignupItem($name)" // a person's details: never printed
 }
@@ -97,6 +111,7 @@ enum class SignupDecision(val action: String, val method: String, val word: Stri
     CONFIRM("confirm_identity", SignupChecks.CONFIRM, "Confirm identity"),
     APPROVE("approve", SignupChecks.APPROVE, "Approve"),
     CONFIRM_REKEY("confirm_rekey", SignupChecks.CONFIRM_REKEY, "Confirm new phone"),
+    UNDO("undo", SignupChecks.REKEY_UNDO, "Undo new phone"),
     REFUSE("refuse", SignupChecks.REFUSE, "Refuse"),
 }
 
@@ -125,6 +140,10 @@ object SignupChecks {
     const val APPROVE = API + "approve"
     const val REFUSE = API + "refuse"
     const val CONFIRM_REKEY = API + "confirm_rekey"
+    const val REKEY_UNDO = API + "rekey_undo"
+
+    /** SC23: the server's word for a new phone accepted at once (signup_rules.AUTO). */
+    const val AUTO = "auto"
 
     /** The server's states (signup_rules: PENDING, CONFIRMED, APPROVED) and the re-key's kind. */
     const val PENDING_IDENTITY = "Pending identity"
@@ -145,6 +164,7 @@ object SignupChecks {
 
     /** SC19: a request's page heading, by the server's fields. */
     fun heading(item: SignupItem): String = when {
+        "undo" in item.actions -> "Moved to a new phone"
         item.kind == REKEY -> "New phone request"
         "confirm_identity" in item.actions -> "Phone sign-up to check"
         item.state == CONFIRMED -> if ("approve" in item.actions) "Phone sign-up to approve" else "Phone sign-up waiting for the admin"
@@ -171,11 +191,11 @@ object SignupChecks {
         val version = row.text("version") ?: return null
         val actions = (row["actions"] as? List<*>)?.map { it as? String ?: return null }?.toSet() ?: return null
         val person = row.text("person_name") ?: listOfNotNull(row.text("first_name"), row.text("surname")).joinToString(" ").ifEmpty { return null }
-        val photo = row.text("photo")?.takeIf { p -> ("confirm_identity" in actions || "confirm_rekey" in actions) && listOf("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,").any { p.startsWith(it) } }
-        val times = listOf("requested_at", "expires_at", "identity_at", "approved_at", "face_passed_at", "rekey_confirmed_at").associateWith { key ->
+        val photo = row.text("photo")?.takeIf { p -> ("confirm_identity" in actions || "confirm_rekey" in actions || "undo" in actions) && listOf("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,").any { p.startsWith(it) } }
+        val times = listOf("requested_at", "expires_at", "identity_at", "approved_at", "face_passed_at", "rekey_confirmed_at", "undo_until").associateWith { key ->
             row.text(key)?.let { Attendance.time(it) ?: return null }
         }
-        val flags = listOf("link_handed", "number_verified").associateWith { key ->
+        val flags = listOf("link_handed", "number_verified", "has_photo").associateWith { key ->
             when (row[key]) {
                 null -> null
                 true, "true" -> true
@@ -188,7 +208,7 @@ object SignupChecks {
             employee = row.text("employee"), employeeName = row.text("employee_name"), identityBy = row.text("identity_by"), identityAt = times["identity_at"],
             idDocument = row.text("id_document"), approvedAt = times["approved_at"], linkHanded = flags["link_handed"], numberVerified = flags["number_verified"],
             rekeyReason = row.text("rekey_reason"), facePassedAt = times["face_passed_at"], rekeyConfirmerRole = row.text("rekey_confirmer_role"),
-            rekeyConfirmedAt = times["rekey_confirmed_at"],
+            rekeyConfirmedAt = times["rekey_confirmed_at"], undoUntil = times["undo_until"], hasPhoto = flags["has_photo"],
         )
     }
 
@@ -210,6 +230,7 @@ object SignupChecks {
 
     /** SC16: the item's state as a mark's tone and words. */
     fun status(item: SignupItem): Pair<Tone, String> = when {
+        "undo" in item.actions -> Tone.CARE to "Moved to a new phone"
         item.kind == REKEY -> Tone.CARE to "New phone check"
         item.state == CONFIRMED && "approve" in item.actions -> Tone.GOOD to "Identity checked, waiting for you"
         item.state == CONFIRMED -> Tone.CARE to "Another admin approves"
@@ -219,9 +240,16 @@ object SignupChecks {
     }
 
     /** SC16: how long it stays open; the first value: it has run out. Null when the server gave no end. */
-    fun timeLeft(item: SignupItem, now: LocalDateTime): Pair<Boolean, String>? = item.expiresAt?.let { end ->
+    fun timeLeft(item: SignupItem, now: LocalDateTime): Pair<Boolean, String>? = if ("undo" in item.actions) undoLeft(item) else item.expiresAt?.let { end ->
         if (end.isAfter(now)) false to "Runs out ${Format.inSentence(end, now)}" else true to "Has run out"
     }
+
+    /**
+     * SC23: until when the new phone may be undone, in words (`undo_until`); null without it. Never judged by this phone's
+     * clock: while the server lists `undo` the window is open (SC24).
+     */
+    fun undoLeft(item: SignupItem): Pair<Boolean, String>? =
+        item.undoUntil?.let { end -> false to "Undo possible until ${Format.time(end)}, ${Format.date(end.toLocalDate())}" }
 
     /** The list's count in words for More (never a bare number). */
     fun waitingWords(count: Int): String = if (count == 0) "None" else "$count waiting"
@@ -256,10 +284,11 @@ object SignupChecks {
         if (item.kind == REPLACEMENT) add(CheckLine(Tone.PLAIN, "Kind: Replacement. Their old app key stops when the new one is made."))
         item.numberVerified?.let { add(if (it) CheckLine(Tone.GOOD, "Their number is verified.") else CheckLine(Tone.CARE, "Their number is not verified yet.")) }
         if (item.kind != REKEY && item.employee != null) add(CheckLine(Tone.GOOD, "Mail and mobile matched one person on record."))
+        if ("undo" in item.actions) add(CheckLine(Tone.GOOD, "${item.personName} moved to a new phone. Their passkey sign-in and face check passed, so it was accepted at once."))
         if (item.kind == REKEY) {
             item.rekeyReason?.let { add(CheckLine(Tone.PLAIN, "Reason: ${rekeyWords(it)}.")) }
             item.facePassedAt?.let { add(CheckLine(Tone.GOOD, "Face check passed (${Format.inSentence(it, now)}).")) }
-            item.rekeyConfirmedAt?.let { add(CheckLine(Tone.GOOD, "Confirmed by ${roleWords(item.rekeyConfirmerRole)} (${Format.inSentence(it, now)}).")) }
+            item.rekeyConfirmedAt?.let { add(CheckLine(Tone.GOOD, if (item.rekeyConfirmerRole == AUTO) "Accepted at once (${Format.inSentence(it, now)})." else "Confirmed by ${roleWords(item.rekeyConfirmerRole)} (${Format.inSentence(it, now)}).")) }
             if (item.rekeyConfirmedAt == null) add(CheckLine(Tone.PLAIN, WHO_CONFIRMS))
         }
     }
@@ -300,6 +329,7 @@ object SignupChecks {
             else -> null
         }
         SignupDecision.APPROVE, SignupDecision.CONFIRM_REKEY -> null
+        SignupDecision.UNDO -> Presence.reasonProblem(reason)
         SignupDecision.REFUSE -> when {
             reasonLength(reason) == 0 -> "Say why the request is refused."
             reasonLength(reason) > REASON_MAX -> "Say it in at most $REASON_MAX letters."
@@ -314,6 +344,7 @@ object SignupChecks {
         )
         SignupDecision.APPROVE, SignupDecision.CONFIRM_REKEY -> linkedMapOf("name" to item.name, "version" to item.version, "request_id" to requestId)
         SignupDecision.REFUSE -> linkedMapOf("name" to item.name, "reason" to reason.trim(), "version" to item.version, "request_id" to requestId)
+        SignupDecision.UNDO -> linkedMapOf("name" to item.name, "reason" to reason.trim(), "request_id" to requestId)
     }
 
     /** The key a decision's request ID is kept under: the same content is the same request (Try again). */
@@ -326,7 +357,14 @@ object SignupChecks {
         SignupDecision.APPROVE -> "Approve $appName for ${item.personName} on the phone they asked from."
         SignupDecision.CONFIRM_REKEY -> "Confirm the new key for ${item.personName}: you spoke with them and they asked for it. Their face matched the face registered for them."
         SignupDecision.REFUSE -> "Refuse the phone sign-up of ${item.personName}."
+        SignupDecision.UNDO -> "Undo the new phone of ${item.personName}. Its key is removed and they are signed out everywhere."
     }
+
+    /** SC23: said above "Undo new phone". */
+    const val UNDO_WHAT = "Undo only if this move was not theirs. Their new phone stops working, they are signed out, and HR is told. Their old phone does not come back."
+
+    /** SD6 for an Undo: kept with its signature and sent by itself. */
+    const val UNDO_KEPT = "Undo saved on this phone. It will send by itself."
 
     /** SC20: who may confirm a re-key (round 8 "The re-key" 4), said on its page until it is confirmed. */
     const val WHO_CONFIRMS = "Their project manager confirms. If they have none, or the project manager does not answer in time, their line manager or the HR Head confirms."
@@ -350,9 +388,19 @@ object SignupChecks {
                     SignupDecision.CONFIRM_REKEY -> "You confirmed the new phone" +
                         (role?.takeIf { it in KNOWN_ROLES }?.let { " as ${roleWords(it).removePrefix("the ")}" } ?: "") + "."
                     SignupDecision.REFUSE -> "Refused. The person is told."
+                    SignupDecision.UNDO -> "Undo sent. The new phone is stopped and the person is signed out. HR is told."
                 },
                 done = true, reread = true,
             )
+        }
+        if (decision == SignupDecision.UNDO) when (code) {
+            "undo_window_over" -> return SignupSaid("The time to undo this new phone is over. HR can still stop their key.", reread = true)
+            "decided" -> return SignupSaid("This new phone was undone already, or it moved on. Read it again.", reread = true)
+            "not_allowed" -> return SignupSaid("You cannot undo this new phone. Their project manager, line manager or the HR Head can.")
+            "reason_needed" -> return SignupSaid(Presence.REASON_SHORT)
+            // Not sent again by itself (cleanup 3.70): the person opens it again and undoes once more, with a new fingerprint.
+            "signin_service_error" -> return SignupSaid("The login service did not answer, so the new phone was not undone yet. Open it again and undo once more.", reread = true)
+            "signin_service_not_configured" -> return SignupSaid("The login service is not set up for this. Tell the operator. Nothing was undone.")
         }
         return when (code) {
             "busy", "in_progress" -> SignupSaid("Nothing was done yet: the company system was busy with this request. Tap Try again: it is the same request, so it is done once.", keepId = true)
@@ -367,6 +415,7 @@ object SignupChecks {
                 else "This request is not for you to decide.",
             )
             "key_suspended" -> SignupSaid(OtherApprovals.KEY_SUSPENDED)
+            "phone_only" -> SignupSaid("Do this in the app on your key phone. Nothing was decided.")
             "not_found" -> SignupSaid("This request is no longer there.", reread = true)
             "id_document_needed" -> SignupSaid("Choose the original document you checked.")
             "phone_list_needed" -> SignupSaid("Tick that the phone's fingerprints and faces were checked.")
@@ -381,7 +430,8 @@ object SignupChecks {
             "signin_service_error" -> SignupSaid("The login service did not answer or refused. Nothing was approved. Try again later.")
             "not_available" -> SignupSaid("Phone sign-up is switched off in the company system.")
             null -> SignupSaid(fallback, keepId = outcome == Outcome.NO_CONNECTION || outcome == Outcome.SERVER_FAILED)
-            else -> Requests.sentence(code)?.let { SignupSaid(it, keepId = code == "in_progress") } ?: SignupSaid("The company system did not take this. Ask your admin.")
+            else -> Requests.sentence(code)?.let { SignupSaid(it, keepId = code == "in_progress") } ?: SignedDecision.sentence(code)?.let { SignupSaid(it) }
+                ?: SignupSaid("The company system did not take this. Ask your admin.")
         }
     }
 }

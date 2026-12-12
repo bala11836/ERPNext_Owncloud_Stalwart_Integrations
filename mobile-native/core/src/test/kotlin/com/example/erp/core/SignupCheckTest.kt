@@ -290,4 +290,82 @@ class SignupCheckTest {
         assertNull("another request's says nothing", SignupChecks.withList(bare, one.copy(name = "PSR-0002")).numberVerified)
         assertNull("from the Inbox: no list item", SignupChecks.withList(bare, null).numberVerified)
     }
+
+    private val moved = row(
+        "state" to "Enrolled", "kind" to "Re-key", "actions" to listOf("undo"), "rekey_confirmer_role" to "auto",
+        "rekey_confirmed_at" to "2026-12-06 09:00:00", "undo_until" to "2026-12-09 09:00:00", "has_photo" to true,
+    )
+
+    @Test
+    fun sc23_aNewPhoneAcceptedAtOnceIsReadWithItsUndoTimeAndPhoto() {
+        val one = SignupChecks.item(moved)!!
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 9, 9, 0), one.undoUntil)
+        assertEquals(true, one.hasPhoto)
+        assertEquals("the photo is kept with undo", "data:image/jpeg;base64,AAAA", one.photo)
+        assertNull("not without undo", SignupChecks.item(moved + ("actions" to listOf("refuse")))!!.photo)
+        assertNull("has_photo not sent: not known", SignupChecks.item(row())!!.hasPhoto)
+        assertNull("an undo time that is no server time: damaged", SignupChecks.item(moved + ("undo_until" to "soon")))
+        assertNull("a has_photo that is neither yes nor no: damaged", SignupChecks.item(moved + ("has_photo" to "maybe")))
+        assertEquals("Moved to a new phone", SignupChecks.heading(one))
+        assertEquals(Tone.CARE to "Moved to a new phone", SignupChecks.status(one))
+        val words = SignupChecks.checklist(one, null, now).map { it.words }
+        assertTrue(words.toString(), "Ravi Kumar moved to a new phone. Their passkey sign-in and face check passed, so it was accepted at once." in words)
+        assertTrue(words.toString(), words.any { it.startsWith("Accepted at once (") })
+        assertFalse("never \"by the checker\"", words.any { "checker" in it })
+        assertEquals(false to "Undo possible until 09:00, 9 Dec 2026", SignupChecks.timeLeft(one, now))
+        assertEquals("never judged by this phone's clock", false to "Undo possible until 09:00, 9 Dec 2026", SignupChecks.timeLeft(one, now.plusDays(4)))
+    }
+
+    @Test
+    fun sc24_undoWheneverTheServerListsIt() {
+        val one = SignupChecks.item(moved)!!
+        assertEquals(listOf(SignupDecision.UNDO), SignupChecks.choices(one))
+        assertEquals("the server decides the window, not this phone's clock", listOf(SignupDecision.UNDO), SignupChecks.choices(one.copy(undoUntil = java.time.LocalDateTime.of(2020, 1, 1, 0, 0))))
+        assertEquals("no undo_until: still offered", listOf(SignupDecision.UNDO), SignupChecks.choices(one.copy(undoUntil = null)))
+        assertEquals("not in actions: not offered", emptyList<SignupDecision>(), SignupChecks.choices(one.copy(actions = emptySet())))
+        assertEquals("the admin's refuse stays", listOf(SignupDecision.UNDO, SignupDecision.REFUSE), SignupChecks.choices(one.copy(actions = setOf("refuse", "undo"))))
+    }
+
+    @Test
+    fun sc25_undosReasonIsCountedAsTheServerCountsItAndNeverCut() {
+        assertEquals(Presence.REASON_SHORT, SignupChecks.problem(SignupDecision.UNDO, "", null, false, "a b c"))
+        assertEquals(Presence.REASON_SHORT, SignupChecks.problem(SignupDecision.UNDO, "", null, false, "ab\u200Bcd"))
+        assertNull(SignupChecks.problem(SignupDecision.UNDO, "", null, false, "Not his move"))
+        assertNull(SignupChecks.problem(SignupDecision.UNDO, "", null, false, "x".repeat(1000)))
+        assertTrue(SignupChecks.problem(SignupDecision.UNDO, "", null, false, "x".repeat(1001)) != null)
+        val long = "y".repeat(1000)
+        assertEquals("sent whole", long, SignupChecks.args(SignupDecision.UNDO, item, "", null, " $long ", "r-1")["reason"])
+    }
+
+    @Test
+    fun sc26_undoSendsNameReasonAndRequestIdOnlySignedAndResentByItself() {
+        val one = SignupChecks.item(moved)!!
+        assertEquals("erpnext_drive_integrations.phone_app.mobile_signup.rekey_undo", SignupDecision.UNDO.method)
+        val args = SignupChecks.args(SignupDecision.UNDO, one, "123456", "Aadhaar", "  Not his move ", "r-1")
+        assertEquals(linkedMapOf("name" to "PSR-0001", "reason" to "Not his move", "request_id" to "r-1"), args)
+        assertEquals("{\"name\":\"PSR-0001\",\"reason\":\"Not his move\",\"request_id\":\"r-1\"}", SignedDecision.body(args))
+        assertTrue(SignedDecision.signs(SignupChecks.REKEY_UNDO))
+        assertTrue("kept after a lost answer and sent again by itself", SignedDecision.resends(SignupChecks.REKEY_UNDO))
+        assertTrue(SignedDecision.keeps(Reply.NoConnection("timeout", sent = true)))
+        assertTrue(SignupChecks.question(SignupDecision.UNDO, one, null, AppName.DEFAULT).startsWith("Undo the new phone of Ravi Kumar."))
+    }
+
+    @Test
+    fun sc27_undosAnswersInPlainWords() {
+        val done = SignupChecks.said(SignupDecision.UNDO, Outcome.SAVED, "done", "x")
+        assertEquals("Undo sent. The new phone is stopped and the person is signed out. HR is told.", done.sentence)
+        assertTrue(done.done && done.reread)
+        val over = SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "undo_window_over", "x")
+        assertEquals("The time to undo this new phone is over. HR can still stop their key.", over.sentence)
+        assertTrue(over.reread && !over.keepId)
+        assertEquals("This new phone was undone already, or it moved on. Read it again.", SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "decided", "x").sentence)
+        assertEquals("You cannot undo this new phone. Their project manager, line manager or the HR Head can.", SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "not_allowed", "x").sentence)
+        assertEquals("Do this in the app on your key phone. Nothing was decided.", SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "phone_only", "x").sentence)
+        assertEquals(Presence.REASON_SHORT, SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "reason_needed", "x").sentence)
+        val service = SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "signin_service_error", "x")
+        assertEquals("The login service did not answer, so the new phone was not undone yet. Open it again and undo once more.", service.sentence)
+        assertTrue(service.reread && !service.keepId && !service.done)
+        assertEquals(SignedDecision.sentence("signature_mismatch"), SignupChecks.said(SignupDecision.UNDO, Outcome.REFUSED, "signature_mismatch", "x").sentence)
+        assertTrue("a lost answer: the same request again", SignupChecks.said(SignupDecision.UNDO, Outcome.NO_CONNECTION, null, "x").keepId)
+    }
 }

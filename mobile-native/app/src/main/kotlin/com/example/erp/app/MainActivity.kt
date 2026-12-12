@@ -751,8 +751,10 @@ class MainActivity : FragmentActivity() {
                         sessions = if (now is Door.In) serverSessions else null,
                         // P183: `tablet_allow` is the admin's; the start answer has no flag of its own for it, so the admin fact decides (the server refuses anyone else).
                         sessionsAdmin = (now as? Door.In)?.facts?.manager == true,
-                        // AD0: the admin and a project manager decide sign-ups (R16); the server decides each item.
-                        accessRequests = if (Access.accessRequests((now as? Door.In)?.facts)) serverInbox.signups else null,
+                        // AD0 (R16): the admin, a project manager and HR always; anyone else signed in (a line manager told of a new
+                        // phone, b104) only while `pending` lists them a request, read when More is shown. The server decides each item.
+                        accessRequests = if ((now as? Door.In)?.facts != null) serverInbox.signups else null,
+                        accessAlways = Access.accessRequests((now as? Door.In)?.facts),
                         // AD3: the admin, HR and a project manager (R18); the server decides who reviews each one.
                         exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,

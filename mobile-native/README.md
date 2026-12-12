@@ -150,8 +150,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   person's details and photo), with exactly the server's decisions: confirm the identity (the 6-digit code typed from
   the person's phone, the document's type, the phone's fingerprints and faces checked), approve, refuse with a reason,
   each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID). **Access
-  requests (AD0 to AD3, the designer's spec of 6 December 2026):** for the admin and a project manager (core
-  `Access.accessRequests`, R16; not the HR Head as such, whose few sign-ups wait in Inbox) More has a fourth group,
+  requests (AD0 to AD3, the designer's spec of 6 December 2026):** for the admin, a project manager and HR (core
+  `Access.accessRequests`, R16), and for anyone else (a line manager told of a new phone, b104) while `pending`, read
+  each time More is shown, lists them a request, More has a fourth group,
   "Admin", with one row, Access requests, and its count in words from `pending` ("3 waiting"); the admin also sees one
   recessed note of what is done on a computer. The list (`AccessRequestsScreen.kt`, `pending` read strictly: one
   damaged item makes it unreadable) is in the design's sections (To approve; Approved, not on their phone yet;
@@ -165,7 +166,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   carries one. No screenshot of these pages in any build. A re-key with `confirm_rekey` (b37 phase 2, SC20-SC22) shows who may
   confirm (the project manager; the line manager or the HR Head only when there is none or it waited too long), the
   straight photo for the confirmer only, "Confirm only after you have talked to this person." and "Confirm new phone with
-  fingerprint" (`name`, `version`, `request_id`); done names the role the server recorded; `key_suspended` is said.
+  fingerprint" (`name`, `version`, `request_id`); done names the role the server recorded; `key_suspended` is said. **Undo new phone (b104, S10 / P217, SC23-SC27):** a new phone accepted at once (passkey + face
+  match, `rekey_confirmer_role` `auto`) is listed to its recorded confirmers with `undo` in actions: "<name> moved to a new
+  phone", "Undo possible until HH:MM, date" (`undo_until`), the kept photo in memory only (`has_photo` read; the P224
+  photo call not used yet, cleanup 3.69), and "Undo new phone" whenever the server lists `undo` (it decides the window, never the phone's clock), with a reason (5 visible to 1,000
+  characters as the server counts them, never cut), signed with one fingerprint and kept and sent again by itself after a
+  lost answer (`rekey_undo`: `name`, `reason`, `request_id`); `undo_window_over`, `decided`, `not_allowed`, `phone_only`
+  and the signature refusals are said in plain words.
   **Re-key by face (P172, round 8, b37 phase 1; path table RK1-RK24 in `Signup.kt`):** a person who had a key ("I had
   the app before" on Request access; "Prove it's you with your face" on "Your key is gone" when an enrolled key was
   lost; "Give up this key" on the sign-in) fills mail, mobile and why (`fingerprint_added`, `new_phone`, `lost_key`;
@@ -1309,7 +1316,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1241), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1842, one of them skipped) and a
+runs the rules module's unit tests (1246), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1855, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

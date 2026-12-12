@@ -125,6 +125,8 @@ def _send(record):
                 {record.user: _mark(record.user, record.reference_doctype, record.reference_name)},
                 rules.phone_fields(record.kind), seqs={record.user: rules.sequence(record.waiting_since)}):
             return rules.PHONE
+        if rules.told_once(record):
+            return None  # P230: a move is seen in the Inbox; no mail for it
         if record.reason == 'approval' and _workflow(record.reference_doctype, 'send_email_alert'):
             return rules.OWN_MAIL  # the workflow mails its approvers itself; a second mail would say the same
         return _mail(record)
@@ -229,7 +231,8 @@ def remind():
     if not sender:
         return 0
     now, reminded = frappe.utils.now_datetime(), 0
-    rows = frappe.get_all(RECORD, filters=_open(kind=rules.DECIDE, channel=rules.PHONE), fields=FIELDS)
+    rows = [r for r in frappe.get_all(RECORD, filters=_open(kind=rules.DECIDE, channel=rules.PHONE), fields=FIELDS)
+            if not rules.told_once(r)]  # P230: a move is never reminded
     for user, summary in rules.due_reminders(now, rows, timing()).items():
         if not sender.deliver([user], rules.REMINDER, extra=summary):
             continue

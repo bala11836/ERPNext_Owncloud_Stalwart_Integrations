@@ -1721,6 +1721,7 @@ class AutoAccept(Rekey):
         self.mock = mock
         TABLES['Notification Record'] = {}
         notices = FakeNotices()
+        self.notices = lambda: notices
         for patch in (mock.patch.object(signup, '_notices', side_effect=lambda: (notices, notices)),
                       mock.patch.object(signup, 'settle', side_effect=REAL_SETTLE)):
             patch.start()
@@ -1777,6 +1778,46 @@ class AutoAccept(Rekey):
         self.assertEqual(self.inbox(name), [])
         self.assertEqual(signup.close_moved(), 0, 'a repeat sweep finds nothing to do')
         self.assertEqual(len(self.inbox(name, open_only=False)), count, 'and makes no new item')
+
+    def test_an_admin_refusing_the_accepted_phone_closes_the_items_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        self.assertTrue(self.inbox(name))
+        as_user('admin@example.com')
+        signup.refuse_request(name, 'Not this person', version(name))
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.REFUSED)
+        self.assertEqual(self.inbox(name), [])
+
+    def test_approved_requests_that_cannot_be_undone_close_their_items_p230(self):
+        _, confirmed = self.passed()
+        self.notices().notify(['hrhead@example.com'], 'decide', signup.DOCTYPE, confirmed, state=rules.APPROVED)
+        self.confirm(confirmed)
+        self.assertEqual(TABLES['Phone Sign-up Request'][confirmed]['state'], rules.APPROVED)
+        self.assertEqual(self.inbox(confirmed), [], 'a re-key a person confirmed has no Undo window')
+        for state in (rules.APPROVED, rules.ENROLLED):
+            TABLES['Phone Sign-up Request']['PSU-FIRST']['state'] = state
+            self.notices().notify(['pm@example.com'], 'decide', signup.DOCTYPE, 'PSU-FIRST', state=rules.APPROVED)
+            signup.settle(signup.lock('PSU-FIRST'))
+            self.assertEqual(self.inbox('PSU-FIRST'), [], f'a first phone, {state}')
+
+    def test_the_sweep_closes_the_items_of_a_request_that_is_gone_and_one_failure_stops_nothing_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        self.notices().notify(['pm@example.com'], 'decide', signup.DOCTYPE, 'PSU-GONE', state=rules.APPROVED)
+        NOW[0] += timedelta(hours=73)
+        _, other = self.passed(install='install-2' + 'c' * 40)
+        broken = TABLES['Phone Sign-up Request'][other]
+        broken.update(state=rules.APPROVED, kind=rules.REKEY, rekey_undo_until=NOW[0] - timedelta(hours=1))
+        self.notices().notify(['pm@example.com'], 'decide', signup.DOCTYPE, other, state=rules.APPROVED)
+        real = signup.settle
+        with self.mock.patch.object(signup, 'settle',
+                                    side_effect=lambda doc: (_ for _ in ()).throw(RuntimeError('stopped'))
+                                    if doc.name == other else real(doc)):
+            self.assertEqual(signup.close_moved(), 2, 'the gone request and the ended window, not the broken one')
+        self.assertEqual((self.inbox('PSU-GONE'), self.inbox(name)), ([], []))
+        self.assertEqual(len(self.inbox(other)), 1, 'tried again at the next sweep')
+        self.assertEqual(signup.close_moved(), 1)
+        self.assertEqual(self.inbox(other), [])
 
     def test_the_push_carries_no_name_p230(self):
         from erpnext_drive_integrations.mobile_push import rules as push_rules

@@ -972,8 +972,7 @@ def sweep():
         log('Phone sign-up: a photo past its Undo window could not be deleted')
     try:
         close_moved()
-        frappe.db.commit()
-    except Exception:  # noqa: BLE001 - tried again at the next sweep
+    except Exception:  # noqa: BLE001 - tried again at the next sweep (reading the open items failed)
         frappe.db.rollback()
         log('Phone sign-up: the Inbox items of an ended Undo window could not be closed')
     return len(names) + len(left)
@@ -2070,10 +2069,19 @@ def close_moved():
                                pluck='reference_name'))
     closed = 0
     for name in sorted(names):
-        doc = frappe.get_doc(DOCTYPE, name) if frappe.db.exists(DOCTYPE, name) else None
-        if doc is not None and doc.get('rekey_undo_until') and doc.state not in rules.OPEN and not undo_open(doc):
-            settle(doc)
-            closed += 1
+        try:
+            if not frappe.db.exists(DOCTYPE, name):
+                notices.resolve(DOCTYPE, name, None)  # the request is gone: nothing waits on it
+                closed += 1
+            else:
+                doc = frappe.get_doc(DOCTYPE, name)
+                if doc.get('rekey_undo_until') and doc.state not in rules.OPEN and not undo_open(doc):
+                    settle(doc)
+                    closed += 1
+            frappe.db.commit()
+        except Exception:  # noqa: BLE001 - one request never stops the others; tried again at the next sweep
+            frappe.db.rollback()
+            log('Phone sign-up: the Inbox items of an ended Undo window could not be closed')
     return closed
 
 

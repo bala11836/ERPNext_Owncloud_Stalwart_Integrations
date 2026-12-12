@@ -553,6 +553,24 @@ class Reminders(unittest.TestCase):
         self.assertEqual(site.mails, [])
         self.assertEqual({(r.last_reminder, r.reminders) for r in site.record('pm@x')}, {(site.now, 1)})
 
+    def test_a_move_rings_once_is_never_reminded_and_never_mailed_p230(self):
+        site = self.waiting()
+        service.notify(['pm@x', 'clerk@x'], rules.DECIDE, 'Phone Sign-up Request', 'PSU-1', reason='verify',
+                       state='Approved')
+        site.commit()
+        self.assertEqual([(p[0], p[1], p[2]) for p in site.pushes], [(['pm@x'], 'verify', 'signup')],
+                         'one alert on the phone; the move is in the Inbox')
+        self.assertEqual(site.mails, [], 'no "waits for your decision" mail for a move')
+        self.assertEqual([r.channel for r in site.record('clerk@x') if r.reference_name == 'PSU-1'], [None])
+        site.pushes.clear()
+        site.now = at(28, 13, 5)
+        self.assertEqual(service.remind(), 2, 'the purchase orders are still reminded')
+        self.assertEqual(sorted((p[0][0], p[4]['count']) for p in site.pushes), [('dir@x', 1), ('pm@x', 2)],
+                         'the move is not counted in a reminder')
+        self.assertTrue(rules.told_once({'reference_doctype': 'Phone Sign-up Request', 'state': 'Approved'}))
+        for state in ('Pending', 'Confirmed', 'Face matched'):
+            self.assertFalse(rules.told_once({'reference_doctype': 'Phone Sign-up Request', 'state': state}))
+
     def test_never_more_often_than_every_four_hours_per_person(self):
         site = self.waiting()
         site.now = at(27, 13, 5)

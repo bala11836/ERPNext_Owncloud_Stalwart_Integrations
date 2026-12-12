@@ -153,17 +153,44 @@ class SignedDecisionTest {
         val after = SignedDecision.USED_LOST_AFTER_MS
         val sent = kept().copy(madeAt = t0, offsetS = 0, mark = ClockMark(t0, 1_000, 3))
         fun at(wall: Long, sinceBoot: Long, boot: Int = 3) = ClockMark(wall, sinceBoot, boot)
-        assertFalse("just sent", SignedDecision.usedLost(sent, at(t0, 1_000), 0))
-        assertFalse("within 15 minutes", SignedDecision.usedLost(sent, at(t0 + after - 1, 1_000 + after - 1), 0))
-        assertTrue("past them on both clocks", SignedDecision.usedLost(sent, at(t0 + after, 1_000 + after), 0))
-        assertFalse("nothing kept: never closed", SignedDecision.usedLost(null, at(t0 + after, 1_000 + after), 0))
+        assertFalse("just sent", SignedDecision.usedLost(sent, at(t0, 1_000), 0, null))
+        assertFalse("within 15 minutes", SignedDecision.usedLost(sent, at(t0 + after - 1, 1_000 + after - 1), 0, null))
+        assertTrue("past them on both clocks", SignedDecision.usedLost(sent, at(t0 + after, 1_000 + after), 0, null))
+        assertFalse("nothing kept: never closed", SignedDecision.usedLost(null, at(t0 + after, 1_000 + after), 0, null))
         // Opus recheck 1: the phone's wall clock moved forward an hour a minute later: never closed early.
-        assertFalse("a forward clock jump", SignedDecision.usedLost(sent, at(t0 + 60 * 60_000L, 1_000 + 60_000), 0))
+        assertFalse("a forward clock jump", SignedDecision.usedLost(sent, at(t0 + 60 * 60_000L, 1_000 + 60_000), 0, null))
         // The same jump seen by the server (the next start answer's offset says the phone runs an hour ahead): corrected.
-        assertFalse("a forward jump the offset corrects", SignedDecision.usedLost(sent.copy(mark = null), at(t0 + 60 * 60_000L + 60_000, 0), -3_600))
-        assertTrue("past them once corrected", SignedDecision.usedLost(sent.copy(mark = null), at(t0 + 60 * 60_000L + after, 0), -3_600))
-        assertTrue("after a restart the corrected wall clock decides", SignedDecision.usedLost(sent, at(t0 + after, 5, boot = 4), 0))
+        assertFalse("a forward jump the offset corrects", SignedDecision.usedLost(sent.copy(mark = null), at(t0 + 60 * 60_000L + 60_000, 0), -3_600, at(t0 + 60 * 60_000L + 60_000, 0)))
+        assertTrue("past them once corrected", SignedDecision.usedLost(sent.copy(mark = null), at(t0 + 60 * 60_000L + after, 0), -3_600, at(t0 + 60 * 60_000L + after, 0)))
+        assertTrue("after a restart the corrected wall clock decides", SignedDecision.usedLost(sent, at(t0 + after, 5, boot = 4), 0, at(t0 + after - 1, 4, boot = 4)))
         assertTrue("longer than the server's 10 minutes", SignedDecision.USED_LOST_AFTER_MS >= 15 * 60_000L)
+    }
+
+    /** SD12 (cleanup 3.64 a): after a restart the corrected wall clock decides only with an offset measured in this boot. */
+    @Test
+    fun sd12_afterARestartOnlyAnOffsetOfThisBootClosesIt() {
+        val after = SignedDecision.USED_LOST_AFTER_MS
+        val sent = kept().copy(madeAt = t0, offsetS = 0, mark = ClockMark(t0, 1_000, 3))
+        val now = ClockMark(t0 + after, 5, 4)
+        assertTrue("an offset of this boot", SignedDecision.usedLost(sent, now, 0, ClockMark(t0 + after - 1, 4, 4)))
+        assertFalse("the offset from before the restart", SignedDecision.usedLost(sent, now, 0, ClockMark(t0 + 10, 1_010, 3)))
+        assertFalse("no offset mark", SignedDecision.usedLost(sent, now, 0, null))
+        assertFalse("no offset", SignedDecision.usedLost(sent, now, null, ClockMark(t0 + after - 1, 4, 4)))
+        assertFalse("the clock changed since this boot's offset", SignedDecision.usedLost(sent, now, 0, ClockMark(t0, 1, 4)))
+        assertFalse("no mark and an offset from another boot", SignedDecision.usedLost(sent.copy(mark = null), now, 0, ClockMark(t0, 1_000, 3)))
+    }
+
+    /** SD12 (cleanup 3.64 b): a boot count unknown on either side never closes it early; it ends at its resend window. */
+    @Test
+    fun sd12_anUnknownBootCountKeepsItUntilTheResendWindow() {
+        val sent = kept().copy(madeAt = t0, offsetS = 0, mark = ClockMark(t0, 1_000, 3))
+        val late = SignedDecision.RESEND_MS - 1
+        fun now(boot: Int) = ClockMark(t0 + late, 1_000 + late, boot)
+        assertTrue("known on both sides", SignedDecision.usedLost(sent, now(3), 0, now(3)))
+        assertFalse("unknown now", SignedDecision.usedLost(sent, now(-1), 0, now(-1)))
+        assertFalse("unknown at the send", SignedDecision.usedLost(sent.copy(mark = ClockMark(t0, 1_000, -1)), now(3), 0, now(3)))
+        assertFalse("unknown on both", SignedDecision.usedLost(sent.copy(mark = ClockMark(t0, 1_000, -1)), now(-1), 0, now(-1)))
+        assertFalse("no mark, unknown now", SignedDecision.usedLost(sent.copy(mark = null), now(-1), 0, now(-1)))
     }
 
     /** SD13 (cleanup 3.62 a): a page opened again knows the outbox still keeps its signed decision. */

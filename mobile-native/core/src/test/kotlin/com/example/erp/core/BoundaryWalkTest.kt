@@ -37,7 +37,7 @@ class BoundaryWalkTest {
         for (s5 in listOf("0290a0959b72", "2f46d81a615b")) assertTrue(s5, BoundaryWalk.takesSeq(s5) && s5 in SignIn.KNOWN_CONTRACTS)
         assertFalse(BoundaryWalk.takesSeq("89bdaff6678a"))
         // b96: the S4-S9 joins and S10 with the owner's S4 and S5 take `seq`; S10 before S5 was merged in does not.
-        for (join in listOf("d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5")) assertTrue(join, BoundaryWalk.takesSeq(join) && join in SignIn.KNOWN_CONTRACTS)
+        for (join in listOf("d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8")) assertTrue(join, BoundaryWalk.takesSeq(join) && join in SignIn.KNOWN_CONTRACTS)
         for (s10 in listOf("af73aa097477", "08feda27490c")) assertFalse(s10, BoundaryWalk.takesSeq(s10))
         assertFalse(BoundaryWalk.takesSeq(null))
         assertEquals(mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A"))

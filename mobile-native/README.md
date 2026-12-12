@@ -353,7 +353,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83; the private plan
   `native-app-background-send-plan-2026-12-06.md`.
-- **Signed decisions** (S10, P217, contract e63c2e9a2173; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
+- **Signed decisions** (S10, P217, contract e63c2e9a2173; joined onto the owner's main 7bb79a40: 2fcbbe845df8; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
   `AppKey.arm`): every verify, approve and pay the app makes (`SignedDecision.METHODS`) carries
   `X-Signed-Decision: <signed>.<signature>`, signed by the phone's app key (prefix `unformat-decision-v1`) over
   `user`, `method`, `request_id`, `body_sha256` (of the exact body sent; a decision's body is written with sorted keys),
@@ -745,7 +745,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   no location in the background, no new permission) the phone's place is read again and again; a point is kept when it
   is within the server's `point_accuracy_m` (rounded up) and 5 m or more from the last one; a rougher or made-up place
   is said and left out. The page shows the points, the distance so far and what is sent. Points go in walking order
-  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`, `0290a0959b72`, `2f46d81a615b`, and the S4-S9 joins `d0428a2c64e4`, `669353f820fe`, `ec963aa6c1ef`, and S10 with S4 and S5 `1e27474ad5a5`) each batch carries `seq` and a lost answer goes
+  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`, `0290a0959b72`, `2f46d81a615b`, and the S4-S9 joins `d0428a2c64e4`, `669353f820fe`, `ec963aa6c1ef`, S10 with S4 and S5 `1e27474ad5a5`, and S10 on the owner's main 7bb79a40 `2fcbbe845df8`, which has S8's zones too) each batch carries `seq` and a lost answer goes
   again by itself at the app's recovery pass; on a server without `seq` (S8 among them) a lost `add_points` or `start`
   is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and `session_open` (S8
   sends the code only) says "A walk is still open at this site. If it is yours, cancel it and walk again." with the same
@@ -1299,7 +1299,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1238), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1804, one of them skipped) and a
+runs the rules module's unit tests (1240), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1806, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

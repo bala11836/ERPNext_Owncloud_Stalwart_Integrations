@@ -345,6 +345,9 @@ object SignIn {
         // the P215 follow-up; ec963aa6c1ef, the P215 follow-up on our S4-S9 test join. All three carry S5's `seq` and S8's
         // zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
         "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef",
+        // 12 Dec 2026, b100 (additive): 2fcbbe845df8, S10 (PR #328 at dec96694) joined onto the owner's main 7bb79a40: S5's
+        // `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
+        "2fcbbe845df8",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

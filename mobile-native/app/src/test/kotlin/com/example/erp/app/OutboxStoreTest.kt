@@ -1609,6 +1609,19 @@ class OutboxStoreTest {
         }
     }
 
+    /** SD12 (cleanup 3.64 a): after a restart the store closes it only once a start answer of this boot gave the offset. */
+    @Test
+    fun sd12_afterARestartTheStoreWaitsForAnOffsetOfThisBoot() {
+        val box = store()
+        box.keepClock(0)
+        val after = com.example.erp.core.SignedDecision.USED_LOST_AFTER_MS
+        assertTrue(box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ", mark = com.example.erp.core.ClockMark(T0 - after, 1_000, 3)))
+        box.phoneClock = { com.example.erp.core.ClockMark(T0, 5_000, 4) } // restarted: another boot count
+        assertFalse("the offset is from before the restart", box.usedLost(ID))
+        box.keepClock(0)
+        assertTrue("a start answer of this boot", box.usedLost(ID))
+    }
+
     @Test
     fun sd6_onlyADecisionTheServerDoesOnceIsKept() {
         assertFalse(store().keepDecision(com.example.erp.core.Zones.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ"))

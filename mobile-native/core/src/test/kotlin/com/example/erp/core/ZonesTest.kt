@@ -182,7 +182,7 @@ class ZonesTest {
 
     @Test
     fun z11AServerWithZonesByItsContract() {
-        for (zones in listOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef")) assertTrue(zones, Zones.zonesServer(zones))
+        for (zones in listOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8")) assertTrue(zones, Zones.zonesServer(zones))
         // Known, older: no zones. Unknown or missing: may be newer, so strict.
         for (older in listOf("3b1c4c8c58ca", "ca5cbfaaff58", "c41365d957e6", "0290a0959b72", "2f46d81a615b", "af73aa097477", "08feda27490c", "1e27474ad5a5")) assertFalse(older, Zones.zonesServer(older))
         assertTrue(Zones.zonesServer("000000000000"))

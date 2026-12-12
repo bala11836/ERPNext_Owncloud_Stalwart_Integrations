@@ -124,19 +124,21 @@ object SignedDecision {
 
     /**
      * SD12: the pair closes only when the kept decision [item]'s first send lies [USED_LOST_AFTER_MS] or more before
-     * [now] on both clocks: the wall clock corrected by the server offsets then and now ([offsetNowS], as
-     * [Outbox.deadline]), and, within the same boot, the time since boot from its [Pending.mark] (a wall clock moved
-     * forward never closes it early). No item: never.
+     * [now] on the wall clock corrected by the server offsets then and now ([offsetNowS], as [Outbox.deadline]), and:
+     * within the same boot, on the time since boot from its [Pending.mark] too (a wall clock moved forward never closes it
+     * early); after a restart (or with no mark) only when the offset now was measured in this boot and the clock not
+     * changed since ([offsetAt], the rule of [Outbox.clockTrouble], cleanup 3.64 a). A boot count unknown on either side
+     * (cleanup 3.64 b) or no item: never; the decision then ends at its resend window.
      */
-    fun usedLost(item: Pending?, now: ClockMark, offsetNowS: Long?): Boolean {
+    fun usedLost(item: Pending?, now: ClockMark, offsetNowS: Long?, offsetAt: ClockMark?): Boolean {
         item ?: return false
+        val at = item.mark
+        if (now.boot < 0 || (at != null && at.boot < 0)) return false
         val then = item.offsetS ?: offsetNowS ?: 0
         val made = item.madeAt + (then - (offsetNowS ?: then)) * 1000
         if (now.wallMs - made < USED_LOST_AFTER_MS) return false
-        val at = item.mark ?: return true
-        // Another boot (both counts known): the time since boot says nothing; the corrected wall clock decides.
-        if (at.boot >= 0 && now.boot >= 0 && at.boot != now.boot) return true
-        return now.sinceBootMs - at.sinceBootMs >= USED_LOST_AFTER_MS
+        if (at != null && at.boot == now.boot) return now.sinceBootMs - at.sinceBootMs >= USED_LOST_AFTER_MS
+        return offsetNowS != null && Outbox.clockTrouble(offsetAt, now) == null
     }
 
     /**

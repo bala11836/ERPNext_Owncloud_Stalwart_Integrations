@@ -270,8 +270,11 @@ class OutboxStore private constructor(private val app: Context) {
     /** SD12: the kept decision of request ID [id], or null when none is kept. */
     fun keptDecision(id: String): Pending? = kept().items.firstOrNull { it.id == id && it.user == user() && it.decision != null }
 
-    /** SD12: the kept decision [id]'s `signature_used` with `not_received` has waited long enough on both clocks to close. */
-    fun usedLost(id: String): Boolean = SignedDecision.usedLost(keptDecision(id), phoneClock(), clockOffsetS)
+    /**
+     * SD12: the kept decision [id]'s `signature_used` with `not_received` has waited long enough on both clocks to close;
+     * after a restart only with an offset of this boot (the offset and its mark from one reading, as [checked]).
+     */
+    fun usedLost(id: String): Boolean = kept().let { SignedDecision.usedLost(keptDecision(id), phoneClock(), it.clock, it.clockAt) }
 
     /** PP4: no room for this photo on the phone (a safety limit for its storage only). */
     fun photosFull(photo: String): Boolean = ProofPhotos.full(app, photo)

@@ -366,6 +366,10 @@ discussion that led to a decision is not repeated here.
 
 ### The thin client on a Linux office PC: the same bundle, a partition only in free space (P195)
 
+*Replaced in part on 10 December 2026 by the P218 entry at the end of this log: the bundle comes from the stick's
+TC_INSTALL drive, and the menu finds the PC's Linux and other systems at each start instead of the line the script
+wrote from the first boot entry. The rest stands.*
+
 - **Owner (7 December 2026):** "in the uefi boot, pl add instructions for linux systems too".
 - **Decision:**
   - The desktop bundle also carries `linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh` and
@@ -473,6 +477,10 @@ discussion that led to a decision is not repeated here.
   a stick"), guide `docs/guides/thin-clients.md`. Tests:
   `tests/test_thinclient_desktop.py`. **Not tried on a real desktop or in a virtual PC yet** (owner: "skip the test
   image"). AI-assisted by Claude Code.
+- **Replaced in part on 10 December 2026** by "Thin client: the stick is the one download and installs on any PC (P218)"
+  (at the end of this log): the bundle is no longer a separate download (`desktop_in_container.sh` is gone; it is on every
+  stick's TC_INSTALL drive), and the menu finds Windows and other systems at each start instead of one fixed Windows
+  line. The rest of this entry stands.
 
 ### Thin clients: support only with the person's consent, and settings from a signed file (P194)
 
@@ -7909,6 +7917,28 @@ check themselves in keep their existing workflows.
   `test_thinclient_tailnet.py`; register THINCLIENT-6; guide `docs/guides/thin-clients.md`; SOP
   `docs/sop/thin-client-image.md` ("Upgrade a desktop set up before"). AI-assisted by Claude Code.
 
+### Thin client: older thin clients take newer settings files; spare signing keys in the image (P222, 11 December 2026)
+
+- **Why (owner, 11 December 2026):** "we built so many iterations literally we're stuck in this eternal build loop …
+  do you think this could be our last build". Two things could only be changed by writing every stick again:
+  - a thin client refused the whole signed settings file when it held a name the thin client did not know, so a new
+    setting (the Web app's sites) could only go out after every thin client had updated;
+  - each keyring held one public key: if the update or settings key were lost or leaked, every stick would need a new
+    image.
+- **Decision (owner: "yes add all four, go"):**
+  - on the thin client, names it does not know (at the top, inside a group, in a printer) are left out and listed in
+    the log and so in the support report; every known value keeps its checks, and a known group of the wrong type is
+    still refused; `sign_settings.py` and the profile check stay strict;
+  - the profile takes `update_spare_keyring_b64` and `settings.spare_keyring_b64`, built into the same keyrings as the
+    keys in use; the spares' private halves stay offline with the owner.
+- **Alternatives:** a version number in the settings file with per-version parts (more to keep in step, same effect);
+  the spare key only in the owner's safe with no public half in the image (useless: a stick could not check it).
+- **Replaces:** "unknown settings" refusals on the thin client (from "The image holds no operational values; they come
+  from a signed settings file", 7 December 2026), which stay for the signing tool and the profile.
+- **Where:** `tcsettings.merged`, `check`, `load_signed`; `rootfs/usr/local/sbin/thinclient-settings` (`load`);
+  `thinclient.py` (`keyring_with_spare`, `build_env`, the profile checks); `tests/test_thinclient_settings.py`; module
+  README (settings table); guide `docs/guides/thin-clients.md` section 4. AI-assisted by Claude Code.
+
 ### Thin client: our own sites may call the sign-in gate's private address (P193, 10 December 2026)
 
 - **Why:** the owner's HP, on the first image with the sign-in gate, showed the Drive's "We're having trouble
@@ -7919,6 +7949,29 @@ check themselves in keep their existing workflows.
 - **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
   `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
   Code.
+
+### Thin client: the Desk's frames may call the sign-in gate's private address too (P193, 11 December 2026)
+
+- **Why:** on the owner's laptop, inside the Desk, the Drive showed "We're having trouble connecting to the login
+  service" and the DMS "The connection is blocked because it was initiated by a public page to connect to devices or
+  servers on your local network". Both run in frames of the Desk. Chromium 156 lets a frame use the Local Network
+  Access allowance only when its parent page delegates it (an `allow` attribute the Desk does not set), so the
+  10 December policy covered pages shown on their own only. Reproduced on the test VM in a container with the image's
+  Chromium 156.0.8078.129 and the kiosk's policy shape: the frame's fetch and its navigation to a 100.64 address were
+  both blocked; a top-level page passed. The released image of 10 December has the same Chromium and policy, so it
+  fails the same way; it is not caused by sway or the extensions.
+- **Decision (owner: "go", 11 December 2026):** the kiosk policy adds
+  `LocalNetworkAccessPermissionsPolicyDefaultEnabled: true`. In the same container it let both the fetch and the
+  navigation through with no prompt, and only together with `LocalNetworkAccessAllowedForUrls`: on its own it allowed
+  nothing, so a site not on the list stays blocked.
+- **Alternatives:** the Desk's frames delegate the permission (`allow="local-network"`; also works, but needs an ERP
+  release and still needs the policy); `LocalNetworkAccessRestrictionsTemporaryOptOut` (works, but turns the check off
+  for every site, and Chromium will remove it). Neither is used.
+- **Replaces:** nothing; it completes "Thin client: our own sites may call the sign-in gate's private address
+  (10 December 2026)", which stays.
+- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
+  `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` ("Try it" and the failure table);
+  module README. AI-assisted by Claude Code.
 
 ### Thin client: a support report through the sign-in gate, and the deployment's logo built in (P194, 10 December 2026)
 
@@ -8009,6 +8062,305 @@ check themselves in keep their existing workflows.
   `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
   `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
 
+### Thin client: Bluetooth switched on at start (P205, 10 December 2026)
+
+- **Why (owner):** on the Windows laptop phone sign-in showed "Turn on Bluetooth?" with "Turn on" greyed out. The
+  support report (P205's first part) showed the cause: the adapter, its driver and firmware were fine, but both
+  Bluetooth radio switches were switched off by software, as the laptop's Windows had left them (the firmware keeps
+  the state), so BlueZ could not power the adapter ("Blocked through rfkill"). The image already lifted the same block
+  for Wi-Fi, never for Bluetooth.
+- **Decision (owner: "go"; the fix stays in P205 under the rule "one item per piece of work, not per change"):** in
+  images with `bluetooth` on, udev starts `thinclient-bluetooth-on@rfkillN.service` for each Bluetooth radio switch as
+  it appears (the adapter's own switch appears only after its firmware loads), which lifts the software block and asks
+  BlueZ to power the adapter. A hardware block is left and reported. The report's Bluetooth section starts with a
+  one-line `state:` and carries the step's log lines.
+- **Limits:** on a laptop this also leaves Bluetooth on for its other system. A hardware block (key, switch, firmware
+  setup) needs a person at the PC (SOP triage "Phone sign-in finds no Bluetooth").
+- **Checked:** unit tests (the laptop's switches, a named switch, a hardware block, BlueZ running or not, the udev rule
+  and unit, the image keeps it only with Bluetooth on); the image in the virtual PC (no Bluetooth there: the step must
+  stay quiet); on the laptop after the over-the-air update.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-bluetooth-on`,
+  `rootfs/etc/udev/rules.d/71-thinclient-bluetooth-on.rules`, `rootfs/etc/systemd/system/thinclient-bluetooth-on@.service`,
+  `customize.sh`, `thinclient-support-report`; tests `test_thinclient_bluetooth.py`, `test_thinclient_report.py`; guide
+  `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`, the module README. AI-assisted by Claude Code.
+
+### Thin client: the stick is the one download and installs on any PC (P218, 10 December 2026)
+
+- **Owner (10 December 2026):** "take out any working usb.key and use it to install efi image on any new pc ... even
+  when a pc has an installed windows or a Linux os"; "make this stick accessible from inside the windows and linux and
+  install efi boot image by using script"; "we'll not have a separate efi folder for download now. i'll get just a usb
+  stick image and thats it"; "go".
+- **Decision:**
+  - **TC_INSTALL:** every stick gets a sixth partition after TC_VAULT: FAT32, GPT type basic data (0700), GPT
+    attribute 60 (read-only for Windows), sized from the bundle (bundle plus a quarter plus 64 MB, rounded to 64 MB;
+    256 to 4096 MB; about 0.9 GB today; `--install-mb`). It holds the install bundle (`install.cmd`, `windows/`,
+    `linux/`, `efi/`, `live/`, `SHA256SUMS`, `README.txt`). The thin client never starts from it and never reads it at
+    a normal start; no vault, node state, Wi-Fi name or settings are on it.
+  - **The update keeps it current:** the signed list gains an optional `install` entry naming `install.tar` (the bundle
+    without its `live/` folder; name, size, SHA-256). A stick downloads it into the slot it writes; once that version
+    has started well, `thinclient-stick install` (a timer, five minutes after a start, only from the good slot with no
+    trial) writes the bundle and the slot's system files onto TC_INSTALL. `install.cmd` and `SHA256SUMS` are removed
+    first and written last, after every file is checked against the list, so a half-written drive is refused by the
+    installers. Attribute 60 is lifted only while it writes. A stick from before P218 gets partition 6 only in the
+    unallocated room after its last partition (`sgdisk -e`, then `sgdisk -n` with exact sectors); with no room it logs
+    "install drive skipped" and goes on. Nothing here can change how a stick starts. Images before P218 ignore the new
+    entry; a desktop does not fetch it.
+  - **The stick's install mode:** the stick's menu is hidden (a one-second wait; Shift or Esc shows it). It offers
+    "Install on this PC" and "Remove from this PC" after the thin client, never as the default. They start the good
+    slot's signed system with `tc_mode=install|remove` and `systemd.unit=thinclient-install.target`: only the basic
+    system and `thinclient-install` run on the text screen; the vault, the private network, the support screen and
+    report stay off (`ConditionKernelCommandLine=!tc_mode=...`). It lists the PC's disks (never the stick it runs from
+    or another thin-client stick), works only on a blank disk (a new GPT, a 512 MB EFI partition, then TC_DATA) or on a
+    GPT disk with an EFI partition and 2 GB unallocated, and never shrinks, resizes or moves a partition. A disk with no
+    room, an old BIOS layout, or BitLocker on any disk of the PC is listed with the reason and left alone: the installer
+    inside the PC's own system handles those (Windows takes the room from C: and suspends BitLocker for one restart).
+    The disk is confirmed by typing INSTALL or REMOVE. It runs the bundle's `linux/install-thinclient.sh --from-stick`,
+    which keeps its record in memory and on the PC's EFI partition (`\EFI\thinclient-record\install.json`), so
+    "Remove from this PC" finds it and runs `linux/uninstall-thinclient.sh --record`. A setup made from inside Windows or
+    Linux is removed there. The new PC is approved like any new PC; nothing of the stick's identity is copied.
+  - **Remove wipes TC_DATA** (decided 11 December 2026 within P218 by the owner's coordinator, after the virtual PC
+    showed the removed TC_DATA's file system, vault file included, still on the disk): every remove path wipes TC_DATA
+    before deleting it and says how much it wiped; the REMOVE confirmation is unchanged. Replaces: deleting the
+    partition only.
+    - **Linux** (`uninstall-thinclient.sh`, also the stick's "Remove"): the partition's own sectors overwritten with
+      zeros, all of them up to 8 GB (2 GB by default), else each file overwritten and deleted and its first and last
+      64 MB zeroed.
+    - **Windows** (`uninstall-thinclient.ps1`), inside the TC_DATA volume only: a drive letter for a moment, each file
+      overwritten with zeros and deleted, Windows' own `cipher /w` over all of its free space (zeros, ones, random), the
+      letter removed; then the partition is deleted and C: grows back. Not by raw writes to the disk: a first version
+      wrote zeros to `\\.\PhysicalDriveN` after deleting the partition, and was replaced the same day (a wrong offset
+      on the disk that holds C: would destroy Windows, and it was untested there). If any step fails it stops before
+      deleting the partition, says so, and leaves TC_DATA as it was, so it can be run again (as on Linux).
+  - **The installed PC's menu finds every system at each start:** it searches every partition with an `\EFI` folder
+    for Windows Boot Manager and other loaders (`shimx64.efi`, else `grubx64.efi`, else `systemd-bootx64.efi` in
+    `\EFI\<name>\`), leaving out our own boot files, the fallback `\EFI\BOOT` copy and a stick's partitions. Debian's
+    Microsoft-signed shim and grub stay the loader. The wait and the default line are new signed settings,
+    `boot_menu.seconds` (5, 1 to 30) and `boot_menu.default` (`thinclient` or `other`), written by the thin client into
+    its `grubenv`; while an update's trial is pending the thin client stays the default. Left out of the signed file at
+    their defaults, so older images still take the file.
+  - **One download:** `desktop_in_container.sh` is removed; `build_stick.sh` runs `build_desktop.sh` itself and prints
+    the bundle's fingerprint for the release record. `build_desktop.sh` stays as the internal step.
+- **Why:** one thing to build, publish, carry and keep current; any stick at hand sets up a PC, with or without a system
+  on it. The install mode only uses space nobody uses, so it cannot damage a system, and the cases that need a shrink or
+  BitLocker go to the installer that knows how. Limine and rEFInd were set aside as the menu: they are not
+  Microsoft-signed, so Secure Boot would have to be off or keys enrolled.
+- **Replaces:** the separate desktop bundle download (P195, 7 December 2026) and the menu's fixed Windows line (and the
+  Linux script's own line for the PC's Linux).
+- **Also fixed:** the Linux installer padded the desktop's `grubenv` with zero bytes instead of `#` (a NUL byte in
+  the script), so grub could not save the trial state until the first update rewrote the file.
+- **Costs and limits:**
+  - The stick image is about 0.9 GB larger, and each stick start waits one second more for the hidden menu.
+  - The settings server serves `install.tar` too (`integrations/headscale/settings-nginx.conf`): the server's
+    configuration changes at the release.
+  - The image adds Debian's `gdisk`, `efibootmgr` and `dosfstools` (advisories to check before the release).
+  - Setting `boot_menu` in the signed file makes images before P218 refuse the file: set it only once all run P218.
+  - The `other` default needs the menu to have found another system; if none, the thin client starts.
+- **Tried in the virtual PC** (11 December 2026, an early test image, OVMF with Secure Boot on and Microsoft's keys):
+  the stick built with partition 6 (attribute 60 set); the hidden menu opened with F4 and "Install on this PC" on a
+  blank disk and on a disk with an EFI partition, a stand-in Windows and free space; the installed disk started alone
+  with Secure Boot on and reached the kiosk; its menu listed the thin client, "Windows" and "ubuntu" (grub 2.12's
+  wildcards, `probe` and `regexp` work); the "Windows" line chainloaded a Microsoft-signed stand-in under Secure Boot;
+  the refusals for no room and for BitLocker; "Remove from this PC" (boot entry removed, old order back, other systems
+  untouched); the signed menu settings written into the desktop's `grubenv`. Two defects found and fixed: the search
+  loop reused the thin client's variable `tcdir`, so an installed PC restarted for ever; and the printers' timer
+  brought the network up in install mode. **Not tried yet:** a real Windows Boot Manager, partition 6 added to a stick
+  in use, Windows showing TC_INSTALL read-only, and real PCs.
+- **Where:** `integrations/thinclient/build_stick.sh`, `build_desktop.sh`, `stick_in_container.sh`, `stick_manifest.py`,
+  `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`, `rootfs/usr/local/sbin/thinclient-install`,
+  `thinclient-stick` (`install`, `menu`), the `thinclient-install` and `thinclient-stick-install` units,
+  `linux/install-thinclient.sh` (`--from-stick`), `linux/uninstall-thinclient.sh` (`--record`), `tcsettings.py`,
+  `thinclient.py`, `thinclient-settings`; `integrations/headscale/settings-nginx.conf`; SOP
+  `docs/sop/thin-client-image.md` ("Set a PC up from a stick"), guide `docs/guides/thin-clients.md`, the module README,
+  register THINCLIENT-7 and THINCLIENT-8; tests `tests/test_thinclient_install.py`, `test_thinclient_desktop.py`.
+  AI-assisted by Claude Code.
+
+### Thin client: the "Web" app, thin-client side, without the compositor (P219, 10 December 2026)
+
+- **Why (owner):** some work is done on outside sites (the income tax, GST and e-way bill portals) that must not run
+  in the Desk's browser; the thin client should open them in a separate, locked-down browser from the Desk bar, with
+  files passing to and from Drive. Owner's "go" for the build on 10 December 2026.
+- **Decision (owner: "go"):**
+  - a second Chromium as its own user (`tcweb`) in a systemd sandbox, with its own policy folder (the sites' hosts
+    only), its profile and a handover folder in memory, and a firewall rule for its user: name lookups and the outside
+    world on `web.ports`, never this machine, the office networks or the private network;
+  - a root service (`thinclient-web-ctl`) owns the session, the files, the firewall rule, the browser's unit and the
+    wipe; the Desk calls a helper on 127.0.0.1:8768 (the kiosk user), which answers only the Desk's origin, the
+    kiosk user's sockets, the right Host and a token made at every kiosk start that the kiosk's own extension gives to
+    the Desk's page; the Desk's start address carries `thinclient=1`;
+  - operational choices are signed settings with defaults and ranges: `web.sites` (empty: off; never the Desk's own
+    domains), `web.idle_minutes` 15 (5 to 240), `web.save_seconds` 60 (10 to 300), `web.handover_mb` 256 (32 to 1024),
+    `web.memory_max_mb` 1200 (400 to 3000), `web.ports` 80 and 443, `web.pdf_download` true; the `web` group is left
+    out of the signed file at its defaults, so older images still take it;
+  - every user of a thin client; idle means no input in the Web window; saved downloads stay until Close or the wipe;
+    PDFs are downloaded; one second window only to an allowed address, never a tab; no extra shortcut; copy and paste
+    both ways; the security-context launcher in the first version (with the compositor);
+  - the window side is behind one small interface (`tcwindow.py`); with cage the Web app is unavailable. The
+    compositor that replaces cage waits for the owner's written choice (recommended: sway; alternative: labwc).
+    **Replaced 11 December 2026:** the owner chose sway (next entry).
+- **Replaces:** nothing (new). The kiosk's extension now also passes the token; the extension's way back to the Desk
+  carries `thinclient=1`.
+- **Not yet:** the compositor, the Web bar and the security-context launcher (built with sway, next entry); testing on
+  the test VM's virtual PC. Other addresses the three sites need (their login, captcha and payment pages) are added
+  with the owner's approval, by an over-the-air settings update.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py`, `tcweb.py`, `tcwindow.py`,
+  `rootfs/usr/local/sbin/thinclient-web-ctl`, `thinclient-web-helper`, `thinclient-consent-host`,
+  `rootfs/etc/systemd/system/thinclient-web*.service`, `thinclient-kiosk.service`, `rootfs/usr/local/bin/thinclient-web-browser`,
+  `rootfs/usr/share/thinclient/web/`, `web-extension/`, `consent-extension/`, `templates/thinclient-browser.template`,
+  `thinclient.py`, `customize.sh`; tests `test_thinclient_web.py`; guide `docs/guides/thin-clients.md` (section 7),
+  SOP `docs/sop/thin-client-image.md` ("The Web app's sites"), the module README; register THINCLIENT-9. AI-assisted
+  by Claude Code.
+
+
+### Thin client: sway replaces cage; the Web app's workspaces, bar and security context (P219, 11 December 2026)
+
+- **Why (owner):** the Web app needs a second window beside the Desk, and cage shows one window only. The owner chose
+  sway on 11 December 2026 ("go 1"), after being told that sway's last release (1.12, 25 May 2026) is older than the
+  three months the tool rules ask for; that point is accepted by the owner and recorded in the private records with
+  its correction. labwc stays the alternative on record: its Debian 13 package (0.8.3-1) depends on Xwayland, and it
+  needs waybar and wlrctl for the bar and the switching. cage is retired.
+- **Licence:** sway, swayidle and swaybg are MIT (their LICENSE files, sway's at tag 1.10.1, read 11 December 2026):
+  commercial use and our branding allowed; the notices stay in the image (`/usr/share/doc/*/copyright`).
+- **Pinned:** the Debian 13 packages from the image's snapshot `20261201T000000Z` (trixie main; trixie-security at
+  that snapshot has none of them): sway 1.10.1-2 (with swaybar), swayidle 1.8.0-1, swaybg 1.2.1-1 (pulled in by
+  sway), libwlroots-0.18 0.18.2-3. Nothing is pulled in from Xwayland any more (cage's package depended on it).
+- **Advisories checked (11 December 2026):** security-tracker.debian.org (source packages sway, swayidle, swaybg,
+  wlroots), OSV (`Debian:13`) and GitHub's advisories for swaywm/sway: none open for sway 1.10.1-2, swayidle 1.8.0-1
+  or swaybg 1.2.1-1. wlroots 0.18.2-3: **CVE-2026-121604** open (an out-of-bounds read in `xwayland/xwm.c`, fixed in
+  0.20.2; Debian lists trixie as vulnerable, no severity given). It needs X11 clients through Xwayland: the image has
+  no Xwayland and sway runs with `xwayland disable`, and the build stops if the package is installed. Disposition: not
+  reachable in our image; re-checked at every snapshot move (SOP).
+- **Decision:**
+  - sway runs the kiosk (`thinclient-kiosk.service`, user `kiosk`, the same PAM session and console settings) with our
+    configuration only: no key bindings at all (no workspace switch, reload or exit by key), `srvrkeys:none`
+    (Ctrl+Alt+F1 to F12 never switch consoles), no Xwayland, no sway messages; the Desk's workspace first. Without Web
+    sites the screen is as before: the Desk alone, no bar;
+  - the Desk and the Web app are two workspaces; the bar "web" ("← Desk", "Close", from `thinclient-web-bar`) is
+    invisible except on the Web workspace; `thinclient-web-ctl` switches over sway's IPC socket at
+    `/run/thinclient-sway/ipc.sock`;
+  - every new window is placed by the user its program runs as (the Web user's to the Web workspace and never full
+    screen, the kiosk's to the Desk, anything else closed), because sway 1.10.1 has no criteria for the security
+    context; `FullscreenAllowed: false` in the Web policy as well;
+  - the Web browser connects through its own Wayland socket registered with `wp_security_context_manager_v1` (no
+    screen capture, fake input, background clipboard or window list), written against the Wayland wire protocol with
+    Python's standard library (`tcwayland.py`), so no package is added; the socket accepts only while the session
+    lives;
+  - swayidle tells `thinclient-web-ctl` after 30 seconds without input and when someone is back; the idle time counts
+    from the last input;
+  - with sites, the kiosk browser is never slowed while hidden (`--disable-backgrounding-occluded-windows`,
+    `--disable-renderer-backgrounding`, `--disable-background-timer-throttling`), so the Desk keeps saving downloads;
+  - a support request brings the Desk to the front before the consent prompt;
+  - the virtual PC has no GPU: the test profile sets `boot.software_render` (`WLR_RENDERER=pixman`), which the check
+    refuses without `boot.serial_log`. Real thin clients get no renderer setting: wlroots picks one itself and falls
+    back to the processor on a PC without a working graphics driver.
+- **Also decided by the owner (11 December 2026):** digital signature (DSC) filing stays on a normal PC (a USB token
+  and its signer program cannot work on a thin client); thin clients file with Aadhaar OTP or EVC. Thin clients never
+  reach SMB shares or the office network; files reach them through Drive (people already have their department's
+  space).
+- **Replaces:** cage as the kiosk compositor (P166, 2 December 2026) and the "compositor waits for the owner" line of
+  the previous entry.
+- **Not yet:** testing on the test VM's virtual PC (the list is in the thin-client guide, section 7), then on a real
+  thin client (its graphics with sway, two screens).
+- **Where:** `integrations/thinclient/rootfs/usr/share/thinclient/sway/config`, `thinclient-kiosk.service`,
+  `thinclient-web.service`, `rootfs/usr/local/lib/thinclient/tcwindow.py`, `tcwayland.py`, `tcsettings.py`,
+  `rootfs/usr/local/sbin/thinclient-web-ctl`, `thinclient-web-bar`, `thinclient-vnc-gate`, `thinclient-vnc`,
+  `thinclient.py`, `customize.sh`; tests `test_thinclient_sway.py`, `test_thinclient_web.py`, `test_thinclient.py`,
+  `test_thinclient_consent.py`; `docs/open-source.json` (sway adopted, labwc considered, cage retired); guide
+  `docs/guides/thin-clients.md` (section 7), SOP `docs/sop/thin-client-image.md`, the module README; register
+  THINCLIENT-10 (THINCLIENT-1's cage part replaced). AI-assisted by Claude Code.
+
+### Thin client: the browser's own pages are blocked, and the print preview shows again (P194, 11 December 2026)
+
+- **Why:** since Chromium 147 the kiosk policy's `URLBlocklist ["*"]` no longer covers the browser's own pages. On the
+  kiosk's Chromium 156 (156.0.8078.129, Debian 13), with the kiosk's own policy and flags, Ctrl+H, Ctrl+J,
+  Ctrl+Shift+Delete and Ctrl+Shift+O opened history, downloads, "clear browsing data" and bookmarks, and
+  `chrome://settings`, `policy`, `flags`, `extensions`, `inspect`, `version`, `gpu`, `management`, `password-manager`
+  and the other `chrome://` pages loaded (checked on the test VM). `chrome-untrusted://`, `devtools://` and
+  `view-source:` were already refused, and developer tools were already off (`DeveloperToolsAvailability` 2). The same
+  check showed that `*` refused print preview's own pane (`chrome-untrusted://print`): the preview stayed on
+  "Loading preview".
+- **Decision (owner: "4 yes", go of 11 December 2026):** block each internal scheme (`chrome://*`,
+  `chrome-untrusted://*`, `devtools://*`, `view-source:*`), and list the pages the shortcuts and the menu open by name
+  as well, in case a later Chromium narrows the scheme entries as it narrowed `*` (names alone were tried: they block
+  only the pages named). The kiosk keeps only what it needs, allowed by exact name (the more specific entry wins):
+  `chrome://print` and `chrome-untrusted://print` (print preview and its pane) and the PDF viewer. Our consent
+  extension has no pages of its own to keep.
+- **Left as they are (not pages):** Shift+Esc shows the browser's task manager (a list; "End task" is already off by
+  policy). ~~Ctrl+N opens a second browser window with an address bar, where only the allowed hosts open.~~ Replaced
+  the same day: see "Thin client: no second ordinary browser window".
+- **Where:** `tcsettings.py` (`INTERNAL_SCHEMES`, `INTERNAL_PAGES`, `KIOSK_BROWSER_PAGES`, `chromium_policy`);
+  `tests/test_thinclient.py`; register THINCLIENT-1; guide `docs/guides/thin-clients.md` section 4; SOP
+  `docs/sop/thin-client-image.md` (the try step, the failure table); the module README. AI-assisted by Claude Code.
+
+### Thin client: the Web browser loads its own extension; no "block every extension" entry (P219, 11 December 2026)
+
+- **Why (owner, 11 December 2026: "go, remove the no-extn rule"):** on the test VM's virtual PC neither the Web
+  browser's extension nor the kiosk's consent extension loaded: Chromium 156 refuses every unpacked extension while
+  `ExtensionInstallBlocklist` holds `*`, whatever the allowlist says. The main entry for this decision, with the kiosk
+  side, is P194's (pull request #325); this entry covers the Web browser.
+- **Decision:** the Web policy has no `ExtensionInstallBlocklist`; it has `BlockExternalExtensions` (no extension from
+  outside the image) and keeps `ExtensionInstallAllowlist` with our extension's identity. The extensions page and the
+  Web Store stay behind the URL filter (`*`, `chrome://*`), developer tools stay off, and `DownloadRestrictions` 1 stays.
+- **Checked on the virtual PC (11 December 2026, Chromium 156):** under the new Web policy our extension starts (its
+  service worker runs); `chrome://extensions` stays blocked; a CRX offered by a site is not installed (no download at
+  all under the Web policy; "Blocked, unknown source" even with downloads and install sources allowed).
+- **Replaces:** the `ExtensionInstallBlocklist ["*"]` line of the Web policy (P219, 10 December 2026).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py` (`web_policy`, and the kiosk's
+  `chromium_policy` line as in #325); tests `test_thinclient_web.py`, `test_thinclient.py`; guide
+  `docs/guides/thin-clients.md` (section 7); register THINCLIENT-9. AI-assisted by Claude Code.
+
+### Thin client: no second ordinary browser window (P194, 11 December 2026)
+
+- **Why:** Ctrl+N opened a second, ordinary browser window with an address bar (only the allowed hosts opened in it).
+  Owner, told that the consent extension can close such windows while keeping the Desk's own: "block it".
+- **Decision (owner: "block it", go of 11 December 2026):** the kiosk's consent extension closes a new "normal" window
+  none of whose tabs a page opened (no opener tab), unless it is the only normal window. The Desk's own windows stay.
+  No new permission (the windows API needs none; the extension already has "tabs").
+- **Checked on the test VM:**
+  - What Chromium 156 reports:
+    - Ctrl+N: a "normal" window whose tab has no opener;
+    - `window.open` with a size (print view, sign-in): a "popup" window opened by the page;
+    - a `target=_blank` link, or `window.open` without a size: a tab in the same window, opened by the page;
+    - Ctrl+Shift+N: nothing (private windows are off).
+  - With the rule: Ctrl+N leaves no window; the Desk's pop-ups and links behave as before.
+- **Found at the same check (not changed here):** under the kiosk policy's `ExtensionInstallBlocklist ["*"]`,
+  Chromium 156 refuses to load the consent extension from the command line. Its log says "Loading of unpacked
+  extensions is disabled by the administrator". `ExtensionSettings` with "*" blocked and `ExtensionAllowedTypes` gave
+  the same refusal; the extension loaded only without the "*" entry. Settled the same day: see "Our own extensions
+  load again" below. The rule above was checked with the extension loading.
+- **Where:** `rootfs/usr/share/thinclient/consent-extension/background.js`; tests `tests/test_thinclient_consent.py`
+  (`KeyboardWindows`); register THINCLIENT-1; guide `docs/guides/thin-clients.md` section 4; SOP
+  `docs/sop/thin-client-image.md` (the try step); the module README. AI-assisted by Claude Code.
+
+### Our own extensions load again: the "no extensions" rule is replaced by BlockExternalExtensions (P194, 11 December 2026)
+
+- **Why:** with the kiosk policy's `ExtensionInstallBlocklist ["*"]`, Chromium 156 refuses every `--load-extension`,
+  our consent extension included ("Loading of unpacked extensions is disabled by the administrator"). So on thin clients
+  built until now, three things could not run: the support consent prompt (the gate failed closed: support was
+  refused, never shown without consent), the return to the Desk from a refused page, and the Ctrl+N rule. The same
+  refusal came with `ExtensionSettings` ("*" blocked, ours allowed) and with `ExtensionAllowedTypes`.
+- **Decision (owner: "go, remove the no-extn rule", 11 December 2026):** the kiosk's policy drops
+  `ExtensionInstallBlocklist ["*"]` and gets `BlockExternalExtensions`. No other extension can arrive:
+  - there is no store (every address outside the allowed hosts is blocked);
+  - the extensions page is blocked (`chrome://*` and `chrome://extensions` by name);
+  - Chromium refuses extension files from websites;
+  - the profile is empty at every start;
+  - extensions placed by other programs are refused (`BlockExternalExtensions`).
+  `DeveloperToolsAvailability` stays 2. Neither `ExtensionAllowedTypes` nor `ExtensionDeveloperModeSettings` is needed.
+- **Replaces:** the "no extensions" line of the kiosk's policy (P166, 2 December 2026; `ExtensionInstallBlocklist
+  ["*"]` with our consent extension allowed by identity, P194, 7 December 2026).
+- **Checked on the test VM** (container, Chromium 156.0.8078.129, the kiosk's rendered policy and flags):
+  - our consent extension's worker runs;
+  - a CRX file served by a page on an allowed address was fetched and left unconfirmed, and nothing was installed;
+  - an external-extension file in `/usr/share/chromium/extensions` was refused; without `BlockExternalExtensions` the
+    same file installed its extension (the control);
+  - the extensions page shows "This page is blocked".
+  - Under sway (the P219 compositor), the Desk's Ctrl+N had made a hidden 0x0 second window: once the extension loads,
+    the Ctrl+N rule closes it. Chromium reports it as a "normal" window whose tab is not listed yet, and the rule looks
+    again. The Desk's popups (print view, sign-in), links and `window.open` without a size stay (checked on X11).
+- **Where:** `tcsettings.chromium_policy`; tests `tests/test_thinclient.py`, `tests/test_thinclient_consent.py`;
+  register THINCLIENT-1 and THINCLIENT-3; guide `docs/guides/thin-clients.md` sections 4 and 5; SOP
+  `docs/sop/thin-client-image.md` (the try step); the module README. AI-assisted by Claude Code.
+
 ### Face captures approved only on the key phone and only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
 
 - **Why:** the phone app hides the approve button of a matched team capture until the project manager may see the
@@ -8064,3 +8416,214 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`; API.md, the custom-hr, notifications and mobile-push READMEs,
   `docs/guides/notifications-and-phone-alerts.md`; tests `tests/test_custom_hr_app_settings_site.py`,
   `tests/test_mail_alerts.py`, `tests/test_mobile_push.py`, `tests/test_native_bootstrap.py`. AI-assisted by Claude Code.
+
+### Thin client: a PC that already has it gets one choice, Upgrade, Remove or Cancel, from the stick, Windows and Linux (P218, 11 December 2026)
+
+- **Owner (11 December 2026):** "if i boot pc with this key and if that pc happens to have thinclient already, it can
+  compare the two and give a choice if the use wants to upgrade or remove the installed image and bring the
+  bootloader back to bootable state"; "when usb.key is run within windows or linux, it gives the same functionality";
+  "yes add it to the list", then "yes add all four, go" for the single-shot build.
+- **Decision:**
+  - **One screen in three places.** Started from the stick (both hidden-menu lines list a PC's existing setup), in
+    Windows (`install.cmd`) and in Linux (`linux/install-thinclient.sh`): "Installed: X · This stick (bundle): Y",
+    1 Upgrade, 2 Remove, 3 Cancel. Upgrade needs only the number (it keeps everything and falls back by itself); Remove
+    needs REMOVE typed; INSTALL stays typed for a new setup. `-Action Upgrade|Remove` (Windows) and `--upgrade` /
+    `--remove` (Linux) choose without asking; the stick passes its choice that way.
+  - **Upgrade** is the one already used by `install.cmd` (10 December 2026), now also in Linux and from the stick: the
+    new system into the slot not in use, each file checked, the boot files and the menu replaced, the boot entry put
+    first (made again if it was lost), the trial written last. The vault stays, so the PC's approval and saved Wi-Fi.
+    A setup that stopped part-way can only be removed; the same version offers nothing to upgrade.
+  - **Finding a setup from the stick:** every installer keeps a copy of its record on the PC's EFI partition
+    (`\EFI\thinclient-record\install.json`, with `origin`: stick, linux or windows); before this only setups from the
+    stick did. For setups made before: our boot files plus the TC_DATA ID in our menu, and for one made inside Windows,
+    Windows' own record read read-only (ntfs3) when C: is not BitLocker-locked. The disk and partition are the ones the
+    stick sees now; firmware entry numbers are taken only from Linux and stick records (Windows names its entries
+    otherwise; the scripts then find ours by its loader, `\EFI\thinclient\shimx64.efi`).
+  - **BitLocker:** the stick changes nothing on such a PC and sends the person to `install.cmd`, which suspends
+    BitLocker for one restart, as for a new setup.
+  - **A Windows setup removed from the stick** cannot grow C: or set Fast startup back (Windows is not running): its
+    space stays unallocated, and Windows' record is renamed `install.json.removed-from-stick` when the volume can be
+    written (ntfs3 refuses a hibernated or unclean one). `uninstall-thinclient.ps1` in Windows, or `install.cmd`
+    before anything else, then finishes: the task and Windows' copy of the entry removed, C: grown back to its old
+    size, Fast startup as it was.
+  - **TC_DATA is 4096 MB on a new desktop setup** (P222: room for two versions as the system grows; before 2048 MB).
+    Without a size given by hand, a disk or C: without room for it gets 2048 MB with a note. An upgrade makes a smaller
+    TC_DATA 4096 MB where that is safe: in Windows when it sits right after C: and C: can give the room, through C:
+    (its files copied and checked, TC_DATA deleted and made again larger, the files back and checked, the menu
+    naming the new partition at once; stages `regrow-copied`, `regrow-deleted`, `regrow-made` in the record, so a
+    stop part-way is picked up by running `install.cmd` again, and the uninstaller wipes a copy left on C:); in Linux
+    and from the stick only an ext4 TC_DATA into unallocated space right after it, at the same start and partition ID.
+    Otherwise it keeps its size and says so.
+- **Why:** one tool, wherever the person stands, for the three things that happen to a PC that already has the thin
+  client; the stick could already remove only its own setups, and Linux refused a second run. Upgrading keeps the
+  approval, so no administrator is needed for a new version.
+- **Replaces:** the stick's "Remove" for stick setups only and its refusal "the thin client is already on this disk";
+  `install.cmd` upgrading without asking; the Linux installer's refusal "already set up ... Run uninstall first"; the
+  2048 MB TC_DATA default on desktops.
+- **Costs and limits:**
+  - Growing TC_DATA in Windows moves its files through C: for a moment (C: needs that much free); a power cut between
+    the stages leaves the PC starting Windows only until `install.cmd` is run again (the files wait on C:).
+  - A Windows setup removed from the stick needs Windows afterwards to get C:'s space back.
+  - Not tried on a real Windows PC: the PowerShell is parse-checked and its logic test-read; the Linux and stick paths
+    are tried in the virtual PC (see the pull request).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-install`, `linux/install-thinclient.sh`
+  (`--upgrade`, `--remove`, `--record`), `linux/uninstall-thinclient.sh`, `windows/install-thinclient.ps1` (`-Action`),
+  `windows/uninstall-thinclient.ps1`, the Windows and Linux READMEs, the module README; SOP
+  `docs/sop/thin-client-image.md` ("Set a PC up from a stick", "Upgrade a PC that already has the thin client", "A
+  Linux PC"), guide `docs/guides/thin-clients.md`; tests `tests/test_thinclient_install.py` (`AlreadyOnThePC`,
+  `RecordHelpers`), `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin client: the stick also starts old BIOS PCs, and the system image is checked at every start (P221, 11 December 2026)
+
+- **Owner (11 December 2026):** an old office PC (Windows 7 on an MBR disk, 8 GB, Core 2 Duo E7500, TPM 1.2 switched
+  off) did not start from the stick: "its decent enough to run our kiosk so i want to take advantage of it". Offered
+  network boot again or a stick that also starts the BIOS way: "i like your idea". On the stick's protection: "can you
+  chk signatures when our thinclients start regardless its on bios or efi". The list with both: "yes add all four, go".
+- **Decision:** every stick carries GRUB's BIOS loader as well (partition 7 `TC_BIOS`, in the gap before partition 1,
+  so partitions 1 to 6 keep their numbers), reading the same menu and boot state; one image for every PC. A BIOS PC
+  runs from the stick; the stick does not install onto MBR disks. Every start, UEFI and BIOS, checks the slot's system
+  against the signed list the slot keeps (written by every update, and by `build_stick.sh --signed-list` into a new
+  stick's first slot) with the update keys built into the image; a slot that fails is not started (a trial gives way
+  at once, a good slot to the other one when it checks out, else the PC turns off).
+- **Why:** old PCs that run the kiosk well are kept in use without a boot server (network boot stays retired: it needs
+  a server on every branch's network and an approval at every start). Secure Boot checks the boot loader and the
+  kernel only, so before this nothing checked the start-up image or the system image at start, on any PC.
+- **Accepted by the owner (a known exception):** BIOS PCs start without Secure Boot, and on a PC without a TPM 2.0 the
+  stick's saved state is bound to the PC's hardware IDs, which is weaker than a TPM seal. The image check is the
+  partial cover; its checker is on the stick too, so a determined attacker with the stick in hand can replace both.
+  A seal that records what started (TPM 2.0 measured boot) is a later item.
+- **How:** GRUB's BIOS loader is written into the image by hand, as `grub-bios-setup` does on a real disk (the start
+  code's pointer to core.img at 0x5c, "the drive the BIOS started" at 0x64, the floppy check at 0x66; diskboot's list
+  of sectors), so the stick is still made without loop devices. The protective MBR's entry stays inactive, as the UEFI
+  specification wants; `--pmbr-active` makes a stick for an old BIOS that needs it. The check replaces live-boot's own
+  media check (`Verify_checksums`, which restarts the PC when it passes and is never used here).
+- **Alternatives:** network boot (retired 7 December 2026; see that entry); `grub-bios-setup` with a loop device
+  (needs a privileged container); dm-verity over the system image (no start-up cost, checked as it is read; needs a
+  hash tree in every update and a change to how live-boot mounts the image; a later option if the start-up cost
+  matters); a second stick image for BIOS PCs (two downloads, against "one stick image").
+- **Where (SOP, guide):** `docs/sop/thin-client-image.md` ("An old BIOS PC", the checks), `docs/guides/thin-clients.md`
+  (section 4, section 5), register THINCLIENT-11, `integrations/thinclient/README.md`.
+- **Wired into P222's boot sets (12 December 2026, owner's go of 11 December 2026):** the BIOS loader (core.img,
+  already carrying the list of its own sectors: start 35, loaded at segment 0x820) and grub's BIOS modules ride in
+  every update's `boot.tar` (`i386-pc/`), so an update that brings a newer GRUB refreshes the BIOS way too. At the
+  promotion of a boot set that started well, the modules go into `EFI/debian/i386-pc` (core.img's prefix, the one
+  place both sides now use), then core.img into partition 7, written whole and read back; the MBR's start code never
+  changes, since partition 7 always starts at sector 34. The first menu file finds TC_EFI on a BIOS start through
+  `$prefix` (GRUB's BIOS loader sets `$cmdpath` to the whole disk), then `$root`. On every start, BIOS and Secure Boot
+  off included, a new grub or MokManager must be signed by the new shim's own key before it goes in, since the same
+  stick may later start a UEFI PC; the firmware's db and dbx are checked only where Secure Boot is on.
+
+### Thin client: updates bring the boot files too, and new sticks have 2.5 GiB slots (P222, 11 December 2026)
+
+- **Owner (11 December 2026):** "we built so many iterations literally we're stuck in this eternal build loop. now that
+  you're keeping everything OTA compatible. do you think this could be our last build or you want to add something to
+  this build", then "yes add all four, go" (boot files by update, larger slots, spare signing keys, settings older thin
+  clients accept; the last two are separate parts of P222).
+- **Why:** shim, grub and the menu sit outside the slots, so before this they never changed after a stick was written
+  or a desktop installed. They will have to: Microsoft's 2011 UEFI CA, which signed the shim in use, expired in 2026 and
+  new PCs may trust only its 2023 CA; Debian revokes grub versions after flaws (SBAT); and a menu change meant writing
+  every stick again. And each 1.5 GiB slot already held about 1.4 GB (the system and the install bundle).
+- **Decision:**
+  - **The boot files are a set in each update:** `boot.tar` (Debian's signed `shimx64.efi`, `grubx64.efi` and
+    `mmx64.efi`, the stick's menu, the desktop's menu with its `@DATA_UUID@`, the stick's and the desktop's small first
+    menu file, a version and `SHA256SUMS`), named under "boot" in the signed list and kept in the slot the update
+    writes, like `install.tar`. The settings server serves it.
+  - **The menu is tried as a slot is:** the first menu file (the loader; `EFI/debian/grub.cfg` and `EFI/BOOT/grub.cfg`
+    on a stick, our `\EFI\debian\grub.cfg` on a desktop, still starting with the installers' mark) reads the menu from
+    `EFI/thinclient/boot/current/menu.cfg`. Once a version has started well, `thinclient-stick boot` (a timer seven
+    minutes after a start, only from the good slot with no trial) writes its menu to `next/` and sets `boot_trial` and
+    `boot_tries` (2). The loader counts the tries down and uses `next/`; the menu passes `tc_boot=next`; the good mark
+    then makes `next/` the `current/` and the set before `prev/`. Two starts without the good mark drop the trial,
+    `current/` is used again by itself, and the version is recorded in `boot_failed` and not tried again. No system
+    update starts while boot files are tried, and boot files are not staged while a slot trial runs.
+  - **shim, grub and MokManager only when this PC would start them:** no program older than the PC's SBAT level
+    (`SbatLevelRT`); with Secure Boot on, the new shim's Authenticode hash not in the PC's `dbx` and its signature from a
+    key in the PC's `db` (`sbverify`), grub and MokManager signed by the new shim's own Debian key (`.vendor_cert`).
+    Else they stay as they are, the menu still moves on, and the journal says why. After the good mark they are
+    swapped one by one (a new copy beside the old one, synced, renamed over it; shim last), the old ones kept in
+    `prev/`. The image adds Debian's `sbsigntool` for `sbverify` (advisories checked 11 December 2026: none in OSV for
+    Debian 13).
+  - **A stick or desktop from before P222:** its menu is its `grub.cfg`; the first run moves it to `current/` (version
+    `before-P222`) and writes the loader in its place, one small file at a time.
+  - **P221's BIOS loader:** a set that carries `i386-pc/core.img` writes it into the stick's BIOS boot partition and
+    grub's BIOS modules into `TC_EFI/boot/grub/i386-pc` at the same good mark (the hook in `thinclient-stick`).
+  - **Slots of 2.5 GiB on new sticks** (`--slot-mb`, 2560 by default, 1024 to 3072); the build refuses an image over
+    7300 MiB, so it fits an 8 GB stick.
+- **Costs and limits:**
+  - A stick has one first-stage file that firmware starts (`\EFI\BOOT\BOOTX64.EFI`): a new shim cannot be tried before
+    it is put in. A shim that passed the checks and still does not start on a PC can only be put right by writing the
+    stick again. On a desktop the firmware falls back to its next boot entry (Windows) and `install.cmd` repairs it.
+  - Sticks already written keep 1.5 GiB slots; when an update no longer fits they say "the idle slot is too small" and
+    are written again from a current image.
+  - The settings server's configuration changes at the release (`boot.tar` is served).
+- **Tried in the virtual PC** (11 December 2026, the test VM, OVMF with Secure Boot on and Microsoft's keys, an
+  image with 2.5 GiB slots): the stick starts and reaches the kiosk. A stick in the layout before P222 had its menu
+  moved to `current/` and the loader written; the new menu was staged, the next start came from it (`tc_boot=next`)
+  and made it current, and the start after that came from the new current set. A broken menu was tried twice, the
+  stick fell back by itself and logged "did not start on this PC: kept the boot files before them". **Defect found
+  and fixed:** shim names its `.vendor_cert` section through the COFF string table; the first version read no Debian
+  key and so kept every new grub (valid or not). **Run again with the fix** (12 December 2026, image 8d2676d): the
+  update changed grub to another Debian-signed build (2.12-9, SBAT grub 5) and the menu; the PC's own `db` and SBAT
+  level accepted it, it was staged with the menu, made current at the good mark (the old grub kept in `prev/`), and
+  the next start came from it with Secure Boot on. A changed grub was refused ("not signed by the new shim's key"),
+  the menu went on alone, failed twice, fell back, and was not tried again.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`boot`, the move to current in `good`,
+  `update`), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg`, `templates/stick-grub.cfg` and
+  `templates/desktop-grub.cfg` (`tc_boot=`), `build_stick.sh`, `stick_manifest.py`, `customize.sh`, `thinclient.py`
+  (`sbsigntool`), the `thinclient-stick-boot` units; `integrations/headscale/settings-nginx.conf`; SOP
+  `docs/sop/thin-client-image.md` (roll out), guide `docs/guides/thin-clients.md`, the module README, register
+  THINCLIENT-12, `docs/open-source.json`; tests `tests/test_thinclient_boot_files.py`. AI-assisted by Claude Code.
+
+### The Web app on thin clients, the Desk's side (P219, 10 December 2026)
+
+- **Why (owner):** thin clients need a few government sites beside the Desk. "Web" app on the Desk bar, like Mail and
+  Drive, opening a separate sandboxed browser window with tiles of the allowed sites, no address bar, no tabs, staying
+  open beside the Desk; files from Drive usable on the sites; downloads saved to the person's Drive; "at the logoff,
+  let the user get a notice saying his files in memory need to be stored"; "go, save straight away".
+- **Decision (owner: "go", 10 December 2026):** the thin client builds the window, its helper (`127.0.0.1:8768`) and
+  the switching; the Desk builds, against the agreed calls:
+  - a **Web** button at the end of the bar, only in a browser the thin client marked (`?thinclient=1`), only for people
+    Desk App Access allows (new application `Web`), and only while the helper answers. Its menu: open the web window,
+    one row per site, "Add a file from Drive…", and whether downloads wait to be saved;
+  - **"Add a file from Drive"**: a Desk dialog lists the person's spaces and folders and copies one file (at most
+    `handover_max_mb`) into the web browser's handover folder;
+  - **downloads saved straight away** into Drive, Personal, folder Downloads (never overwriting), on a timer
+    (`downloads_check_seconds`) and again each time the Desk comes to the front, because a browser slows the timers of a
+    page behind another window; a failed save stays unsaved and is tried again, waiting longer each time;
+  - **at sign-out, before anything else,** one more try to save what waits (at most 15 seconds), then the downloads
+    still not saved: "Save to my Drive → Downloads" (preselected),
+    "Delete them" (asked twice), "Stay signed in" (also Escape); then the web session ends as the sign-out goes ahead,
+    and also when the session ends elsewhere;
+  - every call to the helper carries the start's token (`X-Thinclient-Web-Token`, from `window.thinclientWebToken`
+    when the thin client set it) and no cookies.
+- **Choices made in building it:**
+  - **Drive through the Drive page, not a server method.** The server holds no person's Drive sign-in; the only server
+    credential (the photo store's account) cannot and must not reach personal spaces. The Drive page in the Desk
+    already acts with the person's own sign-in (P190's `save-download`), so it lists and reads files too. No new
+    server call reaches Drive; the permission check is Drive's own, for that person.
+  - **The mark is also a cookie.** Every sign-out sends `Clear-Site-Data: "storage"`, which empties localStorage, so
+    the agreed `localStorage['thinclient']` alone would be gone at the next sign-in from the website; the cookie
+    `cloud_thinclient` keeps it. The mark is kept through the sign-in redirect, and `?thinclient=0` removes it.
+  - **A menu under the button** rather than opening the window at once: the sites and "Add a file from Drive" need a
+    place, and the person's menu already works this way.
+  - **No idle sign-out:** the Desk has none, and downloads are saved as they come.
+- **Settings** (Desk Web Settings, System Manager): `downloads_check_seconds` 4 (2 to 60); `handover_max_mb` 100
+  (1 to 100, the thin client's own limit). Defaults: P190 looks every 4 seconds; 100 MB is what the thin client takes.
+- **Where:** guide `docs/guides/thin-client-web.md` (no manual step: the admin's choices are settings), the Desk guide
+  `docs/guides/desk-portal.md`; `erpnext_drive_integrations/www/place_holder.html` and `.py`,
+  `erpnext_drive_integrations/portal/web_app.py`, `cloud_integrations/doctype/desk_web_settings/`,
+  `desk_app_access_rule.json`, `portal/app_access.py`, `integrations/drive/workspace.js`; register DRIVE-7d; tests
+  `tests/test_desk_web_app.py`. AI-assisted by Claude Code.
+
+### The Desk calls the thin client's download helper only on thin clients (P190, 11 December 2026)
+
+- **Why:** the Desk's P190 block asked `127.0.0.1:8765` for downloads on every computer. On an office PC there is no
+  helper, and Chrome's local network protection asks the person whether the site may reach devices on their local
+  network: a confusing question with no right answer for them.
+- **Decision (owner, 11 December 2026):** the call is made only in a browser the thin client marked (`?thinclient=1`,
+  P219's mark, kept in `localStorage['thinclient']` and the cookie `cloud_thinclient`). Replaces "the helper does not
+  answer on other computers and nothing runs" (P190, 5 December 2026).
+- **Depends on** P219's mark (the Desk's side, pull request "P219: Web app on thin clients, the Desk's side"); released
+  with it.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P190"), guide `docs/guides/desk-portal.md`;
+  test `tests/test_desk_web_app.py` (`DownloadHelperOnlyOnThinClients`). AI-assisted by Claude Code.

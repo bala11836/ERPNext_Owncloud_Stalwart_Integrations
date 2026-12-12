@@ -2,7 +2,7 @@
 
 **Status:** in use for the trial (P166: the stick and the desktop option are built and tried in a virtual PC; no real
 office PC runs them yet; network boot was retired on 7 December 2026) · **Owner of this SOP:** operator ·
-**Last reviewed:** 7 December 2026
+**Last reviewed:** 10 December 2026 (P218: the stick is the one download and the installer)
 
 ## Purpose
 
@@ -13,12 +13,15 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 1. **A new image** is needed when Debian publishes a security fix for Chromium or the system, and when the profile
    changes (a printer's address, the Desk address). If nobody builds one, the PCs keep running an old browser.
 2. **Every image is tried before the PCs get it.** A broken image breaks every PC that installs it.
-3. **Rolling out and rolling back** is done by hand: publishing the signed update for the sticks, handing out a new
-   bundle for the desktops, and publishing the previous version again to go back.
+3. **Rolling out and rolling back** is done by hand: publishing the signed update for the sticks and desktops,
+   writing sticks, and publishing the previous version again to go back. The stick image is the one download (P218):
+   it carries the install bundle for office desktops on its TC_INSTALL drive.
 
 ## Who
 
-- **Operator:** builds, tries, publishes the update, writes sticks and bundles; approves a waiting stick; rolls back.
+- **Operator:** builds, tries, publishes the update, writes sticks; approves a waiting stick; rolls back.
+- **IT or the owner at a PC:** sets a PC up from a stick (its TC_INSTALL drive inside Windows or Linux, or the stick's
+  "Install on this PC"), or removes it.
 - **Owner:** gives the go for an update (it is a production change for the office's PCs); decides on any change of
   printers, browser rules or packages.
 - **Office staff:** report a PC that does not start or a printer that refuses jobs.
@@ -43,16 +46,32 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    Check `df` first; the build needs about 4 GB while it runs.
 3. Note the version it prints (`<date>-<commit>`), the sizes from `build-info.json`, and compare `packages.txt` with
    the previous version's (the `chromium` line must show the fixed version).
+4. **The compositor (P219):** look up `sway`, `swayidle`, `swaybg` and `wlroots` at
+   security-tracker.debian.org (source packages) and OSV (`Debian:13`) for the versions in `packages.txt`, and write
+   "advisories checked" with the date and versions in the release record. A high or critical issue open in what the
+   image ships waits for the owner's written decision. `packages.txt` must not list `xwayland` or `cage` (the build
+   stops if Xwayland is installed).
 
 ### 2. Try it
 
 1. Make the stick image of the version (`stick_in_container.sh --out <folder>/out --version <version>`; for a try, no
-   `--authkey-file`), build the same commit once more with the **test profile** (reserved addresses, `boot.serial_log`
-   true; see the private companion) if the profile differs, and run
+   `--authkey-file`; optional `--menu-seconds N` for installed desktops' menu, `--install-mb N` for TC_INSTALL). It
+   prints the **install bundle's fingerprint** (the SHA-256 of `SHA256SUMS`): write it in the release record, build the same commit once more with the **test profile** (reserved addresses, `boot.serial_log`
+   true, and `boot.software_render` true so sway draws with the processor in the virtual PC, which has no GPU; see the private companion) if the profile differs, and run
    `sudo integrations/thinclient/qemu_stick_test.sh --out <folder>/out --version <version>`. It starts a virtual PC
    with UEFI Secure Boot on (Microsoft keys enrolled, as a real PC ships); `--no-secure-boot` repeats it without.
 2. Pass when `summary.txt` shows the stick starting as a USB disk, the system loaded into memory, the kiosk started and
-   both printer queues listed, and `screen.png` shows the browser full-screen with no other window.
+   both printer queues listed, and `screen.png` shows the browser full-screen with no other window (and no bar).
+   `boot.software_render` is never set in a profile for real thin clients: the check refuses it without
+   `boot.serial_log`.
+   On the first PC with a new Chromium, also press Ctrl+H and Ctrl+J: each must show "This page is blocked"
+   (the browser's own pages, P194), and Ctrl+P must show the print preview with the page in it. Ctrl+N must open
+   no second window (it may flash and close), and the Desk's print view must still open. Our own extension must
+   load: a page outside the allowed hosts goes back to the Desk instead of "This page is blocked", and with
+   `boot.serial_log` the start-up shows no "Loading of unpacked extensions is disabled" line.
+   On a real thin client with the sign-in gate (the virtual PC is not on the private network), sign in and open the
+   Drive and the DMS from the Desk: both show their own pages, not "trouble connecting to the login service" or "The
+   connection is blocked … local network" (P193, 11 December 2026).
 3. Record the boot time, the sizes and the memory line (`thinclient report`) in the release record.
 4. Delete the test output and the build's large files once the version is published (the test VM's disk cleanup
    starts at 80 percent).
@@ -62,7 +81,11 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 1. **The sticks:** write `latest.json` and its signature for the version with
    `integrations/thinclient/stick_manifest.py --out <folder>/out --version <version> --gpg-key <key id>` (the private
    key stays with the operator; the public keyring is the profile's `update_keyring_b64`), and publish `latest.json`,
-   `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. A stick fetches the list, checks the
+   `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. The folder holds the three system files,
+   `install.tar` (written by `stick_in_container.sh`; P218) and `boot.tar` (the boot files; P222): the list names them
+   under "install" and "boot". A stick that has started the new version well refreshes its TC_INSTALL drive, then tries
+   the new menu and takes the new shim and grub if its PC would start them (images before P218 and P222 ignore the
+   entries they do not know). A stick fetches the list, checks the
    signature and the checksums, writes the idle slot, sets a trial of two tries and falls back to the good slot if the
    new system does not start.
    **Production** (owner, 9 December 2026: updates are on in every production image):
@@ -72,9 +95,9 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      an agent never runs that export.
    - **The address** is `https://<vpn host>/thinclient/updates` (the profile's `update_url`). The settings server
      (`integrations/headscale/settings.compose.yml`) serves it from the host folder `thinclient-updates/` next to
-     `thinclient-settings/`: `latest.json`, its signature, and per version only `vmlinuz`, `initrd.img` and
-     `filesystem.squashfs`; anything else is 404.
-   - **Publish:** copy the version folder (`<folder>/out/<version>/` with those three files) to the host's
+     `thinclient-settings/`: `latest.json`, its signature, and per version only `vmlinuz`, `initrd.img`,
+     `filesystem.squashfs`, `install.tar` (P218) and `boot.tar` (P222); anything else is 404.
+   - **Publish:** copy the version folder (`<folder>/out/<version>/` with those five files) to the host's
      `thinclient-updates/<version>/`, then on the host, as root,
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
@@ -83,10 +106,15 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    too"): a desktop set up with a bundle from 10 December 2026 on takes **the same published update as the sticks**,
    at the same times; it writes the idle slot's folder on its TC_DATA partition (`\live` or `\live-b`) and nothing
    else, and falls back the same way. Publishing the update (step 1) is the administrator's push for both. A desktop set
-   up before that runs the new bundle's `install.cmd` once ("Upgrade a desktop set up before", below); from then on it
-   takes the updates by itself.
+   up before that runs `install.cmd` from a current stick's TC_INSTALL drive once ("Upgrade a desktop set up before",
+   below); from then on it takes the updates by itself.
 3. Restart one PC and check: the Desk opens, sign-in with a passkey on a phone (QR code) works, a test page prints on
-   each printer.
+   each printer. **Boot files (P222):** when the version changes the boot files, restart that PC twice more after
+   about 10 minutes: the first restart tries the new menu, the second starts from it as the current one. Its journal
+   (`journalctl -u thinclient-stick-boot -u thinclient-stick-good`) says "boot files <version> are now the current
+   set", or why shim and grub were kept ("this PC's firmware would not start the new shim", "revoked on this PC"). A
+   PC whose new menu did not start shows "did not start on this PC" and keeps its boot files: record it and tell the
+   developers; nothing needs doing on the PC.
 4. The other sticks fetch it about 10 minutes after a start and every 6 hours after that, and run it from their next
    restart (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.
@@ -143,26 +171,112 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
     out; check that the PC really had that update (Windows Update history), approve, and record it with the device
     record. PCs bound by fingerprint (no TPM) are not affected.
 
+### Set a PC up from a stick (P218)
+
+The owner, 10 December 2026: "take out any working usb.key and use it to install efi image on any new pc ... even when
+a pc has an installed windows or a Linux os"; "we'll not have a separate efi folder for download now. i'll get just a
+usb stick image and thats it". **Any current stick is the installer.** Who: IT or the owner at the PC.
+
+1. **A PC with Windows:** start Windows, plug in the stick, open its **TC_INSTALL** drive and follow "On each desktop"
+   below from step 3 (`install.cmd`). Use this way on every PC with BitLocker and every PC without unallocated space:
+   it takes the room from C: and suspends BitLocker for one restart.
+2. **A PC with Linux:** start Linux, plug in the stick, open a terminal in its TC_INSTALL drive and follow "A Linux
+   PC" below.
+3. **A PC with no system, or with unallocated space** (a new PC, a spare disk): start the PC from the stick and **hold
+   Shift** (or press Esc) as it starts; the stick's menu shows. Choose **"Install on this PC"** (never the default: the
+   thin client is). A text screen lists the PC's disks and what it would do on each:
+   - a **blank disk**: a new GPT, an EFI partition (512 MB) and `TC_DATA` (4 GB; 2 GB when that is all the room, with
+     a note); the rest stays unallocated;
+   - a disk with an **EFI partition and 4 GB unallocated** (2 GB at least): `TC_DATA` in that space; the EFI partition
+     is used as it is;
+   - a disk where **the thin client already is** (whoever set it up): listed with its version and this stick's;
+     choosing it shows the choice in step 5;
+   - anything else (no room, BitLocker on any disk, an old BIOS layout): listed with the reason, never touched.
+     Nothing is ever shrunk or moved.
+   Type the disk's number, read what it will do, and type **INSTALL**. It checks the files against `SHA256SUMS`, shows
+   the bundle's fingerprint (compare it with the release record), writes `TC_DATA`, the boot files and the firmware
+   boot entry first, and keeps its record on the PC's EFI partition (`\EFI\thinclient-record\install.json`). Take the
+   stick out when it says so and press Enter: the PC restarts into the thin client.
+4. Then as for any new PC: the approval code on the screen, `approve-thinclient.sh 'CODE'`, the device record. Nothing
+   of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
+5. **A PC that already has the thin client** (owner, 11 December 2026), set up from a stick, inside Windows or inside
+   Linux: start from the stick, hold Shift, choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
+   pick the disk. The screen shows **"Installed: X · This stick: Y"** and **1 Upgrade, 2 Remove, 3 Cancel**:
+   - **Upgrade** (type 1): the new system goes into the slot not in use and is checked, the boot files and the menu are
+     replaced, the boot entry is put first, and the trial is written last. Restart: the new version starts; **no new
+     approval**; if it does not start twice, the version before starts again. A `TC_DATA` smaller than 4 GB grows when
+     the space right after it is unallocated (only one made by the stick or by Linux); otherwise it keeps its size and
+     says so.
+   - **Remove** (type 2, then **REMOVE**): the boot entry (and the old boot order, when the record has it), the boot
+     files and menu, and `TC_DATA`, wiped first (zeros over all of it up to 8 GB; the time depends on the disk); its
+     space stays unallocated. **A Windows setup** removed this way leaves C: as it is and Fast startup as it is: start
+     Windows, open the stick's TC_INSTALL drive and run `.\uninstall-thinclient.ps1` as administrator, which gives the
+     space back to C: and sets Fast startup back (or Disk Management: right-click C:, "Extend Volume").
+   - **Refused from the stick:** a PC with BitLocker (use `install.cmd` in Windows: the same choice), a setup whose
+     `TC_DATA` is not found (remove it inside its own system), the same version (nothing to upgrade), a setup that
+     stopped part-way (only Remove).
+   Delete the PC's node on the private network's server after a Remove.
+6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
+   Its wait and default line are the signed settings `boot_menu.seconds` (1 to 30, default 5) and `boot_menu.default`
+   (`thinclient` or `other`); change them in the private profile and sign the settings again (below). Set them only
+   once every thin client runs a P218 image (an older image refuses a file that carries them).
+
+**A stick without TC_INSTALL** (written before P218): after its first update to a P218 version it adds TC_INSTALL as
+partition 6 by itself when the stick has room after its last partition (a stick larger than the image). Without room,
+its journal says "install drive skipped" and it keeps working as before: write it once from a new image when it is
+needed as an installer. **A drive that says it is incomplete** (the installers refuse it, or the stick says
+"incomplete"): the stick is refreshing it after an update; start the stick normally and wait ten minutes.
+
+**Tried in the virtual PC** (11 December 2026, Secure Boot on): installing on a blank disk and next to a stand-in
+Windows, the refusals, removing, and the installed PC's menu with Windows and another Linux. **Not yet tried:** a real
+Windows Boot Manager, Windows reading TC_INSTALL read-only, a stick in use getting partition 6, and real PCs. To open
+the stick's menu in a virtual PC, press F4 (or Esc) repeatedly as it starts; Shift works on a real keyboard.
+
+### An old BIOS PC (P221)
+
+For a PC that starts the old way (BIOS, an MBR disk; for example Windows 7 on a PC from around 2010). Who: IT or the
+administrator. It needs at least 4 GB of memory.
+
+1. In the PC's BIOS setup (often F10, F2 or Del at power-on), put USB first in the boot order, save.
+2. Plug in a current stick and start the PC. The thin client starts from the stick, as on any PC; the stick stays in.
+   The PC's own system is untouched: hold Shift while the stick starts and choose "This PC's own system", or take the
+   stick out.
+3. The first start shows a code: approve it as for any new stick (step 8 of "A USB stick that joins the private
+   network"). Record the PC with the device record, with "BIOS" in its notes.
+4. Check the support report after the first start: `start: BIOS`, `vault lock:` (a TPM 2.0 seal or the hardware IDs),
+   and the image check in `system:` ("verified" or "unverified" at the first start, "verified" after it).
+
+When it goes wrong:
+- **The PC does not start from the stick** (it goes to its own system, or "no bootable device"): check the boot
+  order; some old BIOSes list a USB stick as a hard disk ("USB HDD"). Some want an active partition entry: make that
+  PC's stick with `--pmbr-active` (stick_in_container.sh) and try again. Do not use such a stick on UEFI PCs.
+- **"Image check … was not started"** on the screen and the PC turns off: the stick was changed or damaged. Write
+  it again from the current download, and tell the administrator (a stick changed by someone is an incident).
+- **A black screen after the start** on old graphics: set `boot.software_render` in the deployment profile for that
+  stick's image (the screen is then drawn without the graphics chip).
+
 ### Office desktop without a stick (P195)
 
 The owner, 7 December 2026: set the thin client up on the office's Windows desktops themselves, so no stick is
-needed. The desktop keeps Windows; a menu at start offers "Thin client" (starts after a few seconds) and "Windows".
+needed. The desktop keeps Windows; a menu at start offers "Thin client" (starts after a few seconds), "Windows" and
+any other system the PC has (P218: found at each start).
 
 **Why this way:** the system file (about 470 MB) does not fit the EFI partition (100 to 260 MB). A folder on C: was
 the other choice, but C: is usually BitLocker-encrypted and nothing outside Windows can read it. So the installer
-takes 2 GB from the end of C: for **one FAT32 partition, label `TC_DATA`**. It holds the kernel, start-up image,
+takes 4 GB (2 GB before 11 December 2026, P222) from the end of C: for **one FAT32 partition, label `TC_DATA`**. It holds the kernel, start-up image,
 system image and the node's vault file, and has no drive letter. Only the small signed boot files go on the EFI
 partition. One partition is also the simplest to remove.
 
-**Build the bundle** (operator, on the build host): build the image as in step 1 with the office profile, then
-`sudo integrations/thinclient/desktop_in_container.sh --out OUT --version VERSION` (optional `--menu-seconds N`,
-default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to a USB stick or a share. It holds
-**no key**: each desktop's first join is approved by an administrator.
+**The bundle is on every stick** (P218, 10 December 2026; **replaces** the separate download, P195): the stick image
+from `stick_in_container.sh` carries it on its TC_INSTALL drive, which Windows shows as a drive (read-only). The
+menu's wait is `--menu-seconds N` there (default 5, 1 to 30) until the signed `boot_menu.seconds` says otherwise. It
+holds **no key**: each desktop's first join is approved by an administrator.
 
 **On each desktop** (owner or IT, signed in to Windows as an administrator):
 1. Back up anything important. Have the PC's **BitLocker recovery key** at hand (the Microsoft account, or IT's
    record). Note whether **Secure Boot** is on.
-2. Copy the bundle folder to the PC (or open it from the USB stick).
+2. Plug in a current stick and open its TC_INSTALL drive (or a copy of that folder). Take the stick out before the
+   restart in step 4.
 3. Start **PowerShell as administrator**, go to the folder, and run
    `Set-ExecutionPolicy -Scope Process Bypass`, then `.\install-thinclient.ps1`. It checks first (UEFI, the bundle's
    checksums, room on C:, no other Linux on the PC) and changes nothing if a check fails.
@@ -199,13 +313,22 @@ default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to
 - **No room to shrink C:** the script stops before any change. Free space or run Disk Cleanup, then try again.
 
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
-the entry, the task, the boot files and `TC_DATA`, and gives the space back to C:. Then delete the PC's node on the
-private network's server.
+the entry, the task and the boot files, wipes `TC_DATA` inside its own volume (each file overwritten with zeros and
+deleted, then Windows' `cipher /w` over its free space, a few minutes; P218, 11 December 2026), deletes it and gives the
+space back to C:. It says how much it wiped. **If the wipe fails**, it stops before deleting `TC_DATA` and says so;
+nothing of `TC_DATA` or C: has changed: run `.\uninstall-thinclient.ps1` again, or tell IT. Then delete the PC's node on
+the private network's server.
 
 **Upgrade a desktop set up before** (owner, 10 December 2026: "allow upgrading to the new image if it already has
 earlier efi image"). Who: the owner or IT, signed in to Windows as an administrator.
-1. Copy the new bundle to the PC and run its `install.cmd` as administrator, as for a new desktop. On a PC already set
-   up it does not refuse any more: it checks the bundle and the record (`C:\ProgramData\ThinClient\install.json`), then
+1. Plug in a current stick and run `install.cmd` from its TC_INSTALL drive as administrator, as for a new desktop. On a PC already set
+   up it shows **"Installed: X · This bundle: Y"** and **1 Upgrade, 2 Remove, 3 Cancel** (owner, 11 December 2026;
+   before, it upgraded without asking). Remove asks for **REMOVE** typed and runs `uninstall-thinclient.ps1`. For
+   Upgrade it checks the bundle and the record (`C:\ProgramData\ThinClient\install.json`), then
+   - makes `TC_DATA` 4 GB first when it is smaller, sits right after C: and C: can give the room (P222): its files go
+     to C: and are checked, `TC_DATA` is made again larger, the files go back and are checked, and the menu names the
+     new partition at once. If it stops part-way, run `install.cmd` again and choose Upgrade: it picks up where it
+     stopped (the files wait in `C:\ProgramData\ThinClient\regrow`). When it cannot, it says why and keeps the size;
    - gives `TC_DATA` a drive letter for a moment and checks its label;
    - copies the new system into the slot not in use (`\live-b` on a PC set up before the slots, whose system is in
      `\live`), checks each file against the bundle, and leaves the vault, the settings and the Wi-Fi note alone;
@@ -213,11 +336,15 @@ earlier efi image"). Who: the owner or IT, signed in to Windows as an administra
    - last, writes the trial into `TC_DATA\grubenv`. Until that step, the PC still starts the version it had.
 2. Restart. The new version starts; **no new approval** (the vault is kept). If it does not start twice, the PC goes
    back to the version before by itself.
-3. A setup that stopped part-way is not upgraded: run `.\uninstall-thinclient.ps1`, then `install.cmd`.
-4. If the script says TC_DATA has no room for a second version, run `.\uninstall-thinclient.ps1`, then `install.cmd`
-   with a larger partition (by hand: `.\install-thinclient.ps1 -PartitionMB 3072 -SumsSha256 <fingerprint>`). The PC
-   then needs a new approval.
-5. Record the PC, the versions before and after, and the date with the device record.
+3. A setup that stopped part-way is not upgraded: choose Remove (or run `.\uninstall-thinclient.ps1`), then
+   `install.cmd`.
+4. If the script says TC_DATA has no room for a second version, free space on C: and run `install.cmd` again (an
+   upgrade makes it 4 GB when C: can give the room), or remove it and set it up again (4 GB by default). A new setup
+   needs a new approval.
+5. **A setup removed with the stick** (no Windows running, so C: and Fast startup were left as they were): run
+   `.\uninstall-thinclient.ps1` from the stick's TC_INSTALL drive as administrator, or `install.cmd`, which does it
+   first. It gives the space back to C:, sets Fast startup back, and removes the scheduled task.
+6. Record the PC, the versions before and after, and the date with the device record.
 
 **A stick plugged into a desktop:** harmless since 10 December 2026. The menu and the system find the desktop's own
 `TC_DATA` by its ID and never use the stick's partitions. On a desktop set up before, a plugged-in stick could make the
@@ -227,15 +354,16 @@ menu stop with "error: file `/live/vmlinuz` not found": take the stick out and r
 
 The owner, 7 December 2026: "in the uefi boot, pl add instructions for linux systems too". The same bundle carries
 `linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh` and `linux/README.txt`. The steps mirror Windows, with
-one difference: **the script never shrinks, resizes or moves a partition.** It makes `TC_DATA` (ext4, 2 GB by
-default) only in space that is already unallocated, because shrinking a mounted Linux file system (ext4, LVM, LUKS,
+one difference: **the script never shrinks or moves a partition.** It makes `TC_DATA` (ext4, 4 GB by default
+since P222; 2 GB when that is all the room) only in space that is already unallocated (and an upgrade grows it only
+into unallocated space right after it), because shrinking a mounted Linux file system (ext4, LVM, LUKS,
 btrfs) from a running system is not safe. A PC that runs **Debian** itself is refused (its own `EFI/debian/grub.cfg`
 is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint and others are fine.
 
 **On each Linux PC** (IT, with `sudo`):
 1. Back up anything important. Check the PC starts in UEFI mode (`/sys/firmware/efi` exists) and has `sgdisk`,
    `efibootmgr` and `mkfs.ext4` (Debian or Ubuntu: `apt install gdisk efibootmgr e2fsprogs`).
-2. Copy the bundle folder to the PC and open a terminal in it. Run
+2. Plug in a current stick and open a terminal in its TC_INSTALL drive (or a copy of it). Run
    `sudo bash linux/install-thinclient.sh --dry-run --sums-sha256 <the value from the release record>`. It runs every
    check and prints every step it would take, and changes nothing.
 3. **No free space:** the dry run says so and stops. Start the PC from a live USB stick with GParted (GParted Live,
@@ -245,8 +373,8 @@ is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint a
 4. Run it for real: `sudo bash linux/install-thinclient.sh --sums-sha256 <value>`. It:
    - makes `TC_DATA` in the free space (GPT attributes 62 and 63 set, as on Windows: hidden, no automount) and copies
      the system and an empty vault file to it;
-   - copies the boot files to `EFI/thinclient` and the menu to `EFI/debian/grub.cfg`; the menu's second entry starts
-     the PC's own Linux (the loader of the first boot entry before the setup), and Windows too when the PC has it;
+   - copies the boot files to `EFI/thinclient` and the menu to `EFI/debian/grub.cfg`; the menu finds the PC's own
+     Linux, Windows and any other system at each start (P218; before, the setup wrote one line for the PC's Linux);
    - adds the "Thin client" boot entry first, the old boot order after it (`efibootmgr`);
    - enables `thinclient-bootorder.service`, which puts the entry first again when Linux starts, if a system update
      (`grub-install`) moved it.
@@ -255,11 +383,20 @@ is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint a
    the error. It keeps a copy of the uninstall script in `/var/lib/thinclient/`.
 5. Restart, then as for Windows: the menu, the approval code, `approve-thinclient.sh 'CODE'`, the device record.
 
-**Undo:** start Linux from the menu ("This PC's system"), then `sudo bash /var/lib/thinclient/uninstall-thinclient.sh`
+**Upgrade or remove later** (owner, 11 December 2026): run `sudo bash linux/install-thinclient.sh` again from a
+current stick's TC_INSTALL drive. It shows "Installed: X · This bundle: Y" and 1 Upgrade, 2 Remove (REMOVE typed),
+3 Cancel (`--upgrade` or `--remove` choose without asking). Upgrade writes the new version into the slot not in use,
+replaces the boot files and the menu, puts the boot entry first and writes the trial last; a `TC_DATA` smaller than
+4096 MB grows when the space right after it is unallocated. No new approval. A new setup gets 4096 MB (2048 MB when
+that is all the room, with a note).
+
+**Undo:** start Linux from the menu, then `sudo bash /var/lib/thinclient/uninstall-thinclient.sh`
 (`--dry-run` first to see what it does). It reads the record and undoes only what the setup reached: the boot entry
 (only the recorded one, and only if it points at `EFI\thinclient\shimx64.efi`) and the old boot order, the service,
 the boot files, and `TC_DATA` (only the recorded partition number at the recorded start sector, and only if its label
-is `TC_DATA` or empty). The space stays unallocated; grow a partition back with GParted from a live stick if wanted.
+is `TC_DATA` or empty), which is wiped before it is deleted (P218: zeros over all of it up to 8 GB; above that each
+file overwritten and deleted, then its first and last 64 MB zeroed; it says how much). The space stays unallocated;
+grow a partition back with GParted from a live stick if wanted.
 Then delete the PC's node on the private network's server.
 
 **Tried:** the dry run on the test VM (Ubuntu, UEFI): with no free space it stops with the message above; with free
@@ -334,8 +471,9 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
    45 seconds). **If it asks again at every start:** read `wifi-start.log` on the stick's data partition (TC_DATA,
    on any computer) and give its last lines to the administrator: it says whether the vault was open, how many
    networks were put back, and whether the network came up. It never holds a password.
-10. **Office desktop bundle:** right-click `install.cmd`, "Run as administrator". It passes the build's fingerprint
-   (printed by `build_desktop.sh`, written in the release record); compare the printed fingerprint with the record.
+10. **Office desktop, from the stick's TC_INSTALL drive:** right-click `install.cmd`, "Run as administrator". It passes
+   the build's fingerprint (printed by `stick_in_container.sh`, written in the release record); compare the printed
+   fingerprint with the record.
 
 ### Support with the person's consent (P194)
 
@@ -360,10 +498,16 @@ replaces that node's last one. It holds no password, no Wi-Fi network name, no s
 (masked). If the node has not joined yet at the four-minute mark, the report waits for it up to 10 minutes.
 
 **Phone sign-in finds no Bluetooth** (the browser asks "Turn on Bluetooth?" and cannot): read the report's Bluetooth
-section. "adapter: none" with a wireless USB device listed and a failed firmware line: the image lacks that chip's
-firmware (a work item). "radio switch: bluetooth ... soft on": switched off by software (the PC's own Bluetooth
-setting or airplane mode in Windows, kept by the firmware); "hard on": a key or the firmware setup blocks it.
-"Powered: no" with no block: BlueZ did not switch it on. Meanwhile a USB Bluetooth adapter works.
+section, starting with its `state:` line.
+- "no adapter", with a wireless USB device listed and a failed firmware line: the image lacks that chip's firmware (a
+  work item).
+- "blocked in hardware" ("hard on"): a key (often Fn plus the airplane key), a switch, or Bluetooth turned off in the
+  PC's firmware setup. Lift it there; software cannot.
+- "blocked by software" ("soft on"): since P205 the start step lifts this by itself; when it stays, read the
+  `thinclient-bluetooth-on@rfkillN` lines in the services section and open a work item with the report.
+- "not powered": no block, but BlueZ did not switch the adapter on. Restart the thin client once; if it stays, open a
+  work item with the report.
+Meanwhile a USB Bluetooth adapter works.
 
 **Set up on the server** (operator, once, at the release that brings it):
 1. Make the folder next to `thinclient-settings/`: `thinclient-reports/` with a `.incoming/` folder inside, both owned
@@ -378,22 +522,52 @@ the one `headscale nodes list` shows. A thin client that has not joined, or has 
 
 **Turn it off:** set `support.report_minutes` to 0 in the profile and sign the settings again.
 
+### The Web app's sites (P219)
+
+**Who:** the operator, after the owner's written approval of each site or domain. **When:** a site is added, changed
+or removed.
+
+1. **Only approved domains.** The owner approves every domain by name (the first list: the income tax, GST and e-way
+   bill portals with their subdomains). Other addresses the three sites need (their login, captcha and payment pages)
+   are added with the owner's approval, by an over-the-air settings update (steps 3 and 4). Record the approval in the
+   private records with the date.
+2. **Every thin client has an image with P219 first.** An image built before P219 refuses a settings file with a `web`
+   group and keeps its last good copy; check the fleet's image versions before signing a file with sites.
+3. **Edit `web.sites` in the private profile** (`id`, `name`, `url`, `hosts`, optional `icon` as a `data:image/...`
+   address), run `thinclient.py check`, then sign and publish the settings file as in "The signed settings file". The
+   check refuses addresses, private names and the Desk's own domains.
+4. **Check on one thin client:** the Desk shows "Web"; the tile opens the site; a page outside the list shows "blocked
+   by administrator" and goes back. A changed list applies at the next start of the Web app, never to an open Web
+   window.
+5. **Removing a site:** take it out of `web.sites` and sign again; to switch the Web app off, empty the list.
+6. **Tell the users what stays on a normal PC** (owner, 11 December 2026): filing with a digital signature (DSC). A USB
+   token and its signer program cannot work on a thin client; thin clients file with Aadhaar OTP or EVC. Files reach
+   a thin client through Drive (the department's space), never from an SMB share or the office network.
+
+If it goes wrong: a thin client that keeps an old list has an older image or did not accept the file (the support
+report shows the refusal); a site that breaks inside the Web app (a payment page in a frame, a third-party captcha)
+needs another domain, which goes back to step 1.
+
 ### Roll back
 
 Publish the previous version's `latest.json` again (step 3.1 with the old version, signed again) and restart the PCs; a
 stick whose new slot did not start has already fallen back to its good slot by itself. A desktop goes back by
-installing the previous bundle. Record it.
+itself the same way; by hand, run `install.cmd` from a stick of the previous version. Record it.
 
 ## Checks
 
 - The published folder holds `latest.json`, its signature and the version folders only, and `latest.json` lists the
   checksums of the files in the version folder.
 - The previous version is still published.
+- The stick was made with `--signed-list` (the release's signed list), so its first start says "Image check, slot A:
+  verified" on the console and in the support report (P221).
+- A stick in a BIOS virtual PC (`qemu_stick_test.sh --bios --cpu Penryn`) starts the kiosk (P221).
 
 ## Record
 
 The release record in the operations repository: version, commit, Debian snapshot, `chromium` version, sizes, boot
-time, memory, the test results, who gave the go, and the previous version (the way back).
+time, memory, the test results, who gave the go, the previous version (the way back), and the install bundle's
+fingerprint (P218: the SHA-256 of `SHA256SUMS` on the stick's TC_INSTALL drive).
 
 ## When it goes wrong: a PC will not start
 
@@ -406,11 +580,13 @@ every message, including the kiosk's own errors. Photograph the screen where it 
 |---|---|---|
 | The PC's own "no boot device" message, or Windows starts instead | The stick is not first in the firmware's boot order (or is damaged); on a desktop, the "Thin client" boot entry is missing | Put the USB device first in the firmware; on a desktop, restart once (the startup task `ThinClientBootOrder` puts the entry first again); write the stick again if it is damaged. |
 | Kernel messages, then "Unable to find a live file system" or a busybox prompt `(initramfs)` | The start-up image did not find the system slot (a USB or disk driver missing, the stick damaged or the slot empty) | Try another USB port (a USB 2.0 port is often better); grub falls back to the good slot after two failed tries on its own; write the stick again. A PC model whose stick or disk is not seen needs a driver in `STICK_MODULES`: tell the owner. |
-| A black screen with a mouse pointer, or the browser restarting | The browser cannot start (graphics) | Try `display_scale` or another PC; a test boot with `boot.serial_log` true shows the reason on a serial cable. |
+| A black screen with a mouse pointer, or the browser restarting | The browser or sway cannot start (graphics) | Try `display_scale` or another PC; a test boot with `boot.serial_log` true shows the reason on a serial cable (sway's "Could not initialize renderer" means the graphics driver: tell the owner, with the PC model). |
 | The browser's "This site can't be reached" | Network, DNS or time | Check the office network; wait a minute (the clock); the address is in the private profile. |
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
+| "This page is blocked" after Ctrl+H, Ctrl+J or another browser shortcut | Intended: the browser's own pages are blocked (P194, 11 December 2026) | Nothing to do; Alt+F4 closes the blocked page's window (if it was the only one, the kiosk starts again on the Desk). If printing shows "Loading preview" for ever, tell the owner: the print pages may have been renamed in a new Chromium. |
 | "error: file `/live/vmlinuz` not found" on a desktop | A desktop set up before 10 December 2026 found a plugged-in stick's TC_DATA | Take the stick out and restart; then upgrade the desktop ("Upgrade a desktop set up before"). |
-| A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address | Update the thin client (the update or a new stick). |
+| A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address. On an image of 10 or 11 December: the same, for the Drive shown in the Desk's frame | Update the thin client (the update or a new stick). |
+| "The connection is blocked because it was initiated by a public page to connect to devices or servers on your local network" (the DMS in the Desk) | An image before the P193 fix of 11 December 2026: the Desk's frame was not allowed to reach the gate's private address | Update the thin client (the update or a new stick). |
 | A printer "has not answered yet" | The printer was asleep or off at start-up | Switch it on; the PC tries again every `printer_retry_seconds`. If it never works, check the printer's address (DHCP reservation) and that IPP is on in its settings. |
 
 If several PCs fail after an update, **roll back first**, then look for the cause.

@@ -10,12 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Part
 import com.example.erp.core.SignupChecks
@@ -149,17 +146,3 @@ private fun RequestCard(item: SignupItem, now: LocalDateTime, selected: Boolean,
         }
     }
 }
-
-/** The admin's note under the Admin group (AD0): what is done on a computer. Recessed, no shadow, no chevron, no button: nothing to tap. */
-@Composable
-internal fun ComputerNote() {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = Look.Track, contentColor = Look.Muted, border = BorderStroke(Look.LineWidth, Look.Line)) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_computer), contentDescription = null, modifier = Modifier.size(22.dp), tint = Look.Muted)
-            Text(COMPUTER_NOTE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-        }
-    }
-}
-
-/** The admin's jobs that stay on a computer (plan of 6 Dec, section 2). */
-internal const val COMPUTER_NOTE = "Done on a computer: users and roles, sites and teams, settings, receivers (add or remove)."

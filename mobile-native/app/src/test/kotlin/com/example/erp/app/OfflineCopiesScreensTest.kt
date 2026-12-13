@@ -422,7 +422,7 @@ class OfflineCopiesScreensTest {
 
     @Test
     fun hrBalancesRequestsAndHolidaysButNeverPayslips() {
-        val hr = ServerHr(reader) { true }
+        val hr = ServerHr(reader)
         show { ServerHrScreen(hr, onLeave = {}, settings = AppSettings.DEFAULTS) }
         shown("Casual Leave")
         tap("Payslips")

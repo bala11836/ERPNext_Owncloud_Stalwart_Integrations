@@ -9,6 +9,8 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.BackgroundSend
 import com.example.erp.core.LateSave
 import com.example.erp.core.NewTask
+import com.example.erp.core.LeaveForm
+import com.example.erp.core.MyHr
 import com.example.erp.core.Outbox
 import com.example.erp.core.Palettes
 import com.example.erp.core.Pending
@@ -26,6 +28,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -535,6 +538,193 @@ class OutboxStoreTest {
         assertTrue(store().told.single().ok)
     }
 
+    /** C51 (P237): a leave request without signal is kept as a late save, its time inside `payload`, sent once later. */
+    @Test
+    fun c51_aLeaveRequestWithoutSignalIsKeptAndSentWithItsTime() {
+        store().keepClock(-3)
+        val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        val form = LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2))
+        val answer = hr.ask(form, "req-0000000000000010", "EMP-A")
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), answer)
+        val kept = store().waiting.single()
+        assertEquals(MyHr.APPLY, kept.method)
+        assertEquals("Leave request: Casual Leave, 2 Dec 2026", kept.what)
+        assertEquals(7 * Outbox.ONE_DAY_MS, kept.limitMs)
+        val payload = org.json.JSONObject(kept.args["payload"]!!)
+        assertEquals("req-0000000000000010", payload.getString("request_id"))
+        assertEquals(-3, payload.getInt("clock_offset_s"))
+        assertEquals(Outbox.lateFields(T0, java.time.ZoneId.systemDefault(), -3)["made_at"], payload.getString("made_at"))
+        // Asked again from the screen: kept already, nothing sent twice.
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(form, "req-0000000000000010", "EMP-A"))
+        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9", "status" to "Open")))
+        flush(store(), back)
+        assertEquals(listOf(Requests.STATUS, MyHr.APPLY), back.calls.map { it.first })
+        assertEquals("exactly what was kept", kept.args, back.calls.last().second)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
+    /** C51: Frappe HR's own refusal of a kept request (no code) is final and told in its words, never tried again. */
+    @Test
+    fun c51_aKeptLeaveRefusedByFrappeHrIsToldOnce() {
+        store().keepClock(0)
+        val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        hr.ask(LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2)), "req-0000000000000011", "EMP-A")
+        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(417, "Not enough leave balance for Casual Leave.", frappe = true))
+        flush(store(), back)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().sentence.contains("Not enough leave balance for Casual Leave."))
+    }
+
+    /** b110 (Opus): a gateway's 404 or 403 page, or a code-less 409, never clears a kept leave request: it waits. */
+    @Test
+    fun c51_aGatewaysPageOrACodelessConflictKeepsTheLeaveRequest() {
+        store().keepClock(0)
+        val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        hr.ask(LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2)), "req-0000000000000012", "EMP-A")
+        for (page in listOf(Reply.Answer(404), Reply.Answer(403), Reply.Answer(409, "Conflict"), Reply.Answer(400), Reply.Answer(413))) {
+            flush(store(), Server(Requests.STATUS to notReceived, MyHr.APPLY to page))
+            assertEquals("$page keeps it", 1, store().waiting.size)
+        }
+        // A leave item never goes with the send-only token (no late signature kind for leave).
+        store().waiting.single().let { assertFalse(BackgroundSend.may(it, it.user)) }
+    }
+
+    private val dec2 = LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2))
+
+    /** Opus recheck (MD 9 Dec): an app stopped mid-send: at the next start the sealed request goes by itself, same ID. */
+    @Test
+    fun c51_anAppStoppedMidSendSendsTheSameRequestByItself() {
+        store().keepClock(-3)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        val first = ServerHr(Server(), dying, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
+        assertThrows(AssertionError::class.java) { first.ask(dec2, "req-0000000000000013", "EMP-A") }
+        assertTrue("sealed before it left", sealed!!.contains("req-0000000000000013"))
+        assertTrue(store().waiting.isEmpty())
+        // The next start: no tap, no screen.
+        val again = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 + 60_000 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
+        assertTrue(again.adoptUnsent())
+        assertNull("the sealed copy goes", sealed)
+        val kept = store().waiting.single()
+        assertTrue("it may have arrived: asked first", kept.tried)
+        assertEquals(T0, kept.madeAt)
+        assertEquals(7 * Outbox.ONE_DAY_MS, kept.limitMs)
+        val payload = org.json.JSONObject(kept.args["payload"]!!)
+        assertEquals("req-0000000000000013", payload.getString("request_id"))
+        assertEquals(Outbox.lateFields(T0, java.time.ZoneId.systemDefault(), -3)["made_at"], payload.getString("made_at"))
+        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9", "status" to "Open")))
+        flush(store(), back)
+        assertEquals(listOf(Requests.STATUS, MyHr.APPLY), back.calls.map { it.first })
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    private fun hrWith(sealed: () -> String?, save: (String?) -> Unit, writer: Transport = Server()) =
+        ServerHr(Server(), writer, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = sealed, saveDraft = { save(it); true })
+
+    /** Second recheck: a send on its way is never adopted by the outbox's thread; once it ends, it may be. */
+    @Test
+    fun c51_adoptNeverTakesASendOnItsWay() {
+        store().keepClock(0)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000018", "EMP-A") }
+        ServerHr.InFlight.ids += "req-0000000000000018"
+        try {
+            assertFalse("still on its way", hrWith({ sealed }, { sealed = it }).adoptUnsent())
+            assertTrue(store().waiting.isEmpty())
+            assertNotNull(sealed)
+        } finally {
+            ServerHr.InFlight.ids -= "req-0000000000000018"
+        }
+        val hr = hrWith({ sealed }, { sealed = it })
+        assertFalse(hr.keptAlready("req-0000000000000018"))
+        assertTrue(hr.adoptUnsent())
+        assertEquals(1, store().waiting.size)
+        // HR's page then shows "kept, sends by itself" with no Try again or Discard (ServerHr's FORM page).
+        assertTrue(hr.keptAlready("req-0000000000000018"))
+        assertNull(hr.unsent("EMP-A"))
+    }
+
+    /** Second recheck: another account's sealed request is never adopted; one sealed on an untrusted clock neither. */
+    @Test
+    fun c51_otherAccountOrUntrustedClockIsNotAdopted() {
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        store().keepClock(-3)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        // The clock changed since the last start answer: sealed without an offset.
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 3_600_000, 50_000 + 60_000, 3) }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000019", "EMP-A") }
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        assertFalse("never today's offset for a time taken on an untrusted clock", hrWith({ sealed }, { sealed = it }).adoptUnsent())
+        assertNotNull("left for Try again or Discard", sealed)
+        // Another account's.
+        val other = org.json.JSONObject(sealed!!).put("account", "someone@example.com").put("offset_s", 0).toString()
+        var otherSealed: String? = other
+        assertFalse(hrWith({ otherSealed }, { otherSealed = it }).adoptUnsent())
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** Second recheck: a sealed copy from before the recheck (no employee or time) is dropped on read. */
+    @Test
+    fun c51_anOldSealedCopyIsDropped() {
+        store().keepClock(0)
+        var sealed: String? = """{"user": "EMP-A", "request_id": "req-0000000000000020", "leave_type": "Casual Leave", "from_date": "2026-12-02", "to_date": "2026-12-02"}"""
+        val hr = hrWith({ sealed }, { sealed = it })
+        assertFalse(hr.adoptUnsent())
+        assertNull(sealed)
+        assertNull(hr.unsent("EMP-A"))
+    }
+
+    /** Second recheck: "Failed to get method" for a kept request is told as the off sentence, never the raw words. */
+    @Test
+    fun c51_aKeptRequestOnAServerWithoutTheCallIsToldAsOff() {
+        store().keepClock(0)
+        hrWith({ null }, {}).ask(dec2, "req-0000000000000021", "EMP-A")
+        flush(store(), Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(417, "Failed to get method for command erpnext_drive_integrations.custom_hr.api.leave_apply with No module named x", frappe = true)))
+        assertTrue(store().waiting.isEmpty())
+        val told = store().told.single().sentence
+        assertTrue(told, told.endsWith(com.example.erp.core.LeaveSend.OFF))
+        assertFalse(told.contains("Failed to get method"))
+    }
+
+    /** Opus recheck: `in_progress` is kept and asked again by itself, as the outbox does; asked again: the sealed copy goes. */
+    @Test
+    fun c51_inProgressIsKeptAndTheSealedCopyGoes() {
+        store().keepClock(0)
+        var sealed: String? = null
+        val busy = Server(MyHr.APPLY to Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true))
+        val hr = ServerHr(Server(), busy, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, "req-0000000000000014", "EMP-A"))
+        assertNull(sealed)
+        assertEquals(1, store().waiting.size)
+        sealed = "left over"
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, "req-0000000000000014", "EMP-A"))
+        assertNull("kept already: the sealed copy goes too", sealed)
+    }
+
+    /** Opus recheck: a request that could not be sealed first (locked, storage full) is never sent. */
+    @Test
+    fun c51_notSealedIsNotSent() {
+        store().keepClock(0)
+        val server = Server(MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9")))
+        val hr = ServerHr(Server(), server, Tracer(), store(), clock = { T0 }, saveDraft = { false })
+        assertEquals(LeaveAnswer(false, ServerHr.NOT_SEALED), hr.ask(dec2, "req-0000000000000015", "EMP-A"))
+        assertEquals(0, server.count(MyHr.APPLY))
+    }
+
+    /** Opus recheck: Frappe's own 404 and 409 (`exc_type`) are final for a kept leave request. */
+    @Test
+    fun c51_frappesOwn404And409AreFinal() {
+        for ((n, status) in listOf(16 to 404, 17 to 409)) {
+            store().keepClock(0)
+            ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 }).ask(dec2, "req-00000000000000$n", "EMP-A")
+            flush(store(), Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(status, "Leave Application LA-1 not found", frappe = true)))
+            assertTrue("$status", store().waiting.isEmpty())
+        }
+    }
+
     /** b97: the late document says exactly what the late copy sends, as the owner's `signed_content` reads it. */
     private fun assertSignedAsSent(kept: Pending, document: String) {
         val signed = org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(document), Charsets.UTF_8))
@@ -898,7 +1088,8 @@ class OutboxStoreTest {
             com.example.erp.core.Outcome.REFUSED to "This record changed. Refresh before editing.",
             com.example.erp.core.Outcome.NOT_ALLOWED to "This worker is no longer assigned to you. Refresh your team.",
         )) {
-            val sent = sendMark(mark(), result(outcome, words))
+            // A refusal in Frappe's own frame (b110): final; a gateway's page would keep it.
+            val sent = sendMark(mark(), result(outcome, words).copy(framed = true))
             assertTrue(words, store().waiting.isEmpty())
             assertEquals("the server's own words", words, sent.refused)
             assertNull(sent.kept)
@@ -960,8 +1151,8 @@ class OutboxStoreTest {
     fun b90_aKeptTeamMarkRefusedLaterIsToldAndCleared() {
         for ((answer, words) in listOf(
             Reply.Answer(403, "Outside", mapOf("code" to "outside_fence")) to null,
-            Reply.Answer(417, "This record changed. Refresh before editing.") to "This record changed. Refresh before editing.",
-            Reply.Answer(403, "This worker is no longer assigned to you. Refresh your team.") to "This worker is no longer assigned to you. Refresh your team.",
+            Reply.Answer(417, "This record changed. Refresh before editing.", frappe = true) to "This record changed. Refresh before editing.",
+            Reply.Answer(403, "This worker is no longer assigned to you. Refresh your team.", frappe = true) to "This worker is no longer assigned to you. Refresh your team.",
         )) {
             store().forget()
             sendMark(mark(), result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)

@@ -309,7 +309,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.MAIL) {\n        mail { onTool(null) }', frame)
         self.assertIn('else MadeUp(madeUp) { TestParts.Mail(', frame)
         self.assertIn('if (server != null) ServerMailScreen(server, settings,', frame)
-        self.assertIn('if (tool == Tool.HR) {\n        val server = state.hr\n        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings)\n        else MadeUp(madeUp) { TestParts.Hr(', frame)
+        self.assertIn('if (tool == Tool.HR) {\n        val server = state.hr\n        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings, sign = sign)\n        else MadeUp(madeUp) { TestParts.Hr(', frame)
         self.assertIn('if (tool == Tool.ATTENDANCE) {', frame)
         self.assertIn('if (tool == Tool.TEAM) {', frame)
         self.assertIn('if (tool == Tool.FACES) {', frame)
@@ -478,7 +478,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(sorted(set(re.findall(r'YesNo\("(\w*fingerprint\w*)"', settings))), ['own_request_fingerprint', 'tasks_small_step_fingerprint'])
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         readers = sorted(name for name, text in kotlin.items() if re.search(r'ownRequestFingerprint|tasksSmallStepFingerprint|OWN_REQUEST_FINGERPRINT|TASKS_SMALL_STEP_FINGERPRINT', text))
-        self.assertEqual(readers, ['AttendanceScreen.kt', 'HrScreen.kt', 'TasksScreen.kt'])
+        self.assertEqual(readers, ['AttendanceScreen.kt', 'HrScreen.kt', 'ServerHr.kt', 'TasksScreen.kt'])
         # The Inbox (approve, reject, attendance sheets, delegation) reads no setting but the reminder's hours, and
         # asks for the fingerprint without any condition.
         inbox = kotlin['InboxScreen.kt']
@@ -1916,6 +1916,8 @@ class MobileNativeTests(unittest.TestCase):
             ('Attendance.SAVE_CAPTURE', 'null'),
             # C12 (b38): a team mark taken without signal, sent later by its capture ID only.
             ('FACE + "face_sync"', 'null'),
+            # C51, C52 (P237 with P145, 13 Dec): the person's own leave request and its cancel, by request ID, late saves.
+            ('MyHr.APPLY', 'null'), ('MyHr.CANCEL', 'null'),
         ])
         # A late save carries when it was made, and only from the outbox (never on a send made now).
         tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
@@ -2257,11 +2259,13 @@ class MobileNativeTests(unittest.TestCase):
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('result.slowDown -> Settled.Keep(stop = true)', outbox)
         # opus B2: only a lasting code the server named clears an item; a codeless or unknown refusal keeps it.
-        self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
+        self.assertIn('!lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)', outbox)
         # b90 (Opus): except a team mark, whose rules are refused with a plain message and no code: final.
         # b90 (Opus): the hand-mark count for kept team marks is set at app start, not by a screen.
         self.assertIn('outbox.saved = phoneHandMarks(applicationContext)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
-        self.assertIn('if (code == null) return method == Attendance.SAVE_CAPTURE\n        if (code in PASSING) return false', outbox)
+        # C51, C52: Frappe HR's own leave refusals carry no code either: final, in its words.
+        # b110 (Opus): only in Frappe's own frame (a 403 or 417 with `exc_type` or `_server_messages`), never a gateway's page.
+        self.assertIn('if (code == null) return framed && (method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL)\n        if (code in PASSING) return false', outbox)
         # Review B1: an own online check-in or check-out goes before its minutes end, whatever a hold or park says (OB12).
         self.assertIn('if ((holdMs > 0 || item.id in parked) && lastCall != 0L && !past) {', (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8'))
         self.assertIn('internal val APP_HOLDS = SlowDown(android.os.SystemClock::elapsedRealtime)', http)

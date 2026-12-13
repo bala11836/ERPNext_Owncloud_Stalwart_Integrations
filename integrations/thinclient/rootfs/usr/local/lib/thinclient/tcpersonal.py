@@ -83,7 +83,12 @@ def split_addresses(addresses):
 def firewall_rules(uid, ports, company_v4=(), company_v6=(), dns=(DNS_ADDRESS, DNS_PORT)):
     """The nftables table for the personal user (nft -f -). Its name lookups (to systemd-resolved's 127.0.0.53) are
     sent to the DNS filter; then the outside world on the allowed ports only; never this machine, the office networks,
-    the private network or the company's own addresses. Every other user is untouched."""
+    the private network or the company's own addresses. Every other user is untouched.
+
+    Only packets of the personal user's own sockets go to the guard chain (`meta skuid UID jump guard`). Packets
+    without a socket (the ICMP answer a reject sends back) are left alone: with "skuid != UID accept" they fell through
+    to the rules, were rejected in turn, and every refused connection hung until its timeout (seen in the virtual PC,
+    13 December 2026) instead of failing at once."""
     uid = int(uid)
     ports = sorted({int(p) for p in ports})
     plist = ', '.join(str(p) for p in ports)
@@ -102,13 +107,14 @@ def firewall_rules(uid, ports, company_v4=(), company_v6=(), dns=(DNS_ADDRESS, D
     lines += [
         '  chain dns {',
         '    type nat hook output priority -100; policy accept;',
-        f'    meta skuid != {uid} accept',
-        f'    ip daddr {tcweb.RESOLVER} udp dport 53 dnat ip to {dns_addr}:{dns_port}',
-        f'    ip daddr {tcweb.RESOLVER} tcp dport 53 dnat ip to {dns_addr}:{dns_port}',
+        f'    meta skuid {uid} ip daddr {tcweb.RESOLVER} udp dport 53 dnat ip to {dns_addr}:{dns_port}',
+        f'    meta skuid {uid} ip daddr {tcweb.RESOLVER} tcp dport 53 dnat ip to {dns_addr}:{dns_port}',
         '  }',
         '  chain out {',
         '    type filter hook output priority 0; policy accept;',
-        f'    meta skuid != {uid} accept',
+        f'    meta skuid {uid} jump guard',
+        '  }',
+        '  chain guard {',
         f'    ip daddr {dns_addr} udp dport {dns_port} accept',
         f'    ip daddr {dns_addr} tcp dport {dns_port} accept',
         '    ip daddr @no_v4 reject with icmpx admin-prohibited',

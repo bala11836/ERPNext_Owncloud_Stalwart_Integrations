@@ -298,6 +298,10 @@ class FakeSystem:
     def active(self, unit):
         return unit in self.units
 
+    def unfirewall(self):
+        self.calls.append(('unfirewall',))
+        self.rules = None
+
     def kill_user(self):
         self.calls.append(('kill',))
         self.processes = []
@@ -496,6 +500,7 @@ class PersonalSessions(CtlCase):
         self.assertEqual(self.system.processes, [])                       # no process of the personal user
         self.assertFalse(Path(self.ctl.session).exists())
         self.assertIn(('stop', ctl_mod.DNS_UNIT), self.system.calls)
+        self.assertIn(('unfirewall',), self.system.calls)                  # its firewall table is gone too
         self.assertEqual(self.window.events[-1], 'end')
         self.assertIn(('restart-kiosk', 0), self.system.calls)            # the start screen again
         self.ctl.send()
@@ -621,15 +626,16 @@ class Seal(unittest.TestCase):
     def test_the_firewall_rule(self):
         rules = tcpersonal.firewall_rules(1201, [80, 443], ['203.0.113.20'], ['2001:db8::20'])
         self.assertIn('table inet thinclient_personal {', rules)
-        self.assertIn('meta skuid != 1201 accept', rules)
-        self.assertIn('ip daddr 127.0.0.53 udp dport 53 dnat ip to 127.0.0.1:5353', rules)
+        self.assertIn('meta skuid 1201 jump guard', rules)          # only the personal user's own packets
+        self.assertNotIn('skuid !=', rules)                            # socketless answers (a reject's ICMP) pass
+        self.assertIn('meta skuid 1201 ip daddr 127.0.0.53 udp dport 53 dnat ip to 127.0.0.1:5353', rules)
         self.assertIn('ip daddr 127.0.0.1 udp dport 5353 accept', rules)
         self.assertIn('ip daddr @company_v4 reject', rules)
         self.assertIn('ip6 daddr @company_v6 reject', rules)
         self.assertIn('oifname "tailscale0" reject', rules)
         self.assertTrue(rules.rstrip().endswith('}'))
         lines = [line.strip() for line in rules.splitlines()]
-        out = lines[lines.index('chain out {'):]
+        out = lines[lines.index('chain guard {'):]
         self.assertLess(out.index('ip daddr @no_v4 reject with icmpx admin-prohibited'),
                         out.index('tcp dport { 80, 443 } accept'))
         self.assertEqual(out[out.index('udp dport { 80, 443 } accept') + 1], 'reject with icmpx admin-prohibited')
@@ -854,6 +860,8 @@ class Definitions(unittest.TestCase):
                        '/run/thinclient-vault', '/etc/chromium/native-messaging-hosts', 'io.systemd.Resolve'):
             self.assertIn(hidden, unit.replace('\n', ' ') + ' ')
         self.assertNotIn('[Install]', unit)                                 # started by the root service only
+        self.assertIn('Requires=thinclient-personal-dns.service', unit.splitlines())
+        self.assertNotIn('Requires=thinclient-profile-ctl', unit)           # its stop must not end Personal first
         web = self.read('etc/systemd/system/thinclient-web.service')
         self.assertIn('-/run/thinclient-personal', web)                     # the Web browser never sees it
         dns = self.read('etc/systemd/system/thinclient-personal-dns.service')

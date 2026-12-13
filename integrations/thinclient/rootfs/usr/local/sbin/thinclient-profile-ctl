@@ -158,6 +158,9 @@ class System:
     def firewall(self, ports, v4, v6):
         return self.run(['nft', '-f', '-'], data=tcpersonal.firewall_rules(self.personal.pw_uid, ports, v4, v6))
 
+    def unfirewall(self):
+        return self.run(['nft', 'delete', 'table', 'inet', tcpersonal.TABLE], ok=(0, 1))
+
     def resolve(self, hosts):
         out = []
         for host in hosts:
@@ -409,6 +412,7 @@ class Ctl:
             self.system.stop(UNIT)
             self.system.kill_user()
             self.system.stop(DNS_UNIT)
+            self.system.unfirewall()
             self.system.umount(self.session)
             shutil.rmtree(self.session, ignore_errors=True)
             if p:

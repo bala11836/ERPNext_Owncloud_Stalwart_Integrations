@@ -11,7 +11,10 @@
 [Unit]
 Description=Thin client personal profile browser (sandboxed)
 ConditionPathExists=/run/thinclient-personal/session/env
-Requires=thinclient-profile-ctl.service thinclient-personal-dns.service
+# Not Requires= on thinclient-profile-ctl: stopping that service would stop this one first, and the session would be
+# logged as an End Personal instead of "restart" (seen in the virtual PC, 13 December 2026). The root service wipes
+# everything of a personal session at every start of its own, so it never runs without it for long.
+Requires=thinclient-personal-dns.service
 After=thinclient-profile-ctl.service thinclient-personal-dns.service
 
 [Service]

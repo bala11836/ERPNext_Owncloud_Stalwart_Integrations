@@ -65,7 +65,7 @@ private companion.
 | B9 | Register the native app with a site: its OAuth client ID, app ID and signing-key fingerprint into the private profile (P134) | owner (fingerprint), operator | first sign-in on a site, new signing key | designed | [native app link](native-app-link.md) | yes |
 | B10 | Diskless thin clients: build, try and roll out an image; roll back; a PC that will not start (P166) | operator, owner go | security fix, profile change, monthly | designed | [thin-client image](thin-client-image.md) (draft) | yes |
 | B11 | The "thin client only" group: adding and removing a person (P193) | admin, owner decides | owner names a person; thin client on their desk | designed | [thin-client-only group](thin-client-only-group.md) | yes |
-| B12 | Personal on thin clients: turning it on for a site, blocking a person or a role, hours, a misuse report (P236) | admin, owner decides | a site asks; owner decides; a misuse report | designed | [Personal on thin clients](thin-client-personal.md) | yes |
+| B12 | Personal on thin clients: a site off or on, restricted hours and short sessions, taking the role from a person, a misuse report (P236) | admin, owner decides | weak connection; owner decides; a misuse report | designed | [Personal on thin clients](thin-client-personal.md) | yes |
 
 ### C. Attendance and HR
 

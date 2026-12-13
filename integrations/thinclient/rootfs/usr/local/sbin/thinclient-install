@@ -31,7 +31,10 @@ The bundle comes from this stick's TC_INSTALL partition, mounted read-only, chec
 SHA256SUMS. The stick's vault, TC_DATA, node state and Wi-Fi name are never opened or copied: an installed PC is
 approved by an administrator like any new PC.
 Make a new stick (P226, tc_mode=makestick): handed to thinclient-make-stick, which writes a fresh stick from this thin
-client's own version onto a second, removable disk. Written with AI assistance (Claude Code).
+client's own version onto a second, removable disk.
+Erase this PC and install the thin client only (P233, tc_mode=erase): handed to thinclient-erase-install, which erases
+one internal disk and writes the thin client onto it with the stick's own layout (an old BIOS PC with an MBR disk
+included). Written with AI assistance (Claude Code).
 """
 import json
 import os
@@ -55,12 +58,13 @@ RECORD = 'EFI/thinclient-record/install.json'
 STICK_LABELS = {'TC_EFI', 'TC_A', 'TC_B', 'TC_VAULT', 'TC_INSTALL'}   # a thin-client stick: never a target
 GO = {'install': 'INSTALL', 'remove': 'REMOVE'}
 MAKE_STICK = os.environ.get('THINCLIENT_MAKE_STICK', '/usr/local/sbin/thinclient-make-stick')   # P226
+ERASE_INSTALL = os.environ.get('THINCLIENT_ERASE_INSTALL', '/usr/local/sbin/thinclient-erase-install')   # P233
 
 
 def mode():
     try:
         with open(CMDLINE, encoding='utf-8') as handle:
-            match = re.search(r'(?:^| )tc_mode=(install|remove|makestick)(?: |$)', handle.read().strip())
+            match = re.search(r'(?:^| )tc_mode=(install|remove|makestick|erase)(?: |$)', handle.read().strip())
     except OSError:
         return ''
     return match.group(1) if match else ''
@@ -530,7 +534,7 @@ def do_remove(devices, medium, bundle):
 def main():
     which = mode()
     if not which:
-        say('thinclient-install runs only in the stick\'s install mode (tc_mode=install, remove or makestick).')
+        say('thinclient-install runs only in the stick\'s install mode (tc_mode=install, remove, makestick or erase).')
         return 2
     if which == 'makestick':   # P226: its own program; no TC_INSTALL needed (an office desktop has none)
         code = subprocess.run([MAKE_STICK]).returncode
@@ -538,6 +542,14 @@ def main():
         say('Done.' if code == 0 else 'Not done (see above).')
         ask('Take out the stick or disk this started from (keep the new stick in to try it), then press Enter to '
             'restart the PC. ')
+        subprocess.run(['systemctl', 'reboot'])
+        return code
+    if which == 'erase':   # P233: its own program, which asks for the stick to be taken out once the disk is written
+        code = subprocess.run([ERASE_INSTALL]).returncode
+        say()
+        say('Done.' if code == 0 else 'Not done (see above).')
+        if code != 0:
+            ask('Press Enter to restart the PC. ')
         subprocess.run(['systemctl', 'reboot'])
         return code
     say('\033[2J\033[H' + ('Install the thin client on this PC (or upgrade or remove it)' if which == 'install' else

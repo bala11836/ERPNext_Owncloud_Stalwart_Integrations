@@ -15,6 +15,7 @@ the right one:
   tc-z2-trial-<S>+2-0  a slot an update just wrote, on trial
   tc-z1-good-<S>       the good slot
   tc-z0-grub           only while a stick or desktop moves from GRUB to systemd-boot: GRUB, the way back
+  tc-m3-erase                   (a stick, P233) "Erase this PC and install the thin client only", never the default
   tc-m2-install, tc-m1-remove   (a stick) the install program's two lines, never the default
   tc-m0-makestick               (a stick and a desktop, P226) "Make a new stick", never the default
 
@@ -99,6 +100,7 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False):
         out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', f'{name} (new boot files)'))
     if grub_fallback:
         out['tc-z0-grub'] = (0, _efi_entry(f'{name} (GRUB)', '/EFI/thinclient/grub/grubx64.efi'))
+    out['tc-m3-erase'] = (0, tool('erase', 'Erase this PC and install the thin client only'))   # P233
     out['tc-m2-install'] = (0, tool('install', 'Install on this PC'))
     out['tc-m1-remove'] = (0, tool('remove', 'Remove from this PC'))
     out['tc-m0-makestick'] = (0, tool('makestick', 'Make a new stick'))   # P226

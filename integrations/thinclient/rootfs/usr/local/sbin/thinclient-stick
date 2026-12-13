@@ -669,6 +669,14 @@ def sector_numbers(disk):
     return logical, size // factor, -(-last // factor)
 
 
+def fixed_disk(disk):
+    """True when the kernel says the disk is neither removable nor USB: a PC's own disk that "Erase this PC and install
+    the thin client only" (P233) wrote with the stick's layout. Such a disk always has TC_INSTALL, so this only guards
+    the rule of the P221 fix: nothing at a start rewrites its first sector or its GPT."""
+    words = run(['lsblk', '-ndo', 'RM,TRAN', disk], check=False).stdout.split()
+    return bool(words) and words[0] == '0' and 'usb' not in words[1:]
+
+
 def add_install(disk, want_mb, need_mb):
     """A stick made before P218: add TC_INSTALL as partition 6 in the room after the last partition. First the GPT's
     backup header moves to the disk's end (a stick larger than its image keeps it at the image's end), then the
@@ -691,6 +699,10 @@ def add_install(disk, want_mb, need_mb):
               'stick again from a new image to get it', file=sys.stderr)
         return None
     size_mb = min(want_mb, room_mb - 1)
+    if fixed_disk(disk):
+        print('install drive skipped: this is a PC\'s own disk (P233), whose partition table is never changed at a '
+              'start', file=sys.stderr)
+        return None
     with start_sector_kept(disk):
         run(['sgdisk', '-e', disk])
         run(['sgdisk', '-n', f'{INSTALL_PART}:{start}:+{size_mb}M', '-t', f'{INSTALL_PART}:0700',

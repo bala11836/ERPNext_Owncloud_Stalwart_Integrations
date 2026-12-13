@@ -74,6 +74,9 @@ def get_context(context):
     # Admin (P196): the administrator's first page (a gear), only for administrators of the alert inbox.
     from erpnext_drive_integrations.admin_board import desk as admin_desk
     apps.extend(admin_desk.entries())
+    # P236: the thin clients' session log, only for its readers (System Manager and the roles the admin named).
+    from erpnext_drive_integrations.thinclient_sessions import desk as sessions_desk
+    apps.extend(sessions_desk.entries())
     # P189: each application only for the roles the admin named in Desk App Access (no row: everyone).
     from erpnext_drive_integrations.portal import app_access
     context.portal_apps = app_access.visible(apps)
@@ -81,6 +84,10 @@ def get_context(context):
     # use it is set in Desk App Access (application Web), and its settings come with it.
     from erpnext_drive_integrations.portal import web_app
     context.web_app = web_app.for_desk(bool(app_access.visible([{'id': 'web'}])))
+    # P236: on a thin client the page asks for a session ticket (Work or Personal) for the person signed in; the call
+    # changes something, so it carries this session's CSRF token.
+    from frappe.sessions import get_csrf_token
+    context.thinclient_sessions = {'user': frappe.session.user, 'csrf': get_csrf_token()}
     # About (P111): our application under the name the business system installs it, with the version it carries.
     import erpnext_drive_integrations as ours
     context.app_name = 'erpnext_drive_integrations'

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="csrf-token" content="{{ csrf_token|e }}"><meta name="robots" content="noindex,nofollow"><title>Thin client sessions</title><link rel="icon" type="image/svg+xml" href="/assets/erpnext_drive_integrations/company-favicon.svg"><link rel="stylesheet" href="/assets/erpnext_drive_integrations/private_network/devices.css?v=1"><script defer src="/assets/erpnext_drive_integrations/session.js"></script><script defer src="/assets/erpnext_drive_integrations/thin_client_sessions/sessions.js?v=1"></script></head><body>
+<header class="pn-head"><h1>Thin client sessions</h1><p class="pn-note">Only who, where, which profile and when is recorded; never the sites visited, page titles or anything typed.</p></header>
+<main class="pn-main">
+<section class="pn-card" aria-labelledby="tc-live-title"><div class="pn-row"><h2 id="tc-live-title">On Personal now</h2><button type="button" id="tc-refresh">Refresh</button></div>
+<p class="pn-hint">Refreshed every 30 seconds. A session the thin client has not reported on for 15 minutes is not listed.</p>
+<div class="pn-table-wrap"><table class="pn-table"><thead><tr><th>Person</th><th>Thin client</th><th>Site</th><th>Since</th></tr></thead><tbody id="tc-live"><tr><td colspan="4" class="pn-hint">Loading…</td></tr></tbody></table></div></section>
+<section class="pn-card" aria-labelledby="tc-totals-title"><div class="pn-row"><h2 id="tc-totals-title">Time per person</h2><label>Period <select id="tc-period"><option value="day">Today</option><option value="week">This week</option></select></label></div>
+<div class="pn-table-wrap"><table class="pn-table"><thead><tr><th>Person</th><th>Work</th><th>Personal</th></tr></thead><tbody id="tc-totals"><tr><td colspan="3" class="pn-hint">Loading…</td></tr></tbody></table></div></section>
+<section class="pn-card" aria-labelledby="tc-list-title"><h2 id="tc-list-title">Sessions</h2>
+<div class="pn-table-wrap"><table class="pn-table"><thead><tr><th>Person</th><th>Profile</th><th>Thin client</th><th>Site</th><th>Start</th><th>End</th><th>Duration</th><th>How it ended</th></tr></thead><tbody id="tc-sessions"><tr><td colspan="8" class="pn-hint">Loading…</td></tr></tbody></table></div></section>
+<p class="pn-status" id="tc-status" role="status"></p>
+</main>
+<noscript>Enable JavaScript to see the sessions.</noscript>
+</body></html>

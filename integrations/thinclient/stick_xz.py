@@ -26,7 +26,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -41,6 +40,15 @@ SUM_LINE = re.compile(r'^([0-9a-f]{64}) [ *](\S+)\s*$')
 
 class Refused(Exception):
     pass
+
+
+def which(name):
+    """The program's path, or None. Not shutil: the stick builder's python3-minimal has no shutil."""
+    for folder in os.environ.get('PATH', os.defpath).split(os.pathsep):
+        for path in (os.path.join(folder, name), os.path.join(folder, name + '.exe')):
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
+    return None
 
 
 def log(msg):
@@ -77,7 +85,7 @@ def sha256_file(path):
 
 def unpacked(path):
     """The .xz's unpacked bytes, in chunks."""
-    if shutil.which('xz'):
+    if which('xz'):
         proc = subprocess.Popen(['xz', '--decompress', '--stdout', '--threads=1', path], stdout=subprocess.PIPE)
         try:
             for c in iter(lambda: proc.stdout.read(CHUNK), b''):
@@ -120,7 +128,7 @@ def compress(folder):
     raw = os.path.join(folder, RAW)
     if not os.path.isfile(raw):
         raise Refused(f'no {raw}')
-    if not shutil.which('xz'):
+    if not which('xz'):
         raise Refused('xz is missing (apt install xz-utils)')
     raw_sum, xz_path, xz_sum = raw + '.sha256', os.path.join(folder, XZ), os.path.join(folder, XZ + '.sha256')
     part = xz_path + '.part'
@@ -222,7 +230,7 @@ def disk_refusal(dev, need):
 
 def unpacked_size(xz_path):
     """The unpacked size from the .xz's index (xz --robot --list), or None when xz is not installed."""
-    if not shutil.which('xz'):
+    if not which('xz'):
         return None
     out = subprocess.run(['xz', '--robot', '--list', xz_path], capture_output=True, text=True).stdout
     for line in out.splitlines():

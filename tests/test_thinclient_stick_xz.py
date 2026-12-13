@@ -67,6 +67,14 @@ class StickXzTest(unittest.TestCase):
             self.quiet(stick_xz.compress, str(self.dir))
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ['stick.img', 'stick.img.sha256'])
 
+    def test_it_needs_only_what_the_stick_builders_python3_minimal_has(self):
+        # stick_in_container.sh installs python3-minimal (Debian trixie): no shutil there, and lzma only as the fallback
+        import ast
+        tree = ast.parse((MODULE / 'stick_xz.py').read_text(encoding='utf-8'))
+        top = {a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names}
+        self.assertLessEqual(top, {'argparse', 'hashlib', 'json', 'os', 're', 'stat', 'subprocess', 'sys', 'time'})
+        self.assertEqual(stick_xz.which('surely-not-a-program-p237'), None)
+
     def test_xz_runs_multi_threaded_with_a_bounded_block_size_and_memory(self):
         self.assertIn('--threads=0', stick_xz.XZ_OPTIONS)
         self.assertIn('--block-size=64MiB', stick_xz.XZ_OPTIONS)
@@ -87,7 +95,7 @@ class StickXzTest(unittest.TestCase):
         for which in ('xz', None):   # with xz, and with Python's lzma when xz is not installed
             if which == 'xz' and not HAS_XZ:
                 continue
-            with mock.patch.object(stick_xz.shutil, 'which', return_value=shutil.which('xz') if which else None):
+            with mock.patch.object(stick_xz, 'which', return_value=shutil.which('xz') if which else None):
                 self.assertEqual(self.quiet(stick_xz.verify, str(self.dir / 'stick.img.xz')), len(self.raw))
 
     def test_a_damaged_download_is_refused_by_its_sum(self):
@@ -103,7 +111,7 @@ class StickXzTest(unittest.TestCase):
         os.unlink(self.dir / 'stick.img.xz.sha256')
         data = (self.dir / 'stick.img.xz').read_bytes()
         (self.dir / 'stick.img.xz').write_bytes(data[: len(data) - 200])
-        with mock.patch.object(stick_xz.shutil, 'which', return_value=None):
+        with mock.patch.object(stick_xz, 'which', return_value=None):
             with self.assertRaisesRegex(stick_xz.Refused, 'cut short|damaged'):
                 self.quiet(stick_xz.verify, str(self.dir / 'stick.img.xz'))
         if HAS_XZ:
@@ -116,7 +124,7 @@ class StickXzTest(unittest.TestCase):
         other.mkdir()
         for f in ('stick.img.sha256', 'stick.img.xz.sha256'):
             os.replace(self.dir / f, other / f)
-        with mock.patch.object(stick_xz.shutil, 'which', return_value=None):
+        with mock.patch.object(stick_xz, 'which', return_value=None):
             self.quiet(stick_xz.verify, str(self.dir / 'stick.img.xz'), str(other))
             with self.assertRaisesRegex(stick_xz.Refused, 'stick.img.sha256'):
                 self.quiet(stick_xz.verify, str(self.dir / 'stick.img.xz'))
@@ -127,7 +135,7 @@ class StickXzTest(unittest.TestCase):
         self.make_xz()
         target = self.dir / 'virtual.img'
         target.write_bytes(b'old contents' * 10_000_000)   # replaced, not kept
-        with mock.patch.object(stick_xz.shutil, 'which', return_value=None):
+        with mock.patch.object(stick_xz, 'which', return_value=None):
             n = self.quiet(stick_xz.write, str(self.dir / 'stick.img.xz'), str(target))
         self.assertEqual(n, len(self.raw))
         self.assertEqual(target.read_bytes(), self.raw)
@@ -135,7 +143,7 @@ class StickXzTest(unittest.TestCase):
     def test_write_refuses_an_image_that_unpacks_to_the_wrong_checksum(self):
         self.make_xz()
         stick_xz.write_sum(str(self.dir / 'stick.img.sha256'), '1' * 64, 'stick.img')
-        with mock.patch.object(stick_xz.shutil, 'which', return_value=None):
+        with mock.patch.object(stick_xz, 'which', return_value=None):
             with self.assertRaisesRegex(stick_xz.Refused, 'does not match stick.img.sha256: the stick is not usable'):
                 self.quiet(stick_xz.write, str(self.dir / 'stick.img.xz'), str(self.dir / 'v.img'))
 

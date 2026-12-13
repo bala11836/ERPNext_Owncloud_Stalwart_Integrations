@@ -695,7 +695,7 @@ class OutboxStoreTest {
         assertTrue(store().waiting.isEmpty())
         // Meanwhile the outbox's thread takes it (as adoptUnsent does once the clock is trusted again).
         val id = org.json.JSONObject(sealed!!).getString("request_id")
-        assertTrue(store().keep(Pending(id, MyHr.APPLY, com.example.erp.core.LeaveSend.applyArgs(dec2, id), "Leave request", Outbox.leaveDoc("new|$id"), "leave|new|$id", me, T0)))
+        assertTrue(store().keep(Pending(id, MyHr.APPLY, com.example.erp.core.LeaveSend.applyArgs(dec2, id), "Leave request", Outbox.leaveDoc("new|$id"), "leave|new|$id", me!!, T0)))
         tap("Discard")
         compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(Outbox.KEPT, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("never discarded: it sends by itself", 1, store().waiting.size)

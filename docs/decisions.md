@@ -9192,6 +9192,12 @@ check themselves in keep their existing workflows.
   changed, so about 180 MB instead of 704 MB. The same two images packed with `-no-fragments` (option c below):
   132 MB of 667 MB, so a fragment-free layout saves 1.4 MB per update and costs 21 MB (3.2%) on every full download
   and stick; the layout stays as it is.
+- **Tried in the virtual PC** (test VM, 13 December 2026, TEST-profile images built from this branch, the second with
+  one package more, `fonts-noto-color-emoji`): the update fetched 59 MB of 715 MB (image 11.9 MB of 657 MB in 5
+  ranges; start-up image 40 MB and bundles 6.6 MB in full; kernel copied) and came up `verified` and good on UEFI with
+  a TPM (systemd-boot) and on BIOS (grub). A piece changed in a signed index fell back to the full download and
+  finished; connections cut for 45 s during the piece fetch were continued the delta way. The start-up image differed
+  between two builds of the same commit, so it is fetched whole at every update for now.
 - **The candidates** (checked 13 December 2026; "Choosing a tool"):
 
   | | (a1) casync | (a2) desync | (b) zsync | (c) a reproducible layout only | (d) our own index (chosen) |

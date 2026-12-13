@@ -210,6 +210,22 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   gets its own name only once its signed checksum matches. A run tries five times in a row; then the update service
   exits 5 and systemd continues 15 minutes later. Another version or other checksums clear the idle slot first, as
   before; a server that ignores the range makes the file start over; more bytes than the signed size are refused.
+- **Updates fetch only what changed** (P238; owner, 13 December 2026: "yes", to "Should I build delta updates as a
+  new item, with full downloads kept as the fall-back?"; before: every update fetched the whole system again, about
+  700 MB, even when little had changed, which takes hours at the 512 kbit/s limit). The release also publishes a list
+  of the system image's pieces (`filesystem.squashfs.chunks`), and the signed list names it under `chunks` with its
+  size and SHA-256. A thin client from P238 on cuts its running image the same way, keeps every piece the new image
+  shares with it, and fetches only the others, as byte ranges of the full image already published. The kernel, the
+  start-up image and the two bundles are copied from the running slot when they did not change. The whole new image is
+  then checked against its signed SHA-256, exactly as after a full download; signature, slots, trial start and fall-back
+  are unchanged. Anything that stops the delta way (no list of pieces, one that does not match, a piece that arrives
+  changed, a server that does not answer byte ranges) hands over to the full download, which continues from the checked
+  start already written, so nothing is fetched twice. A break is continued the delta way at the next try; the same
+  rate limit and timeouts apply. Measured on the real releases: the update of 12 to 13 December 2026 (Chromium
+  156.0.8078.129 to .149, two packages added, our own changes) fetches 134 MB of the 646 MB image, plus the 40 MB
+  start-up image and 7 MB of bundles: about 180 MB instead of 704 MB. Each slot keeps how it was fetched
+  (`update-fetched.json`), and `thinclient-stick status`, so the support report, shows it: "fetched N MB of M MB".
+  Thin clients from before P238 ignore the new entry and fetch the full files from the same paths as before.
 - **Every release's stick image can be downloaded again** (P225; owner, 12 December 2026, on keeping each release's
   stick image on the production update server and in the TrueNAS backups; before: the only copies were the build
   folders on the test VM and the owner's own download). With every thin-client release the stick image is built again
@@ -720,6 +736,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
+| `rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py` (`--no-chunks`), `thinclient-stick` (`fetch_file`, `delta_download`) | Delta updates (P238): the piece index (`filesystem.squashfs.chunks`: pieces start at the compressor's frame marker, at least 64 KiB and at most 4 MiB long), written and signed with the release; the update keeps the running image's pieces, fetches the others as byte ranges, copies unchanged files, checks the whole image, and falls back to the full download (`ways` in `update-fetched.json`: `kept`, `delta`, `delta, then full`, `full`). `python3 tcchunks.py measure OLD NEW` says what an update between two images fetches |
 | `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 

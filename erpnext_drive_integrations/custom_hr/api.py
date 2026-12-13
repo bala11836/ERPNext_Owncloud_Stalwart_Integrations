@@ -713,6 +713,17 @@ def send_token_revoke():
     return send_token.revoke()
 
 
+@frappe.whitelist(methods=['POST'])
+def pn_join():
+    """P2xx: the key phone's single-use join key for the private network, as the signed-in person. Answers `key`
+    (once; never kept), `control_url`, `server_address` (100.x.y.z:port) and `expires_in` (seconds). Off unless the
+    owner switched it on (`private_network`, B71). Refusals: private_network_off, phone_only, key_suspended,
+    private_network_not_allowed, too_many_joins, control_unavailable, send_only."""
+    from erpnext_drive_integrations.private_network import phone
+    require_user()
+    return phone.join()
+
+
 # The kill switch (P183; owner, 4 December 2026): see kill_switch.py and docs/guides/phone-approvals.md.
 @frappe.whitelist(methods=['GET'])
 def my_sessions():

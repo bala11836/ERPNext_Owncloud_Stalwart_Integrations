@@ -78,7 +78,13 @@ def devices():
         nodes = _client(settings).nodes()
     except headscale.HeadscaleError as error:
         _fail(error)
-    return {'devices': rules.devices(nodes), 'settings': rules.public(settings)}
+    rows = rules.devices(nodes)
+    # P2xx: a phone node names the person its join key was made for (empty for any other device).
+    from erpnext_drive_integrations.private_network import phone
+    who = phone.people([row['key_id'] for row in rows if rules.PHONE_TAG in row['tags']])
+    for row in rows:
+        row['person'] = who.get(row['key_id'], '') if rules.PHONE_TAG in row['tags'] else ''
+    return {'devices': rows, 'settings': rules.public(settings)}
 
 
 @frappe.whitelist(methods=['POST'])

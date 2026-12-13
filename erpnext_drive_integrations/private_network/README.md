@@ -29,6 +29,10 @@ Development is assisted by AI agents (Claude Code).
   that change something also call the presence guard of an HR approval (the key phone, a check-in today), and refuse the built-in `Administrator`
   account in a web request (`_settings_for_a_change`), which the guard would skip as system work.
 - `desk.py`: the Desk menu entry, only for administrators on sites with the settings.
+- `phone.py` (P2xx, built ahead, off): the key phone's single-use join key, the call `custom_hr.api.pn_join`; and
+  `people`, which names the person each phone node in the list was made for (`person` in `devices`). Off unless the
+  Phone App Settings switch `private_network` is yes and `phones` is set below. Guide: `docs/guides/private-network.md`,
+  section 8.
 - `../www/private-network.html`, `../www/private_network.py`: the page (`/private-network`).
   `../public/private_network/`: its script and style.
 
@@ -64,6 +68,7 @@ Site settings (`site_config.json`, written by the deployment profile), never in 
 | `tags` | the four policy tags | 1 to 12 tags like `tag:thinclient` | owner |
 | `key_hours` | 1 | 1 to 24 (the page may ask for any value in the range) | admin, per key |
 | `thinclient_expiry_days` | 30 | 1 to 365 | owner |
+| `phones` | absent: phones do not join | `control_url` (a plain https address, the control server for the phone's node) and `server_address` (`100.x.y.z:port` inside 100.64.0.0/10, this server on the private network) | operator |
 
 The API key: `headscale apikeys create --expiration 90d` on the control server, kept in the password manager and the
 deployment profile; rotate it before it expires (`docs/sop/private-network-devices.md`).

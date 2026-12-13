@@ -16,6 +16,8 @@ DEFAULT_ROLE = 'System Manager'
 DEFAULT_USER = 'admin'                      # the Headscale user that owns tagged devices (the policy's tag owner)
 DEFAULT_TAGS = ('tag:thinclient', 'tag:phone', 'tag:server', 'tag:admin')
 APPROVE_TAG = 'tag:thinclient'              # an approved stick is always a thin client
+PHONE_TAG = 'tag:phone'                     # a phone's join key (P2xx) always carries this tag (policy.hujson)
+PHONE_RANGE = ipaddress.ip_network('100.64.0.0/10')  # the private network's addresses, as the phone app checks them
 KEY_HOURS = (1, 24, 1)                      # one-time key lifetime: minimum, maximum, default
 EXPIRY_DAYS = (1, 365, 30)                  # a thin client's time on the network before it needs approval again
 TAG = re.compile(r'tag:[a-z0-9][a-z0-9-]{0,30}')
@@ -90,7 +92,47 @@ def settings(raw, features=None):
     low, high, default = EXPIRY_DAYS
     expiry_days = _int(raw, 'thinclient_expiry_days', low, high, default)
     return {'base_url': base_url(raw.get('base_url')), 'api_key': key, 'role': role, 'service_user': user,
-            'tags': list(dict.fromkeys(tags)), 'key_hours': key_hours, 'thinclient_expiry_days': expiry_days}
+            'tags': list(dict.fromkeys(tags)), 'key_hours': key_hours, 'thinclient_expiry_days': expiry_days,
+            'phones': phones(raw.get('phones'))}
+
+
+def server_address(value):
+    """`100.x.y.z:port` inside 100.64.0.0/10: where a joined phone sends the server's name (the app refuses
+    anything else)."""
+    match = re.fullmatch(r'([0-9.]{7,15}):([0-9]{1,5})', value) if isinstance(value, str) else None
+    try:
+        address = ipaddress.IPv4Address(match.group(1)) if match else None
+    except ValueError:
+        address = None
+    return bool(address and address in PHONE_RANGE and 1 <= int(match.group(2)) <= 65535)
+
+
+def phones(raw):
+    """The phones' join values (P2xx) from `cloud_private_network.phones`, or None: phones do not join on this site.
+
+    {"control_url": "https://vpn.example.com", "server_address": "100.100.0.1:443"}
+
+    Both are server details (the deployment profile), not admin settings. `control_url` is the control server's
+    public https address the phone's node talks to (it may differ from `base_url`, which the ERP uses);
+    `server_address` is this server's address on the private network, port included."""
+    if not raw:
+        return None
+    if not isinstance(raw, dict):
+        raise SettingsError('cloud_private_network.phones must be an object.')
+    control = raw.get('control_url')
+    parts = urllib.parse.urlsplit(control) if isinstance(control, str) else None
+    if not parts or parts.scheme != 'https' or not re.fullmatch(r'[a-z0-9.-]+', parts.hostname or '') or \
+            parts.username or parts.password or parts.query or parts.fragment or parts.path not in ('', '/'):
+        raise SettingsError('cloud_private_network.phones.control_url must be a plain https address.')
+    if not server_address(raw.get('server_address')):
+        raise SettingsError('cloud_private_network.phones.server_address must be 100.x.y.z:port, inside '
+                            '100.64.0.0/10.')
+    return {'control_url': f'https://{parts.netloc}', 'server_address': raw['server_address']}
+
+
+def may_join(user_roles, allowed_roles):
+    """Whether a person may join from their key phone (P2xx): every person when the setting names no role."""
+    return not allowed_roles or bool(set(allowed_roles) & set(user_roles or ()))
 
 
 def public(config):
@@ -149,6 +191,9 @@ def device(node):
         'last_seen': str(node.get('lastSeen') or ''),
         'expiry': str(node.get('expiry') or ''),
         'weak_fingerprint': name.endswith(WEAK_SUFFIX),
+        # The single-use key the device joined with: its id only, never the key. A phone's id leads to the person
+        # it was made for (phone.people, P2xx).
+        'key_id': str((node.get('preAuthKey') if isinstance(node.get('preAuthKey'), dict) else {}).get('id') or ''),
     }
 
 

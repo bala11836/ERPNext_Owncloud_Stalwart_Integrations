@@ -375,6 +375,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `same_network_check_minutes` | whole number | 15 to 30 | `15` |
 | `signout_on_unauthorized_client` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P2xx, B71, owner only: yes: the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
@@ -2638,6 +2639,37 @@ an away-today incident, the admin's `person_block` (`sessions_ended`), the kill 
 
 Takes nothing. Under the send-only token, ends that token; from a signed-in session (any device of the person), ends
 every live one of the person. **Answers** `ended` (how many).
+
+### `pn_join` (POST): the key phone joins the private network (P2xx; built ahead, off)
+
+The app carries its own private-network node (a userspace node, no VPN). Signed in and unlocked, with `private_network`
+(B71) yes in `bootstrap`'s `settings`, it asks once for a join key, joins, and keeps the node sealed on the phone; later
+starts need no key. It asks again only when the kept node was removed (the control server deletes a phone node after
+30 minutes of silence) or after a wipe.
+
+Takes nothing. Only from the key phone's own app sign-in (as `send_token_issue`). **Answers:**
+
+| Field | Meaning |
+|---|---|
+| `key` | a single-use join key, tagged `tag:phone`, given once; the server keeps only its id (Activity Log `private-network: phone key <id>`) |
+| `control_url` | the control server's address for the node, `https://name[:port]`, no path |
+| `server_address` | this server's address on the private network, `100.x.y.z:port` inside 100.64.0.0/10; the app sends the server's own name there, so TLS still checks that name |
+| `expires_in` | seconds the key stays valid: `private_network_key_minutes` (owner, default 10, 1 to 60) times 60 |
+
+**Refusals** (the code beside the sentence; the app then works as before and tries again later):
+
+| Code | Status | Why |
+|---|---|---|
+| `private_network_off` | 417 | `private_network` is no, or the site has no phones' values (`cloud_private_network.phones`) |
+| `phone_only` | 403 | not the key phone's own app sign-in |
+| `key_suspended` | 401 | the person's key is suspended |
+| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them |
+| `too_many_joins` | 417 | `private_network_joins_per_day` keys today already (admin, default 6, 1 to 48) |
+| `control_unavailable` | 417 | the control server could not make a key |
+| `send_only` | 403 | asked with the send-only token |
+
+An administrator lists and removes phone nodes with the Devices calls (`private_network.api.devices`, `remove`; P196),
+from the key phone: each phone node names `person`, the user its join key was made for.
 
 ### `my_sessions` (GET) and `end_other_sessions` (POST): the kill switch (P183)
 

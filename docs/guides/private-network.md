@@ -163,6 +163,55 @@ confirm", "Type the device name to confirm", "Type the tag to confirm", "This ta
 `cloud_private_network` (address, key, service user) in the ERP's deployment profile and deploy. 3. Open Devices as
 an administrator and check the list. 4. Put the key's renewal date in the operator's calendar.
 
+## 8. Phones join (P2xx; built ahead, off)
+
+**State:** built ahead of the owner's answers on #225 (3a to 3h, B71), switched off. Nothing changes for anyone until
+the owner sets both switches below.
+
+**Workflow.**
+1. The operator puts the phones' values in the ERP's site config (deployment profile), beside the Devices page's
+   settings: `"phones": {"control_url": "https://<vpn host>", "server_address": "100.x.y.z:443"}`, the control
+   server's public address and this server's address on the private network.
+2. The owner sets **Phones connect through the company's private network** (`private_network`) to yes in Phone App
+   Settings. The admin may name roles in `private_network_roles`; empty means everyone with the app on their key phone.
+3. Each key phone, signed in and unlocked, asks `pn_join` once, joins with the key, and from then on sends its own
+   requests through the private network. The node stays on the phone across locks; after a wipe (sign-out, safety
+   sign-out, key erase) the app leaves and a later sign-in asks again.
+4. An administrator sees each phone node in **Devices** with the person it was made for, and removes a lost phone's
+   node there.
+
+**Logic.**
+- Single-use, ephemeral, `tag:phone`, short-lived keys (6 December 2026, "Keys are single-use, expiring and tagged");
+  the policy lets `tag:phone` reach only `tag:server:443`.
+- Only the key phone's own app sign-in gets a key, as for the send-only token; a suspended key gets none.
+- The key is never stored or logged; its id and the person go into the Activity Log.
+
+**In the code.** `private_network/phone.py` (`join`, `people`), the call `custom_hr.api.pn_join`, `rules.phones` and
+`rules.may_join`, `headscale.Headscale.join_key`. Settings:
+
+| Setting | Where | Default | Range | Who |
+|---|---|---|---|---|
+| `private_network` | Phone App Settings | no | yes, no | owner |
+| `private_network_roles` | Phone App Settings | empty (everyone with the app) | roles that exist | admin |
+| `private_network_key_minutes` | Phone App Settings | 10 | 1 to 60 | owner |
+| `private_network_joins_per_day` | Phone App Settings | 6 | 1 to 48 | admin |
+| `phones.control_url` | site config `cloud_private_network` | absent | a plain https address | operator |
+| `phones.server_address` | site config `cloud_private_network` | absent | `100.x.y.z:port` inside 100.64.0.0/10 | operator |
+
+Refusal codes: `private_network_off`, `phone_only`, `key_suspended`, `private_network_not_allowed`, `too_many_joins`,
+`control_unavailable`, `send_only` (`custom_hr/API.md`, `pn_join`).
+
+**Before it is switched on (the owner's answers, marked `OWNER-AGENT` in the code).** 3a the control server's version;
+3b the own relay on and the public relay list empty in `config.yaml.template`; 3c who mints the key (the ERP with
+the Devices page's API key, or a narrow service on the control server's host as P234 does for thin clients), its
+lifetime and who may join; 3d ephemeral or kept phone nodes, and removing them on the server at sign-out or
+deactivation; 3e the certificate pins the app carries; 3f when the public address closes; 3g the background-running
+page; PN-4 the PC tether; B71 the switch.
+
+**Setup checklist.** 1. Own relay on, public relay list empty, on the control server. 2. The Devices page's settings
+and the phones' values in the site config; deploy. 3. On the test site, one key phone: switch on, check the phone
+joins and appears in Devices with its person. 4. Switch on in production with the owner's go.
+
 ## 6. SOPs and related guides
 
 - **Work items:** P29 (the module), P191 (every client reaches the app over the private network).

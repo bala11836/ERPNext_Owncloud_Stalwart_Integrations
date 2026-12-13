@@ -4,6 +4,32 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phones join the private network with a single-use key from the ERP; built ahead and off (P2xx, #225, 13 December 2026)
+
+- **Decision (the app's developer, MD's direction of 13 December 2026, on #225 3a to 3h and B71; the owner's answers
+  are not given yet):** the server side the phone app's private-network node needs is built ahead, **off**, so the
+  owner's agent only fills in values and switches it on. The key phone's app asks `pn_join` (custom_hr API) once after
+  sign-in and unlock; it answers a single-use, ephemeral join key tagged `tag:phone`, valid for
+  `private_network_key_minutes` (owner, default 10, 1 to 60), with the control server's address and this server's
+  private address. Later starts reuse the node kept on the phone and need no key.
+- **Off until both are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; also sent
+  in `bootstrap`'s `settings`) and the phones' values in the site config, `cloud_private_network.phones`
+  (`control_url`, `server_address`: server details, absent by default).
+- **Who:** only the key phone's own app sign-in (`phone_only`, as the send-only token's issue), a key not suspended,
+  and a person with one of `private_network_roles` when it names roles (admin, default empty: every person with the
+  app on their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48):
+  a phone needs a new key only when its node was removed.
+- **What is kept:** the key is returned once and never stored or logged; its id goes into the Activity Log with the
+  person (`private-network: phone key <id>`), so the Devices list (P196) names the person each phone node belongs to,
+  and an administrator removes a node there.
+- **Left to the owner (marked `OWNER-AGENT` in the code):** who mints the key (built as the ERP with the Devices page's
+  Headscale API key; P234 keeps that key off the ERP for thin clients), ephemeral or kept phone nodes and removal at
+  sign-out or deactivation (3d), the own relay and an empty public relay list (3b), the certificate pins (3e), when the
+  public address closes (3f), the background-running page (3g), the PC tether (PN-4), and the switch itself (B71).
+- **Where:** guide [private network](guides/private-network.md), section 8 "Phones join"; `custom_hr/API.md`
+  (`pn_join`); `erpnext_drive_integrations/private_network/` (README, `phone.py`); settings in `custom_hr/app_settings.py`;
+  tests `tests/test_private_network.py`. AI-assisted by Claude Code.
+
 ### The sign-up photo's limits are admin settings; `detail` has its own count (P232, 12 December 2026)
 
 Numbered P231 in pull request #350 at first; renumbered P232 by the owner (P231 was taken).

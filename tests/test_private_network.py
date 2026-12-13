@@ -73,6 +73,35 @@ class Settings(unittest.TestCase):
         self.assertFalse(rules.may_manage(['System Manager'], None))
 
 
+PHONES = {'control_url': 'https://vpn.example.com', 'server_address': '100.100.0.1:443'}
+
+
+class PhoneSettings(unittest.TestCase):
+    """P2xx: the phones' join values are server details in the site config; absent, phones do not join."""
+
+    def test_absent_by_default(self):
+        self.assertIsNone(rules.settings(RAW)['phones'])
+
+    def test_the_values_the_app_accepts_and_nothing_else(self):
+        self.assertEqual(rules.settings(dict(RAW, phones=PHONES))['phones'], PHONES)
+        self.assertEqual(rules.settings(dict(RAW, phones=dict(PHONES, control_url='https://vpn.example.com/')))
+                         ['phones']['control_url'], 'https://vpn.example.com')
+        for change in ({'control_url': 'http://100.100.0.2'}, {'control_url': 'https://vpn.example.com/x'},
+                       {'control_url': 'https://u:p@vpn.example.com'}, {'control_url': None},
+                       {'server_address': '10.0.0.5:443'}, {'server_address': '100.100.0.1'},
+                       {'server_address': '100.128.0.1:443'}, {'server_address': '100.100.0.1:0'},
+                       {'server_address': '100.100.0.1:70000'}, {'server_address': 'vpn:443'}):
+            with self.assertRaises(rules.SettingsError, msg=change):
+                rules.settings(dict(RAW, phones=dict(PHONES, **change)))
+        with self.assertRaises(rules.SettingsError):
+            rules.settings(dict(RAW, phones=['x']))
+
+    def test_every_person_may_join_unless_roles_are_named(self):
+        self.assertTrue(rules.may_join(['Employee'], []))
+        self.assertTrue(rules.may_join(['Employee', 'Site Engineer'], ['Site Engineer']))
+        self.assertFalse(rules.may_join(['Employee'], ['Site Engineer']))
+
+
 class Codes(unittest.TestCase):
     def test_the_code_a_stick_shows(self):
         self.assertEqual(rules.auth_id('L0UD CCUT yW71 Tak7 QcHw 44TZ'), 'hskey-authreq-L0UDCCUTyW71Tak7QcHw44TZ')
@@ -101,6 +130,9 @@ class Codes(unittest.TestCase):
         self.assertTrue(row['weak_fingerprint'])
         self.assertNotIn('secret', json.dumps(row))
         self.assertFalse(rules.device(node(4, 'thinclient-1a2b3c'))['weak_fingerprint'])
+        joined = dict(node(5, 'phone'), preAuthKey={'id': '17', 'key': 'secret-join-key'})
+        self.assertEqual(rules.device(joined)['key_id'], '17')
+        self.assertNotIn('secret', json.dumps(rules.device(joined)))
         listed = rules.devices([node(1, 'b', online=False), node(2, 'a'), 'junk'])
         self.assertEqual([d['name'] for d in listed], ['a', 'b'])
 
@@ -150,7 +182,8 @@ class FakeServer:
             self.nodes.pop(path.split('/')[1])
             return FakeAnswer({})
         if method == 'POST' and path == 'preauthkey':
-            return FakeAnswer({'preAuthKey': {'key': 'one-time-key-value', 'aclTags': json.loads(request.data)['aclTags']}})
+            return FakeAnswer({'preAuthKey': {'id': '17', 'key': 'one-time-key-value',
+                                              'aclTags': json.loads(request.data)['aclTags']}})
         raise AssertionError(path)
 
 
@@ -190,6 +223,16 @@ class Client(unittest.TestCase):
                          (False, False, ['tag:thinclient'], '1'))
 
 
+    def test_a_phones_join_key_is_single_use_ephemeral_tagged_and_short(self):
+        made = self.client.join_key('tag:phone', 10, True)
+        body = self.server.calls[-1][3]
+        self.assertEqual(made, {'key': 'one-time-key-value', 'id': '17'})
+        self.assertEqual((body['reusable'], body['ephemeral'], body['aclTags']), (False, True, ['tag:phone']))
+        until = datetime.datetime.strptime(body['expiration'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc)
+        left = (until - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+        self.assertTrue(540 < left <= 600, left)
+
+
 class Refused(Exception):
     pass
 
@@ -207,6 +250,13 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     frappe.get_roles = lambda: list(roles)
     frappe.whitelist = lambda **_: (lambda fn: fn)
     frappe.log_error = lambda title=None, message=None: frappe.logged.append((title, message))
+    frappe.activity = []  # Activity Log rows: subject, user
+
+    def get_all(doctype, filters=None, fields=None, **_):
+        assert doctype == 'Activity Log'
+        wanted = set(filters['subject'][1])
+        return [dict(row) for row in frappe.activity if row['subject'] in wanted]
+    frappe.get_all = get_all
     return frappe
 
 
@@ -217,10 +267,11 @@ class Page(unittest.TestCase):
         self.frappe = fake_frappe({'cloud_private_network': conf or RAW}, roles)
         sys.modules['frappe'] = self.frappe
         self.addCleanup(sys.modules.pop, 'frappe', None)
-        sys.modules.pop('erpnext_drive_integrations.private_network.api', None)
         import importlib
         import erpnext_drive_integrations.private_network as package
-        package.__dict__.pop('api', None)
+        for name in ('api', 'phone'):  # both read `frappe` when imported: fresh for this fake site
+            sys.modules.pop(f'erpnext_drive_integrations.private_network.{name}', None)
+            package.__dict__.pop(name, None)
         api = importlib.import_module('erpnext_drive_integrations.private_network.api')
         self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.private_network.api', None)
         self.server = FakeServer()
@@ -300,6 +351,17 @@ class Page(unittest.TestCase):
         self.assertNotIn(KEY, text)
         self.assertNotIn('secret', text)
 
+    def test_a_phone_node_names_the_person_its_key_was_made_for(self):
+        api = self.load()
+        self.server.nodes['2']['preAuthKey'] = {'id': '17', 'key': 'secret-join-key'}
+        self.server.nodes['1']['preAuthKey'] = {'id': '18'}
+        self.frappe.activity += [{'subject': 'private-network: phone key 17', 'user': 'worker@example.com'},
+                                 {'subject': 'private-network: phone key 18', 'user': 'other@example.com'}]
+        rows = {d['id']: d for d in api.devices()['devices']}
+        self.assertEqual(rows['2']['person'], 'worker@example.com')
+        self.assertEqual(rows['1']['person'], '', 'only a phone node is named')
+        self.assertNotIn('secret', json.dumps(rows))
+
     def test_approve_needs_the_code_twice_and_gives_the_thin_client_tag_and_the_expiry(self):
         api = self.load(conf=dict(RAW, thinclient_expiry_days=30))
         with self.assertRaises(Refused):
@@ -340,6 +402,133 @@ class Page(unittest.TestCase):
         script = (ROOT / 'erpnext_drive_integrations/public/private_network/devices.js').read_text()
         self.assertNotIn('innerHTML', script, 'device names are shown as text only')
 
+
+class Join(unittest.TestCase):
+    """P2xx: `pn_join` with the real module on a fake site: off unless switched on, only the key phone, and the key is
+    returned once and never recorded."""
+
+    SETTINGS = {'private_network': 'yes', 'private_network_roles': [], 'private_network_key_minutes': 10,
+                'private_network_joins_per_day': 2}
+
+    def load(self, conf=None, settings=None, roles=('Employee',)):
+        import importlib
+        frappe = fake_frappe({'cloud_private_network': dict(RAW, phones=PHONES) if conf is None else conf}, roles,
+                             user='worker@example.com')
+        frappe.ValidationError = type('ValidationError', (Refused,), {})
+        frappe.AuthenticationError = type('AuthenticationError', (Refused,), {})
+        frappe.local = types.SimpleNamespace(response={})
+        frappe.utils = types.SimpleNamespace(now_datetime=datetime.datetime.now)
+        frappe.get_roles = lambda user=None: list(roles)
+
+        def count(doctype, filters):
+            return sum(1 for row in frappe.activity if row['user'] == filters['user']
+                       and row['subject'].startswith(filters['subject'][1].rstrip('%')))
+        frappe.db = types.SimpleNamespace(count=count)
+
+        class Doc(dict):
+            def insert(self, ignore_permissions=False):
+                frappe.activity.append(dict(self))
+        frappe.get_doc = Doc
+        self.frappe = frappe
+        state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False}
+        fakes = {
+            'erpnext_drive_integrations.custom_hr.app_settings': {
+                'values': lambda: dict(self.SETTINGS, **(settings or {}))},
+            'erpnext_drive_integrations.custom_hr.presence': {
+                'request_device': lambda: state['device'], 'suspended': lambda user: state['suspended']},
+            'erpnext_drive_integrations.custom_hr.send_token': {
+                'in_use': lambda: state['send_only'], 'refuse_send_only': lambda what=None: refuse('send only', 'send_only')},
+            'erpnext_drive_integrations.custom_hr.request_log': {'refuse': None},
+            'erpnext_drive_integrations.portal.mobile': {
+                'token_binding_now': lambda: state['binding'], 'binding_device': lambda b: b['device']},
+        }
+
+        def refuse(message, code, exc=None):
+            frappe.local.response['code'] = code
+            raise (exc or frappe.ValidationError)(message)
+        fakes['erpnext_drive_integrations.custom_hr.request_log']['refuse'] = refuse
+        import erpnext_drive_integrations.custom_hr as custom_hr
+        import erpnext_drive_integrations.portal as portal
+        saved = {name: sys.modules.get(name) for name in list(fakes) + ['frappe', 'erpnext_drive_integrations.private_network.phone']}
+        for name, parts in fakes.items():
+            module = types.ModuleType(name)
+            module.__dict__.update(parts)
+            sys.modules[name] = module
+            setattr(custom_hr if '.custom_hr.' in name else portal, name.rsplit('.', 1)[1], module)
+        sys.modules['frappe'] = frappe
+
+        def restore():
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
+            for name in fakes:
+                (custom_hr if '.custom_hr.' in name else portal).__dict__.pop(name.rsplit('.', 1)[1], None)
+            package.__dict__.pop('phone', None)
+        import erpnext_drive_integrations.private_network as package
+        self.addCleanup(restore)
+        sys.modules.pop('erpnext_drive_integrations.private_network.phone', None)
+        package.__dict__.pop('phone', None)
+        phone = importlib.import_module('erpnext_drive_integrations.private_network.phone')
+        self.server = FakeServer()
+        phone._client = lambda config: headscale.Headscale(config, opener=self.server)
+        return phone
+
+    def refused(self, phone, code):
+        with self.assertRaises(Refused):
+            phone.join()
+        self.assertEqual(self.frappe.local.response.get('code'), code)
+        self.assertEqual([c for c in self.server.calls if c[0] == 'POST'], [], 'no key was made')
+
+    def test_the_answer_the_app_reads(self):
+        phone = self.load()
+        answer = phone.join()
+        self.assertEqual(answer, {'key': 'one-time-key-value', 'control_url': 'https://vpn.example.com',
+                                  'server_address': '100.100.0.1:443', 'expires_in': 600})
+        body = self.server.calls[-1][3]
+        self.assertEqual((body['aclTags'], body['reusable'], body['ephemeral']), (['tag:phone'], False, True))
+        self.assertEqual(self.frappe.activity[-1]['subject'], 'private-network: phone key 17')
+        self.assertEqual(self.frappe.activity[-1]['user'], 'worker@example.com')
+        self.assertNotIn('one-time-key-value', json.dumps(self.frappe.activity + self.frappe.logged))
+
+    def test_off_by_default(self):
+        self.refused(self.load(settings={'private_network': 'no'}), 'private_network_off')
+        self.refused(self.load(conf=RAW), 'private_network_off')       # no phones' values in the site config
+        self.refused(self.load(conf={}), 'private_network_off')        # no private network on this site
+        self.refused(self.load(conf=dict(RAW, phones=dict(PHONES, server_address='8.8.8.8:443'))), 'private_network_off')
+        self.assertTrue(self.frappe.logged, 'a wrong site config is logged')
+
+    def test_only_the_key_phones_own_app(self):
+        for change in ({'device': 'qr'}, {'binding': None}, {'binding': {'device': 'tablet'}}):
+            phone = self.load()
+            self.state.update(change)
+            self.refused(phone, 'phone_only')
+
+    def test_a_suspended_key_a_send_only_token_and_a_role_not_named(self):
+        phone = self.load()
+        self.state['suspended'] = True
+        self.refused(phone, 'key_suspended')
+        phone = self.load()
+        self.state['send_only'] = True
+        self.refused(phone, 'send_only')
+        self.refused(self.load(settings={'private_network_roles': ['Site Engineer']}), 'private_network_not_allowed')
+        self.assertTrue(self.load(settings={'private_network_roles': ['Employee']}).join()['key'])
+
+    def test_joins_a_day_are_limited(self):
+        phone = self.load()
+        phone.join()
+        phone.join()
+        self.server.calls.clear()
+        self.refused(phone, 'too_many_joins')
+
+    def test_the_control_server_down(self):
+        phone = self.load()
+        self.server.fail = 503
+        with self.assertRaises(Refused):
+            phone.join()
+        self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
+        self.assertEqual(self.frappe.activity, [], 'nothing recorded without a key')
 
 if __name__ == '__main__':
     unittest.main()

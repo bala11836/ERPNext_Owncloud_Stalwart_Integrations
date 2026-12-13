@@ -1874,7 +1874,7 @@ class PhotoStore(unittest.TestCase):
                          'over its count detail leaves only the photo out, and logs no view')
         self.assertEqual(code_of(self.stream)[0], 'rate_limited', 'the stream still refuses')
 
-    def test_a_view_the_access_log_cannot_take_detail_leaves_out_the_stream_refuses_p231(self):
+    def test_a_view_the_access_log_cannot_take_detail_leaves_out_the_stream_refuses_p232(self):
         def broken(**kwargs):
             raise RuntimeError('the Access Log queue is down')
         errors = []

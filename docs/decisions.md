@@ -17,9 +17,13 @@ Numbered P231 in pull request #350 at first; renumbered P232 by the owner (P231 
   `make_access_log`, called in the request; rows appear when the queue is flushed by the scheduler); the extra
   background job is dropped. When that call fails, the stream fails closed, and `detail` logs the error (without the
   call's values) and leaves only the photo out, so the confirmer can still open the request. Defaults: 30 stream views
-  and 60 `detail` photos per person an hour (90 in all; the owner lowered `detail` from 120, 13 December 2026).
-- **Accepted (the owner, 13 December 2026):** the deferred Access Log insert is acceptable (Frappe's design, flushed
-  within minutes); a view in the last few minutes before a crash may be missing from the log.
+  and 60 `detail` photos per person an hour (90 in all; `detail` lowered from 120, settled by the agents under the owner's rule on operational values, 13
+  December 2026).
+- **Accepted (settled by the agents under the owner's rule on operational values, 13 December 2026):** the deferred
+  Access Log insert is acceptable (Frappe's design: the queue is kept in Redis's cache and flushed every 15 minutes by
+  `frappe.deferred_insert.save_to_db`, cron `0/15`). A view may be missing from the log if the server crashes, or
+  Redis's cache restarts, before the next flush (Frappe's own `deferred_insert` docstring says queued entries are lost
+  then).
 - **Why:** fixed numbers in code cannot be tuned without a release; a busy app could lock a confirmer out of the
   stream; the job added a second, separately failing path for a log Frappe already writes.
 - **Where:** `phone_app/signup_rules.py` (`SETTINGS`), the Phone Sign-up Settings doctype, `phone_app/signup.py`

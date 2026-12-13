@@ -48,9 +48,11 @@ start screen says under each button: "Your time here is recorded under your name
 
 ### Starting
 
-1. The thin client starts on its start screen. Every minute it asks the ERP whether Personal is offered here and now:
-   its site is on, and either it is outside restricted hours, or short sessions are allowed. If not, the start screen
-   goes straight to the Desk's sign-in, as before.
+1. The thin client starts on its start screen. Every minute, and at every start of the kiosk, it asks the ERP whether
+   Personal is offered here and now: its site is on, and either it is outside restricted hours, or short sessions are
+   allowed. If not, the start screen goes straight to the Desk's sign-in, as before. If the offer ends while the choice
+   is on screen (the hours begin, the site is switched off), the start screen goes on to the Desk's sign-in within five
+   seconds.
 2. If it is, the start screen shows **Work** and **Personal**, each with its notice.
 3. Either way the person signs in to the Desk with their company account. The Desk asks the ERP for a **ticket** for
    this session and hands it to the thin client; the thin client logs the start.

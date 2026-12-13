@@ -426,7 +426,8 @@ class Ctl:
             self.system.restart_kiosk()
 
     def kiosk_start(self):
-        """Every kiosk start: what was open ended with the kiosk (a restart); Personal never outlives it."""
+        """Every kiosk start: what was open ended with the kiosk (a restart); Personal never outlives it. The offer
+        is asked again at once (not waited for), so the start page does not show a minute-old answer."""
         with self.lock:
             if self.personal:
                 self.wipe('restart', restart=False)
@@ -435,6 +436,7 @@ class Ctl:
             self.log_.end_all('restart')
             self.chosen = 'work'
             self.next_id = tcsession.new_id()
+        self.spawn(self.refresh_offer)
         return {}
 
     def stop(self):

@@ -106,6 +106,9 @@ class StartPage(unittest.TestCase):
         self.assertEqual(self.PAGE.count('Your time here is recorded under your name.'), 1)
         self.assertIn('Nothing is saved. Your time here is', self.PAGE)
         self.assertIn('.choose{display:none', self.PAGE)
+        # an offer that ends while the choice is on screen: straight on to the Desk
+        self.assertIn("setInterval(async () => { if (!(await sign('personal-offered.js'))) location.replace(next); }, 5000);",
+                      self.PAGE)
 
     def test_the_personal_notice_page(self):
         page = (RFS / 'usr/share/thinclient/personal/start.html').read_text(encoding='utf-8')
@@ -387,6 +390,13 @@ class Choice(CtlCase):
         self.assertFalse(self.ctl.status()['offered'])
         with self.assertRaises(tcweb.CtlError):
             self.ctl.choose('admin')
+
+    def test_every_kiosk_start_asks_for_the_offer_again(self):
+        sign = Path(self.ctl.offer_sign)
+        self.assertTrue(sign.exists())
+        self.offer = {'personal': False, 'until': None}         # the hours began since the last minute's answer
+        self.ctl.kiosk_start()
+        self.assertFalse(sign.exists())
 
     def test_an_offer_that_ran_out_counts_as_none(self):
         self.offer = {'personal': True, 'until': self.clock.now + 60}

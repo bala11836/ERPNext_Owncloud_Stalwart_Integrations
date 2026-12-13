@@ -544,9 +544,10 @@ sites visited, page titles or anything typed. The guide is `docs/guides/thin-cli
                                   (user tcpersonal, workspace "personal", the "Personal" bar)
 ```
 
-- **The offer:** every minute `thinclient-profile-ctl` asks the ERP (`offer`, no sign-in: only "offered or not" and
-  "until when") and keeps `personal-offered.js` next to the start page while Personal is offered. Without it the start
-  page goes straight to the Desk, as before.
+- **The offer:** every minute and at every kiosk start, `thinclient-profile-ctl` asks the ERP (`offer`, no sign-in:
+  only "offered or not" and "until when") and keeps `personal-offered.js` next to the start page while Personal is
+  offered. Without it the start page goes straight to the Desk, as before; while the choice is on screen the page looks
+  again every five seconds and goes on to the Desk when the sign is gone.
 - **The choice:** the buttons open `http://127.0.0.1:8768/choose?profile=...` (the helper checks the Host and that the
   kiosk user asks), which notes the choice and sends the browser to the Desk. The Desk's sign-in follows either way.
 - **The ticket:** the Desk, signed in as the person, asks the ERP for a ticket for the session id the thin client made

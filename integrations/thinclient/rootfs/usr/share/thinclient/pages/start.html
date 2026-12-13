@@ -145,6 +145,9 @@ function choose() {
   document.body.style.cursor = 'default';
   document.getElementById('choose').classList.add('in');
   document.getElementById('work').focus();
+  // The offer can end while the choice is on screen (restricted hours begin, the site is switched off): then straight
+  // on to the Desk, as when Personal is not offered (seen in the virtual PC, 13 December 2026).
+  setInterval(async () => { if (!(await sign('personal-offered.js'))) location.replace(next); }, 5000);
 }
 
 const img = new Image();

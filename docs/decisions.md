@@ -9141,7 +9141,9 @@ check themselves in keep their existing workflows.
 - **Alternatives:** a download manager on the thin client (more to carry); keeping partials on TC_DATA (does not fit on
   a stick); a public download (a stick image is ours to hand out, not the internet's).
 - **Limits:** the download address is the settings server's private-network address, so the administrator's computer
-  must be on the private network; the stick image is about 6.7 GB.
+  must be on the private network; the stick image is about 6.7 GB. *Replaced in part by P239 (13 December 2026): the
+  store serves the image compressed, `stick.img.xz` (about 1.5 GB), with `stick.img.xz.sha256` beside
+  `stick.img.sha256` and `version.txt`; see that entry.*
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`download`, `update`),
   `rootfs/etc/systemd/system/thinclient-stick-update.service`, `integrations/headscale/settings-nginx.conf`,
   `settings.compose.yml`; tests `tests/test_thinclient_stick.py` (`Resume`); guide `docs/guides/thin-clients.md`, SOP
@@ -9347,3 +9349,36 @@ check themselves in keep their existing workflows.
   `tcpersonal.py`, `thinclient-personal-dns`, `tcpersonal-bar`, the units, `start.html`, `blocklist.py`,
   `blocklist-lock.json`, `tcsettings.py`, `tcwindow.py`, `thinclient-web-helper`, `sway/config`); tests
   `test_thinclient_personal.py`, `test_thinclient_sessions.py`; `docs/open-source.json`. AI-assisted by Claude Code.
+
+### Thin client: the stick image is shipped compressed (P239, 13 December 2026)
+
+- **Owner (13 December 2026):** on the 6.7 GB stick image download: "stop the download and do it now / should've done
+  it long ago".
+- **Why:** `stick.img` is a raw 6.7 GB disk, but only about 1.5 GB of it is data; the rest is zeros (the empty second
+  slot of 2.5 GB and the partitions' free space). The full layout stays on purpose: since #347 a stick never
+  repartitions itself, so its slots must have their final size from the start.
+- **Decision:**
+  - **The release build also writes `stick.img.xz`** (`integrations/thinclient/stick_xz.py compress`, run by
+    `build_stick.sh` for every stick made with `--signed-list`, and for any stick with `--xz`): xz preset 6,
+    multi-threaded, 64 MiB blocks, at most a quarter of the host's memory (xz uses fewer threads on a small host). The
+    `.xz` is kept only when it unpacks to the image's own checksum. Two checksums: `stick.img.xz.sha256` for the
+    download, `stick.img.sha256` (as before) for the image it unpacks to and for a written stick. `version.txt` stays
+    one line, the version.
+  - **The stick store serves the `.xz`** (P225's `/thinclient/sticks/<version>/` and `latest/`, private network only,
+    range requests so a broken download continues): `stick.img.xz`, `stick.img.xz.sha256`, `stick.img.sha256`,
+    `version.txt`; `stick.img` is still served where a version's folder has one (versions published before P239).
+    The release step publishes and backs up the `.xz`, not the raw image.
+  - **Writing a stick takes the `.xz` directly:** balenaEtcher and Rufus on Windows (both accept xz); on Linux
+    `stick_xz.py write`, which checks the download, refuses a disk that is not removable (USB), mounted, read-only or
+    too small, asks for the disk's path to be typed, unpacks onto the stick as it streams and reads the stick back
+    against `stick.img.sha256`. `qemu_stick_test.sh --image <...>/stick.img.xz` starts a virtual stick written the
+    same way.
+  - **Unchanged:** thin clients never fetch from the stick store (they fetch `/thinclient/updates/`), so sticks and
+    desktops in use, including 20261213-88445c3, are not affected. "Make a new stick" (P226) writes from the running
+    thin client's own files, not from the image, so it needs no change.
+- **Alternatives:** zstd (faster to make; xz was chosen because both Rufus and balenaEtcher write it directly); a sparse download format such as bmap (needs its own tool on Windows); a smaller
+  image that grows at the first start (set aside: a stick never repartitions itself, #347).
+- **Where:** `integrations/thinclient/stick_xz.py`, `build_stick.sh` (`--xz`), `stick_in_container.sh` (xz-utils),
+  `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
+  `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
+  (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.

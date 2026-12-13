@@ -2,7 +2,8 @@
 
 **Status:** in use for the trial (P166: the stick and the desktop option are built and tried in a virtual PC; no real
 office PC runs them yet; network boot was retired on 7 December 2026) · **Owner of this SOP:** operator ·
-**Last reviewed:** 10 December 2026 (P218: the stick is the one download and the installer)
+**Last reviewed:** 13 December 2026 (P239: the stick image is downloaded compressed and written with Rufus, balenaEtcher or
+`stick_xz.py`)
 
 ## Purpose
 
@@ -106,17 +107,26 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      "project sites has flaky internet. make the download resumable"). With every thin-client release the stick image
      is built again from the released version, with the signed list just published (`stick_in_container.sh
      --signed-list`, so a new stick's first slot starts "verified"), and kept in two places:
-     - on the host, in the folder `thinclient-sticks/<version>/` next to `thinclient-updates/`: `stick.img`,
-       `stick.img.sha256` (one line, `<sha256>  stick.img`) and `version.txt`. Then the link `thinclient-sticks/latest`
+     - **compressed** (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"):
+       the release stick is 6.7 GB raw but about 1.5 GB of data, so the build (a stick made with `--signed-list`, or
+       with `--xz`) also writes `stick.img.xz` (`stick_xz.py compress`: multi-threaded xz in 64 MiB blocks, at most a
+       quarter of the host's memory) and keeps it only when it unpacks to the image's own checksum. The raw
+       `stick.img` stays in the build folder; it is not published.
+     - on the host, in the folder `thinclient-sticks/<version>/` next to `thinclient-updates/`: `stick.img.xz`,
+       `stick.img.xz.sha256` (one line, `<sha256>  stick.img.xz`: checks the download), `stick.img.sha256` (one line,
+       `<sha256>  stick.img`: checks the image it unpacks to and a written stick) and `version.txt` (one line, the
+       version, as before). Versions published before P239 keep their raw `stick.img`. Then the link `thinclient-sticks/latest`
        is moved to that folder (`ln -sfn <version> latest.new && mv -T latest.new latest`, inside the folder, so it
        switches at once). Older versions stay; remove one from the host only when its disk passes 80 percent, never
        from the backup bucket.
      - in the protected backup bucket on the TrueNAS (`upstream-copies`, versioned; the test VM's writer key cannot
-       delete versions), under `own-builds/thinclient-sticks/<version>/`, with the same three files.
+       delete versions), under `own-builds/thinclient-sticks/<version>/`, with the same four files.
      The settings server serves the host folder at `http://<host's private-network address>:<settings port>/thinclient/sticks/`
      only on the private network: the public route sends only `/thinclient/settings/` and `/thinclient/updates/` there.
      Check that `.../thinclient/sticks/latest/version.txt` names the new version and that a range request for
-     `.../latest/stick.img` (`curl -r 0-99 -o /dev/null -w '%{http_code}'`) answers 206.
+     `.../latest/stick.img.xz` (`curl -r 0-99 -o /dev/null -w '%{http_code}'`) answers 206. On the host, before the
+     `latest` link moves: `sha256sum -c stick.img.xz.sha256` and `python3 integrations/thinclient/stick_xz.py verify
+     stick.img.xz` (it also unpacks it against `stick.img.sha256`).
 2. **The desktops** (owner, 10 December 2026: "capability for admin to push live upgrades for windows efi image
    too"): a desktop set up with a bundle from 10 December 2026 on takes **the same published update as the sticks**,
    at the same times; it writes the idle slot's folder on its TC_DATA partition (`\live` or `\live-b`) and nothing
@@ -144,32 +154,56 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    rewritten stick shows it from the first second. Check on the virtual PC's first screen that the logo is the
    deployment's, not ours.
 
-### Download a stick image (P225)
+### Download a stick image (P225) and write a stick (P239)
 
 An administrator on the private network downloads the current release's stick image from the settings server; the
-address is in the private companion. The download continues after a break: run the same command again and it fetches
-only the rest.
+address is in the private companion. Since P239 (owner, 13 December 2026: "stop the download and do it now / should've
+done it long ago") the download is the compressed `stick.img.xz`, about 1.5 GB instead of 6.7 GB. It continues after a
+break: run the same command again and it fetches only the rest. There is no need to unpack it: Rufus and balenaEtcher
+write the `.xz` directly.
 
-- **Windows** (curl is built into Windows 10 and 11), in a folder with about 8 GB free:
+- **Windows** (curl is built into Windows 10 and 11), in a folder with about 2 GB free:
 
-      curl.exe -C - -o stick.img http://<address>/thinclient/sticks/latest/stick.img
+      curl.exe -C - -o stick.img.xz http://<address>/thinclient/sticks/latest/stick.img.xz
+      curl.exe -o stick.img.xz.sha256 http://<address>/thinclient/sticks/latest/stick.img.xz.sha256
       curl.exe -o stick.img.sha256 http://<address>/thinclient/sticks/latest/stick.img.sha256
       curl.exe http://<address>/thinclient/sticks/latest/version.txt
-      certutil -hashfile stick.img SHA256
+      certutil -hashfile stick.img.xz SHA256
 
-  If the line breaks, run the first command again. `Start-BitsTransfer -Source <url> -Destination stick.img` also
-  continues by itself. The number `certutil` prints must equal the one in `stick.img.sha256`; if it does not, delete
-  `stick.img` and download it again.
+  If the line breaks, run the first command again. `Start-BitsTransfer -Source <url> -Destination stick.img.xz` also
+  continues by itself. The number `certutil` prints must equal the one in `stick.img.xz.sha256`; if it does not,
+  delete `stick.img.xz` and download it again.
 - **Linux:**
 
-      curl -C - -o stick.img http://<address>/thinclient/sticks/latest/stick.img
+      curl -C - -o stick.img.xz http://<address>/thinclient/sticks/latest/stick.img.xz
+      curl -o stick.img.xz.sha256 http://<address>/thinclient/sticks/latest/stick.img.xz.sha256
       curl -o stick.img.sha256 http://<address>/thinclient/sticks/latest/stick.img.sha256
-      sha256sum -c stick.img.sha256
+      sha256sum -c stick.img.xz.sha256
 
 - An older version: replace `latest` with the version (`version.txt` names it; the folder names are the versions).
-- Name the file after its version (for example `thinclient-stick-<version>.img`) before writing sticks with it, and
-  write it as in "A USB stick that joins the private network" below. Never copy a stick that has been used to make
-  another: it carries that PC's identity and saved state.
+  Versions published before P239 have only the raw `stick.img` (download it as `stick.img` with the same commands,
+  check it against `stick.img.sha256`, and write it the same way).
+- Name the file after its version (for example `thinclient-stick-<version>.img.xz`) before writing sticks with it.
+  Never copy a stick that has been used to make another: it carries that PC's identity and saved state.
+
+**Write a stick** (8 GB or larger; everything on it is replaced):
+
+- **Windows, balenaEtcher** (recommended: it checks the stick after writing): "Flash from file", choose the `.img.xz`,
+  "Select target", the USB stick, "Flash!". Wait for "Flash Complete!" after its validation. A validation failure
+  means a faulty stick or port: use another.
+- **Windows, Rufus:** "Device", the USB stick; "SELECT", the `.img.xz` (Rufus unpacks it as it writes, as a disk
+  image); "START". Rufus is not relied on to check the stick after writing: start the stick once in a PC (below)
+  before handing it out.
+- **Linux:** `sudo python3 integrations/thinclient/stick_xz.py write stick.img.xz /dev/sdX` (the stick's whole disk,
+  from `lsblk`; the two `.sha256` files beside the `.xz`). It checks the download, refuses a disk that is not
+  removable (USB), mounted, read-only or too small, asks you to type the disk's path, unpacks onto the stick as it
+  streams, and reads the stick back against `stick.img.sha256`. Without the repository: `xz -dc stick.img.xz | sudo dd
+  of=/dev/sdX bs=4M conv=fsync status=progress`, then `sudo head -c <size of stick.img> /dev/sdX | sha256sum` must
+  equal `stick.img.sha256` (the size: `xz --robot --list stick.img.xz`, the "totals" line's fifth field).
+- **Every way:** a release stick checks its own system against the signed list at its first start; the boot screen or
+  the support report says "verified". A stick that says otherwise is written again.
+- **Without a download:** a running thin client makes a new stick from its own good version ("Make a new stick",
+  P226; below). It writes from its own files, not from the image, so P239 does not change it.
 
 ### A USB stick that joins the private network (P194)
 

@@ -217,6 +217,17 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   a `latest` link to the newest) and in the protected backup bucket. The settings server serves it at
   `/thinclient/sticks/` only on the private network; the download continues after a break (SOP "Download a stick
   image"). Older versions stay. Copying a used stick is not a way to make a new one: it carries that PC's identity.
+- **The stick image is downloaded compressed** (P239; owner, 13 December 2026: "stop the download and do it now /
+  should've done it long ago"; before: the raw 6.7 GB `stick.img`, of which about 1.5 GB is data). The release build
+  also writes `stick.img.xz` (`stick_xz.py compress`: xz preset 6, multi-threaded, 64 MiB blocks, at most a quarter of
+  the host's memory) and keeps it only when it unpacks to `stick.img.sha256`; every stick made with `--signed-list`
+  is compressed, any other with `--xz`. The store serves `stick.img.xz`, `stick.img.xz.sha256` (the download),
+  `stick.img.sha256` (the unpacked image and a written stick) and `version.txt` (unchanged, one line); a version
+  published before P239 keeps its raw `stick.img`. The layout stays full size on purpose (a stick never repartitions
+  itself, #347). balenaEtcher and Rufus write the `.xz` directly; on Linux `stick_xz.py write` streams it onto the
+  stick and reads the stick back (SOP "Download a stick image and write a stick"). Thin clients never fetch from the
+  store, so sticks and desktops in use are not affected; "Make a new stick" writes from the thin client's own files
+  and is unchanged.
 - **Office desktops update themselves too** (owner, 10 December 2026: "capability for admin to push live upgrades for
   windows efi image too"; before: a desktop was updated only by running a new bundle). A desktop's partition holds two
   slots, `\live` and `\live-b`, with the stick's boot state and fall-back rule, and takes the same published update.
@@ -720,6 +731,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
+| `stick_xz.py`, `build_stick.sh` (`--xz`), `stick_in_container.sh`, `qemu_stick_test.sh` | P239: the release stick compressed (`compress`), a download checked (`verify`), a stick or a virtual stick written from the `.xz` and read back (`write`). Refusals: "does not match stick.img.xz.sha256: download it again", "unpacks to an image that does not match stick.img.sha256", "cut short", "not a removable (USB) disk", "in use (mounted)", "read-only", "too small", "not a whole disk", "not confirmed: nothing written", and after writing "what was read back does not match" |
 | `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
@@ -759,7 +771,8 @@ Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/te
 `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,
 sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers), `tests/test_thinclient_report.py`
 (the support report), `tests/test_thinclient_start_screen.py` (the built-in logo), `tests/test_thinclient_install.py`
-(P218: TC_INSTALL, its refresh, the install mode, the menu settings).
+(P218: TC_INSTALL, its refresh, the install mode, the menu settings), `tests/test_thinclient_stick_xz.py` (P239: the
+compressed stick image).
 
 **Refusals of the stick's install mode** (each changes nothing): "This stick has no TC_INSTALL partition" (write it
 again from a new image); "The stick's TC_INSTALL drive is incomplete" (it is being refreshed: start the stick, wait);

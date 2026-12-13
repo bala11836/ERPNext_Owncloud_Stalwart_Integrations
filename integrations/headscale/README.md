@@ -38,7 +38,9 @@ stands up the server and its policy.
   sticks' signed updates under `/thinclient/updates/` (`latest.json`, its signature and per version the three system
   files; owner, 9 December 2026), and for administrators each release's stick image under `/thinclient/sticks/<version>/`
   and `/thinclient/sticks/latest/` (P225, owner, 12 December 2026: kept downloadable, with range requests so a broken
-  download continues; only on the private network, the public route does not send that path there). Folders:
+  download continues; only on the private network, the public route does not send that path there; since P239,
+  13 December 2026, compressed: `stick.img.xz` with `stick.img.xz.sha256` and `stick.img.sha256`, the raw `stick.img`
+  still served where a version's folder has it). Folders:
   `SETTINGS_FOLDER`, `UPDATES_FOLDER` and `STICKS_FOLDER`. The route sends both paths there when
   the profile names `settings_port`. It also **takes the thin clients' support reports** (owner, 10 December 2026):
   `PUT /thinclient/reports/<node name>/report.txt`, at most 256 KB, never served back, into `REPORTS_FOLDER` (the only

@@ -363,7 +363,8 @@
    "label": "HR may record an exception's worked day on the key phone",
    "fieldtype": "Select",
    "default": "no",
-   "description": "Default no; allowed yes or no. While no, attendance_exception_record_day is refused (record_day_off) and HR records the day in its Attendance screen; the project manager links it in the review as before.",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Owner only. While no, attendance_exception_record_day is refused (record_day_off) and HR records the day in its Attendance screen; the project manager links it in the review as before.",
    "options": "yes\nno"
   },
   {

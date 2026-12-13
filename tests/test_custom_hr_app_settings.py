@@ -154,14 +154,18 @@ class FaceApprovalAndSignOut(unittest.TestCase):
 
 
 class RecordDayOnPhone(unittest.TestCase):
-    # Batch S-D (R18): HR records an exception's worked day on the key phone only when the admin says yes.
-    def test_no_by_default_sent_to_the_phone_and_the_admins(self):
+    # Batch S-D (R18): HR records an exception's worked day on the key phone only when the owner says yes (turning it
+    # on reverses the owner's rule of 1 December 2026, so it is the owner's, not the admin's).
+    def test_no_by_default_sent_to_the_phone_and_the_owners(self):
         setting = a.BY_KEY['exception_record_day_on_phone']
         self.assertEqual((setting.kind, setting.default, setting.owner_only, setting.phone),
-                         ('yes_no', 'no', False, True))
+                         ('yes_no', 'no', True, True))
         self.assertEqual(a.phone_values(a.resolve({}), {})['exception_record_day_on_phone'], 'no')
-        self.assertEqual(a.validate({'exception_record_day_on_phone': 'yes'}, owner=False)
+        self.assertEqual(a.validate({'exception_record_day_on_phone': 'yes'}, owner=True)
                          ['exception_record_day_on_phone'], 'yes')
+        with self.assertRaises(a.SettingError) as refused:
+            a.validate({'exception_record_day_on_phone': 'yes'}, owner=False)
+        self.assertEqual(refused.exception.code, 'owner_only', 'the admin cannot turn it on')
         with self.assertRaises(a.SettingError):
             a.check(setting, 'maybe')
 

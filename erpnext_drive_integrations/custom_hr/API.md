@@ -1118,19 +1118,22 @@ a rejection the site's project manager, never the people it is about), while the
 capture is `Rejected` (`not_allowed` (403), also for an exception that does not exist or names no capture), and while
 the capture keeps its copy (rejected captures keep it for the face queue's retention days; `no_photo`). At most
 `queue_photo_per_hour` an hour per person (the face queue's setting, counted apart for this call; `limit_reached`).
-Every view is written in the Access Log (`make_access_log`, method `attendance_exception_photo`, as the viewer);
-when it cannot be written, no photo is sent. A rejected **entry's** photo stays with `entry_photo`.
+Every view is written in the Access Log through Frappe's deferred insert (`make_access_log`, method
+`attendance_exception_photo`, as the viewer, as P229/P232): a failure to queue it means no photo; a view can be
+missing from the log if the server or Redis's cache stops before the queue is flushed (every 15 minutes). A rejected **entry's** photo stays with `entry_photo`.
 
 ### `attendance_exception_record_day` (POST)
 
 (Batch S-D, R18.) HR records the worked day of a rejection's exception from the key phone, while the admin setting
-`exception_record_day_on_phone` is `yes` (`no` by default; then `record_day_off` and HR records the day in its own
-Attendance screen as before). Takes `name`, `reason` (why the day is recorded after the rejection, at most 500
+`exception_record_day_on_phone` is `yes` (`no` by default, an owner-only setting; then `record_day_off` and HR
+records the day in its own Attendance screen as before). A rejected **face capture's** exception is refused
+(`not_allowed`): its worker is only the server's suggestion and no field records that HR confirmed it (OWNER-AGENT). Takes `name`, `reason` (why the day is recorded after the rejection, at most 500
 characters), `revision` (the exception's revision the person opened), `request_id`, and either `status` (`Present` or
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
 only to the site's HR Exec or the HR Head while the rejection's exception is open), or `attendance_record` to link
-one HR already recorded. Either is linked to the exception under the rules of `attendance_exception_review`'s link;
+one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
+once make one record: the second is answered `already_linked` or `attendance_exists`. Either is linked to the exception under the rules of `attendance_exception_review`'s link;
 the exception's state stays for the project manager's review. A signed decision (`approve`) on the key phone; the
 Activity Log keeps who linked which record and why (subject `attendance-exception-day: <name>`).
 
@@ -1138,11 +1141,13 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 
 | Code | Why |
 |---|---|
-| `record_day_off` (403) | the admin setting `exception_record_day_on_phone` is `no` |
-| `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, no worker named, or closed |
+| `record_day_off` (403) | the owner-only setting `exception_record_day_on_phone` is `no` |
+| `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
 | `already_linked` | the exception already has its attendance record |
+| `attendance_exists` | that employee and date already have an Attendance that is not cancelled; its name is beside the code as `attendance_record`, so the app can offer to link it |
+| `attendance_not_submitted` | the Attendance to link is a draft; only a submitted one is linked |
 | `status_unknown` | `status` is not `Present` or `Half Day` |
 | `correction_reason_needed`, `correction_reason_too_long` | a reason is needed, at most 500 characters |
 | `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | the linked Attendance does not exist, is cancelled, or is not for the exception's employee and date |
@@ -1161,7 +1166,7 @@ characters). A value that is not sent keeps what is there; an empty one clears i
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
 for the employee and date of an open rejection exception), and links it here. This call creates no attendance. The
 record must be for the same employee and date as the rejected entry and not cancelled. (Since batch S-D, HR may also
-record it from the key phone, `attendance_exception_record_day`, while the admin allows it.) Without
+record it from the key phone, `attendance_exception_record_day`, while the owner allows it.) Without
 `state`, an `Open` exception moves to `Under review` and any other keeps its state.
 
 Answers `name`, `kind`, `state`, `cause`, `action_taken`, `attendance_record`, `correction_reason`, `reviewed_by`,

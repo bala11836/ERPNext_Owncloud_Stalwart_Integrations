@@ -21,8 +21,8 @@ the phone app's calls (custom_hr/api.py); the Desk form keeps the same rules thr
 (`desk_review`). A rejection's review may link the HR Attendance that HR recorded itself (`attendance_record`, with
 a `correction_reason`). Batch S-D (R17, R18): `capture_photo` streams a rejected face capture's photo to whoever may
 review its open exception; `record_day` lets HR record (or link) that day's Attendance from the key phone, as the
-signed-in person under Frappe HR's own rules, only while the admin setting `exception_record_day_on_phone` is yes (no
-by default). Nothing else here creates attendance.
+signed-in person under Frappe HR's own rules, only while the owner-only setting `exception_record_day_on_phone` is
+yes (no by default). Nothing else here creates attendance.
 """
 import re
 
@@ -501,7 +501,9 @@ def capture_photo(name):
     photo: on the key phone (`phone_only`), to someone who may review this exception (`may_review`), only while it is
     not closed and the capture is rejected (`not_allowed`, the same for an exception that does not exist or names no
     capture); `no_photo` once its copy is gone (rejected captures keep it RETENTION_DAYS days). Every view is written in
-    the Access Log (`make_access_log`, as the viewer); when it cannot be, no photo. Never cached, never a file address."""
+    the Access Log through Frappe's deferred insert (`make_access_log`, as the viewer, as P232): a failure to queue it
+    means no photo; a view can be missing if the server or Redis's cache stops before the queue is flushed. Never
+    cached, never a file address."""
     from erpnext_drive_integrations.custom_hr import admin_tools, face_queue
     user = require_user()
     admin_tools.require_phone()
@@ -539,8 +541,11 @@ def may_record_day(doc, user):
 
 
 def _may_record(doc, user):
+    # OWNER-AGENT: a rejected face capture's exception is refused: its `employee` is only the server's suggestion, and
+    # no field records that HR confirmed who it was. HR records such a day in the Attendance screen until the owner
+    # decides how a confirmed worker is recorded.
     return bool(record_day_on() and (doc.get('kind') or rules.REJECTION) == rules.REJECTION and doc.get('employee')
-                and doc.get('state') != rules.CLOSED
+                and not doc.get('face_capture') and doc.get('state') != rules.CLOSED
                 and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user))
 
 
@@ -551,7 +556,8 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     with `attendance_record`, one HR already recorded. Either is linked to the exception with the `reason` under the
     same rules as a review (`checked_correction`); the exception's state stays for the project manager's review. Written
     in the Activity Log. Refusals: record_day_off, not_allowed, changed, already_linked, status_unknown,
-    correction_reason_needed, correction_reason_too_long and the link's codes."""
+    attendance_exists (with `attendance_record` beside it), attendance_not_submitted, correction_reason_needed,
+    correction_reason_too_long and the link's codes."""
     if not record_day_on():
         service.stop('Recording the worked day on the phone is switched off. Record it in HR\'s Attendance screen.',
                      'record_day_off', frappe.PermissionError)
@@ -561,6 +567,8 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     user = require_reviewer()
     _get(name)
     doc = service.lock_doc(DOCTYPE, name)
+    # Two records at once: the link as it is under the lock, not as an earlier read of this request saw it.
+    doc.attendance_record = frappe.db.get_value(DOCTYPE, name, 'attendance_record', for_update=True)
     if not may_see(doc, user) or not _may_record(doc, user):
         service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
     if revision not in (None, '') and str(revision).strip() != str(doc.revision):
@@ -576,6 +584,13 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     if not str(attendance_record or '').strip():
         if status not in DAY_STATUSES:
             service.stop('Choose Present or Half Day.', 'status_unknown')
+        service.lock_employee(doc.employee)  # two HR people at once wait here, as the approval path does
+        existing = frappe.db.get_value('Attendance', {'employee': doc.employee, 'attendance_date': doc.attendance_date,
+                                                      'docstatus': ['<', 2]}, 'name', for_update=True)
+        if existing:
+            frappe.local.response['attendance_record'] = existing  # the app may offer to link this one
+            service.stop(f'This day already has an attendance record ({existing}). Link it instead.',
+                         'attendance_exists')
         attendance = frappe.get_doc({'doctype': 'Attendance', 'employee': doc.employee,
                                      'attendance_date': doc.attendance_date, 'status': status,
                                      'company': frappe.db.get_value('Employee', doc.employee, 'company')})
@@ -583,6 +598,9 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
         attendance.submit()
         attendance_record = attendance.name
     record, reason = service.fail_rule(checked_correction, doc, attendance_record, reason)
+    # OWNER-AGENT: only a submitted Attendance is linked from the phone (a draft counts for nothing in HR).
+    if int((_attendance(record) or {}).get('docstatus') or 0) != 1:
+        service.stop('Only a submitted attendance record can be linked.', 'attendance_not_submitted')
     doc.attendance_record, doc.correction_reason = record, reason
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True

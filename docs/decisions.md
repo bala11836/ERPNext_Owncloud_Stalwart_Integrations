@@ -4,7 +4,7 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind a switch (batch S-D, #225, 13 December 2026)
+### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind an owner switch (batch S-D, #225, 13 December 2026)
 
 - **Decision (needs 4 and 5 of our post on #225; the phone app's gap list R17, R18):**
   - **The photo of a rejected face capture** whose attendance exception is open is streamed by a new GET call
@@ -13,20 +13,25 @@ discussion that led to a decision is not repeated here.
     site's project manager, never the people it is about), only while the exception is not closed and the capture is
     rejected (`not_allowed`), `no_photo` once the capture's copy is gone (the face queue's retention), `no-store`,
     `nosniff`, inline, never a file address; counted under the face queue's admin setting `queue_photo_per_hour`
-    (Frappe counts this call apart); every view in the Access Log through Frappe's `make_access_log` as the viewer,
-    in the request (fails closed). A rejected entry's photo stays with `entry_photo`.
+    (Frappe counts this call apart); every view in the Access Log through Frappe's deferred insert (`make_access_log`
+    as the viewer, in the request, as P232): a failure to queue it means no photo; a view can be missing if the server
+    or Redis's cache stops before the flush. A rejected entry's photo stays with `entry_photo`.
   - **HR records the worked day from the phone** with `attendance_exception_record_day`, a signed decision
     (`approve`, key phone, `revision`, `request_id`, reason, Activity Log): a new HR Attendance (Present or Half Day)
     inserted and submitted as the signed-in person, so Frappe HR's own permissions and Attendance rules and our
     `guards.validate_attendance` (the site's HR Exec or the HR Head while the rejection's exception is open, never a
     project manager or the people it is about) decide; or a record HR already made, linked. The link follows the
-    review's rules (`checked_correction`); the exception's state stays for the project manager's review.
-    `attendance_exception_detail` answers `can_record_day`.
-  - **Behind an admin switch, off:** the owner decided on 1 December 2026 that HR records the day in its own
+    review's rules (`checked_correction`), only a submitted Attendance; the exception's state stays for the project
+    manager's review. The exception is re-read under its lock and the employee is locked before the insert, with a
+    locking check for an Attendance of that day that is not cancelled (`attendance_exists`, with its name, so the app
+    can offer to link it), as the approval path does. `attendance_exception_detail` answers `can_record_day`.
+    A rejected face capture's exception is refused: its worker is only the server's suggestion, and no field records
+    that HR confirmed it (OWNER-AGENT: how a confirmed worker is recorded is the owner's).
+  - **Behind an owner-only switch, off:** the owner decided on 1 December 2026 that HR records the day in its own
     Attendance screen and nothing in the exception code creates attendance. So the new call works only while the
-    admin setting `exception_record_day_on_phone` (Phone App Settings, yes or no, **no** by default) is yes; while no
-    it is refused `record_day_off` and everything is as before. OWNER-AGENT: turning it on, and the statuses allowed
-    (Present, Half Day), are the owner's.
+    owner-only setting `exception_record_day_on_phone` (Phone App Settings, yes or no, **no** by default) is yes; while no
+    it is refused `record_day_off` and everything is as before. OWNER-AGENT: turning it on, the statuses allowed
+    (Present, Half Day) and linking only submitted records are the owner's.
   - **Not built: closing team entries still "Returned" from before 1 December** (need 6, R9). The entry has no
     closed or expired state (Draft, Submitted, Returned, Approved, Pending Verification, Verified, Rejected), and the
     owner's code keeps a returned entry correctable on purpose (`domain.may_correct`: "one returned before is still

@@ -205,10 +205,13 @@ def block_person(user, reason):
     from erpnext_drive_integrations.custom_hr import access
     presence.guard(rules.APPROVE)
     admin = require_admin()
-    user = str(user or '').strip()
-    if not user or not frappe.db.exists('User', user):
+    # The stored name (the database matches names in any case, so `HR@X` is `hr@x`): the own-account and last-admin
+    # checks and every step run on it.
+    sent = str(user or '').strip()
+    user = sent and frappe.db.get_value('User', {'name': sent}, 'name')
+    if not user:
         presence.refuse(_('There is no such person.'), 'not_found', frappe.DoesNotExistError)
-    if user == admin:
+    if user.casefold() == str(admin).casefold():
         presence.refuse(_('Another admin blocks you.'), 'own_request')
     reason = str(reason or '').strip()
     if rules.reason_problem(reason):

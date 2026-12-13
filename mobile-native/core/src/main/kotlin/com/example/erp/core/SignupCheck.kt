@@ -372,6 +372,12 @@ object SignupChecks {
     /** SD6 for an Undo: kept with its signature and sent by itself. */
     const val UNDO_KEPT = "Undo saved on this phone. It will send by itself."
 
+    /**
+     * R16 (MD, 13 Dec: no web pointer): the request was read again and the server gives this person no action on it now:
+     * someone else decides it, or it was decided meanwhile. "Read it again" reads `detail` once more.
+     */
+    const val NOTHING_FOR_YOU = "Nothing waits for you on this request now: someone else decides it, or it was decided meanwhile. Read it again to see the latest."
+
     /** SC20: who may confirm a re-key (round 8 "The re-key" 4), said on its page until it is confirmed. */
     const val WHO_CONFIRMS = "Their project manager confirms. If they have none, or the project manager does not answer in time, their line manager or the HR Head confirms."
 

@@ -81,9 +81,16 @@ class Config(unittest.TestCase):
             self.assertIn(line, lines)
 
     def test_one_workspace_and_no_bar_of_its_own(self):
-        # P231 (owner, 12 December 2026): the Web window opens below the Desk bar, without "← Desk" or "Close"
+        # P231 (owner, 12 December 2026): the Web window opens below the Desk bar, without "← Desk" or "Close". P236
+        # adds one bar, the personal profile's, hidden until a personal session shows it.
         lines = config_lines()
-        self.assertFalse([line for line in lines if line.split()[0] == 'bar' or line.startswith('bar ')], lines)
+        bars = [line for line in lines if line.split()[0] == 'bar' or line.startswith('bar ')]
+        self.assertEqual(bars, ['bar {'], lines)
+        block = lines[lines.index('bar {'):]
+        block = block[:block.index('}') + 1] if '}' in block else block
+        for line in ('id personal', 'mode invisible', 'hidden_state hide', 'modifier none', 'workspace_buttons no',
+                     'status_command /usr/local/lib/thinclient/tcpersonal-bar'):
+            self.assertIn(line, block)
         self.assertEqual([line for line in lines if line.startswith('workspace ')], ['workspace desk output *'])
         self.assertIn('default_floating_border none', lines)
         self.assertFalse((RFS / 'usr/local/sbin/thinclient-web-bar').exists())
@@ -92,8 +99,10 @@ class Config(unittest.TestCase):
         lines = config_lines()
         idle = [line for line in lines if line.startswith('exec swayidle')]
         self.assertEqual(len(idle), 1)
-        self.assertIn("'/usr/local/sbin/thinclient-web-ctl seat idle 30'", idle[0])
-        self.assertIn("resume '/usr/local/sbin/thinclient-web-ctl seat active'", idle[0])
+        self.assertIn("'/usr/local/sbin/thinclient-web-ctl seat idle 30; /usr/local/sbin/thinclient-profile-ctl seat "
+                      "idle 30'", idle[0])
+        self.assertIn("resume '/usr/local/sbin/thinclient-web-ctl seat active; /usr/local/sbin/thinclient-profile-ctl "
+                      "seat active'", idle[0])
 
 
 class KioskUnit(unittest.TestCase):

@@ -14,6 +14,8 @@ talks to the compositor except through this interface:
     sandbox_socket(path, gid)   the Web browser's own Wayland socket, with a security context; returns what keeps it
                     accepting (close it at the wipe), or None where the compositor has none
     watch(web_uid, kiosk_uid, stop)   keep every window where it belongs, for as long as the service runs
+    show_personal() / end_personal()  P236: the personal profile's workspace and its "Personal" bar, shown at its start
+                    and taken away at its end (thinclient-profile-ctl)
 
 The compositor in use is named in /etc/thinclient/build.json ("compositor"), written when the image is built:
 
@@ -43,7 +45,9 @@ import time
 import tcwayland
 
 SWAYSOCK = os.environ.get('THINCLIENT_SWAYSOCK', '/run/thinclient-sway/ipc.sock')   # thinclient-kiosk.service
-DESK = 'desk'               # the one workspace (sway config)
+DESK = 'desk'               # the Desk's workspace (sway config)
+PERSONAL = 'personal'       # P236: the personal profile's own workspace, with the "Personal" bar (sway config)
+PERSONAL_USER = 'tcpersonal'
 SCRATCH = '__i3_scratch'    # sway's scratchpad, where a hidden Web window waits
 IPC_MAGIC = b'i3-ipc'
 RUN_COMMAND, GET_WORKSPACES, SUBSCRIBE, GET_OUTPUTS, GET_TREE = 0, 1, 2, 3, 4
@@ -86,6 +90,12 @@ class Compositor:
 
     def watch(self, web_uid, kiosk_uid, stop):
         """Nothing to watch: one window only."""
+
+    def show_personal(self):
+        raise NotAvailable(f'{self.name} cannot show the personal profile')
+
+    def end_personal(self):
+        """Nothing to take away."""
 
 
 class Cage(Compositor):
@@ -173,6 +183,15 @@ def wayland_display(runtime):
     return None
 
 
+def user_uid(name):
+    """A user's id, or None when the image has no such user."""
+    try:
+        import pwd
+        return pwd.getpwnam(name).pw_uid
+    except (ImportError, KeyError):
+        return None
+
+
 def clamp_top(top):
     """The Desk bar's height as given (an integer number of screen pixels), within TOP_MIN to TOP_MAX."""
     if not isinstance(top, int) or isinstance(top, bool):
@@ -195,6 +214,9 @@ class Sway(Compositor):
         self.proc = proc
         self.runtime = runtime          # the kiosk user's runtime folder (/run/user/<uid>); found when None
         self.web_uid = self.kiosk_uid = None
+        # P236: the personal profile's windows, by its user (both services' watches must know it, or a personal window
+        # would be closed as a stranger's)
+        self.personal_uid = user_uid(PERSONAL_USER)
         self.top = TOP_DEFAULT          # the Desk bar's height, in screen pixels (the Desk's last report)
         self.shown = False              # whether the Web window belongs on the screen (a new one is placed so)
         # runs a call a moment later, off the event loop (tests run it at once)
@@ -358,7 +380,11 @@ class Sway(Compositor):
         if not isinstance(cid, int):
             return None
         c = f'[con_id={cid}]'
-        if uid == web_uid:
+        if self.personal_uid is not None and uid == self.personal_uid:
+            # P236: on its own workspace, as tabs (one window per tab title), never full screen (the bar stays)
+            cmd = (f'{c} move container to workspace {PERSONAL}; {c} fullscreen disable; {c} floating disable; '
+                   f'{c} layout tabbed; {c} focus')
+        elif uid == web_uid:
             view = {'id': cid, 'workspace': None, 'fullscreen': bool(container.get('fullscreen_mode'))}
             cmds = self._web_commands(view, self.shown, self.area())
             if self.shown:
@@ -387,6 +413,13 @@ class Sway(Compositor):
         if not isinstance(cid, int) or not container.get('fullscreen_mode'):
             return None
         uid = owner_uid(container.get('pid'), self.proc)
+        if self.personal_uid is not None and uid == self.personal_uid:
+            cmd = f'[con_id={cid}] fullscreen disable'
+            try:
+                self.command(cmd)
+            except IpcError:
+                pass
+            return cmd
         if uid == web_uid:
             self.settle(container, web_uid, kiosk_uid)
             return self.place(container, web_uid, kiosk_uid)
@@ -413,6 +446,20 @@ class Sway(Compositor):
             self.place(container, web_uid, kiosk_uid)
         except (IpcError, OSError):
             pass
+
+    def show_personal(self):
+        """P236: the personal workspace in front and the "Personal" bar shown (the Desk's workspace stays behind it,
+        signed out)."""
+        try:
+            self.command(f'workspace {PERSONAL}; bar personal mode dock')
+        except IpcError as exc:
+            raise NotAvailable(str(exc)) from None
+
+    def end_personal(self):
+        try:
+            self.command(f'bar personal mode invisible; workspace {DESK}')
+        except IpcError:
+            pass                    # no sway: the kiosk is starting again anyway
 
     def sweep(self, web_uid, kiosk_uid):
         """Every window already there is placed as if it were new: windows made while the watch was not connected

@@ -94,6 +94,18 @@ DEFAULTS = {
         'ports': [80, 443],          # the outside ports the Web browser may reach (443 also over UDP, for HTTP/3)
         'pdf_download': True,        # PDFs are downloaded (and saved to Drive), not opened in the browser
     },
+    # P236 (owner, 13 December 2026): the personal profile, a full and sealed browser in memory. Whether it is offered,
+    # to whom, when, its idle time and the extension lists are the company's admin settings in the ERP (Thin Client
+    # Profile Settings); these are only what this machine gives it. Left out of the signed file while they hold their
+    # defaults, so images built before P236 still take the file.
+    'personal': {
+        'memory_max_mb': 1500,       # the personal browser's memory ceiling, so it can never push the kiosk out
+        'session_mb': 1024,          # its folder in memory: profile, extensions, cache and downloads together
+        'ports': [80, 443],          # the outside ports it may reach (443 also over UDP, for HTTP/3)
+        # Addresses an extension may be installed from besides the Chrome Web Store (Chromium's ExtensionInstallSources
+        # patterns, https only): [] = the Web Store only.
+        'extension_sources': [],
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
@@ -103,8 +115,10 @@ LIMITS = {
     'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
     'web.ports': (1, 10), 'web.port': (1, 65535),
+    'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
+    'personal.extension_sources': (0, 10),
 }
-GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web')
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal')
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -348,6 +362,7 @@ def check(raw, ignored=None):
     if s['boot_menu']['default'] not in MENU_DEFAULTS:
         errors.append('boot_menu.default: "thinclient" or "other"')
     errors.extend(web_errors(s))
+    errors.extend(personal_errors(s))
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -443,6 +458,29 @@ def web_errors(s):
     return errors
 
 
+EXTENSION_SOURCE = re.compile(r'^https://(\*\.)?[a-z0-9.-]{1,200}(/[A-Za-z0-9._~*/-]{0,200})?$')
+
+
+def personal_errors(s):
+    """P236: the personal profile's machine settings."""
+    errors, p = [], s['personal']
+    for key in ('memory_max_mb', 'session_mb'):
+        _int(errors, 'personal.' + key, p[key])
+    ports = p['ports']
+    low, high = LIMITS['personal.ports']
+    if not isinstance(ports, list) or not low <= len(ports) <= high or any(
+            isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= 65535 for x in ports) \
+            or len(set(ports)) != len(ports):
+        errors.append(f'personal.ports: {low} to {high} different port numbers from 1 to 65535')
+    sources = p['extension_sources']
+    low, high = LIMITS['personal.extension_sources']
+    if not isinstance(sources, list) or not low <= len(sources) <= high or any(
+            not isinstance(x, str) or not EXTENSION_SOURCE.match(x) for x in sources):
+        errors.append(f'personal.extension_sources: at most {high} https:// address patterns (Chromium\'s '
+                      'ExtensionInstallSources)')
+    return errors
+
+
 # ---------- what the settings become on the thin client ----------
 
 def chromium_flags(s, consent=True):
@@ -478,6 +516,8 @@ def chromium_policy(s, wifi=False, consent=True):
     if wifi:
         allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
     allow.append('http://127.0.0.1:8767')       # the administrator-approval page (thinclient-tailnet)
+    # P236: the start page's Work and Personal buttons open the helper's /choose, which goes on to the Desk.
+    allow.append('http://127.0.0.1:8768/choose')
     # Print preview and the PDF viewer are browser pages; blocking them breaks printing. An allowed entry wins over a
     # blocked one when it is the more specific (chrome://print over chrome://*).
     allow += KIOSK_BROWSER_PAGES + ['about:blank']
@@ -615,6 +655,27 @@ def web_settings(s):
             **{k: w[k] for k in ('idle_minutes', 'save_seconds', 'handover_mb', 'memory_max_mb', 'ports')}}
 
 
+def company_hosts(s, settings_url=''):
+    """P236: every host name of the company the personal profile must never reach: the Desk, the allowed hosts
+    (sign-in, mail, Drive, chat), the sign-in gate's hosts, the private network's control server, the update server and
+    the settings server. Each covers its subdomains (the DNS filter and the policy match by suffix)."""
+    out = []
+    try:
+        out += desk_domains(s)
+    except (TypeError, ValueError, AttributeError):
+        pass
+    for url in (s.get('update_url'), (s.get('tailnet') or {}).get('login_server'), settings_url):
+        host = (urlsplit(url).hostname or '').lower() if isinstance(url, str) and url else ''
+        if host:
+            out.append(host)
+    return list(dict.fromkeys(h for h in out if h))
+
+
+def personal_settings(s):
+    """What the personal profile's root service reads (thinclient-profile-ctl)."""
+    return dict(s['personal'])
+
+
 def printers_conf(s):
     lines = ['# name|uri|description|location (from the signed settings; P166, P194)']
     for p in s['printers']:
@@ -676,6 +737,11 @@ def files(s, build=None):
             'web'),
         WEB_EXTENSION_DIR.lstrip('/') + '/sites.json': (json.dumps(
             {'hosts': web_hosts(s), 'tiles': WEB_TILES}) + '\n', 'web'),
+        # P236: the personal profile reads these at its next start (a running one keeps its settings).
+        'etc/thinclient-personal/personal.json': (json.dumps(personal_settings(s), indent=2) + '\n', 'personal'),
+        'etc/thinclient-personal/company-hosts': ('\n'.join(company_hosts(s)) + '\n', 'personal'),
+        'etc/systemd/system/thinclient-personal.service.d/memory.conf':
+            (f"[Service]\nMemoryMax={s['personal']['memory_max_mb']}M\nMemorySwapMax=0\n", 'personal'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

@@ -26,6 +26,16 @@
   .msg{opacity:0;transition:opacity .8s;text-align:center;max-width:36em;line-height:1.5}
   .msg.in{opacity:1}
   .dots::after{content:'';animation:d 1.5s steps(4) infinite}
+  /* P236: the choice of Work or Personal, when the company offers Personal here and now */
+  .choose{display:none;gap:4vw;justify-content:center;flex-wrap:wrap}
+  .choose.in{display:flex}
+  .choose a{display:block;width:min(36vw,22em);padding:1.2em 1.4em;border-radius:14px;text-decoration:none;color:#222;
+            background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12);border:3px solid transparent;cursor:pointer}
+  .choose a:hover,.choose a:focus{border-color:#1f3a5f;outline:none}
+  .choose a.personal:hover,.choose a.personal:focus{border-color:#6a1b9a}
+  .choose b{display:block;font-size:1.5em;margin-bottom:.3em}
+  .choose a.personal b{color:#6a1b9a}
+  .choose small{display:block;font-size:.8em;line-height:1.4;color:#555}
   @keyframes d{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
 </style>
 <script src="config.js"></script>
@@ -34,6 +44,13 @@
 <div class="stage">
   <div class="logo" id="logo"></div>
   <div class="msg" id="msg"><span class="dots">Starting</span></div>
+  <div class="choose" id="choose">
+    <a class="work" id="work" href="http://127.0.0.1:8768/choose?profile=work"><b>Work</b>
+      <small>The Desk, with your company account.<br>Your time here is recorded under your name.</small></a>
+    <a class="personal" id="personal" href="http://127.0.0.1:8768/choose?profile=personal"><b>Personal</b>
+      <small>A private browser for your own use, after your company sign-in.<br>Nothing is saved. Your time here is
+      recorded under your name.</small></a>
+  </div>
 </div>
 <script>
 'use strict';
@@ -110,10 +127,24 @@ async function go() {
   const started = Date.now();
   for (;;) {
     if (await sign('wifi-needed.js')) { location.replace(WIFI_PAGE); return; }
-    if (next && await reachable(next)) { location.replace(next); return; }
+    if (next && await reachable(next)) {
+      // P236: Work or Personal, when the company offers Personal on this computer now (thinclient-profile-ctl's sign);
+      // otherwise straight on to the Desk, as before.
+      if (await sign('personal-offered.js')) { choose(); return; }
+      location.replace(next); return;
+    }
     if (next && Date.now() - started > 8000) say(savedWifi ? 'Connecting to ' + savedWifi : 'Waiting for the network', true);
     await wait(2000);
   }
+}
+
+// P236: the two choices. Both go through the thin client's helper (/choose), which notes the choice and opens the Desk;
+// the Desk's sign-in comes next either way. The pointer shows from here on.
+function choose() {
+  msg.classList.remove('in');
+  document.body.style.cursor = 'default';
+  document.getElementById('choose').classList.add('in');
+  document.getElementById('work').focus();
 }
 
 const img = new Image();

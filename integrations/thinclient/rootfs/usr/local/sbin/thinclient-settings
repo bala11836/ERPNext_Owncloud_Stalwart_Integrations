@@ -40,6 +40,8 @@ RESTART = {                # what each group of changed files needs
     'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
     # P219: the Web app reads its files at its next start; an open Web window is never restarted under the person.
     'web': [['systemctl', 'daemon-reload']],
+    # P236: the personal profile reads its files at its next start (a running one is never restarted under the person).
+    'personal': [['systemctl', 'daemon-reload']],
     'update': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
 }

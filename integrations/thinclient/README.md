@@ -126,6 +126,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
 | `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`; from P222, `boot.tar`. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. Hands `tc_mode=makestick` to `thinclient-make-stick`. |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; refuses the disk it started from, fixed, small, read-only and mounted disks; ERASE typed; read back; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
+| `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -213,6 +214,10 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `web.memory_max_mb` | `1200` | 400 to 3000: the Web browser's memory ceiling (its unit's `MemoryMax`, and the size of the session's memory folder), so it can never push the Desk out of memory. To be measured on a 4 GB PC on the test VM's virtual PC and on a real thin client (in the file). |
 | `web.ports` | `[80, 443]` | 1 to 10 different ports from 1 to 65535: the outside ports the Web browser may reach, over TCP and UDP (UDP 443 is HTTP/3). Everything else, and every address on this machine, the office networks and the private network, is refused by its firewall rule (in the file). |
 | `web.pdf_download` | `true` | `true`: a PDF is downloaded (and saved to the person's Drive), never opened in the Web browser (owner, 10 December 2026); `false`: Chromium's PDF viewer opens it (in the file). |
+| `personal.memory_max_mb` | `1500` | 400 to 4000: P236, the personal browser's memory ceiling (its unit's `MemoryMax`), so it can never push the kiosk out (in the file). Whether Personal is offered, to whom and when are the company's ERP settings (Thin Client Profile Settings), not here. |
+| `personal.session_mb` | `1024` | 256 to 4096: the personal session's folder in memory (profile, extensions, cache and downloads together); full means no more downloads until the session ends (in the file). |
+| `personal.ports` | `[80, 443]` | 1 to 10 different ports from 1 to 65535: the outside ports the personal browser may reach, over TCP and UDP. Everything else, this machine, the office networks, the private network and the company's own hosts are refused by its firewall rule (in the file). |
+| `personal.extension_sources` | `[]` | 0 to 10 `https://` address patterns (Chromium's `ExtensionInstallSources`) an extension may also be installed from; `[]`: the Chrome Web Store only (in the file). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -520,6 +525,76 @@ SMB share or the office network.
   `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`,
   so the Desk saves the Web app's downloads within seconds while the Web window is in front.
 
+## Work and Personal (P236, owner, 13 December 2026)
+
+The start screen offers **Work** (the Desk, as before) and, when the company offers it on this thin client now,
+**Personal**: a full Chromium for the person's own use (tabs, the address bar, windows, Chrome Web Store extensions,
+their own Google sign-in), sealed from the company and kept in memory only. Both profiles are logged: one row per
+session in the company's ERP with who, which thin client, which profile, the start, the end and how it ended. Never the
+sites visited, page titles or anything typed. The guide is `docs/guides/thin-client-personal.md`; the ERP side is
+`erpnext_drive_integrations/thinclient_sessions/`.
+
+```
+ start page --(Work | Personal)--> helper /choose --> the Desk's sign-in
+                                                          |
+     the Desk (signed in) --ticket from the ERP--> helper /session/begin --> thinclient-profile-ctl (root)
+                                                                               |  start, beats, end --> the ERP
+                       Work: the Desk as before                                |  (queued, sent again)
+                       Personal: the Desk signs out at once; the personal browser starts
+                                  (user tcpersonal, workspace "personal", the "Personal" bar)
+```
+
+- **The offer:** every minute `thinclient-profile-ctl` asks the ERP (`offer`, no sign-in: only "offered or not" and
+  "until when") and keeps `personal-offered.js` next to the start page while Personal is offered. Without it the start
+  page goes straight to the Desk, as before.
+- **The choice:** the buttons open `http://127.0.0.1:8768/choose?profile=...` (the helper checks the Host and that the
+  kiosk user asks), which notes the choice and sends the browser to the Desk. The Desk's sign-in follows either way.
+- **The ticket:** the Desk, signed in as the person, asks the ERP for a ticket for the session id the thin client made
+  (`/session/status`'s `next_id`) and hands it over (`/session/begin`). The ticket is the ERP's own signature over
+  the session id, the person, the profile and the thin client; the thin client cannot read or change the person's
+  sign-in through it.
+- **The log:** `tcsession.py`. Events (start, a beat every 5 minutes, end with `sign-out`, `idle`, `restart`,
+  `time-window` or `unknown`) wait in a queue on TC_DATA (memory when there is none) until the ERP answers; a cut
+  connection loses nothing, and sending one twice changes nothing (the session id). At the service's start, a session
+  still open (the power went) is closed as `unknown` at its last beat. Kiosk restarts and shutdowns end open sessions
+  as `restart`.
+- **Personal:** the start event goes to the ERP before anything starts; its answer says the idle time, when the hours
+  end (`ends_at`) and the extension lists. Then: a tmpfs at `/run/thinclient-personal/session` (`personal.session_mb`)
+  with the home folder (profile, extensions, downloads) and the policy folder; the firewall table `thinclient_personal`
+  (`tcpersonal.firewall_rules`: lookups sent to the DNS filter; then only `personal.ports` to the internet; never
+  this machine, the office networks, the private network or the company's own addresses, resolved at the start); the
+  DNS filter (`thinclient-personal-dns`, the block list and the company's names answered "no such name", by suffix);
+  the policy (`tcpersonal.policy`: the company's names blocked, `DnsOverHttpsMode` off, the person's own Google sign-in
+  allowed, extensions from the Web Store, filtered by the ERP's lists); its own Wayland socket with a security context;
+  the browser (`thinclient-personal.service`). sway shows it on the workspace `personal` with the "Personal" bar.
+- **The end:** "End Personal" on the bar or the last window closed (`sign-out`), no key or mouse for the ERP's
+  `idle_minutes` (`idle`), the end of its hours after a warning on the bar five minutes before (`time-window`), the
+  admin turning it off or blocking the person (`sign-out`, at the next beat), every kiosk start and shutdown
+  (`restart`). The wipe stops the browser and the DNS filter, kills every process of `tcpersonal`, unmounts and
+  removes the folder; then the kiosk starts again on the start screen.
+- **Work:** unchanged. With Personal offered, a Work sign-out brings the start screen back after a few seconds so the
+  next person can choose; without it, the Desk's sign-in page stays as before.
+
+| File | What it does |
+|:--|:--|
+| `rootfs/usr/local/sbin/thinclient-profile-ctl` (+ `thinclient-profile-ctl.service`, root) | The offer, the choice, the session log, the personal session and its wipe; `/run/thinclient/profile-ctl.sock` for the kiosk user and root |
+| `rootfs/usr/local/lib/thinclient/tcsession.py` | The thin client's name, its time zone, the queue and the open sessions, the ERP's calls |
+| `rootfs/usr/local/lib/thinclient/tcpersonal.py` | The firewall rule, the policy and flags, the block list's matching, the DNS packets |
+| `rootfs/usr/local/sbin/thinclient-personal-dns` (+ `thinclient-personal-dns.service`) | The DNS filter (127.0.0.1:5353, its own user) |
+| `rootfs/etc/systemd/system/thinclient-personal.service`, `rootfs/usr/local/bin/thinclient-personal-browser` | The sandbox (user `tcpersonal`, its home and policy from the session, no kiosk, Web, settings or printer files) |
+| `rootfs/usr/local/lib/thinclient/tcpersonal-bar`, `sway/config` (`bar personal`) | The "Personal" bar: the notice, the time left, "End Personal" |
+| `rootfs/usr/share/thinclient/pages/start.html` | Work or Personal |
+| `rootfs/usr/share/thinclient/personal/start.html` | The personal browser's first page: the notice |
+| `rootfs/usr/local/sbin/thinclient-web-helper` | `/choose`, `/session/status`, `/session/begin`, `/session/end` |
+| `rootfs/usr/local/lib/thinclient/tcwindow.py` | Personal windows on their workspace (tabbed, never full screen); the bar shown and hidden |
+
+Refusals of `/session/begin` for Personal: `not-offered` (409), `busy` (409), `not-available` (409, an image without
+sway), `no-answer` (503: the ERP did not take the start; Personal never opens without it), `not-allowed` (403),
+`failed` (500), `bad-request` (400).
+
+Extra policy files for the personal browser (a deployment's own CA, for example) go in
+`/etc/thinclient-personal/policy.d/*.json`; they are copied into each session's policy folder.
+
 ## Build, try and roll out
 
 The steps, roles and what to do when a PC does not start are in the SOP,
@@ -558,6 +633,10 @@ ignored.
   or in what the defaults and the example render. The other `tests/test_thinclient_*.py` cover the stick, the Windows
   desktop option, Wi-Fi, downloads and the private-network node; `tests/test_thinclient_install.py` the stick's
   TC_INSTALL drive, its refresh after an update, the install mode and the desktop menu's settings (P218).
+- `tests/test_thinclient_personal.py` (P236): the settings and their ranges, the start page's choice shown only when
+  offered, the helper's routes, the session log (queue, resend without duplicates, the end reasons, sessions left
+  open), the personal session's start, idle, time window and wipe with a fake system, the firewall rule, the policy,
+  the block list and the DNS filter.
 - `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements

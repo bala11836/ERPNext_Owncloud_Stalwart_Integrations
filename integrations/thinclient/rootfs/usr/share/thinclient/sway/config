@@ -32,8 +32,29 @@ workspace desk output *
 input type:keyboard xkb_options srvrkeys:none
 
 # Idle: no key or mouse anywhere for 30 seconds tells thinclient-web-ctl, which counts the Web app's idle time
-# (web.idle_minutes) from the last input.
-exec swayidle timeout 30 '/usr/local/sbin/thinclient-web-ctl seat idle 30' resume '/usr/local/sbin/thinclient-web-ctl seat active'
+# (web.idle_minutes) from the last input, and thinclient-profile-ctl, which counts the personal profile's (P236).
+exec swayidle timeout 30 '/usr/local/sbin/thinclient-web-ctl seat idle 30; /usr/local/sbin/thinclient-profile-ctl seat idle 30' resume '/usr/local/sbin/thinclient-web-ctl seat active; /usr/local/sbin/thinclient-profile-ctl seat active'
+
+# P236 (owner, 13 December 2026): the personal profile has its own workspace, "personal", and this bar, hidden until
+# thinclient-profile-ctl shows it with the personal session ("bar personal mode dock") and hides it at the end. It
+# says "Personal", the notice, the time left in a time window, and has "End Personal". No modifier key shows it.
+bar {
+  id personal
+  mode invisible
+  hidden_state hide
+  modifier none
+  position top
+  workspace_buttons no
+  binding_mode_indicator no
+  tray_output none
+  font pango:DejaVu Sans 12
+  status_command /usr/local/lib/thinclient/tcpersonal-bar
+  colors {
+    background #6a1b9a
+    statusline #ffffff
+    separator #ce93d8
+  }
+}
 
 # The kiosk browser, as before. When it ends, sway ends, and thinclient-kiosk.service starts both again.
 exec sh -c '/usr/local/bin/thinclient-browser; swaymsg exit'

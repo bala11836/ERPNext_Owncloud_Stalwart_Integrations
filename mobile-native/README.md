@@ -723,7 +723,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   60 %. No screenshot; nothing kept.
 - **Teams** (`core` `TeamRequests`, `app` `TeamsScreen.kt`; A3, P159): under More (group Work) for who asks for team
   setups and changes (`sites[].may_request_team`: a site's HR Exec, the HR Head, the admin; core `Access.teams`, R20),
-  only with the server's part. A site's waiting requests by name (`team_requests`), "Ask for a first team" (workers
+  only with the server's part. A site's waiting requests by name (`team_requests`, read by the same reader as the
+  decisions' page, core `TeamDecisions`; the Teams screen's reads are not kept on the phone), "Ask for a first team" (workers
   without a team, `unassigned`) and "Change a worker's team" (the site's `team`, with its search); a worker with a
   waiting request is not offered; the new lead from the site's `supervisors[]`, optional remarks up to 2,000, one
   fingerprint (the plain question: not a signed decision), `team_request` sent once with its request ID; a lost answer

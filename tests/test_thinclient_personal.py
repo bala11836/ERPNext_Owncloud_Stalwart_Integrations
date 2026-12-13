@@ -534,21 +534,49 @@ class PersonalSessions(CtlCase):
         self.assertEqual(ctl_mod.clamp_idle(90), 60)
         self.assertEqual(ctl_mod.clamp_idle('5'), 10)
 
-    def test_the_time_window_warns_then_wipes(self):
+    def test_restricted_hours_beginning_warn_five_minutes_then_wipe(self):
         ends = self.clock.now + 900
-        self.personal(ends_at=ends)
+        self.personal(ends_at=ends, end_reason='restricted-hours', warn_seconds=300)
         self.assertFalse(self.ctl.status()['personal']['warning'])
-        self.clock.now = ends - tcpersonal.WARN_SECONDS
+        self.clock.now = ends - 301
+        self.ctl.tick()
+        self.assertFalse(self.ctl.status()['personal']['warning'])
+        self.clock.now = ends - 300
         self.ctl.tick()
         state = self.ctl.status()['personal']
-        self.assertEqual((state['warning'], state['left']), (True, 300))
-        self.assertTrue(any(b['name'] == 'window' for b in bar_mod.blocks(state)))
+        self.assertEqual((state['warning'], state['left'], state['reason']), (True, 300, 'restricted-hours'))
+        window = [b for b in bar_mod.blocks(state) if b['name'] == 'window'][0]
+        self.assertEqual(window['full_text'], 'Personal ends in 5 min (restricted hours begin)')
         self.clock.now = ends - 1
         self.ctl.tick()
         self.assertIsNotNone(self.ctl.personal)
         self.clock.now = ends
         self.ctl.tick()
-        self.assert_wiped('time-window')
+        self.assert_wiped('restricted-hours')
+
+    def test_a_short_session_warns_one_minute_then_wipes(self):
+        ends = self.clock.now + 300
+        self.personal(ends_at=ends, end_reason='short-session', warn_seconds=60)
+        self.clock.now = ends - 61
+        self.ctl.tick()
+        self.assertFalse(self.ctl.status()['personal']['warning'])
+        self.clock.now = ends - 60
+        self.ctl.tick()
+        state = self.ctl.status()['personal']
+        self.assertEqual((state['warning'], state['reason']), (True, 'short-session'))
+        window = [b for b in bar_mod.blocks(state) if b['name'] == 'window'][0]
+        self.assertEqual(window['full_text'], 'Personal ends in 1 min (short session)')
+        self.clock.now = ends
+        self.ctl.tick()
+        self.assert_wiped('short-session')
+
+    def test_the_plan_from_an_answer(self):
+        self.assertEqual(tcpersonal.plan({'ends_at': 50}), (50, 'restricted-hours', 300))
+        self.assertEqual(tcpersonal.plan({'ends_at': 50, 'end_reason': 'short-session'}), (50, 'short-session', 60))
+        self.assertEqual(tcpersonal.plan({'ends_at': 50, 'end_reason': 'odd', 'warn_seconds': 5}),
+                         (50, 'restricted-hours', 30))
+        self.assertEqual(tcpersonal.plan({'ends_at': True}), (None, None, None))
+        self.assertEqual(tcpersonal.plan(None), (None, None, None))
 
     def test_a_later_answer_moves_the_end(self):
         self.personal(ends_at=self.clock.now + 600)
@@ -557,6 +585,11 @@ class PersonalSessions(CtlCase):
         self.ctl.tick()
         self.ctl.send()
         self.assertEqual(self.ctl.personal['ends_at'], self.clock.now - tcsession.BEAT_SECONDS + 7200)
+        self.answers[SID] = dict(self.answers[SID], ends_at=None)       # restricted hours removed
+        self.clock.now += tcsession.BEAT_SECONDS
+        self.ctl.tick()
+        self.ctl.send()
+        self.assertIsNone(self.ctl.personal['ends_at'])
 
     def test_turned_off_or_blocked_while_open(self):
         self.personal()

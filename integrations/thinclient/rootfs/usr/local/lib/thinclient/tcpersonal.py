@@ -28,7 +28,24 @@ DNS_ADDRESS, DNS_PORT = '127.0.0.1', 5353     # the DNS filter; the personal use
 TABLE = 'thinclient_personal'
 EXTENSION_ID = re.compile(r'^[a-p]{32}$')
 NOTICE = 'Nothing is saved. Your time here is recorded under your name.'
-WARN_SECONDS = 300          # the warning before the time window ends (owner, 13 December 2026: "a 5-minute warning")
+# The warning before a planned end (owner, 13 December 2026): restricted hours starting get a 5-minute warning, a short
+# session during restricted hours a 1-minute one. The ERP says which with each answer; these are the fallbacks.
+ENDS = {'restricted-hours': 300, 'short-session': 60}
+WARN_SECONDS = 300
+WARN_RANGE = (30, 600)
+
+
+def plan(policy):
+    """The planned end the ERP's answer gives: (ends_at, reason, warn_seconds), or (None, None, None)."""
+    ends_at = policy.get('ends_at') if isinstance(policy, dict) else None
+    if not isinstance(ends_at, int) or isinstance(ends_at, bool):
+        return None, None, None
+    reason = policy.get('end_reason')
+    reason = reason if reason in ENDS else 'restricted-hours'
+    warn = policy.get('warn_seconds')
+    if not isinstance(warn, int) or isinstance(warn, bool):
+        warn = ENDS[reason]
+    return ends_at, reason, max(WARN_RANGE[0], min(WARN_RANGE[1], warn))
 
 
 # ---------- the company's own names ----------

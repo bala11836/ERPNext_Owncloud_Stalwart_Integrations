@@ -554,12 +554,13 @@ sites visited, page titles or anything typed. The guide is `docs/guides/thin-cli
   the session id, the person, the profile and the thin client; the thin client cannot read or change the person's
   sign-in through it.
 - **The log:** `tcsession.py`. Events (start, a beat every 5 minutes, end with `sign-out`, `idle`, `restart`,
-  `time-window` or `unknown`) wait in a queue on TC_DATA (memory when there is none) until the ERP answers; a cut
+  `short-session`, `restricted-hours` or `unknown`) wait in a queue on TC_DATA (memory when there is none) until the ERP answers; a cut
   connection loses nothing, and sending one twice changes nothing (the session id). At the service's start, a session
   still open (the power went) is closed as `unknown` at its last beat. Kiosk restarts and shutdowns end open sessions
   as `restart`.
-- **Personal:** the start event goes to the ERP before anything starts; its answer says the idle time, when the hours
-  end (`ends_at`) and the extension lists. Then: a tmpfs at `/run/thinclient-personal/session` (`personal.session_mb`)
+- **Personal:** the start event goes to the ERP before anything starts; its answer says the idle time, a planned end
+  (`ends_at` with `end_reason` and `warn_seconds`: the start of restricted hours, or the end of a short session during
+  them) and the extension lists; every beat's answer may move or remove it. Then: a tmpfs at `/run/thinclient-personal/session` (`personal.session_mb`)
   with the home folder (profile, extensions, downloads) and the policy folder; the firewall table `thinclient_personal`
   (`tcpersonal.firewall_rules`: lookups sent to the DNS filter; then only `personal.ports` to the internet; never
   this machine, the office networks, the private network or the company's own addresses, resolved at the start); the
@@ -568,8 +569,9 @@ sites visited, page titles or anything typed. The guide is `docs/guides/thin-cli
   allowed, extensions from the Web Store, filtered by the ERP's lists); its own Wayland socket with a security context;
   the browser (`thinclient-personal.service`). sway shows it on the workspace `personal` with the "Personal" bar.
 - **The end:** "End Personal" on the bar or the last window closed (`sign-out`), no key or mouse for the ERP's
-  `idle_minutes` (`idle`), the end of its hours after a warning on the bar five minutes before (`time-window`), the
-  admin turning it off or blocking the person (`sign-out`, at the next beat), every kiosk start and shutdown
+  `idle_minutes` (`idle`), restricted hours beginning, after a warning on the bar five minutes before
+  (`restricted-hours`), a short session during restricted hours ending, after a one-minute warning (`short-session`),
+  the admin switching the site off or taking the person's role away (`sign-out`, at the next beat), every kiosk start and shutdown
   (`restart`). The wipe stops the browser and the DNS filter, kills every process of `tcpersonal`, unmounts and
   removes the folder; then the kiosk starts again on the start screen.
 - **Work:** unchanged. With Personal offered, a Work sign-out brings the start screen back after a few seconds so the

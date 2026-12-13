@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """The "Personal" bar's text (P236): swaybar's status command, as the kiosk user. It shows "Personal", the notice, the
-time left when a time window ends within five minutes, and "End Personal"; a click on "End Personal" ends the session
+time left before a planned end (restricted hours: five minutes; a short session: one minute), and "End Personal"; a click on "End Personal" ends the session
 (thinclient-profile-ctl wipes it). swaybar's i3bar protocol: a header, then one JSON array of blocks per line; clicks
 come back on standard input, one JSON object per line. Written with AI assistance (Claude).
 """
@@ -24,7 +24,8 @@ def blocks(state):
            {'name': 'notice', 'full_text': tcpersonal.NOTICE, 'color': '#f3e5f5', 'separator': True}]
     if state and state.get('warning') and isinstance(state.get('left'), int):
         minutes = max(1, (state['left'] + 59) // 60)
-        out.append({'name': 'window', 'full_text': f'Personal ends in {minutes} min (its hours end)',
+        why = 'short session' if state.get('reason') == 'short-session' else 'restricted hours begin'
+        out.append({'name': 'window', 'full_text': f'Personal ends in {minutes} min ({why})',
                     'color': '#ffeb3b', 'urgent': True, 'separator': True})
     out.append({'name': 'end', 'full_text': '  End Personal  ', 'color': '#ffffff', 'background': '#c62828',
                 'border': '#ffffff', 'separator': False})

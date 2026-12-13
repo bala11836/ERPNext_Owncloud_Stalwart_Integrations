@@ -9,11 +9,12 @@ sealed Chromium for the person's own use. This service owns:
 - the choice the start page made (Work or Personal), until the Desk has used it;
 - the session log, for both profiles (tcsession): the Desk hands over a ticket the ERP signed for the signed-in person,
   and from then on this service writes the session's start, a beat every five minutes, and its end with the reason
-  (sign-out, idle, restart, time-window, unknown), queued and sent again until the ERP has it;
+  (sign-out, idle, restart, short-session, restricted-hours, unknown), queued and sent again until the ERP has it;
 - the personal session: its folder in memory (/run/thinclient-personal/session: profile, extensions, downloads), its
   firewall rule (the internet only), its DNS filter, its Chromium policy, its own Wayland socket with a security
   context, its workspace and its "Personal" bar; the end at "End Personal" on the bar, its last window closed, idle
-  (the ERP's idle_minutes), the end of its time window (a warning five minutes before), and every restart; after the
+  (the ERP's idle_minutes), the start of restricted hours (a warning five minutes before), the end of a short session
+  during restricted hours (a warning one minute before), and every restart; after the
   wipe no process of the personal user is left and the kiosk starts again on the start screen.
 
 Nothing about what the person does is recorded: no sites, no titles, nothing typed. Only who, which thin client,
@@ -188,7 +189,7 @@ class Ctl:
         self.offered = {'personal': False, 'until': None}
         self.next_send, self.send_failures = 0, 0
         self.seat_idle, self.last_input = False, clock()
-        self.personal = None        # {'sid', 'ends_at', 'idle', 'warned', 'sandbox'}
+        self.personal = None        # {'sid', 'ends_at', 'end_reason', 'warn', 'idle', 'warned', 'sandbox'}
         self.next_id = tcsession.new_id()
         # sending the log happens beside the request that caused it (the tests run it at once)
         self.spawn = lambda call: threading.Thread(target=call, daemon=True).start()
@@ -236,7 +237,8 @@ class Ctl:
             return None
         ends_at = self.personal['ends_at']
         left = None if ends_at is None else max(0, int(ends_at - self.clock()))
-        return {'ends_at': ends_at, 'warning': left is not None and left <= tcpersonal.WARN_SECONDS, 'left': left}
+        return {'ends_at': ends_at, 'warning': left is not None and left <= self.personal['warn'], 'left': left,
+                'reason': self.personal['end_reason']}
 
     def choose(self, profile):
         if profile not in tcsession.PROFILES:
@@ -343,9 +345,10 @@ class Ctl:
             log(f'the personal window could not be prepared: {exc}')
             self.wipe(None, restart=False)
             raise CtlError('failed', 'the personal window could not be prepared', 500)
-        self.personal = {'sid': sid, 'ends_at': policy.get('ends_at') if isinstance(policy.get('ends_at'), int)
-                         else None, 'idle': clamp_idle(policy.get('idle_minutes')), 'warned': False,
-                         'sandbox': sandbox, 'running': False}
+        ends_at, reason, warn = tcpersonal.plan(policy)
+        self.personal = {'sid': sid, 'ends_at': ends_at, 'end_reason': reason, 'warn': warn or tcpersonal.WARN_SECONDS,
+                         'idle': clamp_idle(policy.get('idle_minutes')), 'warned': False, 'sandbox': sandbox,
+                         'running': False}
         if not sys_.start(UNIT):
             self.wipe(None, restart=False)
             raise CtlError('failed', 'the personal browser did not start', 500)
@@ -460,11 +463,11 @@ class Ctl:
                     self.wipe('sign-out')           # its last window was closed: the person ended it
                     return
                 if p['ends_at'] is not None and now >= p['ends_at']:
-                    self.wipe('time-window')
+                    self.wipe(p['end_reason'])      # restricted hours began, or the short session is over
                     return
-                if p['ends_at'] is not None and now >= p['ends_at'] - tcpersonal.WARN_SECONDS and not p['warned']:
+                if p['ends_at'] is not None and now >= p['ends_at'] - p['warn'] and not p['warned']:
                     p['warned'] = True
-                    log('the personal session ends in five minutes (its time window)')
+                    log(f"the personal session ends in {p['warn'] // 60 or 1} minute(s) ({p['end_reason']})")
                 if self.seat_idle and now - self.last_input >= p['idle'] * 60:
                     self.wipe('idle')
                     return
@@ -491,10 +494,12 @@ class Ctl:
                 # The admin turned Personal off, or blocked this person, while the session was open: it ends now.
                 self.wipe('sign-out')
                 return sent
-            if p and p['sid'] in policies:           # a later answer: the hours may have changed
-                ends_at = policies[p['sid']].get('ends_at')
-                p['ends_at'] = ends_at if isinstance(ends_at, int) and not isinstance(ends_at, bool) else None
-                if p['ends_at'] is None or p['ends_at'] - now > tcpersonal.WARN_SECONDS:
+            if p and p['sid'] in policies:           # a later answer: the restricted hours may have changed
+                ends_at, reason, warn = tcpersonal.plan(policies[p['sid']])
+                p['ends_at'] = ends_at
+                if ends_at is not None:
+                    p['end_reason'], p['warn'] = reason, warn
+                if p['ends_at'] is None or p['ends_at'] - now > p['warn']:
                     p['warned'] = False
             return sent
 

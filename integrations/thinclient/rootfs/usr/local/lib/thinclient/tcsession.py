@@ -5,7 +5,7 @@ One row per session, Work or Personal, in the company's ERP: who, which thin cli
 and how it ended. Never the sites visited, page titles or anything typed. The Desk (signed in as the person) asks the
 ERP for a ticket for a session id this thin client made; from then on the thin client writes the session's events
 itself (start, a beat every few minutes, end), each with that ticket, so a session that ends without the Desk (idle, a
-restart, the time window) is still recorded under the right name. The ticket is the ERP's own signature: the thin
+restart, restricted hours, a short session) is still recorded under the right name. The ticket is the ERP's own signature: the thin
 client never sees the person's sign-in.
 
 Events wait in a queue until the ERP answers. The queue and the list of open sessions are kept on the stick's data
@@ -26,7 +26,7 @@ import urllib.request
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 API = '/api/method/erpnext_drive_integrations.thinclient_sessions.api.'
-REASONS = ('sign-out', 'idle', 'restart', 'time-window', 'unknown')
+REASONS = ('sign-out', 'idle', 'restart', 'short-session', 'restricted-hours', 'unknown')
 KINDS = ('start', 'beat', 'end')
 PROFILES = ('work', 'personal')
 SESSION_ID = re.compile(r'^[0-9a-f]{32}$')
@@ -64,7 +64,7 @@ def hostname_prefix(path='/etc/thinclient/tailnet.json'):
 
 
 def timezone(path='/etc/timezone'):
-    """The thin client's own time zone (the build profile's timezone): the ERP reads time windows in it."""
+    """The thin client's own time zone (the build profile's timezone): the ERP reads restricted hours in it."""
     try:
         with open(path, encoding='utf-8') as handle:
             zone = handle.read().strip()

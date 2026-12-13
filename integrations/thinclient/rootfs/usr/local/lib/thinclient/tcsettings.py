@@ -112,6 +112,7 @@ SHA256 = re.compile(r'^[0-9a-f]{64}$')
 PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings and the logo in force
 START_PAGE = 'file://' + PAGES_DIR + '/start.html'
 TAILNET_RESERVED_PORTS = {41641}
+ENROL_PAGE = 'http://127.0.0.1:8768'          # P235: the enrolment page (thinclient-enrol serve)
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
@@ -478,6 +479,7 @@ def chromium_policy(s, wifi=False, consent=True):
     if wifi:
         allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
     allow.append('http://127.0.0.1:8767')       # the administrator-approval page (thinclient-tailnet)
+    allow.append(ENROL_PAGE)                    # P235: the Universal Client's enrolment page (thinclient-enrol)
     # Print preview and the PDF viewer are browser pages; blocking them breaks printing. An allowed entry wins over a
     # blocked one when it is the more specific (chrome://print over chrome://*).
     allow += KIOSK_BROWSER_PAGES + ['about:blank']
@@ -511,6 +513,9 @@ def chromium_policy(s, wifi=False, consent=True):
         'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
+        # P235: the enrolment page reads the QR code from a USB camera without asking; no other page gets the camera
+        # without the person's yes (the Desk's own camera use, if any, still asks).
+        'VideoCaptureAllowedUrls': [ENROL_PAGE],
         'DownloadDirectory': '${home}/Downloads',
         'PromptForDownloadLocation': False,
     }

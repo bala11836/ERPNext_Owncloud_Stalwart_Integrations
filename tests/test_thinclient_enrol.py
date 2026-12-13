@@ -1,0 +1,445 @@
+"""The Universal Client's enrolment (P235; owner, 13 December 2026). A typed code with a mistake is refused before
+anything is fetched; a code of another company is refused; a tampered bundle is refused; settings signed by another
+company's key are refused once a device is enrolled; a device updated from a company-built system takes its company
+from that system (migration) and is never asked; the image carries no company. tcenrol, thinclient-enrol,
+thinclient-settings, thinclient.py and sign_settings.py are used for real; the signatures are real (gpg with throwaway
+keys); only the network, mount, the vault's own step and systemctl are replaced. Written with AI assistance (Claude)."""
+import base64
+import contextlib
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / 'integrations/thinclient'
+sys.path.insert(0, str(MODULE))
+sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
+import tcenrol  # noqa: E402
+import tcsettings  # noqa: E402
+import thinclient as tc  # noqa: E402
+import sign_settings  # noqa: E402
+
+HAVE_GPG = bool(shutil.which('gpg') and shutil.which('gpgv')) and os.name != 'nt'
+SBIN = MODULE / 'rootfs/usr/local/sbin'
+
+
+def load_script(name, env):
+    with mock.patch.dict(os.environ, env):
+        loader = importlib.machinery.SourceFileLoader(name.replace('-', '_'), str(SBIN / name))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+    return module
+
+
+def make_key(home, name):
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    env = dict(os.environ, GNUPGHOME=home)
+    subprocess.run(['gpg', '--batch', '--pinentry-mode', 'loopback', '--passphrase', '', '--quick-gen-key', name,
+                    'ed25519', 'sign', 'never'], env=env, check=True, capture_output=True)
+    done = subprocess.run(['gpg', '--batch', '--export', name], env=env, check=True, capture_output=True)
+    return done.stdout
+
+
+def gpg_sign(home, name, data):
+    with tempfile.NamedTemporaryFile(delete=False) as handle:
+        handle.write(data)
+    try:
+        done = subprocess.run(['gpg', '--batch', '--yes', '--local-user', name, '--detach-sign', '--output', '-',
+                               handle.name], env=dict(os.environ, GNUPGHOME=home), check=True, capture_output=True)
+        return done.stdout
+    finally:
+        os.unlink(handle.name)
+
+
+KEYRING = b'a made-up public keyring, long enough to pass the size check'
+
+
+class Code(unittest.TestCase):
+    def test_the_code_is_the_keyrings_fingerprint_in_six_groups(self):
+        code = tcenrol.code_for(KEYRING)
+        self.assertRegex(code, r'^([0-9A-HJKMNP-TV-Z]{4}-){5}[0-9A-HJKMNP-TV-Z]{4}$')
+        self.assertTrue(tcenrol.code_matches(KEYRING, code))
+        self.assertFalse(tcenrol.code_matches(KEYRING + b'.', code), 'another keyring, another code')
+        self.assertEqual(tcenrol.code_for(KEYRING), code, 'the same keyring always gives the same code')
+
+    def test_a_typing_mistake_is_caught_before_anything_is_fetched(self):
+        code = tcenrol.code_for(KEYRING).replace('-', '')
+        for i in range(len(code)):
+            for other in '0123456789ABCDEFGHJKMNPQRSTVWXYZ':
+                if other == code[i]:
+                    continue
+                typo = code[:i] + other + code[i + 1:]
+                with self.assertRaises(tcenrol.EnrolError) as caught:
+                    tcenrol.normalise_code(typo)
+                self.assertEqual(caught.exception.code, 'code-typo', typo)
+
+    def test_spaces_small_letters_and_look_alike_letters_are_read(self):
+        code = tcenrol.code_for(KEYRING)
+        typed = code.lower().replace('-', ' ').replace('0', 'o').replace('1', 'l')
+        self.assertEqual(tcenrol.normalise_code(typed), code.replace('-', ''))
+        for bad in ('', 'ABCD', code + 'A', code.replace(code[0], 'U', 1), None):
+            with self.assertRaises(tcenrol.EnrolError, msg=bad) as caught:
+                tcenrol.normalise_code(bad)
+            self.assertIn(caught.exception.code, ('code-format', 'code-typo'))
+
+    def test_the_server_address_people_type(self):
+        for typed, want in (('vpn.example.com', 'vpn.example.com'), ('https://VPN.example.com/', 'vpn.example.com'),
+                            ('vpn.example.com:8443', 'vpn.example.com:8443'), ('10.0.2.100', '10.0.2.100'),
+                            ('vpn.example.com:443', 'vpn.example.com')):
+            self.assertEqual(tcenrol.normalise_server(typed), want)
+        for bad in ('', 'http://vpn.example.com', 'vpn.example.com/path', 'user@vpn.example.com', 'a b',
+                    'vpn.example.com?x=1', '"vpn"', 'https://vpn.example.com:99999'):
+            with self.assertRaises(tcenrol.EnrolError, msg=bad):
+                tcenrol.normalise_server(bad)
+        self.assertEqual(tcenrol.bundle_url('vpn.example.com'), 'https://vpn.example.com/thinclient/settings/enrol.json')
+
+    def test_the_qr_code_holds_the_server_and_the_code(self):
+        code = tcenrol.code_for(KEYRING)
+        text = tcenrol.qr_text('vpn.example.com', code)
+        self.assertEqual(tcenrol.parse_qr(text), ('vpn.example.com', code))
+        for bad in ('https://example.com/', 'universal-client:enrol?server=vpn.example.com&code=ABCD',
+                    'universal-client:other?server=x&code=y'):
+            with self.assertRaises(tcenrol.EnrolError, msg=bad):
+                tcenrol.parse_qr(bad)
+
+
+class Bundle(unittest.TestCase):
+    def test_a_bundle_is_checked_field_by_field(self):
+        good = tcenrol.make_bundle('https://vpn.example.com/thinclient/settings/settings.json', KEYRING,
+                                   login_server='https://vpn.example.com', update_url='https://vpn.example.com/u/',
+                                   name='Example Co', logo='logo.svg', logo_sha256='0' * 64)
+        self.assertEqual(tcenrol.keyring_of(good), KEYRING)
+        for change in ({'format': 2}, {'extra': 1}, {'settings_url': 'ftp://x.example.com/s.json'},
+                       {'settings_keyring_b64': 'not base64!'}, {'login_server': 'https://vpn.example.com/path'},
+                       {'update_url': 'http://vpn.example.com/'}, {'name': '<script>'}, {'logo': 'logo.gif'},
+                       {'logo_sha256': ''}, {'settings_keyring_b64': base64.b64encode(b'short').decode()}):
+            with self.assertRaises(tcenrol.EnrolError, msg=change) as caught:
+                tcenrol.check_bundle(dict(good, **change))
+            self.assertEqual(caught.exception.code, 'bad-bundle')
+
+    def test_the_bundle_values_stand_in_only_for_empty_settings(self):
+        s = tcsettings.check({})
+        tcenrol.fill_settings(s, {'login_server': 'https://vpn.example.com', 'update_url': 'https://u.example.com/'})
+        self.assertEqual((s['tailnet']['login_server'], s['update_url']),
+                         ('https://vpn.example.com', 'https://u.example.com/'))
+        s = tcsettings.check({'tailnet': {'login_server': 'https://other.example.com'}})
+        tcenrol.fill_settings(s, {'login_server': 'https://vpn.example.com'})
+        self.assertEqual(s['tailnet']['login_server'], 'https://other.example.com', 'the signed settings win')
+
+    def test_the_kiosk_may_open_the_enrolment_page_and_only_it_gets_the_camera(self):
+        policy = tcsettings.chromium_policy(tcsettings.check({}))
+        self.assertIn('http://127.0.0.1:8768', policy['URLAllowlist'])
+        self.assertEqual(policy['VideoCaptureAllowedUrls'], ['http://127.0.0.1:8768'])
+
+
+class Image(unittest.TestCase):
+    def test_a_universal_image_carries_no_company(self):
+        s = tc.check_profile({'universal': True, 'stick': True, 'update_keyring_b64': 'b3VyIGtleQ=='})
+        self.assertEqual(s['brand_name'], 'Universal Client')
+        with tempfile.TemporaryDirectory() as out:
+            tc.render(s, out, 'test')
+            root = Path(out) / 'rootfs'
+            self.assertFalse((root / 'etc/thinclient/settings-source.json').exists())
+            self.assertFalse((root / 'etc/thinclient/settings-keyring.gpg').exists())
+            self.assertFalse(any((root / tcsettings.PAGES_DIR.lstrip('/')).glob('builtin-logo.*')))
+            self.assertEqual((root / 'etc/thinclient/desk-url').read_text(), '')
+            self.assertTrue(json.loads((root / 'etc/thinclient/build.json').read_text())['universal'])
+            self.assertEqual(json.loads((root / 'etc/thinclient/tailnet.json').read_text())['login_server'], '')
+            policy = json.loads((root / 'etc/chromium/policies/managed/thinclient.json').read_text())
+            self.assertIn('*', policy['URLBlocklist'], 'the browser is locked down before enrolment')
+            self.assertNotIn('HomepageLocation', policy)
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text().strip(), 'Universal Client')
+            everything = ''.join(p.read_text(errors='replace') for p in root.rglob('*') if p.is_file()
+                                 and p.suffix in ('.json', '.js', '.conf', '.env', ''))
+            self.assertNotIn('desk.example.com', everything)
+        self.assertIn('zxing-cpp-tools', tc.packages(s))
+
+    def test_a_universal_profile_refuses_company_values(self):
+        for company in ({'settings': {'url': 'https://vpn.example.com/s.json', 'keyring_b64': 'a2V5'}},
+                        {'tailnet': {'login_server': 'https://vpn.example.com'}}, {'desk_url': 'https://d.example.com/'},
+                        {'update_url': 'https://u.example.com/'}, {'start_screen': {'logo_file': 'logo.svg'}},
+                        {'printers': []}):
+            with self.assertRaises(tc.ProfileError, msg=company):
+                tc.check_profile(dict({'universal': True}, **company))
+        self.assertFalse(tc.check_profile({})['universal'], 'an image for one company is still possible')
+
+    def test_the_start_page_and_the_wifi_page_lead_to_the_enrolment(self):
+        start = (MODULE / 'rootfs/usr/share/thinclient/pages/start.html').read_text(encoding='utf-8')
+        self.assertIn("sign('enrol-needed.js')", start)
+        units = MODULE / 'rootfs/etc/systemd/system'
+        enrol = (units / 'thinclient-enrol.service').read_text(encoding='utf-8')
+        self.assertIn('Before=thinclient-settings.service', enrol)
+        for mode in ('install', 'remove', 'makestick', 'erase'):
+            self.assertIn(f'ConditionKernelCommandLine=!tc_mode={mode}', enrol)
+        customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        self.assertIn('thinclient-enrol.service thinclient-enrol-page.service', customize)
+        with tempfile.TemporaryDirectory() as run:
+            wifi = load_script('thinclient-wifi', {'THINCLIENT_RUN': run})
+            open(os.path.join(run, 'enrol-needed'), 'w').close()
+            self.assertEqual(wifi.desk_url(), 'http://127.0.0.1:8768/')
+
+
+class Device(unittest.TestCase):
+    """thinclient-enrol on a device: the vault is a folder (its own step, thinclient-tailnet prepare, is replaced)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root, self.run, self.vault = (os.path.join(self.tmp, d) for d in ('root', 'run', 'vault'))
+        for d in (self.root, self.run, self.vault):
+            os.makedirs(d)
+        build = os.path.join(self.root, 'build.json')
+        with open(build, 'w') as handle:
+            json.dump({'universal': True}, handle)
+        self.pages = os.path.join(self.root, 'pages')
+        self.svc = load_script('thinclient-enrol', {
+            'THINCLIENT_ROOT': self.root, 'THINCLIENT_RUN': self.run, 'THINCLIENT_VAULT': self.vault,
+            'THINCLIENT_DATA': os.path.join(self.tmp, 'data'), 'THINCLIENT_BUILD_INFO': build,
+            'THINCLIENT_PAGES': self.pages, 'THINCLIENT_CMDLINE': os.path.join(self.tmp, 'cmdline')})
+        with open(os.path.join(self.run, 'vault-status'), 'w') as handle:
+            handle.write('open\n')
+        patches = [mock.patch.object(self.svc, 'mounted', lambda folder: folder == self.vault),
+                   mock.patch.object(self.svc, 'open_vault', lambda: None),
+                   mock.patch.object(self.svc, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, b'', b''))]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_an_image_for_one_company_never_enrols(self):
+        with open(os.path.join(self.root, 'build.json'), 'w') as handle:
+            json.dump({'universal': False}, handle)
+        self.assertEqual(self.svc.cmd_start(), 0)
+        self.assertFalse(os.path.exists(os.path.join(self.run, 'enrol-needed')))
+
+    def test_a_new_device_shows_the_enrolment_page(self):
+        with mock.patch.object(self.svc, 'migrate', return_value=False):
+            self.svc.cmd_start()
+        self.assertTrue(os.path.exists(os.path.join(self.run, 'enrol-needed')))
+        self.assertFalse(os.path.exists(os.path.join(self.root, tcenrol.SOURCE_FILE)))
+
+    def test_a_typing_mistake_is_refused_without_a_fetch(self):
+        code = tcenrol.code_for(KEYRING)
+        typo = ('1' if code[0] != '1' else '2') + code[1:]
+        with mock.patch.object(self.svc, 'fetch') as fetch, self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.enrol('vpn.example.com', typo)
+        self.assertEqual(caught.exception.code, 'code-typo')
+        fetch.assert_not_called()
+
+    def test_migration_writes_the_bundle_from_the_earlier_system(self):
+        old = os.path.join(self.tmp, 'old-system')
+        os.makedirs(os.path.join(old, 'etc/thinclient'))
+        os.makedirs(os.path.join(old, 'usr/share/thinclient/pages'))
+        with open(os.path.join(old, tcenrol.SOURCE_FILE), 'w') as handle:
+            json.dump({'url': 'https://vpn.example.com/thinclient/settings/settings.json'}, handle)
+        with open(os.path.join(old, tcenrol.KEYRING_FILE), 'wb') as handle:
+            handle.write(KEYRING)
+        with open(os.path.join(old, 'usr/share/thinclient/pages/builtin-logo.svg'), 'wb') as handle:
+            handle.write(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+
+        @contextlib.contextmanager
+        def slot():
+            yield os.path.join(self.tmp, 'slot'), os.path.join(self.tmp, 'slot/live/filesystem.squashfs')
+
+        @contextlib.contextmanager
+        def mount(device, options=''):
+            yield old
+
+        verified = subprocess.CompletedProcess([], 0, b'verified 20261212-test\n', b'')
+        with mock.patch.object(self.svc, 'other_slot', slot), mock.patch.object(self.svc, 'mount', mount), \
+                mock.patch.object(self.svc, 'run', return_value=verified):
+            self.svc.cmd_start()
+        self.assertFalse(os.path.exists(os.path.join(self.run, 'enrol-needed')), 'never asked to enrol')
+        kept = os.path.join(self.vault, 'enrolment')
+        self.assertTrue(os.path.isfile(os.path.join(kept, 'enrol.json')), 'the bundle is kept in the vault')
+        info = json.loads(Path(kept, 'enrolment.json').read_text())
+        self.assertEqual((info['source'], info['code']), ('migrated', tcenrol.code_for(KEYRING)))
+        self.assertEqual(json.loads(Path(self.root, tcenrol.SOURCE_FILE).read_text())['url'],
+                         'https://vpn.example.com/thinclient/settings/settings.json')
+        self.assertEqual(Path(self.root, tcenrol.KEYRING_FILE).read_bytes(), KEYRING)
+        self.assertTrue(Path(self.root, 'usr/share/thinclient/pages/builtin-logo.svg').is_file(), "the company's logo")
+        # the next start reads it from the vault, without the earlier system
+        for rel in (tcenrol.SOURCE_FILE, tcenrol.KEYRING_FILE):
+            os.unlink(os.path.join(self.root, rel))
+        with mock.patch.object(self.svc, 'migrate', side_effect=AssertionError('not needed again')):
+            self.svc.cmd_start()
+        self.assertTrue(os.path.isfile(os.path.join(self.root, tcenrol.KEYRING_FILE)))
+
+    def test_an_earlier_system_that_fails_our_check_is_not_taken(self):
+        old = os.path.join(self.tmp, 'old')
+        os.makedirs(os.path.join(old, 'etc/thinclient'))
+        Path(old, tcenrol.SOURCE_FILE).write_text('{"url": "https://evil.example.com/s.json"}')
+        Path(old, tcenrol.KEYRING_FILE).write_bytes(KEYRING)
+
+        @contextlib.contextmanager
+        def slot():
+            yield '/slot', '/slot/live/filesystem.squashfs'
+
+        @contextlib.contextmanager
+        def mount(device, options=''):
+            yield old
+
+        refused = subprocess.CompletedProcess([], 3, b'refused filesystem.squashfs does not match\n', b'')
+        with mock.patch.object(self.svc, 'other_slot', slot), mock.patch.object(self.svc, 'mount', mount), \
+                mock.patch.object(self.svc, 'run', return_value=refused):
+            self.assertFalse(self.svc.migrate(self.vault))
+        self.assertFalse(os.path.exists(os.path.join(self.vault, 'enrolment')))
+
+    def test_a_universal_system_in_the_other_slot_is_no_company(self):
+        empty = os.path.join(self.tmp, 'universal')
+        os.makedirs(empty)
+
+        @contextlib.contextmanager
+        def slot():
+            yield '/slot', '/slot/live/filesystem.squashfs'
+
+        @contextlib.contextmanager
+        def mount(device, options=''):
+            yield empty
+
+        with mock.patch.object(self.svc, 'other_slot', slot), mock.patch.object(self.svc, 'mount', mount), \
+                mock.patch.object(self.svc, 'run', side_effect=AssertionError('no slot check needed')):
+            self.assertFalse(self.svc.migrate(self.vault))
+
+
+@unittest.skipUnless(HAVE_GPG, 'needs gpg and gpgv')
+class Signed(unittest.TestCase):
+    """Real signatures: company A and company B, each with its own key."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.home_a, cls.home_b = os.path.join(cls.tmp, 'a'), os.path.join(cls.tmp, 'b')
+        cls.key_a = make_key(cls.home_a, 'company A settings (test)')
+        cls.key_b = make_key(cls.home_b, 'company B settings (test)')
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    def bundle(self, keyring, home, name, **extra):
+        b = tcenrol.make_bundle('https://vpn.example.com/thinclient/settings/settings.json', keyring,
+                                login_server='https://vpn.example.com', name='Company', **extra)
+        data = (json.dumps(b, indent=2) + '\n').encode()
+        return data, gpg_sign(home, name, data)
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work, True)
+
+    def test_a_good_bundle_is_accepted(self):
+        data, sig = self.bundle(self.key_a, self.home_a, 'company A settings (test)')
+        got = tcenrol.verify(data, sig, tcenrol.code_for(self.key_a), self.work)
+        self.assertEqual(tcenrol.keyring_of(got), self.key_a)
+
+    def test_a_code_of_another_company_is_refused(self):
+        data, sig = self.bundle(self.key_a, self.home_a, 'company A settings (test)')
+        with self.assertRaises(tcenrol.EnrolError) as caught:
+            tcenrol.verify(data, sig, tcenrol.code_for(self.key_b), self.work)
+        self.assertEqual(caught.exception.code, 'code-mismatch')
+
+    def test_a_tampered_bundle_is_refused(self):
+        data, sig = self.bundle(self.key_a, self.home_a, 'company A settings (test)')
+        tampered = data.replace(b'https://vpn.example.com/thinclient', b'https://vpn.example.net/thinclient')
+        with self.assertRaises(tcenrol.EnrolError) as caught:
+            tcenrol.verify(tampered, sig, tcenrol.code_for(self.key_a), self.work)
+        self.assertEqual(caught.exception.code, 'bad-signature')
+        # A's keyring with a signature by B's key (someone who has A's code but not A's key) is refused too
+        forged = gpg_sign(self.home_b, 'company B settings (test)', data)
+        with self.assertRaises(tcenrol.EnrolError) as caught:
+            tcenrol.verify(data, forged, tcenrol.code_for(self.key_a), self.work)
+        self.assertEqual(caught.exception.code, 'bad-signature')
+        with self.assertRaises(tcenrol.EnrolError):
+            tcenrol.verify(data, b'', tcenrol.code_for(self.key_a), self.work)
+
+    def test_a_bundle_changed_where_it_is_kept_is_not_used(self):
+        data, sig = self.bundle(self.key_a, self.home_a, 'company A settings (test)')
+        base = os.path.join(self.work, 'vault')
+        tcenrol.store(base, data, sig, tcenrol.code_for(self.key_a), 'vpn.example.com', 'enrolled')
+        self.assertIsNotNone(tcenrol.load(base, self.work))
+        path = os.path.join(base, 'enrolment', 'enrol.json')
+        Path(path).write_bytes(data.replace(b'"Company"', b'"Changed"'))
+        self.assertIsNone(tcenrol.load(base, self.work))
+
+    def enrolled_device(self):
+        """A device enrolled with company A over a (replaced) network fetch, through thinclient-enrol itself."""
+        root, run, vault = (os.path.join(self.work, d) for d in ('root', 'run', 'vault'))
+        for d in (root, run, vault):
+            os.makedirs(d)
+        Path(root, 'build.json').write_text('{"universal": true}')
+        Path(run, 'vault-status').write_text('open\n')
+        svc = load_script('thinclient-enrol', {'THINCLIENT_ROOT': root, 'THINCLIENT_RUN': run,
+                                               'THINCLIENT_VAULT': vault, 'THINCLIENT_DATA': os.path.join(self.work, 'd'),
+                                               'THINCLIENT_BUILD_INFO': os.path.join(root, 'build.json')})
+        data, sig = self.bundle(self.key_a, self.home_a, 'company A settings (test)')
+        served = {'https://vpn.example.com/thinclient/settings/enrol.json': data,
+                  'https://vpn.example.com/thinclient/settings/enrol.json.sig': sig}
+        with mock.patch.object(svc, 'mounted', lambda folder: folder == vault), \
+                mock.patch.object(svc, 'open_vault', lambda: None), \
+                mock.patch.object(svc, 'fetch', lambda url, limit: served[url]):
+            svc.enrol('vpn.example.com', tcenrol.code_for(self.key_a))
+            with self.assertRaises(tcenrol.EnrolError) as caught:   # one company per device
+                svc.enrol('vpn.example.com', tcenrol.code_for(self.key_a))
+            self.assertEqual(caught.exception.code, 'enrolled')
+        return root, run
+
+    def test_settings_signed_by_another_companys_key_are_refused(self):
+        root, run = self.enrolled_device()
+        keyring = os.path.join(root, tcenrol.KEYRING_FILE)
+        self.assertEqual(Path(keyring).read_bytes(), self.key_a)
+        settings = (json.dumps({'serial': 5, 'desk_url': 'https://desk.example.com/'}) + '\n').encode()
+        good = tcsettings.load_signed(settings, gpg_sign(self.home_a, 'company A settings (test)', settings), keyring,
+                                      run)
+        self.assertEqual(good['desk_url'], 'https://desk.example.com/')
+        with self.assertRaises(tcsettings.SettingsError):
+            tcsettings.load_signed(settings, gpg_sign(self.home_b, 'company B settings (test)', settings), keyring, run)
+
+    def test_the_settings_service_takes_the_enrolments_server(self):
+        root, run = self.enrolled_device()
+        loader = importlib.machinery.SourceFileLoader('thinclient_settings_p235', str(SBIN / 'thinclient-settings'))
+        with mock.patch.dict(os.environ, {'THINCLIENT_ROOT': root, 'THINCLIENT_RUN': run,
+                                          'THINCLIENT_SETTINGS_KEYRING': os.path.join(root, tcenrol.KEYRING_FILE)}):
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            settings_svc = importlib.util.module_from_spec(spec)
+            loader.exec_module(settings_svc)
+        data = (json.dumps({'serial': 1, 'desk_url': 'https://desk.example.com/'}) + '\n').encode()
+        s = settings_svc.load(data, gpg_sign(self.home_a, 'company A settings (test)', data))
+        self.assertEqual(s['tailnet']['login_server'], 'https://vpn.example.com')
+
+    def test_the_signing_tool_writes_the_bundle_and_prints_the_code(self):
+        profile = {'settings': {'url': 'https://vpn.example.com/thinclient/settings/settings.json',
+                                'keyring_b64': base64.b64encode(self.key_a).decode()},
+                   'tailnet': {'login_server': 'https://vpn.example.com'}, 'brand_name': 'Example Co'}
+        path = os.path.join(self.work, 'profile.json')
+        Path(path).write_text(json.dumps(profile))
+        out = os.path.join(self.work, 'out')
+        with mock.patch.dict(os.environ, {'GNUPGHOME': self.home_a}), \
+                mock.patch('sys.stdout', new_callable=lambda: __import__('io').StringIO()) as printed:
+            self.assertEqual(sign_settings.main(['--profile', path, '--key', 'company A settings (test)',
+                                                 '--out', out]), 0)
+        code = tcenrol.code_for(self.key_a)
+        self.assertIn(code, printed.getvalue())
+        data, sig = Path(out, 'enrol.json').read_bytes(), Path(out, 'enrol.json.sig').read_bytes()
+        bundle = tcenrol.verify(data, sig, code, self.work)
+        self.assertEqual((bundle['name'], bundle['login_server']), ('Example Co', 'https://vpn.example.com'))
+        self.assertIn(tcenrol.qr_text('vpn.example.com', code), Path(out, 'enrolment.txt').read_text())
+        # a signing key that is not the profile's settings key: every device would refuse it, so nothing is published
+        out_b = os.path.join(self.work, 'out-b')
+        with mock.patch.dict(os.environ, {'GNUPGHOME': self.home_b}), mock.patch('sys.stdout'), \
+                mock.patch('sys.stderr'):
+            self.assertEqual(sign_settings.main(['--profile', path, '--key', 'company B settings (test)',
+                                                 '--out', out_b]), 3)
+        self.assertFalse(Path(out_b, 'enrol.json').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

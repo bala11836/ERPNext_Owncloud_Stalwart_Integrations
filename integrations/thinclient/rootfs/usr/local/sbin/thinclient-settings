@@ -21,6 +21,7 @@ import urllib.request
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcsettings  # noqa: E402
+import tcenrol  # noqa: E402  P235: the Universal Client's enrolment
 
 SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
 KEYRING = os.environ.get('THINCLIENT_SETTINGS_KEYRING', '/etc/thinclient/settings-keyring.gpg')
@@ -125,6 +126,8 @@ def load(data, signature):
     client to update first)."""
     ignored = []
     s = tcsettings.load_signed(data, signature, KEYRING, RUN, ignored)
+    # P235: on a Universal Client the enrolment's private-network server and update address stand in for empty ones.
+    tcenrol.fill_settings(s, tcenrol.runtime_info(ROOT))
     if ignored:
         log(f"serial {s['serial']}: left out settings this version does not know: " + ', '.join(sorted(ignored)))
     return s

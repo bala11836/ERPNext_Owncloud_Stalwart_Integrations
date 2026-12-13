@@ -215,7 +215,7 @@ class Image(unittest.TestCase):
 
     def test_the_settings_server_serves_the_logo_and_nothing_else_new(self):
         conf = (ROOT / 'integrations/headscale/settings-nginx.conf').read_text(encoding='utf-8')
-        self.assertIn(r'(settings\.json|settings\.json\.sig|logo\.svg|logo\.png)$', conf)
+        self.assertIn(r'(settings\.json|settings\.json\.sig|enrol\.json|enrol\.json\.sig|logo\.svg|logo\.png)$', conf)
 
 
 class BuiltInLogo(unittest.TestCase):

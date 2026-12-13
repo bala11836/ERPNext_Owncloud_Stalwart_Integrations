@@ -36,6 +36,10 @@ sys.dont_write_bytecode = False
 
 # One place for every default (owner's rule: every setting has a default and limits).
 DEFAULTS = {
+    # P235 (owner, 13 December 2026): the Universal Client, one image for every company. The image then carries no
+    # company: no settings address or key, no Desk, printers, private network, update address or logo, and its name
+    # is "Universal Client". Each device enrols at its first start (thinclient-enrol). Our own update key stays.
+    'universal': False,
     'desk_url': 'https://desk.example.com/',
     # The name on the PC's boot list and boot menu (P206, owner, 10 December 2026: the boot showed the thin client's
     # name; it should show the deployment's own). Ours by default (branding/unformat/brand.json "name"); a client's
@@ -165,6 +169,8 @@ CORE_PACKAGES = [
     'gdisk', 'efibootmgr', 'dosfstools',
     # P222: before new boot files go in, sbverify checks that this PC's firmware keys would start them
     'sbsigntool',
+    # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
+    'zxing-cpp-tools',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
@@ -213,6 +219,11 @@ KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel
                     'kernel/drivers/bluetooth', 'kernel/net/bluetooth', 'kernel/drivers/media/cec',
                     'kernel/drivers/media/rc', 'kernel/drivers/media/mc', 'kernel/drivers/video',
                     'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
+
+
+UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name on the boot menu and the PC's boot list
+# What a company profile sets and a Universal Client image must not carry (P235): each comes from the enrolment.
+UNIVERSAL_REFUSED = ('update_url', 'printers', 'default_printer', 'allowed_hosts')
 
 
 class ProfileError(ValueError):
@@ -415,14 +426,39 @@ def check_profile(profile):
     elif s['boot']['software_render'] and s['boot']['serial_log'] is not True:
         errors.append('boot.software_render is for a virtual PC\'s test image only: turn boot.serial_log on with it')
 
+    errors.extend(universal_errors(profile, s))
+
     if errors:
         raise ProfileError('the thin-client profile has problems:\n  ' + '\n  '.join(errors))
+    if s['universal'] is True and s['brand_name'] == DEFAULTS['brand_name']:
+        s['brand_name'] = UNIVERSAL_NAME
     if not s['allowed_hosts']:
         host = desk.hostname.lower()
         parts = host.split('.')
         s['allowed_hosts'] = [host if len(parts) <= 2 or _is_ip(host) else '.'.join(parts[1:])]
     s['default_printer'] = s['default_printer'] or (names[0] if names else '')
     return s
+
+
+def universal_errors(profile, s):
+    """P235: a Universal Client image carries no company. Its profile names no settings address or key, no Desk, no
+    private network, no update address, no printers and no logo: each device learns them at enrolment."""
+    if not isinstance(s['universal'], bool):
+        return ['universal must be true or false']
+    if not s['universal']:
+        return []
+    errors = []
+    for key in UNIVERSAL_REFUSED + ('desk_url',):
+        if key in profile:
+            errors.append(f'universal: {key} comes from the enrolment, not the image')
+    st = s['settings']
+    if st['url'] or st['keyring_b64'] or st['spare_keyring_b64']:
+        errors.append('universal: the settings address and key come from the enrolment, not the image')
+    if s['tailnet']['login_server'] or s['tailnet']['signin_address'] or s['tailnet']['signin_hosts']:
+        errors.append('universal: the private network comes from the enrolment, not the image')
+    if s['start_screen']['logo_file']:
+        errors.append("universal: the company's logo comes from the enrolment; the image shows ours")
+    return errors
 
 
 def _is_ip(text):
@@ -572,15 +608,20 @@ def rootfs_files(s):
     files = {
         'usr/local/bin/thinclient-browser': kiosk_launcher(s),
         # compositor (P219): which window interface the Web app uses (tcwindow.py).
-        'etc/thinclient/build.json': json.dumps({'wifi': s['wifi'], 'stick': s['stick'], 'compositor': COMPOSITOR},
-                                                indent=2) + '\n',
+        'etc/thinclient/build.json': json.dumps({'wifi': s['wifi'], 'stick': s['stick'], 'compositor': COMPOSITOR,
+                                                 'universal': s['universal']}, indent=2) + '\n',
         # P219: sway's renderer in a virtual PC's test image only (boot.software_render); empty on every other image.
         'etc/thinclient/kiosk-test.env': 'WLR_RENDERER=pixman\n' if s['boot']['software_render'] else '',
         # Sign-in and HTTPS need a right clock; an old PC's own clock may be wrong. Wait briefly, never for ever.
         'etc/systemd/system/systemd-time-wait-sync.service.d/thinclient.conf':
             f"[Service]\nTimeoutStartSec={max(s['time_wait_seconds'], 1)}s\n",
     }
-    if s['settings']['url']:
+    if s['universal']:
+        # P235: the settings' own defaults (no Desk, no hosts, no private network), so the browser is locked down from
+        # the first second, before the device is enrolled; the company's signed settings replace them.
+        runtime = tcsettings.check({})
+        files.update({rel: text for rel, (text, _group) in tcsettings.files(runtime, {'wifi': s['wifi']}).items()})
+    elif s['settings']['url']:
         files['etc/thinclient/settings-source.json'] = json.dumps({'url': s['settings']['url']}, indent=2) + '\n'
     else:   # development only: the profile's operational values written into the image
         runtime = tcsettings.check(operational(s))

@@ -13,6 +13,7 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
   "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi" "$root/usr/local/sbin/thinclient-stick" \
   "$root/usr/local/sbin/thinclient-install" "$root/usr/local/sbin/thinclient-make-stick"
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
+chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
 # P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
 chmod 755 "$root/etc/initramfs-tools/hooks/thinclient-verify" "$root/usr/local/lib/thinclient/tc-verify-slot"
 if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then
@@ -98,6 +99,8 @@ in_root systemctl enable thinclient-stick-boot.timer
 in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
 # P194: the signed settings file (at start and every few minutes).
 in_root systemctl enable thinclient-settings.service thinclient-settings-watch.service
+# P235: the Universal Client's enrolment (does nothing on an image built for one company) and its page.
+in_root systemctl enable thinclient-enrol.service thinclient-enrol-page.service
 if [ -n "$TC_SETTINGS_KEYRING_B64" ]; then
   mkdir -p "$root/etc/thinclient"
   printf %s "$TC_SETTINGS_KEYRING_B64" | base64 -d > "$root/etc/thinclient/settings-keyring.gpg"

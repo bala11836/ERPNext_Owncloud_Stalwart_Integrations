@@ -1,0 +1,473 @@
+#!/usr/bin/python3
+"""The Universal Client's enrolment (P235; owner, 13 December 2026).
+
+  thinclient-enrol start    at every start, before the settings: open the vault, read the company's enrolment kept
+                            there and write what the settings service needs (the settings address and the company's
+                            key; tcenrol.install). A device updated from a company-built system takes its company from
+                            that system (migration). Otherwise the enrolment page is needed (/run/thinclient/enrol-needed).
+  thinclient-enrol serve    the enrolment page on 127.0.0.1:8768 while it is needed: the company's server address and
+                            enrolment code, typed or read from a QR code by a USB camera
+  thinclient-enrol status   one line: enrolled or not, the company's name and code (nothing secret)
+
+An image built for one company (its settings address built in; build.json without "universal") never enrols: start does
+nothing there. The enrolment is kept where the device keeps its saved state: in the vault (sealed to this PC, see
+thinclient-tailnet and tcseal); on a stick made before the vault, on its data partition; on a weak PC (P227), which
+keeps no vault, in memory only, so it enrols again at every start, as it is approved at every start. A device holds one
+company: moving it to another means erasing it (P233) and enrolling again. Written with AI assistance (Claude).
+"""
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcenrol  # noqa: E402
+
+ROOT = os.environ.get('THINCLIENT_ROOT', '/')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
+VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
+BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
+CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
+TAILNET = os.environ.get('THINCLIENT_TAILNET', '/usr/local/sbin/thinclient-tailnet')
+VERIFY_SLOT = os.environ.get('THINCLIENT_VERIFY_SLOT', '/usr/local/lib/thinclient/tc-verify-slot')
+PAGES = os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages')
+READER = os.environ.get('THINCLIENT_QR_READER', '/usr/bin/ZXingReader')
+# Test images only: the files of an old system that name its settings (a test image keeps its own beside them).
+MIGRATE_FILES = os.environ.get('THINCLIENT_MIGRATE_FILES', '')
+PORT = int(os.environ.get('THINCLIENT_ENROL_PORT', '8768'))
+FLAG = os.path.join(RUN, 'enrol-needed')
+MARKER = 'enrol-needed.js'        # the start page's sign (as thinclient-wifi's wifi-needed.js)
+HINT = 'enrol-hint.json'          # on TC_DATA: the last server typed, to fill the field in again (not trusted)
+FETCH_TIMEOUT = 20
+SCAN_MAX = 3 * 1024 * 1024        # one camera frame as PNG or JPEG
+DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}
+UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
+
+
+def log(text):
+    print('thinclient-enrol: ' + text, flush=True)
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return default
+
+
+def universal():
+    return bool((read_json(BUILD, {}) or {}).get('universal'))
+
+
+def cmdline_value(key):
+    try:
+        with open(CMDLINE, encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def mounted(folder):
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            return any(line.split()[1] == folder for line in handle if len(line.split()) > 1)
+    except OSError:
+        return False
+
+
+def vault_status():
+    try:
+        with open(os.path.join(RUN, 'vault-status'), encoding='utf-8') as handle:
+            return handle.read().strip() or 'none'
+    except OSError:
+        return 'none'
+
+
+def state_base():
+    """Where the enrolment is kept: as thinclient-tailnet keeps the node's state (state_dir)."""
+    status = vault_status()
+    if status == 'open' and mounted(VAULT):
+        return VAULT, 'vault'
+    if status == 'none' and mounted(DATA):
+        return DATA, 'data partition'
+    return os.path.join(RUN, 'memory'), 'memory'
+
+
+def open_vault():
+    """The vault, opened (or made) for this PC by thinclient-tailnet's own step, so the rules stay in one place: its
+    seal, a weak PC, a trial whose seal does not fit (P224: it gives way to the good start)."""
+    if vault_status() == 'open' and mounted(VAULT):
+        return
+    done = subprocess.run([TAILNET, 'prepare'], capture_output=True, timeout=300)
+    for line in done.stdout.decode(errors='replace').splitlines()[-5:]:
+        log('vault: ' + line)
+
+
+def workdir():
+    path = os.path.join(RUN, 'enrol-work')
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    return path
+
+
+def now():
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+
+
+# ---------- migration ----------
+
+def run(args, **kw):
+    return subprocess.run(args, capture_output=True, **kw)
+
+
+@contextlib.contextmanager
+def mount(device, options='ro,nosuid,nodev,noexec'):
+    with tempfile.TemporaryDirectory(dir=RUN) as folder:
+        if run(['mount', '-o', options, device, folder]).returncode:
+            raise OSError(f'{device} could not be mounted')
+        try:
+            yield folder
+        finally:
+            run(['umount', folder])
+
+
+@contextlib.contextmanager
+def other_slot():
+    """(slot folder, system image) of the slot this start did not come from, or (None, None)."""
+    mine = cmdline_value('tc_slot')
+    if mine not in ('A', 'B'):
+        yield None, None
+        return
+    other = 'B' if mine == 'A' else 'A'
+    if cmdline_value('tc_route') == 'desktop':
+        folder = os.path.join(DATA, DESKTOP_DIRS[other])
+        if not mounted(DATA) or not os.path.isfile(os.path.join(folder, 'filesystem.squashfs')):
+            yield None, None
+            return
+        yield folder, os.path.join(folder, 'filesystem.squashfs')
+        return
+    device = f'/dev/disk/by-label/TC_{other}'
+    if not os.path.exists(device):
+        yield None, None
+        return
+    with mount(device) as folder:
+        image = os.path.join(folder, 'live', 'filesystem.squashfs')
+        yield (folder, image) if os.path.isfile(image) else (None, None)
+
+
+def migrate(base):
+    """A device updated from a system built for its company: that system (the other slot) names the settings address
+    and key it trusted. Taken only when that system checks out against our signed list (tc-verify-slot, the check
+    every start makes), and kept as this device's enrolment. Returns True when it was."""
+    files = [p for p in MIGRATE_FILES.split(':') if p] or [tcenrol.SOURCE_FILE, tcenrol.KEYRING_FILE]
+    try:
+        with other_slot() as (folder, image):
+            if not folder:
+                return False
+            with mount(image, 'ro,loop,nosuid,nodev,noexec') as system:
+                found = tcenrol.from_old_system(system, *files[:2])
+            if not found:
+                return False
+            check = run([VERIFY_SLOT, 'check', folder, image], timeout=900)
+            result = check.stdout.decode(errors='replace').strip()
+            if check.returncode != 0:
+                log('the earlier system names a company, but it is not taken: ' + result)
+                return False
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f'the earlier system could not be read ({exc})')
+        return False
+    data, code, logo = found
+    tcenrol.store(base, data, None, code, '', 'migrated', logo, now())
+    log(f'enrolment taken from the earlier system ({result}); code {code}')
+    return True
+
+
+# ---------- start ----------
+
+def show_page(on):
+    marker = os.path.join(PAGES, MARKER)
+    os.makedirs(RUN, exist_ok=True)
+    if on:
+        open(FLAG, 'w').close()
+        return
+    for path in (FLAG, marker):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+
+def cmd_start():
+    if not universal():
+        log('this image was built for one company: no enrolment')
+        return 0
+    os.makedirs(RUN, exist_ok=True)
+    open_vault()
+    base, where = state_base()
+    got = tcenrol.load(base, workdir())
+    if got is None and migrate(base):
+        got = tcenrol.load(base, workdir())
+    if got is None:
+        show_page(True)
+        log(f'not enrolled: the enrolment page is shown (it would be kept in the {where})')
+        return 0
+    bundle, info, logo = got
+    tcenrol.install(bundle, info, ROOT, logo)
+    show_page(False)
+    log(f"enrolled ({info.get('source')}, kept in the {where}); code {info.get('code')}")
+    return 0
+
+
+def cmd_status():
+    info = tcenrol.runtime_info(ROOT)
+    if not universal():
+        print('built for one company')
+    elif info:
+        print(f"enrolled: {info.get('name') or 'company'} ({info.get('source')}), code {info.get('code')}")
+    else:
+        print('not enrolled')
+    return 0
+
+
+# ---------- the enrolment ----------
+
+def fetch(url, limit):
+    try:
+        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as answer:
+            blob = answer.read(limit + 1)
+    except urllib.error.HTTPError as exc:
+        raise tcenrol.EnrolError('not-found' if exc.code in (403, 404, 410) else 'unreachable', str(exc.code)) from None
+    except (OSError, ValueError) as exc:
+        raise tcenrol.EnrolError('unreachable', type(exc).__name__) from None
+    if len(blob) > limit:
+        raise tcenrol.EnrolError('too-large')
+    return blob
+
+
+def enrol(server, code):
+    """Fetch, check and keep the company's bundle, then hand over to the settings. Returns the bundle."""
+    server = tcenrol.normalise_server(server)
+    code = tcenrol.normalise_code(code)
+    base, where = state_base()
+    if tcenrol.load(base, workdir()) is not None or tcenrol.runtime_info(ROOT):
+        raise tcenrol.EnrolError('enrolled')
+    url = tcenrol.bundle_url(server)
+    data = fetch(url, tcenrol.BUNDLE_MAX)
+    signature = fetch(url + '.sig', 64 * 1024)
+    bundle = tcenrol.verify(data, signature, code, workdir())
+    logo = None
+    if bundle['logo']:
+        logo = fetch(url.rsplit('/', 1)[0] + '/' + bundle['logo'], tcenrol.LOGO_MAX)
+        if not tcenrol.logo_ok(logo, bundle):
+            raise tcenrol.EnrolError('bad-logo')
+    open_vault()                     # made now if this device had none yet
+    base, where = state_base()
+    if where == 'memory':
+        log('this device keeps no saved state (a weak PC, or none to keep it on): the enrolment lasts until it stops')
+    clear_old_settings()
+    tcenrol.store(base, data, signature, code, server, 'enrolled', logo, now())
+    got = tcenrol.load(base, workdir())
+    if got is None:
+        raise tcenrol.EnrolError('no-place')
+    tcenrol.install(got[0], got[1], ROOT, got[2])
+    keep_hint(server)
+    log(f"enrolled with the company at {server}; code {tcenrol.group(code)}")
+    return bundle
+
+
+def clear_old_settings():
+    """The settings an earlier company left on the data partition (thinclient-settings' last good copy and logo) go,
+    so nothing of one company stays on a device that now belongs to another."""
+    folder = os.path.join(DATA, 'settings')
+    if mounted(DATA) and os.path.isdir(folder):
+        for name in os.listdir(folder):
+            try:
+                os.unlink(os.path.join(folder, name))
+            except OSError:
+                pass
+
+
+def keep_hint(server):
+    if mounted(DATA):
+        try:
+            with open(os.path.join(DATA, HINT), 'w', encoding='utf-8') as handle:
+                json.dump({'server': server}, handle)
+        except OSError:
+            pass
+
+
+def hint():
+    got = read_json(os.path.join(DATA, HINT), {}) if mounted(DATA) else {}
+    try:
+        return tcenrol.normalise_server(got.get('server', '')) if isinstance(got, dict) else ''
+    except tcenrol.EnrolError:
+        return ''
+
+
+def after_enrolment():
+    """The settings service starts at once with the new address; the kiosk follows when the settings arrive, and the
+    private network then asks for an administrator's approval (thinclient-tailnet)."""
+    show_page(False)
+    run(['systemctl', 'restart', 'thinclient-settings-watch.service'])
+
+
+def scan(image):
+    """The enrolment QR code in one camera frame: (server, code), or None when there is none."""
+    if not os.path.exists(READER):
+        return None
+    fd, path = tempfile.mkstemp(dir=workdir(), prefix='frame-')
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            handle.write(image)
+        done = run([READER, '-formats', 'QRCode', '-single', '-bytes', path], timeout=10)
+    except subprocess.SubprocessError:
+        return None
+    finally:
+        os.unlink(path)
+    try:
+        return tcenrol.parse_qr(done.stdout.decode('utf-8', 'strict').strip())
+    except (UnicodeDecodeError, tcenrol.EnrolError):
+        return None
+
+
+PAGE = '''<!doctype html><meta charset="utf-8"><title>Set up this Universal Client</title>
+<style>body{font:22px sans-serif;margin:6vh auto;max-width:34em;color:#222;background:#f3f4f6}
+img{height:72px}label{display:block;margin:1em 0 .3em}input{font:24px monospace;width:100%;padding:.4em;box-sizing:border-box}
+button{font:22px sans-serif;padding:.5em 1.4em;margin-top:1em}#m{min-height:2.5em;margin-top:1em}#m.err{color:#b42318}
+video{width:100%;max-height:30vh;background:#000;margin-top:1em}small{color:#555}</style>
+<img src="/logo.svg" alt="">
+<h1>Set up this Universal Client</h1>
+<p>Type your company's server address and enrolment code from your administrator's sheet, or hold the sheet's QR code
+in front of the camera.</p>
+<form id=f><label>Company server address<input id=s autocomplete=off spellcheck=false placeholder="vpn.example.com"></label>
+<label>Enrolment code<input id=c autocomplete=off spellcheck=false placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>
+<button id=go>Set up</button></form>
+<video id=v muted playsinline hidden></video><p id=m></p>
+<p><small>Universal Client. The code only tells this PC which company's settings to trust; an administrator still
+approves it before it joins the company's network.</small></p>
+<script>
+const $=id=>document.getElementById(id),m=$('m');let busy=false,cam=null;
+function say(t,err){m.textContent=t;m.className=err?'err':''}
+fetch('/hint').then(r=>r.json()).then(d=>{if(d.server&&!$('s').value)$('s').value=d.server});
+async function send(server,code){if(busy)return;busy=true;$('go').disabled=true;say('Checking with the company\\'s server...');
+ try{const r=await fetch('/enrol',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({server,code})});
+  const d=await r.json();if(!r.ok){say(d.error,true);return}
+  if(cam)cam.getTracks().forEach(t=>t.stop());$('v').hidden=true;$('f').hidden=true;
+  say('This PC now belongs to '+(d.name||'your company')+'. Getting its settings...')}
+ catch(e){say('This PC could not reach its own enrolment service. Restart it and try again.',true)}
+ finally{busy=false;$('go').disabled=false}}
+$('f').onsubmit=e=>{e.preventDefault();send($('s').value,$('c').value)};
+async function camera(){try{const all=await navigator.mediaDevices.enumerateDevices();
+ if(!all.some(d=>d.kind==='videoinput'))return;
+ cam=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});const v=$('v');v.srcObject=cam;v.hidden=false;await v.play();
+ const c=document.createElement('canvas');
+ setInterval(()=>{if(busy||!v.videoWidth)return;c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+  c.toBlob(async b=>{try{const r=await fetch('/scan',{method:'POST',body:b});const d=await r.json();
+   if(d.server){$('s').value=d.server;$('c').value=d.code;send(d.server,d.code)}}catch(e){}},'image/png')},900)}
+ catch(e){}}
+camera();
+</script>'''
+
+
+def serve():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _local(self):
+            own = f'127.0.0.1:{PORT}'
+            origin = self.headers.get('Origin')
+            return self.headers.get('Host') == own and (origin is None or origin == 'http://' + own)
+
+        def _send(self, code, body, kind='application/json'):
+            data = body if isinstance(body, bytes) else body.encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', kind)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if not self._local():
+                return self._send(403, '{"error":"not allowed"}')
+            if self.path == '/':
+                return self._send(200, PAGE, 'text/html; charset=utf-8')
+            if self.path == '/logo.svg':
+                try:
+                    with open(os.path.join(PAGES, 'default-logo.svg'), 'rb') as handle:
+                        return self._send(200, handle.read(), 'image/svg+xml')
+                except OSError:
+                    return self._send(404, '{}')
+            if self.path == '/hint':
+                return self._send(200, json.dumps({'server': hint()}))
+            if self.path == '/status':
+                return self._send(200, json.dumps({'enrolled': bool(tcenrol.runtime_info(ROOT))}))
+            return self._send(404, '{"error":"unknown"}')
+
+        def do_POST(self):
+            if not self._local() or self.path not in ('/enrol', '/scan'):
+                return self._send(403, '{"error":"not allowed"}')
+            length = int(self.headers.get('Content-Length') or 0)
+            if length <= 0 or length > (SCAN_MAX if self.path == '/scan' else 4096):
+                return self._send(413, '{"error":"too large"}')
+            body = self.rfile.read(length)
+            if self.path == '/scan':
+                found = scan(body)
+                return self._send(200, json.dumps({'server': found[0], 'code': found[1]} if found else {}))
+            try:
+                asked = json.loads(body.decode('utf-8'))
+                bundle = enrol(str(asked.get('server', '')), str(asked.get('code', '')))
+            except tcenrol.EnrolError as exc:
+                log(f'refused: {exc.code}')
+                return self._send(400, json.dumps({'error': str(exc), 'refusal': exc.code}))
+            except (ValueError, AttributeError):
+                return self._send(400, json.dumps({'error': tcenrol.REFUSALS['code-format'], 'refusal': 'code-format'}))
+            self._send(200, json.dumps({'ok': True, 'name': bundle['name']}))
+            after_enrolment()
+            done.append(True)
+
+    done = []
+    server = ThreadingHTTPServer(('127.0.0.1', PORT), Page)
+    import threading
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # Listening first, then the sign: the start page opens this page only once it answers.
+    os.makedirs(PAGES, exist_ok=True)
+    marker = os.path.join(PAGES, MARKER)
+    with open(marker + '.tmp', 'w', encoding='utf-8') as handle:
+        handle.write('// the enrolment page is needed (thinclient-enrol, P235)\n')
+    os.replace(marker + '.tmp', marker)
+    log('the enrolment page is ready')
+    while not done:
+        time.sleep(1)
+    time.sleep(30)   # the page keeps answering its last questions while the settings arrive
+    server.shutdown()
+    return 0
+
+
+def cmd_serve():
+    if not os.path.exists(FLAG):
+        return 0
+    return serve()
+
+
+def main(argv):
+    commands = {'start': cmd_start, 'serve': cmd_serve, 'status': cmd_status}
+    if len(argv) != 2 or argv[1] not in commands:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return commands[argv[1]]()
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

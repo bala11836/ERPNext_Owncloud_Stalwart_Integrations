@@ -421,7 +421,13 @@ def stick_ssid():
     return name if valid_name(name) else ''
 
 
+ENROL_FLAG = os.path.join(RUN, 'enrol-needed')   # P235: an unenrolled Universal Client
+
+
 def desk_url():
+    """Where the page goes once connected: the enrolment page while the device has no company (P235), else the Desk."""
+    if os.path.exists(ENROL_FLAG):
+        return 'http://127.0.0.1:8768/'
     try:
         return open(DESK_ORIGIN_FILE, encoding='utf-8').read().strip() + '/'
     except OSError:

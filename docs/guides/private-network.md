@@ -205,7 +205,10 @@ the owner sets both switches below. **Who makes the keys must be settled before 
   the policy lets `tag:phone` reach only `tag:server:443`. A key never lasts past the phone sign-in's own end.
 - Only the key phone's own app sign-in, with the phone key's signature over the request, gets a key: a copied sign-in
   token alone gets none. A suspended key gets none.
-- The day's limit is counted under a lock on the person and recorded before the key is made: no record, no key.
+- The day's limit is an atomic per-person, per-day counter in the cache (every ask counts), so calls at once cannot
+  pass it together; each key is recorded before it is made (no record, no key), and a key returned without its id is
+  expired and refused.
+- The signature counts strictly once, even where a kept answer would let a decision's resend pass.
 - The key is never stored or logged; its id and the person go into the Activity Log.
 
 **In the code.** `private_network/phone.py` (`join`, `people`, `ready`, `remove_nodes_later`, `remove_nodes_job`),

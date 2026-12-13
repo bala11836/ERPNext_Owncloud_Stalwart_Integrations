@@ -23,7 +23,7 @@ Development is assisted by AI agents (Claude Code).
 - `rules.py`: settings with defaults and ranges, who may act, codes and confirmations, the device rows (no Frappe;
   unit-tested).
 - `headscale.py`: the calls to Headscale's REST API (`/api/v1/node`, `auth/register`, `node/{id}/tags`,
-  `node/{id}/expire`, `DELETE node/{id}`, `user`, `preauthkey`), with the API key as a bearer token; errors carry
+  `node/{id}/expire`, `DELETE node/{id}`, `user`, `preauthkey`, `preauthkey/expire`), with the API key as a bearer token; errors carry
   the status only (no Frappe; unit-tested with a fake server). Register entry HEADSCALE-1.
 - `api.py`: the page's calls (`devices`, `approve`, `remove`, `expire`, `one_time_key`), checked on every call; the four
   that change something also call the presence guard of an HR approval (the key phone, a check-in today), and refuse the built-in `Administrator`

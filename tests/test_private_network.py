@@ -425,18 +425,16 @@ class Join(unittest.TestCase):
         frappe.local = types.SimpleNamespace(response={})
         frappe.utils = types.SimpleNamespace(now_datetime=lambda: self.NOW)
         frappe.get_roles = lambda user=None: list(roles)
-        frappe.enqueued, frappe.locked = [], []
+        frappe.enqueued, counters = [], {}
+        frappe.cache = types.SimpleNamespace(
+            make_key=lambda key: 'site|' + key, ttl=lambda key: 100, expire=lambda key, seconds: None,
+            incr=lambda key: counters.__setitem__(key, counters.get(key, 0) + 1) or counters[key])
+        self.counters = counters
         frappe.enqueue = lambda method, **kwargs: frappe.enqueued.append((method, kwargs))
-
-        def count(doctype, filters):
-            return sum(1 for row in frappe.activity if row['user'] == filters['user']
-                       and row['subject'].startswith(filters['subject'][1].rstrip('%'))
-                       and row['creation'] >= filters['creation'][1])
 
         def set_value(doctype, name, field, value, update_modified=True):
             next(row for row in frappe.activity if row['name'] == name)[field] = value
-        frappe.db = types.SimpleNamespace(count=count, set_value=set_value,
-                                          sql=lambda query, values: frappe.locked.append((query, values)))
+        frappe.db = types.SimpleNamespace(set_value=set_value)
         self.record_fails = False
 
         class Doc(dict):
@@ -453,8 +451,8 @@ class Join(unittest.TestCase):
         state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False,
                               'signature': None, 'signed': [], 'ends': self.NOW + datetime.timedelta(days=30)}
 
-        def signed(action):
-            state['signed'].append(action)
+        def signed(action, strict=False):
+            state['signed'].append((action, strict))
             if state['signature']:
                 refuse('signature', state['signature'])
         fakes = {
@@ -519,9 +517,7 @@ class Join(unittest.TestCase):
                                   'server_address': '100.100.0.1:443', 'expires_in': 600})
         body = self.made()[-1][3]
         self.assertEqual((body['aclTags'], body['reusable'], body['ephemeral']), (['tag:phone'], False, True))
-        self.assertEqual(self.state['signed'], ['approve'], 'signed by the phone key, as a decision')
-        self.assertEqual(self.frappe.locked, [('SELECT name FROM `tabUser` WHERE name=%s FOR UPDATE',
-                                               ('worker@example.com',))])
+        self.assertEqual(self.state['signed'], [('approve', True)], 'signed by the phone key, strictly once')
         self.assertEqual(self.frappe.activity[-1]['subject'], 'private-network: phone key 17')
         self.assertEqual(self.frappe.activity[-1]['user'], 'worker@example.com')
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.activity + self.frappe.logged, default=str))
@@ -568,14 +564,34 @@ class Join(unittest.TestCase):
         self.state['ends'] = self.NOW + datetime.timedelta(seconds=30)
         self.refused(phone, 'sign_in_ending')
 
-    def test_joins_a_day_are_limited_and_yesterday_does_not_count(self):
+    def test_joins_a_day_are_limited_per_person_and_day(self):
         phone = self.load()
-        self.frappe.activity.append({'name': 'old', 'subject': 'private-network: phone key 3', 'user': 'worker@example.com',
-                                     'creation': self.NOW - datetime.timedelta(days=1)})
+        self.counters['site|p2xx:pn_join:worker@example.com:2026-12-12'] = 9  # yesterday's
+        self.counters['site|p2xx:pn_join:other@example.com:2026-12-13'] = 9   # someone else's
         phone.join()
         phone.join()
         self.server.calls.clear()
         self.refused(phone, 'too_many_joins')
+        self.assertEqual(self.counters['site|p2xx:pn_join:worker@example.com:2026-12-13'], 3, 'every ask counts')
+
+    def test_a_key_without_its_id_is_expired_and_refused(self):
+        phone = self.load()
+        real = self.server.__call__
+
+        def answer(request, timeout=None):
+            if request.full_url.endswith('/preauthkey'):
+                self.server.calls.append(('POST', request.full_url, None, json.loads(request.data)))
+                return FakeAnswer({'preAuthKey': {'key': 'one-time-key-value'}})
+            if request.full_url.endswith('/preauthkey/expire'):
+                self.server.calls.append(('POST', request.full_url, None, json.loads(request.data)))
+                return FakeAnswer({})
+            return real(request, timeout)
+        phone._client = lambda config: headscale.Headscale(config, opener=answer)
+        with self.assertRaises(Refused):
+            phone.join()
+        self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
+        expired = [c for c in self.server.calls if c[1].endswith('/preauthkey/expire')]
+        self.assertEqual(expired[0][3], {'user': '1', 'key': 'one-time-key-value'})
 
     def test_no_record_no_key(self):
         phone = self.load()
@@ -605,8 +621,16 @@ class Join(unittest.TestCase):
         self.assertEqual(sorted(self.server.nodes), ['1', '3'])
         self.assertTrue(self.frappe.activity[-1]['subject'].startswith('private-network: phone nodes removed'))
 
-    def test_removal_is_off_where_phones_do_not_join_and_never_fails_the_caller(self):
-        phone = self.load(conf=RAW)
+    def test_removal_needs_only_the_devices_settings(self):
+        phone = self.load(conf=RAW)  # phones switched off (no phones' values): their nodes still go
+        self.server.nodes['2']['preAuthKey'] = {'id': '17'}
+        self.frappe.activity.append({'subject': 'private-network: phone key 17', 'user': 'worker@example.com'})
+        phone.remove_nodes_later('worker@example.com', 'user_disabled')
+        self.assertEqual(len(self.frappe.enqueued), 1)
+        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 1)
+
+    def test_removal_is_off_without_a_private_network_and_never_fails_the_caller(self):
+        phone = self.load(conf={})
         phone.remove_nodes_later('worker@example.com', 'kill_switch')
         self.assertEqual(self.frappe.enqueued, [])
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)

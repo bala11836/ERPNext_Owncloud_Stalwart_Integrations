@@ -98,3 +98,7 @@ class Headscale:
         until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)
         made = self._preauth(tag, until, ephemeral)
         return {'key': made['key'], 'id': str(made.get('id') or '')}
+
+    def expire_key(self, key):
+        """Expire a single-use key now (one the ERP will not hand out)."""
+        self._call('POST', 'preauthkey/expire', {'user': self.user_id(), 'key': key})

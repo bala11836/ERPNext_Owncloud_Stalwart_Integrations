@@ -1231,6 +1231,17 @@ class SignedDecisions(Site):
         self.app_request(header=value)
         self.refused('signature_used', presence.guard, 'verify')
 
+    def test_a_strict_signature_counts_once_even_with_a_kept_answer_P2xx(self):
+        # pn_join: its answer (a join key) is never kept, so a kept App Request under the same ID never lets it repeat.
+        value = self.header()
+        with mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, filters=None: doctype == 'App Request'):
+            self.app_request(header=value)
+            presence.require_signed_decision('approve', strict=True)
+            self.app_request(header=value)
+            presence.require_signed_decision('approve')  # a decision: the kept answer lets the resend pass
+            self.app_request(header=value)
+            self.refused('signature_used', lambda: presence.require_signed_decision('approve', strict=True))
+
     def test_the_one_use_mark_outlives_every_time_the_signature_could_still_pass_M5(self):
         kept = []
         real = fake.cache.set

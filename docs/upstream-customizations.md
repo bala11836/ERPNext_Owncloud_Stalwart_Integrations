@@ -3251,11 +3251,14 @@ read from the trial server that day).
   `ipAddresses`, `online`, `lastSeen`, `expiry`); `POST /api/v1/auth/register` with `{user, authId}` answering
   `{node}`; `POST /api/v1/node/{id}/tags` with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`;
   `DELETE /api/v1/node/{id}`; `GET /api/v1/user`; `POST /api/v1/preauthkey` with `{user (id), reusable, ephemeral,
-  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`.
+  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P2xx,
+  built ahead, off) also rely on `preAuthKey.id` in that answer and on every node (`node.preAuthKey.id`, the person
+  behind a phone node), and on `POST /api/v1/preauthkey/expire` with `{user (id), key}`.
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
   code: `hskey-authreq-` plus the code without spaces), `api.py`.
 - **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,
-  remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
+  remove, make a key (and, once phones join, a phone's join key with its id and its node's `preAuthKey.id`); and read
+  the release notes for changes to these paths and fields (Headscale has changed its
   register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
 - **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
 ## FusionPBX and FreeSWITCH (office phone system)

@@ -25,7 +25,12 @@ discussion that led to a decision is not repeated here.
   a decision (P217: a stolen sign-in token alone gets no key), a readable enrolled key, a key not suspended, and a
   person with one of `private_network_roles` when it names roles (admin, default empty: every person with the app on
   their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48), counted
-  under a lock on the person and recorded before the key is made (no record, no key).
+  in an atomic per-person, per-day counter in the cache (every ask counts, so calls at once cannot pass the limit
+  together), and recorded before the key is made (no record, no key). A key the control server returns without its id
+  is expired and refused. The signature counts strictly once (`strict`, a narrow addition to P217's check): a join
+  key is never kept for a repeat answer.
+- **Removal does not need the phones' values:** it runs wherever the Devices page's settings are valid, so nodes go
+  also after phones were switched off.
 - **What is kept:** the key is returned once and never stored or logged; its id goes into the Activity Log with the
   person (`private-network: phone key <id>`), so the Devices list (P196) names the person each phone node belongs to.
 - **Removal (3d, built):** a job deletes a person's phone nodes when all their sessions end (a key suspension, an

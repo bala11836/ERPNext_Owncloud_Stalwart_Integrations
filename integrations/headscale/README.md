@@ -46,7 +46,10 @@ stands up the server and its policy.
   `PUT /thinclient/reports/<node name>/report.txt`, at most 256 KB, never served back, into `REPORTS_FOLDER` (the only
   writable folder; owned by nginx's uid 101, with `.incoming/` inside). The route sends that path there only when the
   profile also names `reports_from`, the sign-in gate's internal address, and admits it only from that address
-  (`ipAllowList`), so only an approved thin client, through the gate, can send one.
+  (`ipAllowList`), so only an approved thin client, through the gate, can send one. Since P238 (delta updates, owner,
+  13 December 2026) each version folder under `/thinclient/updates/` also serves `filesystem.squashfs.chunks`, the
+  system image's piece index that the signed list names; a thin client then fetches only the pieces it lacks, as byte
+  ranges of `filesystem.squashfs`, which nginx answers itself for static files.
 - `signin-gate.compose.yml` and `signin-gate-nginx.conf`: the sign-in gate (P193), a private-network node
   (`tag:signin-gate`, reachable only from thin clients) that passes sign-in connections unchanged to the proxy from
   one fixed internal address, so the sign-in service can tell a thin client's sign-in from any other

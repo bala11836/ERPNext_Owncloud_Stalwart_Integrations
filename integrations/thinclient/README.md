@@ -109,6 +109,20 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   `support.report_minutes` 0. A node that has not joined yet, or a send that fails, is tried again every 30 seconds for
   up to 10 minutes in the same run (P205), then the timer takes over.
 
+**Delta updates (P238, owner, 13 December 2026).** An update fetches only the parts of the new system it does not
+already have. `stick_manifest.py` writes the system image's piece index (`<version>/filesystem.squashfs.chunks`,
+`lib/thinclient/tcchunks.py`) and names it in the signed list under `chunks`; nginx serves it beside the image. Pieces
+start where the compressor's frame marker starts (squashfs compresses every block on its own, so an unchanged file
+gives the same pieces wherever it moves), at least 64 KiB and at most 4 MiB long. `thinclient-stick update` cuts the
+running slot's image the same way, copies the pieces both images share, fetches the rest as byte ranges of the
+published full image (throttled and continued after a break as before), copies unchanged files (the kernel, the
+bundles) from the running slot, and checks the whole image against its signed SHA-256. Anything that stops the delta
+way falls back to the full download from the checked start already written. The slot keeps `update-fetched.json`
+(bytes fetched, bytes kept, how each file came); `thinclient-stick status` prints it. Measured: the 12 to 13 December
+2026 update fetches 134 MB of the 646 MB image (`python3 tcchunks.py measure OLD NEW`); with the start-up image and
+the bundles about 180 MB instead of 704 MB. Images from before P238 ignore the index.
+
+## Contents
 ## Contents
 
 | File | What it is |
@@ -124,7 +138,8 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
 | `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `build_stick.sh`, `stick_in_container.sh` | The stick image, the one download (P218): the system, its slots and data partitions, and the install bundle on its TC_INSTALL drive. Also writes `install.tar` (the bundle without its system files) for the update address. |
 | `build_desktop.sh` | The install bundle, run by `build_stick.sh` (P218; before, a separate download). |
-| `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`; from P222, `boot.tar`. |
+| `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`; from P222, `boot.tar`; from P238, the system image's piece index (`chunks`), which it writes first (`--no-chunks` to leave it out). |
+| `rootfs/usr/local/lib/thinclient/tcchunks.py` | P238: the system image cut into pieces for delta updates (the index's format, the cut, the running image's pieces); `measure OLD NEW` says what an update between two images fetches. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. Hands `tc_mode=makestick` to `thinclient-make-stick` and `tc_mode=erase` to `thinclient-erase-install`. |
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): from a stick, lists the PC's internal disks (never the stick, never a removable or USB disk) with what is on them, looked at read-only; quick or full erase; ERASE typed; writes a fresh, unapproved thin client with `thinclient-make-stick`'s writer (the stick's layout, so it starts the UEFI and the BIOS way and updates as a stick); a firmware boot entry first on UEFI PCs; the stick taken out before the restart; each run noted in the stick's `make-stick.log`. |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; refuses the disk it started from, fixed, small, read-only and mounted disks; ERASE typed; read back; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
@@ -702,6 +717,11 @@ ignored.
   offered, the helper's routes, the session log (queue, resend without duplicates, the end reasons, sessions left
   open), the personal session's start, idle, time window and wipe with a fake system, the firewall rule, the policy,
   the block list and the DNS filter.
+- `tests/test_thinclient_delta.py` (P238): the piece index (round trip, shifted blocks found again, sizes, refused
+  shapes), the signed list's `chunks` entry and the start-up check reading it, and the update: only missing pieces
+  fetched and the unchanged kernel copied, a changed piece, a missing or tampered index and a server without ranges
+  falling back to the full download, a cut continued the delta way, a tampered start cut back, the rate limit, the
+  office desktop's slot folders, and the note `status` prints.
 - `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements

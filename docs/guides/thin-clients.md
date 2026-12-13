@@ -52,9 +52,9 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 - **A new image** (security fix, changed printer): the operator builds, tries, and with the owner's go publishes the
   update; a stick installs it into its idle slot and falls back to the good slot if the new one does not start. The
   way back is publishing the previous version again (the SOP).
-- **Approving a waiting thin client** (P234): a person with the role "Approves Thin Clients" scans its QR code in
-  the phone app and approves with the phone key; or the administrator types its code on the control server (section 4,
-  "Approving a waiting thin client from the phone").
+- **Approving a waiting thin client** (P234): the person at the PC phones the admin and reads the code; the admin
+  finds it on the page "Thin clients waiting", types its last six characters and approves (section 4); or the
+  administrator types the code on the control server.
 - **A PC that does not start:** the table in the SOP, by what the screen shows.
 - **Setting a PC up** (P218): plug any current stick into the running PC and run the installer from its TC_INSTALL
   drive (Windows: `install.cmd`; Linux: `linux/install-thinclient.sh`), or start the PC from the stick, hold Shift,
@@ -356,75 +356,81 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
-### Approving a waiting thin client from the phone (P234; owner, 13 December 2026)
+### The admin approves a waiting thin client on the page "Thin clients waiting" (P234; owner, 13 December 2026)
 
-**Workflow.** A thin client that waits for an approval shows its typed code as before and, next to it, a QR code. A
-person with the role **"Approves Thin Clients"** opens "Approve this thin client" in the phone app, scans the QR code,
-checks that the name the app shows is the name on the screen, and approves with the phone key (the fingerprint, as
-every signed decision). The thin client joins within seconds. The administrator's typed code (`approve-thinclient.sh`
-on the control server's host) stays as it is, for when the phone path is not set up, is down, or the day's limit is
-used up. SOP: [Approving a thin client](../sop/thin-client-approval.md) (both paths, and what to do with a code nobody
-expected).
+**Workflow.** A thin client that waits for an approval shows its code as before, and tells the ERP once a minute that
+it is waiting. The person at the PC phones the admin and reads the code on the screen. The admin opens **Thin clients
+waiting** (`/thinclient-approvals`, in the Desk's application menu), finds the entry with the same code, types the
+code's last six characters as the person spells them, and presses **Approve**; the thin client joins within seconds.
+An entry nobody expected is **Refused**, and the admin checks for a lost stick. The administrator's typed-code command
+(`approve-thinclient.sh` on the control server's host) stays as the fallback. SOP: [Approving a thin
+client](../sop/thin-client-approval.md).
 
 **Logic.**
-- **Who may approve is a role the admin gives** ("Approves Thin Clients", made by the app at migrate, no Desk access of
-  its own), never a name in code. The built-in Administrator account is refused: an approval is a person's signed
-  decision.
-- **The approval is a signed decision** (P217, S10): the same `presence.guard('approve')` as every verify, approve or
-  pay, so it needs the key phone, the app's token and the header `X-Signed-Decision` over the request body. It names
-  no document, so a late resend is refused `decision_too_old`; the app scans again.
-- **The QR code** holds `UFTC1:<code>:<machine key>:<minute>:<name>`: the typed code, the first 32 hex digits of the
-  thin client's *machine* key (Tailscale does not know its node key until it is approved; the machine key is what the
-  control server records for the request), the minute it was drawn (Unix time) and the node's name. The thin client
-  draws it again every minute. The ERP refuses a code drawn more than `thinclient_code_minutes` ago (`code_expired`)
-  or more than two minutes ahead (`code_time_wrong`). The minute is not signed by the thin client: it stops an old
-  photo of the screen, not a person who knows the code.
-- **What is approved is checked by the control server's answer, not by the QR code alone:** the approval service
-  registers the waiting request and then checks the device it got: the machine key must start with the scanned one
-  (else the device is deleted, `key_mismatch`), its name must be the scanned name and a thin client's
-  (`thinclient-` and six hex digits, `-weak` allowed), and it must carry no tag but `tag:thinclient` (else it is undone,
-  `not_a_thin_client`). Only then does it get `tag:thinclient` and an expiry of
-  `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30).
+- **Only the admin approves** (owner, 13 December 2026: "mobile phones are personal but thinclients are shared ...
+  adding a usb.key to a pc is a one time process ... giving QR is a bad idea. lets just keep this to admin only. is
+  sending code necessary? can the admin see code on his panel? user spells out over phone to confirm"). The admin is
+  the System Manager role; the built-in Administrator account is refused, as on the Devices page. This replaced the
+  first design of the same day (a QR code scanned and signed in the phone app by a role "Approves Thin Clients"),
+  which was dropped before it was merged.
+- **The typed match decides.** Anyone can plug in a stick and make an entry appear, so the page never approves
+  without the last six characters of the entry's code, typed by the admin while the person reads them out. Letters are
+  compared without case (spelled over the phone, "capital L" is easily lost; the match picks one of a few waiting
+  entries, it is not a password).
+- **Where the list comes from:** Headscale 0.29.8 cannot list waiting requests and does not log their codes, so the
+  thin client itself sends the ERP its code, node name and the first 32 hexadecimal digits of its private-network
+  machine key (public half; the node key is not known before approval) to
+  `erpnext_drive_integrations.private_network.waiting.announce` (open to anyone, 300 per address per hour, at most 50
+  entries at once). An entry is listed while the PC keeps saying so (it goes once it is silent for three minutes) and
+  for `thinclient_waiting_minutes` from its first message; after that it has expired and is not listed again with the
+  same code (the person restarts the PC for a new code). Entries are kept in the cache, not the database.
+- **What is approved is checked by the control server's answer:** the approval service registers the waiting request
+  and checks the device it got: the machine key must start with the announced one (else the device is deleted,
+  `key_mismatch`), its name must be the announced name and a thin client's, and it may carry no tag but
+  `tag:thinclient` (else undone, `not_a_thin_client`). Only then does it get `tag:thinclient` and an expiry of
+  `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30). Refuse turns the waiting request down on the control server
+  (`auth/reject`).
 - **The ERP never holds the control server's admin key.** Headscale 0.29.8 has no scoped API keys (every key may do
-  everything), so the key stays on the control server's host, in a small service that does one thing: approve a
-  waiting thin client with `tag:thinclient`. It takes only the ERP's token (it keeps its SHA-256), only from the ERP's
-  addresses, has its own daily cap (`APPROVALS_PER_DAY_MAX`, 100) and registers under its own Headscale user
-  (`thinclient-approvals`), which the access policy gives no rights. Decision log, "A thin client approved from the
-  phone".
-- **A limit per day for the whole site** (`thinclient_approvals_per_day`), counted from the day's successful approvals
-  in the log. Approvals are carried out one at a time (a database lock), so two at once cannot pass the limit.
-- **Every attempt is logged:** an Activity Log row "Thin client approval: approved: <name>" (Success) or
-  "Thin client approval: <code>: <name>" (Failed), with the person and the time; approvals also go to the admin
-  inbox. The code, the key and the token are never logged.
+  everything), so the key stays on the control server's host, in a small service that only approves a waiting thin
+  client with `tag:thinclient` or turns a request down. It takes only the ERP's secret (it keeps its SHA-256), only
+  from the ERP's addresses over the private network, has its own daily ceiling (`APPROVALS_PER_DAY_MAX`, 100) and
+  registers under its own Headscale user (`thinclient-approvals`), which the access policy gives no rights.
+- **Approve and Refuse are private-network changes,** held to the presence rule of P196 (owner, 7 December 2026):
+  `presence.guard('approve')`, so the key phone and a check-in today, as the Devices page's approve.
+- **Every approval and refusal is logged**, and every refused attempt: an Activity Log row "Thin client approval:
+  approved: <name>", "... refused: <name>" or "... <code>: <name>", with the person and the time; approvals and
+  refusals also go to the admin inbox. The code, the key and the secret are never logged.
 
 **Code.**
-- `erpnext_drive_integrations.private_network.phone_approval.approve_thinclient` (POST, `qr`, `request_id`): the call
-  (contract in `custom_hr/API.md`, "Approve this thin client"). Rules without Frappe: `private_network/thinclient_approval.py`.
+- `erpnext_drive_integrations/private_network/waiting.py`: `announce` (guest, POST: `code`, `machine_key`, `name`),
+  `waiting_list` (GET), `approve` (POST: `entry`, `last6`), `refuse` (POST: `entry`). Rules without Frappe:
+  `private_network/thinclient_approval.py`. The page: `www/thinclient-approvals.html`, `www/thinclient_approvals.py`,
+  `public/private_network/waiting.js`.
 - `integrations/headscale/thinclient_approval.py` and `systemd/headscale-thinclient-approval.service`: the approval
   service (Headscale README, "The thin-client approval service").
-- The thin client's QR code: `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcapproval.py` (the thin-client
+- The thin client's message: `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwaiting.py` (the thin-client
   pull request of P234).
-- Refusal codes: `not_allowed` (no role, or the built-in Administrator), `not_available` (not set up on this site),
-  the signed-decision codes (`signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`,
-  `decision_too_old`, ...), `not_a_thin_client`, `code_expired`, `code_time_wrong`, `busy`, `daily_limit`,
-  `unknown_code`, `key_mismatch`, `approval_service_error`.
-- Settings (Phone App Settings, "Thin clients approved from the phone"; the admin changes them):
+- Refusal codes: `not_allowed` (not the admin, or the built-in Administrator), `not_available` (not set up),
+  `not_a_thin_client`, `too_many_waiting` (the message), `not_waiting`, `entry_expired`, `code_mismatch`, `busy`,
+  the presence codes (`phone_only`, `no_check_in`, `signature_needed`, ...), and the service's `unknown_code`,
+  `key_mismatch`, `daily_limit`, `approval_service_error`.
+- Setting (Phone App Settings, "Thin clients waiting for approval"; the admin changes it):
 
 | Setting | Default | Allowed | What it does |
 |:--|:--|:--|:--|
-| `thinclient_code_minutes` | 10 | 2 to 30 | how old a scanned code may be |
-| `thinclient_approvals_per_day` | 10 | 1 to 100 | approvals from the phone per day, for the whole site |
+| `thinclient_waiting_minutes` | 30 | 5 to 120 | how long a waiting thin client stays on the page from its first message |
 
   Site config (deployment profile, not an admin setting): `cloud_thinclient_approval` with `url` (the service, https
-  or http on a private address) and `token`. The service's own settings are in the Headscale README.
+  or http on a private address) and `token` (the ERP's secret). The service's own settings are in the Headscale README.
+  Fixed in code: six typed characters, three minutes of silence, 50 entries, 300 messages per address per hour.
 
 **Setup checklist.**
-1. Install the approval service on the control server's host (SOP, section C): its user, files, key, token, settings
+1. Install the approval service on the control server's host (SOP, section C): its user, files, key, secret, settings
    and firewall drop-in.
-2. Put `cloud_thinclient_approval` in the site's deployment profile and deploy; check the role "Approves Thin
-   Clients" exists after migrate.
-3. The admin gives the role to the people who set up office PCs, and checks the two settings.
-4. Try it: approve a waiting thin client from the phone, and one with the typed code.
+2. Put `cloud_thinclient_approval` in the site's deployment profile and deploy; check that "Thin clients waiting" is in
+   the admin's application menu.
+3. Check the thin clients' signed settings name the Desk (`desk_url`): they send their message there.
+4. Try it: approve a waiting thin client on the page, refuse one, and approve one with the typed code.
 
 ## 5. In the code
 
@@ -511,7 +517,7 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 ## 6. SOPs and related guides
 
 - SOP: [thin-client image](../sop/thin-client-image.md) (build, try, roll out, roll back, a PC that will not start).
-- SOP: [Approving a thin client](../sop/thin-client-approval.md) (from the phone or with the typed code; P234).
+- SOP: [Approving a thin client](../sop/thin-client-approval.md) (on the page, over the phone, or with the typed code; P234).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
   P218 (the stick as the one download and installer).

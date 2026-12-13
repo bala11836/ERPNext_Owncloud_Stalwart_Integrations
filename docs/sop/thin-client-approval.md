@@ -1,63 +1,67 @@
 # Approving a thin client
 
-**Status:** draft, applies when built (P234): the ERP's call and the approval service are built and tried on the test
-site; the phone app's "Approve this thin client" screen waits for the app (see the guide) · **Owner of this SOP:**
-admin · **Last reviewed:** 13 December 2026
+**Status:** draft, applies when built (P234): the admin's page "Thin clients waiting" and the approval service are
+built and tried on the test site; the typed-code command is in use · **Owner of this SOP:** admin ·
+**Last reviewed:** 13 December 2026
 
 ## Purpose
 
 A thin client that is not on the private network yet (a new PC, a stick moved to another PC, or one whose 30 days
-ran out) shows "This stick needs an administrator's approval", a code, and a QR code. Until someone approves it, it
-cannot reach the Desk. Approving lets that one device into the private network as a thin client, so a person must
-check that the device is expected before approving. An approval nobody checked lets an unknown PC in.
+ran out) shows "This stick needs an administrator's approval" and a code. Until the admin approves it, it cannot reach
+the Desk. Approving lets that one device into the private network as a thin client.
 
-There are two ways to approve, and both end the same way (the device gets the tag `tag:thinclient`):
+Owner, 13 December 2026: "mobile phones are personal but thinclients are shared ... adding a usb.key to a pc is a one
+time process ... giving QR is a bad idea. lets just keep this to admin only. is sending code necessary? can the admin
+see code on his panel? user spells out over phone to confirm".
 
-- **From the phone app** (P234): a person with the role "Approves Thin Clients" scans the QR code on the thin
-  client's screen in the app, checks the name the app shows, and approves with the phone key (the fingerprint, as
-  for every signed decision). Nobody needs the control server.
-- **With the typed code** (P194, as before): the administrator runs one command on the control server's host.
+So only the admin approves, and only while the person at the PC is on the phone: the person reads the code on the
+screen, the admin finds the same code on the page and types its last six characters as the person spells them.
+Anyone can plug in a stick and make a waiting entry appear on the page, so the page never approves without that match.
+An approval nobody checked lets an unknown PC in.
 
 ## Who
 
-- **The admin** gives and takes away the role "Approves Thin Clients" (Desk, the person's User record, Roles), and
-  sets the two limits (Phone App Settings, "Thin clients approved from the phone").
-- **A person with the role** approves from the phone. The role is given only to people who set up or move office PCs
-  (for example the IT person at a branch); it gives nothing else.
-- **The operator** installs the approval service, rotates its token and key, and keeps the typed-code command.
-- **The administrator** (the control server's admin) uses the typed code when the phone path is not available.
+- **The person at the PC** (whoever sets up or moves the PC): phones the admin and reads the code.
+- **The admin** (System Manager): approves or refuses on the page; sets how long an entry waits.
+- **The operator**: installs the approval service, rotates its secret and key, keeps the typed-code command.
+- **The control server's administrator**: the typed-code command, when the page is not available.
 
 ## When
 
 - A thin client shows the approval screen: a new PC set up from a stick, a stick moved to another PC, a thin client
   whose time on the private network ran out.
-- The role: when a person starts or stops setting up thin clients.
-- The service's token and key: at set-up, when someone who held them leaves, after any suspected exposure, and every
+- The service's secret and key: at set-up, when someone who held them leaves, after any suspected exposure, and every
   year.
 
 ## Steps
 
-### A. From the phone app
+### A. Approving on the page (the person at the PC and the admin, on the phone)
 
-1. At the thin client, read the name on its screen (`thinclient-` and six letters and digits, `-weak` at the end on a
-   PC without enough hardware IDs). Make sure it is the PC you are setting up or moving.
-2. In the app, open **Approve this thin client** and scan the QR code on the screen. The QR code changes every
-   minute; scan the one on the screen now, not a photo.
-3. The app shows the thin client's name. **Check it is the same name as on the screen.** If it is not, stop: do not
-   approve (see "When it goes wrong").
-4. Approve, and confirm with the fingerprint. The app shows "Approved" with the date the approval runs out (30 days
-   by default). The thin client joins within a few seconds and opens the Desk.
-5. If the stick was moved from another PC: tell the administrator, who deletes the stick's old node (the same name,
-   the older "last seen") on the Desk's Devices page or on the control server.
+1. **The person** phones the admin and says which PC it is and where. The admin checks that a new or moved PC is
+   expected there.
+2. **The admin** opens **Thin clients waiting** in the Desk's application menu (`/thinclient-approvals`). Each entry
+   shows the thin client's name, its code (in groups of four, as on the screen), when it asked, and the public address
+   it asked from (the office's, when it is in an office). An entry leaves the list after
+   `thinclient_waiting_minutes` (30) minutes, or within three minutes once the PC stops waiting.
+3. **The person** reads the whole code on the screen. **The admin** finds the entry with the same code (and the
+   expected name and address).
+4. **The person** spells the code's **last six characters**; **the admin** types them into that entry's box (capital
+   or small letters do not matter) and presses **Approve**. The page answers "Approved: <name>, on the network until
+   <date>"; the thin client joins within a few seconds and opens the Desk.
+5. If the stick was moved from another PC: delete the stick's old node (the same name, the older "last seen") on the
+   Devices page or on the control server, as in SOP [thin-client image](thin-client-image.md), step 8.
 
-### B. With the typed code (the administrator)
+Approve and Refuse follow the rule of every private-network change (P196, owner 7 December 2026): the admin's own
+account (not the built-in Administrator), and the presence rule of an approval (the key phone, a check-in today).
+
+### B. With the typed code (the fallback)
 
 1. Check the move or the new PC is expected, as in A1.
 2. On the control server's host, run `integrations/headscale/approve-thinclient.sh 'CODE'` (copied to the host;
    spaces in the code do not matter). It registers the request and tags it `tag:thinclient`.
 3. Delete a moved stick's old node, as in A5 (SOP [thin-client image](thin-client-image.md), steps 8 and 9).
 
-### C. Setting up the phone path (operator, once per site)
+### C. Setting up the page (operator, once per site)
 
 1. **The service's Headscale user:** `docker exec <headscale container> headscale users create thinclient-approvals`.
    It owns no device and the access policy gives it no rights; an approved device is owned by `tagged-devices` once
@@ -69,8 +73,8 @@ There are two ways to approve, and both end the same way (the device gets the ta
    `umask 077; docker exec <container> headscale apikeys create --expiration 365d | tail -n 1 | tr -d '\r\n' >
    /etc/headscale-thinclient-approval/headscale-api-key`. Record the key's prefix (`headscale apikeys list`) and its
    expiry in the private companion; never the key.
-4. **The ERP's token:** make one on the host (`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` into a
-   root-only file), write its SHA-256 (hex) into `/etc/headscale-thinclient-approval/erp-token-sha256`, put the token
+4. **The ERP's secret:** make one on the host (`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` into a
+   root-only file), write its SHA-256 (hex) into `/etc/headscale-thinclient-approval/erp-token-sha256`, put the secret
    in the ERP's site config through the deployment profile (`cloud_thinclient_approval`: `url`, `token`; see the
    private-network README), then delete the host's copy. The service keeps only the SHA-256.
 5. **The settings** (no secret): `/etc/headscale-thinclient-approval.env` with `APPROVAL_BIND` (the host's
@@ -84,62 +88,65 @@ There are two ways to approve, and both end the same way (the device gets the ta
    `headscale_unreachable`.
 7. `systemctl daemon-reload; systemctl enable --now headscale-thinclient-approval.service`; check
    `journalctl -u headscale-thinclient-approval` says "listening on ... for N address(es)".
-8. **Try it** with a thin client waiting (or a stand-in, as in the pull request's live test): approve from the
-   phone, and once with the typed code.
+8. **The thin clients** need the Desk's address in their signed settings (`desk_url`, as today): they send their
+   message there. Nothing else changes on them.
+9. **Try it** with a thin client waiting (or a stand-in, as in the pull request's live test): approve one on the
+   page, refuse one, and approve one with the typed code.
 
-### D. Rotating the token or the key (operator)
+### D. Rotating the secret or the key (operator)
 
-1. Token: make a new one (C4), write its SHA-256, change the ERP's site config through the profile, restart the
-   service. The old token stops working at once.
+1. Secret: make a new one (C4), write its SHA-256, change the ERP's site config through the profile, restart the
+   service. The old one stops working at once.
 2. Key: make a new one (C3), restart the service, then `headscale apikeys expire --prefix <old prefix>`.
 
 ## Checks
 
-- The name in the app is the name on the thin client's screen, and the device is expected.
+- The code the person read is the entry's code, the six typed characters are its last six, and the PC is expected.
 - After an approval: the thin client shows the Desk; on the Devices page (or `headscale nodes list`) the device is
   tagged `tag:thinclient`, owned by `tagged-devices`, with an expiry.
-- After the set-up: `/healthz` answers from the ERP's container and nothing answers from elsewhere; the service's
-  files under `/etc/headscale-thinclient-approval/` are root-only.
+- After the set-up: `/healthz` answers from the ERP's backend and nothing answers from elsewhere; the files under
+  `/etc/headscale-thinclient-approval/` are root-only.
 
 ## Record
 
-- Every approval from the phone, and every refused attempt, is in the ERP's **Activity Log** (subject "Thin client
-  approval: approved: <name>" or "Thin client approval: <refusal code>: <name>", the person and the time); approvals
-  also reach the admin inbox. Kept as the Activity Log is kept.
+- Every approval and refusal on the page, and every refused attempt (a wrong last six, an expired entry, someone who
+  is not the admin), is in the ERP's **Activity Log**: subject "Thin client approval: approved: <name>",
+  "Thin client approval: refused: <name>" or "Thin client approval: <refusal code>: <name>", with the person and the
+  time. Approvals and refusals also reach the admin inbox. Kept as the Activity Log is kept.
 - The service logs each approval and refusal to the host's journal (device number and name, never the code, the key
-  or the token).
+  or the secret).
 - A moved stick: record the move with the device record (SOP [thin-client image](thin-client-image.md)).
-- The role holders: the admin records who holds "Approves Thin Clients" in the private companion when it changes.
 
 ## When it goes wrong
 
-- **A code nobody expected** (a thin client nobody set up or moved, a QR code sent by message or mail, someone asking
-  you to "just approve" over the phone): do not approve it. Tell the admin. Treat it as a lost or stolen stick: the
-  admin checks the Devices page for the name, removes its node if it was already approved, and records it as an
-  incident.
-- **The name in the app differs from the name on the screen:** do not approve. Tell the admin; the QR code may have
-  been swapped.
-- **The app says**:
-  - `not_allowed`: you do not hold the role; ask the admin.
-  - `code_expired` ("This code was shown more than N minutes ago"): scan the QR code on the screen again (it changes every
-    minute). `code_time_wrong`: the thin client's or the phone's clock is wrong; tell the admin.
-  - `not_a_thin_client`: the QR code is not a thin client's, or the control server found another kind of device
-    behind the code; nothing was approved.
-  - `unknown_code`: the thin client is no longer waiting with that code (it restarted, or it was approved already);
-    look at its screen again.
-  - `key_mismatch`: another device answered to the code; the service removed it and approved nothing. Tell the admin
-    at once (incident).
-  - `daily_limit`: the site's approvals for today are used up (`thinclient_approvals_per_day`); use the typed code,
-    or ask the admin to raise the limit if the day really needs more.
-  - `busy`: someone else's approval is being carried out at this moment; try again.
-  - `not_available` or `approval_service_error`: the phone path is not set up or the service is down; use the typed
-    code and tell the operator.
-  - a signature refusal (`signature_needed`, `signature_mismatch`, `decision_too_old`, ...): open the screen again and
-    scan again; see the sign-in guide.
-- **The token or key may have been exposed:** rotate both (D) and check the journal and the Activity Log for
+- **An entry nobody expected** (a name nobody set up or moved, an address that is not one of our offices, nobody on
+  the phone): press **Refuse**. Its request is turned down and it is not listed again with that code. Then check for a
+  lost stick: look for its name on the Devices page; if a stick of ours is missing, remove its node and record it as an
+  incident. If it keeps coming back with new codes, tell the operator (the address it comes from is on the page and in
+  the log).
+- **The code the person reads is not on the page:** the PC may have restarted (a new code) or the message did not
+  reach the ERP (no Desk address, no internet yet): press Refresh after a minute, or use the typed code (B).
+- **The page says**:
+  - `code_mismatch`: the six characters are not the end of this entry's code. Ask the person to read the code again;
+    check you are on the right entry. Approve only when it matches.
+  - `entry_expired`: the entry waited longer than `thinclient_waiting_minutes`. Ask the person to restart the thin
+    client; it shows a new code.
+  - `not_waiting`: it was approved, refused, or stopped waiting; Refresh.
+  - `not_allowed`: only the admin, signed in with their own account.
+  - `unknown_code`: the control server has no request with that code any more (approved with the command, or the PC
+    restarted); look at the screen again.
+  - `key_mismatch`: another device answered to the code; the service removed it and approved nothing. Treat it as an
+    incident.
+  - `not_a_thin_client`: the control server found a device that is not one of our thin clients; nothing approved.
+  - `daily_limit`: the service's own ceiling for the day; use the typed code (B).
+  - `busy`: another approval at the same moment; try again.
+  - `not_available` or `approval_service_error`: the page is not set up or the service is down; use the typed code
+    (B) and tell the operator.
+  - a presence refusal (`phone_only`, `no_check_in`, ...): as for every approval; see the sign-in guide.
+- **The secret or key may have been exposed:** rotate both (D) and check the journal and the Activity Log for
   approvals nobody made.
 
 ## Private companion
 
-The host and its addresses, the ERP's addresses in the allowlist, the key's prefix and expiry, and who holds the role
-are in the private operations repository.
+The host and its addresses, the ERP's addresses in the allowlist, the offices' public addresses, and the key's prefix
+and expiry are in the private operations repository.

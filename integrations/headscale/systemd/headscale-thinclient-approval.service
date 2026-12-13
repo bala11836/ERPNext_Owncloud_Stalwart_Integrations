@@ -1,5 +1,5 @@
-# The thin-client approval service (P234; owner, 13 December 2026): the phone app's approvals reach Headscale only
-# through this one operation (register a waiting thin client, tag it tag:thinclient), so the ERP never holds a
+# The thin-client approval service (P234; owner, 13 December 2026): the admin's approvals in the ERP reach Headscale only
+# through two operations (approve a waiting thin client with tag:thinclient, or turn it down), so the ERP never holds a
 # Headscale API key. Install (docs/sop/thin-client-approval.md): copy thinclient_approval.py to /opt/headscale/, this
 # unit to /etc/systemd/system/, write /etc/headscale-thinclient-approval.env (no secret in it), the two root-only
 # credential files, and the drop-in allow.conf with IPAddressAllow= (the ERP's address and Headscale's), then

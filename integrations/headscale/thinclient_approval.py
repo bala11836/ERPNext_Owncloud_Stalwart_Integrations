@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """The thin-client approval service (P234; owner, 13 December 2026): the only holder of a Headscale API key for the
-phone app's approvals, next to the control server.
+admin's approvals of waiting thin clients in the ERP, next to the control server.
 
 Why a service: Headscale v0.29.8 has no scoped API keys; any key can do everything (users, keys, policy, every node).
-The ERP must not hold one. This service holds it, on the control server's host, and offers one operation only:
+The ERP must not hold one. This service holds it, on the control server's host, and offers two operations only:
 
   POST /approve   {"code": "<the code the thin client shows>", "machine_key": "<32 hex>", "name": "<node name>"}
+  POST /reject    {"code": "<the code>"}: the waiting request is turned down (Headscale's auth/reject)
   GET  /healthz
 
+Headscale 0.29.8 cannot list waiting requests, so the ERP's list of waiting thin clients comes from the thin clients
+themselves (each sends the ERP its code, name and machine key while it waits); this service only acts on a code.
+
 `/approve` registers the waiting request under one Headscale user (`HEADSCALE_USER`, which the policy gives no rights,
-so a node is nothing until it is tagged), checks that the node it got is the thin client whose screen was scanned (its
+so a node is nothing until it is tagged), checks that the node it got is the thin client that announced itself (its
 machine key starts with `machine_key`, its name is `name` and has the thin clients' form, it has no tag but
-`tag:thinclient`), then gives it `tag:thinclient` and its expiry. The tag is a constant: no request can ask for
+`tag:thinclient`), then gives it `tag:thinclient` and its expiry. `/reject` does nothing else than turn the request
+down; it registers nothing. The tag is a constant: no request can ask for
 another. A node that fails a check is removed (a new one) or expired (one that had the tag), and the request refused.
 
 Who may call it: only the addresses in `APPROVAL_ALLOW_FROM` (the ERP's), with the ERP's token as a bearer token; the
@@ -157,6 +162,18 @@ def request_fields(body):
     return code, key, name
 
 
+def reject_fields(body):
+    """The one field of a refusal, checked; anything else in the request is refused."""
+    try:
+        data = json.loads(body.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        raise Refused(400, 'bad_request', 'not JSON')
+    if not isinstance(data, dict) or set(data) != {'code'} or not (
+            isinstance(data['code'], str) and CODE.fullmatch(data['code'])):
+        raise Refused(400, 'bad_request', 'exactly code')
+    return data['code']
+
+
 def _field(node, *names):
     for name in names:
         if node.get(name) not in (None, ''):
@@ -235,7 +252,7 @@ def approve(config, client, counter, code, machine_key, name, now=None):
     tags = [t for t in (node.get('tags') or []) if isinstance(t, str)]
     problem = None
     if not got_key.startswith('mkey:' + machine_key):
-        problem = Refused(409, 'key_mismatch', 'the node is not the one whose code was scanned')
+        problem = Refused(409, 'key_mismatch', 'the node is not the one that announced this code')
     elif got_name != name or not thin_client_name(got_name, config['prefix']) or set(tags) - {TAG}:
         problem = Refused(409, 'not_a_thin_client', 'the node is not a thin client')
     if problem:
@@ -255,6 +272,18 @@ def approve(config, client, counter, code, machine_key, name, now=None):
     log(f'approved: node {node_id} ({got_name}) as {TAG} until {until:%Y-%m-%d}; {count} today')
     return {'ok': True, 'node_id': node_id, 'name': got_name, 'until': until.strftime('%Y-%m-%d'),
             'approved_today': count}
+
+
+def reject(client, code):
+    """Turn the waiting request down. Headscale answers an error for a code it does not have: unknown_code."""
+    try:
+        client.call('POST', 'auth/reject', {'authId': AUTH_PREFIX + code})
+    except Refused as error:
+        if error.code == 'headscale_refused':
+            raise Refused(404, 'unknown_code', 'no waiting request has this code')
+        raise
+    log('rejected a waiting request')
+    return {'ok': True}
 
 
 def log(text):
@@ -298,7 +327,7 @@ def handler(config, client, counter):
             self.answer(404, {'ok': False, 'code': 'not_found'})
 
         def do_POST(self):
-            if self.path != '/approve':
+            if self.path not in ('/approve', '/reject'):
                 return self.answer(404, {'ok': False, 'code': 'not_found'})
             problem = authorised(config, self.client_address[0], self.headers.get('Authorization'))
             if problem:
@@ -311,7 +340,10 @@ def handler(config, client, counter):
             if not 0 < length <= BODY_MAX:
                 return self.answer(400, {'ok': False, 'code': 'bad_request'})
             try:
-                code, key, name = request_fields(self.rfile.read(length))
+                body = self.rfile.read(length)
+                if self.path == '/reject':
+                    return self.answer(200, reject(client, reject_fields(body)))
+                code, key, name = request_fields(body)
                 return self.answer(200, approve(config, client, counter, code, key, name))
             except Refused as error:
                 if error.code in ('bad_request', 'daily_limit', 'unknown_code', 'headscale_unreachable',

@@ -72,8 +72,7 @@
   "late_signature_kinds",
   "signout_on_unauthorized_client",
   "section_thinclients",
-  "thinclient_code_minutes",
-  "thinclient_approvals_per_day"
+  "thinclient_waiting_minutes"
  ],
  "fields": [
   {
@@ -546,22 +545,15 @@
   },
   {
    "fieldname": "section_thinclients",
-   "label": "Thin clients approved from the phone (P234)",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "label": "Thin clients waiting for approval (P234)"
   },
   {
-   "fieldname": "thinclient_code_minutes",
-   "label": "Minutes a thin client's QR code may be old when it is approved",
+   "fieldname": "thinclient_waiting_minutes",
    "fieldtype": "Int",
-   "default": "10",
-   "description": "Default 10; allowed 2 to 30. From the minute the thin client drew it; an older scan is refused (code_expired)."
-  },
-  {
-   "fieldname": "thinclient_approvals_per_day",
-   "label": "Thin clients approved from the phone a day",
-   "fieldtype": "Int",
-   "default": "10",
-   "description": "Default 10; allowed 1 to 100. For the whole site; past it the phone path is refused (daily_limit) and the admin approves with the typed code."
+   "default": "30",
+   "label": "Minutes a waiting thin client stays on the admin's page",
+   "description": "Default 30; allowed 5 to 120. From its first message; after it the entry has expired (entry_expired) and the person restarts the thin client for a new code (P234)."
   }
  ],
  "permissions": [

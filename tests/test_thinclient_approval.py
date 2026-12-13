@@ -1,9 +1,11 @@
-"""P234 (owner, 13 December 2026): a thin client approved from the phone app.
+"""P234 (owner, 13 December 2026: "lets just keep this to admin only. is sending code necessary? can the admin see
+code on his panel? user spells out over phone to confirm"): the admin approves a waiting thin client in the ERP.
 
 Three parts, each with the real module: the approval service next to the control server (it gives tag:thinclient and
-nothing else, to the node whose screen was scanned, only for the ERP), the ERP's rules (the QR code, its age, the
-service's settings) and the ERP's call on a fake site (the role, the signed-decision guard, the daily limit, the log,
-every refusal). Headscale and the presence guard are faked; the typed-code path is tested in test_private_network.py.
+nothing else, to the node that announced itself, only for the ERP; it can turn a request down), the ERP's rules (the
+thin client's message, the entries, the typed match, the service's settings) and the ERP's calls on a fake site
+(announce, the list, approve, refuse: the admin, the guard, the match, the expiry, the log). Headscale and the
+presence guard are faked. The typed-code command, the fallback, is run with a fake `docker`.
 """
 import datetime
 import hashlib
@@ -11,6 +13,9 @@ import importlib
 import importlib.util
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -25,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SERVICE_FILE = ROOT / 'integrations' / 'headscale' / 'thinclient_approval.py'
 UNIT = ROOT / 'integrations' / 'headscale' / 'systemd' / 'headscale-thinclient-approval.service'
+SCRIPT = ROOT / 'integrations' / 'headscale' / 'approve-thinclient.sh'
 
 
 def load_service():
@@ -38,7 +44,7 @@ svc = load_service()
 from erpnext_drive_integrations.private_network import thinclient_approval as rules  # noqa: E402
 
 API_KEY = 'hskey-api-' + 'a' * 40
-TOKEN = 'tok_' + 'b' * 44
+SECRET = 'tok_' + 'b' * 44
 CODE = 'LAzpnEyHxUd6DONgq7bDVkLW'
 MKEY = '185f9df460a383c487f43f14e18c1750'
 FULL_MKEY = 'mkey:' + MKEY + 'c5' * 16
@@ -48,7 +54,7 @@ NOW = datetime.datetime(2026, 12, 13, 6, 0, tzinfo=datetime.timezone.utc)
 def service_config(**extra):
     folder = Path(tempfile.mkdtemp())
     (folder / 'headscale-api-key').write_text(API_KEY + '\n', encoding='utf-8')
-    (folder / 'erp-token-sha256').write_text(hashlib.sha256(TOKEN.encode()).hexdigest(), encoding='utf-8')
+    (folder / 'erp-token-sha256').write_text(hashlib.sha256(SECRET.encode()).hexdigest(), encoding='utf-8')
     env = {'APPROVAL_BIND': '100.64.0.5', 'APPROVAL_ALLOW_FROM': '100.64.0.9, 172.18.0.4',
            'HEADSCALE_URL': 'http://100.64.0.5:8085', 'THINCLIENT_NAME_PREFIX': 'tc'}
     env.update(extra)
@@ -58,18 +64,20 @@ def service_config(**extra):
 class FakeHeadscale:
     """Headscale's REST API as the service uses it: register gives the node of the waiting request."""
 
-    def __init__(self, node=None, register_error=None):
+    def __init__(self, node=None, register_error=None, reject_error=None):
         self.node = node if node is not None else {'id': '23', 'machineKey': FULL_MKEY, 'name': 'tc-a1b2c3',
                                                    'givenName': 'tc-a1b2c3', 'tags': [], 'user': {'name': 'x'}}
-        self.register_error = register_error
+        self.register_error, self.reject_error = register_error, reject_error
         self.calls = []
 
     def call(self, method, path, body=None, query=None):
         self.calls.append((method, path, body, query))
-        if path == 'auth/register':
-            if self.register_error:
-                raise svc.Refused(self.register_error, 'headscale_refused', 'x')
-            return {'node': dict(self.node)}
+        if path == 'auth/register' and self.register_error:
+            raise svc.Refused(self.register_error, 'headscale_refused', 'x')
+        if path == 'auth/reject':
+            if self.reject_error:
+                raise svc.Refused(self.reject_error, 'headscale_refused', 'x')
+            return {}
         return {'node': dict(self.node)}
 
 
@@ -103,12 +111,11 @@ class ServiceSettings(unittest.TestCase):
                 service_config(**bad)
         _, folder = service_config()
         (folder / 'erp-token-sha256').write_text('not a digest', encoding='utf-8')
+        base = {'APPROVAL_BIND': '100.64.0.5', 'APPROVAL_ALLOW_FROM': '100.64.0.9', 'HEADSCALE_URL': 'http://100.64.0.5:8085'}
         with self.assertRaises(svc.SettingsError):
-            svc.settings({'APPROVAL_BIND': '100.64.0.5', 'APPROVAL_ALLOW_FROM': '100.64.0.9',
-                          'HEADSCALE_URL': 'http://100.64.0.5:8085'}, str(folder))
+            svc.settings(base, str(folder))
         with self.assertRaises(svc.SettingsError) as missing:
-            svc.settings({'APPROVAL_BIND': '100.64.0.5', 'APPROVAL_ALLOW_FROM': '100.64.0.9',
-                          'HEADSCALE_URL': 'http://100.64.0.5:8085'}, str(folder / 'none'))
+            svc.settings(base, str(folder / 'none'))
         self.assertNotIn(API_KEY, str(missing.exception))
 
     def test_the_unit_holds_the_secrets_as_credentials_and_allows_no_network_by_default(self):
@@ -138,7 +145,6 @@ class ServiceApproves(unittest.TestCase):
         self.assertNotIn(CODE, ' '.join(str(c) for c in self.log.call_args_list))
 
     def test_only_the_thin_client_tag_is_ever_given(self):
-        # no request field names a tag, and a request that adds one is refused before Headscale is asked
         with self.assertRaises(svc.Refused) as refused:
             svc.request_fields(json.dumps({'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3',
                                            'tags': ['tag:admin']}).encode())
@@ -159,9 +165,8 @@ class ServiceApproves(unittest.TestCase):
         self.assertEqual([c[:2] for c in hs.calls], [('POST', 'auth/register'), ('DELETE', 'node/24')])
 
     def test_not_a_thin_client_is_refused_and_undone(self):
-        cases = ({'name': 'laptop-7'}, {'name': 'tc-a1b2c4'}, {'tags': ['tag:admin']},
-                 {'tags': ['tag:thinclient', 'tag:server']})
-        for change in cases:
+        for change in ({'name': 'laptop-7'}, {'name': 'tc-a1b2c4'}, {'tags': ['tag:admin']},
+                       {'tags': ['tag:thinclient', 'tag:server']}):
             node = dict(FakeHeadscale().node, **change)
             hs = FakeHeadscale(node=node)
             with self.assertRaises(svc.Refused, msg=change) as refused:
@@ -175,11 +180,6 @@ class ServiceApproves(unittest.TestCase):
             svc.approve(self.config, hs, Counter(), CODE, MKEY, 'phone-a1b2c3', NOW)
         self.assertEqual((refused.exception.code, hs.calls), ('not_a_thin_client', []))
 
-    def test_an_expired_thin_client_is_approved_again(self):
-        node = dict(FakeHeadscale().node, tags=['tag:thinclient'], name='tc-a1b2c3-weak')
-        out = svc.approve(self.config, FakeHeadscale(node=node), Counter(), CODE, MKEY, 'tc-a1b2c3-weak', NOW)
-        self.assertEqual(out['name'], 'tc-a1b2c3-weak')
-
     def test_an_unknown_code_and_the_services_own_daily_limit(self):
         with self.assertRaises(svc.Refused) as refused:
             svc.approve(self.config, FakeHeadscale(register_error=500), Counter(), CODE, MKEY, 'tc-a1b2c3', NOW)
@@ -188,6 +188,17 @@ class ServiceApproves(unittest.TestCase):
         with self.assertRaises(svc.Refused) as refused:
             svc.approve(self.config, hs, Counter(100), CODE, MKEY, 'tc-a1b2c3', NOW)
         self.assertEqual((refused.exception.code, hs.calls), ('daily_limit', []))
+
+    def test_reject_turns_the_request_down_and_registers_nothing(self):
+        hs = FakeHeadscale()
+        self.assertEqual(svc.reject(hs, CODE), {'ok': True})
+        self.assertEqual(hs.calls, [('POST', 'auth/reject', {'authId': 'hskey-authreq-' + CODE}, None)])
+        with self.assertRaises(svc.Refused) as refused:
+            svc.reject(FakeHeadscale(reject_error=500), CODE)
+        self.assertEqual(refused.exception.code, 'unknown_code')
+        for body in ({'code': CODE, 'tags': ['tag:admin']}, {'code': 'x'}, {}):
+            with self.assertRaises(svc.Refused):
+                svc.reject_fields(json.dumps(body).encode())
 
     def test_the_counter_starts_again_each_day(self):
         counter = svc.Counter(str(Path(tempfile.mkdtemp()) / 'count.json'))
@@ -199,7 +210,7 @@ class ServiceApproves(unittest.TestCase):
 
 
 class ServiceOverHttp(unittest.TestCase):
-    """The running service on the loopback: only the ERP's address with the ERP's token, only POST /approve."""
+    """The running service on the loopback: only the ERP's address with the ERP's secret, only its two calls."""
 
     def start(self, allow):
         config, _ = service_config(APPROVAL_BIND='127.0.0.1', APPROVAL_ALLOW_FROM=allow)
@@ -213,9 +224,9 @@ class ServiceOverHttp(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.base = f'http://127.0.0.1:{server.server_address[1]}'
 
-    def post(self, body, token=TOKEN, path='/approve', method='POST'):
+    def post(self, body, secret=SECRET, path='/approve', method='POST'):
         request = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method=method,
-                                         headers={'Authorization': 'Bearer ' + token,
+                                         headers={'Authorization': 'Bearer ' + secret,
                                                   'Content-Type': 'application/json'})
         try:
             with urllib.request.urlopen(request, timeout=5) as answer:
@@ -223,15 +234,18 @@ class ServiceOverHttp(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
 
-    def test_the_erp_approves(self):
+    def test_the_erp_approves_and_refuses(self):
         self.start('127.0.0.1')
         status, body = self.post({'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3'})
         self.assertEqual((status, body['ok'], body['node_id']), (200, True, '23'))
+        self.assertEqual(self.post({'code': CODE}, path='/reject'), (200, {'ok': True}))
+        self.assertEqual(self.hs.calls[-1][:2], ('POST', 'auth/reject'))
 
-    def test_a_wrong_token_or_another_address_or_another_path_does_nothing(self):
+    def test_a_wrong_secret_or_another_path_does_nothing(self):
         self.start('127.0.0.1')
-        self.assertEqual(self.post({'code': CODE}, token='wrong-token-' + 'x' * 30), (401, {'ok': False,
-                                                                                          'code': 'unauthorised'}))
+        self.assertEqual(self.post({'code': CODE}, secret='wrong-' + 'x' * 30),
+                         (401, {'ok': False, 'code': 'unauthorised'}))
+        self.assertEqual(self.post({'code': CODE}, secret='wrong-' + 'x' * 30, path='/reject')[0], 401)
         self.assertEqual(self.post({}, path='/register')[0], 404)
         self.assertEqual(self.post({}, method='PUT')[0], 405)
         self.assertEqual(self.post({'code': CODE, 'machine_key': MKEY})[1]['code'], 'bad_request')
@@ -246,76 +260,124 @@ class ServiceOverHttp(unittest.TestCase):
         self.assertEqual(self.hs.calls, [])
 
 
-class Rules(unittest.TestCase):
-    QR = f'UFTC1:{CODE}:{MKEY}:1797134880:tc-a1b2c3'
+def entry(**change):
+    fields = {'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3'}
+    out = dict(fields, id=rules.entry_id(fields), first_seen=1000.0, last_seen=1000.0, status='waiting',
+               address='203.0.113.7')
+    out.update(change)
+    return out
 
-    def test_the_qr_code(self):
-        self.assertEqual(rules.parse_qr(self.QR), {'code': CODE, 'machine_key': MKEY, 'time': 1797134880,
-                                                   'name': 'tc-a1b2c3'})
-        for bad in ('', None, 'https://example.com', self.QR.replace('UFTC1', 'UFTC2'), self.QR + ':x',
-                    self.QR.replace(MKEY, MKEY[:-1]), self.QR.replace('tc-a1b2c3', 'TC'), 'U' * 400, 42):
-            with self.assertRaises(rules.RuleError, msg=bad) as refused:
-                rules.parse_qr(bad)
+
+class Rules(unittest.TestCase):
+    def test_the_thin_clients_message(self):
+        self.assertEqual(rules.announced('LAzp nEyH xUd6 DONg q7bD VkLW', MKEY, 'tc-a1b2c3'),
+                         {'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3'})
+        self.assertEqual(rules.announced('hskey-authreq-' + CODE, MKEY, 'thinclient-0a1b2c-weak')['code'], CODE)
+        for code, key, name in (('', MKEY, 'tc-a1b2c3'), (CODE, MKEY[:-1], 'tc-a1b2c3'), (CODE, MKEY, 'laptop'),
+                                (CODE, MKEY, 'TC-A1B2C3'), (CODE, MKEY, 'tc-a1b2c3-strong'), (None, None, None),
+                                ('bad code!', MKEY, 'tc-a1b2c3')):
+            with self.assertRaises(rules.RuleError, msg=(code, key, name)) as refused:
+                rules.announced(code, key, name)
             self.assertEqual(refused.exception.code, 'not_a_thin_client')
 
-    def test_the_codes_age(self):
-        parsed = rules.parse_qr(self.QR)
-        self.assertEqual(rules.check_age(parsed, 1797134880 + 600, 10), 600)
-        for now, minutes, code in ((1797134880 + 601, 10, 'code_expired'), (1797134880 + 121, 2, 'code_expired'),
-                                   (1797134880 - 121, 10, 'code_time_wrong')):
-            with self.assertRaises(rules.RuleError) as refused:
-                rules.check_age(parsed, now, minutes)
-            self.assertEqual(refused.exception.code, code)
-        self.assertEqual(rules.check_age(parsed, 1797134880 - 120, 10), 0)
+    def test_an_entry_per_name_and_code(self):
+        a = rules.entry_id({'name': 'tc-a1b2c3', 'code': CODE})
+        self.assertRegex(a, rules.ENTRY_ID)
+        self.assertNotEqual(a, rules.entry_id({'name': 'tc-a1b2c3', 'code': CODE[:-1] + 'X'}))
+        self.assertNotEqual(a, rules.entry_id({'name': 'tc-a1b2c4', 'code': CODE}))
+
+    def test_the_listing_shows_only_waiting_thin_clients(self):
+        rows = [entry(), entry(id='b' * 16, name='tc-000002', first_seen=1500.0, last_seen=2700.0),
+                entry(id='c' * 16, first_seen=0.0, last_seen=2700.0),      # asked 46 minutes ago: expired
+                entry(id='d' * 16, first_seen=2600.0, last_seen=2500.0),   # silent for over 3 minutes: gone
+                'not an entry']
+        now = 2800.0
+        self.assertEqual([r['id'] for r in rules.pending(rows, now, 30)], ['b' * 16])   # the first is silent too
+        rows[0]['last_seen'] = 2790.0
+        self.assertEqual([r['id'] for r in rules.pending(rows, now, 30)], [rows[0]['id'], 'b' * 16])
+        self.assertEqual(rules.state(rows[2], now, 30), 'expired')
+        self.assertEqual(rules.state(rows[2], now, 120), 'waiting')
+        self.assertEqual(rules.state(rows[3], now, 30), 'gone')
+        row = rules.row(rows[0], now, 30)
+        self.assertEqual(row, {'id': rows[0]['id'], 'name': 'tc-a1b2c3', 'code': 'LAzp nEyH xUd6 DONg q7bD VkLW',
+                               'asked': 1000, 'address': '203.0.113.7', 'minutes_left': 0})
+        self.assertNotIn('machine_key', row)
+
+    def test_the_typed_match(self):
+        self.assertTrue(rules.matches(CODE, 'bDVkLW'))
+        self.assertTrue(rules.matches(CODE, 'bdvklw'), 'letters without case, as spelled over the phone')
+        self.assertTrue(rules.matches(CODE, ' bDV kLW '))
+        for typed in ('bDVkLx', 'DVkLW', 'qbDVkLW', '', None, 'LAzpnE', 123456):
+            self.assertFalse(rules.matches(CODE, typed), typed)
 
     def test_the_service_settings(self):
         self.assertIsNone(rules.service_config(None))
         self.assertIsNone(rules.service_config({'enabled': False, 'url': 'x'}))
-        self.assertEqual(rules.service_config({'url': 'http://100.64.0.5:8087/', 'token': TOKEN}),
-                         {'url': 'http://100.64.0.5:8087', 'token': TOKEN})
-        for bad in ({'url': 'http://example.com:8087', 'token': TOKEN}, {'url': 'http://127.0.0.1:8087', 'token': TOKEN},
-                    {'url': 'https://approve.example.com/x', 'token': TOKEN}, {'url': 'http://100.64.0.5:8087'},
+        self.assertEqual(rules.service_config({'url': 'http://100.64.0.5:8087/', 'token': SECRET}),
+                         {'url': 'http://100.64.0.5:8087', 'token': SECRET})
+        for bad in ({'url': 'http://example.com:8087', 'token': SECRET}, {'url': 'http://127.0.0.1:8087', 'token': SECRET},
+                    {'url': 'https://approve.example.com/x', 'token': SECRET}, {'url': 'http://100.64.0.5:8087'},
                     {'url': 'http://100.64.0.5:8087', 'token': 'short'}, 'x'):
             with self.assertRaises(rules.RuleError, msg=bad) as refused:
                 rules.service_config(bad)
-            self.assertNotIn(TOKEN, str(refused.exception))
+            self.assertNotIn(SECRET, str(refused.exception))
 
     def test_the_client_names_the_services_refusals(self):
-        def opener_for(status, body):
+        def opener_for(status, body, expect):
             def opener(request, timeout=None):
-                self.assertEqual(request.get_header('Authorization'), 'Bearer ' + TOKEN)
-                self.assertEqual(json.loads(request.data), {'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3'})
+                self.assertEqual(request.get_header('Authorization'), 'Bearer ' + SECRET)
+                self.assertEqual((request.full_url.rsplit('/', 1)[1], json.loads(request.data)), expect)
                 if status != 200:
                     raise urllib.error.HTTPError(request.full_url, status, 'x', {}, io.BytesIO(json.dumps(body).encode()))
                 return io.BytesIO(json.dumps(body).encode())
             return opener
-        config = {'url': 'http://100.64.0.5:8087', 'token': TOKEN}
-        parsed = rules.parse_qr(self.QR)
+        config = {'url': 'http://100.64.0.5:8087', 'token': SECRET}
+        approve = ('approve', {'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3'})
         out = rules.Service(config, opener_for(200, {'ok': True, 'node_id': '23', 'name': 'tc-a1b2c3',
-                                                     'until': '2027-01-12'})).approve(parsed)
+                                                     'until': '2027-01-12'}, approve)).approve(entry())
         self.assertEqual(out, {'node_id': '23', 'name': 'tc-a1b2c3', 'until': '2027-01-12'})
         for status, code, want in ((404, 'unknown_code', 'unknown_code'), (409, 'key_mismatch', 'key_mismatch'),
                                    (409, 'not_a_thin_client', 'not_a_thin_client'), (429, 'daily_limit', 'daily_limit'),
                                    (401, 'unauthorised', 'approval_service_error'),
                                    (502, 'headscale_unreachable', 'approval_service_error')):
             with self.assertRaises(rules.RuleError) as refused:
-                rules.Service(config, opener_for(status, {'ok': False, 'code': code})).approve(parsed)
+                rules.Service(config, opener_for(status, {'ok': False, 'code': code}, approve)).approve(entry())
             self.assertEqual(refused.exception.code, want)
-            self.assertNotIn(TOKEN, str(refused.exception))
+            self.assertNotIn(SECRET, str(refused.exception))
+        reject = ('reject', {'code': CODE})
+        rules.Service(config, opener_for(200, {'ok': True}, reject)).reject(entry())
+        rules.Service(config, opener_for(404, {'ok': False, 'code': 'unknown_code'}, reject)).reject(entry())
+        with self.assertRaises(rules.RuleError):
+            rules.Service(config, opener_for(502, {'ok': False, 'code': 'headscale_unreachable'}, reject)).reject(entry())
 
 
 class Refused(Exception):
     pass
 
 
-def fake_frappe(conf, roles, user='approver@example.com'):
+class FakeCache:
+    def __init__(self):
+        self.data = {}
+
+    def hgetall(self, name):
+        return dict(self.data.get(name, {}))
+
+    def hset(self, name, key, value):
+        self.data.setdefault(name, {})[key] = json.loads(json.dumps(value))
+
+    def hdel(self, name, key):
+        self.data.get(name, {}).pop(key, None)
+
+
+def fake_frappe(conf, roles, user='admin@example.com'):
     frappe = types.ModuleType('frappe')
     frappe.conf = conf
     frappe.session = types.SimpleNamespace(user=user)
-    frappe.local = types.SimpleNamespace(response={})
+    frappe.local = types.SimpleNamespace(response={}, request_ip='203.0.113.7')
     frappe.PermissionError = type('PermissionError', (Refused,), {})
     frappe.ValidationError = type('ValidationError', (Refused,), {})
-    frappe.logs, frappe.committed, frappe.errors, frappe.roles_made, frappe.sql = [], [], [], [], []
+    frappe.logs, frappe.committed, frappe.errors, frappe.sql = [], [], [], []
+    frappe.cache = FakeCache()
 
     def throw(message, kind=None):
         raise (kind or Refused)(message)
@@ -323,193 +385,300 @@ def fake_frappe(conf, roles, user='approver@example.com'):
     frappe.get_roles = lambda user=None: list(roles)
     frappe.whitelist = lambda **_: (lambda fn: fn)
     frappe.log_error = lambda title=None, message=None: frappe.errors.append(title)
-    frappe.utils = types.SimpleNamespace(today=lambda: '2026-12-13')
 
     class Doc(dict):
         def insert(self, ignore_permissions=False):
-            (frappe.logs if self['doctype'] == 'Activity Log' else frappe.roles_made).append(dict(self))
-            frappe.pending.append(dict(self))
+            frappe.logs.append(dict(self))
             return self
-    frappe.pending = []
     frappe.get_doc = lambda data: Doc(data)
 
     def rollback():
         frappe.logs[:] = [row for row in frappe.logs if row in frappe.committed]
     frappe.db = types.SimpleNamespace(
-        exists=lambda doctype, name=None: False,
-        count=lambda doctype, filters: sum(1 for row in frappe.logs if row['status'] == 'Success'
-                                           and row['subject'].startswith('Thin client approval: approved: ')),
         sql=lambda query, values=None: (frappe.sql.append(query), [[1]])[1],
         rollback=rollback,
         commit=lambda: frappe.committed.extend(row for row in frappe.logs if row not in frappe.committed))
-    return frappe
+    limiter = types.ModuleType('frappe.rate_limiter')
+    frappe.limits = []
+    limiter.rate_limit = lambda **kw: (lambda fn: (frappe.limits.append(kw), fn)[1])
+    frappe.rate_limiter = limiter
+    return frappe, limiter
 
 
-CONF = {'cloud_thinclient_approval': {'url': 'http://100.64.0.5:8087', 'token': TOKEN}}
+CONF = {'cloud_thinclient_approval': {'url': 'http://100.64.0.5:8087', 'token': SECRET}}
 
 
-class ErpCall(unittest.TestCase):
-    """approve_thinclient on a fake site, with the real module, the real request_log.refuse and app_settings."""
+class ErpCalls(unittest.TestCase):
+    """announce, waiting_list, approve and refuse on a fake site, with the real module, request_log.refuse and
+    app_settings."""
 
-    def load(self, roles=(rules.ROLE,), conf=CONF, settings=None, now=1797134880 + 30):
-        self.frappe = fake_frappe(conf, roles)
+    def load(self, roles=(rules.ADMIN_ROLE,), conf=CONF, minutes=30, now=10_000.0):
+        self.frappe, limiter = fake_frappe(conf, roles)
         sys.modules['frappe'] = self.frappe
-        self.addCleanup(sys.modules.pop, 'frappe', None)
-        for name in ('erpnext_drive_integrations.private_network.phone_approval',
-                     'erpnext_drive_integrations.custom_hr.request_log',
-                     'erpnext_drive_integrations.private_network.api'):
+        sys.modules['frappe.rate_limiter'] = limiter
+        for name in ('frappe', 'frappe.rate_limiter'):
+            self.addCleanup(sys.modules.pop, name, None)
+        for name in ('erpnext_drive_integrations.private_network.waiting',
+                     'erpnext_drive_integrations.custom_hr.request_log'):
             sys.modules.pop(name, None)
             self.addCleanup(sys.modules.pop, name, None)
         import erpnext_drive_integrations.custom_hr as custom_hr
         import erpnext_drive_integrations.private_network as package
-        for attr in ('phone_approval', 'api'):
-            package.__dict__.pop(attr, None)
+        package.__dict__.pop('waiting', None)
         custom_hr.__dict__.pop('request_log', None)
-        module = importlib.import_module('erpnext_drive_integrations.private_network.phone_approval')
-        from erpnext_drive_integrations.custom_hr import app_settings, request_log
-        # request_log.once keeps a call once per request ID in the database; here it simply carries the call out.
-        mock.patch.object(request_log, 'once', lambda method, request_id, action, **kw: action()).start()
-        values = dict(app_settings.DEFAULTS, **(settings or {}))
-        mock.patch.object(app_settings, 'value', lambda key: values[key]).start()
-        mock.patch.object(module.time, 'time', return_value=now).start()
+        module = importlib.import_module('erpnext_drive_integrations.private_network.waiting')
+        from erpnext_drive_integrations.custom_hr import app_settings
+        self.minutes = {'thinclient_waiting_minutes': minutes}
+        mock.patch.object(app_settings, 'value', lambda key: self.minutes[key]).start()
+        self.clock = [now]
+        mock.patch.object(module.time, 'time', side_effect=lambda: self.clock[0]).start()
         self.addCleanup(mock.patch.stopall)
-        # P172 and P217's guard, faked: called once with 'approve', after the role and the site's setup.
+        # P172's guard, faked: called with 'approve' after the admin check and the site's setup.
         self.guard_calls, self.guard_refuses = [], None
         presence = types.ModuleType('erpnext_drive_integrations.custom_hr.presence')
 
         def guard(action, *args, **kwargs):
             self.guard_calls.append(action)
             if self.guard_refuses:
-                request_log.refuse('signature', self.guard_refuses, self.frappe.ValidationError)
+                from erpnext_drive_integrations.custom_hr import request_log
+                request_log.refuse('presence', self.guard_refuses, self.frappe.ValidationError)
         presence.guard = guard
+        presence.in_request = lambda: True
         sys.modules['erpnext_drive_integrations.custom_hr.presence'] = presence
         self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.custom_hr.presence', None)
         custom_hr.presence = presence
         self.addCleanup(custom_hr.__dict__.pop, 'presence', None)
         self.service_calls = []
         self.service_answer = {'node_id': '23', 'name': 'tc-a1b2c3', 'until': '2027-01-12'}
+        self.reject_answer = None
 
         class Service:
             def __init__(inner, config):
                 inner.config = config
 
-            def approve(inner, parsed):
-                self.service_calls.append((inner.config, parsed))
+            def approve(inner, found):
+                self.service_calls.append(('approve', inner.config, found))
                 if isinstance(self.service_answer, Exception):
                     raise self.service_answer
                 return dict(self.service_answer)
+
+            def reject(inner, found):
+                self.service_calls.append(('reject', inner.config, found))
+                if self.reject_answer:
+                    raise self.reject_answer
         module._service = Service
         return module
 
-    QR = f'UFTC1:{CODE}:{MKEY}:1797134880:tc-a1b2c3'
+    def announce(self, module, code=CODE, name='tc-a1b2c3'):
+        self.frappe.session.user = 'Guest'
+        try:
+            return module.announce(code, MKEY, name)
+        finally:
+            self.frappe.session.user = 'admin@example.com'
 
-    def refused(self, module, code, qr=None):
+    def listed(self, module):
+        return module.waiting_list()['waiting']
+
+    def refused(self, fn, code):
+        before = len(self.frappe.logs)
         with self.assertRaises(Refused):
-            module.approve_thinclient(qr or self.QR, 'r' * 20)
+            fn()
         self.assertEqual(self.frappe.local.response.get('code'), code)
+        self.frappe.local.response = {}
         row = self.frappe.logs[-1]
-        self.assertEqual((row['status'], row['user']), ('Failed', 'approver@example.com'))
+        self.assertEqual(len(self.frappe.logs), before + 1)
+        self.assertEqual((row['status'], row['user']), ('Failed', 'admin@example.com'))
         self.assertTrue(row['subject'].startswith(f'Thin client approval: {code}: '), row['subject'])
         self.assertIn(row, self.frappe.committed, 'a refused attempt is kept')
         return row
 
-    def test_approved_and_logged(self):
+    def test_a_waiting_thin_client_is_listed_with_its_code_name_time_and_address(self):
         module = self.load()
-        out = module.approve_thinclient(self.QR, 'r' * 20)
-        self.assertEqual(out, {'ok': True, 'name': 'tc-a1b2c3', 'node_id': '23', 'until': '2027-01-12',
-                               'approved_today': 1, 'per_day': 10})
+        self.assertEqual(self.announce(module), {'ok': True})
+        self.clock[0] += 60
+        self.announce(module)   # once a minute: the same entry
+        rows = self.listed(module)
+        self.assertEqual(rows, [{'id': rules.entry_id({'name': 'tc-a1b2c3', 'code': CODE}), 'name': 'tc-a1b2c3',
+                                 'code': 'LAzp nEyH xUd6 DONg q7bD VkLW', 'asked': 10_000, 'address': '203.0.113.7',
+                                 'minutes_left': 29}])
+        self.assertEqual(self.frappe.limits, [{'limit': 300, 'seconds': 3600, 'methods': ['POST'], 'ip_based': True,
+                                               'user_based': False}])
+        self.assertEqual(self.frappe.logs, [], 'a message is not an approval: nothing is logged')
+
+    def test_the_listing_shows_only_pending_thin_clients(self):
+        module = self.load()
+        with self.assertRaises(Refused):
+            self.announce(module, name='laptop-of-someone')
+        self.assertEqual(self.frappe.local.response.get('code'), 'not_a_thin_client')
+        self.announce(module)
+        self.announce(module, code='Zzzzyyyyxxxxwwww', name='tc-000002')
+        for _ in range(4):   # the first stops saying it waits (approved with the command, switched off)
+            self.clock[0] += 60
+            self.announce(module, code='Zzzzyyyyxxxxwwww', name='tc-000002')
+        self.assertEqual([r['name'] for r in self.listed(module)], ['tc-000002'])
+        for _ in range(27):   # still saying so every minute, but past the setting: expired, and not listed again
+            self.clock[0] += 60
+            self.announce(module, code='Zzzzyyyyxxxxwwww', name='tc-000002')
+        self.assertEqual(self.listed(module), [])
+        self.assertEqual(module.waiting_list()['minutes'], 30)
+
+    def test_not_set_up_or_too_many_messages(self):
+        module = self.load(conf={})
+        with self.assertRaises(Refused):
+            self.announce(module)
+        self.assertEqual(self.frappe.local.response.get('code'), 'not_available')
+        module = self.load()
+        for i in range(rules.MAX_WAITING):
+            self.announce(module, name=f'tc-{i:06x}')
+        with self.assertRaises(Refused):
+            self.announce(module, name='tc-ffffff')
+        self.assertEqual(self.frappe.local.response.get('code'), 'too_many_waiting')
+        self.announce(module, name='tc-000001')   # one already waiting still says so
+
+    def test_approved_after_the_typed_match_and_logged(self):
+        module = self.load()
+        self.announce(module)
+        found = self.listed(module)[0]
+        out = module.approve(found['id'], 'bdv klw')
+        self.assertEqual(out, {'ok': True, 'name': 'tc-a1b2c3', 'node_id': '23', 'until': '2027-01-12'})
         self.assertEqual(self.guard_calls, ['approve'])
-        config, parsed = self.service_calls[0]
-        self.assertEqual(config, {'url': 'http://100.64.0.5:8087', 'token': TOKEN})
-        self.assertEqual(parsed['name'], 'tc-a1b2c3')
+        kind, config, sent = self.service_calls[0]
+        self.assertEqual((kind, config, sent['code'], sent['machine_key']),
+                         ('approve', {'url': 'http://100.64.0.5:8087', 'token': SECRET}, CODE, MKEY))
         row = self.frappe.logs[-1]
         self.assertEqual((row['subject'], row['status'], row['user']),
-                         ('Thin client approval: approved: tc-a1b2c3', 'Success', 'approver@example.com'))
-        self.assertEqual(json.loads(row['content'])['node_id'], '23')
+                         ('Thin client approval: approved: tc-a1b2c3', 'Success', 'admin@example.com'))
         self.assertNotIn(CODE, row['content'], 'the code is never logged')
-        self.assertNotIn(TOKEN, json.dumps(self.frappe.logs))
-        self.assertTrue(any('GET_LOCK' in q for q in self.frappe.sql) and any('RELEASE_LOCK' in q for q in self.frappe.sql))
+        self.assertNotIn(SECRET, json.dumps(self.frappe.logs))
+        self.assertEqual(self.listed(module), [], 'approved: no longer listed')
+        self.assertTrue(any('RELEASE_LOCK' in q for q in self.frappe.sql))
 
-    def test_without_the_role_nothing_is_checked_further(self):
-        module = self.load(roles=('System Manager', 'HR Manager'))
-        self.refused(module, 'not_allowed')
+    def test_the_wrong_last_six_is_refused(self):
+        module = self.load()
+        self.announce(module)
+        found = self.listed(module)[0]
+        for typed in ('bDVkLx', 'DVkLW', '', 'LAzpnE'):
+            self.refused(lambda: module.approve(found['id'], typed), 'code_mismatch')
+        self.assertEqual(self.service_calls, [], 'nothing reaches the control server without the match')
+        self.assertEqual(len(self.listed(module)), 1, 'the entry stays for the right code')
+
+    def test_an_expired_entry_is_refused(self):
+        module = self.load(minutes=5)
+        self.announce(module)
+        found = self.listed(module)[0]
+        self.clock[0] += 5 * 60 + 1
+        self.announce(module)   # still waiting with the same code
+        self.refused(lambda: module.approve(found['id'], 'bDVkLW'), 'entry_expired')
+        self.assertEqual(self.service_calls, [])
+
+    def test_a_non_admin_is_refused(self):
+        module = self.load(roles=('HR Manager', 'Projects Manager', 'Desk User'))
+        self.announce(module)
+        with self.assertRaises(Refused):
+            module.waiting_list()
+        self.assertEqual(self.frappe.local.response.get('code'), 'not_allowed')
+        self.frappe.local.response = {}
+        entry_id = rules.entry_id({'name': 'tc-a1b2c3', 'code': CODE})
+        self.refused(lambda: module.approve(entry_id, 'bDVkLW'), 'not_allowed')
+        self.refused(lambda: module.refuse(entry_id), 'not_allowed')
         self.assertEqual((self.guard_calls, self.service_calls), ([], []))
 
     def test_the_built_in_administrator_is_refused(self):
         module = self.load()
+        self.announce(module)
+        found = self.listed(module)[0]
         self.frappe.session.user = 'Administrator'
         with self.assertRaises(self.frappe.PermissionError):
-            module.approve_thinclient(self.QR, 'r' * 20)
+            module.approve(found['id'], 'bDVkLW')
         self.assertEqual((self.guard_calls, self.service_calls), ([], []))
 
-    def test_not_set_up_on_this_site(self):
-        for conf in ({}, {'cloud_thinclient_approval': {'enabled': False}},
-                     {'cloud_thinclient_approval': {'url': 'http://example.com', 'token': TOKEN}}):
-            module = self.load(conf=conf)
-            self.refused(module, 'not_available')
-            self.assertEqual(self.service_calls, [])
-
-    def test_no_or_a_bad_signature_is_refused_by_the_guard(self):
-        for code in ('signature_needed', 'signature_invalid', 'signature_expired', 'phone_only', 'no_check_in'):
+    def test_the_presence_rule_and_the_setup(self):
+        for code in ('phone_only', 'no_check_in', 'signature_needed'):
             module = self.load()
+            self.announce(module)
             self.guard_refuses = code
-            self.refused(module, code)
+            with self.assertRaises(Refused):
+                module.approve(self.listed(module)[0]['id'], 'bDVkLW')
             self.assertEqual(self.service_calls, [], code)
-
-    def test_not_a_thin_client(self):
         module = self.load()
-        self.refused(module, 'not_a_thin_client', qr='https://example.com/anything')
-        self.assertEqual(self.service_calls, [])
-        module = self.load()
-        self.service_answer = rules.RuleError('not ours', 'not_a_thin_client')
-        row = self.refused(module, 'not_a_thin_client')
-        self.assertEqual(row['subject'], 'Thin client approval: not_a_thin_client: tc-a1b2c3')
+        self.announce(module)
+        found = self.listed(module)[0]
+        self.frappe.conf = {}
+        self.refused(lambda: module.approve(found['id'], 'bDVkLW'), 'not_available')
 
-    def test_a_code_older_than_the_setting(self):
-        module = self.load(now=1797134880 + 601)
-        self.refused(module, 'code_expired')
-        self.assertEqual(self.service_calls, [])
-        module = self.load(now=1797134880 + 601, settings={'thinclient_code_minutes': 11})
-        module.approve_thinclient(self.QR, 'r' * 20)
-        module = self.load(now=1797134880 - 300)
-        self.refused(module, 'code_time_wrong')
-
-    def test_the_daily_limit(self):
-        module = self.load(settings={'thinclient_approvals_per_day': 2})
-        module.approve_thinclient(self.QR, 'r' * 20)
-        self.frappe.committed.extend(self.frappe.logs)
-        module.approve_thinclient(self.QR, 's' * 20)
-        self.frappe.committed.extend(self.frappe.logs)
-        self.refused(module, 'daily_limit')
-        self.assertEqual(len(self.service_calls), 2)
-        self.assertEqual(sum('RELEASE_LOCK' in q for q in self.frappe.sql), 3, 'the lock is released every time')
-
-    def test_the_services_refusals_reach_the_app(self):
-        for code in ('unknown_code', 'key_mismatch', 'daily_limit', 'approval_service_error'):
+    def test_the_services_refusals_reach_the_admin(self):
+        for code, dropped in (('unknown_code', True), ('key_mismatch', True), ('daily_limit', False),
+                              ('approval_service_error', False)):
             module = self.load()
+            self.announce(module)
+            found = self.listed(module)[0]
             self.service_answer = rules.RuleError('x', code)
-            self.refused(module, code)
+            row = self.refused(lambda: module.approve(found['id'], 'bDVkLW'), code)
+            self.assertEqual(row['subject'], f'Thin client approval: {code}: tc-a1b2c3')
+            self.assertEqual(len(self.listed(module)), 0 if dropped else 1, code)
 
-    def test_the_role_is_made_once(self):
+    def test_refuse_turns_it_down_logs_it_and_it_is_not_listed_again(self):
         module = self.load()
-        module.ensure_role()
-        self.assertEqual(self.frappe.roles_made, [{'doctype': 'Role', 'role_name': 'Approves Thin Clients',
-                                                   'desk_access': 0}])
+        self.announce(module)
+        found = self.listed(module)[0]
+        self.assertEqual(module.refuse(found['id']), {'ok': True, 'name': 'tc-a1b2c3'})
+        self.frappe.db.commit()   # Frappe commits at the end of a request that went well
+        self.assertEqual(self.guard_calls, ['approve'])
+        self.assertEqual(self.service_calls[0][0], 'reject')
+        row = self.frappe.logs[-1]
+        self.assertEqual((row['subject'], row['status'], row['user']),
+                         ('Thin client approval: refused: tc-a1b2c3', 'Success', 'admin@example.com'))
+        self.clock[0] += 60
+        self.announce(module)   # the same code again: stays refused
+        self.assertEqual(self.listed(module), [])
+        self.refused(lambda: module.approve(found['id'], 'bDVkLW'), 'not_waiting')
+        module = self.load()
+        self.announce(module)
+        self.reject_answer = rules.RuleError('down', 'approval_service_error')
+        found = self.listed(module)[0]
+        self.refused(lambda: module.refuse(found['id']), 'approval_service_error')
+        self.assertEqual(len(self.listed(module)), 1, 'kept when the control server was not told')
 
 
-class AdminSettings(unittest.TestCase):
-    def test_defaults_and_ranges(self):
+class AdminSetting(unittest.TestCase):
+    def test_default_and_range(self):
         from erpnext_drive_integrations.custom_hr import app_settings as a
-        minutes, per_day = a.BY_KEY['thinclient_code_minutes'], a.BY_KEY['thinclient_approvals_per_day']
-        self.assertEqual((minutes.default, minutes.low, minutes.high), (10, 2, 30))
-        self.assertEqual((per_day.default, per_day.low, per_day.high), (10, 1, 100))
-        for setting, good, bad in ((minutes, (2, 30, '15'), (1, 31, 'x', True)), (per_day, (1, 100), (0, 101, 2.5))):
-            self.assertFalse(setting.owner_only or setting.phone, 'the admin sets it; the server applies it')
-            for value in good:
-                self.assertEqual(a.check(setting, value), int(value))
-            for value in bad:
-                with self.assertRaises(a.SettingError, msg=(setting.key, value)):
-                    a.check(setting, value)
+        minutes = a.BY_KEY['thinclient_waiting_minutes']
+        self.assertEqual((minutes.default, minutes.low, minutes.high), (30, 5, 120))
+        self.assertFalse(minutes.owner_only or minutes.phone, 'the admin sets it; the server applies it')
+        for value in (5, 120, '45'):
+            self.assertEqual(a.check(minutes, value), int(value))
+        for value in (4, 121, 'x', True, 2.5):
+            with self.assertRaises(a.SettingError, msg=value):
+                a.check(minutes, value)
+
+
+@unittest.skipUnless(shutil.which('sh') and shutil.which('python3'), 'needs a POSIX shell and python3')
+class TypedCodeFallback(unittest.TestCase):
+    """approve-thinclient.sh, the administrator's command on the control server, unchanged: run with a fake docker."""
+
+    def run_script(self, code):
+        folder = Path(tempfile.mkdtemp())
+        calls = folder / 'calls'
+        fake = folder / 'docker'
+        fake.write_text('#!/bin/sh\n'
+                        f'echo "$*" >> "{calls.as_posix()}"\n'
+                        'case "$*" in *"auth register"*) echo \'{"node": {"id": "31"}}\' ;; esac\n', encoding='utf-8')
+        fake.chmod(0o755)
+        env = dict(os.environ, PATH=f'{folder.as_posix()}{os.pathsep}{os.environ.get("PATH", "")}')
+        result = subprocess.run(['sh', SCRIPT.as_posix(), code], capture_output=True, text=True, env=env, timeout=60)
+        return result, (calls.read_text(encoding='utf-8').splitlines() if calls.exists() else [])
+
+    def test_the_typed_code_still_approves_as_a_thin_client(self):
+        result, calls = self.run_script('LAzp nEyH xUd6 DONg')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('node 31 is now tag:thinclient', result.stdout)
+        self.assertIn('headscale auth register --auth-id hskey-authreq-LAzpnEyHxUd6DONg --user admin -o json', calls[0])
+        self.assertIn('headscale nodes tag -i 31 -t tag:thinclient', calls[1])
+
+    def test_a_bad_code_changes_nothing(self):
+        result, calls = self.run_script('bad code!')
+        self.assertEqual((result.returncode, calls), (2, []))
 
 
 if __name__ == '__main__':

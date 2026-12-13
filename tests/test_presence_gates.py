@@ -847,14 +847,14 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/work_from_home.py': {'before_submit_leave': 'approve'},
         # P196: an administrator admits a thin-client stick; the other changes of that page call the guard the same way
         'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
-        # P234: a thin client approved from the phone app, after the role and the site's setup
-        'private_network/phone_approval.py': {'_approve': 'approve'},
+        # P234: the admin's page of waiting thin clients, after the admin check and the site's setup
+        'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (
         'verify', 'review', 'hr_confirm', 'review_many', 'attendance_exception_review', 'team_request_decide',
         'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide')} | {
-        ('notifications/api.py', 'approval_decide'), ('private_network/phone_approval.py', 'approve_thinclient')} | {
+        ('notifications/api.py', 'approval_decide')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
     def test_no_whitelisted_decision_is_left_out(self):

@@ -86,9 +86,12 @@ profile's names; the repository's `policy.hujson` names nobody, and lets `group:
 
 ## The thin-client approval service (P234)
 
-A thin client that waits for an approval can be approved from the phone app (guide `docs/guides/thin-clients.md`,
-section 4; SOP `docs/sop/thin-client-approval.md`). Headscale 0.29.8 has no scoped API keys: every key may do
-everything. So the ERP gets no key; this service on the Headscale host holds one and does one thing.
+The admin approves a waiting thin client on the ERP's page "Thin clients waiting", after the person at the PC reads
+the code out over the phone (guide `docs/guides/thin-clients.md`, section 4; SOP `docs/sop/thin-client-approval.md`).
+Headscale 0.29.8 has no scoped API keys: every key may do everything. So the ERP gets no key; this service on the
+Headscale host holds one and does two things. Headscale 0.29.8 also cannot list waiting requests, so the list on the
+ERP's page comes from the thin clients themselves (each tells the ERP its code, name and machine key while it waits);
+this service only acts on a code the ERP sends.
 
 - `POST /approve` with exactly `{"code", "machine_key", "name"}` and `Authorization: Bearer <the ERP's token>`:
   1. the name must be a thin client's (`<THINCLIENT_NAME_PREFIX>-` and six hex digits, `-weak` allowed), and the
@@ -104,6 +107,8 @@ everything. So the ERP gets no key; this service on the Headscale host holds one
   `not_a_thin_client` (409), `daily_limit` (429), `headscale_unreachable` (502), or `headscale_refused` with
   Headscale's own status. Should tagging fail after the register, the device stays under `HEADSCALE_USER`, which the
   policy gives no rights: it reaches nothing until an administrator tags or deletes it.
+- `POST /reject` with exactly `{"code"}`: `POST /api/v1/auth/reject`, so the waiting request is turned down; it
+  registers nothing. A code Headscale no longer has: `unknown_code` (404).
 - `GET /healthz`: `{"ok": true}`. Nothing else is served.
 - It answers only addresses in `APPROVAL_ALLOW_FROM` (its own check) and systemd's IP firewall allows only what the
   drop-in `allow.conf` lists (the ERP's addresses, Headscale's address, and, with Docker's published port, the
@@ -124,12 +129,11 @@ everything. So the ERP gets no key; this service on the Headscale host holds one
 | `headscale-api-key`, `erp-token-sha256` | root-only files in `/etc/headscale-thinclient-approval/`, passed with `LoadCredential=` | none | a Headscale API key; the SHA-256 (hex) of the ERP's token |
 
 **Tried on the test VM, 13 December 2026** (Headscale `v0.29.8`, Tailscale `v1.104.4` stand-ins in userspace
-containers, the test ERP): the service under the unit, the ERP's backend reaching it and nothing else; a stand-in
-thin client approved through the ERP's call with a stand-in signed request (it joined as `tag:thinclient`, owned by
-`tagged-devices`, with an expiry); the same code again `unknown_code`; a second device under another machine key
-`key_mismatch` and deleted; the typed code (`approve-thinclient.sh`) approved a third. All removed afterwards, with the
-temporary key expired. Found: Docker's published port reaches the container's own address, which the firewall
-drop-in must allow.
+containers, the test ERP): the service under the unit, the ERP's backend reaching it and nothing else; the results
+of the admin's page are in the pull request of P234 (stand-in thin clients announced, refused, approved with the typed
+match, a wrong match and another machine key refused) and the typed code (`approve-thinclient.sh`) approved one. All
+removed afterwards, with the temporary key expired. Found: Docker's published port reaches the container's own
+address, which the firewall drop-in must allow.
 
 ## Backup, probe and drift check (P201)
 
@@ -155,8 +159,8 @@ SSH, and reaches nothing itself (owner, 8 December 2026). The behaviour of the r
 (health, a node joining, the policy applied) is tried on the test VM, not by this test.
 
 `python3 -m unittest tests.test_thinclient_approval` checks the approval service (only `tag:thinclient`, the
-checks after the register, the token, the addresses, the daily cap, the settings and the unit's hardening) and the
-ERP's call (P234).
+checks after the register, the refusal, the secret, the addresses, the daily cap, the settings and the unit's
+hardening), the ERP's page calls, and `approve-thinclient.sh` with a fake `docker` (P234).
 
 **Tried on the test VM, 6 December 2026** (image `v0.29.8`, Tailscale clients `v1.104.4` in userspace containers):
 `configtest` and `policy check` pass; the health address answers on the one bound address and not on the loopback; a

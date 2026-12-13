@@ -823,6 +823,8 @@
         "erpnext_drive_integrations/private_network/**",
         "erpnext_drive_integrations/www/private-network.html",
         "erpnext_drive_integrations/www/private_network.py",
+        "erpnext_drive_integrations/www/thinclient-approvals.html",
+        "erpnext_drive_integrations/www/thinclient_approvals.py",
         "erpnext_drive_integrations/public/private_network/**",
         "tests/test_private_network.py",
         "tests/test_thinclient_approval.py"

@@ -347,7 +347,7 @@ video{width:100%;max-height:30vh;background:#000;margin-top:1em}small{color:#555
 <h1>Set up this Universal Client</h1>
 <p>Type your company's server address and enrolment code from your administrator's sheet, or hold the sheet's QR code
 in front of the camera.</p>
-<form id=f><label>Company server address<input id=s autocomplete=off spellcheck=false placeholder="vpn.example.com"></label>
+<form id=f><label>Company server address<input id=s autofocus autocomplete=off spellcheck=false placeholder="vpn.example.com"></label>
 <label>Enrolment code<input id=c autocomplete=off spellcheck=false placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>
 <button id=go>Set up</button></form>
 <video id=v muted playsinline hidden></video><p id=m></p>
@@ -356,7 +356,7 @@ approves it before it joins the company's network.</small></p>
 <script>
 const $=id=>document.getElementById(id),m=$('m');let busy=false,cam=null;
 function say(t,err){m.textContent=t;m.className=err?'err':''}
-fetch('/hint').then(r=>r.json()).then(d=>{if(d.server&&!$('s').value)$('s').value=d.server});
+fetch('/hint').then(r=>r.json()).then(d=>{if(d.server&&!$('s').value){$('s').value=d.server;$('c').focus()}});
 async function send(server,code){if(busy)return;busy=true;$('go').disabled=true;say('Checking with the company\\'s server...');
  try{const r=await fetch('/enrol',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({server,code})});
   const d=await r.json();if(!r.ok){say(d.error,true);return}

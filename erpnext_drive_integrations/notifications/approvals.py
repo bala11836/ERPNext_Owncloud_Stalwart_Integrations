@@ -179,7 +179,13 @@ def amount_table():
 
 
 def amend_doctypes():
-    return rules.amend_doctypes(_setting('approval_amend_doctypes'))
+    """The document types amended from the phone. A stored list that cannot be used (it names a payment type, which
+    waits for the owner) is logged and nothing is amended: this one fails closed."""
+    try:
+        return rules.amend_doctypes(_setting('approval_amend_doctypes'))
+    except rules.RuleError as error:
+        frappe.log_error(f'Amend list ignored: {error}', 'Notification Service Settings')
+        return ()
 
 
 def _amount(doc):
@@ -188,7 +194,8 @@ def _amount(doc):
     field, currency_field = rules.amount_field(doc.doctype, amount_table())
     if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None, bool(field)
-    currency = (currency_field and doc.meta.has_field(currency_field) and doc.get(currency_field)) or (
+    readable = currency_field and doc.meta.has_field(currency_field) and _may_read_field(doc, currency_field)
+    currency = (readable and doc.get(currency_field)) or (
         doc.get('company') and frappe.get_cached_value('Company', doc.company, 'default_currency'))
     return rules.amount_text(doc.get(field), doc.precision(field)), currency or None, True
 
@@ -458,7 +465,9 @@ def document(doctype, name):
 
 def amend(doctype, name, version, reason):
     """Put a mistaken decision right (P238): a cancelled document is amended into a new draft, as Frappe's Amend
-    button does (`amended_from`, the next `-1` name, `no_copy` fields left out, the workflow's first state), as the
+    button does (`frappe.copy_doc` keeping every field, the lines' links to their orders and receipts included; then,
+    as the Desk's amend clears them: the name, `amended_from` set to the cancelled one, `amendment_date`,
+    `cancel_reason` and the workflow state, so the draft gets the next `-1` name and the first state), as the
     signed-in person: Frappe checks their amend and create permission. Never a delete; a submitted document is
     cancelled first through its workflow (`approval_decide`). Like a decision: on the key phone after the day's
     check-in, signed (`presence.guard`), on the version the person saw, with a reason kept in the Activity Log and as
@@ -483,19 +492,21 @@ def amend(doctype, name, version, reason):
     if not (frappe.has_permission(doctype, 'amend', doc, user=user)
             and frappe.has_permission(doctype, 'create', user=user)):
         _refuse(_('You may not amend this document.'), 'not_allowed', frappe.PermissionError)
-    later = frappe.db.get_value(doctype, {'amended_from': name}, 'name')
-    if later:
-        response = getattr(getattr(frappe, 'local', None), 'response', None)
-        if isinstance(response, dict):
-            response['amended'] = later
-        _refuse(_('This document was amended already: {0}.').format(later), 'already_amended')
-    new = frappe.copy_doc(doc, ignore_no_copy=False)
+    # A locking read: a second amend of the same document at the same moment waits here, then sees the first draft.
+    if frappe.db.get_value(doctype, {'amended_from': name}, 'name', for_update=True):
+        _already_amended(doctype, name, user)
+    new = frappe.copy_doc(doc)
     new.amended_from, new.docstatus = doc.name, 0
+    for field in ('amendment_date', 'cancel_reason'):
+        if new.meta.has_field(field):
+            new.set(field, None)
     workflow = workflow_of(doctype)
     if workflow and workflow.get('workflow_state_field'):
         new.set(workflow.workflow_state_field, None)  # the workflow gives the draft its first state
     try:
         new.insert()
+    except frappe.DuplicateEntryError:
+        _already_amended(doctype, name, user)  # the draft's `-1` name was taken meanwhile
     except frappe.PermissionError as error:
         _refuse(_plain(error) or _('You may not amend this document.'), 'not_allowed', frappe.PermissionError)
     except frappe.ValidationError as error:
@@ -507,6 +518,17 @@ def amend(doctype, name, version, reason):
                     'reference_doctype': doctype, 'reference_name': name}).insert(ignore_permissions=True)
     return {'code': 'done', 'doctype': doctype, 'name': new.name, 'amended_from': doc.name,
             'state': _state(new, workflow), 'version': rules.stamp(new.modified)}
+
+
+def _already_amended(doctype, name, user):
+    """Refused `already_amended`; the answer names the draft (`amended`) only when the person may read it."""
+    later = frappe.db.get_value(doctype, {'amended_from': name}, 'name')
+    readable = later and frappe.has_permission(doctype, 'read', later, user=user)
+    response = getattr(getattr(frappe, 'local', None), 'response', None)
+    if readable and isinstance(response, dict):
+        response['amended'] = later
+    _refuse(_('This document was amended already: {0}.').format(later) if readable
+            else _('This document was amended already.'), 'already_amended')
 
 
 def amend_once(doctype, name, version, reason, request_id=None):
@@ -523,8 +545,8 @@ def amend_once(doctype, name, version, reason, request_id=None):
 
 def check_settings(settings):
     """On save of Notification Service Settings (P238): every amount line the admin wrote names a document type of
-    the business apps, a number field (Currency or Float) and, when given, a field for the currency; every type in the
-    amend list is such a type and can be submitted. The defaults are not checked (an app may not be installed)."""
+    the business apps, a number field (Currency or Float) and, when given, a link to Currency; every type in the
+    amend list is such a type, can be submitted, and is not a payment (`rules.amend_doctypes`). The defaults are not checked (an app may not be installed)."""
     try:
         table = rules.amounts(settings.get('approval_amounts'))
         amendable = rules.amend_doctypes(settings.get('approval_amend_doctypes'))
@@ -537,8 +559,9 @@ def check_settings(settings):
         number = meta.get_field(field)
         if not number or number.fieldtype not in ('Currency', 'Float'):
             frappe.throw(_('{0} has no amount field {1}.').format(doctype, field))
-        if currency and not meta.get_field(currency):
-            frappe.throw(_('{0} has no currency field {1}.').format(doctype, currency))
+        link = currency and meta.get_field(currency)
+        if currency and not (link and link.fieldtype == 'Link' and link.options == 'Currency'):
+            frappe.throw(_('{0} has no currency field {1} (a link to Currency).').format(doctype, currency))
     if amendable is not rules.AMEND_DOCTYPES:
         for doctype in amendable:
             if not _business_meta(doctype).is_submittable:

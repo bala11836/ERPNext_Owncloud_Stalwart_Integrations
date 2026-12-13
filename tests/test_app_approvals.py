@@ -222,9 +222,11 @@ class Site:
         fake.db = types.SimpleNamespace(exists=self.exists, get_value=self.get_value, set_value=self.set_value,
                                         sql=self.sql, get_single_value=self.single, set_single_value=self.set_single)
         fake.get_doc, fake.get_all = self.get_doc, self.get_all
-        self.amenders, self.settings, self.files, self.activity, self.notes = {'cfo@x'}, Row(), [], [], []
+        self.amenders, self.creators = {'cfo@x', 'pm@x'}, {'cfo@x'}
+        self.settings, self.files, self.activity, self.notes = Row(), [], [], []
         fake.has_permission = lambda doctype, ptype, name=None, user=None: (
-            user in self.amenders if ptype in ('amend', 'create') else (user, name) in self.readable)
+            user in self.amenders if ptype == 'amend' else user in self.creators if ptype == 'create'
+            else (user, getattr(name, 'name', name)) in self.readable)
         fake.get_cached_value = self.cached
         fake.get_cached_doc = lambda doctype, name=None: self.settings if doctype == 'Notification Service Settings' \
             else next(w for w in WORKFLOWS.values() if w.name == name)
@@ -254,7 +256,7 @@ class Site:
             return name == 'HR Settings' and self.hr_settings is not None
         return (doctype, name) in self.docs
 
-    def get_value(self, doctype, name, fields, as_dict=False):
+    def get_value(self, doctype, name, fields, as_dict=False, for_update=False):
         if isinstance(name, dict) and doctype != LOG:  # the amended copy of a document
             return next((d.name for (t, _), d in self.docs.items() if t == doctype
                          and d.get('amended_from') == name['amended_from']), None)
@@ -328,7 +330,7 @@ class Site:
 
     def copy_doc(self, doc, ignore_no_copy=True):
         """As Frappe: a new document without its name; `insert` names it as Frappe names an amendment."""
-        assert ignore_no_copy is False, 'no_copy fields are left out, as the Desk does'
+        assert ignore_no_copy is True, 'every field is kept, no_copy ones too, as the Desk amends'
         site = self
 
         class New(Doc):
@@ -337,6 +339,8 @@ class Site:
             def insert(self):
                 if self.get('fail'):
                     throw(self.fail)
+                if self.get('race'):
+                    raise fake.DuplicateEntryError('taken')
                 self['name'] = self['amended_from'] + '-1'
                 self['owner'], self['modified'] = fake.session.user, T0 + datetime.timedelta(hours=2)
                 self['workflow_state'] = self.get('workflow_state') or 'Draft'
@@ -1413,9 +1417,13 @@ class MoneyDocuments(unittest.TestCase):
     def test_an_admin_line_adds_a_type_and_a_stored_line_that_cannot_be_read_keeps_the_defaults(self):
         site = Site()
         site.settings['approval_amounts'] = 'Leave Application: leave_cost, currency'
-        site.docs[('Leave Application', 'HR-LAP-1')].update(leave_cost=300, currency='USD')
+        site.docs[('Leave Application', 'HR-LAP-1')].update(leave_cost=300, currency='USD', company='C1')
         view = api.approval('Leave Application', 'HR-LAP-1')
         self.assertEqual((view['amount'], view['currency'], view['money']), ('300.00', 'USD', True))
+        Doc.hidden = {'currency'}
+        self.assertEqual(api.approval('Leave Application', 'HR-LAP-1')['currency'], 'INR',
+                         "a currency field the person may not read: the company's")
+        Doc.hidden = set()
         site.settings['approval_amounts'] = 'not a line'
         view = api.approval('Leave Application', 'HR-LAP-1')
         self.assertEqual((view['amount'], view['money']), (None, False))
@@ -1543,7 +1551,39 @@ class Amending(unittest.TestCase):
         fake.local.response = {}
         with self.assertRaises(fake.ValidationError):
             amend(request_id=RID2)
+        self.assertEqual(code(), 'already_amended')
+        self.assertNotIn('amended', fake.local.response, 'the draft is named only to someone who may read it')
+        self.site.readable.add(('cfo@x', 'PO-0-1'))
+        fake.local.response = {}
+        with self.assertRaises(fake.ValidationError):
+            amend(request_id=RID2)
         self.assertEqual((code(), fake.local.response['amended']), ('already_amended', 'PO-0-1'))
+
+    def test_the_draft_keeps_the_lines_links_and_clears_what_the_desk_clears(self):
+        self.site.docs[('Purchase Order', 'PO-0')].update(
+            amendment_date='2026-12-01', cancel_reason='typo', items=[Row(item_code='CEM', material_request='MR-1',
+                                                                          material_request_item='MRI-1')])
+        amend()
+        new = self.site.docs[('Purchase Order', 'PO-0-1')]
+        self.assertEqual(new['items'], [Row(item_code='CEM', material_request='MR-1', material_request_item='MRI-1')])
+        self.assertEqual((new.amendment_date, new.cancel_reason, new.workflow_state), (None, None, 'Draft'))
+
+    def test_two_amends_at_once_the_second_is_already_amended(self):
+        self.site.docs[('Purchase Order', 'PO-0')]['race'] = True
+        with self.assertRaises(fake.ValidationError):
+            amend()
+        self.assertEqual(code(), 'already_amended')
+        self.assertEqual(self.site.activity, [])
+
+    def test_the_amended_draft_is_the_amenders_own_document(self):
+        amend()
+        self.site.readable.add(('cfo@x', 'PO-0-1'))
+        view = api.approval('Purchase Order', 'PO-0-1')
+        self.assertEqual((view['own'], view['actions']), (True, []))
+        fake.local.response = {}
+        with self.assertRaises(fake.PermissionError):
+            decide(name='PO-0-1', state='Draft', version=view['version'], action='Send', request_id=RID2)
+        self.assertEqual(code(), 'own_document')
 
     def test_the_same_id_for_another_document_is_refused(self):
         amend()
@@ -1566,7 +1606,12 @@ class Amending(unittest.TestCase):
         self.assertEqual(len(self.site.docs), 5, 'nothing made')
 
     def test_who_may_amend_follows_the_document_types_permissions(self):
-        fake.session.user = 'pm@x'
+        fake.session.user = 'pm@x'   # may amend, but not create a Purchase Order
+        with self.assertRaises(fake.PermissionError):
+            amend()
+        self.assertEqual(code(), 'not_allowed')
+        self.site.amenders.discard('cfo@x')   # may create, but not amend
+        fake.session.user, fake.local.response = 'cfo@x', {}
         with self.assertRaises(fake.PermissionError):
             amend()
         self.assertEqual(code(), 'not_allowed')
@@ -1586,7 +1631,16 @@ class Amending(unittest.TestCase):
         self.assertIn('Purchase Order', rules.amend_doctypes(''))
         self.assertNotIn('Payment Entry', rules.amend_doctypes(None), 'payments wait for the owner')
         self.assertEqual(rules.amend_doctypes('none'), ())
-        self.assertEqual(rules.amend_doctypes('Payment Entry\nPayment Entry\n'), ('Payment Entry',))
+        self.assertEqual(rules.amend_doctypes('Purchase Order\nPurchase Order\n'), ('Purchase Order',))
+        for payment in rules.AMEND_NOT_YET:
+            with self.assertRaises(rules.RuleError):
+                rules.amend_doctypes(f'Purchase Order\n{payment}')
+        self.site.settings['approval_amend_doctypes'] = 'Purchase Order\nPayment Entry'
+        fake.local.response = {}
+        with self.assertRaises(fake.PermissionError):
+            amend()
+        self.assertEqual((code(), len(self.site.errors)), ('amend_off', 1), 'a stored payment closes amending, logged')
+        fake.local.response = {}
         self.site.settings['approval_amend_doctypes'] = 'none'
         with self.assertRaises(fake.PermissionError):
             amend()
@@ -1598,11 +1652,11 @@ class TheSettingsPage(unittest.TestCase):
 
     def setUp(self):
         self.site = Site()
-        fields = {'Leave Application': {'leave_cost': 'Currency', 'currency': 'Link', 'employee': 'Link'}}
+        fields = {'Leave Application': {'leave_cost': Row(fieldtype='Currency'),
+                                        'currency': Row(fieldtype='Link', options='Currency'),
+                                        'employee': Row(fieldtype='Link', options='Employee')}}
         fake.get_meta = lambda doctype: types.SimpleNamespace(
-            is_submittable=doctype != 'Sales Order',
-            get_field=lambda name: Row(fieldtype=fields.get(doctype, {})[name]) if name in fields.get(doctype, {})
-            else None)
+            is_submittable=doctype != 'Sales Order', get_field=fields.get(doctype, {}).get)
         self.site.exists = lambda doctype, name: doctype == 'DocType' and name in MODULES
         fake.db.exists = self.site.exists
 
@@ -1617,6 +1671,8 @@ class TheSettingsPage(unittest.TestCase):
     def test_bad_lines_are_refused_with_a_sentence(self):
         for values in (dict(approval_amounts='Leave Application: employee'),
                        dict(approval_amounts='Leave Application: leave_cost, money_kind'),
+                       dict(approval_amounts='Leave Application: leave_cost, employee'),
+                       dict(approval_amend_doctypes='Purchase Order\nJournal Entry'),
                        dict(approval_amounts='Field Worker Assignment: total'),
                        dict(approval_amounts='No Such Type: total'),
                        dict(approval_amounts='Leave Application'),

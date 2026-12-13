@@ -1073,7 +1073,9 @@ field's currency is the answer's `currency`.
 
 Puts a mistaken decision right from the phone: the document was cancelled through its workflow (`approval_decide`
 with the workflow's cancel action), and this call amends it into a new draft, as Frappe's **Amend** button does
-(`amended_from`, the next `-1` name, the fields Frappe does not copy left out, the workflow's first state). Never a
+(every field kept, the lines' links to their orders and receipts included; the name, `amendment_date`,
+`cancel_reason` and the workflow state cleared; `amended_from` set; the next `-1` name; the workflow's first state).
+Never a
 delete. Takes `doctype`, `name` (the cancelled document), `version` (its `modified` as the person saw it; required),
 `reason` (at least 5 characters; the first 500 kept) and `request_id` (required). Like a decision it is made only on
 the key phone after the day's check-in and carries the phone key's signature (`X-Signed-Decision`, as
@@ -1082,7 +1084,7 @@ follows the document type's own permissions (Frappe's **Amend** and **Create**);
 person who amended it, and neither they nor the first document's people may approve it (nobody decides their own
 document). Only the document types in Notification Service Settings, `approval_amend_doctypes` (default: Purchase
 Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
-Application; payments are left out). The reason is written in the Activity Log and as a comment on the new draft.
+Application; Payment Entry, Journal Entry and Payment Request are refused on save until the owner decides). The reason is written in the Activity Log and as a comment on the new draft.
 
 Answers `code: done`, `doctype`, `name` (the new draft), `amended_from`, `state` (the workflow's first state) and
 `version` (the draft's). A repeat with the same `request_id` answers the first answer with `repeated: true`.
@@ -1090,7 +1092,7 @@ Answers `code: done`, `doctype`, `name` (the new draft), `amended_from`, `state`
 | Code | When |
 |:--|:--|
 | `not_cancelled` | the document is not cancelled: cancel it through its workflow first |
-| `already_amended` | it was amended before; the answer's `amended` names that draft |
+| `already_amended` | it was amended before (also when two amend it at the same moment); the answer's `amended` names that draft only when the person may read it |
 | `amend_off` (403) | this document type is not amended from the phone (the admin's list) |
 | `not_allowed` (403) | the person may not amend or create this document type, or may not read the document |
 | `changed` (`TimestampMismatchError`) | the document changed since it was opened; also carries `now` |

@@ -344,18 +344,24 @@ def amount_field(doctype, table=None):
 # out until the owner decides.
 AMEND_DOCTYPES = ('Purchase Order', 'Purchase Invoice', 'Purchase Receipt', 'Material Request', 'Stock Entry',
                   'Expense Claim', 'Employee Advance', 'Leave Application')
+# OWNER-AGENT: payments are never amended from the phone until the owner decides; a list naming one is refused on save.
+AMEND_NOT_YET = ('Payment Entry', 'Journal Entry', 'Payment Request')
 AMEND_REASON = (5, 500)   # an amendment's reason: at least this many characters, at most this many kept
 DOCUMENT_ROWS = 500       # lines of one table sent by `approval_document`; `more` says when there are others
 
 
 def amend_doctypes(text=None):
-    """The document types amended from the phone: the admin's list, the default when blank, none for `none`."""
+    """The document types amended from the phone: the admin's list, the default when blank, none for `none`. A
+    payment type is refused (RuleError)."""
     lines = [line.strip() for line in str(text or '').splitlines()]
     lines = [line for line in lines if line and not line.startswith('#')]
     if not lines:
         return AMEND_DOCTYPES
     if [line.lower() for line in lines] == ['none']:
         return ()
+    payments = [line for line in lines if line in AMEND_NOT_YET]
+    if payments:
+        raise RuleError(f'{payments[0]} is not amended from the phone until the owner decides.')
     return tuple(dict.fromkeys(lines))
 
 

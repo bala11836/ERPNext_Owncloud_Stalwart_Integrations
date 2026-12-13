@@ -89,9 +89,9 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   types of `approval_amend_doctypes` and as the document type's own amend permission allows. Settings (Notification
   Service Settings, checked on save by `approvals.check_settings`): `approval_amounts` (default: empty, the built-in
   list; at most 100 lines `Document Type: amount_field, currency_field`, a business-app type, a Currency or Float
-  field) and `approval_amend_doctypes` (default: empty, Purchase Order, Purchase Invoice, Purchase Receipt, Material
+  field, a link to Currency) and `approval_amend_doctypes` (default: empty, Purchase Order, Purchase Invoice, Purchase Receipt, Material
   Request, Stock Entry, Expense Claim, Employee Advance, Leave Application; `none` for no type; each a submittable
-  business-app type).
+  business-app type, never a payment type until the owner decides).
 - `entry_points` (through `override_whitelisted_methods` on Frappe's client, form, bulk and `run_doc_method` calls,
   and an auth hook on the REST, v2 `run_doc_method` and MCP routes, after the caller is signed in): where a person's
   own request names a document under an active workflow,

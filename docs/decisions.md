@@ -17,7 +17,8 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
     Journal Entry, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice,
     Delivery Note, Quotation, Stock Entry, Expense Claim, Employee Advance. **An admin extends it** in Notification
     Service Settings, `approval_amounts` (one `Document Type: amount_field, currency_field` per line, at most 100;
-    checked on save: a business-app type, a Currency or Float field, a currency field that exists; a stored line
+    checked on save: a business-app type, a Currency or Float field, a link to Currency (read only when the person
+    may read it, else the company's currency); a stored line
     that cannot be read is logged and the defaults apply). Each item also says `money`, so the app can tell "no
     amount expected" from "amount missing" (a field the approver may not read: they cannot judge it on the web
     either, and the phone does not let them decide).
@@ -27,13 +28,17 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
     `frappe.client.get`, because the standard answer carries numbers as floating-point JSON, while money must reach
     the app as exact decimal text, and needs a second call for the attachments.
   - **A mistaken decision is put right by cancel and amend, never by delete** (`approval_amend`): the document is
-    cancelled through its workflow (`approval_decide`), then amended into a new draft as Frappe's Amend button does,
+    cancelled through its workflow (`approval_decide`), then amended into a new draft as Frappe's Amend button does
+    (every field kept, the lines' links included; name, `amendment_date`, `cancel_reason` and the workflow state
+    cleared),
     as the person (Frappe's Amend and Create permissions decide who), on the key phone after the day's check-in,
     signed like a decision, on the version seen, with a reason (Activity Log and a comment on the draft) and a
-    request ID. One amendment per cancelled document. Only the types in `approval_amend_doctypes` (default: Purchase
+    request ID. One amendment per cancelled document (a locking read, and a taken `-1` name, answer
+    `already_amended`; the draft is named only to someone who may read it). Only the types in `approval_amend_doctypes` (default: Purchase
     Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
-    Application; `none` turns it off). **Payments (Payment Entry, Journal Entry, Payment Request) are left out by
-    default** until the owner decides.
+    Application; `none` turns it off). **Payments (Payment Entry, Journal Entry, Payment Request) are refused in that
+    list on save, and a stored list naming one turns amending off,** until the owner decides (OWNER-AGENT,
+    `rules.AMEND_NOT_YET`).
   - **For the owner to decide (OWNER-AGENT):** the default amount fields (Stock Entry `total_amount` is empty for
     Manufacture and Repack, so such entries show no amount; Journal Entry `total_debit`); whether payments may be
     amended from the phone; the default amend list; whether the whole-document view should leave out "print hide"

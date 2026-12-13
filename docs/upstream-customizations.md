@@ -937,16 +937,20 @@ Made against: v16.60.2 (`2df0425`).
   may not read, in the header and the table rows, as `frappe.client.get` does), `frappe.get_meta(...).fields` with
   `hidden`, `print_hide`, `fieldtype`, `options`, `label`, `Document.precision` on table rows, the `File` record's
   `attached_to_doctype` / `attached_to_name` / `file_url` / `is_private` / `is_folder`; for the amend:
-  `frappe.copy_doc(doc, ignore_no_copy=False)` leaving out `no_copy` fields, `amended_from` naming the draft
+  `frappe.copy_doc(doc)` keeping every field (the `no_copy` ones too, such as the item rows' `po_detail`,
+  `purchase_order` and `material_request` links), then clearing what the Desk's amend clears (`amendment_date`,
+  `cancel_reason`, the workflow state; `amended_from` set), `frappe.DuplicateEntryError` when the `-1` name is taken
+  (answered `already_amended`), `frappe.db.get_value(..., for_update=True)`, `amended_from` naming the draft
   `<name>-1` (Frappe's `_get_amended_name`), the workflow's first state set by `validate_workflow` on a draft without
   a state, `frappe.has_permission(doctype, 'amend', doc)` and `'create'`, `Document.add_comment`, and the Activity Log
   doctype's `reference_doctype` / `reference_name`. **Upgrade: re-check** on the test site: `approval_document` of a
   Purchase Order with a field at a higher permission level leaves that field out in the header and the lines, and
   numbers come as decimal text; cancel a Purchase Order through its workflow, then `approval_amend` makes `<name>-1`
   in the workflow's first state with `amended_from` set and a comment, the Activity Log has the row, and a second
-  amend answers `already_amended`. **Loud** if a name moves (the call fails); **silent** if `copy_doc` starts copying
-  `no_copy` fields (the draft would carry the old workflow state: the explicit clear of the state field covers that
-  one field).
+  amend answers `already_amended`; amend a Purchase Order-linked Purchase Invoice once from the Desk and once from the
+  phone and compare `po_detail` and `purchase_order` on the rows (they must match). **Loud** if a name moves (the call
+  fails); **silent** if the Desk's amend starts clearing other fields than the three above (compare as just
+  described).
 - **Tests:** `tests/test_app_approvals.py`, `tests/test_notification_service.py` (offline; Frappe's side only on the
   test site).
 

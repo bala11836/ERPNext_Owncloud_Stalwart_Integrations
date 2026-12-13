@@ -31,6 +31,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.Inbox
 import com.example.erp.core.Lead
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
@@ -50,6 +51,8 @@ import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
 import com.example.erp.core.Zones
 import com.example.erp.core.SignedDecision
+import com.example.erp.core.PendingTeamRequest
+import com.example.erp.core.TeamDecisions
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -98,11 +101,29 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
      * rest could. The bar's number is this list's size (walk R2).
      */
     fun list(): Pair<List<WaitingItem>?, Boolean> {
-        val items = waiting()
+        val read = waiting()
         // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
-        val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        val hr = if (read != null && read.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        // R8 (T3): `waiting` does not list team requests: those this person decides are added; unreadable, the whole
+        // list is unreadable (W1: never shorter).
+        val team = read?.let { teamRequests() }
+        val items = read?.let { r -> team?.let { TeamDecisions.merge(r, TeamDecisions.waiting(it)) } }
         return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
+
+    /**
+     * R8 (T1, T2): the team requests waiting that this person may see (`team_requests`, Pending); null when they could not
+     * be read. A server without the call (404): none.
+     */
+    fun teamRequests(): List<PendingTeamRequest>? {
+        val reply = reader.call(TeamDecisions.LIST, emptyMap(), UUID.randomUUID().toString())
+        if (reply is Reply.Answer && reply.status == 404) return emptyList()
+        return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { TeamDecisions.rows(ServerAttendance.nested(it["value"])) }
+    }
+
+    /** R8 (T6): one team request decision (signed, SD1), and the refusal's `code` when the server gave one. */
+    fun teamDecide(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =
+        saver.save(id, "Team request", TeamDecisions.DECIDE, args) to codes.take(id)
 
     /**
      * PP1 (P183): the approvals pressed on a computer and sent to this phone; null when the answer could not be read.
@@ -454,6 +475,8 @@ private fun ItemView(
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above, onSending)
+    // R8: a team request has its own page (core TeamDecisions).
+    if (TeamDecisions.isTeam(item)) return TeamRequestPage(server, item, sign, sending, onSending, onBack, onDecided, onCheckIn, onSignOut)
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }
@@ -604,7 +627,15 @@ private fun ItemView(
                     held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
                     why != null -> {
                         Notice(StatusKind.INFO, why)
-                        web?.invoke()
+                        // R10 (MD, 13 Dec): never the web: read again. HR's row comes with the list: back to it, read anew.
+                        MainButton("Read it again", {
+                            if (item.reason == Approvals.HR_REASON) {
+                                onDecided()
+                                onBack()
+                            } else {
+                                pageVersion++
+                            }
+                        })
                     }
                     // b34: shown from the kept copy: decisions need a connection; nothing is sent.
                     asOf != null -> Notice(StatusKind.NONE, if (hrReason) HR_NOT_READ_DECIDE else NEEDS_CONNECTION_DECIDE)
@@ -647,3 +678,130 @@ private fun ItemView(
 
 /** b34: an Inbox row from the copy while HR's part of the live list could not be read: nothing is decided on it. */
 internal const val HR_NOT_READ_DECIDE = "Nothing can be decided until HR's part of the list is read again."
+
+/**
+ * R8: one team request (core `TeamDecisions`, T4 to T8): read again by its name, the worker and both teams shown, and
+ * exactly the server's decision (`can_decide`), signed with the fingerprint. Only on a live read: a kept copy decides
+ * nothing. Never the web.
+ */
+@Composable
+private fun TeamRequestPage(
+    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, sending: Boolean, onSending: (Boolean) -> Unit,
+    onBack: () -> Unit, onDecided: () -> Unit, onCheckIn: (() -> Unit)?, onSignOut: (() -> Unit)?,
+) {
+    val scope = rememberCoroutineScope()
+    var readCount by remember(item.mark) { mutableIntStateOf(0) }
+    var loaded by remember(item.mark) { mutableStateOf(false) }
+    // The list as read (null: unreadable), the copy's time when it came from the phone, and the sites' names.
+    var rows by remember(item.mark) { mutableStateOf<List<PendingTeamRequest>?>(null) }
+    var asOf by remember(item.mark) { mutableStateOf<Long?>(null) }
+    var sites by remember(item.mark) { mutableStateOf(emptyList<TeamSite>()) }
+    var asking by remember(item.mark) { mutableStateOf(false) }
+    var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
+    var remark by remember(item.mark) { mutableStateOf("") }
+    var said by remember(item.mark) { mutableStateOf<Pair<Boolean, Said>?>(null) }
+    var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
+    var confirm by remember(item.mark) { mutableStateOf(false) }
+    val shown = remember(item.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(item.mark) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } }
+    val back = { if (!sending) onBack() }
+    BackHandler(onBack = back)
+    LaunchedEffect(item.mark, readCount) {
+        loaded = false
+        val kept = OfflineReads.read({ it != null }) { server.teamRequests() }
+        rows = kept.value
+        asOf = kept.asOf
+        loaded = true
+    }
+    LaunchedEffect(item.mark, readCount) { sites = OfflineReads.read({ it.isNotEmpty() }) { server.sites() }.value }
+    val request = rows?.firstOrNull { it.name == item.name }
+    // "I have looked" belongs to one version of one request.
+    var seen by remember(item.mark, request?.version) { mutableStateOf(false) }
+    val siteLabel = request?.site?.let { name -> sites.firstOrNull { it.name == name }?.label ?: name }
+
+    fun decide(approve: Boolean) {
+        val r = request ?: return
+        if (asking || sending || asOf != null || !r.canDecide) return
+        TeamDecisions.remarkProblem(remark)?.let { trouble = it; return }
+        trouble = null
+        asking = true
+        sign(TeamDecisions.question(approve, r, siteLabel, remark)) { signed, why ->
+            if (!shown.get()) return@sign
+            asking = false
+            if (!signed) {
+                trouble = why
+                return@sign
+            }
+            val key = TeamDecisions.idKey(approve, r, remark)
+            val id = InboxIds.of(key)
+            val args = TeamDecisions.args(approve, r, remark, id) ?: return@sign
+            onSending(true)
+            scope.launch {
+                try {
+                    val (result, code) = withContext(Dispatchers.IO) { server.teamDecide(id, args) }
+                    val answer = TeamDecisions.said(approve, result, code)
+                    if (!answer.keepId) InboxIds.forget(key)
+                    step = OtherApprovals.next(code).takeIf { !answer.done }
+                    said = approve to answer
+                    if (answer.done || answer.reread) onDecided()
+                } finally {
+                    onSending(false)
+                }
+            }
+        }
+    }
+
+    if (confirm && onSignOut != null) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
+    InboxPage {
+        TopBar(onBack = back)
+        Text(request?.let(TeamDecisions::heading) ?: TeamDecisions.HEADING, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        val answer = said
+        when {
+            answer != null -> {
+                val (approve, words) = answer
+                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+                when (step) {
+                    ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
+                    ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
+                    null -> Unit
+                }
+                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(approve) })
+                if (words.lookAgain || words.reread) MainButton("Look at it again", { said = null; seen = false; trouble = null; readCount++ })
+                OutlineButton("Back to the list", back)
+            }
+            !loaded -> Status(StatusKind.WAIT, "Reading the team request.")
+            rows == null -> {
+                AutoRecover(true) { readCount++ }
+                Notice(StatusKind.NONE, "${TeamDecisions.NOT_READ} ${Recovery.BY_ITSELF}")
+                QuietRetry { readCount++ }
+            }
+            request == null -> {
+                Notice(StatusKind.INFO, TeamDecisions.GONE)
+                OutlineButton("Back to the list", { onDecided(); onBack() })
+            }
+            else -> KeptCopy(asOf, { readCount++ }) {
+                Text(Inbox.short(request.employeeName), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                Panel { for (line in TeamDecisions.lines(request, siteLabel)) Text(line, style = MaterialTheme.typography.bodyLarge) }
+                val held = heldDecision(setOf(TeamDecisions.DECIDE), request.name)
+                when {
+                    sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
+                    held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
+                    asOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_DECIDE)
+                    !request.canDecide || request.version == null -> {
+                        Notice(StatusKind.INFO, TeamDecisions.NOTHING_FOR_YOU)
+                        MainButton("Read it again", { readCount++ })
+                    }
+                    else -> {
+                        trouble?.let { Notice(StatusKind.WARN, it) }
+                        ReasonField(remark, { remark = it.take(Attendance.MAX_REMARKS + 1) }, "Remarks (optional)")
+                        SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, { seen = it })
+                        if (seen) {
+                            MainButton("Approve with your fingerprint", { decide(true) })
+                            OutlineButton("Reject with your fingerprint", { decide(false) }, danger = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -339,7 +339,7 @@ class OfflineCopiesScreensTest {
         canConfirm = false
         connected = true
         tap("Try again")
-        shown("You cannot decide this one here.")
+        shown(com.example.erp.core.Approvals.NOTHING_FOR_YOU)
         absent(NEEDS_CONNECTION_DECIDE)
         absent("with your fingerprint")
         absent("I have looked at everything above")

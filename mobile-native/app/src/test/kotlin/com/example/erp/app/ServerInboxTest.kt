@@ -195,9 +195,22 @@ class ServerInboxTest {
                 "outside_fence": 1, "checkout_only": false, "can_confirm": true, "revision": 2},
                 {"name": "FAE-10", "employee": "E10", "employee_name": "My Own Day", "site": "SITE-A", "state": "Submitted", "check_in_time": "2026-12-01 07:30:00",
                 "outside_fence": 1, "checkout_only": false, "can_confirm": false, "revision": 1}]"""))
+            // R8: team requests (null: a server without the call, 404: none).
+            com.example.erp.core.TeamDecisions.LIST -> teamReply ?: Reply.Answer(404)
             else -> Reply.Answer(404)
         }
     }
+
+    /** R8: `team_requests`' answer; null: 404. */
+    @Volatile
+    private var teamReply: Reply? = null
+
+    private fun teamRows(canDecide: Boolean) = Reply.Answer(200, fields = mapOf("value" to """[{"name": "FTR-1", "site": "SITE-A", "employee": "EMP-12", "employee_name": "Worker Twelve",
+        "department": "Civil", "kind": "Change", "new_department": null, "current_supervisor": "old@example.com", "current_supervisor_name": "Old Lead",
+        "new_supervisor": "new@example.com", "new_supervisor_name": "New Lead", "new_supervisor_role_word": "Supervisor", "machine_required": 0, "state": "Pending",
+        "remarks": "", "requested_by": "hr@example.com", "requested_by_name": "Hema", "requested_at": "2026-12-01 07:00:00", "revision": 3, "version": 3, "can_decide": $canDecide},
+        {"name": "FTR-2", "site": "SITE-A", "employee": "EMP-13", "employee_name": "Worker Thirteen", "kind": "Setup", "machine_required": 0, "state": "Pending",
+        "requested_at": "2026-12-01 07:10:00", "version": 1, "can_decide": false}]"""))
 
     /** Set: the server's answer to a decision waits until the test opens it. */
     @Volatile
@@ -329,6 +342,80 @@ class ServerInboxTest {
         tap("Read it again")
         waitFor("could not be read again")
         absent("No other requests")
+    }
+
+    /** R8: a team request this person decides is in Inbox, read again on its own page and decided with the fingerprint. */
+    @Test
+    fun r8_aTeamRequestIsDecidedInTheApp_signed_withItsVersion() {
+        teamReply = teamRows(canDecide = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        absent("Worker Thirteen")
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("Team change to decide")
+        shown("Worker Twelve")
+        shown("Now in the team of: Old Lead")
+        shown("New team lead: New Lead (Supervisor)")
+        waitFor("Site: Site A")
+        absent("web")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("Approved. The worker's team is set now")
+        assertEquals(com.example.erp.core.TeamDecisions.DECIDE, sent[0].method)
+        assertEquals("FTR-1", sent[0].args["name"])
+        assertEquals("Approve", sent[0].args["decision"])
+        assertEquals("3", sent[0].args["version"])
+        assertEquals("Approve team change: Worker Twelve, Site A, new team lead New Lead (Supervisor)", signed.last())
+    }
+
+    /** R8 (T4): read again on its page, the server gives no decision now: plain words and Read it again, never the web. */
+    @Test
+    fun r8_aTeamRequestNoLongerMineSaysSoAndReadsAgain() {
+        teamReply = teamRows(canDecide = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        teamReply = teamRows(canDecide = false)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor(com.example.erp.core.TeamDecisions.NOTHING_FOR_YOU)
+        absent("web")
+        absent("with your fingerprint")
+        val before = read.count { it.method == com.example.erp.core.TeamDecisions.LIST }
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.TeamDecisions.LIST } > before }
+        assertEquals(0, sent.size)
+    }
+
+    /** R8 (T2, W1): team requests that cannot be read make the list unreadable, never shorter. */
+    @Test
+    fun r8_unreadableTeamRequestsMakeTheListUnreadable() {
+        teamReply = Reply.Answer(200, fields = mapOf("value" to "not a list"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Nothing could be read")
+        absent("Attendance to approve")
+    }
+
+    /** R10: an entry the server gives this person no decision on: plain words and Read it again (a fresh `entry`), never the web. */
+    @Test
+    fun r10_noButtonsMeansPlainWordsAndAFreshRead() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "approval", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to approve")
+        tap("Attendance to approve")
+        waitFor(Approvals.NOTHING_FOR_YOU)
+        absent("on the web")
+        val before = read.count { it.method == Approvals.ENTRY }
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.ENTRY } > before }
+        waitFor(Approvals.NOTHING_FOR_YOU)
     }
 
     /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */

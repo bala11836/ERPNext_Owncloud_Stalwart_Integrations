@@ -707,16 +707,30 @@ tap leads to a finished screen. This folder currently holds the foundation every
   check (`face_queue_pending` for each site where the person is `approver`: who took it and when, the shift, "Taken
   without signal.", the place's accuracy, the note, the face match; Reject with a reason; never a photo the person took).
   "Yes, it is <name>" (only with `can_approve`, never another worker) shows only when the admin's setting
-  `face_approve_on_phone` is yes (B69, default no; `FaceQueue` Q8), under "The photo is not shown in the app. Check it
-  on a computer before you approve." (NP-9). With it off the page says "Approving here comes later, when the app can
-  show the photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
+  `face_approve_on_phone` is yes (B69, default no; `FaceQueue` Q8), once the photo was seen in the app. With it off the
+  page says "Your company's admin has switched off approving face photos. You can reject this photo; the supervisor
+  then marks the worker again." (the server refuses an approval from any device then). Each decision is signed with the
   fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
   back to the list read again with its sentence. **S10 (b99, P217; `FaceQueue` Q9 to Q11):** a row with `has_photo`
   offers "See photo" (switch on, a waiting photo the person did not take): `face_queue_photo` (GET) is read into memory
   only (never a file, never an alert, the screen kept off screenshots) and goes with the page (back, lock, sign-out);
   "Yes, it is <name>" is enabled only after the photo was opened on that page ("Open the photo first, then approve.",
-  also the server's `photo_not_seen`); `limit_reached` and `no_photo` are said in plain words. An older server's row
-  keeps "Open the photo on the web". **Not yet:** Inbox rows that open it (NP-7), who registered the face (NP-8).
+  also the server's `photo_not_seen`); `limit_reached` and `no_photo` are said in plain words. R19 (b114, MD 13 Dec:
+  no web pointer): every row's photo is streamed this way, an older row's (`photo` without `has_photo`) too.
+  **Not yet:** Inbox rows that open it (NP-7), who registered the face (NP-8).
+- **Team requests** (b114, R8; `core` `TeamDecisions` T1 to T8, the page in `ServerInbox.kt`): a worker's first team or a
+  change of team, asked by the HR Exec, the HR Head or the admin, is decided in the app by whom the approval screen
+  names. The server's `waiting` does not list them, so every reading of Inbox's list also reads `team_requests` and
+  adds the rows with `can_decide` ("Team request to decide"); unreadable, the whole list is unreadable (never shorter).
+  The page reads the request again by its name: worker, site, department (and a new one), the team now and the new
+  team lead, who asked and when, remarks; then "I have looked at everything above", an optional remark and Approve or
+  Reject, signed with the fingerprint (SD1) with the `version` seen and one request ID; `changed`, `own_request`,
+  `already_decided` and the rest in plain words. No decision for this person now: "Nothing here is yours to decide
+  now ..." and "Read it again". Never the web. **Server need:** `waiting` (and alerts) for team requests.
+- **No web pointer where the server gives no button** (b114, R10, R16, R14): an attendance entry read again with no
+  decision for this person, an HR row not theirs and a sign-up request without actions say so in plain words with
+  "Read it again" (a fresh `entry` or `detail`); the whole-sheet page says when the 200 sent may not be the whole sheet
+  ("Decide these, then read the sheet again for the rest."). **Server need:** paging for `approvals`.
 - **Kept signed decisions on every decision page** (b99, `SignedDecision` SD13): Faces to check, Presence,
   Exceptions, the Inbox's attendance decisions and the sign-up requests say "Approval saved on the phone. It will send
   by itself." with no button while the outbox still keeps that document's signed decision, as the approval page does.

@@ -395,7 +395,8 @@ private fun ItemView(
         }
         item.sentByMe -> Notice(StatusKind.INFO, "You sent this. Someone else must decide it.")
         Inbox.amountUnreadable(item) -> Notice(StatusKind.BAD, "The amount is missing or cannot be read on this phone, so nothing can be decided here. Open it on the web.")
-        Inbox.workersMissing(item) -> Notice(StatusKind.BAD, "The workers of this sheet are not here, so nothing can be decided. Open it on the web.")
+        // R14 (MD, 13 Dec): the whole sheet is read before Approve; never a web pointer.
+        Inbox.workersMissing(item) -> Notice(StatusKind.BAD, Inbox.WORKERS_NOT_READ)
         !online -> Notice(StatusKind.NONE, "Needs a connection. Nothing can be decided now.")
         // An attendance sheet is reviewed worker by worker.
         Reviews.applies(item) -> ReviewPart(item, seen, trouble, onSeen, onReview, onDelegate = onDelegate, onRemind = onRemind, remindHours = remindHours)

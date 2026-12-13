@@ -110,6 +110,12 @@ class SignupStore(context: Context) {
 
         /** b109: the ID of this person's enrolled sign-in key, or null: the one record [AppKey] may sign documents with. */
         fun enrolledKey(context: Context): ByteArray? = SignupStore(context).let { if (it.enrolled) it.keyId else null }
+
+        /**
+         * b109: the key records the start's clean-up ([AppKey.keepOnly]) keeps: the enrolled key, and the key the sign-up
+         * names but has not marked taken (a stop between its confirmation and `taken`: repaired by the next `status`).
+         */
+        fun keysToKeep(context: Context): List<ByteArray> = listOfNotNull(enrolledKey(context), SignupStore(context).keyId)
     }
 }
 
@@ -275,7 +281,7 @@ class SignupDesk internal constructor(
     private var approvedPolls = 0
     private var polling = false
 
-    /** b109: the request whose `status` [startOver] asked before giving up a key made for it (memory only). */
+    /** b109: the request whose `status` answered (Got or Refused): only then may [startOver] give up a key made for it (memory only). */
     private var checkedBefore: String? = null
 
     /** The install ID, or null (and the trouble said) when the phone could not keep it. */
@@ -522,6 +528,8 @@ class SignupDesk internal constructor(
             main {
                 polling = false
                 if (record?.signupId != asked.signupId || enrolling) return@main
+                // b109: the service answered for this request, so a key made for it may be given up at the next Start again.
+                if (answer is SignupAnswer.Got || answer is SignupAnswer.Refused) checkedBefore = asked.signupId
                 pollMs = Signup.nextPollMs(answer)
                 when (answer) {
                     is SignupAnswer.Got -> got(answer, keys)
@@ -674,7 +682,8 @@ class SignupDesk internal constructor(
         // the next tap, once that request was checked, gives it up.
         val open = record
         if (!store.enrolled && store.name != null && open != null && !open.state.closed && checkedBefore != open.signupId) {
-            checkedBefore = open.signupId
+            trouble = null
+            words = CHECKING
             poll(keys)
             return
         }

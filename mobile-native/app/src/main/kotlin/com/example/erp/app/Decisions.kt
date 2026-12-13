@@ -110,6 +110,8 @@ internal fun askDecision(
     question: (title: String, signature: java.security.Signature, done: (LockResult) -> Unit, onMatch: (java.security.Signature) -> LockResult) -> () -> Unit,
     decisions: Decisions,
     answer: (LockResult) -> Unit,
+    /** b109: what a phone without an enrolled key says: [NO_KEY_DECISION] for an approval screen, else [NO_KEY_ACTION]. */
+    noKey: String = NO_KEY_DECISION,
 ): () -> Unit {
     var close: () -> Unit = {}
     var opened = false
@@ -120,7 +122,7 @@ internal fun askDecision(
                 decisions.arm(outcome.value, what)
                 answer(LockResult.Confirmed)
             }
-            outcome is KeyOutcome.Gone && !opened -> answer(LockResult.Trouble(NO_KEY_DECISION))
+            outcome is KeyOutcome.Gone && !opened -> answer(LockResult.Trouble(noKey))
             outcome is KeyOutcome.Cancelled -> answer(LockResult.Cancelled)
             outcome is KeyOutcome.Trouble -> answer(LockResult.Trouble(outcome.sentence))
             else -> answer(LockResult.Erased)
@@ -131,6 +133,9 @@ internal fun askDecision(
 
 /** b109: a decision on a phone without the person's enrolled sign-in key: refused at the phone, nothing sent. */
 internal const val NO_KEY_DECISION = "This phone does not hold your sign-in key, so it cannot approve. Nothing was sent. $NO_KEY_WAY"
+
+/** b109: the same for a signed step that is not an approval (sign out other devices, a phone's or a zone's step). */
+internal const val NO_KEY_ACTION = "This phone does not hold your sign-in key, so it cannot do this. Nothing was sent. $NO_KEY_WAY"
 
 /** SD6: the outbox still keeps the signed decision of request ID [id] (read only: it sends by itself). */
 internal fun keptDecision(context: android.content.Context, id: String): Boolean = OutboxStore.of(context).decisionHeader(id) != null

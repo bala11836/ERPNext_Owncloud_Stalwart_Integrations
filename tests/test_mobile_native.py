@@ -319,9 +319,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.PRESENCE) {\n        state.presence?.let { PresenceScreen(it, decide, onLeave = { onTool(null) }, open = incident) }', frame)
         self.assertIn('(it != Tool.PRESENCE || state.presence != null)', frame)
         # The kill switch (P183): only with the server's part, never a stand-in.
-        self.assertIn('if (tool == Tool.SESSIONS) {\n        state.sessions?.let { SessionsScreen(it, decide, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.SESSIONS) {\n        state.sessions?.let { SessionsScreen(it, act, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }', frame)
         # Verify my number (P184): only with the server's part, never a stand-in; the app never sends the SMS itself.
-        self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, decide, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, act, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it != Tool.NUMBER || state.numberCheck != null)', frame)
         # Files (Drive door A): only with the server's part, never a stand-in.
         self.assertIn('if (tool == Tool.FILES) {\n        state.files?.let { FilesScreen(it, onLeave = { onTool(null) }', frame)
@@ -329,11 +329,11 @@ class MobileNativeTests(unittest.TestCase):
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, decide, onLeave = { onTool(null) }) }', frame)
         # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
-        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, decide, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }) }', frame)
         self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         # Site zones (P215, b86): only with the server's part for the admin or a project manager, never a stand-in.
-        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, decide, onLeave = { onTool(null) }, walk = state.walk) }', frame)
+        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk) }', frame)
         self.assertIn('if (tool == Tool.WALK) {\n        state.walk?.let { WalkInvitesScreen(it, rememberPhoneSenses().place, onLeave = { onTool(null) }) }', frame)
         self.assertIn('zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         zones_screen = (KOTLIN / 'ZonesScreen.kt').read_text(encoding='utf-8')
@@ -1166,8 +1166,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('open { result -> if (answered.compareAndSet(false, true)) done(result) }', once)
         self.assertIn('if (erasing() || !answered.compareAndSet(false, true)) throw e', once)
         # b97: every question, the app key's too, goes through the one guard (`guarded`).
-        signing = main.split('private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) =')[1].split('    /**\n     * b97: one question in which')[0]
-        self.assertIn('guarded({ answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) })', signing)
+        signing = main.split('private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit, noKey: String = NO_KEY_DECISION) =')[1].split('    /**\n     * b97: one question in which')[0]
+        self.assertIn('guarded({ answer -> if (decision) decisionQuestion(what, answer, noKey) else lock.confirm(this, what, answer) })', signing)
         self.assertIn('guarded({ answer ->\n            askSigned(', main)
         self.assertEqual(main.count('askOnce(open = '), 1)
         # Opus recheck: the signed check-in, the site walk and the late saves ask through keySigned, handed to the screens.
@@ -1185,8 +1185,12 @@ class MobileNativeTests(unittest.TestCase):
         question = decisions.split('internal fun askDecision(')[1].split('\n}\n')[0]
         self.assertIn('decisions.arm(outcome.value, what)', question)
         # b109: without an enrolled app key a decision stops at the phone; the lock's question is never opened.
-        self.assertIn('outcome is KeyOutcome.Gone && !opened -> answer(LockResult.Trouble(NO_KEY_DECISION))', question)
+        self.assertIn('outcome is KeyOutcome.Gone && !opened -> answer(LockResult.Trouble(noKey))', question)
         self.assertNotIn('lockQuestion', question)
+        # b109: the start's clean-up keeps exactly the sign-up's keep list (the enrolled key and the key being made).
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        on_create = main.split('override fun onCreate(')[1].split('setContent {')[0]
+        self.assertIn('appKey.keepOnly(SignupStore.keysToKeep(this))', on_create)
         self.assertIn('notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing }', signing)
         self.assertIn('if (asking) FingerprintQuestion.close = close', signing)
         self.assertIn('FingerprintQuestion.left(asking)', page)

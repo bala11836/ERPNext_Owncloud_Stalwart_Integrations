@@ -945,6 +945,24 @@ class SignUpTest {
         assertFalse(desk.newKey)
     }
 
+    /** b109: Start again while `status` gives no answer: "Checking..." each time, and the made key is never given up. */
+    @Test
+    fun b109_startAgainWithoutAStatusAnswerGivesNothingUp() {
+        promptFails = 1
+        approve()
+        val id = SignupStore(app).keyId!!
+        keys.confirmed(id)
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        server.route = { if (it.path == "/api/method/${Signup.STATUS}") Answer(502, "<html>Bad gateway</html>") else erp(it) }
+        desk.startOver(keys)
+        assertEquals(SignupDesk.CHECKING, desk.words)
+        desk.startOver(keys)
+        assertEquals(SignupDesk.CHECKING, desk.words)
+        assertTrue("nothing given up", keys.givenUp.isEmpty())
+        assertArrayEquals("the name stays", id, SignupStore(app).keyId)
+        assertFalse(desk.form)
+    }
+
     /** b109: a key whose record cannot be removed keeps its name; the next tap tries again and only then forgets it. */
     @Test
     fun b109_aFailedGiveUpKeepsTheNameAndTriesAgain() {

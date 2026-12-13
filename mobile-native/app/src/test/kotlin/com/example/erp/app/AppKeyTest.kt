@@ -432,6 +432,30 @@ class AppKeyTest {
         assertTrue("nothing left to give up: done", key.giveUp(made.credentialId))
     }
 
+    /**
+     * b109: the keep list of the start's clean-up (`SignupStore.keysToKeep`), in the state of an app killed between
+     * the key's confirmation and `taken`: the name kept, `enrolled` false, the record confirmed: kept, not given up.
+     */
+    @Test
+    fun b109_aKeyKilledBetweenConfirmedAndTakenIsKeptAtStart() {
+        val store = SignupStore(app)
+        store.forget()
+        try {
+            val made = (make() as KeyOutcome.Done).value
+            store.making("a@example.com", made.credentialId)
+            assertTrue(key.confirmed(made.credentialId))
+            assertFalse(store.enrolled)
+            assertEquals(0, key.keepOnly(SignupStore.keysToKeep(app)))
+            assertTrue(WebAuthn.b64url(made.credentialId) in records())
+            store.taken()
+            assertEquals(0, key.keepOnly(SignupStore.keysToKeep(app)))
+            store.forget()
+            assertEquals("nothing named any more: given up", 1, key.keepOnly(SignupStore.keysToKeep(app)))
+        } finally {
+            store.forget()
+        }
+    }
+
     /** b109: a record that cannot be removed: giveUp says so (false) and the key stays, for the caller to try again. */
     @Test
     fun b109_aGiveUpThatCannotRemoveTheRecordSaysSo() {
@@ -554,7 +578,7 @@ class AppKeyTest {
     private class Asked(val result: KeyOutcome<AppKey.Armed>, val opens: Boolean, val inside: LockResult? = null)
 
     /** Runs [askDecision] with the key's answer [asked]; what the person was asked and told. */
-    private fun decide(asked: Asked, decisions: Decisions = Decisions()): Triple<List<String>, List<LockResult>, Decisions> {
+    private fun decide(asked: Asked, decisions: Decisions = Decisions(), noKey: String = NO_KEY_DECISION): Triple<List<String>, List<LockResult>, Decisions> {
         val questions = mutableListOf<String>()
         val told = mutableListOf<LockResult>()
         askDecision(
@@ -562,7 +586,9 @@ class AppKeyTest {
             { ask, done -> if (asked.opens) ask(PhoneLock.CONFIRM, Signature.getInstance("SHA256withECDSA"), { done(asked.result) }) { LockResult.Confirmed } else done(asked.result) },
             { title, _, done, _ -> questions += "key: $title"; done(asked.inside ?: LockResult.Confirmed); {} },
             decisions,
-        ) { told += it }
+            answer = { told += it },
+            noKey = noKey,
+        )
         return Triple(questions, told, decisions)
     }
 
@@ -579,7 +605,12 @@ class AppKeyTest {
             assertEquals("no app key: no question at all", emptyList<String>(), questions)
             assertEquals(NO_KEY_DECISION, (told.single() as LockResult.Trouble).sentence)
             assertTrue(NO_KEY_DECISION.endsWith(NO_KEY_WAY))
+            assertTrue(NO_KEY_ACTION.endsWith(NO_KEY_WAY))
             assertNull("nothing armed", decisions.armedFor())
+        }
+        decide(Asked(KeyOutcome.Gone, opens = false), noKey = NO_KEY_ACTION).let { (questions, told, _) ->
+            assertEquals("b109: a step that is not an approval: its neutral words, no question", emptyList<String>(), questions)
+            assertEquals(NO_KEY_ACTION, (told.single() as LockResult.Trouble).sentence)
         }
         decide(Asked(KeyOutcome.Trouble(AppKey.MANY), opens = false)).let { (questions, told, _) ->
             assertEquals("the key's trouble: no second question", emptyList<String>(), questions)

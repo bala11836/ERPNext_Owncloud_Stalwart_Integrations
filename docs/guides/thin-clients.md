@@ -14,10 +14,18 @@ with the passkey on their own phone (QR code, Bluetooth nearness) and print to t
 | IT or the owner at a PC | setting a PC up from a stick (its TC_INSTALL drive inside Windows or Linux, or the stick's "Install on this PC") and removing it |
 | Owner | the go for a new image on the office's PCs; printers, browser rules and packages |
 
+**The Universal Client** (P235, owner, 13 December 2026): one image for every company. It carries no company; each PC
+asks for its company's server address and enrolment code (or reads the QR code) at its first start, then works as
+below. Section 8 has its workflow, rules and code.
+
 *Status: the stick and the desktop option are built and tried in a virtual PC on the test VM; no real office PC runs
 them yet. **Network boot was built and tried out, then retired on 7 December 2026** (section 4).*
 
 ## 2. Setting it up from scratch
+
+*With the Universal Client (P235) the image profile is ours and the same for every company (`"universal": true`); the
+company's values below go into the company's settings profile only, which `sign_settings.py` signs together with the
+enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" have the steps.*
 
 1. **Private profile:** copy `integrations/thinclient/profile.example.json` into the operations repository's
    deployment profiles and fill in:
@@ -41,6 +49,8 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 
 ## 3. The workflow
 
+- **The first start of a Universal Client** (P235): the PC asks for the company's server address and enrolment code,
+  or reads the QR code from the company's sheet; then it shows its approval code (section 8).
 - **Every morning:** a person switches the PC on. In under a minute the Desk is on the screen. They sign in with the
   passkey on their phone: the PC shows a QR code, the phone scans it and must be near (Bluetooth).
 - **During the day:** only the browser exists. Closing it (Alt+F4) opens a fresh, empty one. Pages outside the
@@ -607,9 +617,12 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 ## 6. SOPs and related guides
 
 - SOP: [thin-client image](../sop/thin-client-image.md) (build, try, roll out, roll back, a PC that will not start).
+- SOP: [Enrolling a company's thin clients](../sop/thin-client-enrolment.md) (P235: the company's code and sheet, a PC's
+  first start, the refusals).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
-  P218 (the stick as the one download and installer), P226 (a new stick from a thin client).
+  P218 (the stick as the one download and installer), P226 (a new stick from a thin client), P235 (the Universal
+  Client).
 
 ## 7. The Web app (P219, thin-client side)
 
@@ -746,3 +759,123 @@ clients: sway's renderer on their graphics (the virtual PC uses the processor), 
 
 Tests: `tests/test_thinclient_web.py`, `tests/test_thinclient_sway.py`; the Desk's side `tests/test_desk_web_app.py`.
 
+## 8. The Universal Client: one image for every company (P235)
+
+The owner, 13 December 2026: one thin-client image for every company, enrolled at its first start, built "along with"
+the single update; its name is **Universal Client** ("no, lets call it Universal Client").
+
+### Workflow
+
+- **Our side, once per release:** the operator builds one image with the Universal profile (`"universal": true`,
+  our update keys only) and publishes it as every company's update. Nothing in the image names a company.
+- **The company's side, once:** the company's administrator signs the company's settings as before
+  (`sign_settings.py`, SOP "The signed settings file"). The same run now also signs the company's **enrolment bundle**
+  (`enrol.json`) and prints the company's **enrolment code**; both are published with the settings. The run writes the
+  sheet (`enrolment.txt`, and `enrol-qr.svg` with zxing-cpp installed) that the person setting up PCs uses.
+- **A new PC (or a new stick):** IT, or anyone at the PC, starts it. After the start screen (our neutral look) and, on
+  a PC without a cable, the Wi-Fi page, it shows **"Set up this Universal Client"**. They type the company's server
+  address and the enrolment code from the sheet, or hold the sheet's QR code in front of a USB camera. The PC checks
+  the code, fetches the company's bundle, keeps it, shows "This PC now belongs to <company>", gets the company's
+  settings and logo, and then shows the **approval code** as any new thin client does. An administrator approves it
+  (unchanged). Steps: SOP [Enrolling a company's thin clients](../sop/thin-client-enrolment.md).
+- **Every later start:** nothing to do. The PC reads its enrolment from its vault before its settings.
+- **A PC already in use (built for its company) that updates to the Universal Client:** nothing to do. At the first
+  start of the new version it takes its company from the system it updated from, and it never shows the enrolment.
+- **Moving a PC to another company:** erase it (P233, "Erase this PC and install the thin client only", or a new stick)
+  and enrol it again. A PC that belongs to a company refuses another enrolment.
+- **When it goes wrong:** the page names the reason (below); the SOP's table says what to do.
+
+### Logic
+
+- **The image carries no company** (owner, 13 December 2026). No settings address or key, Desk, hosts, printers,
+  private-network server, update address, logo or name; the Universal profile check refuses each of them. Our own keys
+  (Unformat) sign the system and its updates, the same for every company. The neutral look is Unformat's public
+  branding (`default-logo.svg`); the boot menu says "Universal Client". *Replaces, for the Universal Client,* "The image
+  holds no operational values" (P194), where the settings address and key were built in, and "The deployment's own
+  logo is built into the image" (10 December 2026). An image built for one company (`"universal": false`) stays
+  possible and never enrols.
+- **The browser is locked down before enrolment:** the image carries the settings' own defaults (no Desk, every page
+  blocked but the start, Wi-Fi, approval and enrolment pages), so an unenrolled PC opens nothing else.
+- **The code proves the company's key; the key proves the bundle** (design, P235). The enrolment code is the
+  fingerprint of the company's settings keyring (the key in use and its P222 spare): 23 Crockford base32 characters of
+  a SHA-256 (115 bits) and one check character, shown as six groups of four. The bundle is signed with that key. The
+  PC accepts a bundle only when the keyring in it has the code's fingerprint and the signature checks with that
+  keyring. So a wrong server, a server that is not the company's, a tampered bundle and another company's bundle are
+  all refused, and nothing in the bundle has to be trusted on its own. The fetch is over https as well, but the code is
+  the proof. *Why not a code that only names the server:* then whoever answers at that address (a wrong DNS answer, a
+  hijacked server) would choose the PC's key. *Why not our signature on each company's bundle:* every company's
+  enrolment would then wait for us; the company's own key is the one its settings already use.
+- **The code is not a secret.** It says which key to trust, nothing more; joining the company's network still needs an
+  administrator's approval. It may be printed and pinned up. It changes only when the company's settings key changes.
+- **Kept like the rest of the saved state:** in the vault, sealed to the PC's TPM 2.0 and to what started it (P224), or
+  bound to its hardware fingerprint without a TPM; checked again (code and signature) at every start. A bundle changed
+  where it is kept is not used, and the PC asks to enrol again. On a stick made before the vault it is on TC_DATA, as
+  that stick's node state is. A weak PC (P227) keeps no vault, so it keeps the enrolment in memory and asks again at
+  every start, as it asks for an approval at every start; the page fills in the server address it last used.
+- **The trust split** (owner's brief): the system and its updates are checked against our keys, as before; the
+  settings against the company's key from the enrolment. The bundle's private-network server and update address stand
+  in only while the signed settings leave them empty; the signed settings (signed by the same key) always win.
+- **One company per device** (owner, 13 December 2026). A PC that holds an enrolment refuses another (`enrolled`);
+  moving it means erasing it (P233) and enrolling again. A new vault (the stick moved to another PC, a changed Secure
+  Boot state that the seal does not survive) starts empty, so that PC enrols again, as it is approved again. Enrolling
+  removes the earlier company's last settings copy and logo from TC_DATA.
+- **Existing sticks and PCs move over by update** (owner, 13 December 2026). The new version's first start reads the
+  other slot (the company-built system it updated from), takes its settings address, key and built-in logo, and keeps
+  them as the enrolment, only when that system passes the signed-list check every start makes (`tc-verify-slot`:
+  `verified`). The old system is not changed. A slot that is not verified (a stick written before P221 that never
+  fetched its list) is not taken: such a PC asks to enrol once.
+- **Branding:** neutral (ours) until enrolment; then the company's logo from the bundle as the start screen's built-in
+  logo, and the logo the signed settings name once they arrive (as before).
+- **The QR code** is read by zxing-cpp (Debian 13's `zxing-cpp-tools`, Apache-2.0): Chromium shows the USB camera on
+  the enrolment page (the only page allowed the camera without asking) and sends a frame a second to the page's own
+  program, which runs `ZXingReader`. The same package's `ZXingWriter` draws the sheet's QR code. Without a camera the
+  page is typing only.
+
+### Code
+
+| What | Where |
+|:--|:--|
+| The code, the server address, the QR text, the bundle's checks, keeping it, what it becomes on the PC, migration | `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcenrol.py` |
+| At start (`start`), the page (`serve`, 127.0.0.1:8768), `status` | `rootfs/usr/local/sbin/thinclient-enrol`, `thinclient-enrol.service` (before the settings), `thinclient-enrol-page.service` |
+| The start page and the Wi-Fi page lead to the enrolment page | `rootfs/usr/share/thinclient/pages/start.html` (`enrol-needed.js`), `thinclient-wifi` (`desk_url`) |
+| The kiosk may open the page; only it gets the camera | `tcsettings.chromium_policy` (`URLAllowlist`, `VideoCaptureAllowedUrls`) |
+| The bundle's servers stand in for empty settings | `thinclient-settings` (`load`), `tcenrol.fill_settings` |
+| The Universal profile; the image's defaults; `zxing-cpp-tools` | `thinclient.py` (`universal`, `universal_errors`, `rootfs_files`, `CORE_PACKAGES`) |
+| The bundle and the code from the company's profile | `sign_settings.py` (`enrolment`, `write_sheet`, `check_bundle_signature`, `--show-enrolment`, `--enrol-server`) |
+| The server serves `enrol.json` and its signature | `integrations/headscale/settings-nginx.conf` |
+
+**Refusals** (`tcenrol.REFUSALS`; the page shows the text, the log names the code):
+
+| Code | The person sees | What to do |
+|:--|:--|:--|
+| `code-format` | The enrolment code has 24 letters and digits. | Type the whole code (dashes and spaces may be left out). |
+| `code-typo` | The enrolment code has a typing mistake. | Check each character against the sheet. Nothing was fetched. |
+| `server` | The server address is not a plain address. | Type only the address, such as `vpn.example.com`. |
+| `unreachable` | The server could not be reached. | Check the network (cable or Wi-Fi) and the address. |
+| `not-found` | This server has no enrolment for thin clients. | The address is wrong, or the company has not published `enrol.json` (SOP, step 1). |
+| `too-large`, `bad-bundle` | The server sent an enrolment this device cannot read. | The company's administrator signs and publishes it again with the current tool. |
+| `code-mismatch` | The code does not belong to this server's company. | The code or the address is wrong (or the server is not the company's). |
+| `bad-signature` | The server's enrolment is not signed by the company's key. | Tell the company's administrator: the published bundle was changed or signed with another key. |
+| `bad-logo` | The company's logo does not match its enrolment. | The company's administrator publishes the bundle and the logo together again. |
+| `enrolled` | This device already belongs to a company. | Erase it first (P233) to move it to another company. |
+| `no-place` | This device has nowhere to keep its enrolment. | Report it (support report): the vault could not be opened. |
+
+**Settings:** `universal` in the image profile (`false`; README). No new setting in the signed file: the code length,
+the address of the bundle (`/thinclient/settings/enrol.json`), the page's port (8768) and the limits (bundle 96 KB,
+logo 2 MB, camera frame 3 MB, fetch 20 seconds) are fixed in `tcenrol.py` and `thinclient-enrol`, because a company
+changing them would break its own enrolment.
+
+**Tests:** `tests/test_thinclient_enrol.py`.
+
+### Setup checklist
+
+1. The Universal image built and tried (SOP thin-client image), published as the update for every company.
+2. For each company: its settings profile with `settings.url`, `settings.keyring_b64` (and spare) and
+   `tailnet.login_server`; `sign_settings.py` run with the current tool; `enrol.json` and `enrol.json.sig` published
+   beside `settings.json`; the settings server's configuration with the `enrol.json` route (this pull request).
+3. The sheet printed for whoever sets up PCs (server address, code, QR code); the code checked once on one PC.
+4. One PC enrolled and approved end to end before the rest.
+
+### Tried in the virtual PC (13 December 2026)
+
+See the pull request and the private release record.

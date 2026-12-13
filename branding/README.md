@@ -42,6 +42,11 @@ client identity"); they belong in the private profile.
 
 The phone app's name is **UNformat ERP** and its app ID `in.unformat.erp` (owner, 28 November 2026, decision "The phone app is named "UNformat ERP""); both are in `brand.json`, and a deployment shipping the app as its own product replaces them through its brand settings. The native app (`mobile-native/`) does not read `brand.json` yet: its build takes the app ID from the `erpAppId` build property, and its icons follow in a later step of P85.
 
+**The thin client** (P235, owner, 13 December 2026): the one image for every company is named **Universal Client**
+(its boot entry and its first screen). Until a PC is enrolled it shows the Unformat logo
+(`integrations/thinclient/rootfs/usr/share/thinclient/pages/default-logo.svg`); after enrolment, the company's own
+logo from its enrolment and its signed settings. A company's logo never goes into the image or this repository.
+
 ## Tests
 
 `tests/test_branding.py`: the brand file is complete, the build copies are identical to this folder, the PNGs carry

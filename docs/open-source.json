@@ -1493,6 +1493,28 @@
       "note": "thin clients (P166): the virtual machine that tries each image on the test VM before a PC gets it (testing only, not shipped)"
     },
     {
+      "name": "zxing-cpp",
+      "repo": "https://github.com/zxing-cpp/zxing-cpp",
+      "licence": "Apache-2.0 (LICENSE file on the default branch, read 13 December 2026; Debian copyright file of 2.3.0-4 to read from the built image)",
+      "used_in": [
+        "thinclient",
+        "P235"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P235): reads the company's enrolment QR code from a USB camera frame (ZXingReader) and draws the enrolment sheet's QR code on the signing computer (ZXingWriter); the Debian 13 package zxing-cpp-tools 2.3.0-4 from the image's snapshot. Chosen over ZBar (decision log, 13 December 2026); OSV for Debian 13: none open, 13 December 2026"
+    },
+    {
+      "name": "ZBar",
+      "repo": "https://github.com/mchehab/zbar",
+      "licence": "LGPL-2.1-or-later",
+      "used_in": [
+        "thinclient",
+        "P235"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P235): considered 13 December 2026 as the QR reader and set aside for zxing-cpp: its Debian tools pull in ImageMagick, and OSV lists five Debian entries for it"
+    },
+    {
       "name": "FusionPBX",
       "repo": "https://github.com/fusionpbx/fusionpbx",
       "licence": "MPL-1.1",

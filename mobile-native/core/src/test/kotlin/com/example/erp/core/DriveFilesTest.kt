@@ -53,11 +53,11 @@ class DriveFilesTest {
     }
 
     @Test
-    fun df22AnAppToInstallOpensOnAComputerOnly() {
-        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("tool.apk", "application/vnd.android.package-archive")))
-        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("tool.APK"))) // by its ending, whatever Drive calls it
-        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("setup.bin", "application/vnd.android.package-archive")))
-        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("photo.apk", "image/png", image = true))) // never as a picture either
+    fun df22AnAppToInstallIsListedOnly() {
+        assertEquals(DriveView.NOT_SHOWN, DriveFiles.view(file("tool.apk", "application/vnd.android.package-archive")))
+        assertEquals(DriveView.NOT_SHOWN, DriveFiles.view(file("tool.APK"))) // by its ending, whatever Drive calls it
+        assertEquals(DriveView.NOT_SHOWN, DriveFiles.view(file("setup.bin", "application/vnd.android.package-archive")))
+        assertEquals(DriveView.NOT_SHOWN, DriveFiles.view(file("photo.apk", "image/png", image = true))) // never as a picture either
         assertEquals(DriveView.OTHER_APP, DriveFiles.view(file("bbs.xlsx", "application/vnd.ms-excel")))
     }
 
@@ -77,8 +77,11 @@ class DriveFilesTest {
 
     @Test
     fun df5TooLargeIsSaidBeforeAndAfterTheFetch() {
-        assertTrue(DriveFiles.details(details + ("too_large" to "true"))!!.tooLarge)
-        assertEquals("Too big to open on the phone. Open it on a computer.", DriveFiles.sentence("file_too_large"))
+        assertTrue(DriveFiles.details(details + ("too_large" to "true"))!!.refused)
+        assertEquals(DriveFiles.TOO_BIG, DriveFiles.sentence("file_too_large"))
+        // With parts, only `too_large_for_parts` refuses it (DF25).
+        assertFalse(DriveFiles.details(details + mapOf("too_large" to "true", "part_bytes" to "4194304", "too_large_for_parts" to "false"))!!.refused)
+        assertTrue(DriveFiles.details(details + mapOf("too_large" to "true", "part_bytes" to "4194304", "too_large_for_parts" to "true"))!!.refused)
     }
 
     @Test
@@ -125,9 +128,13 @@ class DriveFilesTest {
     }
 
     @Test
-    fun df11ASensitiveFileOfAnotherKindOpensOnAComputerOnly() {
-        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("bank statement.xlsx", "application/vnd.ms-excel", sensitive = true)))
-        assertTrue(DriveFiles.COMPUTER_ONLY.endsWith("Open it on a computer."))
+    fun df11ASensitiveFileOfAnotherKindIsNeverHandedOn() {
+        assertEquals(DriveView.NOT_SHOWN, DriveFiles.view(file("bank statement.xlsx", "application/vnd.ms-excel", sensitive = true)))
+        assertEquals(DriveFiles.PRIVATE_NOT_SHOWN, DriveFiles.notShown(file("bank statement.xlsx", "application/vnd.ms-excel", sensitive = true)))
+        assertEquals(DriveFiles.INSTALLABLE, DriveFiles.notShown(file("tool.apk")))
+        // R28 (MD, 13 Dec): no Drive sentence sends the person to the web or a computer.
+        for (s in listOf(DriveFiles.TOO_BIG, DriveFiles.NOT_SHOWN, DriveFiles.PRIVATE_NOT_SHOWN, DriveFiles.INSTALLABLE, DriveFiles.CANNOT_SHOW))
+            assertFalse(s, Regex("(?i)\\bweb\\b|computer").containsMatchIn(s))
     }
 
     @Test
@@ -229,5 +236,59 @@ class DriveFilesTest {
         // Indic names stay whole, joiners included.
         assertEquals("ನಕ್ಷೆ ಯೋಜನೆ.pdf", DriveFiles.cleanName("ನಕ್ಷೆ ಯೋಜನೆ.pdf"))
         assertEquals("क्‍ष.pdf", DriveFiles.cleanName("क्‍ष.pdf"))
+    }
+
+    @Test
+    fun df24PlainTextAndCsvAreShownInsideTheApp() {
+        assertEquals(DriveView.TEXT, DriveFiles.view(file("notes.txt", "text/plain")))
+        assertEquals(DriveView.TEXT, DriveFiles.view(file("salary.csv", "text/csv", sensitive = true)))
+        assertEquals(DriveView.NOT_SHOWN, DriveFiles.view(file("run.sh", "text/plain")))
+        assertFalse(DriveFiles.looksLikeText(byteArrayOf(0x4D, 0x5A, 0x00)))
+        assertTrue(DriveFiles.looksLikeText("a,b".toByteArray()))
+    }
+
+    private val parts = details + mapOf("size" to "10", "part_bytes" to "4", "too_large_for_parts" to "false")
+
+    @Test
+    fun df25APartIsTheOneAskedForOrDamaged() {
+        val file = DriveFiles.details(parts)!!
+        assertEquals(4L, file.partBytes)
+        assertEquals(mapOf("project" to "PROJ-1", "path" to "Site A/Drawings/plan.pdf", "start" to "8", "version" to "\"e1\""), DriveFiles.partArgs(file, 8))
+        assertEquals(4L, DriveFiles.partLength(file, 4))
+        assertEquals(2L, DriveFiles.partLength(file, 8)) // shorter at the end
+        val sha = "ab".repeat(32)
+        fun h(start: String? = "4", s: String? = sha, size: String? = "10", version: String? = "\"e1\"") = DriveFiles.PartHeaders(start, s, size, version, "SHA1:" + "c".repeat(40))
+        assertTrue(DriveFiles.goodPart(file, 4, h(), sha, 4))
+        assertFalse(DriveFiles.goodPart(file, 4, h(start = "0"), sha, 4))
+        assertFalse(DriveFiles.goodPart(file, 4, h(s = "cd".repeat(32)), sha, 4))
+        assertFalse(DriveFiles.goodPart(file, 4, h(s = null), sha, 4))
+        assertFalse(DriveFiles.goodPart(file, 4, h(size = "11"), sha, 4))
+        assertFalse(DriveFiles.goodPart(file, 4, h(version = "\"e2\""), sha, 4))
+        assertFalse(DriveFiles.goodPart(file, 4, h(), sha, 3))
+        assertEquals("c".repeat(40), DriveFiles.sha1("SHA1:" + "C".repeat(40) + " MD5:" + "d".repeat(32) + " ADLER32:01234567"))
+        assertNull(DriveFiles.sha1(""))
+        assertNull(DriveFiles.sha1("MD5:" + "d".repeat(32)))
+        // A damaged `details`: a part length that is no positive number.
+        assertNull(DriveFiles.details(parts + ("part_bytes" to "0")))
+        assertNull(DriveFiles.details(parts + ("too_large_for_parts" to "maybe")))
+    }
+
+    @Test
+    fun df26AndDf27WaitOrStartAgainByThemselves() {
+        assertEquals(DriveFiles.PartNext.WAIT, DriveFiles.afterRefusal(417, "rate_limited"))
+        assertEquals(DriveFiles.PartNext.WAIT, DriveFiles.afterRefusal(417, "drive_unavailable"))
+        assertEquals(DriveFiles.PartNext.WAIT, DriveFiles.afterRefusal(503, null))
+        assertEquals(DriveFiles.PartNext.RESTART, DriveFiles.afterRefusal(417, "file_changed"))
+        assertEquals(DriveFiles.PartNext.RESTART, DriveFiles.afterRefusal(417, "part_invalid"))
+        assertEquals(DriveFiles.PartNext.STOP, DriveFiles.afterRefusal(417, "no_access"))
+        assertEquals(DriveFiles.PartNext.STOP, DriveFiles.afterRefusal(401, null))
+        assertEquals(listOf(2_000L, 5_000L, 15_000L, 30_000L, 30_000L), (1..5).map(DriveFiles::waitMs))
+    }
+
+    @Test
+    fun df28AnOlderServerKeepsTheWholeFile() {
+        val file = DriveFiles.details(details)!!
+        assertNull(file.partBytes)
+        assertFalse(file.tooLargeForParts)
     }
 }

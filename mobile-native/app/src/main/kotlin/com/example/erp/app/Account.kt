@@ -424,13 +424,13 @@ class Account(
      * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
      * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
      */
-    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null, seen: ((String?, Long) -> Unit)? = null): Fetched =
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null, seen: (((String) -> String?, Long) -> Unit)? = null): Fetched =
         // b58 (core `Lanes` L6, L7): a big transfer (lane 4): one at a time, paused while waiting attendance is being sent
         // or the server asked to wait. Not for marks that merely wait (no signal, or refused for now): those may wait for
         // hours, and a run starts at every unlock, return and new network anyway.
         APP_LANES.big({ outbox.sending }) { fetchNow(method, args, part, size, progress, expect, seen) }
 
-    private fun fetchNow(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int?, seen: ((String?, Long) -> Unit)?): Fetched {
+    private fun fetchNow(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int?, seen: (((String) -> String?, Long) -> Unit)?): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)

@@ -22,13 +22,13 @@ import java.util.Locale
  * | DF2  | `places` has no project                                       | "No project files for you."                                    |
  * | DF3  | `not_available` (the switch is off)                           | "Files are not switched on yet. Ask your admin."               |
  * | DF4  | no signal                                                     | "Files need a connection." + Try again; nothing kept           |
- * | DF5  | `too_large` / `file_too_large`                                | "Too big to open on the phone. Open it on a computer."; no fetch|
+ * | DF5  | `too_large` (no parts), `too_large_for_parts`, `file_too_large`| TOO_BIG ("larger than the app may download. Ask your admin")  |
  * | DF6  | the bytes' SHA-256 or length differ from the server's         | the file deleted; "The file arrived damaged. Try again."       |
  * | DF7  | `no_access`, `path_invalid`, `file_not_found`                 | its sentence; back to the folder                               |
  * | DF8  | `drive_unavailable`, `rate_limited`                           | "Drive is not answering. Try again in a few minutes."          |
  * | DF9  | a picture or a PDF                                            | shown inside the app; the file gone after closing              |
  * | DF10 | another kind, ordinary                                        | the chooser, read-only grant; revoked and deleted on return    |
- * | DF11 | another kind, `sensitive`                                     | "...Open it on a computer."; no chooser                        |
+ * | DF11 | another kind, `sensitive`                                     | PRIVATE_NOT_SHOWN; no chooser (office preview: later, R28)     |
  * | DF12 | Share a link                                                  | `make` once per request ID; the share sheet gets text only     |
  * | DF13 | Share by someone without a maker role (`not_allowed`)         | the server's refusal in words; the button goes for this visit  |
  * | DF14 | lock, sign-out or another person while a file is open         | the folder deleted                                             |
@@ -38,7 +38,13 @@ import java.util.Locale
  * | DF18 | My links: Withdraw                                            | `revoke` with a request ID; the row then says "Withdrawn"      |
  * | DF19 | a big file (over 20 MB) on mobile data                        | asked first; nothing is fetched until the person says so      |
  * | DF20 | a damaged answer (a field missing or of the wrong kind)       | "unreadable" + Try again, never an empty list                  |
- * | DF22 | an app to install (`.apk` and the like) or a script            | as DF11: "...Open it on a computer."; never to another app     |
+ * | DF22 | an app to install (`.apk` and the like) or a script            | INSTALLABLE: listed only (name, size); never to another app    |
+ * | DF24 | a plain text or CSV file                                      | shown as text inside the app, a page at a time                 |
+ * | DF25 | `details` with `part_bytes` (the server fetches in parts)     | the file in parts (`fetch` with `start`, `version`), each part |
+ * |      |                                                               | checked (start, size, version, SHA-256), then the whole SHA1   |
+ * | DF26 | no signal, `rate_limited`, `drive_unavailable`, 429, 5xx      | waits and goes on by itself from the first byte it lacks       |
+ * | DF27 | `file_changed`, `part_invalid`                                | starts again from `details` by itself, at most RESTARTS times  |
+ * | DF28 | `details` without `part_bytes` (an older server)              | the whole file at once, as before                              |
  * | DF23 | a `mine` row with `inside` (a link put in chat)               | its own short group; never "Send the link"                     |
  * | DF21 | a certificate refused (`Reply.Unsafe`, `Fetched.Unsafe`)      | UNSAFE, or CLOCK_WRONG when only its dates failed; never DF4   |
  *
@@ -63,9 +69,16 @@ data class DriveDetails(
     val image: Boolean,
     /** A word of the admin's list is in its name or folder (salary, bank, ...): it opens inside the app only. */
     val sensitive: Boolean,
-    /** Larger than the server's `max_file_mb`: `fetch` would refuse it. */
+    /** Larger than the server's `max_file_mb`: `fetch` would refuse it whole. */
     val tooLarge: Boolean,
-)
+    /** DF25: the length of one part; null on a server that does not fetch in parts (DF28). */
+    val partBytes: Long? = null,
+    /** Larger than the server's `part_file_mb`: refused in parts too. */
+    val tooLargeForParts: Boolean = false,
+) {
+    /** DF5: nothing of it can be fetched. */
+    val refused: Boolean get() = if (partBytes != null) tooLargeForParts else tooLarge
+}
 
 /** A link for someone outside (`make`, `mine`): [address] only while it is open, and only for its maker. */
 data class DriveLink(
@@ -91,7 +104,7 @@ enum class LinkState(val wire: String, val word: String) {
 }
 
 /** How one file opens (DF9 to DF11). */
-enum class DriveView { PICTURE, PDF, OTHER_APP, COMPUTER_ONLY }
+enum class DriveView { PICTURE, PDF, TEXT, OTHER_APP, NOT_SHOWN }
 
 /** A reading or a write's answer: the value, or the sentence and whether Try again can help. */
 sealed interface DriveGot<out T> {
@@ -129,13 +142,18 @@ object DriveFiles {
     const val EMPTY_FOLDER = "This folder is empty."
     const val UNREADABLE = "The answer could not be read. Try again."
     const val SIGNED_OUT = "You are signed out. Sign in again."
-    const val TOO_BIG = "Too big to open on the phone. Open it on a computer."
+    const val TOO_BIG = "This file is larger than the app may download. Ask your admin to raise the limit."
     const val DAMAGED = "The file arrived damaged. Try again."
     const val LOST = "The connection was lost while the file came. Try again."
     const val DRIVE_BUSY = "Drive is not answering. Try again in a few minutes."
-    const val COMPUTER_ONLY = "This file opens only inside the app, and the app cannot show this kind of file. Open it on a computer."
+    // OWNER-AGENT/TODO (R28): office files through a PDF preview from the server, when the owner adds that call.
+    const val NOT_SHOWN = "The app cannot show this kind of file yet."
+    const val PRIVATE_NOT_SHOWN = "This file opens only inside the app, and the app cannot show this kind of file yet."
+    const val INSTALLABLE = "This is an app or a script. It is never opened or run from the phone."
+    const val WAITING = "No connection. The file goes on by itself when the signal is back."
+    const val KEEPS_CHANGING = "The file keeps changing in Drive. Try again later."
     const val NO_APP = "No app on this phone opens this kind of file."
-    const val CANNOT_SHOW = "The app cannot show this file. Open it on a computer."
+    const val CANNOT_SHOW = "The app could not show this file. It may be damaged."
     const val PRIVATE_NOTE = "Private file: it opens only inside the app."
     const val NOT_SHARED = "The link could not be made safely. Ask your admin."
     const val NO_LINKS = "You have made no links."
@@ -165,6 +183,7 @@ object DriveFiles {
         "link_revoked" to "This link was withdrawn.",
         "file_changed" to "The file was changed after it was sent, so it is not handed over. Ask the sender to send it again.",
         "file_gone" to "This file is no longer in Drive.",
+        "part_invalid" to "The file could not be fetched. Try again.",
     )
 
     /** DF17: the ordinary answers of `chat_file` after which trying again cannot help. */
@@ -245,6 +264,8 @@ object DriveFiles {
             yes(fields["image"]) ?: return null,
             yes(fields["sensitive"]) ?: return null,
             yes(fields["too_large"]) ?: return null,
+            fields["part_bytes"]?.let { it.toLongOrNull()?.takeIf { n -> n > 0 } ?: return null },
+            fields["too_large_for_parts"]?.let { yes(it) ?: return null } ?: false,
         )
     }
 
@@ -302,13 +323,77 @@ object DriveFiles {
 
     // ---------- opening a file ----------
 
-    /** DF9 to DF11: inside the app (a picture, a PDF), in another app, or on a computer only (sensitive). */
+    /** DF9 to DF11, DF24: inside the app (a picture, a PDF, text), in another app, or not shown (private, apps). */
     fun view(file: DriveDetails): DriveView = when {
-        installable(file) -> DriveView.COMPUTER_ONLY
+        installable(file) -> DriveView.NOT_SHOWN
         file.image -> DriveView.PICTURE
         file.type.equals("application/pdf", ignoreCase = true) || file.name.endsWith(".pdf", ignoreCase = true) -> DriveView.PDF
-        file.sensitive -> DriveView.COMPUTER_ONLY
+        isText(file.type, file.name) -> DriveView.TEXT
+        file.sensitive -> DriveView.NOT_SHOWN
         else -> DriveView.OTHER_APP
+    }
+
+    /** DF11, DF22: why a file is not shown. */
+    fun notShown(file: DriveDetails): String = if (installable(file)) INSTALLABLE else if (file.sensitive) PRIVATE_NOT_SHOWN else NOT_SHOWN
+
+    private val TEXT_TYPES = setOf("text/plain", "text/csv")
+    private val TEXT_ENDINGS = setOf("txt", "csv")
+
+    /** DF24: plain text or CSV, by its kind and its name's ending together. */
+    fun isText(type: String, name: String): Boolean =
+        type.trim().lowercase(Locale.ENGLISH).substringBefore(';').trim() in TEXT_TYPES && name.substringAfterLast('.', "").lowercase(Locale.ENGLISH) in TEXT_ENDINGS
+
+    /** DF24: text is shown only when its first bytes hold no NUL (a binary file calling itself text). */
+    fun looksLikeText(head: ByteArray): Boolean = head.none { it == 0.toByte() }
+
+    /** Text shown at most this many characters at a time ("Show the rest"). */
+    const val PAGE_CHARS = 50_000
+
+    /** How much of [text] the first [pages] pages show, never cutting a character in two. */
+    fun shownUpTo(text: String, pages: Int): Int {
+        var end = minOf(text.length.toLong(), PAGE_CHARS.toLong() * pages).toInt()
+        if (end in 1 until text.length && text[end - 1].isHighSurrogate()) end--
+        return end
+    }
+
+    // ---------- a large file in parts (DF25 to DF28; the owner's README "A large file in parts") ----------
+
+    /** DF27: starts again at most this many times for a file that changed meanwhile. */
+    const val RESTARTS = 3
+
+    /** DF26: the waits before going on by itself, the last one repeated while the page is open. */
+    val WAITS_MS = listOf(2_000L, 5_000L, 15_000L, 30_000L)
+
+    fun waitMs(tries: Int): Long = WAITS_MS[minOf(tries, WAITS_MS.size) - 1]
+
+    /** `fetch`'s arguments for the part from [start]. */
+    fun partArgs(file: DriveDetails, start: Long): Map<String, String?> =
+        mapOf("project" to file.project, "path" to file.path, "start" to start.toString(), "version" to file.version)
+
+    /** The bytes the part from [start] has (shorter at the file's end). */
+    fun partLength(file: DriveDetails, start: Long): Long = minOf(file.partBytes ?: 0, file.size - start)
+
+    /** The headers of one part's answer. */
+    class PartHeaders(val start: String?, val sha256: String?, val size: String?, val version: String?, val checksum: String?)
+
+    /** DF25: the part is the one asked: its start, the file's size and version, its length and its SHA-256 as the server's. */
+    fun goodPart(file: DriveDetails, start: Long, got: PartHeaders, sha: String, length: Long): Boolean =
+        got.start == start.toString() && got.size == file.size.toString() && got.version == file.version && length == partLength(file, start) &&
+            got.sha256 != null && SHA.matches(got.sha256) && got.sha256.equals(sha, ignoreCase = true)
+
+    /** Drive's SHA1 of the whole file from `X-File-Checksum` (`SHA1:... MD5:...`); null when it gave none. */
+    fun sha1(checksum: String?): String? = checksum?.let { SHA1.find(it)?.groupValues?.get(1)?.lowercase(Locale.ENGLISH) }
+    private val SHA1 = Regex("(?i)\\bSHA1:([0-9a-f]{40})\\b")
+
+    /** What follows a part's refusal. */
+    enum class PartNext { WAIT, RESTART, STOP }
+
+    /** DF26, DF27: by itself again after a wait, from `details` again, or stop with the sentence. */
+    fun afterRefusal(status: Int, code: String?): PartNext = when {
+        code == "file_changed" || code == "part_invalid" -> PartNext.RESTART
+        status == 401 || code == "not_signed_in" -> PartNext.STOP
+        code == "rate_limited" || code == "drive_unavailable" || status == 429 || status >= 500 -> PartNext.WAIT
+        else -> PartNext.STOP
     }
 
     /** DF22: a file another app would install or run: never handed to one from here. */

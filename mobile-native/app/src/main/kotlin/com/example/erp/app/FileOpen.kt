@@ -20,7 +20,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -32,6 +36,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import com.example.erp.core.DriveFiles
+import com.example.erp.core.DriveView
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
@@ -66,9 +71,6 @@ object DriveOpen {
     /** The most pixels a picture is decoded to, and a PDF page drawn at (about 64 MB at 4 bytes a pixel). */
     const val MAX_PIXELS = 16_000_000L
 
-    /** A picture larger than this (its own pixels, before any scaling) is not shown: "Open it on a computer". */
-    const val MAX_SOURCE_PIXELS = 200_000_000L
-
     /** A new random folder for one file. */
     internal fun folder(root: File): File {
         val name = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
@@ -76,10 +78,66 @@ object DriveOpen {
     }
 }
 
-/** A picture or a PDF, inside the app (DF9): nothing leaves the app; the caller deletes the file when this closes. */
+/** A picture, a PDF or text, inside the app (DF9, DF24): nothing leaves the app; the caller deletes the file when this closes. */
 @Composable
-internal fun InsideView(file: File, pdf: Boolean, maxSide: Int) {
-    if (pdf) PdfPages(file) else Picture(file, maxSide)
+internal fun InsideView(file: File, view: DriveView, maxSide: Int) = when (view) {
+    DriveView.PDF -> PdfPages(file)
+    DriveView.TEXT -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { TextPages(file) }
+    else -> Picture(file, maxSide)
+}
+
+/**
+ * Text shown a page at a time ([DriveFiles.PAGE_CHARS]), "Show the rest" for the next: [page] gives page n (from 0)
+ * and whether more follows; null: it could not be read.
+ */
+@Composable
+internal fun TextPages(key: Any, page: suspend (Int) -> Pair<String, Boolean>?) {
+    var shown by remember(key) { mutableStateOf("") }
+    var pages by remember(key) { mutableIntStateOf(0) }
+    var more by remember(key) { mutableStateOf(true) }
+    var failed by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key, pages) {
+        if (!more) return@LaunchedEffect
+        val got = page(pages)
+        if (got == null) failed = true else {
+            shown += got.first
+            more = got.second
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (shown.isNotEmpty()) Text(shown, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        when {
+            failed -> RefusalNotice(DriveFiles.CANNOT_SHOW)
+            more && shown.isEmpty() -> Status(StatusKind.WAIT, "Loading…")
+            more -> OutlineButton("Show the rest", { pages++ })
+        }
+    }
+}
+
+/** A text file a page at a time (DF24): read from the file each time, never whole in memory; UTF-8. */
+@Composable
+private fun TextPages(file: File) = TextPages(file) { n -> withContext(Dispatchers.IO) { textPage(file, n) } }
+
+/** Page [n] of [file] and whether more follows; null when it cannot be read (deleted meanwhile). */
+internal fun textPage(file: File, n: Int): Pair<String, Boolean>? = try {
+    file.bufferedReader(Charsets.UTF_8).use { reader ->
+        var skip = n.toLong() * DriveFiles.PAGE_CHARS
+        while (skip > 0) {
+            val gone = reader.skip(skip)
+            if (gone <= 0) break
+            skip -= gone
+        }
+        val buffer = CharArray(DriveFiles.PAGE_CHARS)
+        var have = 0
+        while (have < buffer.size) {
+            val got = reader.read(buffer, have, buffer.size - have)
+            if (got < 0) break
+            have += got
+        }
+        String(buffer, 0, have) to (reader.read() >= 0)
+    }
+} catch (e: IOException) {
+    null
 }
 
 @Composable
@@ -104,8 +162,8 @@ internal fun picture(file: File, maxSide: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    // R26: however large the picture, a scaled-down copy is decoded (Android samples it while reading the file).
     val pixels = bounds.outWidth.toLong() * bounds.outHeight
-    if (pixels > DriveOpen.MAX_SOURCE_PIXELS) return null
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide || pixels / (sample.toLong() * sample) > DriveOpen.MAX_PIXELS) sample *= 2
     return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })

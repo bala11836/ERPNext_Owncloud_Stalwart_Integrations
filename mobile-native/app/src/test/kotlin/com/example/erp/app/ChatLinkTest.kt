@@ -179,7 +179,7 @@ class ChatLinkTest {
     @Test
     fun c09NoHttpsReturnSignsNobodyIn() {
         val privateReturn = ChatLink(app, config.copy(returnLink = "com.example.erp:/chat-signed-in"), connect = { Stand(it) }, tell = { _, _ -> }, abis = listOf("arm64-v8a"))
-        assertEquals(ChatGate.WEB_FOR_NOW, start(privateReturn))
+        assertEquals(ChatGate.NOT_SET_UP, start(privateReturn))
         assertEquals(ChatGate.SIGN_IN, start(link()))
     }
 

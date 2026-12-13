@@ -206,12 +206,13 @@ class MobileNativeTests(unittest.TestCase):
         # A picture is read from the file with its pixels capped, never whole into memory; a PDF page is capped too.
         opener = (KOTLIN / 'FileOpen.kt').read_text(encoding='utf-8')
         self.assertNotIn('readBytes', opener)
-        self.assertIn('if (pixels > DriveOpen.MAX_SOURCE_PIXELS) return null', opener)
+        # R26: however large the picture, only a scaled-down copy is decoded (never more than MAX_PIXELS).
+        self.assertIn('pixels / (sample.toLong() * sample) > DriveOpen.MAX_PIXELS', opener)
         self.assertIn('DriveOpen.MAX_PIXELS / width', opener)
         # DF22: an app to install never goes to another app.
-        self.assertIn('installable(file) -> DriveView.COMPUTER_ONLY', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
+        self.assertIn('installable(file) -> DriveView.NOT_SHOWN', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
         self.assertIn('if (result !is DriveGot.Yes) folder.deleteRecursively()', files)
-        self.assertIn('DriveView.COMPUTER_ONLY', files)
+        self.assertIn('DriveView.NOT_SHOWN', files)
         # DF21: a refused certificate or a wrong phone date is said as everywhere else, never "no signal".
         self.assertIn('is Fetched.Unsafe -> DriveGot.No(got.sentence)', files)
         self.assertIn('is Reply.Unsafe -> DriveGot.No(reply.sentence)', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
@@ -958,8 +959,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', screen)
         self.assertIn('file.first.parentFile?.deleteRecursively()', screen)
         mail = (KOTLIN / 'MailLink.kt').read_text(encoding='utf-8')
-        self.assertIn('!synchronized(MAIL_LOCK) { generation == mine && Session.isOpen } -> MailResult.Failed(MailTrouble.SIGNED_OUT)', mail)
-        self.assertIn('!Jmap.looksLike(Jmap.view(attachment), head(part)) -> MailResult.Failed(MailTrouble.CANNOT_SHOW)', mail)
+        self.assertIn('Fetched.Whole -> if (!synchronized(MAIL_LOCK) { generation == mine && Session.isOpen }) MailResult.Failed(MailTrouble.SIGNED_OUT)', mail)
+        self.assertIn('if (got is MailResult.Got && !Jmap.looksLike(Jmap.view(attachment), head(got.value))) {', mail)
+        # R24: the rest of a long mail is read from its text part's file and that file is deleted at once.
+        self.assertIn('got.value.parentFile?.deleteRecursively()\n        }\n        return bytes', mail)
         # Review 1: no screenshot while Mail is shown; review 3: a file that comes late never stays.
         self.assertIn('    KeepOffScreenshots()\n    val link = here.link', screen)
         self.assertIn('came?.parentFile?.deleteRecursively()', screen)

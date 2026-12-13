@@ -248,7 +248,6 @@ class JmapTest {
         assertEquals(Jmap.BODY_BYTES, a["maxBodyValueBytes"])
         assertEquals(Jmap.OPEN_FIELDS, a["properties"])
         assertFalse("never the HTML parts or pictures", a.containsKey("fetchHTMLBodyValues") || a.containsKey("fetchAllBodyValues") || "htmlBody" in Jmap.OPEN_FIELDS)
-        assertEquals(Jmap.ALL_BYTES, args(calls(Jmap.open("a", "m1", all = true))[0])["maxBodyValueBytes"])
     }
 
     private fun openAnswer(mail: Map<String, Any?>?) = ok(listOf("Email/get", mapOf("state" to "e1", "list" to listOfNotNull(mail), "notFound" to if (mail == null) listOf("m1") else emptyList()), "o"))
@@ -264,7 +263,7 @@ class JmapTest {
     @Test
     fun j16ItsAnswer() {
         val mail = (Jmap.opened(openAnswer(openedMail), session) as MailResult.Got).value
-        assertEquals(listOf(TextPart("Please check.", html = false)), mail.parts)
+        assertEquals(listOf(TextPart("Please check.", html = false, blobId = "b1", size = 10)), mail.parts)
         assertFalse(mail.cut)
         assertEquals(listOf(Person("site@example.com", "site@example.com")), mail.from)
         assertEquals(emptyList<Person>(), mail.cc)
@@ -328,10 +327,10 @@ class JmapTest {
         assertEquals(MailGate.NO_PLACE, gate(box = false))
         assertEquals(MailGate.LOCKED, gate(open = false))
         assertEquals(MailGate.OFFLINE_TOO_LONG, gate(offline = true))
-        assertEquals(MailGate.WEB_FOR_NOW, gate(ready = false))
+        assertEquals(MailGate.NOT_SET_UP, gate(ready = false))
         assertEquals(MailGate.SIGN_IN, gate(signedIn = false))
         assertEquals(MailGate.ENDED, gate(signedIn = false, ended = true))
-        assertEquals("Open this on the web for now.", MailGate.WEB_FOR_NOW.sentence)
+        assertEquals(MailTrouble.NOT_SET_UP.sentence, MailGate.NOT_SET_UP.sentence)
         assertTrue(mailConfig.ready)
         for (bad in listOf(mailConfig.copy(signIn = ""), mailConfig.copy(signIn = "http://$ssoHost"), mailConfig.copy(signIn = "https://$ssoHost/x"), mailConfig.copy(clientId = ""), mailConfig.copy(session = ""), mailConfig.copy(linkPath = "x"))) {
             assertFalse(bad.toString(), bad.ready)
@@ -431,9 +430,11 @@ class JmapTest {
     }
 
     @Test
-    fun j28AnAnswerTooLargeSaysOpenItOnTheWeb() {
+    fun j28AnAnswerTooLargeSaysTryAgainNeverTheWeb() {
         assertEquals(MailTrouble.TOO_BIG, failed(Jmap.opened(MailReply.TooBig, session)))
-        assertEquals("This mail is too long to show in the app. Open it on the web.", MailTrouble.TOO_BIG.sentence)
+        assertEquals("Mail sent more than the phone can read in one answer. Try again; if it stays, tell the admin.", MailTrouble.TOO_BIG.sentence)
+        // R23 (MD, 13 Dec): no mail sentence sends the person to the web or a computer.
+        for (s in MailTrouble.entries.map { it.sentence } + MailGate.entries.mapNotNull { it.sentence }) assertFalse(s, Regex("(?i)\\bweb\\b|computer").containsMatchIn(s))
         assertEquals("No answer in time. Try again.", MailTrouble.LATE.sentence)
         assertFalse(MailGate.OFFLINE_TOO_LONG.sentence!!.contains("server"))
     }
@@ -487,10 +488,15 @@ class JmapTest {
         // A kind and a name that do not agree, a drawing that can carry a script, an app, an office file: not shown.
         for ((name, type) in listOf("bill.pdf.exe" to "application/pdf", "photo.jpg" to "application/octet-stream", "logo.svg" to "image/svg+xml",
             "app.apk" to "application/vnd.android.package-archive", "sheet.xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Attachment" to "image/png")) {
-            assertEquals(name, DriveView.COMPUTER_ONLY, Jmap.view(file(name, type)))
+            assertEquals(name, DriveView.NOT_SHOWN, Jmap.view(file(name, type)))
             assertEquals(name, MailTrouble.FILE_NOT_SHOWN, Jmap.notFetched(file(name, type)))
         }
         assertNull(Jmap.notFetched(file("bill.pdf", "application/pdf")))
+        // R28: plain text and CSV inside the app as text; the kind and the ending must agree.
+        assertEquals(DriveView.TEXT, Jmap.view(file("notes.txt", "text/plain; charset=utf-8")))
+        assertEquals(DriveView.TEXT, Jmap.view(file("bbs.CSV", "text/csv")))
+        assertEquals(DriveView.NOT_SHOWN, Jmap.view(file("notes.exe", "text/plain")))
+        assertEquals("The app cannot show this kind of file yet.", MailTrouble.FILE_NOT_SHOWN.sentence)
     }
 
     @Test
@@ -513,7 +519,9 @@ class JmapTest {
         assertFalse(Jmap.looksLike(DriveView.PICTURE, "RIFF\u0000\u0000\u0000\u0000WAVEfmt ".toByteArray()))
         assertFalse(Jmap.looksLike(DriveView.PDF, "%PD".toByteArray()))
         assertFalse(Jmap.looksLike(DriveView.PICTURE, "%PDF-1.7".toByteArray()))
-        assertFalse(Jmap.looksLike(DriveView.COMPUTER_ONLY, "%PDF-1.7".toByteArray()))
+        assertFalse(Jmap.looksLike(DriveView.NOT_SHOWN, "%PDF-1.7".toByteArray()))
+        assertTrue(Jmap.looksLike(DriveView.TEXT, "a,b\n1,2".toByteArray()))
+        assertFalse(Jmap.looksLike(DriveView.TEXT, b(0x4D, 0x5A, 0x00, 0x90)))
         assertEquals(DriveFiles.CANNOT_SHOW, MailTrouble.CANNOT_SHOW.sentence)
     }
 
@@ -524,5 +532,23 @@ class JmapTest {
             val text = value.toString()
             for (word in listOf(me, "Pour", "Please", "drawing", "secret", "site@", "Inbox")) assertFalse(text, text.contains(word))
         }
+    }
+
+    @Test
+    fun j36TheRestOfALongMailFromItsOwnFile() {
+        // The part's own file asked as an attachment of its size; HTML made plain text; the charset read.
+        val part = TextPart("Ab", html = false, blobId = "b9", size = 1_234, charset = "ISO-8859-1")
+        assertEquals(MailAttachment("b9", "text", "text/plain", 1_234), Jmap.textFile(part))
+        assertEquals("caf\u00e9", Jmap.wholeText(part, byteArrayOf(0x63, 0x61, 0x66, 0xE9.toByte())))
+        assertEquals("caf\u00e9", Jmap.wholeText(part.copy(charset = "no-such-set"), "caf\u00e9".toByteArray()))
+        assertEquals("Hello\nworld", Jmap.wholeText(part.copy(html = true, charset = null), "<p>Hello</p><script>x</script>world".toByteArray()))
+        // The opened mail names each text part's file.
+        val mail = (Jmap.opened(openAnswer(openedMail), session) as MailResult.Got).value
+        assertEquals("b1", mail.parts.single().blobId)
+        assertTrue("charset" in Jmap.PART_FIELDS)
+        // Shown a page at a time, never a character cut in two.
+        val long = "a".repeat(DriveFiles.PAGE_CHARS - 1) + "\uD83D\uDE00" + "b"
+        assertEquals(DriveFiles.PAGE_CHARS - 1, DriveFiles.shownUpTo(long, 1))
+        assertEquals(long.length, DriveFiles.shownUpTo(long, 2))
     }
 }

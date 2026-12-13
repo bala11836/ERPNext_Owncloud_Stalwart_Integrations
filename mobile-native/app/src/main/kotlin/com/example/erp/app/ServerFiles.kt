@@ -61,12 +61,13 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** One file's bytes from the server into [part] (in a real build [Account.fetch]); [seen] gets its SHA-256 and length headers. */
+/** One file's bytes from the server into [part] (in a real build [Account.fetch]); [seen] gets its headers by name and its length. */
 fun interface FileFetch {
-    fun fetch(method: String, args: Map<String, String?>, part: File, size: Long, progress: (Long) -> Unit, seen: (String?, Long) -> Unit): Fetched
+    fun fetch(method: String, args: Map<String, String?>, part: File, size: Long, progress: (Long) -> Unit, seen: ((String) -> String?, Long) -> Unit): Fetched
 }
 
 /**
@@ -89,19 +90,33 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
     fun details(project: String, path: String): DriveGot<DriveDetails> = DriveFiles.read(read(DriveFiles.DETAILS, mapOf("project" to project, "path" to path)), DriveFiles::details)
 
     /**
-     * DF5, DF6: the file, whole and checked (its length and the SHA-256 the server sent) before anything shows it;
-     * otherwise its folder is deleted at once. Never asked for a file `details` called too large.
+     * DF5, DF6, DF25 to DF28: the file, checked before anything shows it (whole: its length and the SHA-256 the server
+     * sent; in parts: each part, then Drive's SHA1 of the whole); otherwise its folder is deleted at once. Never asked
+     * for a file `details` called too large. [progress] gets the bytes held and whether it waits for the signal (DF26).
+     * Suspends while it waits: leaving the page (its scope) ends it, and its folder goes.
      */
-    fun fetch(file: DriveDetails, progress: (Long) -> Unit = {}): DriveGot<File> {
-        if (file.tooLarge) return DriveGot.No(DriveFiles.TOO_BIG, again = false)
+    suspend fun fetch(file: DriveDetails, progress: (Long, Boolean) -> Unit = { _, _ -> }): DriveGot<File> {
+        if (file.refused) return DriveGot.No(DriveFiles.TOO_BIG, again = false)
         val folder = DriveOpen.folder(root)
+        val result = try {
+            if (file.partBytes != null) inParts(file, folder, progress) else whole(file, folder) { progress(it, false) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            folder.deleteRecursively()
+            throw e
+        }
+        if (result !is DriveGot.Yes) folder.deleteRecursively()
+        return result
+    }
+
+    /** DF28: an older server: the whole file in one answer. */
+    private fun whole(file: DriveDetails, folder: File, progress: (Long) -> Unit): DriveGot<File> {
         val part = File(folder, DriveFiles.cleanName(file.name))
         var sha: String? = null
         var length = -1L
-        val got = fetcher.fetch(DriveFiles.FETCH, mapOf("project" to file.project, "path" to file.path), part, file.size, progress) { s, l -> sha = s; length = l }
-        val result = when (got) {
+        val got = fetcher.fetch(DriveFiles.FETCH, mapOf("project" to file.project, "path" to file.path), part, file.size, progress) { header, l -> sha = header("X-File-SHA256"); length = l }
+        return when (got) {
             // The folder swept meanwhile (a lock, leaving Files): the file is gone, never a crash.
-            Fetched.Whole -> when (val digest = sha256(part)) {
+            Fetched.Whole -> when (val digest = digest(part, "SHA-256")) {
                 null -> DriveGot.No(DriveFiles.LOST)
                 else -> if (DriveFiles.sameFile(sha, file.size, digest, length)) DriveGot.Yes(part) else DriveGot.No(DriveFiles.DAMAGED)
             }
@@ -112,8 +127,80 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
             // DF21: not safe (or the phone's date wrong); the part goes with its folder like any other failure.
             is Fetched.Unsafe -> DriveGot.No(got.sentence)
         }
-        if (result !is DriveGot.Yes) folder.deleteRecursively()
-        return result
+    }
+
+    /**
+     * DF25 to DF27: the file part after part into [folder]: each part into its own file, checked, then added to the
+     * whole; after a lost signal or a busy Drive it waits and goes on by itself from the first byte it lacks; a file
+     * changed meanwhile starts again from `details`.
+     */
+    private suspend fun inParts(first: DriveDetails, folder: File, progress: (Long, Boolean) -> Unit): DriveGot<File> {
+        var file = first
+        val whole = File(folder, DriveFiles.cleanName(file.name))
+        // A clean name never starts with a dot, so the part never takes the file's own name.
+        val piece = File(folder, ".piece")
+        var restarts = 0
+        var tries = 0
+        var checksum: String? = null
+        while (true) {
+            if (!folder.isDirectory) return DriveGot.No(DriveFiles.LOST) // swept meanwhile (a lock, leaving Files)
+            val start = whole.length()
+            if (start == file.size) {
+                val want = DriveFiles.sha1(checksum)
+                // ponytail: Drive gives no SHA1 for some files; then the parts' own SHA-256 checks are the check.
+                return if (want == null || digest(whole, "SHA-1") == want) DriveGot.Yes(whole) else DriveGot.No(DriveFiles.DAMAGED)
+            }
+            piece.delete()
+            var headers: DriveFiles.PartHeaders? = null
+            val got = fetcher.fetch(DriveFiles.FETCH, DriveFiles.partArgs(file, start), piece, DriveFiles.partLength(file, start), { progress(start + it, false) }) { header, _ ->
+                headers = DriveFiles.PartHeaders(header("X-Part-Start"), header("X-Part-SHA256"), header("X-File-Size"), header("X-File-Version"), header("X-File-Checksum"))
+            }
+            when (got) {
+                Fetched.Whole -> {
+                    val said = headers
+                    val sha = digest(piece, "SHA-256") ?: return DriveGot.No(DriveFiles.LOST)
+                    // Every part of one version carries the same checksum of the whole.
+                    if (said == null || !DriveFiles.goodPart(file, start, said, sha, piece.length()) || (start > 0 && said.checksum != checksum)) return DriveGot.No(DriveFiles.DAMAGED)
+                    checksum = said.checksum
+                    if (!append(piece, whole)) return DriveGot.No(DriveFiles.LOST)
+                    tries = 0
+                }
+                Fetched.Damaged, Fetched.RangeRefused -> return DriveGot.No(DriveFiles.DAMAGED)
+                is Fetched.Lost -> {
+                    if (got.reason == "cut short") return DriveGot.No(DriveFiles.DAMAGED)
+                    progress(start, true)
+                    delay(com.example.erp.core.Spread.SHARED.wait(DriveFiles.waitMs(++tries))) // spread, so phones on one tower do not ask together (b56)
+                }
+                is Fetched.Unsafe -> return DriveGot.No(got.sentence)
+                is Fetched.Refused -> when (DriveFiles.afterRefusal(got.status, got.code)) {
+                    DriveFiles.PartNext.WAIT -> {
+                        progress(start, true)
+                        delay(com.example.erp.core.Spread.SHARED.wait(DriveFiles.waitMs(++tries))) // spread, so phones on one tower do not ask together (b56)
+                    }
+                    DriveFiles.PartNext.RESTART -> {
+                        if (++restarts > DriveFiles.RESTARTS) return DriveGot.No(DriveFiles.KEEPS_CHANGING)
+                        whole.delete()
+                        checksum = null
+                        when (val again = details(file.project, file.path)) {
+                            is DriveGot.No -> return again
+                            is DriveGot.Yes -> file = again.value
+                        }
+                        if (file.refused) return DriveGot.No(DriveFiles.TOO_BIG, again = false)
+                        if (file.partBytes == null) return whole(file, folder) { progress(it, false) }
+                    }
+                    DriveFiles.PartNext.STOP -> return DriveFiles.refused(got.status, got.code, null)
+                }
+            }
+        }
+    }
+
+    /** [piece] added to the end of [whole], then deleted; false when it could not be (the folder swept meanwhile). */
+    private fun append(piece: File, whole: File): Boolean = try {
+        java.io.FileOutputStream(whole, true).use { out -> piece.inputStream().use { it.copyTo(out) } }
+        piece.delete()
+        true
+    } catch (e: java.io.IOException) {
+        false
     }
 
     /** DF12: `make`, one request ID per request (the file, for whom, the mail), the same for every Try again. */
@@ -152,9 +239,9 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
     private companion object {
         val RETRY = setOf("drive_unavailable", "rate_limited", "in_progress")
 
-        /** Null: the file could not be read (deleted by a sweep while it came). */
-        fun sha256(file: File): String? {
-            val digest = MessageDigest.getInstance("SHA-256")
+        /** [algorithm]'s digest of [file] in hex; null: it could not be read (deleted by a sweep while it came). */
+        fun digest(file: File, algorithm: String): String? {
+            val digest = MessageDigest.getInstance(algorithm)
             try {
                 file.inputStream().use { input ->
                     val buffer = ByteArray(1 shl 16)
@@ -188,6 +275,22 @@ internal object DriveIds {
     fun clear() = ids.clear()
 }
 
+
+/** The first bytes of [file] (at most 512); empty when it cannot be read. */
+internal fun head(file: File): ByteArray = try {
+    file.inputStream().use { input ->
+        val head = ByteArray(512)
+        var have = 0
+        while (have < head.size) {
+            val n = input.read(head, have, head.size - have)
+            if (n < 0) break
+            have += n
+        }
+        head.copyOf(have)
+    }
+} catch (e: java.io.IOException) {
+    ByteArray(0)
+}
 
 /** Sign-out, and a different person signing in: the request IDs of links go, and every file opened (DF14). */
 internal fun forgetServerFiles(context: android.content.Context) {
@@ -393,16 +496,24 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
             var kept: File? = null
             try {
                 val result = withContext(Dispatchers.IO) {
-                    server.fetch(details) { done -> getting = "Getting the file: ${DriveFiles.size(done)} of ${DriveFiles.size(details.size)}." }.also { if (it is DriveGot.Yes) kept = it.value }
+                    server.fetch(details) { done, waiting ->
+                        val sizes = "${DriveFiles.size(done)} of ${DriveFiles.size(details.size)}."
+                        getting = if (waiting) "${DriveFiles.WAITING} $sizes" else "Getting the file: $sizes"
+                    }.also { if (it is DriveGot.Yes) kept = it.value }
                 }
                 getting = null
                 when (result) {
                     is DriveGot.No -> said = result
                     is DriveGot.Yes -> when (val view = DriveFiles.view(details)) {
                         DriveView.PICTURE, DriveView.PDF -> opened = OpenedFile(result.value, view)
+                        // DF24: text only when its first bytes are text; else deleted as damaged.
+                        DriveView.TEXT -> if (DriveFiles.looksLikeText(head(result.value))) opened = OpenedFile(result.value, view) else {
+                            result.value.parentFile?.deleteRecursively()
+                            said = DriveGot.No(DriveFiles.CANNOT_SHOW, again = false)
+                        }
                         DriveView.OTHER_APP -> handOver(result.value, details)
                         // Never fetched (no Open button); deleted all the same.
-                        DriveView.COMPUTER_ONLY -> result.value.parentFile?.deleteRecursively()
+                        DriveView.NOT_SHOWN -> result.value.parentFile?.deleteRecursively()
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -417,7 +528,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
         val details = (got as? DriveGot.Yes)?.value ?: return@LaunchedEffect
         if (!refetch) return@LaunchedEffect
         refetch = false
-        if (details.tooLarge || DriveFiles.view(details) == DriveView.COMPUTER_ONLY) return@LaunchedEffect
+        if (details.refused || DriveFiles.view(details) == DriveView.NOT_SHOWN) return@LaunchedEffect
         if (DriveFiles.askOnData(details.size, metered())) asking = details else fetch(details)
     }
 
@@ -431,7 +542,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
         Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = close)
             Heading(shown.file.name)
-            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(shown.file, pdf = shown.view == DriveView.PDF, maxSide = maxSide) }
+            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(shown.file, shown.view, maxSide = maxSide) }
             OutlineButton("Close", close)
         }
         return
@@ -449,8 +560,8 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
                 if (details.sensitive) Status(StatusKind.INFO, DriveFiles.PRIVATE_NOTE)
                 val view = DriveFiles.view(details)
                 when {
-                    details.tooLarge -> Notice(StatusKind.WARN, DriveFiles.TOO_BIG)
-                    view == DriveView.COMPUTER_ONLY -> Notice(StatusKind.INFO, DriveFiles.COMPUTER_ONLY)
+                    details.refused -> Notice(StatusKind.WARN, DriveFiles.TOO_BIG)
+                    view == DriveView.NOT_SHOWN -> Notice(StatusKind.INFO, DriveFiles.notShown(details))
                     handed != null -> Status(StatusKind.WAIT, "The file is open in another app. It is deleted from this phone when you come back.")
                     getting != null -> Status(StatusKind.WAIT, getting.orEmpty())
                     else -> MainButton("Open", { if (DriveFiles.askOnData(details.size, metered())) asking = details else fetch(details) })

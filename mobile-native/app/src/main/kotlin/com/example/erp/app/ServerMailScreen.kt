@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,7 +99,7 @@ private fun folderName(role: String?, name: String) = if (role == "inbox") "Rece
  * Mail with the person's own mailboxes: the gate's sentence, the mail sign-in, or the list, one mail and its
  * attachments. Nothing of mail is read or shown unless the gate says RUN, checked again every minute, after every
  * alert and on every visit: locked, past the offline hours or signed out of mail, what was on screen goes at once.
- * The mail's text is never kept on the phone; an attachment (a picture or a PDF only) lives in the folder of opened
+ * The mail's text is never kept on the phone; an attachment (a picture, a PDF or text only) lives in the folder of opened
  * files only while it is shown (`DriveOpen`: deleted on close, at lock, at every start and in every wipe).
  */
 @Composable
@@ -348,15 +349,34 @@ private fun MailRow(mail: MailItem, company: Set<String>, now: LocalDateTime, se
 private fun OneMail(link: MailLink, session: MailSession, account: String, id: String, company: Set<String>, now: LocalDateTime, maxSide: Int, onClose: (() -> Unit)?, onLink: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var all by remember(id) { mutableStateOf(false) }
+    val metered = rememberMetered()
     var got by remember(id) { mutableStateOf<MailResult<OpenedMail>?>(null) }
+    // J36 (R24): the whole text, once "Show the rest" fetched it; never kept beyond this mail on screen.
+    var rest by remember(id) { mutableStateOf<MailResult<String>?>(null) }
+    var restAsked by remember(id) { mutableStateOf(false) }
+    var restTry by remember(id) { mutableIntStateOf(0) }
+    var asking by remember(id) { mutableStateOf<MailAttachment?>(null) }
     var again by remember(id) { mutableIntStateOf(0) }
     var shown by remember(id) { mutableStateOf<Pair<File, DriveView>?>(null) }
     var fileNote by remember(id) { mutableStateOf<String?>(null) }
     var getting by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id, all, again) {
+    LaunchedEffect(id, again) {
         got = null
-        got = withContext(Dispatchers.IO) { link.open(session, account, id, all) }
+        got = withContext(Dispatchers.IO) { link.open(session, account, id) }
+    }
+    LaunchedEffect(id, restAsked, restTry, got) {
+        val mail = (got as? MailResult.Got)?.value
+        if (!restAsked || mail == null) return@LaunchedEffect
+        rest = null
+        rest = withContext(Dispatchers.IO) {
+            val texts = mutableListOf<String>()
+            for (part in mail.parts) when (val one = link.wholeText(session, account, part, DriveOpen.root(context))) {
+                is MailResult.Got -> texts += one.value
+                is MailResult.Failed -> return@withContext one
+                MailResult.ReadAgain -> return@withContext one
+            }
+            MailResult.Got(texts.joinToString("\n\n"))
+        }
     }
     val file = shown
     if (file != null) {
@@ -369,7 +389,7 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = close)
             Title(file.first.name)
-            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(file.first, pdf = file.second == DriveView.PDF, maxSide = maxSide) }
+            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(file.first, file.second, maxSide = maxSide) }
             OutlineButton("Close", close)
         }
         return
@@ -422,17 +442,23 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
                     }
                     val copies = if (mail.cc.isEmpty()) "" else " · Copy: ${names(mail.cc)}"
                     Text("To: ${names(mail.to)}$copies · ${Format.dateTime(local(mail.receivedAt), now)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                    val text = mail.parts.joinToString("\n\n") { it.text }
-                    Text(text.ifBlank { "This mail has no text." }, style = MaterialTheme.typography.bodyLarge)
-                    if (mail.cut) {
-                        if (!all) OutlineButton("Show all", { all = true })
-                        else Notice(StatusKind.INFO, "The rest of this mail is too long for the phone. Open it on the web.")
+                    val whole = (rest as? MailResult.Got)?.value
+                    val text = whole ?: mail.parts.joinToString("\n\n") { it.text }
+                    // A long mail a page at a time (J36): the first page as opened, then "Show the rest".
+                    if (whole != null) TextPages(whole) { n -> DriveFiles.shownUpTo(whole, n + 1).let { end -> whole.substring(DriveFiles.shownUpTo(whole, n), end) to (end < whole.length) } }
+                    else Text(text.ifBlank { "This mail has no text." }, style = MaterialTheme.typography.bodyLarge)
+                    if (mail.cut && whole == null) when (val r = rest) {
+                        null -> if (restAsked) Status(StatusKind.WAIT, "Getting the rest of the mail.") else OutlineButton("Show the rest", { restAsked = true })
+                        is MailResult.Failed -> ActionMessage(StatusKind.BAD, r.why.sentence, "Try again", onAct = { rest = null; restTry++ })
+                        else -> Unit
                     }
                     for (attachment in mail.attachments) {
                         val why = Jmap.notFetched(attachment)
                         val size = DriveFiles.size(attachment.size)
                         if (why != null) RowCard(R.drawable.ic_clip, attachment.name, "$size · ${why.sentence}")
-                        else RowCard(R.drawable.ic_clip, attachment.name, "$size · Tap to open it in the app.", onClick = { if (!getting) fetch(attachment) })
+                        else RowCard(R.drawable.ic_clip, attachment.name, "$size · Tap to open it in the app.", onClick = {
+                            if (!getting) if (DriveFiles.askOnData(attachment.size, metered())) asking = attachment else fetch(attachment)
+                        })
                     }
                     if (getting) Status(StatusKind.WAIT, "Getting the file.")
                     fileNote?.let { Notice(StatusKind.WARN, it) }
@@ -440,5 +466,13 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
                 }
             }
         }
+    }
+    asking?.let { attachment ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            text = { Text(DriveFiles.dataQuestion(attachment.size), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+            confirmButton = { SmallAction("Open now", { asking = null; fetch(attachment) }) },
+            dismissButton = { SmallAction("Cancel", { asking = null }) },
+        )
     }
 }

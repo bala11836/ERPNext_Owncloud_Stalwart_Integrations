@@ -333,12 +333,29 @@ class MailLinkTest {
     }
 
     @Test
-    fun aMailTooLongSaysOpenItOnTheWeb() {
+    fun anAnswerTooLargeIsSaidWithoutTheWeb() {
         val mail = link()
         signedIn(mail)
         val session = (mail.session(listOf(me)) as MailResult.Got).value
         net.answer = { _, _, _ -> MailReply.TooBig }
-        assertEquals(MailTrouble.TOO_BIG, (mail.open(session, "a", "m1", all = true) as MailResult.Failed).why)
+        assertEquals(MailTrouble.TOO_BIG, (mail.open(session, "a", "m1") as MailResult.Failed).why)
+    }
+
+    @Test
+    fun theRestOfALongMailComesFromItsTextPartsOwnFileAndIsNotKept() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        val whole = "Line one.\n" + "x".repeat(100_000)
+        val part = com.example.erp.core.TextPart(whole.take(10), html = false, blobId = "t1", size = whole.length.toLong(), charset = "utf-8")
+        net.file = { file, _ -> file.writeBytes(whole.toByteArray()); Fetched.Whole }
+        assertEquals(whole, (mail.wholeText(session, "a", part, DriveOpen.root(app)) as MailResult.Got).value)
+        assertTrue(net.files.single().first.contains("/t1/"))
+        assertTrue("never kept on the phone", DriveOpen.root(app).walkTopDown().none { it.isFile })
+        net.file = { file, _ -> file.writeBytes(ByteArray(3)); Fetched.Lost("SocketException") }
+        assertEquals(MailTrouble.NO_CONNECTION, (mail.wholeText(session, "a", part, DriveOpen.root(app)) as MailResult.Failed).why)
+        assertEquals(MailTrouble.FILE_TOO_BIG, (mail.wholeText(session, "a", part.copy(size = Jmap.FILE_BYTES + 1), DriveOpen.root(app)) as MailResult.Failed).why)
+        assertTrue(DriveOpen.root(app).walkTopDown().none { it.isFile })
     }
 
     @Test
@@ -476,8 +493,8 @@ class MailLinkTest {
     @Test
     fun aBuildWithoutTheMailValuesSaysOpenOnTheWeb() {
         val mail = MailLink(app, config.copy(clientId = ""), net, running = { clock }, user = { who })
-        assertEquals(MailGate.WEB_FOR_NOW, mail.gate(listOf("mail"), true, true, false))
+        assertEquals(MailGate.NOT_SET_UP, mail.gate(listOf("mail"), true, true, false))
         assertNull(mail.begin())
-        assertEquals(MailGate.WEB_FOR_NOW, link(http = null).gate(listOf("mail"), true, true, false))
+        assertEquals(MailGate.NOT_SET_UP, link(http = null).gate(listOf("mail"), true, true, false))
     }
 }

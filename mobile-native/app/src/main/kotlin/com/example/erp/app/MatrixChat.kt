@@ -668,7 +668,8 @@ class MatrixChat internal constructor(
         /** The sender shown on the person's own message the library has not queued yet. */
         const val YOU = "You"
 
-        const val TASK_LATER = "Making a task from chat comes with a later version of the app. Use the web for now."
+        // TODO(R23 chat): making a task from a chat message in the app; it waits for the production chat (P146).
+        const val TASK_LATER = "Making a task from chat comes with a later version of the app."
 
         /** A send refused at once: the room's rules do not let the person write in it (chat plan, row 3). */
         const val CANNOT_WRITE = "you cannot write in this room."

@@ -13,6 +13,7 @@ import com.example.erp.core.MailSignInFailure
 import com.example.erp.core.MailTrouble
 import com.example.erp.core.MailWindow
 import com.example.erp.core.OpenedMail
+import com.example.erp.core.TextPart
 import com.example.erp.core.SignIn
 import com.example.erp.core.TokenAnswer
 import com.example.erp.core.Tokens
@@ -207,19 +208,49 @@ class MailLink(
     }
 
     /** J15, J16: one mail's text; never kept on the phone. */
-    fun open(session: MailSession, account: String, mail: String, all: Boolean = false): MailResult<OpenedMail> =
+    fun open(session: MailSession, account: String, mail: String): MailResult<OpenedMail> =
         if (session.accounts.none { it.id == account }) MailResult.Failed(MailTrouble.BOX_GONE)
-        else Jmap.opened(call(session.apiUrl, Jmap.open(account, mail, all)), session)
+        else Jmap.opened(call(session.apiUrl, Jmap.open(account, mail)), session)
 
     /**
      * J17, J33, J34 (b74): one attachment of an opened mail, fetched whole into a new random folder under [root] (the
      * folder of files opened on the phone, `DriveOpen`: private storage, deleted when the viewer closes, at lock, at every
-     * start and in every wipe). Only a picture or a PDF the mail calls small enough is ever fetched. Any failure, and a
-     * wipe or a lock while it came, deletes the folder; nothing of it stays.
+     * start and in every wipe). Only a picture, a PDF or text the mail calls small enough is ever fetched. Any failure,
+     * and a wipe or a lock while it came, deletes the folder; nothing of it stays.
      */
     fun file(session: MailSession, account: String, attachment: MailAttachment, root: java.io.File): MailResult<java.io.File> {
-        if (session.accounts.none { it.id == account }) return MailResult.Failed(MailTrouble.BOX_GONE)
         Jmap.notFetched(attachment)?.let { return MailResult.Failed(it) }
+        val got = blob(session, account, attachment, root)
+        // J35: only the bytes of the kind it says are ever shown.
+        if (got is MailResult.Got && !Jmap.looksLike(Jmap.view(attachment), head(got.value))) {
+            got.value.parentFile?.deleteRecursively()
+            return MailResult.Failed(MailTrouble.CANNOT_SHOW)
+        }
+        return got
+    }
+
+    /**
+     * J36 (R24): the whole text of [part] of an opened mail, from its own file: fetched as an attachment is, read, and
+     * its folder deleted at once (the mail's text is never kept on the phone).
+     */
+    fun wholeText(session: MailSession, account: String, part: TextPart, root: java.io.File): MailResult<String> {
+        if (part.blobId.isEmpty()) return MailResult.Failed(MailTrouble.UNREADABLE)
+        if (part.size > Jmap.FILE_BYTES) return MailResult.Failed(MailTrouble.FILE_TOO_BIG)
+        val got = blob(session, account, Jmap.textFile(part), root)
+        if (got !is MailResult.Got) return got as MailResult.Failed
+        val bytes = try {
+            got.value.readBytes()
+        } catch (e: java.io.IOException) {
+            null // swept meanwhile (a lock)
+        } finally {
+            got.value.parentFile?.deleteRecursively()
+        }
+        return bytes?.let { MailResult.Got(Jmap.wholeText(part, it)) } ?: MailResult.Failed(MailTrouble.SIGNED_OUT)
+    }
+
+    /** One file of the mail ([attachment]'s blob) into a new random folder under [root]; any failure deletes the folder. */
+    private fun blob(session: MailSession, account: String, attachment: MailAttachment, root: java.io.File): MailResult<java.io.File> {
+        if (session.accounts.none { it.id == account }) return MailResult.Failed(MailTrouble.BOX_GONE)
         val address = Jmap.download(session, account, attachment) ?: return MailResult.Failed(MailTrouble.NOT_SET_UP)
         val mine = generation
         val folder = DriveOpen.folder(root)
@@ -228,12 +259,7 @@ class MailLink(
             http.mailFile(address, access, part, attachment.size)
         }
         val result: MailResult<java.io.File> = when (got) {
-            Fetched.Whole -> when {
-                !synchronized(MAIL_LOCK) { generation == mine && Session.isOpen } -> MailResult.Failed(MailTrouble.SIGNED_OUT)
-                // J35: only the bytes of the kind it says are ever shown.
-                !Jmap.looksLike(Jmap.view(attachment), head(part)) -> MailResult.Failed(MailTrouble.CANNOT_SHOW)
-                else -> MailResult.Got(part)
-            }
+            Fetched.Whole -> if (!synchronized(MAIL_LOCK) { generation == mine && Session.isOpen }) MailResult.Failed(MailTrouble.SIGNED_OUT) else MailResult.Got(part)
             Fetched.Damaged, Fetched.RangeRefused -> MailResult.Failed(MailTrouble.FILE_DAMAGED)
             is Fetched.Lost -> MailResult.Failed(if (got.reason == "cut short") MailTrouble.FILE_DAMAGED else MailTrouble.NO_CONNECTION)
             is Fetched.Refused -> MailResult.Failed(
@@ -249,21 +275,6 @@ class MailLink(
         }
         if (result !is MailResult.Got) folder.deleteRecursively()
         return result
-    }
-
-    private fun head(file: java.io.File): ByteArray = try {
-        file.inputStream().use { input ->
-            val head = ByteArray(12)
-            var have = 0
-            while (have < head.size) {
-                val n = input.read(head, have, head.size - have)
-                if (n < 0) break
-                have += n
-            }
-            head.copyOf(have)
-        }
-    } catch (e: java.io.IOException) {
-        ByteArray(0)
     }
 
     /** Before the sign-out's wipe: what it returns runs after it, off the main thread (the renewal revoked, best effort). */

@@ -552,7 +552,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   source (branch version-16), not yet tried against the test site.
 
 - **Files, project files through the ERP** (Drive plan of 6 December 2026, door A; the owner's `file_links` at ad5f1c32; `core`
-  `DriveFiles` with its path table DF1-DF23, `app` `ServerFiles.kt`, `FileOpen.kt`), under More, Work, while someone is
+  `DriveFiles` with its path table DF1-DF28, `app` `ServerFiles.kt`, `FileOpen.kt`), under More, Work, while someone is
   signed in and `modules` holds `drive`: the projects and the folders of the person's own sites (`places`), a folder
   (`drive_store.api.files`), one file (`details`) and its bytes (`fetch`), all with the ERP's own token at the ERP's
   own host. A file opened is written to `filesDir/drive-open/<random>/` and used only after its length and the
@@ -565,7 +565,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app is out of sight), at every start and in every wipe. Nothing is kept for no signal (the screen says so); a certificate the app refuses, or a wrong date on the phone, says so and is never "no signal" (DF21); a file
   over 20 MB on mobile data is asked about first. Share makes a link (`make`, one request ID per request) and sends
   only its text (name, address, validity) through the share sheet, never the file; My links (`mine`) lists them and
-  withdraws an open one (`revoke`, asked once); links put in chat (`inside`) are listed apart and never sent on (DF23). Pictures are decoded from the file with their pixels capped, PDF pages likewise. **Not yet:** the person's own Drive files (door B, waits for the owner),
+  withdraws an open one (`revoke`, asked once); links put in chat (`inside`) are listed apart and never sent on (DF23). Pictures are decoded as a scaled-down copy however large they are (R26), PDF pages capped likewise; plain text
+  and CSV show inside the app as text, a page at a time (DF24). **A large file in parts** (b115, R27, the owner's
+  `fetch` with `start` and `version`; DF25-DF28): when `details` answers `part_bytes`, the file comes part after part
+  into its private folder, each part checked (its start, the file's size and version, its length and `X-Part-SHA256`)
+  before it is added, then the whole against Drive's SHA1 from `X-File-Checksum` when Drive gives one; a lost signal,
+  `rate_limited`, `drive_unavailable`, 429 or 5xx waits (2, 5, 15, then 30 s) and goes on by itself from the first byte
+  it lacks while the page is open; `file_changed` or `part_invalid` starts again from `details` (at most 3 times);
+  `too_large_for_parts` is said before anything is fetched. An older server without `part_bytes` keeps the whole-file
+  fetch. Office files are not shown yet (an office preview waits for the owner, R28); no Drive sentence points to the
+  web or a computer. **Not yet:** the person's own Drive files (door B, waits for the owner),
   files in chat (`chat_link`, `chat_upload`, `chat_file`: the rules DF16, DF17 are in `core`, the screens wait for
   chat), mail links, ERP record attachments, a link's download record (`record`). Not yet tried against the test
   site or on a phone.
@@ -585,9 +594,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   every mail account it lists is shown (shared mailboxes). One request per refresh (`Mailbox/get`, `Email/query`
   newest first without a total, `Email/get` by result reference, list fields only, always named); later refreshes ask
   `Email/changes` from the kept state, and when that cannot be told only the newest 100 are read again. A mail's text
-  only when opened (64 KB, "Show all" up to 1 MB), never its HTML parts or pictures; attachments listed, fetched only on
+  only when opened (64 KB, then "Show the rest": each text part's own file in its charset, a page at a time, J36), never its HTML parts or pictures; attachments listed, fetched only on
   a tap. An inline picture in the text is left out; an HTML-only mail is turned into plain text in `core` (no web
-  view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to open the mail on the web; the mail
+  view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to try again, then tell the admin; the mail
   types never print their contents in a log. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile
   offline_access office_mail`, return `/mail-signed-in` on the ERP's host.
   **The mail sign-in** (b61 phase 2, `app` `MailLink.kt`): a second sign-in in the phone's browser with the same sign-in
@@ -599,16 +608,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   every write of mail checks the wipe count under the same lock, so a call on its way never undoes a wipe. A return
   while the app is locked exchanges nothing and keeps the attempt; a pair that cannot be kept is revoked. Mail calls
   go through `HttpTransport.mail` (the mail host only, the same trust roots, 2 MiB, 40 s in all by `CallLimits`). The mail values (`erpMailClientId`,
-  `erpMailSession`, `erpMailLinkPath`) are private build settings, empty in git; without them Mail says to open it on
-  the web.
+  `erpMailSession`, `erpMailLinkPath`) are private build settings, empty in git; without them Mail says it is not set up.
 
   **The real Mail** (b74 phase 3, `app` `ServerMailScreen.kt`, `core` `Jmap` J31-J34; test builds only until ML-2): in a
   build with the mail values, More's Mail asks the gate first every time (locked, past the offline hours, signed out of
   mail: nothing kept is shown), then offers "Sign in to mail" or the list: the person's mailboxes and folders as chips,
   Received first, new mail said in words, the kept list without signal with a line that says so. A mail opened is read
-  then and never kept ("Show all" for a long one). Attachments: a picture or a PDF of at most 25 MB opens inside the app
+  then and never kept ("Show the rest" for a long one, R24). Attachments: a picture, a PDF, plain text or CSV of at most 100 MB opens inside the app
   (`InsideView`) from the opened-files folder and is deleted on Close, when Mail closes, at lock, at start and in every
-  wipe; any other kind says to open the mail on the web and is never fetched or handed to another app. Mail reads again
+  wipe (over 20 MB on mobile data asked first); any other kind is listed with its name and size, "The app cannot show
+  this kind of file yet.", and is never fetched or handed to another app. Mail reads again
   every 60 s while shown, after a mail alert and on "Read it again". Mail is kept off screenshots and the recent apps; an attachment is shown only when its first bytes are its kind's; the gate is asked again the moment the offline hours end. Reading only: no read marks, no writing yet.
 
 - **Cockpit, the first place** (`core` `Today`, `app` `TodayScreen.kt`): cards made by one rule from what the server

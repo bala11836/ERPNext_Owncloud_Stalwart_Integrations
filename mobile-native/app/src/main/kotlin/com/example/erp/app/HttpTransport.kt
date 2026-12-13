@@ -323,9 +323,9 @@ open class HttpTransport(
      * `core` FaceAddon A10 to A16). [size] is the manifest's: nothing beyond it is ever written. The same rules as every
      * call: the one server, encrypted, no redirect, the token in the header only. [progress] gets the part file's
      * length as it grows. The caller checks the whole file's SHA-256 before anything uses it. [seen] gets a file
-     * answer's `X-File-SHA256` and `Content-Length` (-1: none) before its bytes (Drive's `fetch`, core DriveFiles DF6).
+     * answer's headers (by name) and `Content-Length` (-1: none) before its bytes (Drive's `fetch`, core DriveFiles DF6, DF25).
      */
-    open fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}, seen: ((String?, Long) -> Unit)? = null): Fetched {
+    open fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}, seen: (((String) -> String?, Long) -> Unit)? = null): Fetched {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val from = part.length()
@@ -342,7 +342,7 @@ open class HttpTransport(
         }
     }
 
-    private fun fetchOn(connection: HttpURLConnection, gate: Gate, bearer: String?, part: File, from: Long, size: Long, trackingId: String, progress: (Long) -> Unit, seen: ((String?, Long) -> Unit)?): Fetched {
+    private fun fetchOn(connection: HttpURLConnection, gate: Gate, bearer: String?, part: File, from: Long, size: Long, trackingId: String, progress: (Long) -> Unit, seen: (((String) -> String?, Long) -> Unit)?): Fetched {
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = CONNECT_MS
@@ -376,7 +376,7 @@ open class HttpTransport(
                 }
             }
             // Past the limit nothing is told any more: no progress line overwrites the "no answer".
-            gate.unlessEnded { seen?.invoke(connection.getHeaderField("X-File-SHA256"), connection.contentLengthLong) }
+            gate.unlessEnded { seen?.invoke({ name -> connection.getHeaderField(name) }, connection.contentLengthLong) }
             gate.unlessEnded { java.io.FileOutputStream(part, start > 0) }.use { out ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(FILE_CHUNK)

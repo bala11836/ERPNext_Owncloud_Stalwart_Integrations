@@ -13,7 +13,7 @@ import java.time.format.DateTimeParseException
  * The plan (b61, 8 Dec 2026): one request per refresh, chained by result references; the list fields only, always
  * named (`properties`); later refreshes ask only what changed since the kept state, and when the mail side cannot
  * tell, only the recent window is read again; a mail's text only when it is opened, cut at about 64 KB with a
- * "Show all"; attachments listed, fetched only on a tap.
+ * "Show the rest" (J36); attachments listed, fetched only on a tap.
  *
  * Path table: every way in and out, each with its test (JmapTest).
  *
@@ -46,7 +46,7 @@ import java.time.format.DateTimeParseException
  * |     |                                                                | NOT_SAFE or CLOCK                                           |      |
  * | J14 | an answer's `sessionState` differs from the session's          | the app reads the session again before the next request     | j14  |
  * | J15 | a mail opened                                                  | Email/get of that one mail: its text parts' values, cut at  | j15  |
- * |     |                                                                | BODY_BYTES (ALL_BYTES for "Show all"), its attachments'     |      |
+ * |     |                                                                | BODY_BYTES ("Show the rest": J36), its attachments'         |      |
  * |     |                                                                | names, kinds and sizes; never the HTML parts, never a       |      |
  * |     |                                                                | picture                                                     |      |
  * | J16 | its answer                                                     | the text in order (an HTML-only mail: marked, for the app's | j16  |
@@ -60,7 +60,7 @@ import java.time.format.DateTimeParseException
  * | J26 | a text part that is not text (an inline picture, sound, film)  | left out, never a damaged mail                              | j26  |
  * | J27 | one call ID answered twice; a count, order or unread number    | UNREADABLE                                                  | j27  |
  * |     | that is a fraction or below zero                               |                                                             |      |
- * | J28 | an answer larger than the app's mail limit                     | TOO_BIG: "open it on the web"                               | j28  |
+ * | J28 | an answer larger than the app's mail limit                     | TOO_BIG: try again, then tell the admin                     | j28  |
  * | J29 | an HTML-only mail                                              | turned into plain text here (no web view, nothing loaded),  | j29  |
  * |     |                                                                | scripts and styles dropped                                  |      |
  * | J30 | an attachment's name                                           | cleaned: no folders, no control or direction marks, at most | j30  |
@@ -68,10 +68,13 @@ import java.time.format.DateTimeParseException
  * | J31 | the folder a list opens on (b74, phase 3)                      | the received mail (`role` inbox); without one the first     | j31  |
  * |     |                                                                | folder; none: no folder                                     |      |
  * | J32 | the mails of one folder                                        | only those the folder holds, newest first                   | j32  |
- * | J33 | an attachment tapped                                           | a picture (png, jpeg, gif, webp) or a PDF is shown inside   | j33  |
- * |     |                                                                | the app; any other kind, an app to install or a script      |      |
- * |     |                                                                | never: "open the mail on the web"; never to another app     |      |
- * | J34 | an attachment larger than FILE_BYTES                           | not fetched: FILE_TOO_BIG                                   | j34  |
+ * | J33 | an attachment tapped                                           | a picture (png, jpeg, gif, webp), a PDF or plain text / CSV | j33  |
+ * |     |                                                                | is shown inside the app; any other kind is listed with its  |      |
+ * |     |                                                                | name and size, "cannot show this kind yet"; never to        |      |
+ * |     |                                                                | another app                                                 |      |
+ * | J34 | an attachment larger than FILE_BYTES                           | not fetched: FILE_TOO_BIG (last guard)                      | j34  |
+ * | J36 | a mail still cut after it was opened (R24)                     | "Show the rest": each text part's own file fetched whole    | j36  |
+ * |     |                                                                | (its blob, its charset), shown PAGE_CHARS at a time         |      |
  * | J35 | a fetched attachment whose first bytes are not its kind's      | deleted, never shown: CANNOT_SHOW (b74 review 5)            | j35  |
  * |     | (%PDF-, PNG, FF D8 FF, GIF8, RIFF....WEBP)                     |                                                             |      |
  */
@@ -107,9 +110,9 @@ enum class MailTrouble(val sentence: String) {
     FAILED("Mail is not answering right now. Try again in a few minutes."),
     UNREADABLE("The mail could not be read. Try again later. If it stays, tell the admin."),
     GONE("This mail is no longer there. It may have been moved or deleted."),
-    TOO_BIG("This mail is too long to show in the app. Open it on the web."),
-    FILE_TOO_BIG("This file is too big to open on the phone. Open the mail on the web."),
-    FILE_NOT_SHOWN("The app cannot show this kind of file. Open the mail on the web."),
+    TOO_BIG("Mail sent more than the phone can read in one answer. Try again; if it stays, tell the admin."),
+    FILE_TOO_BIG("This file is larger than the phone app may download (over 100 MB)."),
+    FILE_NOT_SHOWN(DriveFiles.NOT_SHOWN),
     FILE_DAMAGED("The file arrived damaged. Try again."),
     CANNOT_SHOW(DriveFiles.CANNOT_SHOW),
     NOT_SAFE(UNSAFE),
@@ -165,12 +168,15 @@ data class MailAttachment(val blobId: String, val name: String, val type: String
     override fun toString() = "MailAttachment($size bytes)" // never the name in a log
 }
 
-/** One text part of an opened mail, in order. [html]: the mail has no plain text, so the app turns this into text. */
-data class TextPart(val text: String, val html: Boolean) {
+/**
+ * One text part of an opened mail, in order. [html]: the mail has no plain text, so the app turns this into text.
+ * [blobId], [size], [charset]: the part's own file, for "Show the rest" (J36).
+ */
+data class TextPart(val text: String, val html: Boolean, val blobId: String = "", val size: Long = 0, val charset: String? = null) {
     override fun toString() = "TextPart" // never the text in a log
 }
 
-/** An opened mail. [cut]: longer than was asked ("Show all"). */
+/** An opened mail. [cut]: longer than was asked ("Show the rest", J36). */
 data class OpenedMail(
     val id: String,
     val from: List<Person>,
@@ -202,12 +208,11 @@ object Jmap {
     /** The newest mails kept of one account ("recent mail only"). */
     const val WINDOW = 100
 
-    /** A mail's text as first opened, and with "Show all" (the answer must still fit the app's mail limit of 2 MiB). */
+    /** A mail's text as first opened; the rest from each text part's own file (J36, "Show the rest"). */
     const val BODY_BYTES = 65_536
-    const val ALL_BYTES = 1_000_000
 
-    /** J34: the largest attachment fetched to be shown on the phone (25 MB, the plan's blob limit). */
-    const val FILE_BYTES = 25_000_000L
+    /** J34: the largest attachment (or text part, J36) fetched to be shown on the phone (100 MB; a mail rarely carries more). */
+    const val FILE_BYTES = 100_000_000L
 
     private val TEMPLATE = Regex("[{][A-Za-z]+[}]")
 
@@ -217,7 +222,7 @@ object Jmap {
     /** What a change to a kept mail can be, without reading it again (J10). */
     val CHANGE_FIELDS = listOf("id", "mailboxIds", "keywords")
     val OPEN_FIELDS = listOf("id", "from", "to", "cc", "subject", "receivedAt", "textBody", "bodyValues", "attachments")
-    val PART_FIELDS = listOf("partId", "blobId", "type", "name", "size")
+    val PART_FIELDS = listOf("partId", "blobId", "type", "name", "size", "charset")
 
     // ---- The session (J1 to J5) ----
 
@@ -312,13 +317,13 @@ object Jmap {
         )
     }
 
-    /** J15: one mail's text, cut at [BODY_BYTES], or at [ALL_BYTES] for "Show all". */
-    fun open(account: String, mail: String, all: Boolean = false): Map<String, Any?> = request(
+    /** J15: one mail's text, cut at [BODY_BYTES]. */
+    fun open(account: String, mail: String): Map<String, Any?> = request(
         listOf(
             "Email/get",
             mapOf(
                 "accountId" to account, "ids" to listOf(mail), "properties" to OPEN_FIELDS, "bodyProperties" to PART_FIELDS,
-                "fetchTextBodyValues" to true, "maxBodyValueBytes" to if (all) ALL_BYTES else BODY_BYTES,
+                "fetchTextBodyValues" to true, "maxBodyValueBytes" to BODY_BYTES,
             ),
             "o",
         ),
@@ -483,7 +488,10 @@ object Jmap {
             val value = values[text(p["partId"])] as? Map<*, *> ?: throw Damaged()
             if (value["isTruncated"] == true) cut = true
             val html = type == "text/html"
-            TextPart(if (html) plainText(text(value["value"])) else text(value["value"]), html)
+            TextPart(
+                if (html) plainText(text(value["value"])) else text(value["value"]), html, text(p["blobId"]), whole(p["size"], 0)?.toLong() ?: throw Damaged(),
+                p["charset"] as? String,
+            )
         }
         val attachments = list(mail["attachments"]).map { part ->
             val p = part as? Map<*, *> ?: throw Damaged()
@@ -583,7 +591,8 @@ object Jmap {
         return when {
             type in PICTURES && ending in PICTURE_ENDINGS -> DriveView.PICTURE
             type == "application/pdf" && ending == "pdf" -> DriveView.PDF
-            else -> DriveView.COMPUTER_ONLY
+            DriveFiles.isText(type, attachment.name) -> DriveView.TEXT
+            else -> DriveView.NOT_SHOWN
         }
     }
 
@@ -594,14 +603,29 @@ object Jmap {
         DriveView.PDF -> starts(head, 0, 0x25, 0x50, 0x44, 0x46, 0x2D) // %PDF-
         DriveView.PICTURE -> starts(head, 0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) || starts(head, 0, 0xFF, 0xD8, 0xFF) ||
             starts(head, 0, 0x47, 0x49, 0x46, 0x38) || (starts(head, 0, 0x52, 0x49, 0x46, 0x46) && starts(head, 8, 0x57, 0x45, 0x42, 0x50))
+        DriveView.TEXT -> DriveFiles.looksLikeText(head)
         else -> false
     }
 
     /** J33, J34: why an attachment is not fetched; null: it may be. */
     fun notFetched(attachment: MailAttachment): MailTrouble? = when {
-        view(attachment) == DriveView.COMPUTER_ONLY -> MailTrouble.FILE_NOT_SHOWN
+        view(attachment) == DriveView.NOT_SHOWN -> MailTrouble.FILE_NOT_SHOWN
         attachment.size > FILE_BYTES -> MailTrouble.FILE_TOO_BIG
         else -> null
+    }
+
+    /** J36: a text part's own file, fetched like an attachment (its size the part's, decoded). */
+    fun textFile(part: TextPart): MailAttachment = MailAttachment(part.blobId, "text", if (part.html) "text/html" else "text/plain", part.size)
+
+    /** J36: a text part's whole file as text, in its own charset (an unknown one read as UTF-8); HTML made plain text. */
+    fun wholeText(part: TextPart, bytes: ByteArray): String {
+        val charset = try {
+            part.charset?.let { java.nio.charset.Charset.forName(it.trim()) } ?: Charsets.UTF_8
+        } catch (e: IllegalArgumentException) {
+            Charsets.UTF_8 // an unknown or badly written charset name: the text is still shown, perhaps with odd letters
+        }
+        val text = String(bytes, charset)
+        return if (part.html) plainText(text) else text
     }
 
     // ---- The kept copy (J18) ----
@@ -638,8 +662,8 @@ object Jmap {
  * |-----|----------------------------------------------------------------|------------------------------------------------------------|------|
  * | J20 | where Mail stands                                              | no `mail` module or no mailbox: no Mail place; locked:     | j20  |
  * |     |                                                                | nothing; past the offline hours: nothing kept shown; a     |      |
- * |     |                                                                | build without the mail values: "Open this on the web for   |      |
- * |     |                                                                | now."; no pair: Sign in to mail (again, after an ending)   |      |
+ * |     |                                                                | build without the mail values: NOT_SET_UP; no pair: Sign   |      |
+ * |     |                                                                | in to mail (again, after an ending)                        |      |
  * | J21 | the sign-in address                                            | https at the sign-in host, the webmail's client, `code`,   | j21  |
  * |     |                                                                | S256, the scopes, a state, the return; never the verifier  |      |
  * | J22 | a return: wrong or replayed state, another host or path, a     | refused with the mail sentence; nothing is sent            | j22  |
@@ -672,7 +696,7 @@ enum class MailGate(val sentence: String?) {
     NO_PLACE(null),
     LOCKED(null),
     OFFLINE_TOO_LONG("The app was without a connection for too long, so mail is hidden. Connect, then try again."),
-    WEB_FOR_NOW("Open this on the web for now."),
+    NOT_SET_UP(MailTrouble.NOT_SET_UP.sentence),
     ENDED(MailTrouble.SIGNED_OUT.sentence),
     SIGN_IN(null),
     RUN(null),
@@ -705,7 +729,7 @@ object MailSignIn {
         "mail" !in modules || !hasMailbox -> MailGate.NO_PLACE
         !open -> MailGate.LOCKED
         offlineDue -> MailGate.OFFLINE_TOO_LONG
-        !ready -> MailGate.WEB_FOR_NOW
+        !ready -> MailGate.NOT_SET_UP
         signedIn -> MailGate.RUN
         ended -> MailGate.ENDED
         else -> MailGate.SIGN_IN

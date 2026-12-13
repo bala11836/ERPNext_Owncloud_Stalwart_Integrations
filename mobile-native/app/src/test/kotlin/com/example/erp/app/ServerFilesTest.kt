@@ -125,7 +125,7 @@ class ServerFilesTest {
 
     private val fetch = FileFetch { _, args, part, size, _, seen ->
         fetched += args
-        seen(saidSha ?: sha(bytes), bytes.size.toLong())
+        seen({ name -> if (name == "X-File-SHA256") saidSha ?: sha(bytes) else null }, bytes.size.toLong())
         part.writeBytes(bytes)
         written += part
         duringFetch()
@@ -437,9 +437,9 @@ class ServerFilesTest {
     }
 
     @Test
-    fun df11APrivateFileOfAnotherKindOpensOnAComputerOnly() {
+    fun df11APrivateFileOfAnotherKindIsNeverHandedOn() {
         openFile("bbs.xlsx", details("bbs.xlsx", "application/vnd.ms-excel", 5000, sensitive = true))
-        shown(DriveFiles.COMPUTER_ONLY)
+        shown(DriveFiles.PRIVATE_NOT_SHOWN)
         shown(DriveFiles.PRIVATE_NOTE)
         noButton("Open")
         assertTrue(fetched.isEmpty())
@@ -576,5 +576,123 @@ class ServerFilesTest {
         tap("Files")
         shown(DriveFiles.UNREADABLE)
         absent(DriveFiles.NO_PROJECTS)
+    }
+
+    // ---------- DF24 to DF28: text inside the app, and a large file in parts ----------
+
+    @Test
+    fun df24ATextFileIsShownInsideTheAppAndGoesOnClose() {
+        bytes = "Bar,Length\nT12,6.0\n".toByteArray()
+        openFile("bbs.csv", details("bbs.csv", "text/csv", bytes.size.toLong()))
+        tap("Open")
+        shown("T12,6.0")
+        assertEquals(1, kept().size)
+        tap("Close")
+        assertTrue(kept().isEmpty())
+    }
+
+    private var data = ByteArray(10) { (it * 7).toByte() }
+    private var version = "\"e1\""
+
+    /** What the pretend server answers instead, by the number of the part ask (from 0); missing: the part as it is. */
+    private val script = ConcurrentHashMap<Int, Fetched>()
+
+    /** Run before the part ask of that number is answered. */
+    private val before = ConcurrentHashMap<Int, () -> Unit>()
+
+    private fun digest(algorithm: String, b: ByteArray) = MessageDigest.getInstance(algorithm).digest(b).joinToString("") { "%02x".format(it) }
+
+    /** The whole file's SHA1 the server says (null: the right one). */
+    @Volatile
+    private var saidSha1: String? = null
+
+    private val parts = object : FileFetch {
+        override fun fetch(method: String, args: Map<String, String?>, part: File, size: Long, progress: (Long) -> Unit, seen: ((String) -> String?, Long) -> Unit): Fetched {
+            val n = fetched.size
+            fetched += args
+            before[n]?.invoke()
+            val start = args["start"]!!.toInt()
+            val slice = data.copyOfRange(start, minOf(data.size, start + 4))
+            script[n]?.let { forced ->
+                part.writeBytes(slice.copyOf(1)) // a part that stopped half-way
+                return forced
+            }
+            val headers = mapOf(
+                "X-Part-Start" to "$start", "X-Part-SHA256" to digest("SHA-256", slice), "X-File-Size" to "${data.size}", "X-File-Version" to version,
+                "X-File-Checksum" to "SHA1:" + (saidSha1 ?: digest("SHA-1", data)) + " MD5:" + digest("MD5", data),
+            )
+            seen({ headers[it] }, slice.size.toLong())
+            part.writeBytes(slice)
+            return if (part.length() == size) Fetched.Whole else Fetched.Damaged
+        }
+    }
+
+    private fun partsFields() = mapOf(
+        "project" to "PROJ-1", "path" to "Site A/big.pdf", "name" to "big.pdf", "size" to "${data.size}", "type" to "application/pdf", "version" to version,
+        "image" to "false", "sensitive" to "false", "too_large" to "true", "part_bytes" to "4", "too_large_for_parts" to "false",
+    )
+
+    private val waits = CopyOnWriteArrayList<Long>()
+
+    private fun inParts(): com.example.erp.core.DriveGot<File> {
+        forgetServerFiles(compose.activity)
+        val server = ServerFiles(reader, writer, Tracer(), parts, root())
+        return kotlinx.coroutines.runBlocking { server.fetch(DriveFiles.details(partsFields())!!) { done, waiting -> if (waiting) waits += done } }
+    }
+
+    private fun starts() = fetched.map { it["start"] }
+
+    @Test
+    fun df25PartsAddUpToTheFileAndDf26ALostSignalGoesOnByItself() {
+        script[1] = Fetched.Lost("SocketException")
+        val got = inParts() as com.example.erp.core.DriveGot.Yes
+        assertTrue(data.contentEquals(got.value.readBytes()))
+        // The lost part asked again from the first byte not held; never from 0, never a tap.
+        assertEquals(listOf("0", "4", "4", "8"), starts())
+        assertTrue(fetched.all { it["version"] == version })
+        assertEquals(listOf(4L), waits)
+        assertEquals(listOf(got.value), kept()) // only the file: no part left beside it
+    }
+
+    @Test
+    fun df26ABusyDriveWaitsAndGoesOn() {
+        script[0] = Fetched.Refused(417, "drive_unavailable")
+        assertTrue(inParts() is com.example.erp.core.DriveGot.Yes)
+        assertEquals(listOf("0", "0", "4", "8"), starts())
+    }
+
+    @Test
+    fun df27AFileChangedStartsAgainFromItsDetails() {
+        script[1] = Fetched.Refused(417, "file_changed")
+        before[1] = {
+            data = ByteArray(9) { (it * 3).toByte() }
+            version = "\"e2\""
+            replies[DriveFiles.DETAILS] = Reply.Answer(200, fields = partsFields())
+        }
+        val got = inParts() as com.example.erp.core.DriveGot.Yes
+        assertTrue(data.contentEquals(got.value.readBytes()))
+        assertEquals(listOf("0", "4", "0", "4", "8"), starts())
+        assertEquals("\"e2\"", fetched.last()["version"])
+        assertEquals(1, read.count { it.method == DriveFiles.DETAILS })
+    }
+
+    @Test
+    fun df27AFileThatKeepsChangingStops() {
+        for (n in 0..DriveFiles.RESTARTS) script[n] = Fetched.Refused(417, "file_changed")
+        replies[DriveFiles.DETAILS] = Reply.Answer(200, fields = partsFields())
+        assertEquals(DriveFiles.KEEPS_CHANGING, (inParts() as com.example.erp.core.DriveGot.No).sentence)
+        assertTrue(kept().isEmpty())
+    }
+
+    @Test
+    fun df25ADamagedPartOrWholeIsDeleted() {
+        saidSha1 = "0".repeat(40)
+        assertEquals(DriveFiles.DAMAGED, (inParts() as com.example.erp.core.DriveGot.No).sentence)
+        assertTrue(kept().isEmpty())
+        saidSha1 = null
+        fetched.clear()
+        script[0] = Fetched.Refused(403, "no_access")
+        assertEquals("You do not have access to this file.", (inParts() as com.example.erp.core.DriveGot.No).sentence)
+        assertTrue(kept().isEmpty())
     }
 }

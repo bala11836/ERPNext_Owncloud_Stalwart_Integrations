@@ -657,7 +657,7 @@ Takes `payload`:
 | `description` | no | the reason, at most 2,000 characters |
 | `leave_approver` | no | only one of the person's leave approvers on record (the Employee's own, else their department's; never the person; none when the person set them themselves), else `leave_approver_invalid`; left out: the Employee's own leave approver when it is one on record, else none (Frappe HR decides) |
 | `work_from_home`, `wfh_from_date`, `wfh_to_date` | no | P174's "Work from home" part (never for supervisors; rules in "Work from home") |
-| `request_id` | yes from the phone app | P157: a resend answers the first answer with `repeated: true`; the same ID with other content is refused `request_id_mismatch` |
+| `request_id` | yes from the phone app | P157: a resend answers the first answer with `repeated: true`; the same ID with other content is refused `request_id_mismatch` (`made_at` and `clock_offset_s` are not part of the content: the same request kept and sent later is a repeat) |
 | `made_at`, `clock_offset_s` | for a late save | see "A late save" (`too_old_to_save`, `time_future`, `time_invalid`, `clock_invalid`) |
 
 Every other field sent (`employee`, `company`, `status`, `docstatus`, ...) is ignored. `leave_cancel` takes `name` only as plain text. Makes a draft with status

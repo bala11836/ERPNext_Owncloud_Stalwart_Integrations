@@ -13,7 +13,7 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
     signed-in person (P145's choice: Frappe HR's document under the person's own permissions). They add only what the
     standard document calls cannot give the phone: the employee is always the caller's own active Employee record,
     another person's request is refused (`not_yours`) whatever roles the caller holds, a resend never makes two
-    (`request_log.once`, P157; no extra field on Leave Application), a request kept without signal is a late save
+    (`request_log.once`, P157; no extra field on Leave Application; the request's content leaves out `made_at` and `clock_offset_s`, so the same request sent at once and again later as a late save is a repeat, not a mismatch), a request kept without signal is a late save
     (`late_save.stamp`, as `self_correct`), and the admin's `leave_apply` setting is enforced on the server
     (`leave_apply_off`). A leave approver sent must be one of the person's approvers on record (P174's
     `approvers_on_record`, never the person; `leave_approver_invalid`); none sent, the Employee's own when it is on record, else none (Frappe HR decides). The request ID's

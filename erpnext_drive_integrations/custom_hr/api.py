@@ -442,7 +442,9 @@ def leave_apply(payload):
     user=require_user()
     made=late_save.stamp('leave_apply',payload.get('request_id'),payload.get('made_at'),payload.get('clock_offset_s'))
     return request_log.once('leave_apply',payload.get('request_id'),lambda:leave.apply(payload,user),
-                            lambda answer:answer.get('name'),reference_doctype=leave.LEAVE,content=payload,
+                            lambda answer:answer.get('name'),reference_doctype=leave.LEAVE,
+                            # The request itself, not when it was made: a resend kept later (another made_at) is a repeat.
+                            content={k:v for k,v in payload.items() if k not in ('made_at','clock_offset_s')},
                             made_on_phone_at=made)
 
 

@@ -229,6 +229,14 @@ class Site(unittest.TestCase):
         self.assertEqual(again['name'], first['name'])
         self.assertEqual(self.code(api.leave_apply, self.payload(to_date='2026-12-23')), 'request_id_mismatch')
 
+    def test_a_resend_kept_later_with_another_time_is_a_repeat(self):
+        # The app sends at once, gets no answer, keeps it and sends it later with made_at and clock_offset_s.
+        first = api.leave_apply(self.payload())
+        later = api.leave_apply(self.payload(made_at=(NOW - timedelta(minutes=5)).isoformat(), clock_offset_s=3))
+        self.assertTrue(later.get('repeated'))
+        self.assertEqual(later['name'], first['name'])
+        self.assertEqual(len(Site.made), 1)
+
     def test_a_late_request_is_kept_with_its_time_and_a_too_old_one_is_refused(self):
         made_at = (NOW - timedelta(days=2)).isoformat()
         api.leave_apply(self.payload(made_at=made_at, clock_offset_s=60))

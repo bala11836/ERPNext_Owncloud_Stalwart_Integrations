@@ -315,7 +315,12 @@ def change_setting(page, key, value, reason, before=None):
     if before is not None:
         # Recheck of #362, 2: read under a row lock, so the compare and the save below are one step against another
         # admin changing the same key at the same moment.
-        rows = frappe.db.sql('select value from tabSingles where doctype=%s and field=%s for update', (doctype, key))
+        # A lock wait that ran out or a deadlock on this read is another admin's change at the same moment too.
+        try:
+            rows = frappe.db.sql('select value from tabSingles where doctype=%s and field=%s for update', (doctype, key))
+        except _changed_meanwhile():
+            _refuse(_('This setting was changed since you opened it. Open it again and change it again.'),
+                    'stale_decision')
         stored = rows[0][0] if rows else None
         if as_text(stored) != str(before).strip():
             _refuse(_('This setting was changed since you opened it. Open it again and change it again.'),

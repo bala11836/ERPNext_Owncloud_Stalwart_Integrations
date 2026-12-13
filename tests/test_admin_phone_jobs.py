@@ -369,6 +369,14 @@ class Jobs(gates.Site):
                 self.page['remind_hours'] = 2  # the failed save left its value on the page object
                 self.page.error = error('Document has been modified after you have opened it')
                 self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 3, REASON, '2'), 'stale_decision', name)
+        # The locking read itself meets the other admin's lock (Opus on 7238209c).
+        self.page['remind_hours'] = 2
+        self.page.error = None
+        timeout = type('QueryTimeoutError', (Exception,), {})
+        with mock.patch.object(fake, 'QueryTimeoutError', timeout, create=True), \
+                mock.patch.object(fake.db, 'sql', side_effect=timeout('Lock wait timeout exceeded')):
+            self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 3, REASON, '2'), 'stale_decision')
+        self.assertEqual(self.page['remind_hours'], 2, 'nothing was set')
         self.page['remind_hours'] = 2
         self.page.error = fake.ValidationError('Hours between reminders must lie between 1 and 24.')
         self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 3, REASON, '2'), 'setting_invalid')

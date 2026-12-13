@@ -352,9 +352,12 @@ def write_site(p, phone=False):
     for f in ('site_name', 'company', 'project', 'day_shift', 'night_shift', 'latitude', 'longitude', 'radius_m',
               'maximum_accuracy_m'):
         doc.set(f, p.get(f))
-    for f in ('engineer_verification', 'team_photo_required', 'poor_gps_site'):
-        if f in p:
-            doc.set(f, _flag(p.get(f)))
+    if 'engineer_verification' in p:
+        doc.set('engineer_verification', _flag(p.get('engineer_verification')))
+    if 'team_photo_required' in p:
+        doc.set('team_photo_required', _flag(p.get('team_photo_required')))
+    if 'poor_gps_site' in p:  # owner, 2 December 2026
+        doc.set('poor_gps_site', _flag(p.get('poor_gps_site')))
     if 'enabled' in p:
         doc.set('enabled', _flag(p.get('enabled')))
     elif doc.is_new():

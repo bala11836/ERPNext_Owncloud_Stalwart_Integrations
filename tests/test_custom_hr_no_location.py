@@ -76,8 +76,7 @@ class Rule(More):
         self.assertLess(save_site.index('require_manager()'), save_site.rindex('_save_site(payload)'))
         # Opus review of #362: the site is written in admin_phone.write_site (the phone's and the computer's path).
         self.assertIn('admin_phone.write_site(', source('api', '_save_site'))
-        write = source('admin_phone', 'write_site')
-        self.assertIn("'poor_gps_site'):\n        if f in p:", write.replace('\r\n', '\n'), 'a client that does not know it leaves it alone')
+        self.assertIn("if 'poor_gps_site' in p:", source('admin_phone', 'write_site'), 'a client that does not know it leaves it alone')
 
     def test_bootstrap_tells_the_app(self):
         boot = source('api', 'bootstrap')

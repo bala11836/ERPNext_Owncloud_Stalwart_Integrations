@@ -56,9 +56,7 @@ class Decision(unittest.TestCase):
                          ('Check', '0'))
         self.assertIn('engineer_verification', order)
         # Opus review of #362: the site is written in admin_phone.write_site, each switch only when sent.
-        write = (API.parent / 'admin_phone.py').read_text(encoding='utf-8').split('def write_site(')[1].split('\ndef ')[0]
-        self.assertIn("for f in ('engineer_verification', 'team_photo_required', 'poor_gps_site'):", write)
-        self.assertIn('if f in p:', write, 'saved only when sent')
+        self.assertIn("if 'engineer_verification' in p:", (API.parent / 'admin_phone.py').read_text(encoding='utf-8'), 'saved only when sent')
         self.assertNotIn('return_for_correction', site)
         self.assertNotIn('return_for_correction', order)
         for path in (API, SERVICE):

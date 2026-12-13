@@ -577,18 +577,20 @@ def main():
         return code
     if which == 'erase':   # P233: its own program; once the disk is written it waits for the stick to be taken out and
         # restarts the PC itself (through the kernel: systemd cannot without the stick). Here only when it stopped.
+        medium = medium_disk()
         code = subprocess.run([ERASE_INSTALL]).returncode
         say()
         say('Done.' if code == 0 else 'Not done (see above).')
         if code != 0:
             ask('Press Enter to restart the PC. ')
-        subprocess.run(['systemctl', 'reboot'])
+        restart_after(medium)   # the stick may have been taken out meanwhile: then the kernel restarts the PC
         return code
     say('\033[2J\033[H' + ('Install the thin client on this PC (or upgrade or remove it)' if which == 'install' else
                            'Remove or upgrade the thin client on this PC'))
     say('=' * 60)
     code = 1
     bundle = ''
+    medium = None
     try:
         devices = block_devices()
         medium = medium_disk()
@@ -614,7 +616,7 @@ def main():
     say()
     say('Done.' if code == 0 else 'Not done (see above).')
     ask('Take the stick out, then press Enter to restart the PC. ')
-    subprocess.run(['systemctl', 'reboot'])
+    restart_after(medium or medium_disk())   # as after "Make a new stick": systemd hangs once the stick is out
     return code
 
 

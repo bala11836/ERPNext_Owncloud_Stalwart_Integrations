@@ -308,7 +308,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
       sync, read-only, restart), as in P233: `systemctl reboot` hangs once the stick is out, because systemd reads its
       restart units from the stick's system image. With the medium still there (an office desktop, or the stick left
       in), systemd restarts it as before, and the kernel does if systemd refuses or has not restarted the PC within
-      90 seconds (`thinclient-install`'s `restart_after`; test `test_thinclient_make_stick.TheRestart`).
+      90 seconds (`thinclient-install`'s `restart_after`; test `test_thinclient_make_stick.TheRestart`). Install,
+      Remove and a stopped "Erase this PC" end with the same request and restart the same way.
     - **Noted for the support report:** each run adds a line to `make-stick.log` on this thin client's TC_DATA (time,
       version, the disk's model, size and serial, written or failed and why; the last 50 kept); the support report
       sends the last 10 at the next normal start.

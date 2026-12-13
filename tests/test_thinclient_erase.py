@@ -484,7 +484,15 @@ class Wiring(unittest.TestCase):
         mod = load('boot=live tc_mode=erase systemd.unit=thinclient-install.target\n', 'thinclient-install')
         self.assertEqual(mod.mode(), 'erase')
         ran = []
+        # The restart goes through restart_after (P226's fix, single update 13 December 2026): systemd while the stick
+        # is there, the kernel when it is gone or systemd stalls; neither really happens here.
+        sysrq = tempfile.NamedTemporaryFile(delete=False)
+        sysrq.close()
+        self.addCleanup(os.unlink, sysrq.name)
         with mock.patch.object(mod.subprocess, 'run', lambda cmd, **kw: ran.append(cmd) or mock.Mock(returncode=0)), \
+                mock.patch.object(mod, 'medium_disk', return_value='/dev/sdz'), \
+                mock.patch.object(mod.os.path, 'exists', return_value=True), \
+                mock.patch.object(mod, 'SYSRQ', sysrq.name), mock.patch.object(mod.time, 'sleep'), \
                 mock.patch.object(mod, 'say'), mock.patch.object(mod, 'ask', side_effect=AssertionError('no ask')):
             self.assertEqual(mod.main(), 0)
         self.assertEqual(ran, [[mod.ERASE_INSTALL], ['systemctl', 'reboot']])

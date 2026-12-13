@@ -329,13 +329,13 @@ class TheRestart(unittest.TestCase):
         self.calls = []
         self.keys = []
 
-    def fake_run(self, rc_reboot=0):
+    def fake_run(self, rc_reboot=0, rc_other=0):
         def run(command, **kwargs):
             self.calls.append(list(command))
-            return mock.Mock(returncode=rc_reboot if command[:2] == ['systemctl', 'reboot'] else 0)
+            return mock.Mock(returncode=rc_reboot if command[:2] == ['systemctl', 'reboot'] else rc_other)
         return run
 
-    def main(self, take_out, rc_reboot=0):
+    def main(self, take_out, rc_reboot=0, rc_other=0):
         def ask(prompt):
             if take_out:
                 self.medium.unlink()
@@ -346,7 +346,7 @@ class TheRestart(unittest.TestCase):
             if sysrq.exists():
                 self.keys.append(sysrq.read_text(encoding='ascii'))
         with mock.patch.object(self.mod, 'medium_disk', return_value=str(self.medium)), \
-                mock.patch.object(self.mod.subprocess, 'run', self.fake_run(rc_reboot)), \
+                mock.patch.object(self.mod.subprocess, 'run', self.fake_run(rc_reboot, rc_other)), \
                 mock.patch.object(self.mod, 'ask', ask), mock.patch.object(self.mod, 'say'), \
                 mock.patch.object(self.mod, 'SYSRQ', str(sysrq)), mock.patch.object(self.mod.time, 'sleep', sleep):
             return self.mod.main()
@@ -376,6 +376,23 @@ class TheRestart(unittest.TestCase):
         self.assertLess(branch.index('medium = medium_disk()'), branch.index('[MAKE_STICK]'),
                         'the medium is found before the stick is taken out')
         self.assertIn('restart_after(medium)', branch)
+
+    def test_install_remove_and_a_stopped_erase_restart_the_same_way(self):
+        # The same request to take the stick out ends the install, remove and (when it stops) erase paths, so they
+        # restart through the same helper (found in the single update's test, 13 December 2026).
+        text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
+        main = text[text.index('def main():'):]
+        self.assertEqual(main.count("'systemctl', 'reboot'"), 0, 'only restart_after asks systemd')
+        for mode in ('install', 'remove', 'erase'):
+            with self.subTest(mode=mode):
+                self.mod = load_install(f'boot=live tc_mode={mode} systemd.unit=thinclient-install.target\n')
+                self.medium.write_bytes(b'')
+                self.calls, self.keys = [], []
+                with mock.patch.object(self.mod, 'block_devices', return_value=[]), \
+                        mock.patch.object(self.mod, 'install_drive', return_value=None):
+                    self.main(take_out=True, rc_other=1 if mode == 'erase' else 0)   # erase: it stopped
+                self.assertNotIn(['systemctl', 'reboot'], self.calls)
+                self.assertEqual(self.keys, ['s', 'u', 'b'])
 
 
 if __name__ == '__main__':

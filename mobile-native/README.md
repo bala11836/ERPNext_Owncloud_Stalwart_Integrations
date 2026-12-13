@@ -1191,6 +1191,21 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   **Not live:** the regular build has no library, so the setting `private_network` (B71, no by default) on gives one
   quiet line and changes nothing; the owner's control server and how the library reaches the build are his to
   decide. Off, every connection is opened exactly as before; the Go library is loaded only at a first join.
+  Stage 3 (b108, off by default, core rows PN13-PN23): the join call is the server's
+  `custom_hr.api.pn_join`, a signed decision (POST `{"request_id": ...}` with `X-Signed-Decision`): only after the
+  person taps Join under This phone and gives one fingerprint ("Allow this phone to join the company network"), with a
+  new request ID every time and never sent again by the outbox (a signature counts once); each refusal code is said in
+  the app's own words, and This phone offers Join again where a new try can help; the tunnel's
+  certificate must also match one of the pins the company system sends (`private_network_pins`, B74, current and next,
+  any key of the chain the phone's own trust rules verified for the server's name, never the certificates as sent;
+  none from the default or a change on this phone; no pins: never joined; no match: "unsafe",
+  never a fallback); while the node is not joined, the server's calls use the normal route only when
+  `private_network_fallback` (B73, yes by default) allows it, otherwise they are held as "no connection" (sign-in, the
+  start answer and the join excepted; the rule read at every call, and kept on the phone for a background send and the
+  time before the start answer), unsent work stays and goes by itself once joined. More → This phone shows
+  "Company network: Off / Joining / On / Not joined" (mark and words, with the reason) and "Background running" (the
+  maker's steps and the settings button, as under Alerts). Waiting for the owner (`OWNER-AGENT` in the code, #225
+  3e-3g): the pins' setting and which key is pinned, the fallback's name and default, the one-time background page.
 - `build.gradle.kts`: pinned versions and the one check command.
 - `gradle/verification-metadata.xml`: the SHA-256 checksum of every library and build tool; a changed or
   unexpected file stops the build.
@@ -1335,7 +1350,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1248), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1873, one of them skipped) and a
+runs the rules module's unit tests (1263), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1886, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

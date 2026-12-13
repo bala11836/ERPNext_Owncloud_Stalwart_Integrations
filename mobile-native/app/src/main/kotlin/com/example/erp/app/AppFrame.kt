@@ -360,6 +360,10 @@ class FrameState(
     val mail: MailHere? = null,
     /** b102: This phone holds the sign-in key the login service took (the sign-up's record, as the phone beat reads it). */
     val holdsKey: Boolean = false,
+    /** b108: This phone's "Company network" row: its status and line ([PrivateLink.shown]). */
+    /** b108, PN24: This phone's "Join" (one fingerprint), while the last join needs a new one; null: not offered. */
+    val joinNetwork: (() -> Unit)? = null,
+    val companyNetwork: Pair<com.example.erp.core.PrivateNetwork.Status, String> = com.example.erp.core.PrivateNetwork.Status.OFF to com.example.erp.core.PrivateNetwork.OFF_LINE,
     /** b102: More → Test builds only → "Make my key from an invitation"; null: no sign-in service here (a real build: never drawn). */
     val invite: InviteHere? = null,
 )
@@ -958,7 +962,7 @@ private fun MoreScreen(
                 Tool.MAIL -> Unit // drawn above
                 Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
-                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey)
+                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey, companyNetwork = state.companyNetwork, join = state.joinNetwork, background = { BackgroundRunning(state.alerts, alertActions) })
                 Tool.LICENCES -> LicencesScreen()
                 Tool.COMPUTER -> ComputerScreen(state.signInScope)
                 Tool.WELCOME -> TestParts.Welcome()

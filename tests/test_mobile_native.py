@@ -800,9 +800,24 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1)
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108)
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
+        # b108: the private network keeps only its hold rule (one yes/no) unsealed; the node's state stays in the safe.
+        link = kotlin['PrivateLink.kt']
+        self.assertEqual(link.count('putBoolean('), 1)
+        self.assertNotIn('putString(', link)
+        # b108 (Opus recheck): the hold rule is kept only from the company system's start answer, never from a resume's
+        # defaults; the pins are compared with the chain the phone verified, never with the certificates as sent.
+        self.assertNotIn('PrivateLink.keep(', kotlin['MainActivity.kt'])
+        account = kotlin['Account.kt']
+        self.assertEqual(account.count('PrivateLink.keep('), 1)
+        start = account.index('SettingsInUse.now = start.settings.settings')
+        self.assertLess(start, account.index('PrivateLink.keep('))
+        self.assertLess(account.index('PrivateLink.keep(') - start, 400)
+        self.assertIn('trust.checkServerTrusted(chain, "RSA", host)', link)
+        self.assertEqual(link.count('peerCertificates'), 1)
+        self.assertIn('verify(session.peerCertificates', link)
         signup = kotlin['SignUp.kt']
         self.assertEqual(sorted(set(re.findall(r'getSharedPreferences\((\w+),', signup))), ['FILE'])
         self.assertNotRegex(signup, r'put\w+\([^\n]*(invitation|token|link)')

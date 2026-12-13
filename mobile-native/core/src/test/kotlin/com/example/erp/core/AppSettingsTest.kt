@@ -410,6 +410,20 @@ class AppSettingsTest {
     fun b72DecisionResendHours() = whole(AppSettings.DECISION_RESEND_HOURS, 12)
 
     @Test
+    fun b73PrivateNetworkFallback() = yesNo(AppSettings.PRIVATE_NETWORK_FALLBACK)
+
+    /** b108: the tunnel's pins, current and next; any item that is not a base64 SHA-256 refuses the whole list. */
+    @Test
+    fun b74PrivateNetworkPins() {
+        val current = "C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M="
+        val next = "A".repeat(43) + "="
+        fiveWays(
+            AppSettings.PRIVATE_NETWORK_PINS, listOf(current, next) to listOf(current, next), listOf(emptyList<String>() to emptyList()),
+            listOf(listOf(current, "not-a-pin"), listOf(current.dropLast(1)), listOf("A".repeat(44)), listOf("AAAA" + "=".repeat(40))), current,
+        )
+    }
+
+    @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 
     /** S1: every key as API.md's table sends it (the defaults, by their types): read without a single problem. */

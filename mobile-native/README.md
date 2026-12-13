@@ -544,19 +544,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   my leave balances (`hrms.api.get_leave_balance_map`), my requests and their states (`my_leave`, the owner's P237,
   50 at a time; "Show older requests" reads the next page while `more`, R5; a server without it: Frappe HR's
   `hrms.api.get_leave_applications`, the newest 50; which server has the leave calls is read from the start
-  answer's contract, LS7: e31936f9f325 or one newer than any known), my attendance by month (`my_attendance`; when its newest 100 stop
+  answer's contract, LS7: b0a2a89e096e or one newer than any known), my attendance by month (`my_attendance`; when its newest 100 stop
   inside a month, that month and up to 24 earlier ones are read by `month`, R3; a server without `month` says "Older
   check-ins of this month are not sent to the phone yet"), holidays (`hrms.api.get_holidays_for_employee`; weekly days
   off are not in it), payslips (`frappe.client.get_list` on Salary Slip, only rows of my own Employee ID, P144) and
   pay and bank details (`custom_hr.pay_privacy.my_pay_details`). Payslips and pay are read only when their page opens,
   hidden until "Show", the account number masked to its last 4, and forgotten when the page is left. Each part that
   cannot be read says why (no connection, signed out, not allowed, not offered, server failed, unreadable) and never
-  shows as empty or zero. **Asking for leave and cancelling (R1; P145 with the owner's P237, contract e31936f9f325)**
+  shows as empty or zero. **Asking for leave and cancelling (R1; P145 with the owner's P237, contract b0a2a89e096e)**
   while the admin's `leave_apply` is on: the shared leave form (kind, days, half day, work from home, reason) sends
   `leave_apply` with its request ID (never the employee or a leave approver: the server takes the person and the
   Employee's own approver); "Cancel this request" on one's own Open request sends `leave_cancel` with the `modified`
   read; both only on a server with the leave calls (else the off sentence). The request being sent is sealed in the
-  safe first, so an app stopped mid-send offers the same request (same request ID) again or Discard. A send without an
+  safe first with when it was made (and the clock offset when the clock is trusted); after an app stop it joins the
+  outbox by itself at the next start under the same request ID and time (never one still on its way), and only when
+  the outbox cannot take it does HR offer Try again or Discard. A send without an
   answer is kept in the outbox as a late save (`made_at`, `clock_offset_s` inside `payload`;
   core Outbox C51, C52) and sent by itself, done once; without a server time it is Try again under the same ID. Each
   refusal code has plain words (the work-from-home ones too); Frappe HR's own refusals are shown in its words. A kept

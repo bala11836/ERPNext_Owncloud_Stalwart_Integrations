@@ -83,7 +83,7 @@ object BoundaryWalk {
      * `1e27474ad5a5`: S10 at 95dd9505 with the owner's S4 and S5 (its `add_points` is S5's line by line); seq, not zones.
      * b100 (12 Dec 2026): `2fcbbe845df8`, S10 (dec96694) joined onto the owner's main 7bb79a40 (S5 and S8): seq and zones.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "a046a5e4f967", "e31936f9f325", "b584ec7f6d4e")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "a046a5e4f967", "b0a2a89e096e", "b584ec7f6d4e")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS

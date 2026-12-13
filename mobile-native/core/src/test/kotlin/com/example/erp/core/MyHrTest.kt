@@ -314,7 +314,7 @@ class MyHrTest {
 
     @Test
     fun ls7WhichServer() {
-        assertTrue(LeaveSend.served("e31936f9f325"))
+        assertTrue(LeaveSend.served("b0a2a89e096e"))
         assertTrue("a newer server than any known", LeaveSend.served("0123456789ab"))
         assertFalse("an older known one", LeaveSend.served("2fcbbe845df8"))
         assertFalse("none", LeaveSend.served(null))

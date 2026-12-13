@@ -619,6 +619,76 @@ class OutboxStoreTest {
         assertTrue(store().waiting.isEmpty())
     }
 
+    private fun hrWith(sealed: () -> String?, save: (String?) -> Unit, writer: Transport = Server()) =
+        ServerHr(Server(), writer, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = sealed, saveDraft = { save(it); true })
+
+    /** Second recheck: a send on its way is never adopted by the outbox's thread; once it ends, it may be. */
+    @Test
+    fun c51_adoptNeverTakesASendOnItsWay() {
+        store().keepClock(0)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000018", "EMP-A") }
+        ServerHr.InFlight.ids += "req-0000000000000018"
+        try {
+            assertFalse("still on its way", hrWith({ sealed }, { sealed = it }).adoptUnsent())
+            assertTrue(store().waiting.isEmpty())
+            assertNotNull(sealed)
+        } finally {
+            ServerHr.InFlight.ids -= "req-0000000000000018"
+        }
+        val hr = hrWith({ sealed }, { sealed = it })
+        assertFalse(hr.keptAlready("req-0000000000000018"))
+        assertTrue(hr.adoptUnsent())
+        assertEquals(1, store().waiting.size)
+        // HR's page then shows "kept, sends by itself" with no Try again or Discard (ServerHr's FORM page).
+        assertTrue(hr.keptAlready("req-0000000000000018"))
+        assertNull(hr.unsent("EMP-A"))
+    }
+
+    /** Second recheck: another account's sealed request is never adopted; one sealed on an untrusted clock neither. */
+    @Test
+    fun c51_otherAccountOrUntrustedClockIsNotAdopted() {
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        store().keepClock(-3)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        // The clock changed since the last start answer: sealed without an offset.
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 3_600_000, 50_000 + 60_000, 3) }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000019", "EMP-A") }
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        assertFalse("never today's offset for a time taken on an untrusted clock", hrWith({ sealed }, { sealed = it }).adoptUnsent())
+        assertNotNull("left for Try again or Discard", sealed)
+        // Another account's.
+        val other = org.json.JSONObject(sealed!!).put("account", "someone@example.com").put("offset_s", 0).toString()
+        var otherSealed: String? = other
+        assertFalse(hrWith({ otherSealed }, { otherSealed = it }).adoptUnsent())
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** Second recheck: a sealed copy from before the recheck (no employee or time) is dropped on read. */
+    @Test
+    fun c51_anOldSealedCopyIsDropped() {
+        store().keepClock(0)
+        var sealed: String? = """{"user": "EMP-A", "request_id": "req-0000000000000020", "leave_type": "Casual Leave", "from_date": "2026-12-02", "to_date": "2026-12-02"}"""
+        val hr = hrWith({ sealed }, { sealed = it })
+        assertFalse(hr.adoptUnsent())
+        assertNull(sealed)
+        assertNull(hr.unsent("EMP-A"))
+    }
+
+    /** Second recheck: "Failed to get method" for a kept request is told as the off sentence, never the raw words. */
+    @Test
+    fun c51_aKeptRequestOnAServerWithoutTheCallIsToldAsOff() {
+        store().keepClock(0)
+        hrWith({ null }, {}).ask(dec2, "req-0000000000000021", "EMP-A")
+        flush(store(), Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(417, "Failed to get method for command erpnext_drive_integrations.custom_hr.api.leave_apply with No module named x", frappe = true)))
+        assertTrue(store().waiting.isEmpty())
+        val told = store().told.single().sentence
+        assertTrue(told, told.endsWith(com.example.erp.core.LeaveSend.OFF))
+        assertFalse(told.contains("Failed to get method"))
+    }
+
     /** Opus recheck: `in_progress` is kept and asked again by itself, as the outbox does; asked again: the sealed copy goes. */
     @Test
     fun c51_inProgressIsKeptAndTheSealedCopyGoes() {

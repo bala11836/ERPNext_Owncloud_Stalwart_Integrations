@@ -114,7 +114,7 @@ class ServerHr(
 
     private val codes = RefusalCodes(Transport { method, args, id ->
         writer.call(method, args, id).also { reply ->
-            if (reply is Reply.Answer && reply.status == 417 && reply.fields["code"] == null && reply.message?.startsWith("Failed to get method") == true) synchronized(missing) { missing += id }
+            if (reply is Reply.Answer && reply.status == 417 && reply.fields["code"] == null && LeaveSend.noMethod(reply.message)) synchronized(missing) { missing += id }
         }
     })
     private val saver = Saver(tracer, codes)
@@ -186,13 +186,29 @@ class ServerHr(
         }
         // Sealed before it leaves the phone, with when it was made: an app stopped before the answer moves it into the
         // outbox at the next start ([adoptUnsent]) under the same request ID. Not sealed: nothing is sent.
-        val made = clock()
-        if (!saveDraft(draftText(me, outbox?.user(), form, requestId, made, outbox?.clockOffsetS))) return LeaveAnswer(false, NOT_SEALED)
-        val what = leaveWhat(form)
-        return write(requestId, "Leave request", LeaveSend.APPLY, LeaveSend.applyArgs(form, requestId), SENT, key, Outbox.leaveDoc("new|$requestId"), what, made) { late ->
-            LeaveSend.applyArgs(form, requestId, late)
-        }.also { if (!it.lost) saveDraft(null) }
+        // While this send is on its way, [adoptUnsent] (its own thread) leaves its sealed copy alone.
+        if (!InFlight.ids.add(requestId)) return LeaveAnswer(false, SENDING, lost = true)
+        try {
+            val made = clock()
+            // The clock offset only when the phone's clock is trusted now; null: never adopted later (Try again here).
+            val offset = outbox?.takeIf { !it.unreadable }?.checked(CLOCK_RESTARTED, CLOCK_CHANGED, CLOCK_RESTARTED)?.offsetS
+            if (!saveDraft(draftText(me, outbox?.user(), form, requestId, made, offset))) return LeaveAnswer(false, NOT_SEALED)
+            val what = leaveWhat(form)
+            return write(requestId, "Leave request", LeaveSend.APPLY, LeaveSend.applyArgs(form, requestId), SENT, key, Outbox.leaveDoc("new|$requestId"), what, made) { late ->
+                LeaveSend.applyArgs(form, requestId, late)
+            }.also { if (!it.lost) saveDraft(null) }
+        } finally {
+            InFlight.ids.remove(requestId)
+        }
     }
+
+    /** The leave request IDs being sent now, for the whole app: [adoptUnsent] never takes one of them. */
+    internal object InFlight {
+        val ids: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    }
+
+    /** Whether the outbox already holds the leave request of [requestId] (it sends by itself; nothing to discard). */
+    fun keptAlready(requestId: String): Boolean = outbox?.idOf("leave|new|$requestId") != null
 
     private fun leaveWhat(form: LeaveForm) = "Leave request: ${Inbox.short(form.type.orEmpty())}, ${MyHr.span(form.from!!, form.to!!)}"
 
@@ -201,6 +217,11 @@ class ServerHr(
 
     private fun sealed(): Sealed? {
         val json = loadDraft()?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        // A copy from before b110's recheck (no employee or time): from test phones only, dropped.
+        if (json.optString("employee").isEmpty() || !json.has("made")) {
+            saveDraft(null)
+            return null
+        }
         val day = { name: String -> json.optString(name).takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
         val id = json.optString("request_id").takeIf { it.isNotEmpty() } ?: return null
         val form = LeaveForm(
@@ -221,10 +242,11 @@ class ServerHr(
         if (box.unreadable) return false
         val kept = sealed() ?: return false
         val me = box.user() ?: return false
-        if (kept.account != me) return false
+        if (kept.account != me || kept.id in InFlight.ids) return false
         val key = "leave|new|${kept.id}"
         if (box.idOf(key) == null) {
-            val offset = kept.offset ?: box.checked(CLOCK_RESTARTED, CLOCK_CHANGED, CLOCK_RESTARTED).offsetS ?: return false
+            // Only with the offset sealed on a trusted clock: today's offset would stamp `made` wrongly.
+            val offset = kept.offset ?: return false
             val item = Pending(
                 kept.id, LeaveSend.APPLY, LeaveSend.applyArgs(kept.form, kept.id, Outbox.lateFields(kept.made, ZoneId.systemDefault(), offset)), leaveWhat(kept.form),
                 Outbox.leaveDoc("new|${kept.id}"), key, me, kept.made, lateDays() * Outbox.ONE_DAY_MS, tried = true, offsetS = offset,
@@ -270,7 +292,7 @@ class ServerHr(
             // Still being done on the server under this ID: kept and asked again by itself (as Outbox.settle does).
             code == "in_progress" -> keep(shape, late, false) ?: LeaveAnswer(false, LeaveSend.refusal(code) ?: result.sentence, lost = true)
             // A newer server without the leave calls (Frappe's "Failed to get method"): as if switched off.
-            noMethod -> LeaveAnswer(false, LEAVE_OFF)
+            noMethod -> LeaveAnswer(false, LeaveSend.OFF)
             else -> LeaveAnswer(false, LeaveSend.refusal(code) ?: result.sentence)
         }
     }
@@ -298,6 +320,7 @@ class ServerHr(
         const val DRAFT = "hr_leave_draft"
         const val SENT = "Sent. Your leave approver decides it; its state shows under My requests."
         const val CANCELLED = "Cancelled. Your leave approver no longer has it."
+        const val SENDING = "This request is being sent now. Wait for its answer."
         const val NOT_SEALED = "This phone could not save the request first, so nothing was sent. Unlock the app and try again; if it stays, free some space on the phone."
         const val CLOCK_CHANGED = "The phone's clock was changed, so this was not kept to send later. Try again when you have signal."
         const val CLOCK_RESTARTED = "The phone was restarted, so this was not kept to send later. Try again when you have signal."
@@ -485,7 +508,12 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
             BackHandler(onBack = back)
             val now = draft.form ?: LeaveForm(from = today, to = today)
             // Sent without an answer (also before the app was stopped): only the same request again, or discarded.
-            if (draft.unanswered) UnansweredView(facts, today, now, trouble, sending, asking, fingerprint, onBack = back, onRetry = { send(now) }, onDiscard = {
+            // Moved into the outbox meanwhile (by itself): it sends by itself; nothing to try again or discard here.
+            if (draft.unanswered && server.keptAlready(draft.requestId)) Page(back, "Ask for leave") {
+                Notice(StatusKind.WAIT, Outbox.KEPT)
+                OutlineButton("Back to HR", back)
+            }
+            else if (draft.unanswered) UnansweredView(facts, today, now, trouble, sending, asking, fingerprint, onBack = back, onRetry = { send(now) }, onDiscard = {
                 draft.discard()
                 server.forgetUnsent()
                 back()
@@ -613,7 +641,7 @@ internal const val OLDER_NOT_SENT = "Older check-ins of this month are not sent 
 /** R1: a leave request sent without an answer (also before the app stopped) waits for the person on HR's page. */
 internal const val UNSENT = "A leave request was sent but no answer came, so it may already have arrived. Open it to send the same request again or to discard it."
 
-internal const val LEAVE_OFF = "Leave requests in the app are switched off by your company. Ask HR."
+internal const val LEAVE_OFF = LeaveSend.OFF
 
 /** M1: my attendance by month, the months the server's list has and this month, one at a time. */
 @Composable

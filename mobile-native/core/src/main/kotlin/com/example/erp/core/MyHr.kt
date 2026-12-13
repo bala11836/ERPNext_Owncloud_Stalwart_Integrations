@@ -147,7 +147,7 @@ data class HrFacts(
 object MyHr {
     const val MAX_REASON = 500
 
-    /** The owner's leave calls (P237 with P145, contract e31936f9f325); the real HR sends through `LeaveSend`. */
+    /** The owner's leave calls (P237 with P145, contract b0a2a89e096e); the real HR sends through `LeaveSend`. */
     const val APPLY = "erpnext_drive_integrations.custom_hr.api.leave_apply"
     const val CANCEL = "erpnext_drive_integrations.custom_hr.api.leave_cancel"
 
@@ -307,7 +307,7 @@ object MyHr {
 
 /*
  * Asking for leave and cancelling one's own request against the real server (R1, P145 with the owner's P237; 13
- * December 2026; contract e31936f9f325). Our server's calls over Frappe HR's own Leave Application, as the signed-in
+ * December 2026; contract b0a2a89e096e). Our server's calls over Frappe HR's own Leave Application, as the signed-in
  * person: `leave_apply` (POST `payload`) makes the person's draft, status Open, which HRMS sends to the leave approver;
  * `leave_cancel` (POST) turns the person's own Open draft to Cancelled; `my_leave` (GET, `start`, `limit` at most 100)
  * lists the person's requests with `more`. Every write carries its `request_id`, so a resend is done once (`repeated`),
@@ -329,7 +329,7 @@ object MyHr {
  * | LS5 | approved leave    | the person cannot cancel it: plain words              | an open one may be cancelled                       |
  * | LS6 | older requests    | "Show older requests" while `more`, from the next     | no `more`: nothing offered                         |
  * |     |                   | `start`                                               |                                                    |
- * | LS7 | which server      | contract e31936f9f325, or one newer than any known    | an older known contract or none: Frappe HR's list, |
+ * | LS7 | which server      | contract b0a2a89e096e, or one newer than any known    | an older known contract or none: Frappe HR's list, |
  * |     |                   |                                                       | nothing asked for or cancelled                     |
  */
 
@@ -349,9 +349,19 @@ object LeaveSend {
      * LS7 (b110, Opus): the servers with the leave calls (P237): this contract, or one newer than any this app knows.
      * Any older server (or one without a contract): Frappe HR's own list only, and nothing is asked for or cancelled.
      */
-    val CONTRACTS = setOf("e31936f9f325")
+    val CONTRACTS = setOf("b0a2a89e096e")
 
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
+
+    /** R2: asking for leave is not possible here (the admin's setting, or a server without the leave calls). */
+    const val OFF = "Leave requests in the app are switched off by your company. Ask HR."
+
+    /**
+     * A server that lacks the call answers Frappe's own "Failed to get method" (a 417 without a code): told as [OFF].
+     * ponytail: a text match, because Frappe gives this refusal no code; cleanup list row (b110). Drop it when the
+     * contract gate alone decides (every server in use has a known contract).
+     */
+    fun noMethod(message: String?): Boolean = message?.trimStart()?.startsWith("Failed to get method") == true
 
     /** LS5: an approved leave is not the person's to cancel. */
     const val APPROVED_NOT_YOURS = "Approved leave can only be cancelled by your leave approver or HR."
@@ -392,7 +402,7 @@ object LeaveSend {
 
     /** LS4: each refusal code of `leave_apply` and `leave_cancel` in plain words; null: the server's own sentence. */
     fun refusal(code: String?): String? = when (code) {
-        "leave_apply_off" -> "Leave requests in the app are switched off by your company. Ask HR."
+        "leave_apply_off" -> OFF
         "no_employee" -> "Your account has no employee record, so leave cannot be asked for. Ask HR."
         "leave_type_needed" -> "Choose the kind of leave."
         "leave_dates_needed" -> "Choose the first and the last day."

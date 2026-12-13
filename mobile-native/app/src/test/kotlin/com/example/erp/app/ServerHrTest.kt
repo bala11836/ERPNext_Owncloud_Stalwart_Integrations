@@ -66,7 +66,7 @@ class ServerHrTest {
 
     private fun ok(vararg fields: Pair<String, String?>) = Reply.Answer(200, fields = fields.toMap())
 
-    private val LEAVE_CONTRACT = "e31936f9f325"
+    private val LEAVE_CONTRACT = "b0a2a89e096e"
 
     /** A server before P237: a known older contract. */
     private fun olderServer() {

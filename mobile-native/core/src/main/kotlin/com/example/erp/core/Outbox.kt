@@ -234,7 +234,7 @@ object Outbox {
         Route("C49", PHONE + "phone_heartbeat", null, SendClass.NEVER, false, "says the phone is here now"),
         Route("C50", "delegation", null, SendClass.NEVER, false, "a decision (P110; no server call yet)"),
         Route("C56", ApprovalDocument.AMEND, null, SendClass.NEVER, false, "a corrected copy of a cancelled document (P238), signed like a decision: never queued as a save; a signed one whose answer was lost is kept with its signature and sent again by itself for up to 24 h with the same request ID and header (SD6; the server does it once per request ID)"),
-        Route("C51", MyHr.APPLY, null, SendClass.QUEUE, true, "a late save (P237 with P145, contract e31936f9f325): the person's own leave request once by its `request_id`, `made_at` and `clock_offset_s` inside `payload`; Frappe HR's own refusals told in its words"),
+        Route("C51", MyHr.APPLY, null, SendClass.QUEUE, true, "a late save (P237 with P145, contract b0a2a89e096e): the person's own leave request once by its `request_id`, `made_at` and `clock_offset_s` inside `payload`; Frappe HR's own refusals told in its words"),
         Route("C52", MyHr.CANCEL, null, SendClass.QUEUE, true, "as C51: the person's own Open draft to Cancelled, with the `modified` seen (`leave_changed` when it moved on)"),
         Route("C53", "chat.send", null, SendClass.ASK, false, "the person's own message with its client ID, but chat is a stand-in today (Raven not connected)"),
         Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
@@ -496,7 +496,7 @@ object Outbox {
         Attendance.CHECK_OUT -> Attendance.refusal(code, sentence, doing = Doing.CHECK_OUT).sentence
         Attendance.SAVE_CAPTURE -> Attendance.refusal(code, sentence, doing = Doing.MARK).sentence
         Tasks.ADD, Tasks.ACT -> lateRefusal(code) ?: Requests.sentence(code) ?: if (code == null) sentence else Tasks.refusal(code).sentence
-        MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) ?: sentence
+        MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) ?: if (code == null && LeaveSend.noMethod(sentence)) LeaveSend.OFF else sentence
         else -> lateRefusal(code) ?: sentence
     }
 

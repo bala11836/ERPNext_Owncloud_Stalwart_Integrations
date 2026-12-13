@@ -18,10 +18,13 @@ import java.math.BigDecimal
  * | D1  | `fields`: field, label, type, value                             | each in the server's order, by its label                             |
  * | D2  | `tables`: columns and rows, `more`                              | one table each; a row named by its item, description or account, then its other columns in order; `more`: said that only the first 500 lines came |
  * | D3  | Currency, Float, Percent: exact decimal text; Int; Check        | Currency with Indian grouping and every decimal sent, never rounded; Float as sent; Percent with "%"; Int as sent; Check Yes or No |
- * | D4  | header: title, state, docstatus, amount, currency, money, amended_from | the amount through Money.shown; Draft, Submitted or Cancelled said; "Amended from" named; a money document without its amount: the last guard's words |
- * | D5  | text with markup, hidden or turning characters, very long text | tags and hidden characters gone; at most [VALUE_MAX] characters, "…" when cut |
+ * | D4  | header: title, state, docstatus, amount, currency, money, amended_from | the amount through Money.shown; Draft, Submitted or Cancelled said; "Amended from" named; a money document without its amount or its currency: the last guard's words, never rupees guessed |
+ * | D3b | a Currency value's own currency (`currency` on a field, `currencies` by line), null when left out | its code; left out: "currency not sent", never rupees; an older server sending none: the value alone, no blanket label |
+ * | D5  | text with markup, hidden or turning characters, very long text | tags and hidden characters gone; at most [VALUE_MAX] characters, "… (shortened)" when cut |
+ * | D5b | `truncated` on a field, or `truncated` [{row, field}] on a table | "(shortened)" after that text                                       |
  * | D6  | another document, a damaged part, or not a document at all     | unreadable: nothing is shown as this document, never a shorter page  |
- * | D7  | `attachments`: file_name, file_url, size                        | each by its name and size; one without its address or size is named, not opened |
+ * | D6b | an answer past [ANSWER_BYTES]                                  | "too large for the phone" ([TOO_LARGE]), no Try again                 |
+ * | D7  | `attachments`: file_name, file_url, size                        | each by its name and size; one without its address or size, or larger than 25 MB, is named, not opened; on mobile data a file over 20 MB is asked about first |
  * | D8  | opening an attachment                                           | a picture or a PDF opens inside the app once its first bytes match; any other kind is named, with why it does not open yet |
  * | D9  | a cancelled document (docstatus 2)                              | "Make a corrected copy" with a reason (5 to 500 characters), one fingerprint, one request ID kept for Try again; a money document without its amount: not offered |
  * | D10 | `approval_amend`'s answers                                      | done (the new draft named; `repeated` the same), each refusal in plain words; a lost answer: Try again with the same ID |
@@ -70,7 +73,13 @@ object ApprovalDocument {
     const val FETCH = "frappe.core.doctype.file.file.download_file"
 
     /** D5: the most characters of one value on the page. */
-    const val VALUE_MAX = 1000
+    const val VALUE_MAX = 2000
+
+    /** D5b: after a text the server or the app shortened. */
+    const val SHORTENED = "(shortened)"
+
+    /** D3b: after an amount whose currency the server left out. */
+    const val NO_CURRENCY = "currency not sent"
 
     /** Rows of one table drawn at a time; "Show more lines" draws the next. */
     const val ROWS_AT_ONCE = 50
@@ -85,9 +94,21 @@ object ApprovalDocument {
     const val NO_ADDRESS = "This attachment has no file the app can fetch."
     const val NOT_WHAT_IT_SAYS = "This file is not the kind its name says, so it is not shown."
     const val FILE_NOT_ALLOWED = "The company system did not let you open this attachment."
-    const val MORE_LINES = "This table has more lines than the app receives at once. The first 500 are shown."
+    const val MORE_LINES = "This table has more lines than the company system sends to the phone at once (up to 500). Only those are shown."
     const val AMOUNT_MISSING = "The company system did not send this document's amount to you. Ask your admin to let your role read the amount."
     const val REASON_SHORT = "Write why, in at least 5 characters."
+    const val CURRENCY_MISSING = "Currency not sent: the company system did not send the currency of this amount to you."
+    const val TOO_LARGE = "This document is too large for the phone to read at once. Ask the sender to split it, or ask your admin."
+    const val FILE_TOO_BIG = "This file is larger than 25 MB, so it does not open on the phone."
+
+    /** D7: the largest attachment fetched (Mail's and Drive's limit, Jmap.FILE_BYTES). */
+    const val FILE_BYTES = Jmap.FILE_BYTES
+
+    /** D6b: the most bytes of one `approval_document` answer (the transport's own limit for this call). */
+    const val ANSWER_BYTES = 8 * 1_048_576
+
+    /** D6b: the transport's own code for an answer past [ANSWER_BYTES]. */
+    const val TOO_LARGE_CODE = "document_too_large"
 
     /** D2: the columns that name a row, the first one filled wins. */
     private val ROW_NAMES = listOf("item_name", "item_code", "description", "account_head", "account", "expense_type", "leave_type")
@@ -137,10 +158,17 @@ object ApprovalDocument {
     fun document(answer: Map<String, Any?>, doctype: String, name: String): WholeDocument? = try {
         if (answer["doctype"] != doctype || answer["name"] != name) throw Damaged()
         val amount = answer.string("amount")?.let { if (DECIMAL.matches(it)) BigDecimal(it) else throw Damaged() }
-        val lines = list(answer["fields"]).mapNotNull { f -> line(f.must("label"), f.string("type"), f["value"]) }
+        val lines = list(answer["fields"]).mapNotNull { f ->
+            line(f.must("label"), f.string("type"), f["value"], if (f.containsKey("currency")) Code(f.string("currency")) else null, yes(f["truncated"]))
+        }
         val tables = list(answer["tables"]).map { t ->
-            val columns = list(t["columns"]).map { c -> Triple(c.must("field"), c.must("label"), c.string("type")) }
-            DocTable(clean(t.must("label")), list(t["rows"]).mapIndexed { i, r -> row(r, columns, i) }, yes(t["more"]))
+            val columns = list(t["columns"]).map { c -> Column(c.must("field"), c.must("label"), c.string("type")) }
+            val rows = list(t["rows"])
+            // D3b: each line's own currencies, by the same index (null: an older server that sends none).
+            val currencies = if (t.containsKey("currencies")) list(t["currencies"]).also { if (it.size != rows.size) throw Damaged() } else null
+            // D5b: the cells the server shortened.
+            val cut = list(t["truncated"]).map { c -> (whole(c["row"]) ?: throw Damaged()).toInt() to c.must("field") }.toSet()
+            DocTable(clean(t.must("label")), rows.mapIndexed { i, r -> row(r, columns, i, currencies?.get(i), cut) }, yes(t["more"]))
         }
         WholeDocument(
             doctype, name, answer.string("title")?.let(Inbox::short), answer.string("state")?.let(Inbox::short),
@@ -152,14 +180,26 @@ object ApprovalDocument {
         null
     }
 
-    private fun row(map: Map<*, *>, columns: List<Triple<String, String, String?>>, index: Int): DocRow {
+    private class Column(val field: String, val label: String, val type: String?)
+
+    /** D3b: the server's word on one value's currency: [code] null means it was left out (the person may not read it). */
+    private class Code(val code: String?)
+
+    private fun row(map: Map<*, *>, columns: List<Column>, index: Int, currencies: Map<*, *>?, cut: Set<Pair<Int, String>>): DocRow {
         val named = ROW_NAMES.firstOrNull { text(map[it]) != null }
-        val lines = columns.filter { it.first != named }.mapNotNull { (field, label, type) -> line(label, type, map[field]) }
-        return DocRow(named?.let { text(map[it]) } ?: "Line ${index + 1}", lines)
+        val lines = columns.filter { it.field != named }.mapNotNull { c ->
+            line(c.label, c.type, map[c.field], currencies?.let { Code(it.string(c.field)) }, (index to c.field) in cut)
+        }
+        return DocRow(named?.let { text(map[it]) }?.let { if ((index to named) in cut) "$it $SHORTENED" else it } ?: "Line ${index + 1}", lines)
     }
 
-    /** D3, D5: one value as the person reads it by its type; null when it holds nothing; throws on a damaged value. */
-    private fun line(label: String, type: String?, value: Any?): DocLine? {
+    /**
+     * D3, D5: one value as the person reads it by its type; null when it holds nothing; throws on a damaged value. A
+     * Currency value carries a code only when the server sends one for it ([currency]); one the server left out says
+     * "currency not sent"; an older server's (no [currency] at all) shows the value alone. None is ever guessed.
+     * [cut]: the server shortened this text.
+     */
+    private fun line(label: String, type: String?, value: Any?, currency: Code?, cut: Boolean): DocLine? {
         val shown = when {
             value == null -> null
             value is Map<*, *> || value is List<*> -> throw Damaged()
@@ -172,7 +212,14 @@ object ApprovalDocument {
                 val text = (value as? String)?.trim()?.takeIf { DECIMAL.matches(it) } ?: throw Damaged()
                 val n = BigDecimal(text)
                 when (type) {
-                    "Currency" -> Money.indian(n, n.scale().coerceIn(0, Money.MOST_DECIMALS))
+                    "Currency" -> {
+                        val plain = Money.indian(n, n.scale().coerceIn(0, Money.MOST_DECIMALS))
+                        when {
+                            currency == null -> plain
+                            currency.code == null -> "$plain ($NO_CURRENCY)"
+                            else -> Money.shown(n, currency.code)
+                        }
+                    }
                     "Percent" -> n.toPlainString() + "%"
                     else -> n.toPlainString()
                 }
@@ -180,7 +227,7 @@ object ApprovalDocument {
             type == "Int" -> whole(value).toString()
             else -> text(value as? String ?: value.toString())
         }
-        return shown?.let { DocLine(clean(label), it) }
+        return shown?.let { DocLine(clean(label), if (cut) "$it $SHORTENED" else it) }
     }
 
     private fun clean(label: String) = text(label) ?: "Field"
@@ -191,7 +238,7 @@ object ApprovalDocument {
         for ((entity, char) in ENTITIES) plain = plain.replace(entity, char)
         val clean = plain.split(SPACES).map(Inbox::short).filter { it.isNotEmpty() }.joinToString(" ")
         if (clean.isEmpty()) return null
-        return if (clean.length <= VALUE_MAX) clean else clean.substring(0, if (Character.isHighSurrogate(clean[VALUE_MAX - 1])) VALUE_MAX - 1 else VALUE_MAX) + "…"
+        return if (clean.length <= VALUE_MAX) clean else clean.substring(0, if (Character.isHighSurrogate(clean[VALUE_MAX - 1])) VALUE_MAX - 1 else VALUE_MAX) + "… $SHORTENED"
     }
 
     /** D7: the attachments; null when the list cannot be read. */
@@ -216,6 +263,7 @@ object ApprovalDocument {
     fun notOpened(file: DocFile): String? = when {
         file.view != DriveView.PICTURE && file.view != DriveView.PDF -> NOT_SHOWN
         file.url == null || file.size == null -> NO_ADDRESS
+        file.size > FILE_BYTES -> FILE_TOO_BIG
         else -> null
     }
 
@@ -223,7 +271,15 @@ object ApprovalDocument {
     fun fileLine(file: DocFile): String = listOfNotNull(file.name, file.size?.let(DriveFiles::size)).joinToString(" · ")
 
     /** D4: the amount as the person reads it, or the last guard's words; null for a document without one. */
-    fun amountLine(doc: WholeDocument): String? = doc.amount?.let { Money.shown(it, doc.currency) } ?: if (doc.money) AMOUNT_MISSING else null
+    fun amountLine(doc: WholeDocument): String? = when {
+        doc.amount == null -> if (doc.money) AMOUNT_MISSING else null
+        doc.currency != null -> Money.shown(doc.amount, doc.currency)
+        doc.money -> CURRENCY_MISSING
+        else -> Money.indian(doc.amount, doc.amount.scale().coerceIn(0, Money.MOST_DECIMALS))
+    }
+
+    /** D4: a money document whose amount or currency did not come: the last guard (no corrected copy from here). */
+    fun moneyMissing(doc: WholeDocument): Boolean = doc.money && (doc.amount == null || doc.currency == null)
 
     /** D4: the document's stage in words, with its workflow state. */
     fun stage(doc: WholeDocument): String = when (doc.docstatus) {
@@ -235,7 +291,7 @@ object ApprovalDocument {
     // ---------- D9, D10: a corrected copy of a cancelled document ----------
 
     /** D9: offered only for a cancelled document whose amount, if it is money, came. */
-    fun amendable(doc: WholeDocument): Boolean = doc.docstatus == 2 && !(doc.money && doc.amount == null)
+    fun amendable(doc: WholeDocument): Boolean = doc.docstatus == 2 && !moneyMissing(doc)
 
     /** D9: why the typed reason cannot go yet; null when it can. */
     fun reasonProblem(reason: String): String? = if (reason.split(SPACES).filter { it.isNotEmpty() }.joinToString(" ").length < REASON_MIN) REASON_SHORT else null

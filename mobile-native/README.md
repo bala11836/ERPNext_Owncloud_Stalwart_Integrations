@@ -840,14 +840,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
   most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open); each
   opens on the phone read live (`approval`): title, amount through `Money.shown` (₹1,50,000.00; every decimal the
-  server sent, never rounded; another currency by its code with its own decimals; a money document, by the server's
+  server sent, never rounded; another currency by its code with its own decimals; a money amount whose currency the server left out says
+  "Currency not sent", never rupees, and is not decided; a money document, by the server's
   `money` (P238) or the app's own list, whose amount did not come says "Amount hidden from you", never 0, and is then
   not decided: the last guard only), who sent it, since when, the state, who else it waits for. "Show the whole
   document" (R11, R15, `core` `ApprovalDocument.kt` with its path table D1-D10, the server's P238
   `approval_document`): its stage and amount, the fields its printed form shows by their labels, each table (items,
   taxes) line by line, 50 lines at a time (a table past the server's 500 lines says so), numbers by their type exactly
-  as sent (Currency with Indian grouping, never rounded), and its attachments, a picture or a PDF opened inside the app
-  after its first bytes match (`download_file`), deleted on Close and at every lock. A cancelled document offers "Make
+  as sent (Currency with Indian grouping, never rounded, a currency code only where the server sends one for that
+  field; a 8 MB answer limit, past it "too large for the phone"), and its attachments, a picture or a PDF opened inside the app
+  after its first bytes match (`download_file`; at most 25 MB, over 20 MB on mobile data asked first), deleted on Close and at every lock. A cancelled document offers "Make
   a corrected copy" (`approval_amend`): a reason of 5 to 500 characters, one fingerprint, a signed decision with one
   request ID kept for Try again, and every refusal in plain words. Nothing sends anyone to the web. The buttons are exactly the workflow's
   `actions`, after "I have looked at everything above", each signed with the fingerprint ("Approve payment

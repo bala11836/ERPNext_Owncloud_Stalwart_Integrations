@@ -34,14 +34,18 @@ object Money {
 
     /**
      * R14 (13 Dec): an amount exactly as the server sent it, never rounded: every decimal it carries (rupees at least
-     * two), Indian grouping, negative and zero as they are. Rupees (no currency, or INR) with the rupee sign; any other
-     * currency by its code ("USD 1,250.50", "JPY 1,500", "KWD 12.125"), whose own decimals the server already wrote.
+     * two), Indian grouping, negative and zero as they are. INR with the rupee sign; any other currency by its code
+     * ("USD 1,250.50", "JPY 1,500", "KWD 12.125"), whose own decimals the server already wrote. A currency is never
+     * guessed: the server leaves it out on purpose when the person may not read it (the caller then shows no amount).
      */
-    fun shown(amount: BigDecimal, currency: String?): String {
+    fun shown(amount: BigDecimal, currency: String): String {
         val decimals = amount.scale().coerceIn(0, MOST_DECIMALS)
-        val code = currency?.let(Inbox::short)?.uppercase(java.util.Locale.ROOT)?.ifEmpty { null }
-        return if (code == null || code == "INR") rupees(amount, maxOf(2, decimals)) else "$code ${indian(amount, decimals)}"
+        val code = Inbox.short(currency).uppercase(java.util.Locale.ROOT)
+        return if (code == "INR") rupees(amount, maxOf(2, decimals)) else "$code ${indian(amount, decimals)}"
     }
+
+    /** An amount of a kind that is always in rupees and carries no currency (the stand-in Inbox), every decimal kept. */
+    fun rupeesExact(amount: BigDecimal): String = rupees(amount, maxOf(2, amount.scale().coerceIn(0, MOST_DECIMALS)))
 
     /** Adds amounts exactly. */
     fun total(amounts: Iterable<BigDecimal>): BigDecimal = amounts.fold(BigDecimal.ZERO, BigDecimal::add)

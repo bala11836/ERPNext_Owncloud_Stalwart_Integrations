@@ -79,6 +79,9 @@ class ApprovalDocumentTest {
         assertEquals("83.2500", one("Float", "83.2500"))
         assertEquals("12.5%", one("Percent", "12.5"))
         assertEquals("Yes", one("Check", true))
+        // A code only where the server sends one for that field; none is guessed.
+        assertEquals("USD 1,250.50", read("fields" to listOf(field("x", "X", "Currency", "1250.50") + ("currency" to "USD"))).lines.single().value)
+        assertEquals("1,250.50", one("Currency", "1250.50"))
         // A number that is not exact decimal text, a float where text belongs: the whole document is unreadable.
         for ((type, bad) in listOf("Currency" to 1500.5, "Currency" to "1,500", "Currency" to "1e5", "Check" to "maybe", "Int" to "3.5")) {
             assertNull("$type $bad", ApprovalDocument.document(doc("fields" to listOf(field("x", "X", type, bad))), "Purchase Order", "PUR-ORD-0001"))
@@ -97,18 +100,59 @@ class ApprovalDocumentTest {
         assertEquals(ApprovalDocument.AMOUNT_MISSING, ApprovalDocument.amountLine(read("amount" to null)))
         assertNull(ApprovalDocument.amountLine(read("amount" to null, "money" to false)))
         assertEquals(BigDecimal("150000.00"), d.amount)
+        // The currency left out on a money document: never rupees, no corrected copy from here.
+        val noCurrency = read("currency" to null, "docstatus" to 2)
+        assertEquals(ApprovalDocument.CURRENCY_MISSING, ApprovalDocument.amountLine(noCurrency))
+        assertFalse(ApprovalDocument.amountLine(noCurrency)!!.contains("₹"))
+        assertTrue(ApprovalDocument.moneyMissing(noCurrency))
+        assertFalse(ApprovalDocument.amendable(noCurrency))
+        assertEquals("2.50", ApprovalDocument.amountLine(read("currency" to null, "money" to false, "amount" to "2.50")))
     }
 
     @Test
     fun d5_markupAndHiddenCharactersGoLongTextIsCut() {
         assertEquals("Deliver to Site A & B", ApprovalDocument.text("<div><b>Deliver</b> to&nbsp;Site A &amp; B</div>"))
         assertEquals("invoice fdp.exe", ApprovalDocument.text("invoice‮fdp.exe"))
-        val long = ApprovalDocument.text("word ".repeat(400))!!
-        assertEquals(ApprovalDocument.VALUE_MAX + 1, long.length)
-        assertTrue(long.endsWith("…"))
+        val long = ApprovalDocument.text("word ".repeat(500))!!
+        assertEquals(ApprovalDocument.VALUE_MAX + "… (shortened)".length, long.length)
+        assertTrue(long.endsWith("… (shortened)"))
         assertNull(ApprovalDocument.text("<p> </p>"))
         assertNull(ApprovalDocument.text(5))
         assertEquals(DocLine("Supplier", "Supplier A"), read("fields" to listOf(field("s", "<b>Supplier</b>", "Data", "Supplier\u200BA"))).lines.single())
+    }
+
+    /** D3b (server d47703c3): each Currency value's own currency; left out means "currency not sent", never rupees. */
+    @Test
+    fun d3b_eachAmountWithItsOwnCurrencyOrSaysItWasNotSent() {
+        val header = read("fields" to listOf(
+            field("a", "Paid", "Currency", "1250.50") + ("currency" to "USD"),
+            field("b", "Received", "Currency", "150000.00") + ("currency" to "INR"),
+            field("c", "Hidden currency", "Currency", "500.00") + ("currency" to null),
+            field("d", "Older server", "Currency", "500.00"),
+        )).lines.map { it.value }
+        assertEquals(listOf("USD 1,250.50", "₹1,50,000.00", "500.00 (currency not sent)", "500.00"), header)
+        val columns = listOf(mapOf("field" to "item_name", "label" to "Item Name", "type" to "Data"), mapOf("field" to "rate", "label" to "Rate", "type" to "Currency"))
+        fun table(vararg extra: Pair<String, Any?>) = mapOf("field" to "items", "label" to "Items", "type" to "Table", "more" to false, "columns" to columns,
+            "rows" to listOf(mapOf("item_name" to "A", "rate" to "10.00"), mapOf("item_name" to "B", "rate" to "20.00"))) + extra
+        val lines = read("tables" to listOf(table("currencies" to listOf(mapOf("rate" to "EUR"), mapOf("rate" to null))))).tables.single().rows.map { it.lines.single().value }
+        assertEquals(listOf("EUR 10.00", "20.00 (currency not sent)"), lines)
+        assertFalse(lines.any { it.contains("₹") })
+        // An older server: the values alone.
+        assertEquals(listOf("10.00", "20.00"), read("tables" to listOf(table())).tables.single().rows.map { it.lines.single().value })
+        // Currencies that do not match the lines one for one: damaged, never matched by guess.
+        assertNull(ApprovalDocument.document(doc("tables" to listOf(table("currencies" to listOf(mapOf("rate" to "EUR"))))), "Purchase Order", "PUR-ORD-0001"))
+    }
+
+    /** D5b (server d47703c3): a text the server shortened says so. */
+    @Test
+    fun d5b_aShortenedTextSaysSo() {
+        assertEquals("Long remark (shortened)", read("fields" to listOf(field("r", "Remarks", "Text", "Long remark") + ("truncated" to true))).lines.single().value)
+        val columns = listOf(mapOf("field" to "item_name", "label" to "Item Name", "type" to "Data"), mapOf("field" to "description", "label" to "Description", "type" to "Text"))
+        val table = mapOf("field" to "items", "label" to "Items", "type" to "Table", "more" to true, "columns" to columns,
+            "rows" to listOf(mapOf("item_name" to "A", "description" to "Long text")), "truncated" to listOf(mapOf("row" to 0, "field" to "description")))
+        val t = read("tables" to listOf(table)).tables.single()
+        assertEquals("Description: Long text (shortened)", t.rows.single().lines.single().let { "${it.label}: ${it.value}" })
+        assertTrue(t.more)
     }
 
     @Test
@@ -136,6 +180,12 @@ class ApprovalDocumentTest {
         assertEquals(ApprovalDocument.NO_ADDRESS, ApprovalDocument.notOpened(files[3]))
         assertEquals(mapOf("file_url" to "/private/files/bill.pdf"), ApprovalDocument.fetchArgs(files[0]))
         assertEquals(emptyList<DocFile>(), read("attachments" to emptyList<Any>()).files)
+        // Mail's and Drive's limit: larger is named, not fetched; on mobile data a large one is asked about first.
+        val big = read("attachments" to listOf(mapOf("file_name" to "scan.pdf", "file_url" to "/files/scan.pdf", "size" to 25_000_001))).files.single()
+        assertEquals(ApprovalDocument.FILE_TOO_BIG, ApprovalDocument.notOpened(big))
+        assertNull(ApprovalDocument.notOpened(big.copy(size = ApprovalDocument.FILE_BYTES)))
+        assertTrue(DriveFiles.askOnData(21_000_000, metered = true))
+        assertFalse(DriveFiles.askOnData(21_000_000, metered = false))
     }
 
     @Test
@@ -161,7 +211,9 @@ class ApprovalDocumentTest {
         assertEquals(mapOf("doctype" to "Purchase Order", "name" to "PUR-ORD-0001", "version" to a.version, "reason" to "wrong rate", "request_id" to "r1"), ApprovalDocument.amendArgs(a, "r1"))
         assertEquals("Make a corrected copy of PUR-ORD-0001: Cement. Reason: wrong rate", ApprovalDocument.question(cancelled, "wrong\nrate"))
         assertTrue(ApprovalDocument.AMEND in SignedDecision.METHODS)
+        // Never queued as a save, but a signed one whose answer was lost is kept and resent (SD6, up to 24 h, same ID and header).
         assertEquals(SendClass.NEVER, Outbox.classOf(ApprovalDocument.AMEND))
+        assertTrue(SignedDecision.resends(ApprovalDocument.AMEND))
         assertTrue("b584ec7f6d4e" in SignIn.KNOWN_CONTRACTS)
     }
 

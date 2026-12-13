@@ -138,6 +138,7 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
             return ApprovalDocument.document(reply.fields.mapValues { ServerAttendance.nested(it.value) }, doctype, name)?.let { DocGot.Yes(it) }
                 ?: DocGot.No(ApprovalDocument.UNREADABLE)
         }
+        if (reply.status == 413) return DocGot.No(ApprovalDocument.TOO_LARGE, again = false)
         // The same refusals as `approval` (P21), in the same words.
         return when (val refused = OtherApprovals.refusal(reply.status, reply.fields["code"])) {
             is OtherOpen.Refused -> DocGot.No(refused.sentence, again = false)
@@ -358,6 +359,7 @@ private fun Shown(
     next()
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
     if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")
+    else if (OtherApprovals.currencyMissing(item)) Status(StatusKind.INFO, "Currency not sent")
     else OtherApprovals.amount(item)?.let { Text("Amount: $it", style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
     Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Panel {

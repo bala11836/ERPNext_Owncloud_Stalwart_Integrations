@@ -38,9 +38,10 @@ class MoneyTest {
     /** R14: every form the server can send, shown exactly: any decimals, negative, zero, rupees or another currency. */
     @Test
     fun shownExactlyInEveryFormTheServerSends() {
-        fun shown(text: String, currency: String?) = Money.shown(Money.parse(text), currency)
+        fun shown(text: String, currency: String) = Money.shown(Money.parse(text), currency)
         assertEquals("₹1,50,000.00", shown("150000.00", "INR"))
-        assertEquals("₹1,50,000.00", shown("150000", null))
+        assertEquals("₹1,50,000.00", Money.rupeesExact(Money.parse("150000")))
+        assertEquals("₹100.125", Money.rupeesExact(Money.parse("100.125")))
         assertEquals("₹0.00", shown("0.00", "INR"))
         assertEquals("₹0.00", shown("-0.00", "INR"))
         assertEquals("-₹1,250.50", shown("-1250.50", "INR"))

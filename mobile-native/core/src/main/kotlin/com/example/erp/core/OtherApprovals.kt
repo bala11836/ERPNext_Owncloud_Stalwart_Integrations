@@ -19,6 +19,7 @@ import java.time.LocalDateTime
  * | P3  | a `waiting` row about payment, purchase, leave, petty cash, store | opens on the phone: `approval` read live ([opensHere])         |
  * | P4  | `about` null or a code this app does not know (also in `approval`'s answer) | "This cannot be decided in the app yet.", never a guess |
  * | P5  | `amount` decimal text with `currency`                        | through Money.shown: ₹1,50,000.00; another currency by its code with its own decimals; never rounded (R14) |
+ * | P6b | `amount` with `currency` null on a money document             | "Currency not sent", never rupees; the last guard: no decision ([CURRENCY_MISSING]) |
  * | P6  | `amount` null where the server says `money` true (P238, every money type), on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), or on any payment, petty cash or purchase but a Material Request | "Amount hidden from you", never 0; the last guard only: no decision (leave, the store and a Material Request have none by design) |
  * | P7  | `amount` that is not a decimal                               | the item is unreadable                                             |
  * | P8  | `own` true, or no `actions`                                  | no button; the sentence says why                                   |
@@ -139,6 +140,9 @@ object OtherApprovals {
      */
     const val AMOUNT_MISSING = "The company system did not send this document's amount to you, so it cannot be decided. Ask your admin to let your role read the amount."
 
+    /** P6b: the last guard for an amount without its currency: never shown as rupees, never decided. */
+    const val CURRENCY_MISSING = "The company system did not send the currency of this amount to you, so it cannot be decided. Ask your admin to let your role read the currency."
+
     /** P6: kinds that are always about money, whatever the document type (fail closed), but a Material Request. */
     private val MONEY = setOf(About.PAYMENT, About.PETTY_CASH, About.PURCHASE)
     private const val NO_AMOUNT = "Material Request"
@@ -219,13 +223,19 @@ object OtherApprovals {
     fun known(item: OtherItem): Boolean = item.about in PHONE
 
     /** P5: the amount as the person reads it; null when there is none. */
-    fun amount(item: OtherItem): String? = item.amount?.let { Money.shown(it, item.currency) }
+    fun amount(item: OtherItem): String? = item.amount?.let { a -> item.currency?.let { Money.shown(a, it) } ?: if (isMoney(item)) null else Money.indian(a, a.scale().coerceIn(0, Money.MOST_DECIMALS)) }
+
+    /** P6, R13: a money document by the server's word (`money`) or the app's own fail-closed list. */
+    fun isMoney(item: OtherItem): Boolean = item.money == true || item.doctype in WITH_AMOUNT || (item.about in MONEY && item.doctype != NO_AMOUNT)
+
+    /** P6b: a money document's amount came without its currency (the server leaves it out when the person may not read it). */
+    fun currencyMissing(item: OtherItem): Boolean = item.amount != null && item.currency == null && isMoney(item)
 
     /** P6. */
-    fun amountHidden(item: OtherItem): Boolean = item.amount == null && (item.money == true || item.doctype in WITH_AMOUNT || (item.about in MONEY && item.doctype != NO_AMOUNT))
+    fun amountHidden(item: OtherItem): Boolean = item.amount == null && isMoney(item)
 
     /** P5, P6: the amount's line on the page and in the row. */
-    fun amountLine(item: OtherItem): String? = if (amountHidden(item)) "Amount hidden from you" else amount(item)
+    fun amountLine(item: OtherItem): String? = if (amountHidden(item)) "Amount hidden from you" else if (currencyMissing(item)) "Currency not sent" else amount(item)
 
     /** The row's second line: the amount first (a title cannot push it away or pose as it), the title, who, how long. */
     fun rowLine(item: OtherItem, now: LocalDateTime): String = listOfNotNull(
@@ -240,6 +250,7 @@ object OtherApprovals {
         !known(item) -> WEB
         item.own -> "You sent this. Someone else must decide it."
         amountHidden(item) -> AMOUNT_MISSING
+        currencyMissing(item) -> CURRENCY_MISSING
         else -> null
     }
 
@@ -402,8 +413,8 @@ object OtherApprovals {
         status == 401 || status in 300..399 -> OtherOpen.Refused(SIGNED_OUT, document = false)
         code == "away_today" -> OtherOpen.Refused(AWAY_TODAY, document = false, next = ThenStep.SIGN_OUT)
         code == "key_suspended" -> OtherOpen.Refused(KEY_SUSPENDED, document = false, next = ThenStep.SIGN_OUT)
-        code == "own_screen" -> OtherOpen.Refused("This is decided in its own screen, not here.", document = true)
-        code == "no_workflow" -> OtherOpen.Refused("This has no approval steps now, so there is nothing to decide here.", document = true)
+        code == "own_screen" -> OtherOpen.Refused("This is decided in its own screen, not here.", document = false)
+        code == "no_workflow" -> OtherOpen.Refused("This has no approval steps now, so there is nothing to decide here.", document = false)
         code == "not_allowed" || code == "not_found" || status == 403 || status == 404 ->
             OtherOpen.Refused("You may not open this, or it no longer waits. It may be decided already.", document = false)
         else -> OtherOpen.Unreadable(UNREADABLE)

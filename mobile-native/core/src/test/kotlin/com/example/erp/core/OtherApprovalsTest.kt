@@ -94,7 +94,8 @@ class OtherApprovalsTest {
         assertEquals("₹1,25,00,000.50", OtherApprovals.amount(item("amount" to "12500000.5")))
         assertEquals(BigDecimal("12500.50"), item("amount" to "12500.50").amount)
         assertEquals("₹0.10", OtherApprovals.amount(item("amount" to "0.10")))
-        assertEquals("₹1,50,000.00", OtherApprovals.amount(item("currency" to null)))
+        // P6b: a money amount without its currency is never shown as rupees (see p6b).
+        assertNull(OtherApprovals.amount(item("currency" to null)))
         // R14: another currency keeps the decimals the server wrote (its own precision), never added or rounded.
         assertEquals("USD 1,250", OtherApprovals.amount(item("amount" to "1250", "currency" to "USD")))
         assertEquals("USD 1,250.00", OtherApprovals.amount(item("amount" to "1250.00", "currency" to "USD")))
@@ -131,11 +132,35 @@ class OtherApprovalsTest {
         assertEquals("Approve leave (no amount): Cement supplier", OtherApprovals.question("Approve", leave))
     }
 
+    /** P6b (Opus, 13 Dec): the server leaves the currency out when the person may not read it: never rupees, never decided. */
+    @Test
+    fun p6b_aMoneyAmountWithoutItsCurrencyIsNeverRupeesAndNeverDecided() {
+        val cases = listOf(
+            item("currency" to null),                                                           // a type with an amount (Payment Entry)
+            item("doctype" to "Some New Voucher", "about" to "petty_cash", "currency" to null),   // money by its kind
+            item("doctype" to "Stock Entry", "about" to "store", "currency" to null, "money" to true), // money by the server's word
+        )
+        for (missing in cases) {
+            assertTrue(OtherApprovals.currencyMissing(missing))
+            assertNull(OtherApprovals.amount(missing))
+            assertEquals("Currency not sent", OtherApprovals.amountLine(missing))
+            assertFalse(OtherApprovals.rowLine(missing, now).contains("₹"))
+            assertEquals(OtherApprovals.CURRENCY_MISSING, OtherApprovals.blocked(missing))
+            assertEquals(OtherApprovals.CURRENCY_MISSING, OtherApprovals.notHere(missing))
+            assertFalse(OtherApprovals.question("Approve", missing).contains("₹"))
+        }
+        // Not money: the number as sent, without a sign; nothing blocks it.
+        val other = item("doctype" to "Leave Application", "about" to "leave", "amount" to "2.5", "currency" to null)
+        assertFalse(OtherApprovals.currencyMissing(other))
+        assertEquals("2.5", OtherApprovals.amount(other))
+        assertNull(OtherApprovals.blocked(other))
+    }
+
     /** R13 (P238): the server says which types are money; its amount, any currency, decides in the app; none is the last guard. */
     @Test
     fun p6_r13_theServerSaysWhatIsMoneyAndEveryCurrencyIsShown() {
         // Petty cash and the store, any type: sent with its amount, decided in the app.
-        val store = item("doctype" to "Stock Entry", "about" to "store", "amount" to "12500.50", "currency" to null, "money" to true)
+        val store = item("doctype" to "Stock Entry", "about" to "store", "amount" to "12500.50", "currency" to "INR", "money" to true)
         assertEquals("₹12,500.50", OtherApprovals.amount(store))
         assertNull(OtherApprovals.notHere(store))
         assertTrue(OtherApprovals.question("Approve", store).contains(" ₹12,500.50: "))
@@ -463,8 +488,8 @@ class OtherApprovalsTest {
 
     @Test
     fun p21_anItemTheServerWillNotShow() {
-        assertEquals(OtherOpen.Refused("This is decided in its own screen, not here.", document = true), OtherApprovals.refusal(417, "own_screen"))
-        assertEquals(OtherOpen.Refused("This has no approval steps now, so there is nothing to decide here.", document = true), OtherApprovals.refusal(417, "no_workflow"))
+        assertEquals(OtherOpen.Refused("This is decided in its own screen, not here.", document = false), OtherApprovals.refusal(417, "own_screen"))
+        assertEquals(OtherOpen.Refused("This has no approval steps now, so there is nothing to decide here.", document = false), OtherApprovals.refusal(417, "no_workflow"))
         for ((status, code) in listOf(403 to "not_allowed", 417 to "not_found", 403 to null, 404 to null)) {
             assertEquals(OtherOpen.Refused("You may not open this, or it no longer waits. It may be decided already.", document = false), OtherApprovals.refusal(status, code))
         }

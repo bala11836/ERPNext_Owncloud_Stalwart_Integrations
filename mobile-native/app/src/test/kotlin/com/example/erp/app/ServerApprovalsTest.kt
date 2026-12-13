@@ -89,6 +89,10 @@ class ServerApprovalsTest {
     @Volatile
     private var state = "Pending"
 
+    /** Null: the server left the currency out (the person may not read it). */
+    @Volatile
+    private var currency: String? = "INR"
+
     /** Set: `approval`'s answer for every document. */
     @Volatile
     private var oneReply: Reply? = null
@@ -96,7 +100,7 @@ class ServerApprovalsTest {
     private fun fields(doctype: String, about: String?) = mapOf(
         "doctype" to doctype, "name" to "DOC-$about", "path" to "/desk/x/DOC-$about", "about" to about, "title" to "Title of $about", "state" to state,
         "version" to version, "sent_by" to """{"user": "eng@example.com", "name": "A. Example"}""", "since" to "2026-12-02 08:00:00.000001",
-        "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to "INR",
+        "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to currency,
         "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
     )
 
@@ -143,8 +147,17 @@ class ServerApprovalsTest {
     private val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     private val attachments = listOf("bill.png" to png, "fake.png" to "not a picture".toByteArray(), "rates.xlsx" to ByteArray(10))
     private val fetched = java.util.concurrent.CopyOnWriteArrayList<Pair<Map<String, String?>, java.io.File>>()
+    /** Set: `download_file`'s answer instead of the file. */
+    @Volatile
+    private var fetchRefused: Fetched? = null
+
+    /** Set: the download waits here until the test lets it go. */
+    @Volatile
+    private var fetchHang: java.util.concurrent.CountDownLatch? = null
     private val fetcher = FileFetch { method, args, part, size, _, _ ->
         assertEquals(ApprovalDocument.FETCH, method)
+        fetchRefused?.let { return@FileFetch it }
+        fetchHang?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         val bytes = attachments.single { "/private/files/${it.first}" == args["file_url"] }.second
         assertEquals(bytes.size.toLong(), size)
         part.writeBytes(bytes)
@@ -330,7 +343,7 @@ class ServerApprovalsTest {
         shown("Paid Amount: 1,50,000.00")
         shown("Amount: ₹1,50,000.00")
         shown("Now: Submitted · Pending")
-        shown("Amounts in INR")
+        absent("Amounts in")
         // Not cancelled: no corrected copy offered.
         absent("Make a corrected copy")
         shown("Items (1)")
@@ -357,6 +370,78 @@ class ServerApprovalsTest {
         approve()
         waitSent(1)
         assertEquals(listOf("Approve payment ₹1,50,000.00: Title of payment"), signed)
+    }
+
+    /** R11, D8 (Opus, 13 Dec): an open attachment lives only under the sweep's folder: lock and sign-out delete it. */
+    @Test
+    fun r11_anOpenAttachmentGoesAtLockAndSignOut() {
+        openItem()
+        tap("Show the whole document")
+        tap("Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong()))
+        waitFor("Close")
+        val file = fetched.single().second
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertTrue(file.canonicalPath.startsWith(DriveOpen.root(context).canonicalPath + java.io.File.separator))
+        assertTrue(file.exists())
+        // What the lock (DriveOpen.sweepAtLock) and every sign-out and wipe (forgetServerFiles) run.
+        forgetServerFiles(context)
+        assertTrue(!file.exists() && file.parentFile?.exists() == false)
+    }
+
+    /** R11, D8: leaving the page while a file still comes leaves no file behind. */
+    @Test
+    fun r11_leavingDuringADownloadLeavesNoFile() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        fetchHang = gate
+        openItem()
+        tap("Show the whole document")
+        tap("Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong()))
+        waitFor("Fetching the attachment.")
+        tap("Back to the approval")
+        waitFor("I have looked at everything above")
+        gate.countDown()
+        compose.waitUntil(WAIT_MS) { fetched.isNotEmpty() }
+        compose.waitUntil(WAIT_MS) { fetched.single().second.parentFile?.exists() == false }
+        absent("Close")
+    }
+
+    /** R11, D8: a refusal of `download_file` says why, and keeps nothing. */
+    @Test
+    fun r11_aRefusedDownloadSaysWhy() {
+        openItem()
+        tap("Show the whole document")
+        val label = "Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong())
+        waitFor("Supplier: Supplier A")
+        fetchRefused = Fetched.Refused(401, null)
+        tap(label)
+        waitFor(com.example.erp.core.DriveFiles.SIGNED_OUT)
+        fetchRefused = Fetched.Refused(403, null)
+        tap(label)
+        waitFor(ApprovalDocument.FILE_NOT_ALLOWED)
+        absent("Close")
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertTrue(DriveOpen.root(context).listFiles().isNullOrEmpty())
+    }
+
+    /** P6b (Opus, 13 Dec): an amount without its currency is never shown as rupees and is never decided. */
+    @Test
+    fun p6b_anAmountWithoutItsCurrencyIsNotDecided() {
+        currency = null
+        openItem()
+        shown("Currency not sent")
+        shown(OtherApprovals.CURRENCY_MISSING)
+        absent("₹")
+        absent("with your fingerprint")
+    }
+
+    /** R11, D6b: a document too large for the phone says so, with no Try again that cannot help. */
+    @Test
+    fun r11_aDocumentTooLargeSaysSo() {
+        documentReply = Reply.Answer(413, fields = mapOf("code" to ApprovalDocument.TOO_LARGE_CODE))
+        openItem()
+        tap("Show the whole document")
+        waitFor(ApprovalDocument.TOO_LARGE)
+        absent("Try again")
     }
 
     /** R11, D6: a document the person may not read, or that cannot be read, is said, with Try again where it helps. */

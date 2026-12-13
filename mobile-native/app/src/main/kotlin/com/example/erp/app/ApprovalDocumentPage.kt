@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import com.example.erp.core.DriveView
 import com.example.erp.core.Inbox
 import com.example.erp.core.Jmap
 import com.example.erp.core.Said
+import com.example.erp.core.SignedDecision
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +90,7 @@ private fun head(file: File): ByteArray = try {
 @Composable
 internal fun DocumentPage(
     server: ServerApprovals, doctype: String, name: String, title: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit,
-    maxSide: Int = 4096,
+    maxSide: Int = 4096, metered: () -> Boolean = rememberMetered(),
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -106,6 +108,9 @@ internal fun DocumentPage(
     val here = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { here.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!sending) onBack() }
+    val held = heldDecision(setOf(ApprovalDocument.AMEND), name)
+    WhenHeldEnds(held) { again++ }
+    var askingFile by remember { mutableStateOf<DocFile?>(null) }
     BackHandler(onBack = back)
     LaunchedEffect(again) {
         got = null
@@ -202,21 +207,21 @@ internal fun DocumentPage(
                 is DocGot.Yes -> {
                     val doc = read.document
                     ApprovalDocument.amountLine(doc)?.let { line ->
-                        if (doc.amount == null) Status(StatusKind.INFO, line) else Text("Amount: $line", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                        if (doc.amount == null || ApprovalDocument.moneyMissing(doc)) Status(StatusKind.INFO, line) else Text("Amount: $line", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                     }
                     Panel {
                         doc.title?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Look.Ink) }
                         Text("Now: ${ApprovalDocument.stage(doc)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                         doc.amendedFrom?.let { Text("Corrected copy of $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                     }
-                    doc.currency?.let { Text("Amounts in ${Inbox.short(it)}, exactly as the company system holds them.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
                     if (doc.lines.isNotEmpty()) Panel { for (line in doc.lines) DocLineText(line) }
                     for (table in doc.tables) DocTablePart(table)
                     Text("Attachments", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                     if (doc.files.isEmpty()) Text(ApprovalDocument.NO_FILES, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                     for (each in doc.files) {
                         val why = ApprovalDocument.notOpened(each)
-                        if (why == null) OutlineButton("Open ${ApprovalDocument.fileLine(each)}", { if (!getting) open(each) })
+                        // DF19: a large file on mobile data is asked about first, as in Drive and Mail.
+                        if (why == null) OutlineButton("Open ${ApprovalDocument.fileLine(each)}", { if (!getting) { if (DriveFiles.askOnData(each.size ?: 0, metered())) askingFile = each else open(each) } })
                         else Panel {
                             Text(ApprovalDocument.fileLine(each), style = MaterialTheme.typography.bodyLarge)
                             Status(StatusKind.INFO, why, style = MaterialTheme.typography.bodyMedium)
@@ -225,7 +230,9 @@ internal fun DocumentPage(
                     if (getting) Status(StatusKind.WAIT, "Fetching the attachment.")
                     fileNote?.let { Notice(StatusKind.WARN, it) }
                     // D9: a cancelled document gets a corrected copy, with a reason and the fingerprint.
-                    val waiting = said?.second?.let { it.keepId && !it.kept } == true
+                    // SD6: an amendment kept with its signature sends by itself (up to 24 h, same ID and header): said, no form again.
+                    if (held) Notice(StatusKind.WAIT, SignedDecision.KEPT)
+                    val waiting = said?.second?.keepId == true || held
                     if (ApprovalDocument.amendable(doc) && said?.second?.done != true && !waiting) {
                         Text("Make a corrected copy", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                         Text("The cancelled document stays as it is. A new draft is made from it for the sender to correct and send again.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
@@ -244,6 +251,14 @@ internal fun DocumentPage(
             }
             OutlineButton("Back to the approval", back)
         }
+    }
+    askingFile?.let { each ->
+        AlertDialog(
+            onDismissRequest = { askingFile = null },
+            text = { Text(DriveFiles.dataQuestion(each.size ?: 0), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+            confirmButton = { SmallAction("Open now", { askingFile = null; open(each) }) },
+            dismissButton = { SmallAction("Cancel", { askingFile = null }) },
+        )
     }
 }
 

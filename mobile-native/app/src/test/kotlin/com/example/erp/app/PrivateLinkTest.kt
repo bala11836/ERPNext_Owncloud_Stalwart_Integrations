@@ -465,7 +465,7 @@ class PrivateLinkTest {
             assertTrue(held(port))
             assertFalse("the start answer", held(port, com.example.erp.core.SignIn.BOOTSTRAP))
             assertFalse("the join", held(port, PrivateNetwork.JOIN_CALL))
-            assertFalse("a sign-in page", PrivateLink.holds(java.net.URI("http://$loopback:$port/login")))
+            assertTrue("a page outside /api/method/ (the sign-in's own steps are exempt by their caller)", PrivateLink.holds(java.net.URI("http://$loopback:$port/login")))
             assertFalse("another host", PrivateLink.holds(java.net.URI("https", "mail.example.com", "/api/method/x", null)))
             val reply = call(server)
             assertTrue("no connection: kept and sent by itself later: $reply", reply is Reply.NoConnection)

@@ -150,6 +150,14 @@ internal fun heldDecision(methods: Set<String>, value: String?, arg: String = "n
     SignedDecision.holds(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, methods, value, arg)
 
 /**
+ * SD13 (b113): the outbox still keeps a signed decision by one of [methods] that [matches] (its arguments): for a
+ * change named by more than one argument (a setting by page and key), or by none (site setup).
+ */
+@androidx.compose.runtime.Composable
+internal fun heldWhere(methods: Set<String>, matches: (Map<String, String?>) -> Boolean = { true }): Boolean =
+    OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.any { it.decision != null && it.method in methods && matches(it.args) }
+
+/**
  * SD13 (Opus review 4): the outbox finished the page's held decision (sent, or closed) while the page is open: [then]
  * leads back to the list or reads the page again, so the old page never offers its buttons once more.
  */

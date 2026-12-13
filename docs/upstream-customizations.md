@@ -935,7 +935,8 @@ Made against: v16.60.2 (`2df0425`).
   unticking one is refused.
 - **P238 (13 December 2026) also relies on:** `Document.apply_fieldlevel_read_permissions` (blanks what the person
   may not read, in the header and the table rows, as `frappe.client.get` does), `frappe.get_meta(...).fields` with
-  `hidden`, `print_hide`, `fieldtype`, `options`, `label`, `Document.precision` on table rows, the `File` record's
+  `hidden`, `print_hide`, `fieldtype`, `options` (a Currency field's currency: a field name or
+  `Company:company:default_currency`, as the form reads it), `label`, `Document.precision` on table rows, the `File` record's
   `attached_to_doctype` / `attached_to_name` / `file_url` / `is_private` / `is_folder`; for the amend:
   `frappe.copy_doc(doc)` keeping every field (the `no_copy` ones too, such as the item rows' `po_detail`,
   `purchase_order` and `material_request` links), then doing what the Desk's amend does (`cancel_reason` and the

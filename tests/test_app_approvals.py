@@ -12,6 +12,7 @@ import json
 import sys
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1443,13 +1444,17 @@ class MoneyDocuments(unittest.TestCase):
 
 ITEM_FIELDS = [Row(fieldname='item_code', label='Item', fieldtype='Link'),
                Row(fieldname='qty', label='Quantity', fieldtype='Float'),
-               Row(fieldname='rate', label='Rate', fieldtype='Currency'),
+               Row(fieldname='rate', label='Rate', fieldtype='Currency', options='currency'),
                Row(fieldname='cost_center', label='Cost Center', fieldtype='Link', print_hide=1),
-               Row(fieldname='margin', label='Margin', fieldtype='Currency')]
+               Row(fieldname='margin', label='Margin', fieldtype='Currency', options='Company:company:default_currency'),
+               Row(fieldname='fee', label='Fee', fieldtype='Currency', options='fee_currency'),
+               Row(fieldname='description', label='Description', fieldtype='Text Editor')]
 PO_FIELDS = [Row(fieldname='supplier', label='Supplier', fieldtype='Link'),
              Row(fieldname='section_items', fieldtype='Section Break'),
              Row(fieldname='items', label='Items', fieldtype='Table', options='Purchase Order Item'),
-             Row(fieldname='grand_total', label='Grand Total', fieldtype='Currency'),
+             Row(fieldname='grand_total', label='Grand Total', fieldtype='Currency', options='currency'),
+             Row(fieldname='base_grand_total', label='Grand Total (Company Currency)', fieldtype='Currency',
+                 options='Company:company:default_currency'),
              Row(fieldname='is_subcontracted', label='Subcontracted', fieldtype='Check'),
              Row(fieldname='total_qty', label='Lines', fieldtype='Int'),
              Row(fieldname='remarks', label='Remarks', fieldtype='Small Text'),
@@ -1460,7 +1465,7 @@ class WholeDocument(Doc):
     @property
     def meta(self):
         meta = Meta(self.doctype, PO_FIELDS)
-        meta.has_field = ({f.fieldname for f in PO_FIELDS} | {'title', 'currency'}).__contains__
+        meta.has_field = ({f.fieldname for f in PO_FIELDS} | {'title', 'currency', 'company'}).__contains__
         return meta
 
     def apply_fieldlevel_read_permissions(self):
@@ -1477,8 +1482,10 @@ class TheWholeDocument(unittest.TestCase):
         self.site = Site()
         fake.get_meta = lambda doctype: types.SimpleNamespace(fields=ITEM_FIELDS)
         self.site.docs[('Purchase Order', 'PO-1')] = WholeDocument(po(
-            supplier='Cement Co', is_subcontracted=0, total_qty=2, remarks=None, internal='x',
-            items=[Doc(item_code='CEM', qty=200, rate='62.5', cost_center='Main', margin=5),
+            supplier='Cement Co', is_subcontracted=0, total_qty=2, remarks=None, internal='x', currency='USD',
+            base_grand_total=1040000,
+            items=[Doc(item_code='CEM', qty=200, rate='62.5', cost_center='Main', margin=5, fee=1,
+                       fee_currency='EUR'),
                    Doc(item_code='SAND', qty=1.5, rate=1000, cost_center='Main', margin=None)]))
         self.site.files = [{'name': 'F1', 'file_name': 'quote.pdf', 'file_url': '/private/files/quote.pdf',
                             'file_size': 2048, 'is_private': 1, 'attached_to_name': 'PO-1'}]
@@ -1487,25 +1494,62 @@ class TheWholeDocument(unittest.TestCase):
         answer = api.approval_document('Purchase Order', 'PO-1')
         self.assertEqual(answer['fields'], [
             {'field': 'supplier', 'label': 'Supplier', 'type': 'Link', 'value': 'Cement Co'},
-            {'field': 'grand_total', 'label': 'Grand Total', 'type': 'Currency', 'value': '12500.50'},
+            {'field': 'grand_total', 'label': 'Grand Total', 'type': 'Currency', 'value': '12500.50',
+             'currency': 'USD'},
+            {'field': 'base_grand_total', 'label': 'Grand Total (Company Currency)', 'type': 'Currency',
+             'value': '1040000.00', 'currency': 'INR'},
             {'field': 'is_subcontracted', 'label': 'Subcontracted', 'type': 'Check', 'value': False},
             {'field': 'total_qty', 'label': 'Lines', 'type': 'Int', 'value': 2}], 'no hidden, layout or empty field')
         [items] = answer['tables']
-        self.assertEqual([c['field'] for c in items['columns']], ['item_code', 'qty', 'rate', 'margin'],
-                         'not what the print leaves out')
-        self.assertEqual(items['rows'], [{'item_code': 'CEM', 'qty': '200.00', 'rate': '62.50', 'margin': '5.00'},
+        self.assertEqual([c['field'] for c in items['columns']],
+                         ['item_code', 'qty', 'rate', 'margin', 'fee', 'description'], 'not what the print leaves out')
+        self.assertEqual(items['rows'], [{'item_code': 'CEM', 'qty': '200.00', 'rate': '62.50', 'margin': '5.00',
+                                          'fee': '1.00'},
                                          {'item_code': 'SAND', 'qty': '1.50', 'rate': '1000.00'}])
-        self.assertFalse(items['more'])
+        self.assertEqual(items['currencies'], [{'rate': 'USD', 'margin': 'INR', 'fee': 'EUR'}, {'rate': 'USD'}],
+                         "each amount in its own field's currency: the document's, the company's, the line's own")
+        self.assertEqual((items['more'], items['truncated']), (False, []))
         self.assertEqual(answer['attachments'], [{'name': 'F1', 'file_name': 'quote.pdf', 'size': 2048,
                                                   'file_url': '/private/files/quote.pdf', 'private': True}])
         self.assertEqual((answer['amount'], answer['currency'], answer['money'], answer['version'], answer['state'],
-                          answer['docstatus']), ('12500.50', 'INR', True, V0, 'Pending', 0))
+                          answer['docstatus']), ('12500.50', 'USD', True, V0, 'Pending', 0))
+
+    def test_a_currency_the_person_may_not_read_is_null_never_another(self):
+        Doc.hidden = {'currency'}
+        answer = api.approval_document('Purchase Order', 'PO-1')
+        currencies = {f['field']: f.get('currency') for f in answer['fields']}
+        self.assertEqual((currencies['grand_total'], currencies['base_grand_total']), (None, 'INR'))
+        self.assertEqual(answer['tables'][0]['currencies'][1], {'rate': None})
+        self.assertIsNone(answer['currency'])
+
+    def test_long_texts_are_cut_and_said_so(self):
+        doc = self.site.docs[('Purchase Order', 'PO-1')]
+        doc['remarks'] = 'r' * (rules.DOCUMENT_TEXT + 1)
+        doc['items'][1]['description'] = '<p>' + 'd' * rules.DOCUMENT_TEXT + '</p>'
+        answer = api.approval_document('Purchase Order', 'PO-1')
+        [remarks] = [f for f in answer['fields'] if f['field'] == 'remarks']
+        self.assertEqual((len(remarks['value']), remarks['truncated']), (rules.DOCUMENT_TEXT, True))
+        [items] = answer['tables']
+        self.assertEqual(len(items['rows'][1]['description']), rules.DOCUMENT_TEXT)
+        self.assertEqual(items['truncated'], [{'row': 1, 'field': 'description'}])
+        self.assertNotIn('truncated', answer['fields'][0])
+
+    def test_the_answer_stays_under_its_size(self):
+        self.site.docs[('Purchase Order', 'PO-1')]['items'] = [
+            Doc(item_code=f'X{n}', description='d' * rules.DOCUMENT_TEXT) for n in range(rules.DOCUMENT_ROWS)]
+        with unittest.mock.patch.object(rules, 'DOCUMENT_BYTES', 200_000):   # the real bound is 3.5 MB
+            answer = api.approval_document('Purchase Order', 'PO-1')
+        [items] = answer['tables']
+        self.assertTrue(items['more'])
+        self.assertLess(len(items['rows']), rules.DOCUMENT_ROWS)
+        self.assertEqual(len(items['rows']), len(items['currencies']))
+        self.assertLess(len(json.dumps(answer)), 200_000 + 10_000, 'the bound holds, the header and the rest included')
 
     def test_fields_the_person_may_not_read_are_left_out_in_the_header_and_the_lines(self):
         Doc.hidden = {'grand_total', 'margin'}
         answer = api.approval_document('Purchase Order', 'PO-1')
         self.assertNotIn('grand_total', [f['field'] for f in answer['fields']])
-        self.assertEqual([sorted(r) for r in answer['tables'][0]['rows']], [['item_code', 'qty', 'rate']] * 2)
+        self.assertEqual([sorted(r) for r in answer['tables'][0]['rows']], [['fee', 'item_code', 'qty', 'rate'], ['item_code', 'qty', 'rate']])
         self.assertEqual((answer['amount'], answer['money']), (None, True))
 
     def test_only_a_document_the_person_may_open(self):

@@ -26,7 +26,9 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
     lines (at most 500 per table, then `more`) and the attachments, for the same documents as `approval`, read as
     the signed-in person with Frappe's field-level read permissions. A call of our own rather than Frappe's
     `frappe.client.get`, because the standard answer carries numbers as floating-point JSON, while money must reach
-    the app as exact decimal text, and needs a second call for the attachments.
+    the app as exact decimal text, and needs a second call for the attachments. Each Currency value carries its own
+    currency from the field's `options` (null when the person may not read the currency field, never another); a
+    text is cut at 2000 characters and lines stop before 3.5 MB (`truncated`, `more`; app review, 14 December 2026).
   - **A mistaken decision is put right by cancel and amend, never by delete** (`approval_amend`): the document is
     cancelled through its workflow (`approval_decide`), then amended into a new draft as Frappe's Amend button does
     (every field kept, the lines' links included; name, `cancel_reason` and the workflow state cleared,

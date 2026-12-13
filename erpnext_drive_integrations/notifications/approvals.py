@@ -26,6 +26,8 @@ Only ERPNext's and Frappe HR's document types are decided here (`rules.APPROVAL_
 refused (`own_screen`), even when an admin attaches a workflow to one of them. The Desk keeps ERPNext's own workflow
 buttons.
 """
+import json
+
 import frappe
 from frappe import _
 
@@ -437,29 +439,94 @@ def _column(field):
             'type': field.get('fieldtype')}
 
 
+def _company_currency(doc):
+    return doc.get('company') and frappe.get_cached_value('Company', doc.company, 'default_currency') or None
+
+
+def _field_currency(row, field, parent=None):
+    """The currency of one Currency field, from its `options` as Frappe's form reads it: a field of the row or of its
+    document (`currency`, `paid_to_account_currency`, a line's `account_currency`), or `Company:company:default_currency`;
+    the company's currency when the options or the named field are empty. A currency field the person may not read
+    gives None, never another currency in its place."""
+    options = str(field.get('options') or '').strip()
+    owner = parent if parent is not None else row
+    if ':' in options:
+        target_type, link, target = (options.split(':') + ['', ''])[:3]
+        holder = row if row.meta.has_field(link) else owner
+        value = holder.get(link)
+        return (value and target and frappe.get_cached_value(target_type, value, target)) or _company_currency(owner)
+    for holder in (row, parent):
+        if options and holder is not None and holder.meta.has_field(options):
+            if not _may_read_field(holder, options):
+                return None
+            return holder.get(options) or _company_currency(owner)
+    return _company_currency(owner)
+
+
+def _cell(doc, field):
+    """(value, truncated): a text longer than `rules.DOCUMENT_TEXT` characters is cut there."""
+    value = _value(doc, field)
+    if isinstance(value, str) and field.get('fieldtype') not in NUMBERS and len(value) > rules.DOCUMENT_TEXT:
+        return value[:rules.DOCUMENT_TEXT], True
+    return value, False
+
+
+def _size(part):
+    return len(json.dumps(part, default=str))
+
+
 def document(doctype, name):
     """The whole document for the approval page (P238): the fields its printed form shows, its tables (items, taxes)
     with their lines, and its attachments, read as the signed-in person: only a document they may open here (as
-    `approval`), with Frappe's own field-level read permissions applied to the header and the lines."""
+    `approval`), with Frappe's own field-level read permissions applied to the header and the lines. Every Currency
+    value carries its own currency (`_field_currency`). Bounded: a text is cut at `rules.DOCUMENT_TEXT` characters
+    (`truncated`), a table at `rules.DOCUMENT_ROWS` lines or when the answer would pass `rules.DOCUMENT_BYTES` (`more`)."""
     user = _me()
     doc = _open(doctype, name, user)
     doc.apply_fieldlevel_read_permissions()
-    fields, tables = [], []
+    fields, table_fields = [], []
     for field in doc.meta.fields:
         if not _shown(field):
             continue
         if field.get('fieldtype') in TABLES:
-            columns = [f for f in frappe.get_meta(field.get('options')).fields
-                       if _shown(f) and f.get('fieldtype') not in TABLES]
-            rows = doc.get(field.get('fieldname')) or []
-            tables.append({**_column(field), 'columns': [_column(c) for c in columns],
-                           'rows': [{c.get('fieldname'): v for c in columns if (v := _value(row, c)) is not None}
-                                    for row in rows[:rules.DOCUMENT_ROWS]],
-                           'more': len(rows) > rules.DOCUMENT_ROWS})
+            table_fields.append(field)
             continue
-        value = _value(doc, field)
-        if value is not None:
-            fields.append({**_column(field), 'value': value})
+        value, cut = _cell(doc, field)
+        if value is None:
+            continue
+        item = {**_column(field), 'value': value}
+        if field.get('fieldtype') == 'Currency':
+            item['currency'] = _field_currency(doc, field)
+        if cut:
+            item['truncated'] = True
+        fields.append(item)
+    budget = rules.DOCUMENT_BYTES - _size(fields)
+    tables = []
+    for field in table_fields:
+        columns = [f for f in frappe.get_meta(field.get('options')).fields
+                   if _shown(f) and f.get('fieldtype') not in TABLES]
+        rows = doc.get(field.get('fieldname')) or []
+        table = {**_column(field), 'columns': [_column(c) for c in columns], 'rows': [], 'currencies': [],
+                 'truncated': [], 'more': len(rows) > rules.DOCUMENT_ROWS}
+        for index, row in enumerate(rows[:rules.DOCUMENT_ROWS]):
+            values, currencies, cuts = {}, {}, []
+            for column in columns:
+                value, cut = _cell(row, column)
+                if value is None:
+                    continue
+                values[column.get('fieldname')] = value
+                if column.get('fieldtype') == 'Currency':
+                    currencies[column.get('fieldname')] = _field_currency(row, column, doc)
+                if cut:
+                    cuts.append({'row': index, 'field': column.get('fieldname')})
+            budget -= _size(values) + _size(currencies) + _size(cuts)
+            if budget < 0:
+                table['more'] = True
+                break
+            table['rows'].append(values)
+            table['currencies'].append(currencies)
+            table['truncated'] += cuts
+        tables.append(table)
     amount, currency, money = _amount(doc)
     files = frappe.get_all('File', filters={'attached_to_doctype': doctype, 'attached_to_name': name, 'is_folder': 0},
                            fields=['name', 'file_name', 'file_url', 'file_size', 'is_private'], order_by='creation asc')

@@ -84,7 +84,8 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
 - P238 (13 December 2026): the amount and currency of **every money document type** (`rules.AMOUNTS`, extended by
   the admin's `approval_amounts`) and `money` (true for such a type, so the app knows a missing amount is missing);
   `api.approval_document` (GET): the whole document (header, tables with their lines, attachments) as the person may
-  read it, numbers as exact decimal text; `api.approval_amend` (POST): a cancelled document amended into a new draft
+  read it, numbers as exact decimal text,
+  each Currency value with its own currency, texts cut at 2000 characters and the answer under 4 MB; `api.approval_amend` (POST): a cancelled document amended into a new draft
   as Frappe's Amend button does (key phone, signed, `version`, `reason`, `request_id`, Activity Log), only for the
   types of `approval_amend_doctypes` and as the document type's own amend permission allows. Settings (Notification
   Service Settings, checked on save by `approvals.check_settings`): `approval_amounts` (default: empty, the built-in

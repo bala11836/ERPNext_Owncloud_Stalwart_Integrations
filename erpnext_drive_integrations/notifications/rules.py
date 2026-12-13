@@ -348,6 +348,8 @@ AMEND_DOCTYPES = ('Purchase Order', 'Purchase Invoice', 'Purchase Receipt', 'Mat
 AMEND_NOT_YET = ('Payment Entry', 'Journal Entry', 'Payment Request', 'Payment Order')
 AMEND_REASON = (5, 500)   # an amendment's reason: at least this many characters, at most this many kept
 DOCUMENT_ROWS = 500       # lines of one table sent by `approval_document`; `more` says when there are others
+DOCUMENT_TEXT = 2000      # characters of one text value sent by `approval_document`; `truncated` says it was cut
+DOCUMENT_BYTES = 3_500_000  # `approval_document` stops adding lines before its answer passes this (under 4 MB)
 
 
 def amend_doctypes(text=None):

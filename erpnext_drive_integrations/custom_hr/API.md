@@ -1061,13 +1061,23 @@ they may not read is left out). Answers:
 | `doctype`, `name`, `title`, `state`, `docstatus` (0, 1, 2), `version` | as in `approval`; `version` is the `modified` to send back |
 | `amount`, `currency`, `money` | as in `approval` |
 | `amended_from` | the cancelled document this one amends, or `null` |
-| `fields` | the header: `[{field, label, type, value}]` in the form's order, only fields the printed form shows (not hidden, not "print hide", no layout or password fields) and only those with a value |
-| `tables` | each table (items, taxes, ...): `{field, label, type, columns: [{field, label, type}], rows: [{<field>: value}], more}`; a row leaves out its empty fields; at most 500 rows, `more` true when there are others |
+| `fields` | the header: `[{field, label, type, value}]` in the form's order, only fields the printed form shows (not hidden, not "print hide", no layout or password fields) and only those with a value. A Currency field also has `currency` (see below); a text cut short has `truncated: true` |
+| `tables` | each table (items, taxes, ...): `{field, label, type, columns: [{field, label, type}], rows: [{<field>: value}], currencies: [{<field>: currency}], truncated: [{row, field}], more}`; a row leaves out its empty fields; `currencies` runs beside `rows` (same index) and names the currency of each Currency value in that row; `truncated` lists the cells cut short (`row` is the index in `rows`); at most 500 rows, and fewer when the answer would pass its size (below); `more` true when lines were left out |
 | `attachments` | `[{name, file_name, file_url, size, private}]`, oldest first; the app downloads `file_url` with its own sign-in (Frappe checks the person may read the file) |
 
 Values: Currency, Float and Percent as **exact decimal text** with the field's own decimals (`"62.50"`, `"1.500"`,
-`"-3.00"`); Check as `true`/`false`; Int as a whole number; everything else (links, dates, text) as text. A Currency
-field's currency is the answer's `currency`.
+`"-3.00"`); Check as `true`/`false`; Int as a whole number; everything else (links, dates, text) as text.
+
+**Each Currency value carries its own currency** (since 14 December 2026), read as Frappe's form reads the field's
+`options`: a field of the line or of the document (`currency`, `paid_to_account_currency`, a journal line's
+`account_currency`), or `Company:company:default_currency` (the `base_*` fields); the company's currency when the
+options or the named field are empty. It is `null` when the person may not read the currency field: never another
+currency in its place, so the app does not decide on that amount. The answer's own `currency` belongs to `amount`
+only.
+
+**Size:** a text value is cut at 2000 characters (`truncated`), a table at 500 lines, and lines stop being added
+before the answer passes 3.5 MB (`more`), so the answer stays under 4 MB. The app says when something was cut and
+offers the Desk link for the rest.
 
 ### `approval_amend` (POST; P238, 13 December 2026)
 

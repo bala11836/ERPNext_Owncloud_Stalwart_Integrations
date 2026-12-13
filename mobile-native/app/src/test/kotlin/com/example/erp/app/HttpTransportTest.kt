@@ -70,6 +70,17 @@ class HttpTransportTest {
     private fun address(scheme: String, rest: String) = "$scheme://$rest"
 
     /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
+    /** b110 (Opus): only a refusal in Frappe's own frame is marked; a gateway's page or bare JSON never is. */
+    @Test
+    fun aFrappeRefusalIsMarkedAndAGatewayPageIsNot() {
+        val frappe = HttpTransport.answer(417, """{"exc_type": "ValidationError", "exception": "No."}""", 0, wrapped = true) as com.example.erp.core.Reply.Answer
+        assertTrue(frappe.frappe)
+        val page = HttpTransport.answer(404, "404 page not found", 0, wrapped = true) as com.example.erp.core.Reply.Answer
+        assertFalse(page.frappe)
+        val bare = HttpTransport.answer(409, """{"message": "Conflict"}""", 0, wrapped = true) as com.example.erp.core.Reply.Answer
+        assertFalse(bare.frappe)
+    }
+
     @Test
     fun aRefusalsCodeIsReadFromItsHeaders() {
         assertEquals("account_disabled", headerCode("account_disabled", null))

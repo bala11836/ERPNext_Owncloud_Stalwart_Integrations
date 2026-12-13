@@ -97,6 +97,13 @@ class HrDraft(private val newId: () -> String = { UUID.randomUUID().toString() }
         requestId = newId()
     }
 
+    /** An app stopped mid-send ([ServerHr.unsent]): the request as it was sent, under its ID, unanswered. */
+    fun restore(form: LeaveForm, id: String) {
+        kept = form
+        requestId = id
+        unanswered = true
+    }
+
     /** The server accepted it: the next request gets a new ID. */
     fun sent() {
         unanswered = false
@@ -381,7 +388,7 @@ internal fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
 
 /** After a send without an answer: the request as it was sent, unchangeable, with only "Try again" and "Discard". */
 @Composable
-private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, asking: Boolean, fingerprint: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = HrPage {
+internal fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, asking: Boolean, fingerprint: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = HrPage {
     TopBar(onBack = onBack)
     Text("Ask for leave", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Notice(
@@ -406,7 +413,7 @@ private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
 }
 
 @Composable
-internal fun RequestView(request: LeaveRequest, me: String, onBack: () -> Unit, onCancel: () -> Unit) = HrPage {
+internal fun RequestView(request: LeaveRequest, me: String, onBack: () -> Unit, onCancel: () -> Unit, mayCancel: Boolean = true) = HrPage {
     TopBar(onBack = onBack)
     Text(request.type, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text(MyHr.span(request.from, request.to), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
@@ -418,7 +425,7 @@ internal fun RequestView(request: LeaveRequest, me: String, onBack: () -> Unit, 
         Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
     }
     when {
-        MyHr.canCancel(request, me) -> OutlineButton("Cancel this request", onCancel, danger = true)
+        MyHr.canCancel(request, me) && mayCancel -> OutlineButton("Cancel this request", onCancel, danger = true)
         request.state == LeaveState.APPROVED -> Text(com.example.erp.core.LeaveSend.APPROVED_NOT_YOURS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         else -> Unit
     }

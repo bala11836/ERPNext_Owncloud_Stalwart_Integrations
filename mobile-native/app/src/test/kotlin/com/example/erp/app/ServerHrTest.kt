@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
@@ -65,8 +66,23 @@ class ServerHrTest {
 
     private fun ok(vararg fields: Pair<String, String?>) = Reply.Answer(200, fields = fields.toMap())
 
+    private val LEAVE_CONTRACT = "e31936f9f325"
+
+    /** A server before P237: a known older contract. */
+    private fun olderServer() {
+        replies[ServerAttendance.BOOTSTRAP] = ok("employee" to "EMP-A", "user" to "a@example.com", "contract" to "2fcbbe845df8")
+    }
+
     private val healthy: Map<String, Reply> = mapOf(
-        ServerAttendance.BOOTSTRAP to ok("employee" to "EMP-A", "user" to "a@example.com"),
+        ServerAttendance.BOOTSTRAP to ok("employee" to "EMP-A", "user" to "a@example.com", "contract" to LEAVE_CONTRACT),
+        // The owner's `my_leave` (P237), the same requests as Frappe HR's list below, with `modified`.
+        LeaveSend.MINE to ok(
+            "requests" to """[{"name": "LA-1", "employee": "EMP-A", "leave_type": "Casual Leave", "from_date": "2026-12-10", "to_date": "2026-12-11",
+                "status": "Open", "docstatus": 0, "total_leave_days": 2.0, "half_day": 0, "half_day_date": null, "description": "Family", "modified": "2026-12-01 10:00:00"},
+                {"name": "LA-0", "employee": "EMP-A", "leave_type": "Sick Leave", "from_date": "2026-11-03", "to_date": "2026-11-03",
+                "status": "Approved", "docstatus": 1, "total_leave_days": 0.5, "half_day": 1, "half_day_date": "2026-11-03", "description": null}]""",
+            "start" to "0", "limit" to "50", "more" to "false",
+        ),
         HrRead.BALANCES to ok("Casual Leave" to """{"allocated_leaves": 12.0, "balance_leaves": 4.5}""", "Sick Leave" to """{"allocated_leaves": 6.0, "balance_leaves": 6.0}"""),
         HrRead.REQUESTS to ok(
             "value" to """[{"name": "LA-1", "employee": "EMP-A", "leave_type": "Casual Leave", "from_date": "2026-12-10", "to_date": "2026-12-11",
@@ -107,6 +123,10 @@ class ServerHrTest {
     /** b80: set, the list's read waits until the test lets it go. */
     @Volatile
     private var hang: java.util.concurrent.CountDownLatch? = null
+    /** The safe's leave draft (ServerHr.DRAFT), as the phone keeps it. */
+    @Volatile
+    private var stored: String? = null
+
     private val server = ServerHr(
         Transport { method, args, _ ->
             calls += method
@@ -115,14 +135,19 @@ class ServerHrTest {
             val reply = replies[method] ?: healthy[method] ?: Reply.Answer(404)
             if (method == HrRead.LIST) onlyAsked(reply, args["fields"]) else reply
         },
+        loadDraft = { stored },
+        saveDraft = { stored = it; true },
     )
     private var view: android.view.View? = null
     private var settingsNow by mutableStateOf(AppSettings.DEFAULTS)
+
+    /** A new value: the screen starts anew, nothing kept in memory (an app started again). */
+    private var generation by mutableIntStateOf(0)
     private var left = 0
 
     private fun show(palette: Palette = Palettes.LIGHT, settings: AppSettings = AppSettings.DEFAULTS) {
         settingsNow = settings
-        compose.setContent { ErpTheme(palette) { view = LocalView.current; ServerHrScreen(server, onLeave = { left++ }, settings = settingsNow, today = today) } }
+        compose.setContent { ErpTheme(palette) { view = LocalView.current; androidx.compose.runtime.key(generation) { ServerHrScreen(server, onLeave = { left++ }, settings = settingsNow, today = today) } } }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -288,13 +313,14 @@ class ServerHrTest {
     /** R3 on a server before P237 (no `month`): the newest 100 only, said plainly, no web pointer. */
     @Test
     fun aServerWithoutMonthSaysOlderCheckInsAreNotSent() {
+        olderServer()
         replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to hundredDays())
         show()
         shown("4.5 days left of 12 days.")
-        repeat(3) { tap("Earlier month") }
-        replies[ServerAttendance.MY_ATTENDANCE] = Reply.Answer(404)
-        tap("Earlier month")
+        repeat(4) { tap("Earlier month") }
         shown(OLDER_NOT_SENT)
+        absent("Earlier month")
+        assertTrue(sent.none { it.first == ServerAttendance.MY_ATTENDANCE && it.second["month"] != null })
         absent("web")
     }
 
@@ -347,6 +373,17 @@ class ServerHrTest {
     @Test @Config(qualifiers = "w1100dp-h800dp") fun asksForLeaveOnATablet() = asksForLeaveOnce(Palettes.LIGHT)
 
     @Test
+    fun workFromHomeRefusalHasPlainWords() {
+        replies[LeaveSend.APPLY] = Reply.Answer(417, "Not for supervisors.", mapOf("code" to "wfh_not_for_supervisors"), frappe = true)
+        show(settings = applyOn)
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        tap("Work from home")
+        tap("Send")
+        shown("Work from home is not for supervisors. Ask for the leave without it.")
+    }
+
+    @Test
     fun workFromHomeIsSentWhenTicked() {
         replies[LeaveSend.APPLY] = applied
         show(settings = applyOn)
@@ -387,9 +424,55 @@ class ServerHrTest {
         fillAndSend()
         shown("No answer came back")
         replies[LeaveSend.APPLY] = applied.copy(fields = applied.fields + ("repeated" to "true"))
-        tap("Send")
+        tap("Try again")
         shown(ServerHr.SENT)
         assertEquals(payload(0).getString("request_id"), payload(1).getString("request_id"))
+        assertEquals(null, stored)
+    }
+
+    /** `in_progress`: still being done under this ID: Try again sends the same request, never a new ID. */
+    @Test
+    fun inProgressKeepsTheSameId() {
+        replies[LeaveSend.APPLY] = Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true)
+        show(settings = applyOn)
+        fillAndSend()
+        shown("Try again")
+        replies[LeaveSend.APPLY] = applied
+        tap("Try again")
+        shown(ServerHr.SENT)
+        assertEquals(payload(0).getString("request_id"), payload(1).getString("request_id"))
+    }
+
+    /** An app stopped mid-send: the request and its ID are sealed in the safe and offered again, the same request. */
+    @Test
+    fun anAppStoppedMidSendKeepsTheSameId() {
+        replies[LeaveSend.APPLY] = Reply.NoConnection("timeout", sent = true)
+        show(settings = applyOn)
+        fillAndSend()
+        shown("No answer came back")
+        val first = payload(0).getString("request_id")
+        assertTrue(stored!!.contains(first))
+        // The app starts again: a new screen, nothing in memory but the safe.
+        replies[LeaveSend.APPLY] = applied
+        compose.runOnIdle { generation++ }
+        shown(UNSENT)
+        tap("Open the request")
+        tap("Try again")
+        shown(ServerHr.SENT)
+        assertEquals(first, payload(1).getString("request_id"))
+        assertEquals(null, stored)
+    }
+
+    /** Discard forgets the unanswered request on this phone (and in the safe). */
+    @Test
+    fun discardForgetsTheUnansweredRequest() {
+        replies[LeaveSend.APPLY] = Reply.NoConnection("timeout", sent = true)
+        show(settings = applyOn)
+        fillAndSend()
+        tap("Discard")
+        assertEquals(null, stored)
+        shown("Ask for leave")
+        absent(UNSENT)
     }
 
     /** R1 (LS3): the person's own waiting request is cancelled with the `modified` read and a request ID. */
@@ -447,14 +530,31 @@ class ServerHrTest {
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Show older requests").fetchSemanticsNodes().isEmpty() }
     }
 
-    /** A server before P237 (no `my_leave`): Frappe HR's own list, the newest page, nothing older offered. */
+    /**
+     * LS7: a server before P237 (by its contract): Frappe HR's own list, the newest page, nothing older offered, and
+     * nothing asked for or cancelled even with `leave_apply` on: the off sentence instead.
+     */
     @Test
-    fun aServerWithoutMyLeaveShowsFrappeHrsList() {
-        show()
+    fun anOlderServerShowsFrappeHrsListAndOffersNoAsking() {
+        olderServer()
+        show(settings = applyOn)
         shown("Casual Leave, 2 days")
-        assertTrue(calls.contains(LeaveSend.MINE))
+        assertTrue(!calls.contains(LeaveSend.MINE))
         assertTrue(calls.contains(HrRead.REQUESTS))
         absent("Show older requests")
+        shown(LEAVE_OFF)
+        absent("Ask for leave")
+        tap("Casual Leave, 2 days")
+        absent("Cancel this request")
+    }
+
+    /** LS7: a server without a contract at all is treated as older. */
+    @Test
+    fun aServerWithoutAContractOffersNoAsking() {
+        replies[ServerAttendance.BOOTSTRAP] = ok("employee" to "EMP-A", "user" to "a@example.com")
+        show(settings = applyOn)
+        shown(LEAVE_OFF)
+        absent("Ask for leave")
     }
 
     @Test
@@ -486,7 +586,7 @@ class ServerHrTest {
     @Test
     fun damagedAnswersAreUnreadableNeverEmpty() {
         replies[HrRead.BALANCES] = ok("Casual Leave" to """{"balance_leaves": "lots"}""")
-        replies[HrRead.REQUESTS] = ok("value" to """[{"name": "LA-9", "employee": "EMP-B", "leave_type": "Casual Leave", "from_date": "2026-12-10", "to_date": "2026-12-10", "total_leave_days": 1}]""")
+        replies[LeaveSend.MINE] = ok("requests" to """[{"name": "LA-9", "employee": "EMP-B", "leave_type": "Casual Leave", "from_date": "2026-12-10", "to_date": "2026-12-10", "total_leave_days": 1}]""", "start" to "0", "more" to "false")
         replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to "not a list")
         replies[HrRead.HOLIDAYS] = ok("value" to """[{"description": "No date"}]""")
         show()

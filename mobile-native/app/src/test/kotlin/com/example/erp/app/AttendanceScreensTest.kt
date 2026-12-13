@@ -1815,7 +1815,7 @@ class AttendanceScreensTest {
 
     @Test
     fun t2_aWorkerNotOfMyTeam_cannotBeMarkedAndTheServersRefusalIsShown() {
-        val script = Script(Reply.Answer(403, "This worker is no longer assigned to you. Refresh your team."))
+        val script = Script(Reply.Answer(403, "This worker is no longer assigned to you. Refresh your team.", frappe = true))
         showTeam(script, others())
         shown("Not on your team: another supervisor marks this worker.")
         cannotBeTapped("Worker Two")
@@ -1840,7 +1840,7 @@ class AttendanceScreensTest {
 
     @Test
     fun t4_aWorkerRecordedByAnotherSupervisor_isShownAndNotOpened() {
-        val script = Script(Reply.Answer(417, "Another supervisor has already recorded this worker for the shift."))
+        val script = Script(Reply.Answer(417, "Another supervisor has already recorded this worker for the shift.", frappe = true))
         showTeam(script, others())
         shown("Recorded by another supervisor.")
         cannotBeTapped("Worker Four")
@@ -1959,7 +1959,7 @@ class AttendanceScreensTest {
     fun t11_partSentPartRefused_eachSaysWhatHappenedAndARetryKeepsItsRequestIds() {
         val sheet = team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true), worker("EMP-3", "Worker Three", "Draft", "FAE-3", edit = true))
         val sentOk = Reply.Answer(200, fields = mapOf("name" to "FAE-1", "state" to "Submitted"))
-        val script = Script(sentOk, Reply.Answer(417, "A photograph is required."), Reply.NoConnection("test"), sentOk, sentOk, sentOk)
+        val script = Script(sentOk, Reply.Answer(417, "A photograph is required.", frappe = true), Reply.NoConnection("test"), sentOk, sentOk, sentOk)
         showTeam(script, sheet)
         tap("Send 3 for approval")
         shown("3 entries: Site A, Day shift, 08:00 to 20:00")
@@ -2083,7 +2083,7 @@ class AttendanceScreensTest {
 
     @Test
     fun t19_aRecordThatChanged_showsTheServersSentenceAndRefreshes() {
-        val script = Script(Reply.Answer(417, "This record changed. Refresh before editing."), drafted)
+        val script = Script(Reply.Answer(417, "This record changed. Refresh before editing.", frappe = true), drafted)
         showTeam(script, team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true)))
         tap("Worker One")
         tap("Absent")

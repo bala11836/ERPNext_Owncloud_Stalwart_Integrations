@@ -285,7 +285,7 @@ class MyHrTest {
 
     @Test
     fun ls4Refusals() {
-        for (code in listOf("leave_apply_off", "leave_approver_invalid", "no_employee", "leave_type_needed", "leave_dates_needed", "leave_dates_invalid", "leave_invalid", "not_yours", "leave_changed", "leave_decided",
+        for (code in listOf("leave_apply_off", "leave_approver_invalid", "wfh_not_for_supervisors", "wfh_approver_not_on_record", "wfh_approver_only", "wfh_own_request", "wfh_dates_invalid", "no_employee", "leave_type_needed", "leave_dates_needed", "leave_dates_invalid", "leave_invalid", "not_yours", "leave_changed", "leave_decided",
             "request_id_needed", "request_id_mismatch", "request_id_used", "in_progress", "too_old_to_save", "time_future", "time_invalid", "clock_invalid")) {
             val words = LeaveSend.refusal(code)
             assertTrue(code, words != null && words.endsWith(".") && !words.contains("_"))
@@ -295,7 +295,10 @@ class MyHrTest {
         assertNull(LeaveSend.refusal(null))
         assertNull(LeaveSend.refusal("something_new"))
         // Kept on the phone: a leave refusal with or without a code is final, told in these words.
-        assertTrue(Outbox.lasting(MyHr.APPLY, null))
+        assertTrue("Frappe HR's own refusal (its JSON frame, 417 or 403)", Outbox.lasting(MyHr.APPLY, null, framed = true))
+        assertFalse("a gateway's page or a proxy's code-less refusal: kept", Outbox.lasting(MyHr.APPLY, null))
+        assertTrue("any code the server named", Outbox.lasting(MyHr.APPLY, "something_new"))
+        assertTrue(MyHr.APPLY in Outbox.LATE_SAVES && MyHr.CANCEL in Outbox.LATE_SAVES)
         assertTrue(Outbox.lasting(MyHr.CANCEL, "leave_decided"))
         assertFalse(Outbox.lasting(MyHr.APPLY, "in_progress"))
         assertTrue(Outbox.keeps(MyHr.APPLY))
@@ -307,6 +310,19 @@ class MyHrTest {
         assertFalse(MyHr.canCancel(request(dec2, state = LeaveState.APPROVED), "EMP-A"))
         assertTrue(MyHr.canCancel(request(dec2), "EMP-A"))
         assertEquals("Approved leave can only be cancelled by your leave approver or HR.", LeaveSend.APPROVED_NOT_YOURS)
+    }
+
+    @Test
+    fun ls7WhichServer() {
+        assertTrue(LeaveSend.served("e31936f9f325"))
+        assertTrue("a newer server than any known", LeaveSend.served("0123456789ab"))
+        assertFalse("an older known one", LeaveSend.served("2fcbbe845df8"))
+        assertFalse("none", LeaveSend.served(null))
+        // my_leave answers are kept for reading offline, as Frappe HR's list was; leave never goes with the send-only token.
+        assertTrue(LeaveSend.MINE in OfflineCopies.KEPT)
+        val kept = Pending("R-1", MyHr.APPLY, LeaveSend.applyArgs(form(dec2), "R-1"), "Leave", "leave|new|R-1", "leave|new|R-1", "u@example.com", 0)
+        assertFalse(BackgroundSend.may(kept, "u@example.com"))
+        assertFalse(BackgroundSend.may(kept.copy(method = MyHr.CANCEL, args = mapOf("name" to "LA-1")), "u@example.com"))
     }
 
     @Test

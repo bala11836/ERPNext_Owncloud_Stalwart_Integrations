@@ -158,7 +158,7 @@ object Outbox {
     val OWN_DAY = setOf(Attendance.CHECK_IN, Attendance.CHECK_OUT)
 
     /** OB11 (b78): the late saves (L1), whose `late_save_max_days` closes one the server is still saving the same way. */
-    val LATE_SAVES = setOf(Tasks.ADD, Tasks.ACT, HR + "self_correct")
+    val LATE_SAVES = setOf(Tasks.ADD, Tasks.ACT, HR + "self_correct", MyHr.APPLY, MyHr.CANCEL)
 
     /** I6. */
     const val WAITING = "Waiting to send"
@@ -429,11 +429,11 @@ object Outbox {
             item.decision != null && code == SignedDecision.USED_LOST_CODE -> Settled.Done(Told(item.id, SignedDecision.USED_LOST, ok = false))
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
-            !lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)
+            !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
             else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
         }
         // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false)) else Settled.Keep(stop = false, soon = false)
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)
@@ -468,11 +468,13 @@ object Outbox {
      * (the item's own screen has words for it, or it is about the request ID, a late save or `not_allowed`) and not a
      * passing one. No code (a gateway's answer) or an unknown one: not lasting, the item waits.
      */
-    fun lasting(method: String, code: String?): Boolean {
+    fun lasting(method: String, code: String?, framed: Boolean = false): Boolean {
         // b90 (Opus): `save_capture` refuses most rules with a plain message and no code (a 417 or a 403 from
         // `service.capture`): final, told in the server's words, never tried again.
         // Leave (C51, C52): Frappe HR's own refusals (balance, overlap, blocked days) carry no code: final, in its words.
-        if (code == null) return method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL
+        // b110 (Opus): only a refusal in Frappe's own frame ([framed]: a 403 or 417 with `exc_type` or
+        // `_server_messages`); a gateway's page, a proxy's 400/408/413 or a code-less 409 keeps the item.
+        if (code == null) return framed && (method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL)
         if (code in PASSING) return false
         // SD6: a decision refused with a code the server named is refused for good (the server rolled it back).
         if (SignedDecision.resends(method)) return code != SignedDecision.USED
@@ -481,7 +483,8 @@ object Outbox {
             // Attendance's own refusal falls back to the server's sentence only for a code it does not know.
             Attendance.CHECK_IN, Attendance.CHECK_OUT, Attendance.SAVE_CAPTURE -> Attendance.refusal(code, "").sentence.isNotEmpty()
             Tasks.ADD, Tasks.ACT -> Tasks.refusal(code).code != RefusalCode.UNKNOWN
-            MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) != null
+            // b110 (Opus): any code the server named for leave is final (its words, or the server's sentence).
+            MyHr.APPLY, MyHr.CANCEL -> true
             else -> false
         }
     }

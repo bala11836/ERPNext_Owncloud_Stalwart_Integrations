@@ -543,7 +543,7 @@ class OutboxStoreTest {
         store().keepClock(-3)
         val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
         val form = LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2))
-        val answer = hr.ask(form, "req-0000000000000010")
+        val answer = hr.ask(form, "req-0000000000000010", "EMP-A")
         assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), answer)
         val kept = store().waiting.single()
         assertEquals(MyHr.APPLY, kept.method)
@@ -554,7 +554,7 @@ class OutboxStoreTest {
         assertEquals(-3, payload.getInt("clock_offset_s"))
         assertEquals(Outbox.lateFields(T0, java.time.ZoneId.systemDefault(), -3)["made_at"], payload.getString("made_at"))
         // Asked again from the screen: kept already, nothing sent twice.
-        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(form, "req-0000000000000010"))
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(form, "req-0000000000000010", "EMP-A"))
         val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9", "status" to "Open")))
         flush(store(), back)
         assertEquals(listOf(Requests.STATUS, MyHr.APPLY), back.calls.map { it.first })
@@ -568,11 +568,25 @@ class OutboxStoreTest {
     fun c51_aKeptLeaveRefusedByFrappeHrIsToldOnce() {
         store().keepClock(0)
         val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
-        hr.ask(LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2)), "req-0000000000000011")
-        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(417, "Not enough leave balance for Casual Leave."))
+        hr.ask(LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2)), "req-0000000000000011", "EMP-A")
+        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(417, "Not enough leave balance for Casual Leave.", frappe = true))
         flush(store(), back)
         assertTrue(store().waiting.isEmpty())
         assertTrue(store().told.single().sentence.contains("Not enough leave balance for Casual Leave."))
+    }
+
+    /** b110 (Opus): a gateway's 404 or 403 page, or a code-less 409, never clears a kept leave request: it waits. */
+    @Test
+    fun c51_aGatewaysPageOrACodelessConflictKeepsTheLeaveRequest() {
+        store().keepClock(0)
+        val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        hr.ask(LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2)), "req-0000000000000012", "EMP-A")
+        for (page in listOf(Reply.Answer(404), Reply.Answer(403), Reply.Answer(409, "Conflict"), Reply.Answer(400), Reply.Answer(413))) {
+            flush(store(), Server(Requests.STATUS to notReceived, MyHr.APPLY to page))
+            assertEquals("$page keeps it", 1, store().waiting.size)
+        }
+        // A leave item never goes with the send-only token (no late signature kind for leave).
+        store().waiting.single().let { assertFalse(BackgroundSend.may(it, it.user)) }
     }
 
     /** b97: the late document says exactly what the late copy sends, as the owner's `signed_content` reads it. */
@@ -1000,8 +1014,8 @@ class OutboxStoreTest {
     fun b90_aKeptTeamMarkRefusedLaterIsToldAndCleared() {
         for ((answer, words) in listOf(
             Reply.Answer(403, "Outside", mapOf("code" to "outside_fence")) to null,
-            Reply.Answer(417, "This record changed. Refresh before editing.") to "This record changed. Refresh before editing.",
-            Reply.Answer(403, "This worker is no longer assigned to you. Refresh your team.") to "This worker is no longer assigned to you. Refresh your team.",
+            Reply.Answer(417, "This record changed. Refresh before editing.", frappe = true) to "This record changed. Refresh before editing.",
+            Reply.Answer(403, "This worker is no longer assigned to you. Refresh your team.", frappe = true) to "This worker is no longer assigned to you. Refresh your team.",
         )) {
             store().forget()
             sendMark(mark(), result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)

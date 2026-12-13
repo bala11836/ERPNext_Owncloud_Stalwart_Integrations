@@ -123,7 +123,8 @@ class OutboxTest {
         assertEquals(9 * 60_000L, Outbox.lastCallInMs(mark, at))
         assertTrue("a refusal the app has words for clears it", Outbox.lasting(Attendance.SAVE_CAPTURE, "outside_fence"))
         assertFalse("an unknown code keeps it", Outbox.lasting(Attendance.SAVE_CAPTURE, "something_new"))
-        assertTrue("a plain refusal without a code (service.capture) is final", Outbox.lasting(Attendance.SAVE_CAPTURE, null))
+        assertTrue("a plain refusal without a code (service.capture) is final", Outbox.lasting(Attendance.SAVE_CAPTURE, null, framed = true))
+        assertFalse("b110 (Opus): a gateway's page or a proxy's code-less refusal keeps it", Outbox.lasting(Attendance.SAVE_CAPTURE, null))
         assertFalse("not for a check-in (a gateway's page)", Outbox.lasting(Attendance.CHECK_IN, null))
     }
 

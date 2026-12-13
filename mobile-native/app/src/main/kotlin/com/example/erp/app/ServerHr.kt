@@ -83,6 +83,8 @@ class HrHome(
     val holidays: Part<List<Holiday>>,
     /** R5 (LeaveSend LS6): the `start` of the older requests, or null when there are none. */
     val older: Int? = null,
+    /** LS7: the server has the leave calls (P237): asking, cancelling, `my_leave` and `my_attendance` by `month`. */
+    val leaveServer: Boolean = false,
 ) {
     val me: String? get() = (boot as? Part.Shown)?.value
     val parts: List<Part<*>> get() = listOf(balances, requests, checkIns, holidays)
@@ -103,6 +105,9 @@ class ServerHr(
     /** `late_save_max_days` (B68). */
     private val lateDays: () -> Int = { AppSettings.DEFAULTS.lateSaveMaxDays },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The leave request being sent, sealed in the safe (wiped with it): an app stopped mid-send keeps its request ID. */
+    private val loadDraft: () -> String? = { null },
+    private val saveDraft: (String?) -> Boolean = { true },
 ) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
@@ -122,7 +127,8 @@ class ServerHr(
         val me = (boot as? Part.Shown)?.value
         // Without an employee ID nothing of the person's own is asked for (the page says why and shows no part).
         fun <T> mine(read: (String) -> Part<T>): Part<T> = if (me != null) read(me) else boot as? Part.Missing ?: Part.Missing(Why.NOT_ALLOWED)
-        val leave = mine { id -> leave(id, 0) }
+        val served = LeaveSend.served((reply as? Reply.Answer)?.fields?.get("contract"))
+        val leave = mine { id -> leave(id, 0, served) }
         return HrHome(
             boot,
             mine { read(HrRead.BALANCES) { fields -> HrRead.balances(fields.mapValues { (_, v) -> ServerAttendance.nested(v) }) } },
@@ -130,18 +136,18 @@ class ServerHr(
             mine { read(ServerAttendance.MY_ATTENDANCE) { fields -> Attendance.ownDays(ServerAttendance.nested(fields["value"])) } },
             mine { id -> read(HrRead.HOLIDAYS, mapOf("employee" to id)) { HrRead.holidays(ServerAttendance.nested(it["value"])) } },
             older = (leave as? Part.Shown)?.value?.let(LeaveSend::next),
+            leaveServer = served,
         )
     }
 
     /**
-     * R5 (LS1, LS6): one page of [me]'s leave requests from [start] (`my_leave`). A server without `my_leave` (before
-     * P237): Frappe HR's own list, the newest page only.
+     * R5 (LS1, LS6, LS7): one page of [me]'s leave requests from [start] (`my_leave`). A server without the leave calls
+     * ([served] false, by its contract): Frappe HR's own list, the newest page only.
      */
-    fun leave(me: String, start: Int): Part<LeavePage> {
-        val page = read(LeaveSend.MINE, mapOf("start" to start.toString(), "limit" to LeaveSend.PAGE.toString())) { fields ->
+    fun leave(me: String, start: Int, served: Boolean): Part<LeavePage> {
+        if (served) return read(LeaveSend.MINE, mapOf("start" to start.toString(), "limit" to LeaveSend.PAGE.toString())) { fields ->
             LeaveSend.page(fields + ("requests" to ServerAttendance.nested(fields["requests"])), me)
         }
-        if (page !is Part.Missing || page.why != Why.NOT_THERE || start != 0) return page
         return read(HrRead.REQUESTS, mapOf("employee" to me, "limit" to HrRead.REQUESTS_SHOWN.toString())) { HrRead.requests(ServerAttendance.nested(it["value"]), me)?.let { rows -> LeavePage(rows, 0, false) } }
     }
 
@@ -165,14 +171,37 @@ class ServerHr(
     fun pay(): Part<List<PayRecord>> = read(HrRead.PAY) { HrRead.pay(ServerAttendance.nested(it["employees"])) }
 
     /** R1 (LS2): ask for leave under [requestId] (the same for every try of this request). */
-    fun ask(form: LeaveForm, requestId: String): LeaveAnswer {
+    fun ask(form: LeaveForm, requestId: String, me: String): LeaveAnswer {
         val key = "leave|new|$requestId"
         if (outbox?.idOf(key) != null) return LeaveAnswer(true, Outbox.KEPT, kept = true)
+        // Sealed before it leaves the phone: an app stopped before the answer still has the same request ID.
+        saveDraft(draftText(me, form, requestId))
         val what = "Leave request: ${Inbox.short(form.type.orEmpty())}, ${MyHr.span(form.from!!, form.to!!)}"
         return write(requestId, "Leave request", LeaveSend.APPLY, LeaveSend.applyArgs(form, requestId), SENT, key, Outbox.leaveDoc("new|$requestId"), what) { late ->
             LeaveSend.applyArgs(form, requestId, late)
-        }
+        }.also { if (!it.lost) saveDraft(null) }
     }
+
+    /** The leave request of [me] that was sent without an answer before the app stopped: its form and request ID. */
+    fun unsent(me: String): Pair<LeaveForm, String>? {
+        val json = loadDraft()?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        if (json.optString("user") != me) return null
+        val day = { name: String -> json.optString(name).takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
+        val id = json.optString("request_id").takeIf { it.isNotEmpty() } ?: return null
+        val form = LeaveForm(
+            json.optString("leave_type").takeIf { it.isNotEmpty() }, day("from_date") ?: return null, day("to_date") ?: return null,
+            json.optBoolean("half_day"), day("half_day_date"), json.optString("description"), json.optBoolean("work_from_home"),
+        )
+        return form to id
+    }
+
+    /** The person gave up the unanswered request on this phone (it may still have arrived). */
+    fun forgetUnsent() = saveDraft(null)
+
+    private fun draftText(me: String, form: LeaveForm, id: String) = JSONObject()
+        .put("user", me).put("request_id", id).put("leave_type", form.type).put("from_date", form.from?.toString()).put("to_date", form.to?.toString())
+        .put("half_day", form.halfDay).put("half_day_date", form.halfDayDate?.toString()).put("description", form.reason).put("work_from_home", form.workFromHome)
+        .toString()
 
     /** R1 (LS3, LS5): cancel [request], the person's own Open draft, under [requestId]. */
     fun cancel(request: LeaveRequest, requestId: String): LeaveAnswer {
@@ -192,6 +221,8 @@ class ServerHr(
             result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> LeaveAnswer(true, done)
             result.outcome == Outcome.NO_CONNECTION || (result.outcome == Outcome.SERVER_FAILED && !result.unsafe) ->
                 keep(Pending(id, method, emptyMap(), what, doc, key, "", 0), late, result.paused) ?: LeaveAnswer(false, result.sentence, lost = true)
+            // Still being done on the server under this ID: the same request is asked again, never a new one.
+            code == "in_progress" -> LeaveAnswer(false, LeaveSend.refusal(code) ?: result.sentence, lost = true)
             else -> LeaveAnswer(false, LeaveSend.refusal(code) ?: result.sentence)
         }
     }
@@ -203,10 +234,11 @@ class ServerHr(
      */
     private fun keep(shape: Pending, late: (Map<String, String>) -> Map<String, String?>, paused: Boolean): LeaveAnswer? {
         val box = outbox ?: return null
-        if (box.unreadable) return LeaveAnswer(false, Outbox.UNREADABLE)
+        // Not kept, but it may have arrived: the same request ID stays for Try again (lost).
+        if (box.unreadable) return LeaveAnswer(false, Outbox.UNREADABLE, lost = true)
         val check = box.checked(CLOCK_RESTARTED, CLOCK_CHANGED, CLOCK_RESTARTED)
         if (check.noTime) return null
-        val offset = check.offsetS ?: return LeaveAnswer(false, check.trouble ?: CLOCK_RESTARTED)
+        val offset = check.offsetS ?: return LeaveAnswer(false, check.trouble ?: CLOCK_RESTARTED, lost = true)
         val me = box.user() ?: return null
         val made = clock()
         val item = shape.copy(args = late(Outbox.lateFields(made, ZoneId.systemDefault(), offset)), user = me, madeAt = made, limitMs = lateDays() * Outbox.ONE_DAY_MS, tried = true, offsetS = offset)
@@ -214,6 +246,8 @@ class ServerHr(
     }
 
     companion object {
+        /** The safe's name of the leave request being sent (wiped with the safe at sign-out and key erase). */
+        const val DRAFT = "hr_leave_draft"
         const val SENT = "Sent. Your leave approver decides it; its state shows under My requests."
         const val CANCELLED = "Cancelled. Your leave approver no longer has it."
         const val CLOCK_CHANGED = "The phone's clock was changed, so this was not kept to send later. Try again when you have signal."
@@ -317,6 +351,8 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
     val facts = shown?.let { factsOf(it) }
     val request = ((shown?.requests as? Part.Shown)?.value.orEmpty() + older).firstOrNull { it.id == openId }
     val fingerprint = settings.ownRequestFingerprint
+    // An app stopped mid-send: the same request with its request ID, waiting for Try again or Discard.
+    LaunchedEffect(me) { if (me != null && !draft.unanswered) server.unsent(me)?.let { (f, id) -> draft.restore(f, id) } }
 
     /** The person's own request goes with the fingerprint only where the setting asks for it (B33). */
     fun signed(what: String, go: () -> Unit) {
@@ -346,7 +382,7 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
             sending = true
             val id = draft.requestId
             scope.launch {
-                val answer = withContext(Dispatchers.IO) { server.ask(sent, id) }
+                val answer = withContext(Dispatchers.IO) { server.ask(sent, id, me) }
                 answered(answer) { draft.sent() }
             }
         }
@@ -371,7 +407,7 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
         sending = true
         olderTrouble = null
         scope.launch {
-            when (val read = withContext(Dispatchers.IO) { server.leave(me, from) }) {
+            when (val read = withContext(Dispatchers.IO) { server.leave(me, from, shown?.leaveServer == true) }) {
                 is Part.Shown -> { older = older + read.value.requests; next = LeaveSend.next(read.value); paged = true }
                 is Part.Missing -> olderTrouble = read.why.sentence
             }
@@ -390,16 +426,22 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
         shown == null -> Page(onLeave, "HR") { Status(StatusKind.WAIT, "Reading your HR.") }
         page == HrPage.SLIPS && settings.payslips && me != null -> SlipsPage(server, me, back)
         page == HrPage.PAY && me != null -> PayPage(server, back)
-        page == HrPage.FORM && facts != null && settings.leaveApply -> {
+        page == HrPage.FORM && facts != null && settings.leaveApply && shown.leaveServer -> {
             BackHandler(onBack = back)
             val now = draft.form ?: LeaveForm(from = today, to = today)
-            LeaveFormView(facts, today, now, trouble, sending, asking, fingerprint, onForm = { if (!sending) draft.form = it }, onBack = back, onSend = { send(now) }, workFromHome = true)
+            // Sent without an answer (also before the app was stopped): only the same request again, or discarded.
+            if (draft.unanswered) UnansweredView(facts, today, now, trouble, sending, asking, fingerprint, onBack = back, onRetry = { send(now) }, onDiscard = {
+                draft.discard()
+                server.forgetUnsent()
+                back()
+            })
+            else LeaveFormView(facts, today, now, trouble, sending, asking, fingerprint, onForm = { if (!sending) draft.form = it }, onBack = back, onSend = { send(now) }, workFromHome = true)
         }
         page == HrPage.REQUEST && request != null && me != null -> {
             BackHandler(onBack = back)
-            RequestView(request, me, onBack = back, onCancel = { trouble = null; page = HrPage.CANCEL })
+            RequestView(request, me, onBack = back, onCancel = { trouble = null; page = HrPage.CANCEL }, mayCancel = settings.leaveApply && shown.leaveServer)
         }
-        page == HrPage.CANCEL && request != null && me != null && MyHr.canCancel(request, me) -> {
+        page == HrPage.CANCEL && request != null && me != null && MyHr.canCancel(request, me) && settings.leaveApply && shown.leaveServer -> {
             val toRequest = { trouble = null; page = HrPage.REQUEST }
             BackHandler(onBack = toRequest)
             CancelView(request, true, trouble, sending, fingerprint, false, onBack = toRequest, onCancel = { cancel(request) })
@@ -408,7 +450,7 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
             shown, settings, today, onLeave, onSlips = { page = HrPage.SLIPS }, onPay = { page = HrPage.PAY }, onAgain = again, asOf = asOf,
             onAsk = { trouble = null; page = HrPage.FORM }, onOpen = { openId = it; trouble = null; page = HrPage.REQUEST },
             older = older, olderTrouble = olderTrouble, onOlder = (if (paged) next else shown.older)?.takeIf { asOf == null }?.let { from -> { showOlder(from) } },
-            readMonth = server::month,
+            readMonth = if (shown.leaveServer) server::month else null, unsent = draft.unanswered,
         )
     }
 }
@@ -432,14 +474,14 @@ private fun factsOf(home: HrHome): HrFacts? {
 @Composable
 private fun HomePage(
     home: HrHome, settings: AppSettings, today: LocalDate, onLeave: () -> Unit, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit, asOf: Long? = null,
-    onAsk: () -> Unit, onOpen: (String) -> Unit, older: List<LeaveRequest>, olderTrouble: String?, onOlder: (() -> Unit)?, readMonth: (YearMonth) -> Part<List<OwnEntry>>,
+    onAsk: () -> Unit, onOpen: (String) -> Unit, older: List<LeaveRequest>, olderTrouble: String?, onOlder: (() -> Unit)?, readMonth: ((YearMonth) -> Part<List<OwnEntry>>)?, unsent: Boolean,
 ) = Page(onLeave, "HR") {
     val boot = home.boot
     KeptCopy(asOf, onAgain) {
         when {
             boot is Part.Missing -> MissingRead(boot.why, onAgain)
             home.me == null -> Notice(StatusKind.INFO, "Your account has no employee record, so there is nothing of your own here. Ask HR if this is wrong.")
-            else -> HomeParts(home, settings, today, onSlips, onPay, onAgain, onAsk, onOpen, older, olderTrouble, onOlder, readMonth, kept = asOf != null)
+            else -> HomeParts(home, settings, today, onSlips, onPay, onAgain, onAsk, onOpen, older, olderTrouble, onOlder, readMonth, unsent, kept = asOf != null)
         }
     }
 }
@@ -447,7 +489,7 @@ private fun HomePage(
 @Composable
 private fun HomeParts(
     home: HrHome, settings: AppSettings, today: LocalDate, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit,
-    onAsk: () -> Unit, onOpen: (String) -> Unit, older: List<LeaveRequest>, olderTrouble: String?, onOlder: (() -> Unit)?, readMonth: (YearMonth) -> Part<List<OwnEntry>>, kept: Boolean,
+    onAsk: () -> Unit, onOpen: (String) -> Unit, older: List<LeaveRequest>, olderTrouble: String?, onOlder: (() -> Unit)?, readMonth: ((YearMonth) -> Part<List<OwnEntry>>)?, unsent: Boolean, kept: Boolean,
 ) {
     val missing = home.parts.filterIsInstance<Part.Missing>()
     // b42: parts lost to the connection are read again by itself; a refusal among them keeps the "Try again" card.
@@ -466,7 +508,12 @@ private fun HomeParts(
         }
         // R1, R2: asked in the app when the admin's setting allows it; a kept copy offers nothing to send (online only).
         when {
-            !settings.leaveApply -> Muted(LEAVE_OFF)
+            // LS7: a server without the leave calls is told the same way as the setting off.
+            !settings.leaveApply || !home.leaveServer -> Muted(LEAVE_OFF)
+            unsent -> {
+                Notice(StatusKind.WARN, UNSENT)
+                MainButton("Open the request", onAsk, forward = true)
+            }
             kept -> Muted("Asking for leave needs a connection.")
             types.isNotEmpty() -> MainButton("Ask for leave", onAsk, forward = true)
         }
@@ -508,15 +555,19 @@ private const val EARLIEST_MONTHS = 24L
 /** R3: a server without `my_attendance`'s `month`: older check-ins than its newest 100; no other way is pointed to. */
 internal const val OLDER_NOT_SENT = "Older check-ins of this month are not sent to the phone yet. The company system sends your newest 100."
 
+/** R1: a leave request sent without an answer (also before the app stopped) waits for the person on HR's page. */
+internal const val UNSENT = "A leave request was sent but no answer came, so it may already have arrived. Open it to send the same request again or to discard it."
+
 internal const val LEAVE_OFF = "Leave requests in the app are switched off by your company. Ask HR."
 
 /** M1: my attendance by month, the months the server's list has and this month, one at a time. */
 @Composable
-private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSettings, readMonth: (YearMonth) -> Part<List<OwnEntry>>) {
+private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSettings, readMonth: ((YearMonth) -> Part<List<OwnEntry>>)?) {
     val listed = HrRead.months(entries, today)
     // R3: the newest 100 check-ins stopped inside the oldest month listed: that month and the earlier ones (up to
     // EARLIEST_MONTHS back) are read month by month (`my_attendance` with `month`).
-    val full = entries.size >= HrRead.ATTENDANCE_MOST
+    // A server without `month` (LS7): the newest 100 only, said as such.
+    val full = entries.size >= HrRead.ATTENDANCE_MOST && readMonth != null
     val earliest = YearMonth.from(today).minusMonths(EARLIEST_MONTHS)
     val months = if (!full) listed else listed + generateSequence(listed.last().minusMonths(1)) { it.minusMonths(1) }.takeWhile { !it.isBefore(earliest) }
     var at by rememberSaveable { mutableIntStateOf(0) }
@@ -526,7 +577,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
     LaunchedEffect(shownMonth, byMonth) {
         if (byMonth && read?.first != shownMonth) {
             read = null
-            read = shownMonth to withContext(Dispatchers.IO) { readMonth(shownMonth) }
+            read = shownMonth to withContext(Dispatchers.IO) { readMonth?.invoke(shownMonth) ?: Part.Missing(Why.NOT_THERE) }
         }
     }
     // Only a month that exists is offered: no button at either end that does nothing.

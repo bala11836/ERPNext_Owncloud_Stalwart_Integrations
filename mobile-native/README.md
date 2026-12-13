@@ -540,7 +540,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **HR, real** (`core` `HrRead`, `LeaveSend` in `MyHr.kt` with rows LS1-LS6, `app` `ServerHr.kt`), under More while someone is signed in:
   my leave balances (`hrms.api.get_leave_balance_map`), my requests and their states (`my_leave`, the owner's P237,
   50 at a time; "Show older requests" reads the next page while `more`, R5; a server without it: Frappe HR's
-  `hrms.api.get_leave_applications`, the newest 50), my attendance by month (`my_attendance`; when its newest 100 stop
+  `hrms.api.get_leave_applications`, the newest 50; which server has the leave calls is read from the start
+  answer's contract, LS7: e31936f9f325 or one newer than any known), my attendance by month (`my_attendance`; when its newest 100 stop
   inside a month, that month and up to 24 earlier ones are read by `month`, R3; a server without `month` says "Older
   check-ins of this month are not sent to the phone yet"), holidays (`hrms.api.get_holidays_for_employee`; weekly days
   off are not in it), payslips (`frappe.client.get_list` on Salary Slip, only rows of my own Employee ID, P144) and
@@ -551,9 +552,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   while the admin's `leave_apply` is on: the shared leave form (kind, days, half day, work from home, reason) sends
   `leave_apply` with its request ID (never the employee or a leave approver: the server takes the person and the
   Employee's own approver); "Cancel this request" on one's own Open request sends `leave_cancel` with the `modified`
-  read. A send without an answer is kept in the outbox as a late save (`made_at`, `clock_offset_s` inside `payload`;
+  read; both only on a server with the leave calls (else the off sentence). The request being sent is sealed in the
+  safe first, so an app stopped mid-send offers the same request (same request ID) again or Discard. A send without an
+  answer is kept in the outbox as a late save (`made_at`, `clock_offset_s` inside `payload`;
   core Outbox C51, C52) and sent by itself, done once; without a server time it is Try again under the same ID. Each
-  refusal code has plain words; Frappe HR's own refusals are shown in its words. Approved leave: "Approved leave can
+  refusal code has plain words (the work-from-home ones too); Frappe HR's own refusals are shown in its words. A kept
+  request is cleared only by a code the server named or a refusal in Frappe's own frame (a 403 or 417 with `exc_type`
+  or `_server_messages`); a gateway's page, a proxy's refusal or a code-less conflict keeps it. Approved leave: "Approved leave can
   only be cancelled by your leave approver or HR." `leave_apply` off: "Leave requests in the app are switched off by
   your company. Ask HR." (R2). No sentence points to the web. Not yet tried against the test site (P237 not merged).
 

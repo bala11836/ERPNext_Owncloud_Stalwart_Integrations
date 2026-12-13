@@ -2238,12 +2238,13 @@ class MobileNativeTests(unittest.TestCase):
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('result.slowDown -> Settled.Keep(stop = true)', outbox)
         # opus B2: only a lasting code the server named clears an item; a codeless or unknown refusal keeps it.
-        self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
+        self.assertIn('!lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)', outbox)
         # b90 (Opus): except a team mark, whose rules are refused with a plain message and no code: final.
         # b90 (Opus): the hand-mark count for kept team marks is set at app start, not by a screen.
         self.assertIn('outbox.saved = phoneHandMarks(applicationContext)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         # C51, C52: Frappe HR's own leave refusals carry no code either: final, in its words.
-        self.assertIn('if (code == null) return method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL\n        if (code in PASSING) return false', outbox)
+        # b110 (Opus): only in Frappe's own frame (a 403 or 417 with `exc_type` or `_server_messages`), never a gateway's page.
+        self.assertIn('if (code == null) return framed && (method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL)\n        if (code in PASSING) return false', outbox)
         # Review B1: an own online check-in or check-out goes before its minutes end, whatever a hold or park says (OB12).
         self.assertIn('if ((holdMs > 0 || item.id in parked) && lastCall != 0L && !past) {', (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8'))
         self.assertIn('internal val APP_HOLDS = SlowDown(android.os.SystemClock::elapsedRealtime)', http)

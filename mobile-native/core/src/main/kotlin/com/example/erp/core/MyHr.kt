@@ -329,6 +329,8 @@ object MyHr {
  * | LS5 | approved leave    | the person cannot cancel it: plain words              | an open one may be cancelled                       |
  * | LS6 | older requests    | "Show older requests" while `more`, from the next     | no `more`: nothing offered                         |
  * |     |                   | `start`                                               |                                                    |
+ * | LS7 | which server      | contract e31936f9f325, or one newer than any known    | an older known contract or none: Frappe HR's list, |
+ * |     |                   |                                                       | nothing asked for or cancelled                     |
  */
 
 /** One page of `my_leave`: the person's requests and whether older ones exist. */
@@ -342,6 +344,14 @@ object LeaveSend {
 
     /** LS6: the requests read at once (the server's default and the app's page). */
     const val PAGE = 50
+
+    /**
+     * LS7 (b110, Opus): the servers with the leave calls (P237): this contract, or one newer than any this app knows.
+     * Any older server (or one without a contract): Frappe HR's own list only, and nothing is asked for or cancelled.
+     */
+    val CONTRACTS = setOf("e31936f9f325")
+
+    fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 
     /** LS5: an approved leave is not the person's to cancel. */
     const val APPROVED_NOT_YOURS = "Approved leave can only be cancelled by your leave approver or HR."
@@ -389,6 +399,10 @@ object LeaveSend {
         "leave_dates_invalid" -> "These dates cannot be used. Check the first and the last day."
         "leave_invalid" -> "This request cannot be sent as it is. Check the kind, the days and the half day."
         "leave_approver_invalid" -> "Your leave approver is not set up rightly in the company system. Ask HR to set your leave approver."
+        "wfh_not_for_supervisors" -> "Work from home is not for supervisors. Ask for the leave without it."
+        "wfh_approver_not_on_record", "wfh_approver_only" -> "Work from home is decided only by your leave approver on record. Ask HR to set your leave approver."
+        "wfh_own_request" -> "You cannot be the approver of your own work from home. Ask HR to set your leave approver."
+        "wfh_dates_invalid" -> "The work-from-home days must be days of this leave. Check the first and the last day."
         "not_yours" -> "This request is not yours or no longer exists. Read My requests again."
         "leave_changed" -> "This request changed meanwhile. Read My requests again, then decide."
         "leave_decided" -> "This request was decided meanwhile, so it cannot be cancelled here."

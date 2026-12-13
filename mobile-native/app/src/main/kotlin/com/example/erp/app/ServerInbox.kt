@@ -62,14 +62,14 @@ import kotlinx.coroutines.withContext
  * what waits and for one entry (GET), [writer] for a decision, through the one [Saver] with its trace. Every function
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
-class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, user: () -> String?) {
+class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, fetcher: FileFetch? = null, user: () -> String?) {
     /** The phone sign-up's requests (P82): their own page, not the web; [user] the signed-in user, for SC17. */
     val signups = ServerSignups(reader, writer, tracer, user)
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
     /** The other approvals (P118): payment, purchase, leave, petty cash, store. */
-    val other = ServerApprovals(reader, writer, tracer)
+    val other = ServerApprovals(reader, writer, tracer, fetcher)
 
     private fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, String?>? {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
@@ -364,7 +364,7 @@ fun ServerInboxScreen(
             LaunchedEffect(item.mark, sent?.version) { if (sent != null) InboxIds.noteShown(item.mark, sent.version) }
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
-        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
         else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return

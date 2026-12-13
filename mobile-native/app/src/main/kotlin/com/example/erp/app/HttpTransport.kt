@@ -296,8 +296,17 @@ open class HttpTransport(
             // connection's TLS check (https; plain http only to this phone's own loopback, for tests).
             if (wrapped) slowDown.note(method, status, connection.getHeaderField("Retry-After"), System.currentTimeMillis())
             // The face download's pages carry many workers' face numbers (up to 200 a page, P135): a larger cap.
-            val cap = if (method == com.example.erp.core.FacePhone.DOWNLOAD) FACE_PAGE_BYTES else MAX_BYTES
-            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, cap) }.orEmpty()
+            // R11 (D6b): the whole document behind an approval has its own, larger cap; past it the page says "too large",
+            // never a damaged answer with a Try again that cannot help.
+            val document = method == com.example.erp.core.ApprovalDocument.READ
+            val cap = when {
+                method == com.example.erp.core.FacePhone.DOWNLOAD -> FACE_PAGE_BYTES
+                document -> com.example.erp.core.ApprovalDocument.ANSWER_BYTES
+                else -> MAX_BYTES
+            }
+            val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, if (document) cap + 1 else cap) } ?: ByteArray(0)
+            if (document && bytes.size > cap) return Reply.Answer(413, fields = mapOf("code" to com.example.erp.core.ApprovalDocument.TOO_LARGE_CODE), tookMs = took())
+            val text = String(bytes, Charsets.UTF_8)
             val got = answer(status, text, took(), wrapped)
             // DA-1 (Opus M1): a 401's code may also come in a header; the body's code wins. Only a 401: every other
             // refusal is read as before (a gateway's 5xx or 429 without a code means "no answer", Signup, Recovery).
@@ -793,7 +802,8 @@ open class HttpTransport(
             }
             // P118: `approval_decide`'s `decided` and `changed` carry `now` beside the code (who decided, the state now).
             // S7 (TM-W1): `marks_final` beside the code of a refusal of the phone: its kept team marks can never go.
-            val now = if (status >= 400 && wrapped) listOf("now", "marks_final").filter { json.has(it) && !json.isNull(it) }.associateWith { plain(json.get(it)) } else emptyMap()
+            // P238: `approval_amend`'s `already_amended` names the corrected copy made earlier in `amended`.
+            val now = if (status >= 400 && wrapped) listOf("now", "marks_final", "amended").filter { json.has(it) && !json.isNull(it) }.associateWith { plain(json.get(it)) } else emptyMap()
             // A refusal of the sign-in's own calls has no sentence for a person: the app says its own.
             return Reply.Answer(status, if (status >= 400 && wrapped) sentence(json) else null, fields + code + now, tookMs)
         }

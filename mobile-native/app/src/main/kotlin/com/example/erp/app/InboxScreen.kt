@@ -394,8 +394,8 @@ private fun ItemView(
             Text(REJECTED_NEXT, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         }
         item.sentByMe -> Notice(StatusKind.INFO, "You sent this. Someone else must decide it.")
-        Inbox.amountUnreadable(item) -> Notice(StatusKind.BAD, "The amount is missing or cannot be read on this phone, so nothing can be decided here. Open it on the web.")
-        Inbox.workersMissing(item) -> Notice(StatusKind.BAD, "The workers of this sheet are not here, so nothing can be decided. Open it on the web.")
+        Inbox.amountUnreadable(item) -> Notice(StatusKind.BAD, "The company system sent no amount that can be read, so this cannot be decided. Ask your admin: the amount must reach the app.")
+        Inbox.workersMissing(item) -> Notice(StatusKind.BAD, "The workers of this sheet are not here yet, so nothing can be decided. Read the sheet again.")
         !online -> Notice(StatusKind.NONE, "Needs a connection. Nothing can be decided now.")
         // An attendance sheet is reviewed worker by worker.
         Reviews.applies(item) -> ReviewPart(item, seen, trouble, onSeen, onReview, onDelegate = onDelegate, onRemind = onRemind, remindHours = remindHours)
@@ -478,5 +478,5 @@ private fun PastView(past: Decided, now: LocalDateTime, onBack: () -> Unit) = Pa
     Notice(if (past.decision == Decision.APPROVED) StatusKind.OK else StatusKind.WARN, "${past.decision.done} by you, ${Format.dateTime(past.at, now)}." + past.reason?.let { " Reason: $it" }.orEmpty())
     past.since?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     Evidence(past.item)
-    Text("A decision cannot be undone here. If it was a mistake, the document is cancelled or amended on the web by the people allowed to.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    Text("A decision is never undone. If it was a mistake, the people allowed to cancel it do so on its approval page, and a corrected copy is made from its whole document.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 }

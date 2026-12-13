@@ -23,7 +23,7 @@ import java.time.LocalDateTime
  * | TR6 | answers              | saved: it waits for approval; each refusal code its words  | an unknown code: the request ID's or the         |
  * |     |                      |                                                            | server's sentence                                |
  * | TR7 | no answer            | a lost answer, a server failure or no signal: kept in the  | the outbox cannot keep it: the screen's Try      |
- * |     |                      | outbox (C57) under the same request ID, sent by itself     | again sends the same request                     |
+ * |     |                      | outbox (C58) under the same request ID, sent by itself     | again sends the same request                     |
  */
 
 /** TR2: a worker without a team (`unassigned`). */

@@ -116,13 +116,16 @@ class MainActivity : FragmentActivity() {
     private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart, picture = account::picture) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
-    private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }
+    // R11: an approval's attachments come through the same file lane as Drive's.
+    private val serverInbox by lazy {
+        ServerInbox(keptReader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }) { (account.door as? Door.In)?.person?.user }
+    }
 
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
     private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer, picture = account::picture) }
-    // A3, TR7: a team request without an answer is kept in the outbox (C57) and sent by itself.
+    // A3, TR7: a team request without an answer is kept in the outbox (C58) and sent by itself.
     private val serverTeams by lazy { ServerTeams(account.reader, account.transport, account.tracer, keep = { outbox.keep(it) }, me = { outbox.user() }, keptId = { outbox.idOf(it) }) }
     private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer, picture = account::picture) }
     /** The kill switch (P183) through the signed-in connection; offered only while someone is signed in. */

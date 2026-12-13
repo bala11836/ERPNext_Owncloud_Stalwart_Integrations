@@ -232,13 +232,14 @@ object Outbox {
         Route("C48", SignIn.FORGET_PHONE, null, SendClass.NEVER, false, "at sign-out, best effort; the phone is wiped"),
         Route("C49", PHONE + "phone_heartbeat", null, SendClass.NEVER, false, "says the phone is here now"),
         Route("C50", "delegation", null, SendClass.NEVER, false, "a decision (P110; no server call yet)"),
+        Route("C56", ApprovalDocument.AMEND, null, SendClass.NEVER, false, "a corrected copy of a cancelled document (P238), signed like a decision: never queued as a save; a signed one whose answer was lost is kept with its signature and sent again by itself for up to 24 h with the same request ID and header (SD6; the server does it once per request ID)"),
         Route("C51", MyHr.APPLY, null, SendClass.ASK, false, "the person's own request, but the server keeps no request ID for leave yet (P145, S-I8): a resend after a lost answer could make a second; My HR is read only today"),
         Route("C52", MyHr.CANCEL, null, SendClass.ASK, false, "as C51"),
         Route("C53", "chat.send", null, SendClass.ASK, false, "the person's own message with its client ID, but chat is a stand-in today (Raven not connected)"),
         Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
         Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
-        Route("C56", Exceptions.RECORD_DAY, null, SendClass.NEVER, false, "a signed decision (R18: HR records the worked day): never kept as a new item here; once sent, a lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6)"),
-        Route("C57", TeamRequests.REQUEST, null, SendClass.QUEUE, true, "A3: a team request (not a signed decision) whose answer was lost or that had no signal: kept under its `request_id` (in the payload too), `request_status` first, sent again unchanged; the server does it once"),
+        Route("C57", Exceptions.RECORD_DAY, null, SendClass.NEVER, false, "a signed decision (R18: HR records the worked day): never kept as a new item here; once sent, a lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6)"),
+        Route("C58", TeamRequests.REQUEST, null, SendClass.QUEUE, true, "A3: a team request (not a signed decision) whose answer was lost or that had no signal: kept under its `request_id` (in the payload too), `request_status` first, sent again unchanged; the server does it once"),
     )
 
     /**

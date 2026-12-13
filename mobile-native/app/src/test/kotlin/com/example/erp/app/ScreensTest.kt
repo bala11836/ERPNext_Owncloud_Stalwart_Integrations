@@ -183,7 +183,7 @@ class ScreensTest {
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         tap("Done")
         tap("Purchase request: sand")
-        shown("A decision cannot be undone here.")
+        shown("A decision is never undone.")
         checkLayout("$name / inbox, a past decision")
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         // Everything behind More opens its own screen and leads back to More.
@@ -985,7 +985,8 @@ class ScreensTest {
         }
         for (id in listOf("one", "two")) {
             reach(compose.onNode(hasText("50,000.00 cement $id") and hasClickAction())).performClick()
-            shown("The amount is missing or cannot be read on this phone, so nothing can be decided here. Open it on the web.")
+            shown("The company system sent no amount that can be read, so this cannot be decided.")
+            absent("on the web")
             absent("I have looked at everything above")
             absent("Reject")
             absent("Decide later")

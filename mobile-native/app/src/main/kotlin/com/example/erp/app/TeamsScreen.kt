@@ -59,7 +59,7 @@ class TeamWho(val employee: String, val name: String, val change: Boolean, val l
  */
 class ServerTeams(
     private val reader: Transport, writer: Transport, tracer: Tracer,
-    /** TR7 (outbox C57): keeps a request whose answer was lost, to send by itself; false: not kept. */
+    /** TR7 (outbox C58): keeps a request whose answer was lost, to send by itself; false: not kept. */
     private val keep: (Pending) -> Boolean = { false },
     /** The outbox's signed-in person (its items are theirs only); null: nothing is kept. */
     private val me: () -> String? = { null },

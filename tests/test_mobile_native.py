@@ -1924,7 +1924,7 @@ class MobileNativeTests(unittest.TestCase):
             ('Attendance.SAVE_CAPTURE', 'null'),
             # C12 (b38): a team mark taken without signal, sent later by its capture ID only.
             ('FACE + "face_sync"', 'null'),
-            # C57 (A3, b112): a team request without an answer, kept under its request ID (MD 9 Dec: no human retry).
+            # C58 (A3, b112): a team request without an answer, kept under its request ID (MD 9 Dec: no human retry).
             ('TeamRequests.REQUEST', 'null'),
         ])
         # A late save carries when it was made, and only from the outbox (never on a send made now).

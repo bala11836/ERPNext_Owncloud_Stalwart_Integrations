@@ -73,7 +73,7 @@ class TeamRequestsTest {
         assertNull(TeamRequests.refusal("something_new"))
     }
 
-    /** TR7: kept in the outbox (C57): a lasting refusal told in these words; an unknown code waits. */
+    /** TR7: kept in the outbox (C58): a lasting refusal told in these words; an unknown code waits. */
     @Test
     fun tr7KeptAndToldInItsOwnWords() {
         assertTrue(Outbox.keeps(TeamRequests.REQUEST))

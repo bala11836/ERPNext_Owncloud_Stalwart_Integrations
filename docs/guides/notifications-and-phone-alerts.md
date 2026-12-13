@@ -121,7 +121,7 @@ document type and the ID, keyed with the site's own encryption key.
 | Not when older than (days) | 2 | 1 to 14, and longer than "mail after" |
 | Keep closed records (days) | 90 | 30 to 3650 |
 | More money document types (`approval_amounts`, P238) | empty: the built-in money types | at most 100 lines `Document Type: amount_field, currency_field`; a business-app type, a Currency or Float field, a link to Currency |
-| Amended from the phone (`approval_amend_doctypes`, P238) | empty: Purchase Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave Application | one type per line, each a business-app type that is submitted; never Payment Entry, Journal Entry or Payment Request (until the owner decides); `none` for no type |
+| Amended from the phone (`approval_amend_doctypes`, P238) | empty: Purchase Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave Application | one type per line, each a business-app type that is submitted; never Payment Entry, Journal Entry, Payment Request or Payment Order, in any capitals (until the owner decides); `none` for no type |
 | `mobile_push_fcm_key_file` (site config) | none: nothing sent | a path outside the site folder |
 | `cloud_features.notifications`, `cloud_features.mobile_push` | on | on / off |
 | Device calls | 30 an hour per person | fixed in code |

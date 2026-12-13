@@ -85,7 +85,7 @@ would let them approve their own.
     workflow and then amending it (the phone's "Amend", or the Desk's): the amended copy is a new draft that goes
     through the approval again. Give the **Amend** permission only to the roles that should put mistakes right; list
     in "Amended from the phone" the document types the phone may amend (one per line; `none` turns it off). Payments
-    (Payment Entry, Journal Entry, Payment Request) cannot be listed until the owner decides.
+    (Payment Entry, Journal Entry, Payment Request, Payment Order) cannot be listed until the owner decides.
 
 ## What is recorded, and where
 

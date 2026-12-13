@@ -55,6 +55,7 @@ NAMES = {'buyer@x': 'Asha Buyer', 'pm@x': 'Pat Manager', 'cfo@x': 'Chris Finance
 utils_module.get_fullname = lambda user: NAMES.get(user, user)
 utils_module.strip_html = lambda text: text.replace('<b>', '').replace('</b>', '')
 utils_module.cint = lambda value: int(value or 0)
+utils_module.today = lambda: '2026-12-13'
 fake.utils = utils_module
 sys.modules['frappe.utils'], sys.modules['frappe.utils.password'] = utils_module, password_module
 sys.modules['frappe.model'], sys.modules['frappe.model.workflow'] = types.ModuleType('frappe.model'), workflow_module
@@ -223,7 +224,7 @@ class Site:
                                         sql=self.sql, get_single_value=self.single, set_single_value=self.set_single)
         fake.get_doc, fake.get_all = self.get_doc, self.get_all
         self.amenders, self.creators = {'cfo@x', 'pm@x'}, {'cfo@x'}
-        self.settings, self.files, self.activity, self.notes = Row(), [], [], []
+        self.settings, self.files, self.activity, self.notes, self.lookups = Row(), [], [], [], []
         fake.has_permission = lambda doctype, ptype, name=None, user=None: (
             user in self.amenders if ptype == 'amend' else user in self.creators if ptype == 'create'
             else (user, getattr(name, 'name', name)) in self.readable)
@@ -258,6 +259,7 @@ class Site:
 
     def get_value(self, doctype, name, fields, as_dict=False, for_update=False):
         if isinstance(name, dict) and doctype != LOG:  # the amended copy of a document
+            self.lookups.append(for_update)
             return next((d.name for (t, _), d in self.docs.items() if t == doctype
                          and d.get('amended_from') == name['amended_from']), None)
         if doctype == 'Employee':
@@ -1421,9 +1423,12 @@ class MoneyDocuments(unittest.TestCase):
         view = api.approval('Leave Application', 'HR-LAP-1')
         self.assertEqual((view['amount'], view['currency'], view['money']), ('300.00', 'USD', True))
         Doc.hidden = {'currency'}
-        self.assertEqual(api.approval('Leave Application', 'HR-LAP-1')['currency'], 'INR',
-                         "a currency field the person may not read: the company's")
+        view = api.approval('Leave Application', 'HR-LAP-1')
+        self.assertEqual((view['amount'], view['currency'], view['money']), ('300.00', None, True),
+                         'a currency the person may not read is never replaced by the company\'s: the app refuses')
         Doc.hidden = set()
+        site.docs[('Leave Application', 'HR-LAP-1')]['currency'] = None
+        self.assertEqual(api.approval('Leave Application', 'HR-LAP-1')['currency'], 'INR', "an empty one: the company's")
         site.settings['approval_amounts'] = 'not a line'
         view = api.approval('Leave Application', 'HR-LAP-1')
         self.assertEqual((view['amount'], view['money']), (None, False))
@@ -1566,14 +1571,30 @@ class Amending(unittest.TestCase):
         amend()
         new = self.site.docs[('Purchase Order', 'PO-0-1')]
         self.assertEqual(new['items'], [Row(item_code='CEM', material_request='MR-1', material_request_item='MRI-1')])
-        self.assertEqual((new.amendment_date, new.cancel_reason, new.workflow_state), (None, None, 'Draft'))
+        self.assertEqual((new.amendment_date, new.cancel_reason, new.workflow_state), ('2026-12-13', None, 'Draft'),
+                         "as the Desk: today's amendment date, no cancel reason, the first state")
+        self.assertIs(self.site.lookups[0], True, 'the earlier amendment is read with a lock')
 
     def test_two_amends_at_once_the_second_is_already_amended(self):
         self.site.docs[('Purchase Order', 'PO-0')]['race'] = True
+        self.site.docs[('Purchase Order', 'PO-0-1')] = po(name='PO-0-1', amended_from=None)
+        real = self.site.get_value
+
+        def draft_appears_meanwhile(doctype, name, fields, as_dict=False, for_update=False):
+            if isinstance(name, dict) and not for_update:   # read after the insert failed
+                self.site.docs[('Purchase Order', 'PO-0-1')]['amended_from'] = 'PO-0'
+            return real(doctype, name, fields, as_dict, for_update)
+        fake.db.get_value = draft_appears_meanwhile
         with self.assertRaises(fake.ValidationError):
             amend()
         self.assertEqual(code(), 'already_amended')
         self.assertEqual(self.site.activity, [])
+
+    def test_a_taken_name_without_an_earlier_amendment_is_erpnexts_refusal(self):
+        self.site.docs[('Purchase Order', 'PO-0')]['race'] = True
+        with self.assertRaises(fake.ValidationError) as caught:
+            amend()
+        self.assertEqual((code(), str(caught.exception)), ('refused', 'taken'))
 
     def test_the_amended_draft_is_the_amenders_own_document(self):
         amend()
@@ -1635,6 +1656,11 @@ class Amending(unittest.TestCase):
         for payment in rules.AMEND_NOT_YET:
             with self.assertRaises(rules.RuleError):
                 rules.amend_doctypes(f'Purchase Order\n{payment}')
+        with self.assertRaises(rules.RuleError):
+            rules.amend_doctypes('payment entry')
+        self.site.settings['approval_amend_doctypes'] = 'purchase order'
+        self.assertEqual(amend(request_id=RID2)['code'], 'done', 'the list is read without regard to capitals')
+        self.site.docs.pop(('Purchase Order', 'PO-0-1'))
         self.site.settings['approval_amend_doctypes'] = 'Purchase Order\nPayment Entry'
         fake.local.response = {}
         with self.assertRaises(fake.PermissionError):
@@ -1673,6 +1699,7 @@ class TheSettingsPage(unittest.TestCase):
                        dict(approval_amounts='Leave Application: leave_cost, money_kind'),
                        dict(approval_amounts='Leave Application: leave_cost, employee'),
                        dict(approval_amend_doctypes='Purchase Order\nJournal Entry'),
+                       dict(approval_amend_doctypes='Payment Order'),
                        dict(approval_amounts='Field Worker Assignment: total'),
                        dict(approval_amounts='No Such Type: total'),
                        dict(approval_amounts='Leave Application'),

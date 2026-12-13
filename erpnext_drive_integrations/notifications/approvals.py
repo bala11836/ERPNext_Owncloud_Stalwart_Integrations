@@ -190,14 +190,21 @@ def amend_doctypes():
 
 def _amount(doc):
     """(amount, currency, money): `money` is true for a money document type (P238), so the app knows an amount is
-    missing (a field the person may not read, or one the type lacks) rather than not expected."""
+    missing (a field the person may not read, or one the type lacks) rather than not expected. A currency field the
+    person may not read gives no currency (never the company's in its place: a dollar amount would read as rupees);
+    the company's currency is used only when the type has no currency field or it is empty."""
     field, currency_field = rules.amount_field(doc.doctype, amount_table())
     if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None, bool(field)
-    readable = currency_field and doc.meta.has_field(currency_field) and _may_read_field(doc, currency_field)
-    currency = (readable and doc.get(currency_field)) or (
-        doc.get('company') and frappe.get_cached_value('Company', doc.company, 'default_currency'))
-    return rules.amount_text(doc.get(field), doc.precision(field)), currency or None, True
+    amount = rules.amount_text(doc.get(field), doc.precision(field))
+    if currency_field and doc.meta.has_field(currency_field):
+        if not _may_read_field(doc, currency_field):
+            return amount, None, True  # never another currency in its place: the app does not decide on it
+        currency = doc.get(currency_field)
+    else:
+        currency = None
+    currency = currency or (doc.get('company') and frappe.get_cached_value('Company', doc.company, 'default_currency'))
+    return amount, currency or None, True
 
 
 def _title(doc):
@@ -466,8 +473,9 @@ def document(doctype, name):
 def amend(doctype, name, version, reason):
     """Put a mistaken decision right (P238): a cancelled document is amended into a new draft, as Frappe's Amend
     button does (`frappe.copy_doc` keeping every field, the lines' links to their orders and receipts included; then,
-    as the Desk's amend clears them: the name, `amended_from` set to the cancelled one, `amendment_date`,
-    `cancel_reason` and the workflow state, so the draft gets the next `-1` name and the first state), as the
+    as the Desk's amend does: the name cleared, `amended_from` set to the cancelled one, `amendment_date` set to
+    today, `cancel_reason` and the workflow state cleared, so the draft gets the next `-1` name and the first state),
+    as the
     signed-in person: Frappe checks their amend and create permission. Never a delete; a submitted document is
     cancelled first through its workflow (`approval_decide`). Like a decision: on the key phone after the day's
     check-in, signed (`presence.guard`), on the version the person saw, with a reason kept in the Activity Log and as
@@ -482,7 +490,7 @@ def amend(doctype, name, version, reason):
         _refuse(_('Write why the document is amended.'), 'reason_needed')
     if version in (None, ''):
         _refuse(_('Open the document again before amending.'), 'version_needed')
-    if doctype not in amend_doctypes():
+    if doctype.lower() not in {name.lower() for name in amend_doctypes()}:
         _refuse(_('This kind of document is not amended in the app.'), 'amend_off', frappe.PermissionError)
     doc = _lock(doctype, name, user)
     if rules.stale(version, None, rules.stamp(doc.modified), None):
@@ -497,16 +505,19 @@ def amend(doctype, name, version, reason):
         _already_amended(doctype, name, user)
     new = frappe.copy_doc(doc)
     new.amended_from, new.docstatus = doc.name, 0
-    for field in ('amendment_date', 'cancel_reason'):
-        if new.meta.has_field(field):
-            new.set(field, None)
+    if new.meta.has_field('amendment_date'):
+        new.set('amendment_date', frappe.utils.today())
+    if new.meta.has_field('cancel_reason'):
+        new.set('cancel_reason', None)
     workflow = workflow_of(doctype)
     if workflow and workflow.get('workflow_state_field'):
         new.set(workflow.workflow_state_field, None)  # the workflow gives the draft its first state
     try:
         new.insert()
-    except frappe.DuplicateEntryError:
-        _already_amended(doctype, name, user)  # the draft's `-1` name was taken meanwhile
+    except frappe.DuplicateEntryError as error:
+        if frappe.db.get_value(doctype, {'amended_from': name}, 'name'):
+            _already_amended(doctype, name, user)  # another amend made the draft meanwhile
+        _refuse(_plain(error) or _('ERPNext refused the amendment.'), 'refused')
     except frappe.PermissionError as error:
         _refuse(_plain(error) or _('You may not amend this document.'), 'not_allowed', frappe.PermissionError)
     except frappe.ValidationError as error:

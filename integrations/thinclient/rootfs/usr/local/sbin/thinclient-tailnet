@@ -573,6 +573,8 @@ def forget(path):
 
 APPROVAL_PORT = 8767
 APPROVAL_PREFIX = 'hskey-authreq-'
+# P236: thinclient-profile-ctl's sign that the company offers Personal on this computer now (the start page reads it)
+PERSONAL_OFFER = os.path.join(os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages'), 'personal-offered.js')
 
 
 def approval_code(url):
@@ -649,6 +651,11 @@ def kiosk(show_approval):
         subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
     elif os.path.exists(flag):
         os.remove(flag)
+        # P236 with P207 (single-update test, 13 December 2026): the approval page opens the Desk itself, so a company
+        # that offers Personal here would never show its Work/Personal choice after an approval. Then the browser is
+        # restarted once more: it opens the start page, which offers the choice (or goes on to the Desk).
+        if os.path.exists(PERSONAL_OFFER):
+            subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
 
 
 def wait_for_approval(base):

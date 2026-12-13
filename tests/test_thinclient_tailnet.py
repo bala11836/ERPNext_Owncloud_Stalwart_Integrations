@@ -198,6 +198,28 @@ class Helper(unittest.TestCase):
         self.assertIn('/run/thinclient/approval-needed', launcher)
         self.assertIn('127.0.0.1:8767', launcher)
 
+    def test_after_the_approval_the_choice_of_work_or_personal_is_offered(self):
+        # P236 with P207: the approval page opens the Desk itself; when the company offers Personal here, the browser
+        # is restarted once so the start page shows the Work/Personal choice. Without the offer: no restart (P207).
+        offer = self.root / 'personal-offered.js'
+        self.mod.PERSONAL_OFFER = str(offer)
+        flag = self.run / 'approval-needed'
+        for offered in (False, True):
+            with self.subTest(offered=offered):
+                if offered:
+                    offer.write_text('window.TC_PERSONAL = true;\n', encoding='utf-8')
+                with mock.patch.object(self.mod.subprocess, 'run') as run:
+                    self.mod.kiosk(True)
+                    self.assertTrue(flag.exists())
+                    self.mod.kiosk(False)
+                self.assertFalse(flag.exists())
+                restarts = [c for c in run.call_args_list
+                            if c.args[0] == ['systemctl', 'restart', 'thinclient-kiosk.service']]
+                self.assertEqual(len(restarts), 2 if offered else 1)
+        with mock.patch.object(self.mod.subprocess, 'run') as run:
+            self.mod.kiosk(False)   # no approval was shown: nothing to undo, no restart
+        run.assert_not_called()
+
     def test_saved_state_rejoins_without_a_key(self):
         def fake_run(args, **kwargs):
             out = b''

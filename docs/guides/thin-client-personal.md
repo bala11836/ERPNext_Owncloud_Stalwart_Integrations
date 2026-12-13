@@ -53,6 +53,9 @@ start screen says under each button: "Your time here is recorded under your name
    allowed. If not, the start screen goes straight to the Desk's sign-in, as before. If the offer ends while the choice
    is on screen (the hours begin, the site is switched off), the start screen goes on to the Desk's sign-in within five
    seconds.
+   A stick that has just been approved by an administrator (its approval page opens the Desk itself) is sent back to the
+   start screen once when Personal is offered, so the choice is shown there too (`thinclient-tailnet`; found in the
+   single update's test, 13 December 2026).
 2. If it is, the start screen shows **Work** and **Personal**, each with its notice.
 3. Either way the person signs in to the Desk with their company account. The Desk asks the ERP for a **ticket** for
    this session and hands it to the thin client; the thin client logs the start.

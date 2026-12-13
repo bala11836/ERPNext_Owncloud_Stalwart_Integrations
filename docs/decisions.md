@@ -8834,7 +8834,8 @@ check themselves in keep their existing workflows.
   "Make a new stick" asks for that stick to be taken out and then used `systemctl reboot` too. Now, with that stick
   gone, the kernel restarts the PC (sync, read-only, restart through `/proc/sysrq-trigger`, as P233 does); with the
   medium still there (an office desktop, or the stick left in) systemd restarts it, and the kernel does if systemd
-  refuses or has not restarted the PC within 90 seconds. Replaces: `systemctl reboot` alone.
+  refuses or has not restarted the PC within 90 seconds. Replaces: `systemctl reboot` alone. Install, Remove and a
+  stopped "Erase this PC" (P233), which end with the same request to take the stick out, restart the same way.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick`, `thinclient-install`,
   `tcsdboot.py` (`tc-m0-makestick`), `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`, `build_stick.sh`
   (`i386-pc/boot.img`), the units that stay off in install mode, `thinclient-support-report`; guide
@@ -9188,6 +9189,9 @@ check themselves in keep their existing workflows.
     now and time per person per day and week; only System Manager and the named roles may read it.
   - **Never logged:** the sites visited, page titles, searches, downloads or anything typed. Both start screens say
     "Your time here is recorded under your name."; Personal adds "Nothing is saved".
+  - **After an approval** (found in the single update's test, 13 December 2026): the approval page (P207) opens the
+    Desk itself, so a stick just approved went to Work without the choice. When Personal is offered, the kiosk is
+    now restarted once after the approval so the start page offers the choice; without the offer nothing changes.
 - **Alternatives set aside:** the setting in the thin clients' signed settings (cannot follow a person's role); the
   person's own Desk session kept in Personal (would carry the company's cookies); a URL policy for the block list (the
   1000-entry limit); a second sway output (one screen per PC; a workspace and its own bar suffice).

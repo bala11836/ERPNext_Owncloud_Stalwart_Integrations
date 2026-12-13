@@ -127,7 +127,8 @@ they are a member of are read by the app at Drive itself, with its own token.
 3. After a lost signal it goes on from the first byte it does not hold; nothing is fetched twice.
 4. Each part checks the person's site folders again, and Drive hands over exactly that range of that version. A
    file changed in between is refused (`file_changed`): the app starts again. A file above `part_file_mb` is
-   refused (`file_too_large`). Parts are counted per person and hour (`parts_per_person_hour`).
+   refused (`file_too_large`). Parts are counted per person and hour (`parts_per_person_hour`); opening a file in parts also counts as
+   one file opened (`fetches_per_person_hour`), a resumed download does not.
 5. The first opening of a file version by a person in an hour, whole or in parts, is written in the Access Log.
 A PDF preview of office files is not built (OWNER-AGENT: later).
 

@@ -20,9 +20,13 @@ discussion that led to a decision is not repeated here.
   app starts again; an answer from Drive that is not exactly the part is never passed on (DRIVE-7e).
 - **New settings (agent defaults, admin, in File Link Settings):** `part_file_mb` 1000 (1 to 10000; only one part
   passes through the server at a time, so it may be above `max_file_mb`), `part_mb` 4 (1 to 32; about a minute at
-  0.5 Mbit/s), `parts_per_person_hour` 600 (10 to 10000; 2.4 GB a person an hour, counted apart from whole files).
+  0.5 Mbit/s), `parts_per_person_hour` 600 (10 to 10000; 2.4 GB a person an hour). Opening a file in parts (a part
+  at `start` 0, or the first part of a file version this hour) also counts against `fetches_per_person_hour`, as a
+  whole fetch does, so a small file in one part never goes around that limit; a resumed download does not count
+  again (second review, 13 December 2026).
 - **Access Log:** the first opening of a file version by a person in an hour, whole or in parts, is written in
-  Frappe's Access Log (deferred insert, as P232); a log that cannot be written fails the call. Before this the
+  Frappe's Access Log (deferred insert, as P232); a log that cannot be written fails the call, and the opening is
+  marked only after the row is written, so the next try writes it. Before this the
   whole-file `fetch` wrote no Access Log.
 - **OWNER-AGENT (safest defaults built, the owner may change them):** the three numbers; one Access Log row per person,
   file version and hour rather than one per part; a part argument on `fetch` rather than an HTTP `Range` header (an

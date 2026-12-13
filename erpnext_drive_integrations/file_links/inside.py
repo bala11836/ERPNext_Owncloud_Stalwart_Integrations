@@ -26,6 +26,7 @@ import hashlib
 import mimetypes
 import secrets
 import tempfile
+import time
 from datetime import timedelta
 
 import frappe
@@ -35,7 +36,7 @@ from erpnext_drive_integrations.chat_rooms import rules as chat_rules
 from erpnext_drive_integrations.chat_rooms.matrix import ChatError
 from erpnext_drive_integrations.drive_store import drive
 from erpnext_drive_integrations.file_links import drive_files, inside_rules, rules, service
-from erpnext_drive_integrations.phone_app import crash, signup
+from erpnext_drive_integrations.phone_app import crash, signup, signup_rules
 
 DOCTYPE = rules.DOCTYPE
 HOUR, DAY, MB = service.HOUR, service.DAY, service.MB
@@ -99,10 +100,10 @@ def fetch(project=None, path=None):
     spool = tempfile.SpooledTemporaryFile(max_size=service.SPOOL_MEMORY)
     try:
         sha256, size = service.proof(found, values, into=spool)
+        _opened(user, project, found)
     except Exception:
         spool.close()
         raise
-    _opened(user, project, found)
     spool.seek(0)
     return {'file': spool, 'name': rules.file_name(found['path']), 'size': size, 'sha256': sha256}
 
@@ -129,6 +130,10 @@ def fetch_part(project=None, path=None, start=None, version=None):
         end = inside_rules.part_end(start, found['size'], values['part_mb'] * MB)
     except rules.LinkError as error:
         service.refuse_error(error)
+    if start == 0 or not frappe.cache.get_value(_opening_key(user, project, found)):
+        # An opening counts against the files a person opens in an hour, as a whole fetch does: a small file in one
+        # part never goes around that limit. A resumed download (a later part of an opened version) does not.
+        signup.limited('file-fetch', user, HOUR, values['fetches_per_person_hour'])
     spool, digest = tempfile.SpooledTemporaryFile(max_size=service.SPOOL_MEMORY), hashlib.sha256()
     try:
         try:
@@ -142,24 +147,35 @@ def fetch_part(project=None, path=None, start=None, version=None):
         except (drive.DriveError, ValueError):
             frappe.log_error(title='File links: Drive could not hand over a part of a file')
             refuse('drive_unavailable')
+        _opened(user, project, found)
     except Exception:
         spool.close()
         raise
-    _opened(user, project, found)
     spool.seek(0)
     return {'file': spool, 'name': rules.file_name(found['path']), 'size': end - start + 1,
             'sha256': digest.hexdigest(), 'start': start, 'total': found['size'], 'version': version,
             'checksum': found.get('checksum') or ''}
 
 
+def _opening_key(user, project, found):
+    """The cache key of one opening: this person, this file version, this hour (keyed with the site's key, so it
+    names nobody)."""
+    opening = '|'.join((user, project, found['path'], found['etag']))
+    return signup_rules.count_key(signup.secret(), 'file-open', opening, str(int(time.time()) // HOUR))
+
+
 def _opened(user, project, found):
     """The Access Log (Frappe's `make_access_log`, as the person): one row per person, file version and hour, so a
-    file fetched in parts is one row, not one a part. A log that cannot be written fails the call."""
-    if signup.count('file-fetch-log', '|'.join((user, project, found['path'], found['etag'])), HOUR, 1):
-        from frappe.core.doctype.access_log.access_log import make_access_log
-        make_access_log(doctype='Project', document=project, method='file_links.fetch',
-                        file_type=found['path'].rsplit('.', 1)[-1][:10] if '.' in found['path'] else '',
-                        page=found['path'])
+    file fetched in parts is one row, not one a part. The opening is marked only after the row is written: a log
+    that cannot be written fails the call, and the next try writes it."""
+    key = _opening_key(user, project, found)
+    if frappe.cache.get_value(key):
+        return
+    from frappe.core.doctype.access_log.access_log import make_access_log
+    make_access_log(doctype='Project', document=project, method='file_links.fetch',
+                    file_type=found['path'].rsplit('.', 1)[-1][:10] if '.' in found['path'] else '',
+                    page=found['path'])
+    frappe.cache.set_value(key, 1, expires_in_sec=HOUR + 60)
 
 
 # ---------- the chat room ----------

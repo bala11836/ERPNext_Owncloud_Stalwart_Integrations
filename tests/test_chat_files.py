@@ -447,6 +447,33 @@ class InParts(Site):
         self.part(0, user=PM)                                       # another person has their own count
         self.assertEqual(len(self.sent), 12)
 
+    def test_opening_a_file_in_parts_counts_against_the_files_an_hour_and_a_resumed_part_does_not(self):
+        links.set_settings(fetches_per_person_hour=10)       # the lowest the setting allows
+        for _ in range(10):
+            self.part(0)                                    # each first part is an opening
+        self.assertEqual(base.code_of(lambda: self.part(0))[0], 'rate_limited', 'a small file in one part too')
+        self.assertEqual(base.code_of(lambda: api.fetch(project='PROJ-1', path=PLAN))[0], 'rate_limited',
+                         'whole files and openings in parts share the one limit')
+        self.part(self.MB)                                  # resuming the version opened this hour still goes on
+        self.part(2 * self.MB)
+        self.assertEqual(len(self.sent), 12)
+        self.part(self.MB, user=PM)                         # a first part from the middle is an opening too
+        for _ in range(9):
+            self.part(0, user=PM)
+        self.assertEqual(base.code_of(lambda: self.part(0, user=PM))[0], 'rate_limited')
+        self.assertEqual(len(self.sent), 22)
+
+    def test_a_log_that_cannot_be_written_fails_the_fetch_and_the_next_try_writes_it(self):
+        log = sys.modules['frappe.core.doctype.access_log.access_log']
+        with mock.patch.object(log, 'make_access_log', side_effect=RuntimeError('the log is down')):
+            for call in (lambda: self.part(0), lambda: api.fetch(project='PROJ-1', path=PLAN)):
+                with self.assertRaises(RuntimeError):
+                    call()
+        self.assertEqual((self.sent, base.ACCESS), ([], []), 'nothing handed over without its log')
+        self.part(0)
+        api.fetch(project='PROJ-1', path=PLAN)
+        self.assertEqual([row['page'] for row in base.ACCESS], [self.BIG, PLAN], 'the retry writes the row')
+
     def test_the_access_log_has_one_row_per_person_and_file_version_an_hour(self):
         for start in (0, self.MB, 2 * self.MB, 0):
             self.part(start)
@@ -833,6 +860,14 @@ class DriveAndChatAtTheWire(unittest.TestCase):
                 with self.assertRaises(drive.DriveError):
                     b''.join(drive_files.part(SPACE, 'a/b.mp4', 10, 19, 'etag-7'))
         self.assertTrue(self.closed)
+
+    def test_drives_412_and_404_for_a_part_become_a_changed_and_a_missing_file(self):
+        for status, error in ((412, drive_files.FileChanged), (404, drive_files.FileGone)):
+            answer = types.SimpleNamespace(status_code=status, headers={}, content=b'', close=lambda: None)
+            with mock.patch.object(drive.requests, 'request', lambda *args, **more: answer), \
+                    mock.patch.object(drive, '_auth', lambda: 'Bearer x'):
+                with self.assertRaises(error, msg=status):
+                    b''.join(drive_files.part(SPACE, 'a/b.mp4', 0, 9, 'etag-7'))
 
     def test_the_bot_reads_one_persons_place_and_the_rooms_address(self):
         chat = bot()

@@ -102,9 +102,11 @@ points U4 to U7:
   (`Range` and `If-Match`): a file changed in between is refused (`file_changed`) and the app starts again; an
   answer from Drive that is not exactly the range is never passed on. Only one part passes through this server at
   a time (memory up to 8 MB, then a temporary file deleted when the answer is sent). Parts count against
-  `parts_per_person_hour`, apart from whole files. The first opening of a file version by a person in an hour, whole
-  or in parts, is written in Frappe's Access Log (Project, the project, method `file_links.fetch`, the file's ending,
-  the path in `page`); a log that cannot be written fails the call. A PDF preview of office files is not built here
+  `parts_per_person_hour`; opening a file in parts (a part at `start` 0, or the first part of a file version this
+  hour) also counts against `fetches_per_person_hour`, as a whole fetch does, while a resumed download does not. The
+  first opening of a file version by a person in an hour, whole or in parts, is written in Frappe's Access Log
+  (Project, the project, method `file_links.fetch`, the file's ending, the path in `page`); a log that cannot be
+  written fails the call, and the opening is marked only once the row is written, so the next try writes it. A PDF preview of office files is not built here
   (OWNER-AGENT: later).
 - **The chat message.** The app posts `message` as the content of an ordinary `m.room.message`:
   `{msgtype: "m.text", body: "<name> (<size>)\n<address>\n<valid_text>", "com.unformat.file_link": {link, name,
@@ -284,7 +286,7 @@ Settings (Desk, **File Link Settings**, admin; limits checked on save; every cha
 | `downloads_per_link_hour` | 20 | 5 to 200 | download tries on one link in an hour |
 | `links_per_person_day` | 50 | 1 to 1000 | links one person makes in a day |
 | `max_file_mb` | 100 | 1 to 2000 | the largest file a link hands over, in MB (also `fetch` and `chat_file`) |
-| `fetches_per_person_hour` | 120 | 10 to 2000 | files one signed-in person opens through the business system in an hour (`fetch`, `chat_file`) |
+| `fetches_per_person_hour` | 120 | 10 to 2000 | files one signed-in person opens through the business system in an hour (`fetch` whole or the opening of a file in parts, `chat_file`) |
 | `chat_files_per_person_day` | 200 | 1 to 5000 | files one person sends into chat in a day (`chat_link`, `chat_upload`) |
 | `chat_upload_mb` | 25 | 1 to 500 | the largest file uploaded into chat through the business system, in MB. Above 25 the site's own `max_file_size` and the proxy's request size must allow it too |
 | `part_file_mb` | 1000 | 1 to 10000 | the largest file the phone app fetches in parts, in MB (`fetch` with `start`) |

@@ -1,0 +1,21 @@
+# Work and Personal (P236): the offer, the choice, the session log for both profiles, and the personal session (its
+# folder in memory, firewall rule, DNS filter, browser and wipe). Listens on /run/thinclient/profile-ctl.sock for the
+# kiosk user and root only. At shutdown the open sessions end as "restart" and the log is sent once more.
+[Unit]
+Description=Thin client Work and Personal (session log, personal profile)
+After=thinclient-settings.service network-online.target thinclient-vault.service
+Wants=network-online.target
+Before=thinclient-kiosk.service thinclient-web-helper.service
+
+[Service]
+ExecStart=/usr/local/sbin/thinclient-profile-ctl serve
+ExecStop=/usr/local/sbin/thinclient-profile-ctl stop
+TimeoutStopSec=20
+Restart=always
+RestartSec=2
+# Root without a mount namespace of its own: the session's memory folder it mounts must be seen by the personal
+# browser's unit. The personal browser's sandbox is the separate unit.
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

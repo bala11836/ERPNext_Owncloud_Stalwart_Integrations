@@ -34,6 +34,16 @@ start=file:///usr/share/thinclient/pages/start.html
 if [ -n "$url" ]; then
   start="$start#next=$(printf '%s' "$url" | sed -e 's/%/%25/g' -e 's/#/%23/g' -e 's/ /%20/g')"
 fi
+# P231 (owner, 12 December 2026): with the Web app (desk-window "app", from the signed settings) the Desk is an app
+# window: out of full screen it still shows no tabs or address bar, so the Web window can float above it under the
+# Desk bar (sway never draws a window over a full-screen one). The kiosk flags stay as they are.
+if [ "$(cat /etc/thinclient/desk-window 2>/dev/null || true)" = app ]; then
+  # shellcheck disable=SC2086  # the flags are checked words without spaces (tcsettings.chromium_flags)
+  exec /usr/bin/chromium \
+    $flags \
+    --user-data-dir="$profile_dir" \
+    --app="$start"
+fi
 # shellcheck disable=SC2086  # the flags are checked words without spaces (tcsettings.chromium_flags)
 exec /usr/bin/chromium \
   $flags \

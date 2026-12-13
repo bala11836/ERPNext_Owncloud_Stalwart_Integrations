@@ -9,6 +9,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -119,10 +121,11 @@ class TheStickMenu(unittest.TestCase):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
         names = re.findall(r'^menuentry "([^"]+)"', self.cfg, re.M)
-        self.assertEqual(names, ['@NAME@', 'Install on this PC', 'Remove from this PC'], 'install is never the default')
+        self.assertEqual(names, ['@NAME@', 'Erase this PC and install the thin client only', 'Install on this PC',
+                                 'Remove from this PC', 'Make a new stick'], 'install is never the default')
 
     def test_the_install_lines_start_the_good_slot_in_install_mode_without_a_slot_of_their_own(self):
-        for mode in ('install', 'remove'):
+        for mode in ('install', 'remove', 'makestick', 'erase'):
             body = self.cfg.split(f'tc_mode={mode}')[0].rsplit('menuentry', 1)[1] + self.cfg.split(f'tc_mode={mode}')[1].split('}')[0]
             self.assertIn('TC_$slot', body, 'the good slot, never a trial')
             self.assertNotIn('tc_slot=', body, 'the slot helpers stay off')
@@ -139,6 +142,7 @@ class InstallMode(unittest.TestCase):
         service = (UNITS / 'thinclient-install.service').read_text(encoding='utf-8')
         self.assertIn('ConditionKernelCommandLine=|tc_mode=install', service)
         self.assertIn('ConditionKernelCommandLine=|tc_mode=remove', service)
+        self.assertIn('ConditionKernelCommandLine=|tc_mode=makestick', service)
         self.assertIn('TTYPath=/dev/tty1', service)
 
     def test_the_vault_and_the_private_network_never_start_in_install_mode(self):
@@ -147,6 +151,7 @@ class InstallMode(unittest.TestCase):
             text = (UNITS / unit).read_text(encoding='utf-8')
             self.assertIn('ConditionKernelCommandLine=!tc_mode=install', text, unit)
             self.assertIn('ConditionKernelCommandLine=!tc_mode=remove', text, unit)
+            self.assertIn('ConditionKernelCommandLine=!tc_mode=makestick', text, unit)
 
     def test_no_timer_of_ours_runs_in_install_mode(self):
         """timers.target comes with basic.target, so a timer starts in install mode unless it says otherwise; the
@@ -156,13 +161,14 @@ class InstallMode(unittest.TestCase):
         for path in timers:
             text = path.read_text(encoding='utf-8')
             skipped = ('ConditionKernelCommandLine=!tc_mode=install' in text
-                       and 'ConditionKernelCommandLine=!tc_mode=remove' in text) or \
+                       and 'ConditionKernelCommandLine=!tc_mode=remove' in text
+                       and 'ConditionKernelCommandLine=!tc_mode=makestick' in text) or \
                 'ConditionKernelCommandLine=tc_slot' in text   # the install mode starts without tc_slot
             self.assertTrue(skipped, path.name)
 
     def test_the_image_carries_the_program_and_its_tools(self):
         custom = (MODULE / 'customize.sh').read_text(encoding='utf-8')
-        self.assertIn('"$root/usr/local/sbin/thinclient-install"', custom)
+        self.assertIn('"$root/usr/local/sbin/thinclient-install" "$root/usr/local/sbin/thinclient-make-stick"', custom)
         self.assertIn('in_root systemctl enable thinclient-stick-install.timer', custom)
         for package in ('gdisk', 'efibootmgr', 'dosfstools'):
             self.assertIn(package, tc.CORE_PACKAGES)
@@ -675,18 +681,28 @@ class Refresh(unittest.TestCase):
             yield str(self.root / label)
 
         @contextlib.contextmanager
-        def nothing(*_args):
-            yield
-
-        @contextlib.contextmanager
         def drive(_device):
             yield str(self.drive)
-        for name, value in (('mounted', mounted), ('drive_writable', nothing), ('mounted_device', drive),
+        self.calls = []
+
+        def fake_run(command, check=True):
+            self.calls.append(command)
+            return mock.Mock(stdout='', returncode=0)
+        for name, value in (('mounted', mounted), ('mounted_device', drive), ('run', fake_run),
                             ('stick_disk', lambda slot: '/dev/sdb'),
                             ('find_install', lambda disk: ('/dev/sdb6', 6, 'vfat'))):
             patch = mock.patch.object(self.mod, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_the_partition_table_is_never_written_at_a_start(self):
+        # P221 fix (12 December 2026): sgdisk -A at every start rewrote the protective MBR of a stick larger than its
+        # image, and an old BIOS PC refused the stick from then on. Linux ignores attribute 60: the drive is written
+        # with it set.
+        self.assertEqual(self.mod.install(), 0)
+        self.assertTrue((self.drive / 'install.cmd').exists())
+        self.assertEqual(self.mod.install(), 0)
+        self.assertEqual([c for c in self.calls if c and c[0] in ('sgdisk', 'sfdisk', 'parted', 'partx', 'gdisk')], [])
 
     def test_the_drive_gets_the_bundle_and_the_slots_system(self):
         self.assertEqual(self.mod.install(), 0)
@@ -741,9 +757,19 @@ class AddThePartition(unittest.TestCase):
         self.mod = load('thinclient-stick', 'boot=live tc_slot=A quiet\n')
         self.calls = []
         tree = {'pttype': 'gpt', 'children': [{'path': f'/dev/sdb{n}'} for n in range(1, 6)]}
+        # The stick's first sector as written: GRUB's start code, the protective MBR's entry marked active, 55 aa.
+        self.first = bytes(range(256)) * 2
+        self.first = self.first[:440] + bytes(6) + b'\x80\x00\x02\x00\xee\x49\xd8\x31\x01\x00\x00\x00\xff\x57\xc8\x00' \
+            + bytes(48) + b'\x55\xaa'
+        self.disk = Path(tempfile.mkdtemp()) / 'sdb'
+        self.disk.write_bytes(self.first + bytes(512 * 33))
 
         def fake_run(command, check=True):
             self.calls.append(command)
+            if command[0] == 'sgdisk':   # as sgdisk does on a disk larger than its GPT: a new protective MBR
+                with open(self.disk, 'r+b') as handle:
+                    handle.seek(446)
+                    handle.write(b'\x00\x00\x02\x00\xee\xff\xff\xff\x01\x00\x00\x00\xff\xff\x9c\x03')
             return mock.Mock(stdout='', returncode=0)
         for name, value in (('run', fake_run), ('lsblk', lambda disk: tree),
                             ('part_number', lambda path: int(path[-1])),
@@ -755,14 +781,21 @@ class AddThePartition(unittest.TestCase):
     def test_room_after_the_last_partition_gets_tc_install(self):
         mib = 2048
         with mock.patch.object(self.mod, 'sector_numbers', return_value=(512, 16_000_000, 3_600_000)):
-            self.assertEqual(self.mod.add_install('/dev/sdb', 900, 700), ('/dev/sdb6', 6, ''))
+            self.assertEqual(self.mod.add_install(str(self.disk), 900, 700), ('/dev/sdb6', 6, ''))
         sg = [c for c in self.calls if c[0] == 'sgdisk']
-        self.assertEqual(sg[0], ['sgdisk', '-e', '/dev/sdb'], 'the backup header moves to the end first')
+        self.assertEqual(sg[0], ['sgdisk', '-e', str(self.disk)], 'the backup header moves to the end first')
         start = -(-3_600_000 // mib) * mib
         self.assertEqual(sg[1], ['sgdisk', '-n', f'6:{start}:+900M', '-t', '6:0700', '-c', '6:TC_INSTALL',
-                                 '-A', '6:set:60', '/dev/sdb'])
+                                 '-A', '6:set:60', str(self.disk)])
         for command in sg:
             self.assertFalse(any(re.match(r'^-[dmxZzo]$|^--(delete|zap)', a) for a in command), command)
+
+    def test_the_first_sector_is_put_back_as_the_stick_was_written(self):
+        # P221 fix: the start code, the protective MBR's size and CHS values and its boot flag stay as written.
+        with mock.patch.object(self.mod, 'sector_numbers', return_value=(512, 16_000_000, 3_600_000)):
+            self.mod.add_install(str(self.disk), 900, 700)
+        self.assertTrue([c for c in self.calls if c[0] == 'sgdisk'])
+        self.assertEqual(self.disk.read_bytes()[:512], self.first)
 
     def test_no_room_is_logged_and_nothing_changes(self):
         with mock.patch.object(self.mod, 'sector_numbers', return_value=(512, 3_700_000, 3_600_000)):
@@ -915,3 +948,37 @@ class WindowsParametersAreNotReused(unittest.TestCase):
             for name in sorted(validated & assigned):
                 self.assertIn((path.name, name), allowed,
                               f'{path.name} assigns ${name}, a validated parameter; use another name')
+
+
+class LinuxInstallerIgnoresTheSticksOwnTcData(unittest.TestCase):
+    """Run inside a PC's own Linux from the stick's TC_INSTALL drive, the installer found the stick's TC_DATA and
+    refused as if the thin client were already set up (owner's report, 12 December 2026)."""
+
+    def setUp(self):
+        self.bash = shutil.which('bash')
+        if not self.bash:
+            self.skipTest('bash not found')
+        text = (MODULE / 'linux/install-thinclient.sh').read_text(encoding='utf-8')
+        m = re.search(r'^pc_tc_data\(\) \{\n.*?^\}\n', text, re.S | re.M)
+        self.assertIsNotNone(m, 'pc_tc_data() not found')
+        self.fn = m.group(0)
+
+    def run_with(self, parts):
+        # parts: {partition: (disk, [labels on that disk])}
+        tc = ' '.join(p for p, (d, labels) in parts.items() if 'TC_DATA' in labels and p.endswith('4'))
+        disks = {d: labels for d, labels in parts.values()}
+        lines = ['blkid() { echo "%s" | tr " " "\\n"; }' % tc,
+                 'lsblk() { case "$*" in',
+                 *['  *"-ndo PKNAME %s"*) echo %s ;;' % (p, d) for p, (d, _l) in parts.items()],
+                 *['  *"-nro LABEL /dev/%s"*) printf "%%s\\n" %s ;;' % (d, ' '.join(labels)) for d, labels in disks.items()],
+                 'esac; }', self.fn, 'pc_tc_data; echo "rc=$?"']
+        out = subprocess.run([self.bash, '-c', '\n'.join(lines)], capture_output=True, text=True)
+        return out.stdout.strip()
+
+    def test_the_sticks_own_tc_data_is_not_this_pcs(self):
+        self.assertEqual(self.run_with({'/dev/sdb4': ('sdb', ['TC_EFI', 'TC_DATA', 'TC_INSTALL'])}), 'rc=1')
+
+    def test_a_tc_data_on_the_pcs_disk_is_found(self):
+        out = self.run_with({'/dev/sdb4': ('sdb', ['TC_EFI', 'TC_DATA', 'TC_INSTALL']),
+                             '/dev/sda4': ('sda', ['EFI', 'TC_DATA'])})
+        self.assertEqual(out.splitlines(), ['/dev/sda4', 'rc=0'])

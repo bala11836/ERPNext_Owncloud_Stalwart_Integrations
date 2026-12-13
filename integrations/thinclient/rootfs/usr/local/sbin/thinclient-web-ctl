@@ -12,8 +12,10 @@ handover folder and the internet. This service owns everything around it:
 - every read and write in the handover folder: a file from Drive in, the downloads out (the kiosk user never touches
   the folder; it asks here);
 - the Web browser's own Wayland socket, with a security context (tcwayland: no screen capture, no fake input, no
-  background clipboard), and which window goes on which workspace (tcwindow's watch);
-- the end: Close, the Desk's sign-out, idle (no input in the Web window for web.idle_minutes), and every kiosk start.
+  background clipboard), and where each window goes (tcwindow's watch): the Web window under the Desk bar, shown or
+  hidden as the Desk asks (P231: "Web" on the Desk bar shows it, any other app hides it; its pages stay);
+- the end: the Desk's sign-out, idle (no input in the Web window for web.idle_minutes), the Web browser ending by
+  itself (its last window closed), and every kiosk start. There is no Close button (owner, 12 December 2026).
 
 It listens on a unix socket (/run/thinclient/web-ctl.sock) and answers the kiosk user and root only (the socket's
 peer credentials). The Desk reaches it through thinclient-web-helper (127.0.0.1:8768).
@@ -23,7 +25,7 @@ peer credentials). The Desk reaches it through thinclient-web-helper (127.0.0.1:
     thinclient-web-ctl call VERB [JSON]   one request
     thinclient-web-ctl seat idle SECONDS | seat active    swayidle's hooks (no key or mouse for SECONDS; back)
 
-The window side (bring the Desk or the Web window to the front) is behind tcwindow's small interface. Written with AI
+The window side (show or hide the Web window) is behind tcwindow's small interface. Written with AI
 assistance (Claude).
 """
 import errno
@@ -460,13 +462,15 @@ class Ctl:
 
     def status(self):
         with self.lock:
-            return {'available': self.available(), 'open': self.browser, 'sites': self.sites(),
+            return {'available': self.available(), 'open': self.browser,
+                    'shown': bool(self.browser and self.window.web_shown()), 'sites': self.sites(),
                     'unsaved': self.unsaved() if self.has_session() else [],
                     'ending': self.ending['reason'] if self.ending else None}
 
-    def show(self, site=None):
-        """The Desk's "Web" button or a site's tile: start the Web browser (on the tiles page or the site) if it is not
-        running, open the site in it if it is, and bring it to the front."""
+    def show(self, site=None, top=None):
+        """The Desk's "Web" button or a site in its menu: start the Web browser (on the tiles page or the site) if it is
+        not running, open the site in it if it is, and show it under the Desk bar. top: the Desk bar's height in the
+        screen's pixels, as the Desk measured it (tcwindow keeps the last one; out of range: clamped)."""
         if not self.available():
             raise CtlError('not-available', 'the Web app is not available on this thin client', 409)
         url = tcsettings.WEB_TILES
@@ -487,22 +491,8 @@ class Ctl:
                 if not self.system.start_unit():
                     raise CtlError('failed', 'the Web browser did not start', 500)
                 self.browser = True
-            self.window.show_web()
+            self.window.show_web(top)
             return {'open': True}
-
-    def close(self):
-        """The Web bar's "Close": the browser ends at once and the Desk comes to the front. The session is wiped as soon
-        as every download is saved (the Desk saves them); until then the downloads wait for the Desk (its sign-out
-        asks about them) or for the idle time."""
-        with self.lock:
-            if self.browser:
-                self.system.stop_unit()
-                self.browser = False
-            self.window.show_desk()
-            if self.has_session():
-                self.ending = {'reason': 'close', 'deadline': None}
-                self.tick()
-            return {'open': False}
 
     def end(self):
         """The Desk's sign-out (after it asked about unsaved downloads): everything is wiped."""
@@ -531,7 +521,7 @@ class Ctl:
                 return
             now = self.clock()
             if self.browser and not self.system.unit_active():
-                self.browser = False           # the last window was closed, or the browser stopped
+                self.browser = False           # its last window was closed (Ctrl+W), or the browser stopped
                 self.window.show_desk()
                 if not self.ending:
                     self.ending = {'reason': 'close', 'deadline': None}
@@ -564,7 +554,7 @@ class Ctl:
         if verb == 'status':
             return self.status(), None
         if verb == 'show':
-            return self.show(args.get('site') or None), None
+            return self.show(args.get('site') or None, args.get('top')), None
         if verb == 'handover':
             return self.handover(args.get('name'), body, header.get('size')), None
         if verb == 'downloads':
@@ -578,9 +568,7 @@ class Ctl:
             return self.delete_unsaved(), None
         if verb == 'end':
             return self.end(), None
-        if verb == 'close':
-            return self.close(), None
-        if verb == 'desk':
+        if verb == 'desk':          # hide the Web window: another app on the Desk bar, a Desk menu or dialog
             self.window.show_desk()
             return {}, None
         if verb == 'seat':
@@ -651,7 +639,8 @@ def serve(ctl, system):
                 log(f'tick failed: {type(exc).__name__}')
 
     threading.Thread(target=ticks, daemon=True).start()
-    # Every new window to its workspace, by the user its program runs as (tcwindow; nothing to do with cage).
+    ctl.window.users(system.web.pw_uid, system.kiosk.pw_uid)
+    # Every new window where it belongs, by the user its program runs as (tcwindow; nothing to do with cage).
     threading.Thread(target=ctl.window.watch, args=(system.web.pw_uid, system.kiosk.pw_uid, threading.Event()),
                      daemon=True).start()
     log('the Web app is ready' if ctl.available() else 'the Web app is off (no sites, or a compositor without it)')

@@ -36,6 +36,10 @@ sys.dont_write_bytecode = False
 
 # One place for every default (owner's rule: every setting has a default and limits).
 DEFAULTS = {
+    # P235 (owner, 13 December 2026): the Universal Client, one image for every company. The image then carries no
+    # company: no settings address or key, no Desk, printers, private network, update address or logo, and its name
+    # is "Universal Client". Each device enrols at its first start (thinclient-enrol). Our own update key stays.
+    'universal': False,
     'desk_url': 'https://desk.example.com/',
     # The name on the PC's boot list and boot menu (P206, owner, 10 December 2026: the boot showed the thin client's
     # name; it should show the deployment's own). Ours by default (branding/unformat/brand.json "name"); a client's
@@ -144,6 +148,9 @@ DEFAULTS = {
     },
     # P219: the "Web" app (sites, idle time, sizes, ports); defaults and ranges in tcsettings. No sites = off.
     'web': copy.deepcopy(tcsettings.DEFAULTS['web']),
+    # P236: what this machine gives the personal profile (memory, its folder's size, ports, extension sources); who may
+    # use it and when are the company's ERP settings.
+    'personal': copy.deepcopy(tcsettings.DEFAULTS['personal']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -165,6 +172,8 @@ CORE_PACKAGES = [
     'gdisk', 'efibootmgr', 'dosfstools',
     # P222: before new boot files go in, sbverify checks that this PC's firmware keys would start them
     'sbsigntool',
+    # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
+    'zxing-cpp-tools',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
@@ -179,7 +188,14 @@ WIFI_PACKAGES = ['iwd', 'wireless-regdb']
 # and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
 STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',
                  'ohci_hcd', 'ohci_pci', 'uhci_hcd', 'ahci', 'nvme', 'ext4', 'vfat', 'nls_cp437', 'nls_ascii',
-                 'crc32c_generic']
+                 'crc32c_generic'] + [
+    # P233: a PC's own disk, erased and written with the stick's layout, starts the system from it. Old office PCs
+    # run their disk on an IDE or a SATA controller in IDE (legacy) mode, which ahci does not drive (found on a
+    # virtual PC, 13 December 2026: live-boot found no medium on the PC's own IDE disk); cheap PCs have eMMC; virtual
+    # PCs have virtio. A module the kernel does not have is skipped by update-initramfs.
+    'ata_piix', 'ata_generic', 'pata_acpi', 'pata_amd', 'pata_atiixp', 'pata_jmicron', 'pata_via', 'sata_nv',
+    'sata_sil', 'sata_sis', 'sata_via', 'sata_promise', 'mmc_block', 'sdhci_pci', 'sdhci_acpi', 'virtio_blk',
+    'virtio_scsi']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
@@ -215,6 +231,11 @@ KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel
                     'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
 
 
+UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name on the boot menu and the PC's boot list
+# What a company profile sets and a Universal Client image must not carry (P235): each comes from the enrolment.
+UNIVERSAL_REFUSED = ('update_url', 'printers', 'default_printer', 'allowed_hosts')
+
+
 class ProfileError(ValueError):
     pass
 
@@ -228,7 +249,7 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -415,14 +436,39 @@ def check_profile(profile):
     elif s['boot']['software_render'] and s['boot']['serial_log'] is not True:
         errors.append('boot.software_render is for a virtual PC\'s test image only: turn boot.serial_log on with it')
 
+    errors.extend(universal_errors(profile, s))
+
     if errors:
         raise ProfileError('the thin-client profile has problems:\n  ' + '\n  '.join(errors))
+    if s['universal'] is True and s['brand_name'] == DEFAULTS['brand_name']:
+        s['brand_name'] = UNIVERSAL_NAME
     if not s['allowed_hosts']:
         host = desk.hostname.lower()
         parts = host.split('.')
         s['allowed_hosts'] = [host if len(parts) <= 2 or _is_ip(host) else '.'.join(parts[1:])]
     s['default_printer'] = s['default_printer'] or (names[0] if names else '')
     return s
+
+
+def universal_errors(profile, s):
+    """P235: a Universal Client image carries no company. Its profile names no settings address or key, no Desk, no
+    private network, no update address, no printers and no logo: each device learns them at enrolment."""
+    if not isinstance(s['universal'], bool):
+        return ['universal must be true or false']
+    if not s['universal']:
+        return []
+    errors = []
+    for key in UNIVERSAL_REFUSED + ('desk_url',):
+        if key in profile:
+            errors.append(f'universal: {key} comes from the enrolment, not the image')
+    st = s['settings']
+    if st['url'] or st['keyring_b64'] or st['spare_keyring_b64']:
+        errors.append('universal: the settings address and key come from the enrolment, not the image')
+    if s['tailnet']['login_server'] or s['tailnet']['signin_address'] or s['tailnet']['signin_hosts']:
+        errors.append('universal: the private network comes from the enrolment, not the image')
+    if s['start_screen']['logo_file']:
+        errors.append("universal: the company's logo comes from the enrolment; the image shows ours")
+    return errors
 
 
 def _is_ip(text):
@@ -493,6 +539,7 @@ def operational(s):
                          'repeat': s['start_screen']['repeat']},
         'boot_menu': dict(s['boot_menu']),
         'web': copy.deepcopy(s['web']),
+        'personal': copy.deepcopy(s['personal']),
     }
 
 
@@ -572,15 +619,20 @@ def rootfs_files(s):
     files = {
         'usr/local/bin/thinclient-browser': kiosk_launcher(s),
         # compositor (P219): which window interface the Web app uses (tcwindow.py).
-        'etc/thinclient/build.json': json.dumps({'wifi': s['wifi'], 'stick': s['stick'], 'compositor': COMPOSITOR},
-                                                indent=2) + '\n',
+        'etc/thinclient/build.json': json.dumps({'wifi': s['wifi'], 'stick': s['stick'], 'compositor': COMPOSITOR,
+                                                 'universal': s['universal']}, indent=2) + '\n',
         # P219: sway's renderer in a virtual PC's test image only (boot.software_render); empty on every other image.
         'etc/thinclient/kiosk-test.env': 'WLR_RENDERER=pixman\n' if s['boot']['software_render'] else '',
         # Sign-in and HTTPS need a right clock; an old PC's own clock may be wrong. Wait briefly, never for ever.
         'etc/systemd/system/systemd-time-wait-sync.service.d/thinclient.conf':
             f"[Service]\nTimeoutStartSec={max(s['time_wait_seconds'], 1)}s\n",
     }
-    if s['settings']['url']:
+    if s['universal']:
+        # P235: the settings' own defaults (no Desk, no hosts, no private network), so the browser is locked down from
+        # the first second, before the device is enrolled; the company's signed settings replace them.
+        runtime = tcsettings.check({})
+        files.update({rel: text for rel, (text, _group) in tcsettings.files(runtime, {'wifi': s['wifi']}).items()})
+    elif s['settings']['url']:
         files['etc/thinclient/settings-source.json'] = json.dumps({'url': s['settings']['url']}, indent=2) + '\n'
     else:   # development only: the profile's operational values written into the image
         runtime = tcsettings.check(operational(s))
@@ -625,6 +677,13 @@ def leave_out_defaults(out):
             out['web'] = web
         else:
             del out['web']
+    # The personal profile (P236, 13 December 2026): the same as the Web app's group.
+    if 'personal' in out:
+        personal = {k: v for k, v in out['personal'].items() if v != tcsettings.DEFAULTS['personal'][k]}
+        if personal:
+            out['personal'] = personal
+        else:
+            del out['personal']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

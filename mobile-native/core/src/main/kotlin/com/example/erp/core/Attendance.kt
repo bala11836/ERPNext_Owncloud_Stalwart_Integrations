@@ -1048,7 +1048,8 @@ object Attendance {
         // A worker set to Left: their team ended; a rehire is a new onboarding (6fb435cb).
         "employee_inactive" -> AttendanceRefusal("This worker is no longer active. A worker who comes back is set up again by HR.", After.REFRESH)
         // P172 (O34): the key phone, its signature and the step. Nothing was recorded; a new tap asks a new step.
-        "phone_only" -> AttendanceRefusal("Check in only from the phone that holds your sign-in key. Nothing was recorded.", After.BACK)
+        // b109: a check-out in its own words (a kept one refused when sent, told by the outbox).
+        "phone_only" -> AttendanceRefusal("Check ${if (doing == Doing.CHECK_OUT) "out" else "in"} only from the phone that holds your sign-in key. Nothing was recorded.", After.BACK)
         // CI-2: also a check-in signed the old way (before the decoded bytes were signed) and tried again: the unanswered
         // request is let go, so a new check-in (a new step, a new signature) is the next tap.
         "signature_needed", "signature_invalid" -> AttendanceRefusal("The company system did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.", After.BACK)

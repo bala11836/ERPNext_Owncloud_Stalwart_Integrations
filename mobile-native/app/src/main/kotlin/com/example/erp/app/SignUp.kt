@@ -107,6 +107,9 @@ class SignupStore(context: Context) {
         private const val ENROLLED = "enrolled"
 
         fun forget(context: Context) = SignupStore(context).forget()
+
+        /** b109: the ID of this person's enrolled sign-in key, or null: the one record [AppKey] may sign documents with. */
+        fun enrolledKey(context: Context): ByteArray? = SignupStore(context).let { if (it.enrolled) it.keyId else null }
     }
 }
 
@@ -123,6 +126,9 @@ interface KeyAsk {
     fun confirmed(credentialId: ByteArray): Boolean
 
     fun discard(credentialId: ByteArray): Boolean
+
+    /** b109: an enrolled key the sign-up gives up ([AppKey.giveUp]): it never signs again. */
+    fun giveUp(credentialId: ByteArray): Boolean
 }
 
 /** b102: what More → Test builds only needs to make a key from an invitation; a real build never draws its screen. */
@@ -657,11 +663,13 @@ class SignupDesk internal constructor(
      * the sign-in service still holds it until the re-key's new key replaces it. [rekey]: the re-key's form opens
      * instead of the sign-up's; a re-key's own "Ask again" and "Start again" open it too (RK19).
      */
-    fun startOver(rekey: Welcome.ReKey? = null) {
+    fun startOver(keys: KeyAsk, rekey: Welcome.ReKey? = null) {
         if (busy != null || enrolling) return
         if (store.enrolled && !newKey) return
         val opens = rekey ?: if (record?.rekey == true) Welcome.ReKey() else null
         if (store.name != null) {
+            // b109: the given-up key's record goes too (a re-key proves itself with its new key, never the old one).
+            store.keyId?.let { keys.giveUp(it) }
             store.forgetKey()
             keyChanged++
         }
@@ -826,6 +834,7 @@ class SignupDesk internal constructor(
         when (stop.refusal) {
             // The contract's own word that the service no longer accepts this key: it is forgotten at once.
             FlowRefusal.SIGN_IN -> {
+                store.keyId?.let { keys.giveUp(it) } // b109
                 store.forgetKey()
                 keyChanged++
             }

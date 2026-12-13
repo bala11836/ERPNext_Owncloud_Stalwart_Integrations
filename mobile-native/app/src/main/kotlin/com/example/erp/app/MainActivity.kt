@@ -238,7 +238,8 @@ class MainActivity : FragmentActivity() {
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
     private val desk by lazy { SignupDesk.of(this, account) }
-    private val appKey by lazy { AppKey(this) }
+    // b109: documents are signed only with the key the sign-up names as this person's enrolled one.
+    private val appKey by lazy { AppKey(this) { SignupStore.enrolledKey(this) } }
 
     /** The fingerprint and the app's sign-in key for the sign-up, on this screen. */
     private val keys = object : KeyAsk {
@@ -257,6 +258,8 @@ class MainActivity : FragmentActivity() {
         override fun confirmed(credentialId: ByteArray) = appKey.confirmed(credentialId)
 
         override fun discard(credentialId: ByteArray) = appKey.discard(credentialId)
+
+        override fun giveUp(credentialId: ByteArray) = appKey.giveUp(credentialId)
     }
 
     /**
@@ -861,12 +864,12 @@ class MainActivity : FragmentActivity() {
                 photosWaiting = desk.photosWaiting,
             ),
             WelcomeActions(
-                requestAccess = { desk.startOver() },
+                requestAccess = { desk.startOver(keys) },
                 send = { form -> desk.send(form, keys) },
                 closeForm = { desk.form = false; desk.rekeyForm = null; desk.trouble = null },
                 takePhoto = { done -> senses.photo.take(selfie = true, done) },
                 checkAgain = { desk.poll(keys) },
-                startAgain = { desk.startOver() },
+                startAgain = { desk.startOver(keys) },
                 requestAgain = { lock.forgetLoss(); desk.keyLost(); readLock() },
                 makeKey = { touch(lock::make) },
                 makeAppKey = { desk.makeAgain(keys) },
@@ -882,7 +885,7 @@ class MainActivity : FragmentActivity() {
                         lock.forgetLoss()
                         desk.keyLost()
                     }
-                    desk.startOver(Welcome.ReKey(reason))
+                    desk.startOver(keys, Welcome.ReKey(reason))
                     readLock()
                 },
                 sendRekey = { form -> desk.rekey(form, keys) },

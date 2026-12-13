@@ -31,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -182,6 +183,10 @@ class SignUpTest {
         override fun confirmed(credentialId: ByteArray): Boolean = pairs.containsKey(WebAuthn.b64url(credentialId)).also { if (it) confirmedIds += WebAuthn.b64url(credentialId) }
 
         override fun discard(credentialId: ByteArray): Boolean = (pairs.remove(WebAuthn.b64url(credentialId)) != null).also { if (it) discarded += WebAuthn.b64url(credentialId) }
+
+        var givenUp = mutableListOf<String>()
+
+        override fun giveUp(credentialId: ByteArray): Boolean = (pairs.remove(WebAuthn.b64url(credentialId)) != null).also { if (it) givenUp += WebAuthn.b64url(credentialId) }
     }
 
     private val keys = Keys()
@@ -766,6 +771,28 @@ class SignUpTest {
         assertEquals(1, keys.confirmedIds.size)
     }
 
+    /**
+     * b109: the app stopped between the key's confirmation and the sign-up marking it taken (the Enrolled step): the
+     * key is confirmed, `enrolled` is not, so it signs no document yet. The next `status` (enrolled) repairs `enrolled`,
+     * the key is kept and named as the owner's, never refused or given up.
+     */
+    @Test
+    fun b109_aStopBetweenConfirmedAndTakenIsRepairedByTheNextStatus() {
+        promptFails = 1
+        approve()
+        val store = SignupStore(app)
+        val id = store.keyId!!
+        keys.confirmed(id) // what the Enrolled step did before the stop
+        assertFalse("not marked taken yet", store.enrolled)
+        assertNull("so no document is signed with it", SignupStore.enrolledKey(app))
+        promptFails = -1
+        statusState = "enrolled"
+        desk.makeAgain(keys)
+        assertTrue("repaired", store.enrolled)
+        assertArrayEquals("the same key is the owner's", id, SignupStore.enrolledKey(app))
+        assertTrue("nothing given up", keys.givenUp.isEmpty())
+    }
+
     @Test
     fun anotherPersonsDataIsErasedOnlyAfterTheTapAndTheRequestStays() {
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
@@ -815,6 +842,18 @@ class SignUpTest {
         assertTrue(sent(SignIn.TOKEN).isEmpty())
     }
 
+    /** b109: the service no longer takes the key (SIGN_IN): its record on the phone goes too, never to sign again. */
+    @Test
+    fun b109_aKeyTheServiceNoLongerTakesIsGivenUpOnThePhone() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        signInRefusal = "APP_KEY_SIGNIN_REFUSED: not an enrolled key"
+        desk.poll(keys)
+        assertEquals("the made key's record went", 1, keys.givenUp.size)
+        assertNull(SignupStore.enrolledKey(app))
+    }
+
     /** The key is enrolled, and the sign-in that follows at once is answered [refusal]. */
     private fun enrolledThenRefused(refusal: String) {
         signInRefusal = refusal
@@ -826,7 +865,7 @@ class SignUpTest {
     private fun theKeyStays() {
         assertTrue("the key is kept", desk.hasKey)
         assertFalse("no new key is offered", desk.newKey)
-        desk.startOver()
+        desk.startOver(keys)
         assertTrue("the key is still kept", desk.hasKey)
         assertFalse(desk.form)
     }
@@ -863,7 +902,7 @@ class SignUpTest {
         assertEquals(AppKey.NO_COUNT, desk.trouble)
         assertTrue("kept until the person says so", desk.hasKey)
         assertTrue(desk.newKey)
-        desk.startOver()
+        desk.startOver(keys)
         assertFalse(desk.hasKey)
         assertTrue(desk.form)
         assertFalse(desk.newKey)
@@ -888,7 +927,7 @@ class SignUpTest {
         assertEquals(com.example.erp.core.FlowRefusal.NO_KEY.sentence, desk.trouble)
         assertTrue("kept until the person says so", desk.hasKey)
         assertTrue(desk.newKey)
-        desk.startOver()
+        desk.startOver(keys)
         assertFalse(desk.hasKey)
         assertTrue(desk.form)
         assertFalse(desk.newKey)
@@ -903,7 +942,7 @@ class SignUpTest {
         assertTrue("kept until the person says so", desk.hasKey)
         assertTrue(desk.newKey)
         assertTrue(account.door is Door.Out)
-        desk.startOver()
+        desk.startOver(keys)
         assertFalse(desk.hasKey)
         assertTrue(desk.form)
         assertFalse(desk.newKey)
@@ -998,7 +1037,7 @@ class SignUpTest {
         assertFalse(desk.newKey)
         assertNull(desk.trouble)
         assertEquals(com.example.erp.core.Welcome.RequestAccess, front())
-        desk.startOver()
+        desk.startOver(keys)
         assertTrue("and the form opens", desk.form)
     }
 
@@ -1222,7 +1261,7 @@ class SignUpTest {
         assertFalse(desk.photosWaiting)
         // After the cue's end the waiting photos go.
         statusState = "face_needed"
-        desk.startOver()
+        desk.startOver(keys)
         rekeyed()
         faceRoute = { Answer(502, "<html>") }
         desk.faceCheck()
@@ -1300,7 +1339,7 @@ class SignUpTest {
         statusState = "expired"
         desk.poll(keys)
         assertTrue(desk.record!!.state.closed)
-        desk.startOver()
+        desk.startOver(keys)
         assertNotNull(desk.rekeyForm)
         assertFalse(desk.form)
         assertNull(desk.record)

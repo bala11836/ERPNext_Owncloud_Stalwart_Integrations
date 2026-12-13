@@ -182,7 +182,7 @@ sealed interface LateAnswer {
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered. The server removes a person's old key for a new one only in a re-key (contract 5.7 and 9; not built in the app yet): a first enrolment for a person who has an enrolled key is refused there (`already-enrolled`) |
  * | PK34 | a sign-in's counter (the owner's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
- * | PK35 | sign a `signed` document for one of its fixed purposes (the signed check-in of P172, a boundary, and the four late-save signatures of BG-6) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, the owner 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
+ * | PK35 | sign a `signed` document for one of its fixed purposes (the signed check-in of P172, a boundary, and the four late-save signatures of BG-6) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, the owner 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key, or (b109) not the one the sign-up names as this person's enrolled key: Gone, no fingerprint asked; cancelled: nothing signed |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -194,11 +194,17 @@ class AppKey internal constructor(
     context: Context,
     private val chip: KeyChip,
     private val lockReady: () -> Boolean,
+    /**
+     * b109: the credential ID of the key this phone's sign-up says is the person's and enrolled (`SignupStore`), or
+     * null. [sign] and [arm] use only that record; any other confirmed record answers Gone, with no fingerprint asked.
+     */
+    private val owner: () -> ByteArray?,
     private val scope: () -> KeyScope? = { AppKey.scope() },
     private val now: () -> Long = System::currentTimeMillis,
     records: SharedPreferences? = null,
 ) {
-    constructor(context: Context) : this(context, KeystoreChip(context), { PhoneLock.hasKey(context) })
+    /** [owner] as above; left out (the wipe, the QR route's sign-ins): nothing is signed by [sign] or [arm]. */
+    constructor(context: Context, owner: () -> ByteArray? = { null }) : this(context, KeystoreChip(context), { PhoneLock.hasKey(context) }, owner)
 
     private val app = context.applicationContext
     private val records = records ?: app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -319,16 +325,15 @@ class AppKey internal constructor(
         }
     }
 
-    /** The confirmed key's signer, as [sign] chooses it: Done, Gone (none, or destroyed), or Trouble. */
+    /**
+     * The confirmed key's signer, as [sign] chooses it: Done, Gone (none, destroyed, or b109: not the [owner]'s, so a
+     * record the sign-up does not name as this person's enrolled key never signs), or Trouble.
+     */
     private fun chosenSigner(): KeyOutcome<Signature> {
         val rp = scope()?.rpId ?: return KeyOutcome.Trouble(WRONG_SERVICE)
         if (!lockReady()) return KeyOutcome.Trouble(NO_LOCK)
-        val held = stored().filter { !it.damaged && !it.fresh && it.rpId == rp }
-        val record = when {
-            held.isEmpty() -> return KeyOutcome.Gone
-            held.size > 1 -> return KeyOutcome.Trouble(MANY)
-            else -> held.single()
-        }
+        val mine = owner() ?: return KeyOutcome.Gone
+        val record = stored().firstOrNull { !it.damaged && !it.fresh && it.rpId == rp && it.credentialId.contentEquals(mine) } ?: return KeyOutcome.Gone
         val signer = try {
             chip.signer(PREFIX + record.name)
         } catch (e: KeyPermanentlyInvalidatedException) {
@@ -452,6 +457,15 @@ class AppKey internal constructor(
         val older = held.filter { it.damaged || (it !== key && it.rpId == key.rpId && it.userHandle.contentEquals(key.userHandle)) }
         if (!older.all { forgetOne(it.name) }) return false
         return records.edit().putString(key.name, key.rpId + " " + WebAuthn.b64url(key.userHandle)).commit()
+    }
+
+    /**
+     * b109: the sign-up gave up the key [credentialId] (a new key asked for, or the service no longer takes it): its
+     * record and chip key go, confirmed or not. False when no such record is here or it could not be removed.
+     */
+    fun giveUp(credentialId: ByteArray): Boolean {
+        val key = stored().firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return false
+        return forgetOne(key.name)
     }
 
     /**

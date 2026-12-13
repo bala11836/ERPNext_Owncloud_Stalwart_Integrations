@@ -509,14 +509,25 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
             val now = draft.form ?: LeaveForm(from = today, to = today)
             // Sent without an answer (also before the app was stopped): only the same request again, or discarded.
             // Moved into the outbox meanwhile (by itself): it sends by itself; nothing to try again or discard here.
-            if (draft.unanswered && server.keptAlready(draft.requestId)) Page(back, "Ask for leave") {
-                Notice(StatusKind.WAIT, Outbox.KEPT)
-                OutlineButton("Back to HR", back)
+            if (draft.unanswered && server.keptAlready(draft.requestId)) {
+                // The outbox holds it now: this phone's draft is done with (a new request gets a new ID).
+                val done = { draft.sent(); back() }
+                Page(done, "Ask for leave") {
+                    Notice(StatusKind.WAIT, Outbox.KEPT)
+                    OutlineButton("Back to HR", done)
+                }
             }
             else if (draft.unanswered) UnansweredView(facts, today, now, trouble, sending, asking, fingerprint, onBack = back, onRetry = { send(now) }, onDiscard = {
-                draft.discard()
-                server.forgetUnsent()
-                back()
+                // Taken by the outbox meanwhile (its own thread): it sends by itself; never discarded from here.
+                if (server.keptAlready(draft.requestId)) {
+                    draft.sent()
+                    result = LeaveAnswer(true, Outbox.KEPT, kept = true)
+                    page = HrPage.RESULT
+                } else {
+                    draft.discard()
+                    server.forgetUnsent()
+                    back()
+                }
             })
             else LeaveFormView(facts, today, now, trouble, sending, asking, fingerprint, onForm = { if (!sending) draft.form = it }, onBack = back, onSend = { send(now) }, workFromHome = true)
         }

@@ -82,8 +82,6 @@ class ServerInboxTest {
     private var held: ((Boolean, String?) -> Unit)? = null
     private var webOpened = 0
 
-    @Volatile
-    private var browser = true
     private val opened = mutableListOf<WaitingItem>()
 
     private class Call(val method: String, val args: Map<String, String?>)
@@ -195,9 +193,22 @@ class ServerInboxTest {
                 "outside_fence": 1, "checkout_only": false, "can_confirm": true, "revision": 2},
                 {"name": "FAE-10", "employee": "E10", "employee_name": "My Own Day", "site": "SITE-A", "state": "Submitted", "check_in_time": "2026-12-01 07:30:00",
                 "outside_fence": 1, "checkout_only": false, "can_confirm": false, "revision": 1}]"""))
+            // R8: team requests (null: a server without the call, 404: none).
+            com.example.erp.core.TeamDecisions.LIST -> teamReply ?: Reply.Answer(404)
             else -> Reply.Answer(404)
         }
     }
+
+    /** R8: `team_requests`' answer; null: 404. */
+    @Volatile
+    private var teamReply: Reply? = null
+
+    private fun teamRows(canDecide: Boolean) = Reply.Answer(200, fields = mapOf("value" to """[{"name": "FTR-1", "site": "SITE-A", "employee": "EMP-12", "employee_name": "Worker Twelve",
+        "department": "Civil", "kind": "Change", "new_department": null, "current_supervisor": "old@example.com", "current_supervisor_name": "Old Lead",
+        "new_supervisor": "new@example.com", "new_supervisor_name": "New Lead", "new_supervisor_role_word": "Supervisor", "machine_required": 0, "state": "Pending",
+        "remarks": "", "requested_by": "hr@example.com", "requested_by_name": "Hema", "requested_at": "2026-12-01 07:00:00", "revision": 3, "version": 3, "can_decide": $canDecide},
+        {"name": "FTR-2", "site": "SITE-A", "employee": "EMP-13", "employee_name": "Worker Thirteen", "kind": "Setup", "machine_required": 0, "state": "Pending",
+        "requested_at": "2026-12-01 07:10:00", "version": 1, "can_decide": false}]"""))
 
     /** Set: the server's answer to a decision waits until the test opens it. */
     @Volatile
@@ -291,7 +302,7 @@ class ServerInboxTest {
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
                     AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
@@ -329,6 +340,80 @@ class ServerInboxTest {
         tap("Read it again")
         waitFor("could not be read again")
         absent("No other requests")
+    }
+
+    /** R8: a team request this person decides is in Inbox, read again on its own page and decided with the fingerprint. */
+    @Test
+    fun r8_aTeamRequestIsDecidedInTheApp_signed_withItsVersion() {
+        teamReply = teamRows(canDecide = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        absent("Worker Thirteen")
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("Team change to decide")
+        shown("Worker Twelve")
+        shown("Now in the team of: Old Lead")
+        shown("New team lead: New Lead (Supervisor)")
+        waitFor("Site: Site A")
+        absent("web")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("Approved. The worker's team is set now")
+        assertEquals(com.example.erp.core.TeamDecisions.DECIDE, sent[0].method)
+        assertEquals("FTR-1", sent[0].args["name"])
+        assertEquals("Approve", sent[0].args["decision"])
+        assertEquals("3", sent[0].args["version"])
+        assertEquals("Approve team change: Worker Twelve, Site A, new team lead New Lead (Supervisor)", signed.last())
+    }
+
+    /** R8 (T4): read again on its page, the server gives no decision now: plain words and Read it again, never the web. */
+    @Test
+    fun r8_aTeamRequestNoLongerMineSaysSoAndReadsAgain() {
+        teamReply = teamRows(canDecide = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        teamReply = teamRows(canDecide = false)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor(com.example.erp.core.TeamDecisions.NOTHING_FOR_YOU)
+        absent("web")
+        absent("with your fingerprint")
+        val before = read.count { it.method == com.example.erp.core.TeamDecisions.LIST }
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.TeamDecisions.LIST } > before }
+        assertEquals(0, sent.size)
+    }
+
+    /** R8 (T2, W1): team requests that cannot be read make the list unreadable, never shorter. */
+    @Test
+    fun r8_unreadableTeamRequestsMakeTheListUnreadable() {
+        teamReply = Reply.Answer(200, fields = mapOf("value" to "not a list"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Nothing could be read")
+        absent("Attendance to approve")
+    }
+
+    /** R10: an entry the server gives this person no decision on: plain words and Read it again (a fresh `entry`), never the web. */
+    @Test
+    fun r10_noButtonsMeansPlainWordsAndAFreshRead() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "approval", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to approve")
+        tap("Attendance to approve")
+        waitFor(Approvals.NOTHING_FOR_YOU)
+        absent("on the web")
+        val before = read.count { it.method == Approvals.ENTRY }
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.ENTRY } > before }
+        waitFor(Approvals.NOTHING_FOR_YOU)
     }
 
     /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
@@ -776,7 +861,7 @@ class ServerInboxTest {
         assertTrue(opened.isEmpty())
     }
 
-    /** AD3: without the tool it stays in Inbox and says to open it on the web, as before. */
+    /** AD3: without the tool it stays in Inbox and says so in plain words; never the web (MD, 13 Dec). */
     @Test
     fun ad3_withoutTheToolAnAttendanceExceptionStaysInInbox() {
         exceptionWaits = true
@@ -784,7 +869,8 @@ class ServerInboxTest {
         goTo = Place.INBOX
         waitFor("Attendance exception to review")
         tap("Attendance exception to review")
-        waitFor("The app cannot open an attendance exception yet. Open it on the web.")
+        waitFor("An attendance exception cannot be decided in the app yet. It stays in your list")
+        absent("web")
     }
 
     /** P184: a number check's alert or row opens the Verify my number tool, whose list has the person; never the browser. */
@@ -820,30 +906,26 @@ class ServerInboxTest {
     }
 
     @Test
-    fun w3_o1_aKindTheServerCannotOpenShowsWhatIsKnownAndOpensItselfOnTheWeb() {
+    fun w3_aKindTheAppCannotOpenShowsWhatIsKnown_neverTheWeb() {
         // A task (a payment opens on the phone since P118: ServerApprovalsTest).
         listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(payment, "approval", "Team Task", "TASK-0001", "task") + "]"))
         show()
         tapAlert(payment, About.TASK)
         // b78: the item's own sentence, not its heading, which the list's row has too: the item is open before anything is judged.
-        waitFor("The app cannot open a task approval yet. Open it on the web.")
+        waitFor("A task approval cannot be decided in the app yet. It stays in your list")
         compose.waitForIdle()
         // Walk R1: what it is in plain words; never the bare record name.
         shown("Task to approve")
         absent("TASK-0001")
         absent("with your fingerprint")
-        tap("Open it on the web")
-        compose.waitForIdle()
-        // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).
-        assertEquals(listOf("TASK-0001"), opened.map { it.name })
+        // MD, 13 Dec: no web pointer; Back to the list.
+        absent("web")
+        assertTrue(opened.isEmpty())
         assertEquals(0, webOpened)
         // Nothing of it was read on the phone.
         assertTrue(read.none { it.method == Approvals.ENTRY || it.method == com.example.erp.core.OtherApprovals.ONE })
-        // No browser takes it: said, never nothing (second review S3).
-        absent(NO_BROWSER)
-        browser = false
-        tap("Open it on the web")
-        shown(NO_BROWSER)
+        tap("Back to the list")
+        waitFor("Waiting for me")
     }
 
     @Test
@@ -1078,8 +1160,8 @@ class ServerInboxTest {
         shown("Attendance to verify")
         tapSignal(signal("returned", back, "needs" to "decide", "about" to "attendance"))
         waitFor(Approvals.RETURNED_HEADING)
-        shown("correct it on the web")
-        shown("Open it on the web")
+        shown(Approvals.RETURNED_OLD)
+        absent("web")
         phoneBack()
         tapSignal(signal("reminder", null, "count" to "3", "oldest_hours" to "8"))
         waitFor("Waiting for me")

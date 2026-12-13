@@ -26,6 +26,7 @@ package com.example.erp.core
  * |     |                                                         | never counted as refused or approved; the zone words only     |
  * |     |                                                         | for `review_one_by_one`                                       |
  * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
+ * | S15 | a full answer ([MOST] rows; R14)                        | [MORE_WAIT] above the sheet; after deciding, read it again    |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -66,6 +67,15 @@ object SheetReview {
     const val NOT_TOLD = "No answer came for this one, so the app cannot tell whether it was approved. Read the sheet again."
     const val ON_ITS_OWN = "Approve this one on its own: it is outside every zone of the site."
     const val ON_ITS_OWN_PLAIN = "Approve this one on its own."
+
+    /**
+     * S15 (R14, MD 13 Dec: never "open it on the web"): `approvals` answers at most [MOST] and has no paging, so a full
+     * answer may not be the whole sheet. Every entry shown is decided as shown; the rest come with the next reading.
+     */
+    const val MORE_WAIT = "More entries may wait at this site: the company system sends 200 at a time. Decide these, then read the sheet again for the rest."
+
+    /** S15: the answer was full, so more may wait. */
+    fun mayHaveMore(rows: List<Row>): Boolean = rows.size >= MOST
 
     /**
      * S1: `approvals`' rows; null when the answer or any row cannot be read. [zones] false (a known server without S8,

@@ -49,8 +49,8 @@ object SignedDecision {
 
     /**
      * SD1: every verify, approve and pay the app calls (API.md "Refusals of every verify, approve and pay"; the zone
-     * decisions of S8; the admin's changes from the phone, AdminPhone.CHANGES, and the receiver changes, which the server guards as approvals, b113). `team_request_decide` has no screen
-     * yet; listed so it is signed the day it gets one.
+     * decisions of S8; the admin's changes from the phone, AdminPhone.CHANGES, and the receiver changes, which the
+     * server guards as approvals, b113). `team_request_decide`: the team request page (R8, core `TeamDecisions`).
      */
     val METHODS: Set<String> = setOf(
         Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM, SheetReview.METHOD, Exceptions.REVIEW, HR + "team_request_decide",

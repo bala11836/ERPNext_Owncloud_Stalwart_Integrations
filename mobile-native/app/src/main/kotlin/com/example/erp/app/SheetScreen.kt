@@ -195,6 +195,8 @@ private fun Sheet(
     val warned = SheetReview.oneByOne(rows, sites)
     val others = rows.filter { it !in clean && it !in warned }
     Text(Inbox.short(site.label), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+    // S15 (R14): a full answer may not be the whole sheet: said, never a web pointer.
+    if (SheetReview.mayHaveMore(rows)) Notice(StatusKind.INFO, SheetReview.MORE_WAIT)
     if (clean.isEmpty() && warned.isEmpty()) {
         Notice(StatusKind.OK, "Nothing at this site waits for your approval.")
         return

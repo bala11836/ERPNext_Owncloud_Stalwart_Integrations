@@ -269,7 +269,11 @@ fun SignupRequestPage(
                     // SD13 (cleanup 3.62 a): the outbox still keeps this request's signed decision: said so, no decision.
                     val held = heldDecision(setOf(SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY, SignupChecks.REKEY_UNDO), name)
                     val choices = if (held) emptyList() else SignupChecks.choices(current)
-                    if (held) Notice(StatusKind.WAIT, if ("undo" in current.actions) SignupChecks.UNDO_KEPT else SignedDecision.KEPT) else if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
+                    if (held) Notice(StatusKind.WAIT, if ("undo" in current.actions) SignupChecks.UNDO_KEPT else SignedDecision.KEPT) else if (choices.isEmpty()) {
+                        // R16: the server's actions only; none now: plain words and a fresh read, never the web.
+                        Notice(StatusKind.INFO, SignupChecks.NOTHING_FOR_YOU)
+                        MainButton("Read it again", { readAgain++ })
+                    }
                     // P5: a refusal is said right above the decisions; the item stays open.
                     trouble?.let { RefusalNotice(it) }
                     if (busy) Status(StatusKind.WAIT, "Sending. Wait for the answer.")

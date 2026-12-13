@@ -872,7 +872,6 @@ class MainActivity : FragmentActivity() {
                     onSettingsStale = { starting { account.start() } },
                     onSignOut = if (now is Door.In) ::signOut else null,
                     onOpenWeb = if (account.config.ready) ({ openWeb() }) else null,
-                    onOpenItem = if (account.config.ready) ({ item -> openWeb(com.example.erp.core.Approvals.webAddress(account.config.server, item)) }) else null,
                 )
             }
         }

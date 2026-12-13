@@ -26,6 +26,14 @@ A request is answered only when all of these hold:
     POST /web/downloads/ID/saved      the Desk saved it to Drive
     POST /web/delete-unsaved          the person chose to delete what is not saved
     POST /web/end                     the Desk's sign-out: everything is wiped
+
+P236 (Work and Personal; thinclient-profile-ctl):
+    GET  /choose?profile=work|personal   the start page's buttons (a page opened from a file: no Origin, no token; the
+                                      Host and the kiosk user are checked): the choice is noted, then a redirect to the
+                                      Desk
+    GET  /session/status              {available, device, tz, chosen, offered, current, next_id}
+    POST /session/begin               {"session_id", "ticket", "profile", "user"}: the ERP's ticket for the session
+    POST /session/end                 {"reason": "sign-out"}: the Desk's sign-out ends the Work session
 Errors are {"error": code, "message": text}. Written with AI assistance (Claude).
 """
 import hmac
@@ -45,6 +53,7 @@ ORIGIN_FILE = os.environ.get('THINCLIENT_DESK_ORIGIN_FILE', '/etc/thinclient/des
 PROC_TCP = os.environ.get('THINCLIENT_PROC_TCP', '/proc/net/tcp')
 PORT = int(os.environ.get('THINCLIENT_WEB_PORT', str(tcweb.PORT)))
 TOKEN_HEADER = 'X-Thinclient-Web-Token'
+PROFILE_SOCK = os.environ.get('THINCLIENT_PROFILE_SOCK', os.path.join(tcweb.RUN, 'profile-ctl.sock'))
 
 
 def desk_origin():
@@ -70,6 +79,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = 'thinclient-web-helper'
     protocol_version = 'HTTP/1.1'
     ctl = None                  # the control socket's client (tcweb.Client; the tests give their own)
+    profile = None              # P236: thinclient-profile-ctl's socket (tcweb.Client)
     peer_uid = staticmethod(peer_uid)
     token_path = None
 
@@ -104,6 +114,14 @@ class Handler(BaseHTTPRequestHandler):
         self._json(exc.status, exc.body())
 
     # ---------- who is asking ----------
+
+    def _check_local(self):
+        """P236's /choose: a navigation from the start page (a file, so no Origin and no token): only the Host and the
+        kiosk user. It can only note Work or Personal and open the Desk."""
+        if self.headers.get('Host') != f'127.0.0.1:{self.server.server_address[1]}':
+            raise CtlError('not-allowed', 'wrong host', 403)
+        if self.peer_uid(self.client_address, self.server.server_address[1]) != own_uid():
+            raise CtlError('not-allowed', 'only the kiosk browser may ask', 403)
 
     def _check(self, preflight=False):
         if self.headers.get('Host') != f'127.0.0.1:{self.server.server_address[1]}':
@@ -154,9 +172,21 @@ class Handler(BaseHTTPRequestHandler):
         self._send(204)
 
     def do_GET(self):
+        split = urlsplit(self.path)
+        if split.path == '/choose':
+            return self._choose(split)
         try:
             self._check()
             path = urlsplit(self.path).path
+            if path == '/session/status':
+                try:
+                    answer, _ = self.profile.call('status')
+                except CtlError as exc:
+                    if exc.code != 'not-running':
+                        raise
+                    return self._json(200, {'available': False})
+                return self._json(200, {k: answer.get(k) for k in ('available', 'device', 'tz', 'chosen', 'offered',
+                                                                    'current', 'next_id')})
             if path == '/web/status':
                 answer, _ = self.ctl.call('status')
                 return self._json(200, {k: answer.get(k) for k in ('available', 'open', 'shown', 'sites', 'unsaved',
@@ -184,6 +214,25 @@ class Handler(BaseHTTPRequestHandler):
             raise CtlError('unknown', 'unknown request', 404)
         except CtlError as exc:
             return self._error(exc)
+
+    def _choose(self, split):
+        try:
+            self._check_local()
+            profile = (parse_qs(split.query).get('profile') or [''])[0]
+            if profile not in ('work', 'personal'):
+                raise CtlError('bad-request', 'profile must be work or personal', 400)
+            answer, _ = self.profile.call('choose', {'profile': profile})
+            target = answer.get('next') or ''
+            if not target.startswith('https://'):
+                raise CtlError('not-available', 'no Desk address yet', 409)
+        except CtlError as exc:
+            return self._error(exc)
+        self.send_response(303)
+        self.send_header('Location', target)
+        self.send_header('Content-Length', '0')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        return None
 
     def do_POST(self):
         try:
@@ -213,6 +262,15 @@ class Handler(BaseHTTPRequestHandler):
                     args['top'] = top
                 answer, _ = self.ctl.call('show', args)
                 return self._json(200, {'open': True})
+            if path == '/session/begin':
+                data = self._body_json()
+                args = {k: data.get(k) for k in ('session_id', 'ticket', 'profile', 'user')}
+                answer, _ = self.profile.call('begin', args)
+                return self._json(200, {k: answer.get(k) for k in ('session_id', 'profile')})
+            if path == '/session/end':
+                data = self._body_json()
+                answer, _ = self.profile.call('end', {'reason': data.get('reason') or 'sign-out'})
+                return self._json(200, {'ended': bool(answer.get('ended'))})
             self._body_json()   # read and drop any body, so the connection can be reused
             if len(parts) == 5 and parts[:3] == ['', 'web', 'downloads'] and parts[3] and parts[4] == 'saved':
                 answer, _ = self.ctl.call('saved', {'id': parts[3]})
@@ -233,6 +291,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     Handler.ctl = tcweb.Client()
+    Handler.profile = tcweb.Client(PROFILE_SOCK)
     server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     server.daemon_threads = True
     try:

@@ -1,0 +1,635 @@
+#!/usr/bin/python3
+"""Work and Personal on the thin client (P236; owner, 13 December 2026), the root service.
+
+The start screen offers Work (the Desk, as before) and, when the company offers it here and now, Personal: a full,
+sealed Chromium for the person's own use. This service owns:
+
+- the offer: every minute it asks the company's ERP whether Personal is offered on this thin client now (the company's
+  switch, the site, the hours), and tells the start page (a small sign file next to it);
+- the choice the start page made (Work or Personal), until the Desk has used it;
+- the session log, for both profiles (tcsession): the Desk hands over a ticket the ERP signed for the signed-in person,
+  and from then on this service writes the session's start, a beat every five minutes, and its end with the reason
+  (sign-out, idle, restart, short-session, restricted-hours, unknown), queued and sent again until the ERP has it;
+- the personal session: its folder in memory (/run/thinclient-personal/session: profile, extensions, downloads), its
+  firewall rule (the internet only), its DNS filter, its Chromium policy, its own Wayland socket with a security
+  context, its workspace and its "Personal" bar; the end at "End Personal" on the bar, its last window closed, idle
+  (the ERP's idle_minutes), the start of restricted hours (a warning five minutes before), the end of a short session
+  during restricted hours (a warning one minute before), and every restart; after the
+  wipe no process of the personal user is left and the kiosk starts again on the start screen.
+
+Nothing about what the person does is recorded: no sites, no titles, nothing typed. Only who, which thin client,
+which profile, and when.
+
+It listens on /run/thinclient/profile-ctl.sock for the kiosk user and root (peer credentials). The Desk reaches it
+through thinclient-web-helper (127.0.0.1:8768), the "Personal" bar directly.
+
+    thinclient-profile-ctl serve          the service
+    thinclient-profile-ctl kiosk-start    at every kiosk start (root): open sessions end as "restart", Personal is wiped
+    thinclient-profile-ctl stop           at shutdown (root): the same, and one more try to send the log
+    thinclient-profile-ctl seat idle SECONDS | seat active    swayidle's hooks
+    thinclient-profile-ctl call VERB [JSON]   one request
+
+Written with AI assistance (Claude).
+"""
+import glob
+import json
+import os
+import shutil
+import socket
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+sys.dont_write_bytecode = True
+import tcpersonal  # noqa: E402
+import tcsession  # noqa: E402
+import tcsettings  # noqa: E402
+import tcweb  # noqa: E402
+import tcwindow  # noqa: E402
+from tcweb import CtlError  # noqa: E402
+
+SOCK = os.environ.get('THINCLIENT_PROFILE_SOCK', os.path.join(tcweb.RUN, 'profile-ctl.sock'))
+BASE = os.environ.get('THINCLIENT_PERSONAL_BASE', '/run/thinclient-personal')
+SESSION = os.path.join(BASE, 'session')
+COMPANY_NAMES = os.path.join(BASE, 'company-names')
+SETTINGS = os.environ.get('THINCLIENT_PERSONAL_SETTINGS', tcpersonal.ETC + '/personal.json')
+POLICY_EXTRA = os.environ.get('THINCLIENT_PERSONAL_POLICY_D', tcpersonal.ETC + '/policy.d')
+COMPANY_HOSTS = os.environ.get('THINCLIENT_PERSONAL_COMPANY_HOSTS', tcpersonal.ETC + '/company-hosts')
+DESK_URL = os.environ.get('THINCLIENT_DESK_URL_FILE', '/etc/thinclient/desk-url')
+SETTINGS_SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
+KIOSK_FLAGS = os.environ.get('THINCLIENT_BROWSER_FLAGS', '/etc/thinclient/browser-flags')
+OFFER_SIGN = os.path.join(os.environ.get('THINCLIENT_PAGES', tcsettings.PAGES_DIR), 'personal-offered.js')
+BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
+UNIT, DNS_UNIT, KIOSK_UNIT = 'thinclient-personal.service', 'thinclient-personal-dns.service', 'thinclient-kiosk.service'
+KIOSK_USER = 'kiosk'
+ROOT_ONLY = {'kiosk-start', 'stop'}
+TICK_SECONDS = 5
+OFFER_SECONDS = 60
+IDLE_DEFAULT, IDLE_RANGE = 10, (2, 60)       # the ERP's idle_minutes, kept within its range here too
+SEAT_SECONDS_MAX = 600
+RESTART_AFTER_SIGNOUT = 8      # seconds: the Desk's sign-out request goes first, then the start screen comes back
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def personal_settings(path=SETTINGS):
+    out = dict(tcsettings.DEFAULTS['personal'])
+    try:
+        with open(path, encoding='utf-8') as handle:
+            data = json.load(handle)
+        if isinstance(data, dict):
+            out.update({k: v for k, v in data.items() if k in out})
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def kiosk_look(path=KIOSK_FLAGS):
+    """The language and display scale the kiosk uses (its flags, from the signed settings), for the personal browser."""
+    out = {'language': tcsettings.DEFAULTS['language'], 'display_scale': tcsettings.DEFAULTS['display_scale']}
+    try:
+        words = open(path, encoding='utf-8').read().split()
+    except OSError:
+        return out
+    for w in words:
+        w = w.strip("'")
+        if w.startswith('--lang=') and tcsettings.LANGUAGE.match(w[7:]):
+            out['language'] = w[7:]
+        elif w.startswith('--force-device-scale-factor='):
+            try:
+                scale = float(w.split('=', 1)[1])
+                if 0.5 <= scale <= 3.0:
+                    out['display_scale'] = scale
+            except ValueError:
+                pass
+    return out
+
+
+def clamp_idle(value):
+    if isinstance(value, bool) or not isinstance(value, int):
+        return IDLE_DEFAULT
+    return max(IDLE_RANGE[0], min(IDLE_RANGE[1], value))
+
+
+class System:
+    """What only root does, in one place (a fake stands in for it in the tests)."""
+
+    def __init__(self):
+        import pwd
+        self.personal = pwd.getpwnam(tcpersonal.USER)
+        self.kiosk = pwd.getpwnam(KIOSK_USER)
+
+    def run(self, command, data=None, ok=(0,)):
+        done = subprocess.run(command, input=data, capture_output=True, text=True)
+        if done.returncode not in ok:
+            log(f"{' '.join(command[:3])}: exit {done.returncode} {(done.stderr or '').strip()[:200]}")
+        return done.returncode in ok
+
+    def mount_tmpfs(self, path, size_mb, uid=0, gid=0, mode='0755'):
+        os.makedirs(path, exist_ok=True)
+        return self.run(['mount', '-t', 'tmpfs', '-o',
+                         f'size={int(size_mb)}m,mode={mode},uid={uid},gid={gid},nosuid,nodev', 'tmpfs', path])
+
+    def umount(self, path):
+        if os.path.ismount(path) and not self.run(['umount', path]):
+            self.run(['umount', '-l', path])
+
+    def start(self, unit):
+        return self.run(['systemctl', 'start', unit])
+
+    def stop(self, unit):
+        self.run(['systemctl', 'stop', unit])
+
+    def active(self, unit):
+        return subprocess.run(['systemctl', 'is-active', '--quiet', unit]).returncode == 0
+
+    def kill_user(self):
+        return self.run(['pkill', '-KILL', '-U', str(self.personal.pw_uid)], ok=(0, 1))
+
+    def user_processes(self):
+        done = subprocess.run(['pgrep', '-U', str(self.personal.pw_uid)], capture_output=True, text=True)
+        return [p for p in done.stdout.split() if p.isdigit()]
+
+    def firewall(self, ports, v4, v6):
+        return self.run(['nft', '-f', '-'], data=tcpersonal.firewall_rules(self.personal.pw_uid, ports, v4, v6))
+
+    def unfirewall(self):
+        return self.run(['nft', 'delete', 'table', 'inet', tcpersonal.TABLE], ok=(0, 1))
+
+    def resolve(self, hosts):
+        out = []
+        for host in hosts:
+            try:
+                out += [a[4][0] for a in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)]
+            except (OSError, UnicodeError):
+                pass
+        return out
+
+    def restart_kiosk(self, delay=0):
+        if delay:
+            threading.Timer(delay, lambda: self.run(['systemctl', 'restart', '--no-block', KIOSK_UNIT])).start()
+        else:
+            self.run(['systemctl', 'restart', '--no-block', KIOSK_UNIT])
+
+
+class Ctl:
+    def __init__(self, system, window, sessions, clock=time.time, post=None, offer=None, base=BASE,
+                 settings_path=SETTINGS, company_path=COMPANY_HOSTS, offer_sign=OFFER_SIGN, device=None, zone=None):
+        self.system, self.window, self.log_, self.clock = system, window, sessions, clock
+        self.post = post or (lambda event: tcsession.post_event(tcsession.desk_origin(), event))
+        self.get_offer = offer or (lambda: tcsession.get_offer(tcsession.desk_origin(), self.device, self.zone))
+        self.base, self.session = base, os.path.join(base, 'session')
+        self.settings_path, self.company_path, self.offer_sign = settings_path, company_path, offer_sign
+        self.device = device or tcsession.device_name(tcsession.hostname_prefix())
+        self.zone = zone or tcsession.timezone()
+        self.lock = threading.RLock()
+        self.chosen = 'work'
+        self.offered = {'personal': False, 'until': None}
+        self.next_send, self.send_failures = 0, 0
+        self.seat_idle, self.last_input = False, clock()
+        self.personal = None        # {'sid', 'ends_at', 'end_reason', 'warn', 'idle', 'warned', 'sandbox'}
+        self.next_id = tcsession.new_id()
+        # sending the log happens beside the request that caused it (the tests run it at once)
+        self.spawn = lambda call: threading.Thread(target=call, daemon=True).start()
+
+    # ---------- the offer ----------
+
+    def refresh_offer(self):
+        offer = self.get_offer()
+        with self.lock:
+            self.offered = offer
+            self._write_sign(offer['personal'])
+        return offer
+
+    def _write_sign(self, on):
+        """The start page's sign: the file is there while Personal is offered (a page opened from a file can only
+        load a script to learn something)."""
+        try:
+            if on:
+                os.makedirs(os.path.dirname(self.offer_sign), exist_ok=True)
+                with open(self.offer_sign + '.new', 'w', encoding='utf-8') as handle:
+                    handle.write('window.TC_PERSONAL = true;\n')
+                os.chmod(self.offer_sign + '.new', 0o644)
+                os.replace(self.offer_sign + '.new', self.offer_sign)
+            elif os.path.exists(self.offer_sign):
+                os.unlink(self.offer_sign)
+        except OSError as exc:
+            log(f'the start page sign: {exc.__class__.__name__}')
+
+    def offered_now(self):
+        until = self.offered.get('until')
+        return bool(self.offered.get('personal')) and (until is None or self.clock() < until)
+
+    # ---------- status and choice ----------
+
+    def status(self):
+        with self.lock:
+            sid, entry = self.log_.current()
+            current = {'session_id': sid, 'profile': entry['profile'], 'user': entry.get('user', '')} if sid else None
+            return {'available': True, 'device': self.device, 'tz': self.zone, 'chosen': self.chosen,
+                    'offered': self.offered_now(), 'current': current, 'next_id': self.next_id,
+                    'personal': self._personal_state()}
+
+    def _personal_state(self):
+        if not self.personal:
+            return None
+        ends_at = self.personal['ends_at']
+        left = None if ends_at is None else max(0, int(ends_at - self.clock()))
+        return {'ends_at': ends_at, 'warning': left is not None and left <= self.personal['warn'], 'left': left,
+                'reason': self.personal['end_reason']}
+
+    def choose(self, profile):
+        if profile not in tcsession.PROFILES:
+            raise CtlError('bad-request', 'profile must be work or personal', 400)
+        with self.lock:
+            self.chosen = 'personal' if profile == 'personal' and self.offered_now() else 'work'
+            return {'chosen': self.chosen, 'next': tcsettings.desk_start_url(self._desk_url())}
+
+    def _desk_url(self):
+        try:
+            with open(DESK_URL, encoding='utf-8') as handle:
+                return handle.read().strip()
+        except OSError:
+            return ''
+
+    # ---------- sessions ----------
+
+    def begin(self, sid, ticket, profile, user=''):
+        """The Desk handed over a ticket for this session (the person signed in). Work: the session is logged from
+        now. Personal: the ERP's answer to the start says what applies (idle time, hours, extensions); then the
+        personal browser starts."""
+        if not isinstance(sid, str) or not tcsession.SESSION_ID.match(sid):
+            raise CtlError('bad-request', 'session_id: 32 lower-case hex digits', 400)
+        if not isinstance(ticket, str) or not tcsession.TICKET.match(ticket):
+            raise CtlError('bad-request', 'not a ticket', 400)
+        if profile not in tcsession.PROFILES:
+            raise CtlError('bad-request', 'profile must be work or personal', 400)
+        user = user if isinstance(user, str) and len(user) <= 140 else ''
+        with self.lock:
+            if sid in self.log_.open:
+                return {'session_id': sid, 'profile': self.log_.open[sid]['profile']}
+            if profile == 'personal':
+                return self._begin_personal(sid, ticket, user)
+            for other in list(self.log_.open):      # a session nobody signed out of (the Desk ended elsewhere)
+                self.log_.end(other, 'unknown')
+            self.log_.begin(sid, ticket, 'work', user)
+            self.next_id = tcsession.new_id()
+            self.chosen = 'work'
+            self.next_send = 0
+        self.spawn(self.send)
+        return {'session_id': sid, 'profile': 'work'}
+
+    def _begin_personal(self, sid, ticket, user):
+        if not self.offered_now():
+            self.refresh_offer()
+            if not self.offered_now():
+                raise CtlError('not-offered', 'Personal is not offered on this computer now', 409)
+        if self.personal:
+            raise CtlError('busy', 'a personal session is already open', 409)
+        if not getattr(self.window, 'supports_web', False):
+            raise CtlError('not-available', 'this image cannot show the personal profile', 409)
+        for other in list(self.log_.open):
+            self.log_.end(other, 'unknown')
+        self.log_.begin(sid, ticket, 'personal', user)
+        self.next_id = tcsession.new_id()
+        self.chosen = 'work'
+        _sent, policies = self.log_.send(self.post)
+        policy = policies.get(sid)
+        if policy is None:
+            # The company's server did not take the start: Personal never opens without its word.
+            self.log_.end(sid, 'unknown')
+            raise CtlError('no-answer', "the company's server did not answer; try again", 503)
+        if policy.get('allowed') is False:
+            self.log_.end(sid, 'sign-out')
+            raise CtlError('not-allowed', 'Personal is not open to you here now', 403)
+        try:
+            self._prepare(sid, policy)
+        except CtlError:
+            self.log_.end(sid, 'unknown')
+            raise
+        return {'session_id': sid, 'profile': 'personal'}
+
+    def _prepare(self, sid, policy):
+        p = personal_settings(self.settings_path)
+        s = dict(kiosk_look(), personal=p)
+        sys_ = self.system
+        uid, gid = sys_.personal.pw_uid, sys_.personal.pw_gid
+        if not sys_.mount_tmpfs(self.session, p['session_mb']):
+            raise CtlError('failed', 'the personal folder could not be made', 500)
+        for sub, owner, mode in (('home', uid, 0o700), ('run', uid, 0o700), ('policy', 0, 0o755),
+                                 ('wayland', 0, 0o750)):
+            path = os.path.join(self.session, sub)
+            os.makedirs(path, exist_ok=True)
+            self._own(path, owner, gid if sub == 'wayland' else (gid if owner else 0), mode)
+        for sub in ('Downloads', '.run', '.wayland'):        # (.run and .wayland: where the unit mounts the two)
+            os.makedirs(os.path.join(self.session, 'home', sub), exist_ok=True)
+            self._own(os.path.join(self.session, 'home', sub), uid, gid, 0o700)
+        hosts = tcpersonal.company_hosts(self.company_path, self._settings_url())
+        self._write(os.path.join(self.base, 'company-names'), '\n'.join(hosts) + '\n')   # the DNS filter reads it
+        v4, v6 = tcpersonal.split_addresses(sys_.resolve(hosts))
+        policy_doc = tcpersonal.policy(s, policy, hosts)
+        self._write(os.path.join(self.session, 'policy', 'personal.json'), json.dumps(policy_doc, indent=2) + '\n')
+        for extra in sorted(glob.glob(os.path.join(POLICY_EXTRA, '*.json'))):     # the image's own extra policy
+            shutil.copyfile(extra, os.path.join(self.session, 'policy', os.path.basename(extra)))
+            os.chmod(os.path.join(self.session, 'policy', os.path.basename(extra)), 0o644)
+        self._write(os.path.join(self.session, 'env'),
+                    'TCPERSONAL_FLAGS=' + ' '.join(tcpersonal.flags(s)) + '\n')
+        if not sys_.firewall(p['ports'], v4, v6) or not sys_.start(DNS_UNIT):
+            self.wipe(None, restart=False)
+            raise CtlError('failed', 'the personal firewall or its name filter could not start', 500)
+        try:
+            sandbox = self.window.sandbox_socket(os.path.join(self.session, 'wayland', 'wayland-personal'), gid)
+        except tcwindow.NotAvailable as exc:
+            log(f'the personal window could not be prepared: {exc}')
+            self.wipe(None, restart=False)
+            raise CtlError('failed', 'the personal window could not be prepared', 500)
+        ends_at, reason, warn = tcpersonal.plan(policy)
+        self.personal = {'sid': sid, 'ends_at': ends_at, 'end_reason': reason, 'warn': warn or tcpersonal.WARN_SECONDS,
+                         'idle': clamp_idle(policy.get('idle_minutes')), 'warned': False, 'sandbox': sandbox,
+                         'running': False}
+        if not sys_.start(UNIT):
+            self.wipe(None, restart=False)
+            raise CtlError('failed', 'the personal browser did not start', 500)
+        self.personal['running'] = True
+        self.last_input, self.seat_idle = self.clock(), False
+        self.window.show_personal()
+        log('a personal session started')
+
+    def _settings_url(self):
+        try:
+            with open(SETTINGS_SOURCE, encoding='utf-8') as handle:
+                return json.load(handle).get('url') or ''
+        except (OSError, ValueError, AttributeError):
+            return ''
+
+    def _write(self, path, text):
+        with open(path + '.new', 'w', encoding='utf-8') as handle:
+            handle.write(text)
+        os.chmod(path + '.new', 0o644)
+        os.replace(path + '.new', path)
+
+    def _own(self, path, uid, gid, mode):
+        if hasattr(os, 'chown'):
+            try:
+                os.chown(path, uid, gid)
+            except OSError:
+                pass
+        os.chmod(path, mode)
+
+    def end(self, reason):
+        """The Desk's sign-out (Work), or "End Personal" on the bar."""
+        if reason not in tcsession.REASONS:
+            raise CtlError('bad-request', 'reason: ' + ', '.join(tcsession.REASONS), 400)
+        with self.lock:
+            if self.personal:
+                self.wipe(reason)
+                return {'ended': True}
+            sid, _entry = self.log_.current('work')
+            ended = bool(sid) and self.log_.end(sid, reason)
+            self.chosen = 'work'
+        self.spawn(self.send)
+        if ended and self.offered_now():
+            # The start screen comes back after a Work sign-out while Personal is offered, so the next person can
+            # choose; without Personal, the kiosk is exactly as before (the Desk's sign-in page).
+            self.system.restart_kiosk(RESTART_AFTER_SIGNOUT)
+        return {'ended': ended}
+
+    def wipe(self, reason, restart=True):
+        """Everything of the personal session goes: its browser, its name filter, every process of its user, its
+        folder in memory. The session's end goes to the log with the reason; then the start screen comes back."""
+        with self.lock:
+            p, self.personal = self.personal, None
+            if p and p.get('sandbox') is not None:
+                try:
+                    os.close(p['sandbox'])
+                except OSError:
+                    pass
+            self.system.stop(UNIT)
+            self.system.kill_user()
+            self.system.stop(DNS_UNIT)
+            self.system.unfirewall()
+            self.system.umount(self.session)
+            shutil.rmtree(self.session, ignore_errors=True)
+            if p:
+                self.window.end_personal()
+                if reason:
+                    self.log_.end(p['sid'], reason)
+                    log(f'the personal session ended ({reason}); nothing of it is left')
+        if p and reason:
+            self.spawn(self.send)
+        if p and restart:
+            self.system.restart_kiosk()
+
+    def kiosk_start(self):
+        """Every kiosk start: what was open ended with the kiosk (a restart); Personal never outlives it. The offer
+        is asked again at once (not waited for), so the start page does not show a minute-old answer."""
+        with self.lock:
+            if self.personal:
+                self.wipe('restart', restart=False)
+            else:
+                self.wipe(None, restart=False)
+            self.log_.end_all('restart')
+            self.chosen = 'work'
+            self.next_id = tcsession.new_id()
+        self.spawn(self.refresh_offer)
+        return {}
+
+    def stop(self):
+        """Shutdown: open sessions end as "restart", then one more try to send the log."""
+        self.kiosk_start()
+        self.send(force=True)
+        return {}
+
+    # ---------- time ----------
+
+    def seat(self, idle, seconds=0):
+        if not isinstance(seconds, int) or isinstance(seconds, bool):
+            seconds = 0
+        seconds = max(0, min(seconds, SEAT_SECONDS_MAX))
+        with self.lock:
+            now = self.clock()
+            if idle and not self.seat_idle:
+                self.last_input = now - seconds
+            if not idle:
+                self.last_input = now
+            self.seat_idle = bool(idle)
+        return {}
+
+    def tick(self):
+        with self.lock:
+            now = self.clock()
+            p = self.personal
+            if p:
+                if p['running'] and not self.system.active(UNIT):
+                    self.wipe('sign-out')           # its last window was closed: the person ended it
+                    return
+                if p['ends_at'] is not None and now >= p['ends_at']:
+                    self.wipe(p['end_reason'])      # restricted hours began, or the short session is over
+                    return
+                if p['ends_at'] is not None and now >= p['ends_at'] - p['warn'] and not p['warned']:
+                    p['warned'] = True
+                    log(f"the personal session ends in {p['warn'] // 60 or 1} minute(s) ({p['end_reason']})")
+                if self.seat_idle and now - self.last_input >= p['idle'] * 60:
+                    self.wipe('idle')
+                    return
+            for sid, entry in list(self.log_.open.items()):
+                if now - entry.get('beat', 0) >= tcsession.BEAT_SECONDS:
+                    self.log_.beat(sid)
+
+    def send(self, force=False):
+        """Send what waits, unless the last try failed a moment ago (the wait grows to five minutes)."""
+        with self.lock:
+            now = self.clock()
+            if not force and now < self.next_send:
+                return 0
+            sent, policies = self.log_.send(self.post)
+            if self.log_.queue:
+                self.send_failures += 1
+                waits = tcsession.SEND_SECONDS
+                self.next_send = now + waits[min(self.send_failures - 1, len(waits) - 1)]
+            else:
+                self.send_failures, self.next_send = 0, 0
+            p = self.personal
+            if p and p['sid'] in policies and policies[p['sid']].get('allowed') is False \
+                    and policies[p['sid']].get('ends_at') is None:
+                # The admin turned Personal off, or blocked this person, while the session was open: it ends now.
+                self.wipe('sign-out')
+                return sent
+            if p and p['sid'] in policies:           # a later answer: the restricted hours may have changed
+                ends_at, reason, warn = tcpersonal.plan(policies[p['sid']])
+                p['ends_at'] = ends_at
+                if ends_at is not None:
+                    p['end_reason'], p['warn'] = reason, warn
+                if p['ends_at'] is None or p['ends_at'] - now > p['warn']:
+                    p['warned'] = False
+            return sent
+
+    # ---------- requests ----------
+
+    def dispatch(self, uid, header):
+        verb, args = header.get('verb'), header.get('args') or {}
+        if not isinstance(args, dict):
+            raise CtlError('bad-request', 'args must be an object', 400)
+        if verb in ROOT_ONLY and uid != 0:
+            raise CtlError('not-allowed', 'root only', 403)
+        if verb == 'status':
+            return self.status()
+        if verb == 'choose':
+            return self.choose(args.get('profile'))
+        if verb == 'begin':
+            return self.begin(args.get('session_id'), args.get('ticket'), args.get('profile'), args.get('user', ''))
+        if verb == 'end':
+            return self.end(args.get('reason', 'sign-out'))
+        if verb == 'personal-end':          # "End Personal" on the bar
+            with self.lock:
+                if not self.personal:
+                    return {'ended': False}
+                self.wipe('sign-out')
+            return {'ended': True}
+        if verb == 'seat':
+            return self.seat(args.get('idle'), args.get('seconds', 0))
+        if verb == 'kiosk-start':
+            return self.kiosk_start()
+        if verb == 'stop':
+            return self.stop()
+        raise CtlError('unknown', 'unknown request', 404)
+
+
+def make_handler(ctl, allowed_uids):
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            try:
+                creds = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                uid = int.from_bytes(creds[4:8], sys.byteorder)
+                if uid not in allowed_uids:
+                    raise CtlError('not-allowed', 'only the kiosk user and root', 403)
+                answer = ctl.dispatch(uid, tcweb.read_header(self.rfile))
+            except CtlError as exc:
+                tcweb.send_header(self.request, {'ok': False, 'status': exc.status, **exc.body()})
+                return
+            except Exception as exc:
+                log(f'request failed: {type(exc).__name__}')
+                tcweb.send_header(self.request, {'ok': False, 'status': 500, 'error': 'failed',
+                                                 'message': 'this could not be done'})
+                return
+            try:
+                tcweb.send_header(self.request, {'ok': True, **answer})
+            except (BrokenPipeError, ConnectionResetError):
+                pass        # "End Personal" on the bar: the bar is restarted with the wipe and does not wait for the answer
+    return Handler
+
+
+def serve(ctl, system):
+    os.makedirs(os.path.dirname(SOCK), exist_ok=True)
+    os.makedirs(BASE, mode=0o755, exist_ok=True)
+    try:
+        os.unlink(SOCK)
+    except FileNotFoundError:
+        pass
+    ctl.wipe(None, restart=False)       # nothing of a personal session from before this start
+    ctl.log_.left_open()                # sessions open when the power went: "unknown", at their last beat
+
+    class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+    server = Server(SOCK, make_handler(ctl, {0, system.kiosk.pw_uid}))
+    os.chown(SOCK, 0, system.kiosk.pw_gid)
+    os.chmod(SOCK, 0o660)
+
+    def loop():
+        last_offer = 0
+        while True:
+            try:
+                if time.time() - last_offer >= OFFER_SECONDS:
+                    last_offer = time.time()
+                    ctl.refresh_offer()
+                ctl.tick()
+                if ctl.log_.queue:
+                    ctl.send()
+            except Exception as exc:
+                log(f'tick failed: {type(exc).__name__}')
+            time.sleep(TICK_SECONDS)
+    threading.Thread(target=loop, daemon=True).start()
+    log(f'ready: {ctl.device}; {len(ctl.log_.queue)} log entries waiting')
+    server.serve_forever()
+
+
+def main(argv):
+    command = argv[1] if len(argv) > 1 else ''
+    client = tcweb.Client(SOCK)
+    if command == 'serve':
+        system = System()
+        sessions = tcsession.Log(tcsession.state_dir())
+        serve(Ctl(system, tcwindow.from_file(BUILD), sessions), system)
+        return 0
+    if command in ('kiosk-start', 'stop'):
+        try:
+            client.call(command)
+        except CtlError:
+            pass                # the service is not running: nothing is open
+        return 0
+    if command == 'seat' and len(argv) > 2 and argv[2] in ('idle', 'active'):
+        seconds = int(argv[3]) if len(argv) > 3 and argv[3].isdigit() else 0
+        try:
+            client.call('seat', {'idle': argv[2] == 'idle', 'seconds': seconds})
+        except CtlError:
+            pass
+        return 0
+    if command == 'call' and len(argv) > 2:
+        try:
+            answer, _stream = client.call(argv[2], json.loads(argv[3]) if len(argv) > 3 else {})
+        except (CtlError, ValueError) as exc:
+            print(json.dumps({'error': getattr(exc, 'code', 'bad-request'), 'message': str(exc)}))
+            return 1
+        print(json.dumps(answer))
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv))

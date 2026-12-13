@@ -9112,3 +9112,78 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_enrol.py`; guide `docs/guides/thin-clients.md` (section 8); SOP
   `docs/sop/thin-client-enrolment.md`; the module README ("The Universal Client"), `branding/README.md`. AI-assisted by
   Claude Code.
+
+### Thin clients: Work and Personal, who may use Personal and when, and the session log (P236, 13 December 2026)
+
+- **Why (owner, 13 December 2026):** a personal profile on the thin client, "a full, sealed, ephemeral Chromium" next
+  to the Work kiosk, built now in the single update; then "admin should be able to know whos on private profile. a log
+  should be kept how lona a user spent on private and work profiles"; then the final design of who and when, "ya go" (13 December 2026).
+- **Decision:**
+  - **The start screen** shows Work and Personal only when the ERP says Personal is offered at this thin client now;
+    otherwise it goes straight to the Desk, as before. Work is unchanged.
+  - **Who and when (final design, owner, 13 December 2026, "ya go"):**
+    - a role, **Personal profile on thin clients**, that everyone has by default: given to each new user as they are
+      created, and once to every existing user at the first migrate (a flag in the settings keeps a later migrate from
+      giving it back to someone the admin took it from). The admin removes it from a person to keep them out;
+    - a per-site switch, on by default (a site with a weak connection is switched off);
+    - restricted hours per company or site, several windows and days, none by default; a site with its own rows follows
+      only those, else its company's; the thin client's local time from its settings; overnight allowed. During them
+      Personal is not offered, except:
+    - short sessions during restricted hours: on, 5 minutes (1 to 30), at most 3 a day per person (1 to 20), at least
+      30 minutes between them (0 to 240); a one-minute warning, then wiped, end reason `short-session` ("short session
+      ended");
+    - a normal session when restricted hours begin: a five-minute warning, then wiped at their start, end reason
+      `restricted-hours`. Design: the warning comes before they begin so Personal never runs inside them; hours added
+      while a session runs give it five minutes from then (stored once, so beats do not push it later);
+    - every value an admin setting (Thin Client Profile Settings) with its default in one place (`rules.py`), checked on
+      save with refusal codes, every change in Frappe's version history. Idle minutes (10, 2 to 60), extension allow
+      and block lists (empty: every Web Store extension), retention (90 days, 30 to 365) and log readers there too.
+    - **Replaced the same day:** the first version of this entry's rules (a company switch off by default, per-person and
+      per-role allow rules, a general time window and the end reason `time-window`), built on the branch but never
+      deployed.
+  - **The ERP decides, the thin client carries out:** the role, sites and hours can only be decided where the people
+    are; the thin client's signed settings carry only machine values (`personal.*`: memory, the session's memory folder,
+    ports, extra extension sources).
+  - **A company sign-in first, only to record who and when:** the Desk, signed in, gets a ticket the ERP signs
+    (HMAC-SHA256, a key derived from the site's encryption key) for the session id the thin client made, and hands it
+    over; the thin client sends start, beat (every five minutes) and end with that ticket. For Personal the Desk then
+    signs itself out, and the personal browser runs as another Linux user (`tcpersonal`) with an empty profile: no
+    cookies or tokens of the sign-in reach it.
+  - **Sealed:** its own nftables table: DNS goes to a local filter; only `personal.ports` (80, 443) to the internet;
+    never this machine, RFC 1918, link-local, CGNAT and the tailnet range, nor the company's own addresses (the Desk,
+    sign-in, settings, updates, private network's hosts, resolved at the start). The company's names are also refused
+    by the DNS filter and in Chromium's `URLBlocklist`. `DnsOverHttpsMode` off so the filter cannot be bypassed. The
+    Web browser's (P219) rule was reused as the model, with its own table, since the two must never share a uid.
+  - **Ephemeral:** a tmpfs per session for the profile, extensions, cache and downloads; wiped (processes killed,
+    unmounted, removed) at End Personal or its last window closed, idle, restricted hours beginning, a short session's
+    end, the site switched off or the role taken away (next beat), every kiosk restart and shutdown.
+  - **The block list as a DNS filter, not `URLBlocklist`:** Chromium's `URLBlocklist` is limited to 1000 entries;
+    the list has about 150,000 names, and a filter by suffix covers subdomains. Chosen source (tool rules):
+
+    | Candidate | Licence | Maintained | Categories | Result |
+    |:--|:--|:--|:--|:--|
+    | StevenBlack/hosts | MIT (the tool); each source's own licence, recorded per file | releases weekly, many maintainers and contributors (checked 13 December 2026) | adult, gambling, malware, by source | **chosen**, only sources under MIT, CC BY 4.0 or CC BY-SA 4.0; non-commercial or unlicensed sources left out |
+    | hagezi/dns-blocklists | GPL-3.0 | one maintainer | gambling, malware, adult (nsfw) | set aside: "more than one maintainer" fails |
+    | blocklistproject/Lists | Unlicense | archived | many | out: archived |
+    | UT1 blacklists (olbat mirror) | CC BY-SA 4.0 on the original site; no licence file in the mirror | maintained | many, very large adult list | set aside: licence not in the repository read; size |
+
+    Pinned in `integrations/thinclient/blocklist-lock.json` (release, commit, each file's SHA-256 and licence);
+    fetched and checked at the build, so a changed file fails the build. Refreshed by moving the lock with an image
+    update.
+  - **The session log for both profiles:** one row per session (person, thin client, site, profile, start, end,
+    duration, end reason `sign-out`, `idle`, `restart`, `short-session`, `restricted-hours` or `unknown`). Written by the thin client from a
+    queue on its data partition that survives a lost network and a restart; idempotent by session id. Sessions left
+    open are closed as `unknown` at the thin client's next start, and by an hourly ERP job after 30 minutes unheard.
+    A daily job deletes rows older than the retention. The admin page `/thin-client-sessions` shows who is on Personal
+    now and time per person per day and week; only System Manager and the named roles may read it.
+  - **Never logged:** the sites visited, page titles, searches, downloads or anything typed. Both start screens say
+    "Your time here is recorded under your name."; Personal adds "Nothing is saved".
+- **Alternatives set aside:** the setting in the thin clients' signed settings (cannot follow a person's role); the
+  person's own Desk session kept in Personal (would carry the company's cookies); a URL policy for the block list (the
+  1000-entry limit); a second sway output (one screen per PC; a workspace and its own bar suffice).
+- **Where:** guide `docs/guides/thin-client-personal.md`; SOP `docs/sop/thin-client-personal.md`;
+  `erpnext_drive_integrations/thinclient_sessions/`, its doctypes, `www/thin-client-sessions.html`, the Desk page's
+  "P236" block in `www/place_holder.html`; `integrations/thinclient/` (`thinclient-profile-ctl`, `tcsession.py`,
+  `tcpersonal.py`, `thinclient-personal-dns`, `tcpersonal-bar`, the units, `start.html`, `blocklist.py`,
+  `blocklist-lock.json`, `tcsettings.py`, `tcwindow.py`, `thinclient-web-helper`, `sway/config`); tests
+  `test_thinclient_personal.py`, `test_thinclient_sessions.py`; `docs/open-source.json`. AI-assisted by Claude Code.

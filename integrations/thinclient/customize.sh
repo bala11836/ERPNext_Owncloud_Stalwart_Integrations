@@ -70,6 +70,17 @@ in_root useradd --system --user-group --no-create-home --home-dir /home/tcweb --
 chmod 644 "$root/etc/thinclient-web/hosts"
 in_root systemctl enable thinclient-web-ctl.service thinclient-web-helper.service
 
+echo "== Work and Personal (P236): the personal profile's user (no home on disk, no shell), its services"
+chmod 755 "$root/usr/local/sbin/thinclient-profile-ctl" "$root/usr/local/sbin/thinclient-personal-dns" \
+  "$root/usr/local/bin/thinclient-personal-browser" "$root/usr/local/lib/thinclient/tcpersonal-bar"
+in_root useradd --system --user-group --no-create-home --home-dir /home/tcpersonal --shell /usr/sbin/nologin \
+  --groups video,render tcpersonal
+mkdir -p "$root/etc/thinclient-personal/policy.d"
+if [ ! -s "$root/usr/share/thinclient/personal/blocklist/adult.txt" ]; then
+  echo "customize.sh: the personal profile's block list is missing (blocklist.py build)" >&2; exit 1
+fi
+in_root systemctl enable thinclient-profile-ctl.service
+
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"

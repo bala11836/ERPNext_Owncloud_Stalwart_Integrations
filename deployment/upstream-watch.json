@@ -79,6 +79,11 @@
       },
       "exposure": "public"
     },
+    "StevenBlack/hosts": {
+      "name": "StevenBlack/hosts (the thin client's personal block list)",
+      "github": "StevenBlack/hosts",
+      "exposure": "build"
+    },
     "frappe-bench": {
       "github": "frappe/bench",
       "exposure": "build"

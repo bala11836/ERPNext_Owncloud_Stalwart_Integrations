@@ -608,11 +608,11 @@ class MainActivity : FragmentActivity() {
         },
     )
 
-    /** S10 (SD4, [askDecision]): the decision's one question is the app key's; without an app key, the lock's. */
+    /** S10 (SD4, [askDecision]): the decision's one question is the app key's; without an enrolled app key, refused at the phone (b109). */
     private fun decisionQuestion(what: String, answer: (LockResult) -> Unit): () -> Unit = askDecision(
         what, { ask, done -> appKey.arm(ask, PhoneLock.CONFIRM, done) },
         { title, signature, done, onMatch -> lock.sign(this, title, signature, done, onMatch, what = what) },
-        { done -> lock.confirm(this, what, done) }, DECISIONS, answer,
+        DECISIONS, answer,
     )
 
     override fun onStart() {
@@ -686,6 +686,9 @@ class MainActivity : FragmentActivity() {
         // DF14, DF15: a project file opened from Drive goes whenever the app is locked, also while it is out of sight
         // (the timer of B44), and at every start, which begins locked.
         lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }
+        // b109: a confirmed sign-in key record the sign-up names neither as enrolled nor as the key being made (left
+        // over from "Ask for a new key" under older builds) is given up, so no computer sign-in can use it.
+        if (savedInstanceState == null) appKey.keepOnly(listOfNotNull(SignupStore.enrolledKey(this), SignupStore(this).keyId))
 
         setContent {
             ResendLost(outbox, ::sendWaiting)

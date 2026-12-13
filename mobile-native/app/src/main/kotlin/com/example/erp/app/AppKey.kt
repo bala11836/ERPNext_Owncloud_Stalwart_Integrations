@@ -461,12 +461,21 @@ class AppKey internal constructor(
 
     /**
      * b109: the sign-up gave up the key [credentialId] (a new key asked for, or the service no longer takes it): its
-     * record and chip key go, confirmed or not. False when no such record is here or it could not be removed.
+     * record and chip key go, confirmed or not. True when no record of it is left (none was here, or it was removed);
+     * false only when its record could not be removed (the caller keeps its name and tries again).
      */
     fun giveUp(credentialId: ByteArray): Boolean {
-        val key = stored().firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return false
+        val key = stored().firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return true
         return forgetOne(key.name)
     }
+
+    /**
+     * b109: at start, every confirmed record that is not in [keep] (the sign-up's enrolled key and the key it is making)
+     * is given up: left over from "Ask for a new key" under older builds, it could still sign a computer's sign-in.
+     * New keys and damaged records are left to their own rules. Gives back how many went.
+     */
+    fun keepOnly(keep: List<ByteArray>): Int =
+        stored().filter { !it.damaged && !it.fresh && keep.none { id -> id.contentEquals(it.credentialId) } }.count { forgetOne(it.name) }
 
     /**
      * The server refused this key (`APP_KEY_REFUSED`): the contract says delete it here too, which is only ever a new

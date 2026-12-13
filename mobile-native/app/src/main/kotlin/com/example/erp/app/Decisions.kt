@@ -99,8 +99,8 @@ internal val DECISIONS = Decisions()
 /**
  * S10 (core `SignedDecision` SD4): a decision's one question is the app key's ([arm], shown by [question]); its match
  * unlocks one signature, kept in [decisions] with the question's words, which signs the decision's call right after.
- * Only when this phone holds no app key ([KeyOutcome.Gone] before anything was asked) the lock's own question
- * ([lockQuestion]) as before; the decision then goes unsigned and the server says why (`signature_needed`). The key's
+ * b109: when this phone holds no enrolled app key ([KeyOutcome.Gone] before anything was asked) it stops here with
+ * [NO_KEY_DECISION]: no question opens and nothing is sent (the server refuses an unsigned decision, `signature_needed`). The key's
  * trouble before the question is said in its own words (never a second question); closed: cancelled; the misses
  * erased the keys inside the question: erased (the lock's rule). One question per decision, whatever happens.
  */
@@ -108,7 +108,6 @@ internal fun askDecision(
     what: String,
     arm: (ask: AskFingerprint, done: (KeyOutcome<AppKey.Armed>) -> Unit) -> Unit,
     question: (title: String, signature: java.security.Signature, done: (LockResult) -> Unit, onMatch: (java.security.Signature) -> LockResult) -> () -> Unit,
-    lockQuestion: (done: (LockResult) -> Unit) -> () -> Unit,
     decisions: Decisions,
     answer: (LockResult) -> Unit,
 ): () -> Unit {
@@ -121,7 +120,7 @@ internal fun askDecision(
                 decisions.arm(outcome.value, what)
                 answer(LockResult.Confirmed)
             }
-            outcome is KeyOutcome.Gone && !opened -> close = lockQuestion(answer)
+            outcome is KeyOutcome.Gone && !opened -> answer(LockResult.Trouble(NO_KEY_DECISION))
             outcome is KeyOutcome.Cancelled -> answer(LockResult.Cancelled)
             outcome is KeyOutcome.Trouble -> answer(LockResult.Trouble(outcome.sentence))
             else -> answer(LockResult.Erased)
@@ -129,6 +128,9 @@ internal fun askDecision(
     }
     return { close() }
 }
+
+/** b109: a decision on a phone without the person's enrolled sign-in key: refused at the phone, nothing sent. */
+internal const val NO_KEY_DECISION = "This phone does not hold your sign-in key, so it cannot approve. Nothing was sent. $NO_KEY_WAY"
 
 /** SD6: the outbox still keeps the signed decision of request ID [id] (read only: it sends by itself). */
 internal fun keptDecision(context: android.content.Context, id: String): Boolean = OutboxStore.of(context).decisionHeader(id) != null

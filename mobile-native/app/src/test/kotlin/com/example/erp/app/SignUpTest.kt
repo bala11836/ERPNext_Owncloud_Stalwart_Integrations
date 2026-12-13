@@ -186,7 +186,14 @@ class SignUpTest {
 
         var givenUp = mutableListOf<String>()
 
-        override fun giveUp(credentialId: ByteArray): Boolean = (pairs.remove(WebAuthn.b64url(credentialId)) != null).also { if (it) givenUp += WebAuthn.b64url(credentialId) }
+        /** b109: true: the record cannot be removed this time (as AppKey's giveUp answering false). */
+        var giveUpFails = false
+
+        override fun giveUp(credentialId: ByteArray): Boolean {
+            if (giveUpFails) return false
+            if (pairs.remove(WebAuthn.b64url(credentialId)) != null) givenUp += WebAuthn.b64url(credentialId)
+            return true
+        }
     }
 
     private val keys = Keys()
@@ -867,6 +874,7 @@ class SignUpTest {
         assertFalse("no new key is offered", desk.newKey)
         desk.startOver(keys)
         assertTrue("the key is still kept", desk.hasKey)
+        assertTrue("b109: nothing given up", keys.givenUp.isEmpty())
         assertFalse(desk.form)
     }
 
@@ -902,7 +910,9 @@ class SignUpTest {
         assertEquals(AppKey.NO_COUNT, desk.trouble)
         assertTrue("kept until the person says so", desk.hasKey)
         assertTrue(desk.newKey)
+        val enrolled = WebAuthn.b64url(SignupStore(app).keyId!!)
         desk.startOver(keys)
+        assertEquals("b109: the enrolled key given up on the phone", listOf(enrolled), keys.givenUp)
         assertFalse(desk.hasKey)
         assertTrue(desk.form)
         assertFalse(desk.newKey)
@@ -927,10 +937,52 @@ class SignUpTest {
         assertEquals(com.example.erp.core.FlowRefusal.NO_KEY.sentence, desk.trouble)
         assertTrue("kept until the person says so", desk.hasKey)
         assertTrue(desk.newKey)
+        val enrolled = WebAuthn.b64url(SignupStore(app).keyId!!)
         desk.startOver(keys)
+        assertEquals("b109: the enrolled key given up on the phone", listOf(enrolled), keys.givenUp)
         assertFalse(desk.hasKey)
         assertTrue(desk.form)
         assertFalse(desk.newKey)
+    }
+
+    /** b109: a key whose record cannot be removed keeps its name; the next tap tries again and only then forgets it. */
+    @Test
+    fun b109_aFailedGiveUpKeepsTheNameAndTriesAgain() {
+        keys.signTrouble = AppKey.NO_COUNT
+        approve()
+        val enrolled = WebAuthn.b64url(SignupStore(app).keyId!!)
+        keys.giveUpFails = true
+        desk.startOver(keys)
+        assertEquals(SignupDesk.NOT_GIVEN_UP, desk.trouble)
+        assertEquals("the name stays", enrolled, SignupStore(app).keyId?.let { WebAuthn.b64url(it) })
+        assertFalse(desk.form)
+        keys.giveUpFails = false
+        desk.startOver(keys)
+        assertEquals(listOf(enrolled), keys.givenUp)
+        assertNull(SignupStore(app).keyId)
+        assertTrue(desk.form)
+    }
+
+    /**
+     * b109: Start again on a kept request while a key made for it is not marked taken: `status` is asked first; when it
+     * says enrolled the key is repaired and kept, never given up.
+     */
+    @Test
+    fun b109_startAgainAsksTheStatusFirstAndRepairsAConfirmedKey() {
+        promptFails = 1
+        approve()
+        val id = SignupStore(app).keyId!!
+        keys.confirmed(id) // the stop between the confirmation and `taken`; then the app restarted
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        assertFalse(desk.enrolling)
+        assertFalse(desk.hasKey)
+        statusState = "enrolled"
+        desk.startOver(keys)
+        assertTrue("repaired, kept", desk.hasKey)
+        assertArrayEquals(id, SignupStore.enrolledKey(app))
+        assertTrue("nothing given up", keys.givenUp.isEmpty())
+        desk.startOver(keys)
+        assertTrue("an enrolled key is not given up by Start again", desk.hasKey)
     }
 
     /** SF3: the service asking for other keys than this phone's is not a lost key: kept, and given up only by the person. */
@@ -942,7 +994,9 @@ class SignUpTest {
         assertTrue("kept until the person says so", desk.hasKey)
         assertTrue(desk.newKey)
         assertTrue(account.door is Door.Out)
+        val enrolled = WebAuthn.b64url(SignupStore(app).keyId!!)
         desk.startOver(keys)
+        assertEquals("b109: the enrolled key given up on the phone", listOf(enrolled), keys.givenUp)
         assertFalse(desk.hasKey)
         assertTrue(desk.form)
         assertFalse(desk.newKey)

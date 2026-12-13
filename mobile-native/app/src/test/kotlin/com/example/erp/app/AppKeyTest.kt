@@ -429,7 +429,38 @@ class AppKeyTest {
         asked = 0
         assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, """{"a":1}""".toByteArray()))
         assertEquals(0, asked)
-        assertFalse("nothing to give up", key.giveUp(made.credentialId))
+        assertTrue("nothing left to give up: done", key.giveUp(made.credentialId))
+    }
+
+    /** b109: a record that cannot be removed: giveUp says so (false) and the key stays, for the caller to try again. */
+    @Test
+    fun b109_aGiveUpThatCannotRemoveTheRecordSaysSo() {
+        val flaky = FlakyPrefs(app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE))
+        val shaky = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope }, now = { clock }, records = flaky)
+        val made = registered()
+        flaky.failRemove = true
+        assertFalse(shaky.giveUp(made.credentialId))
+        assertTrue(AppKey.PREFIX + WebAuthn.b64url(made.credentialId) in chip.keys)
+        flaky.failRemove = false
+        assertTrue(shaky.giveUp(made.credentialId))
+        assertFalse(AppKey.PREFIX + WebAuthn.b64url(made.credentialId) in chip.keys)
+    }
+
+    /**
+     * b109: the start's clean-up: a confirmed record the sign-up names neither as enrolled nor as the key being made
+     * goes (it could no longer sign a computer's sign-in); the named ones and a new key stay.
+     */
+    @Test
+    fun b109_theStartGivesUpConfirmedRecordsTheSignUpDoesNotName() {
+        val old = registered(byteArrayOf(1))
+        val other = registered(byteArrayOf(2))
+        val mine = registered(byteArrayOf(3))
+        val fresh = (make(byteArrayOf(3)) as KeyOutcome.Done).value
+        assertEquals(2, key.keepOnly(listOf(mine.credentialId)))
+        assertEquals(setOf(mine, fresh).map { WebAuthn.b64url(it.credentialId) }.toSet(), records().keys)
+        assertFalse("never signs a sign-in again", signIn(get(old.credentialId)) is KeyOutcome.Done)
+        assertFalse(signIn(get(other.credentialId)) is KeyOutcome.Done)
+        assertEquals("nothing more the next time", 0, key.keepOnly(listOf(mine.credentialId)))
     }
 
     /** S10, SD4: the decision's one question unlocks one signature, over the DECISION prefix and the document, used once. */
@@ -530,13 +561,12 @@ class AppKeyTest {
             "Approve PE-1",
             { ask, done -> if (asked.opens) ask(PhoneLock.CONFIRM, Signature.getInstance("SHA256withECDSA"), { done(asked.result) }) { LockResult.Confirmed } else done(asked.result) },
             { title, _, done, _ -> questions += "key: $title"; done(asked.inside ?: LockResult.Confirmed); {} },
-            { done -> questions += "lock"; done(LockResult.Confirmed); {} },
             decisions,
         ) { told += it }
         return Triple(questions, told, decisions)
     }
 
-    /** S10, SD4: one question per decision; the lock's own question only when the phone holds no app key. */
+    /** S10, SD4: one question per decision; b109: a phone without an enrolled app key stops at the phone, no question. */
     @Test
     fun sd4_theDecisionQuestionFallsBackOnlyWhenThereIsNoKeyAndAsksOnce() {
         val armed = AppKey.Armed(Signature.getInstance("SHA256withECDSA"))
@@ -546,8 +576,9 @@ class AppKeyTest {
             assertEquals("armed with its question", "Approve PE-1", decisions.armedFor())
         }
         decide(Asked(KeyOutcome.Gone, opens = false)).let { (questions, told, decisions) ->
-            assertEquals("no app key: the lock's question, once", listOf("lock"), questions)
-            assertEquals(listOf<LockResult>(LockResult.Confirmed), told)
+            assertEquals("no app key: no question at all", emptyList<String>(), questions)
+            assertEquals(NO_KEY_DECISION, (told.single() as LockResult.Trouble).sentence)
+            assertTrue(NO_KEY_DECISION.endsWith(NO_KEY_WAY))
             assertNull("nothing armed", decisions.armedFor())
         }
         decide(Asked(KeyOutcome.Trouble(AppKey.MANY), opens = false)).let { (questions, told, _) ->

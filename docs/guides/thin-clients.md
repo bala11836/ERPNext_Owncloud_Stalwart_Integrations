@@ -223,7 +223,9 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   start already written, so nothing is fetched twice. A break is continued the delta way at the next try; the same
   rate limit and timeouts apply. Measured on the real releases: the update of 12 to 13 December 2026 (Chromium
   156.0.8078.129 to .149, two packages added, our own changes) fetches 134 MB of the 646 MB image, plus the 40 MB
-  start-up image and 7 MB of bundles: about 180 MB instead of 704 MB. Each slot keeps how it was fetched
+  start-up image and 7 MB of bundles: about 180 MB instead of 704 MB. From 14 December 2026 the start-up image is
+  made with the kernel package's file time, so it is the same while its packages are, and is copied too (a one-package
+  update measured 19 MB instead of 59 MB). Each slot keeps how it was fetched
   (`update-fetched.json`), and `thinclient-stick status`, so the support report, shows it: "fetched N MB of M MB".
   Thin clients from before P238 ignore the new entry and fetch the full files from the same paths as before.
 - **Every release's stick image can be downloaded again** (P225; owner, 12 December 2026, on keeping each release's

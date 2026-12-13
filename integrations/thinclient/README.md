@@ -116,7 +116,8 @@ start where the compressor's frame marker starts (squashfs compresses every bloc
 gives the same pieces wherever it moves), at least 64 KiB and at most 4 MiB long. `thinclient-stick update` cuts the
 running slot's image the same way, copies the pieces both images share, fetches the rest as byte ranges of the
 published full image (throttled and continued after a break as before), copies unchanged files (the kernel, the
-bundles) from the running slot, and checks the whole image against its signed SHA-256. Anything that stops the delta
+bundles; the start-up image too, which `customize.sh` makes with the kernel package's file time so it is the same for
+the same packages) from the running slot, and checks the whole image against its signed SHA-256. Anything that stops the delta
 way falls back to the full download from the checked start already written. The slot keeps `update-fetched.json`
 (bytes fetched, bytes kept, how each file came); `thinclient-stick status` prints it. Measured: the 12 to 13 December
 2026 update fetches 134 MB of the 646 MB image (`python3 tcchunks.py measure OLD NEW`); with the start-up image and
@@ -721,7 +722,7 @@ ignored.
   shapes), the signed list's `chunks` entry and the start-up check reading it, and the update: only missing pieces
   fetched and the unchanged kernel copied, a changed piece, a missing or tampered index and a server without ranges
   falling back to the full download, a cut continued the delta way, a tampered start cut back, the rate limit, the
-  office desktop's slot folders, and the note `status` prints.
+  office desktop's slot folders, and the note `status` prints; the start-up image made with the kernel package's time.
 - `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements

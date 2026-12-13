@@ -9199,7 +9199,20 @@ check themselves in keep their existing workflows.
   ranges; start-up image 40 MB and bundles 6.6 MB in full; kernel copied) and came up `verified` and good on UEFI with
   a TPM (systemd-boot) and on BIOS (grub). A piece changed in a signed index fell back to the full download and
   finished; connections cut for 45 s during the piece fetch were continued the delta way. The start-up image differed
-  between two builds of the same commit, so it is fetched whole at every update for now.
+  between two builds of the same commit, so it is fetched whole at every update for now (replaced 14 December 2026, see
+  the next point).
+- **The start-up image is the same for the same packages** (14 December 2026, the update round with P239, branch
+  `test/update-20261214`): mkinitramfs sets every file time newer than `SOURCE_DATE_EPOCH` to it, and the build's
+  epoch is the commit time (the build time when the source has no git history), so `initrd.img` changed at every
+  release even when nothing in it did, and every update fetched its 40 MB. On the test VM, the published 88445c3
+  system made its start-up image twice with the same epoch (the same bytes) and once with another (other bytes).
+  `customize.sh` now makes it with the kernel package's own file time, which changes only with the kernel; the start-up
+  image still changes when a file in it changes. Two TEST builds of the branch head made 25 minutes apart (the second
+  with `fonts-noto-color-emoji` more) now have the same `initrd.img` and `vmlinuz`; the image differs by 11.9 MB of
+  657 MB in 5 ranges, and only the two bundles (6.6 MB) change in full.
+  In the virtual PC (test VM, 14 December 2026) the update between them fetched 19 MB of 715 MB instead of 59 MB
+  (`vmlinuz` and `initrd.img` kept, the image the delta way, the bundles in full) and came up `verified` and good on
+  UEFI with a TPM and on BIOS (Penryn).
 - **The candidates** (checked 13 December 2026; "Choosing a tool"):
 
   | | (a1) casync | (a2) desync | (b) zsync | (c) a reproducible layout only | (d) our own index (chosen) |

@@ -3374,6 +3374,29 @@ read from the trial server that day).
   line format gives "0 nodes connected" and no alert, so the job also fails (exit 1) when the page lacks its title.
 - **Tests:** `tests/test_headscale_duplicates.py` (the page as v0.29.8 serves it).
 
+### HEADSCALE-3 The thin-client approval service relies on register, tags, expire and reject (P234)
+
+- **What and why:** the admin approves a waiting thin client in the ERP (owner, 13 December 2026) through a small
+  service on the Headscale host, because Headscale 0.29.8 has no scoped API keys and the ERP must not hold an admin
+  key; and the ERP learns of waiting thin clients from the thin clients themselves, because Headscale 0.29.8 has no
+  API that lists waiting requests (its REST paths read on the test server on 13 December 2026). It relies on:
+  `POST /api/v1/auth/register` with `{user, authId}` answering `{node}` with `id`, `machineKey` (`mkey:` and 64 hex
+  digits), `name`, `givenName`, `tags`; `POST /api/v1/auth/reject` with `{authId}`; `POST /api/v1/node/{id}/tags`
+  with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`; `DELETE /api/v1/node/{id}`; a tagged node
+  being owned by `tagged-devices`. And on Tailscale (1.104.4): a client waiting for approval has no node key yet
+  (zeros in its status) but keeps its machine key in its state file (`_machinekey`, `privkey:` and 64 hex digits),
+  whose public half is what Headscale records as `machineKey`; its status gives the waiting code in `AuthURL`.
+- **How:** `integrations/headscale/thinclient_approval.py` (the service) and the thin client's
+  `rootfs/usr/local/lib/thinclient/tcwaiting.py` (the machine key's public half and the message to the ERP).
+- **Upgrade:** **re-check** at every Headscale or Tailscale upgrade on the test site: a stand-in thin client announced
+  and approved through the page and the service, one refused (`auth/reject`), a second device under another machine
+  key refused `key_mismatch` and deleted (as in the Headscale README, "Tried on the test VM, 13 December 2026"); and
+  look for a new API that lists waiting requests, which would let the service list them itself. **Silent:** a renamed
+  field in the register answer (`machineKey`) makes every approval fail `key_mismatch` (loud for people, not for us);
+  a change in Tailscale's state file stops the thin clients' messages (the typed code still works).
+- **Tests:** `tests/test_thinclient_approval.py` (a fake Headscale with these shapes), the thin client's
+  `tests/test_thinclient_waiting.py`.
+
 ## FusionPBX and FreeSWITCH (office phone system)
 
 ### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)

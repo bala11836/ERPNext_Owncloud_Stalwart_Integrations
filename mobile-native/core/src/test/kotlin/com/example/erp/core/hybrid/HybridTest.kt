@@ -18,7 +18,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The own QR route: sir's trial's `HybridTest`, ported, and one test per row H1-H23 of the path table in [Hybrid]. */
+/** The own QR route: the owner's trial's `HybridTest`, ported, and one test per row H1-H23 of the path table in [Hybrid]. */
 class HybridTest {
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     private fun unhex(text: String) = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }

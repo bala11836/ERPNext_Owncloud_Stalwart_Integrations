@@ -8,7 +8,7 @@ import java.time.format.DateTimeParseException
 import java.util.Base64
 
 /*
- * The phone's own sign-up (P82, sir's contract of 2 Dec 2026: `custom_hr/API.md` "Phone sign-up" at 06100d2,
+ * The phone's own sign-up (P82, the owner's contract of 2 Dec 2026: `custom_hr/API.md` "Phone sign-up" at 06100d2,
  * `phone_app.mobile_signup`). The person asks in the app ("Request access"), shows the check code to their project
  * manager, an admin approves, and the app's first `status` answer after that carries the invitation once. The app
  * then makes its key through the sign-in service's enrolment flow (`AuthFlow`). These are the rules, free of Android:
@@ -22,7 +22,7 @@ import java.util.Base64
  * | SU1  | the install ID                                            | 32 random bytes as 43 base64url letters; only 32-128 of         |
  * |      |                                                           | A-Z a-z 0-9 _ - is one                                          |
  * | SU2  | the form: mail, mobile (10-15 digits; + space - ( ) ok),   | each field checked as the server checks it; a problem is said   |
- * |      | first name (N20, sir 6 Dec: an English letter, a-z or A-Z,|                                                                 |
+ * |      | first name (N20, the owner 6 Dec: an English letter, a-z or A-Z,|                                                                 |
  * |      | first, then letters, spaces and . ' -, up to 60; as sent: | beside its field and nothing is sent                            |
  * |      | trimmed, each run of spaces made one),                    |                                                                 |
  * |      | optional surname, the photo                               |                                                                 |
@@ -51,7 +51,7 @@ import java.util.Base64
  * |      |                                                           | none                                                            |
  * | SU17 | a `status` answer lost (no connection, a gateway's 5xx)   | asked again after [Signup.POLL_SLOW_MS], well inside the 10     |
  * |      |                                                           | minutes in which the server hands a lost link to this install   |
- * |      |                                                           | once more (sir's P1, 4b916c8); after that the admin approves    |
+ * |      |                                                           | once more (the owner's P1, 4b916c8); after that the admin approves    |
  * |      |                                                           | again                                                           |
  *
  * The re-key (P172, round 8 "The re-key"): a person who had a key proves it is them with a live face check the server
@@ -160,7 +160,7 @@ enum class RekeyReason(val wire: String, val words: String) {
     ;
 
     companion object {
-        /** What the phone knows of a lost key. Sir (RK-S6, 6 Dec): erased after wrong fingerprints and removed after 7 unused days are both `lost_key`. */
+        /** What the phone knows of a lost key. The owner (RK-S6, 6 Dec): erased after wrong fingerprints and removed after 7 unused days are both `lost_key`. */
         fun of(loss: KeyLoss?): RekeyReason? = when (loss) {
             KeyLoss.NEW_FINGERPRINT -> FINGERPRINT_ADDED
             KeyLoss.MISSES, KeyLoss.REMOVED -> LOST_KEY
@@ -234,7 +234,7 @@ class PairShot {
     }
 
     /*
-     * RK-S8 (sir, 8 Dec): the server's turn, the app's too for the re-key. The nose's distance from the middle of the
+     * RK-S8 (the owner, 8 Dec): the server's turn, the app's too for the re-key. The nose's distance from the middle of the
      * eyes, along the line of the eyes, in eye distances, on the photo as the camera took it (never mirrored): positive
      * is the nose towards the picture's right, which is the person turning to their own left. The server's default
      * `rekey_turn_percent` 15: `turn_left` at least +0.15, `turn_right` at most -0.15, the straight photo within half
@@ -396,18 +396,18 @@ object Signup {
         return rest.length in 10..24 && rest.all { it in '0'..'9' || it in " ()-" } && digits in 10..15
     }
 
-    /** N20 (sir's round 7, 6 Dec): the hint under every name field. */
+    /** N20 (the owner's round 7, 6 Dec): the hint under every name field. */
     const val NAME_HINT = "As on your identity document, in English letters."
 
     private fun english(c: Char) = c in 'A'..'Z' || c in 'a'..'z'
 
-    /** N20 (sir, 6 Dec): a name as the server keeps it, and as it is sent: trimmed, each run of spaces made one. */
+    /** N20 (the owner, 6 Dec): a name as the server keeps it, and as it is sent: trimmed, each run of spaces made one. */
     fun name(text: String): String = text.trim().replace(SPACES, " ")
 
     private val SPACES = Regex(" {2,}")
 
     /**
-     * SU2, N20 (sir, 6 Dec: English letters only; lower case taken): the name as it is sent ([name]) starts with an
+     * SU2, N20 (the owner, 6 Dec: English letters only; lower case taken): the name as it is sent ([name]) starts with an
      * English letter, a-z or A-Z, then only those letters, spaces and . ' -, up to 60. Accents and other scripts are
      * refused (`name_invalid`). Empty: [required] says.
      */
@@ -464,7 +464,7 @@ object Signup {
     )
 
     /**
-     * RK-S1 (sir, 6 Dec, confirmed): the server's word to the turn the camera judges. On the unmirrored front-camera
+     * RK-S1 (the owner, 6 Dec, confirmed): the server's word to the turn the camera judges. On the unmirrored front-camera
      * photo `turn_left` is the person's own left, the nose moving toward the picture's right (a higher `turn`), as
      * `CueJudge.TURN_LEFT` measures; `turn_right` the opposite. Kept in this one place. A blink, or any other word, is
      * no re-key cue (RK22).
@@ -475,10 +475,10 @@ object Signup {
         else -> null
     }
 
-    /** RK22, RK-S2 (sir, 6 Dec): the nonce is exactly 24 of A-Z a-z 0-9 - _ (`token_urlsafe(18)`, no padding). */
+    /** RK22, RK-S2 (the owner, 6 Dec): the nonce is exactly 24 of A-Z a-z 0-9 - _ (`token_urlsafe(18)`, no padding). */
     internal fun nonceOk(text: String?): Boolean = text != null && text.length == 24 && text.all(::idChar)
 
-    /** RK-S2 (sir, 6 Dec): the cue's end is UTC in whole seconds, `YYYY-MM-DDTHH:MM:SSZ`, nothing else. */
+    /** RK-S2 (the owner, 6 Dec): the cue's end is UTC in whole seconds, `YYYY-MM-DDTHH:MM:SSZ`, nothing else. */
     internal fun wholeSeconds(text: String?): Instant? = if (text?.length == 20) instant(text) else null
 
     /** The longest a cue lives by the contract's default (`rekey_cue_seconds`, 120). */

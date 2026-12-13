@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** One test per row of the path table in AdminLists.kt, named by the row; rows shaped as sir's `admin_tools` makes them. */
+/** One test per row of the path table in AdminLists.kt, named by the row; rows shaped as the owner's `admin_tools` makes them. */
 class AdminListsTest {
     private fun phoneRow(vararg more: Pair<String, Any?>) = mapOf(
         "name" to "FFP-1", "user" to "sup@example.com", "full_name" to "Supervisor One", "state" to "Active", "face_granted" to true,

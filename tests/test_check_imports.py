@@ -113,10 +113,6 @@ class ImportCheck(unittest.TestCase):
         self.assertEqual(run({**APP, 'app/portal/x.py': 'from combined import nothing\n'}), [])
 
 
-if __name__ == '__main__':
-    unittest.main(verbosity=2)
-
-
 class NativePnCheck(unittest.TestCase):
     """b98: the node library's Gradle check cannot be dropped without the repository check noticing."""
 
@@ -141,3 +137,7 @@ class NativePnCheck(unittest.TestCase):
     def test_without_the_script_nothing_is_asked(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(check_repository.check_native_pn(Path(tmp)), [])
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

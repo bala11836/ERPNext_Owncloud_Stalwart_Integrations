@@ -7,13 +7,13 @@ import java.security.interfaces.ECPublicKey
 import java.util.Base64
 
 /**
- * The app's own sign-in key (P82, sir 2 Dec 2026): the WebAuthn bytes (Level 3; a Level 2 server reads them the same
- * way) that are the same whichever route sir chooses, a passkey provider for the browser or the app doing the
+ * The app's own sign-in key (P82, the owner 2 Dec 2026): the WebAuthn bytes (Level 3; a Level 2 server reads them the same
+ * way) that are the same whichever route the owner chooses, a passkey provider for the browser or the app doing the
  * passkey step itself. The key is made and used in the phone's chip (the app's `AppKey`); here are only the bytes
- * around it, so they are tested on any computer. The AAGUID and the relying party are always inputs (sir's contract
+ * around it, so they are tested on any computer. The AAGUID and the relying party are always inputs (the owner's contract
  * and the private settings), never written here.
  *
- * Aligned with sir's P82 trial app (`mobile/trials/passkey-android`, `WebAuthn.kt`, decided 26 Nov): the same byte
+ * Aligned with the owner's P82 trial app (`mobile/trials/passkey-android`, `WebAuthn.kt`, decided 26 Nov): the same byte
  * formats, flags, credential-ID size and signed bytes, and its test vectors pass here too (`WebAuthnTest`). Two
  * differences, both stricter: map keys are sorted into canonical order instead of kept as given (the same bytes for
  * every structure here), and the client data the app writes itself follows the spec's serialisation exactly.
@@ -48,9 +48,9 @@ import java.util.Base64
  * | PK14 | credential ID | 16 to 1023 bytes, else refused |
  * | PK25 | a relying party other than this deployment's sign-in host, on any route; no sign-in host set | refused: no request |
  * | PK26 | the key kinds the server takes (`pubKeyCredParams`) and the keys it already holds (`excludeCredentials`) | carried in the request; the app refuses without ES256 (-7) and when it holds an excluded key |
- * | PK27 | sir's AAGUID | written once, in [KeyScope.AAGUID], and parses to its 16 bytes |
+ * | PK27 | the owner's AAGUID | written once, in [KeyScope.AAGUID], and parses to its 16 bytes |
  *
- * The counter is 0 when the key is made. At sign-in it tells the route (sir's P173, contract section 3): odd when the
+ * The counter is 0 when the key is made. At sign-in it tells the route (the owner's P173, contract section 3): odd when the
  * app signs itself in on this phone, even for a computer through the phone, growing at every sign-in; the app keeps
  * it per key (`AppKey`). It proves the route only because it is inside the signed bytes, not that the key is unique.
  */
@@ -76,7 +76,7 @@ object WebAuthn {
 
     fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
-    /** PK5: the AAGUID in its usual written form, as sir's contract and the private setting give it. */
+    /** PK5: the AAGUID in its usual written form, as the owner's contract and the private setting give it. */
     fun aaguid(text: String?): ByteArray? {
         if (text == null || text.length != 36) return null
         val hex = StringBuilder(32)
@@ -188,11 +188,11 @@ object WebAuthn {
 
 /**
  * Which relying party and AAGUID this build's sign-in keys are for (PK25, PK27): the deployment's own sign-in host,
- * from the private settings, and sir's AAGUID. Every request is checked against it.
+ * from the private settings, and the owner's AAGUID. Every request is checked against it.
  */
 class KeyScope private constructor(val rpId: String, val aaguid: ByteArray) {
     companion object {
-        /** Sir's fixed AAGUID for ERP Mobile (P82 contract, 2 Dec 2026; not secret). The one place it is written. */
+        /** The owner's fixed AAGUID for ERP Mobile (P82 contract, 2 Dec 2026; not secret). The one place it is written. */
         const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"
 
         /** Null when no sign-in host is set, or it is not a plain host name: then no key is made or used. */

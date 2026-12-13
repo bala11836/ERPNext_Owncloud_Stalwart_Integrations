@@ -628,7 +628,7 @@ object Jmap {
 }
 
 /*
- * The mail sign-in (plan, #226 77004937 and 12.ad; sir's ML-2): a second sign-in, through the webmail's own public
+ * The mail sign-in (plan, #226 77004937 and 12.ad; the owner's ML-2): a second sign-in, through the webmail's own public
  * client at the sign-in service, in the phone's browser, PKCE S256, back through the https App Link `/mail-signed-in`
  * on the ERP's host; scopes `openid email profile offline_access office_mail`. Its pair is kept sealed, renewed one at a
  * time (access 5 minutes, renewal 30 days and replaced in its last 7: the new renewal is stored before the new access is

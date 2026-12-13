@@ -363,7 +363,7 @@ class AlertCenterTest {
         assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app).marks)
     }
 
-    /** N30 (sir, 5 Dec): `waiting` holds only `decide` records; a work alert with a decision's mark (N29) stays. */
+    /** N30 (the owner, 5 Dec): `waiting` holds only `decide` records; a work alert with a decision's mark (N29) stays. */
     @Test
     fun aFullReadingTakesAwayOnlyDecideAlerts_neverAWorkAlertWithTheSameMark() {
         val mark = "000000000000000000000000000000e6"
@@ -523,7 +523,7 @@ class AlertCenterTest {
         assertNull(AlertCenter.placeAsked(app, null))
     }
 
-    /** Sir's S5: the shown alert's seq is kept on the phone, so a late removal after a restart is still ignored. */
+    /** The owner's S5: the shown alert's seq is kept on the phone, so a late removal after a restart is still ignored. */
     @Test
     fun aLateRemovalIsIgnoredAlsoAfterTheAppWasClosedAndSignOutTakesTheSeqs() {
         AlertCenter.receive(app, payment + ("seq" to "2000"))

@@ -5,7 +5,7 @@ import java.time.LocalDateTime
 
 /*
  * The face queue for the site's project manager (piece 2b, "Faces to check"; API.md "Face attendance",
- * `face_queue_pending`, `face_queue_resolve`, `face_queue_reject`, sir's main 651a246e). A team photo sent without
+ * `face_queue_pending`, `face_queue_resolve`, `face_queue_reject`, the owner's main 651a246e). A team photo sent without
  * choosing the worker waits here when the server's face match was not sure. The project manager approves the worker
  * the server suggests (never another worker by name) or rejects the photo with a reason; a rejection opens an
  * attendance exception and the supervisor marks the worker again. Both decisions go only online (Outbox C21, C22), on

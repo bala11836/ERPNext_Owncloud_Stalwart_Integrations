@@ -1044,7 +1044,7 @@ class AttendanceTest {
             assertEquals(key, part.find(payload)!!.value, part.find(json)!!.value)
         }
         assertFalse("not signed: the photo itself; absent, not null or false: the mark and the offline fields", "data:image" in json || "mock_location" in json || "clock_offset_s" in json || "null" in json)
-        // CI-2 (sir, 6 Dec): the prefix, then the decoded JSON bytes (o31_ci2_*), never the ASCII of `signed`.
+        // CI-2 (the owner, 6 Dec): the prefix, then the decoded JSON bytes (o31_ci2_*), never the ASCII of `signed`.
         assertEquals("unformat-check-in-v1\n$json", String(Attendance.signatureInput(signed)!!, Charsets.UTF_8))
         assertEquals(Attendance.CHECK_IN_PREFIX, "unformat-check-in-v1\n")
         // The payload as sent: the fields, `signed` and the signature in base64url without padding.
@@ -1069,7 +1069,7 @@ class AttendanceTest {
     }
 
     /**
-     * CI-2 (sir, 6 Dec): the server decodes `signed` and verifies over the prefix and those JSON bytes, for every signed
+     * CI-2 (the owner, 6 Dec): the server decodes `signed` and verifies over the prefix and those JSON bytes, for every signed
      * document (the prefix names the kind). A signature over the ASCII of `signed` (the old rule) must never verify.
      */
     @Test

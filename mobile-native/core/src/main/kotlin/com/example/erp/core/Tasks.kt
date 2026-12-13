@@ -135,7 +135,7 @@ import java.time.temporal.ChronoUnit
  * - GET `board(project, department, person)`: level, numbers, grid, by_person, tasks, today, scope {projects, departments}.
  * - GET `task(name)`: one task with its trail (step, by, by_name, at, reason, from_value, to_value) and `can`; the
  *   trail only for the people `trace_visible_to` names (`all`, or the admin by default), everyone else an empty one
- *   with `trail_hidden: true`; `trail_hidden` is always sent (sir, #225, 2 Dec), so an answer without it is damaged.
+ *   with `trail_hidden: true`; `trail_hidden` is always sent (the owner, #225, 2 Dec), so an answer without it is damaged.
  *   The server decides it; the app never reads the setting for this.
  * - GET `people`: the people I may give a task to (user, label, department).
  * - GET `finished(scope, days, start, limit)`: ok, today, scope, days, start, limit, total, tasks (newest finished
@@ -151,7 +151,7 @@ import java.time.temporal.ChronoUnit
  * A refusal by the rules is an answer (HTTP 200) `{ok: false, code, message}`; the app shows its own fixed sentence
  * for the code (and says that nothing was changed). `add` and `act` take `request_id` (P157): the app always sends
  * one, the same as `X-Request-ID`; a resend answers the first answer with `request_id` and `repeated: true`. The
- * request-ID refusals are thrown errors, not `ok: false` (sir, #225, 2 Dec): `request_id_needed`, `request_id_invalid`,
+ * request-ID refusals are thrown errors, not `ok: false` (the owner, #225, 2 Dec): `request_id_needed`, `request_id_invalid`,
  * `request_id_mismatch` (other content, or argument and header differ), `request_id_used` (417), `in_progress` (409).
  * A rule's refusal keeps nothing; the app still makes a new ID for the next try (never wrong, P157).
  */
@@ -825,7 +825,7 @@ object Tasks {
                 s.text("reason"), s.text("from_value"), s.text("to_value"),
             )
         }
-        // `task` always answers `trail_hidden` (sir, #225, 2 Dec): without it the answer is damaged. The lists carry no trail.
+        // `task` always answers `trail_hidden` (the owner, #225, 2 Dec): without it the answer is damaged. The lists carry no trail.
         val hidden = if (!trail) false else when (m["trail_hidden"]) {
             true -> true
             false -> false

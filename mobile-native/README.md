@@ -135,10 +135,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).
 - **The Welcome screens** (`core` `Welcome`, `Signup`, `app` `WelcomeScreen.kt`, `SignUp.kt`): the app's first screen is
   decided by a rule, never by the person (`signedOut`, path table W1-W9): an invitation in memory makes the key, an
-  enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, sir's API.md 06100d2):** "Request
+  enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, the owner's API.md 06100d2):** "Request
   access" (work mail, mobile, first name and optional surname as on the ID, in English letters only: A to Z first,
   then A to Z, spaces and . ' -, up to 60, with the hint "As on your identity document, in English letters." under
-  each name field; N20, sir's round 7; the server's `name_invalid` says the same; a face photo from the in-app camera,
+  each name field; N20, the owner's round 7; the server's `name_invalid` says the same; a face photo from the in-app camera,
   the SOP's confirmation text confirmed with the fingerprint, `confirmation_version` "1"), sent once per request ID
   to `phone_app.mobile_signup.request` without a token; then the **check code** large ("Show this code to your
   project manager") and `status` asked every 20 s (60 s after no connection) only while that screen is open and in
@@ -295,7 +295,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   files the trial's session asks the step and the photo comes from its straight-on look before the step; reading the
   face straight on again after it is what ties the step to that face. It is signed by the phone's own sign-in key after
   one fingerprint (`AppKey.sign`, `unformat-check-in-v1\n` + the JSON bytes that `signed` decodes to, never the ASCII of
-  `signed` (CI-2, sir 6 Dec; the same for every signed document, its prefix naming the kind); `signed` is base64url
+  `signed` (CI-2, the owner 6 Dec; the same for every signed document, its prefix naming the kind); `signed` is base64url
   without padding of the JSON of the contract's fields, `photo_sha256` over the photo's bytes as sent, and since round 8
   (CI-7) also `mock_location`, `gps_captured_at` and `clock_offset_s` as sent; an absent one is left out). The selfie
   stays in memory only. A lost
@@ -322,7 +322,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   they are erased; a key erase, another person and `no_access` erase them too. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
   the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
-  manager's done on someone else's task) until the owner decides. Cleanup row 2.78; classes in the private plan `native-app-outbox-classes-2026-12-06.md`. Only a phone shows the camera's step and the
+  manager's done on someone else's task) until the owner decides. Cleanup row 2.78. Only a phone shows the camera's step and the
   fingerprint question.
 - **S7 on the outbox** (P214, contract 5222f136c096; `core` `Attendance` O44, `TeamOffline` X32, `Alerts`): the online
   signed own check-in also carries `device_captured_at` (the selfie's phone time) and `clock_offset_s`, signed, so a
@@ -337,7 +337,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   A closed or locked app plans the background job on it (BG-1 below).
 
 - **Sending while the phone is locked or the app is closed** (BG-1, b43; owner, Release 1, #225; MD, 11 Dec 2026:
-  "the background send should work for each and every record"; sir's contract 4aec240c266b, `send_token.py` on main;
+  "the background send should work for each and every record"; the owner's contract 4aec240c266b, `send_token.py` on main;
   `core` `BackgroundSend`, path table J0-J20, L2-L6, N1, U1; app `SendSafe`, `SendJob`): the platform's own job
   scheduler (no new library, no new permission) runs one send pass when a validated network is there, after the same
   random 0 to 60 s as a network's return, and on Google's `send_wake` when Google's services are there (nothing depends
@@ -358,8 +358,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `account_disabled`, and the server's ending of the sign-in (a sign-out for safety too). A refused token takes the
   token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
-  save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83; the private plan
-  `native-app-background-send-plan-2026-12-06.md`.
+  save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83.
 - **Signed decisions** (S10, P217, contract e63c2e9a2173; joined onto the owner's main 7bb79a40: 2fcbbe845df8; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
   `AppKey.arm`): every verify, approve and pay the app makes (`SignedDecision.METHODS`) carries
   `X-Signed-Decision: <signed>.<signature>`, signed by the phone's app key (prefix `unformat-decision-v1`) over
@@ -492,7 +491,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
   default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a test-build place (`Place.CHAT` test-only); test builds use a stand-in when the server sends none (cleanup 2.87). **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
 
-- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
+- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), the owner's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
   supervisors and above, overdue first); a task's page read from `task` with its state, people, what finishing needs
   and its history (or "The history of this task is not shown to you." where the server hides it); only the actions
@@ -546,7 +545,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   zero. Nothing is asked for or cancelled, whatever `leave_apply` says. The HRMS calls were read in Frappe HR's own
   source (branch version-16), not yet tried against the test site.
 
-- **Files, project files through the ERP** (Drive plan of 6 December 2026, door A; sir's `file_links` at ad5f1c32; `core`
+- **Files, project files through the ERP** (Drive plan of 6 December 2026, door A; the owner's `file_links` at ad5f1c32; `core`
   `DriveFiles` with its path table DF1-DF23, `app` `ServerFiles.kt`, `FileOpen.kt`), under More, Work, while someone is
   signed in and `modules` holds `drive`: the projects and the folders of the person's own sites (`places`), a folder
   (`drive_store.api.files`), one file (`details`) and its bytes (`fetch`), all with the ERP's own token at the ERP's
@@ -560,7 +559,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app is out of sight), at every start and in every wipe. Nothing is kept for no signal (the screen says so); a certificate the app refuses, or a wrong date on the phone, says so and is never "no signal" (DF21); a file
   over 20 MB on mobile data is asked about first. Share makes a link (`make`, one request ID per request) and sends
   only its text (name, address, validity) through the share sheet, never the file; My links (`mine`) lists them and
-  withdraws an open one (`revoke`, asked once); links put in chat (`inside`) are listed apart and never sent on (DF23). Pictures are decoded from the file with their pixels capped, PDF pages likewise. **Not yet:** the person's own Drive files (door B, waits for sir),
+  withdraws an open one (`revoke`, asked once); links put in chat (`inside`) are listed apart and never sent on (DF23). Pictures are decoded from the file with their pixels capped, PDF pages likewise. **Not yet:** the person's own Drive files (door B, waits for the owner),
   files in chat (`chat_link`, `chat_upload`, `chat_file`: the rules DF16, DF17 are in `core`, the screens wait for
   chat), mail links, ERP record attachments, a link's download record (`record`). Not yet tried against the test
   site or on a phone.
@@ -676,7 +675,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
   a person without it gets the web line), a Field Attendance Exception in the Attendance exceptions tool likewise.
-- **Attendance exceptions** (`core` `Exceptions`, `app` `ExceptionsScreen.kt`; AD3, sir's API.md "Attendance
+- **Attendance exceptions** (`core` `Exceptions`, `app` `ExceptionsScreen.kt`; AD3, the owner's API.md "Attendance
   exceptions"): under More (group Work) for the admin, HR and a project manager (core `Access.exceptions`, R18), only
   with the server's part (never a stand-in); an Inbox row or alert of a `Field Attendance Exception` opens it. The
   list (`attendance_exceptions`, read strictly: one damaged row makes it unreadable) has chips for the state (Not
@@ -830,7 +829,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
   nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
   so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
-  `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (sir's P118; `core`
+  `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (the owner's P118; `core`
   `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
   it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
   most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open); each
@@ -1035,7 +1034,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (Samsung, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Vivo/iQOO, others), whether Android's battery optimisation is on
   for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings; the restricted
   battery question is not used). It never promises that alerts will arrive.
-- **The app's own sign-in key (P82, sir's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
+- **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
   under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL16): on the first
@@ -1080,7 +1079,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   number on record to call; the page confirms with a reason (5 to 280 characters) and the fingerprint
   (`number_check_in_person`, through the Saver, Try again with the same request ID), each refusal in plain words.
   Everything kept (the start's ID, the live code, the in-person IDs) is in memory and goes at sign-out.
-- **Signing in on a computer, the own QR route (P82; ported from sir's trial `Hybrid.kt`, 2 Dec; switched off again
+- **Signing in on a computer, the own QR route (P82; ported from the owner's trial `Hybrid.kt`, 2 Dec; switched off again
   9 Dec, b66, until the live test):** the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core`
   `hybrid/` (the QR code, the advert, the Noise KNpsk0 handshake, the encrypted channel, CTAP2 getAssertion, the time
   limits, one sign-in at a time, each code once; path table H1-H23) and `app` `hybrid/` (the relay's WebSocket over
@@ -1092,7 +1091,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no photo
   taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is left;
   only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
-  A computer's sign-in is signed with the app's key after the fingerprint, with an even counter (sir's P173, AppKey
+  A computer's sign-in is signed with the app's key after the fingerprint, with an even counter (the owner's P173, AppKey
   PK34); the fingerprint question adds "Only if you just scanned the code on the computer in front of you."
   Tightened after an outside review (9 Dec, b66): **no key is ever made on this route** (makeCredential gets CTAP
   "invalid command" and the sign-in ends before any fingerprint is asked); getAssertion with "up" false is refused
@@ -1229,8 +1228,8 @@ repository (`.gitignore`).
 
 ## Release build
 
-Release plan of 6 December 2026 (HERP `docs/plans/native-app-release-build-plan-2026-12-06.md`), step 2 (builder b44).
-Decided by Claude under the project rule "decide tooling yourself" (recorded in the plan's section 8):
+Release plan of 6 December 2026, step 2 (builder b44).
+Decided by Claude under the project rule "decide tooling yourself":
 
 - **Version** (plan section 1): `versionName` `MAJOR.MINOR.PATCH`, Release 1 = `1.0.0`; `versionCode` =
   `MAJOR*10000 + MINOR*100 + PATCH` (1.0.0 = 10000), never reused, never lowered; a way back is a new, higher number

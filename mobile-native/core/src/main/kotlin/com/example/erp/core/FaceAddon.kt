@@ -7,7 +7,7 @@ package com.example.erp.core
  * it downloads anything (supervisors, engineers, HR Execs, the HR Head, the admin; never a project manager: the
  * server decides). Each file comes in pieces that continue after a lost connection (HTTP Range) and is used only when
  * its SHA-256 is the manifest's; a file that fails its check is deleted, never loaded. The trust in the manifest's
- * sums is the signed-in TLS connection to the one server (sir, entry 576: the MiniFASNet sums come from the manifest).
+ * sums is the signed-in TLS connection to the one server (the owner, entry 576: the MiniFASNet sums come from the manifest).
  * Where the app also has its own pin for a file (the publisher files: AuraFace, the strangers, the ICT face, the
  * voice), the manifest's sum must equal it as well, so a changed file is never even downloaded.
  *

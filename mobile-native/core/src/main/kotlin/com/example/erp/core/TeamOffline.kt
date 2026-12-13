@@ -47,7 +47,7 @@ import kotlin.math.sqrt
  * | X16 | a capture refused alone (`phone_sync_too_old`,                 | its sentence; cleared; nothing resent                      |
  * |     | `face_not_registered`, `mark_by_hand_not_open`, ...)           |                                                            |
  * | X17 | older than the age limit on the phone (TM-S1: one setting,     | not sent; "saved on this phone too long ago"               |
- * |     | `days_without_sync_stop` + 1 days; sir, 6 Dec)                 |                                                            |
+ * |     | `days_without_sync_stop` + 1 days; the owner, 6 Dec)                 |                                                            |
  * | X18 | a resend after a lost answer                                   | the same request ID and the same bytes; `repeated` read as |
  * |     |                                                                | its state                                                  |
  * | X19 | an answer for some of the marks only                           | each mark settled by its own `capture_id`; the rest wait   |
@@ -237,7 +237,7 @@ object TeamOffline {
     const val UNKNOWN = "This mark was not found. Mark again."
     const val DAMAGED = "A mark saved on this phone could not be read, so it was not sent. Mark the worker again."
     const val ABSENT_NEEDS_SIGNAL = "Absent needs a connection."
-    /** TM-S7 (sir, 6 Dec): a capture's photo is at most this many characters. */
+    /** TM-S7 (the owner, 6 Dec): a capture's photo is at most this many characters. */
     const val MOST_PHOTO = 4_000_000
 
     const val NOT_KEPT = "This mark could not be saved on this phone, so nothing was kept. Try again."
@@ -257,7 +257,7 @@ object TeamOffline {
     // ---------- the limits ----------
 
     /**
-     * X17, TM-S1 (sir, 6 Dec: a capture up to `days_without_sync_stop` + 1 days old; the `days_without_contact_wipe` + 1
+     * X17, TM-S1 (the owner, 6 Dec: a capture up to `days_without_sync_stop` + 1 days old; the `days_without_contact_wipe` + 1
      * limit is the attempts' only): how many days after it was taken a mark is still sent. One place to change.
      */
     fun ageLimitDays(limits: FaceLimits): Int = limits.daysWithoutSyncStop + 1

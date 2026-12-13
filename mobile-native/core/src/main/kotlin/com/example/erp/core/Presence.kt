@@ -3,7 +3,7 @@ package com.example.erp.core
 import java.time.LocalDate
 
 /*
- * Presence incidents (P172/P173; sir, 2 December 2026; API.md "Device and presence security"): a person away today
+ * Presence incidents (P172/P173; the owner, 2 December 2026; API.md "Device and presence security"): a person away today
  * (absent or on leave) who acted in the app. HR and the admin see them (`presence_incidents`, GET) and decide each on
  * the key phone (`presence_incident_decide`, POST): Suspend (HR confirms: the key is suspended), Clear (the activity
  * was legitimate) or Lift (a suspension ends), always with a reason of 5 to 1,000 characters, the version seen and a

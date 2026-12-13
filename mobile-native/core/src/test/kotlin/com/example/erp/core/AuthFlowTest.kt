@@ -15,7 +15,7 @@ private const val WEB = "https:" + "//"
 private const val PLAIN = "http:" + "//"
 
 /**
- * One test per row of the path table in AuthFlow.kt (FL rows). The answers are shaped from sir's contract (d6097fb,
+ * One test per row of the path table in AuthFlow.kt (FL rows). The answers are shaped from the owner's contract (d6097fb,
  * sections 2 to 4) and authentik's flow API as plain values: numbers stay numbers (`alg` -7), base64url stays text.
  */
 class AuthFlowTest {
@@ -120,7 +120,7 @@ class AuthFlowTest {
         assertEquals(setOf(FlowRefusal.SIGN_IN, FlowRefusal.NO_KEY), FlowRefusal.entries.filter { it.signUpAgain }.toSet())
         assertEquals(FlowRefusal.SUSPENDED, denied("APP_KEY_SUSPENDED: the person's keys are suspended"))
         assertEquals(FlowRefusal.SESSION, denied("APP_KEY_SESSION_REFUSED: ended"))
-        // An unknown or used invitation has run out (at most a day, sir 8804073); the rule's refusal also covers a
+        // An unknown or used invitation has run out (at most a day, the owner 8804073); the rule's refusal also covers a
         // person who already has a phone key (CONTRACT 5.7 `already-enrolled`, whose reason is not sent): said both.
         assertEquals(EXPIRED_APPROVAL, FlowRefusal.INVITE_UNKNOWN.sentence)
         assertTrue(FlowRefusal.INVITATION.sentence.contains("run out") && FlowRefusal.INVITATION.sentence.contains("already has a phone key"))
@@ -236,7 +236,7 @@ class AuthFlowTest {
 
     @Test
     fun fl10_theUserHandleIsTheEnrolmentsUserIdExactly() {
-        // K16c (sir, #225 7344414754): the gate refuses a missing or different userHandle.
+        // K16c (the owner, #225 7344414754): the gate refuses a missing or different userHandle.
         val sent = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
         val made = AuthFlow.stage(registration("user" to mapOf("id" to sent, "name" to "name@example.com"))) as Stage.Register
         val asserted = Asserted(held, WebAuthn.clientData(WebAuthn.GET, challenge, "${WEB}$host"), WebAuthn.assertionData(host, 1), byteArrayOf(8), made.userHandle)

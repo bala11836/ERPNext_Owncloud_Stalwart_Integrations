@@ -55,7 +55,7 @@ class OutboxTest {
     fun i6_theLineAndTheWord() {
         assertEquals("Saved on this phone, 2 waiting to send.", Outbox.line(2))
         assertEquals("Waiting to send", Outbox.WAITING)
-        // OF-1 (sir, 6 Dec): an offline check-in says by when it must reach the server (capture + 24 h).
+        // OF-1 (the owner, 6 Dec): an offline check-in says by when it must reach the server (capture + 24 h).
         val utc = java.time.ZoneOffset.UTC
         val made = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(t0), utc)
         val words = Outbox.waitingWords(item(), utc, made)

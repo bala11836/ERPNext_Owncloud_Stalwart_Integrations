@@ -68,7 +68,7 @@ import java.util.Locale
  * | O22 | the site's `own_face_required` (P155)    | true: a selfie always, checked against one's own face; false: a photo |
  * |     |                                          | where the site wants one, with no face check                          |
  *
- * The signed check-in (P172, P173; sir's round 2, contract 62148e689e35, API.md "The person's own attendance"):
+ * The signed check-in (P172, P173; the owner's round 2, contract 62148e689e35, API.md "The person's own attendance"):
  * | O29 | `check_in_cue` answers                   | read strictly (`cue_id` text, `cue` one of blink, turn_left,           |
  * |     |                                          | turn_right, `expires_in_s` a whole number); damaged or no answer: no  |
  * |     |                                          | step, nothing sent; a refusal: its sentence                           |
@@ -80,7 +80,7 @@ import java.util.Locale
  * |     |                                          | as in `payload` (an absent one left out; CI-7, round 8: also          |
  * |     |                                          | `mock_location`, `gps_captured_at`, `clock_offset_s`); the key signs  |
  * |     |                                          | `unformat-check-in-v1\n` + the JSON bytes `signed` decodes to (CI-2,  |
- * |     |                                          | sir 6 Dec), never the ASCII of `signed`                               |
+ * |     |                                          | the owner 6 Dec), never the ASCII of `signed`                               |
  * | O32 | `photo_sha256`                           | SHA-256, hex, of the photo's bytes exactly as sent (the data URL's    |
  * |     |                                          | base64 decoded); a photo that is no base64 data URL: nothing signed   |
  * | O33 | offline (no signal at the photo)         | no `cue_id`, the app's own random step with `passed` or `failed`,     |
@@ -1173,7 +1173,7 @@ object Attendance {
     }
 
     /**
-     * O31, CI-2 (sir, 6 Dec): the bytes the key signs for any signed document: [prefix] (it names the kind), then the
+     * O31, CI-2 (the owner, 6 Dec): the bytes the key signs for any signed document: [prefix] (it names the kind), then the
      * exact UTF-8 JSON bytes that [signed] encodes, decoded back, never the ASCII of [signed] itself. Null when [signed]
      * is not base64url without padding as [signed] writes it: nothing is signed.
      */

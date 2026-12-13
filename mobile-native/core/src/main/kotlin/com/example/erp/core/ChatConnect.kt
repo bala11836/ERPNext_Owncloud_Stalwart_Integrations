@@ -40,7 +40,7 @@ import java.util.Base64
  * | C16 | The chat session read back from the safe                           | every part or nothing: a damaged one is no session (sign in to  | c16 |
  * |     |                                                                    | chat again), never half of one                                  | |
  * | C17 | Everything in place                                                | chat runs                                                       | c17 |
- * | C18 | The return link                                                    | only https (an App Link on the ERP's host, sir C2); never a     | c18 |
+ * | C18 | The return link                                                    | only https (an App Link on the ERP's host, the owner C2); never a     | c18 |
  * |     |                                                                    | private scheme, in no build (any app could claim one)           | |
  * | C19 | Sign-out, another person, the key erased, the server ending the   | the store folder deleted, the session and the store's key gone  | AccountTest.chat*; ChatLinkTest.c19 |
  * |     | ERP sign-in                                                        | from the safe; a clock-decided ending keeps chat (rule 7)       | |
@@ -161,7 +161,7 @@ object ChatConnect {
     fun chatName(start: Map<String, Any?>?): String? = (start?.get("chat_name") as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
-     * The pusher (sir, CF-3, 6 Dec): kind `http`, format `event_id_only` (no names, no text in an alert), the same
+     * The pusher (the owner, CF-3, 6 Dec): kind `http`, format `event_id_only` (no names, no text in an alert), the same
      * Firebase project and phone address as the ERP's alerts; the gateway's `unread` counts rooms.
      */
     const val PUSHER_KIND = "http"
@@ -214,7 +214,7 @@ object ChatConnect {
         false
     }
 
-    /** C18: the return is an https App Link only (sir, C2: `/chat-signed-in` on the ERP's host), in every build. */
+    /** C18: the return is an https App Link only (the owner, C2: `/chat-signed-in` on the ERP's host), in every build. */
     fun returnAllowed(link: String): Boolean = httpsLink(link)
 
     fun ready(config: ChatSignInConfig): Boolean =

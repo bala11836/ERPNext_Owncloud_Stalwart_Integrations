@@ -10,7 +10,7 @@ import java.time.YearMonth
  * answer into what the screen shows. A damaged answer is "unreadable", never empty or zero; a part that cannot be read
  * says why on its own and never hides the others.
  *
- * Calls (checked on 2 December 2026 against sir's API.md at ead47fb and Frappe HR's own `hrms/api/__init__.py`,
+ * Calls (checked on 2 December 2026 against the owner's API.md at ead47fb and Frappe HR's own `hrms/api/__init__.py`,
  * branch version-16; nothing here is a call of our own making):
  * - `custom_hr.api.bootstrap` (GET): `employee`, the person's own Employee ID;
  * - `hrms.api.get_leave_balance_map` (GET): {kind: {allocated_leaves, balance_leaves}} of the signed-in person;

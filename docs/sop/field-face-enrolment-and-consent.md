@@ -1,8 +1,8 @@
 # Face registration of field workers and face attendance
 
 **Status:** draft, applies when built (P95, P155, P159; the server part is on #218's line) · **Owner of this SOP:**
-HR · **Last reviewed:** 1 December 2026. This version carries the MD's and the owner's decisions of 30 November and
-1 December 2026 (#212, #218, P155, P156, P159). They replace the earlier text where it differs:
+HR · **Last reviewed:** 13 December 2026. This version carries the MD's and the owner's decisions of 30 November,
+1 December and 6 December 2026 (#212, #218, P155, P156, P159). They replace the earlier text where it differs:
 - face attendance is part of the employment, and it is always on;
 - only the HR Exec of the worker's project, the HR Head or the admin registers a face;
 - only the project manager of the worker's site confirms a registration, of every kind;
@@ -224,12 +224,15 @@ workers are registered is day one**.
 - **Everything is locked with the phone's fingerprint key:** the face numbers, waiting photos and entries. It is
   wiped:
   - when the person signs out or the key is erased;
-  - when the person's sign-in or role is removed, at the next contact with the server;
-  - after 7 days without server contact (admin setting; default 7 days).
+  - when the person's sign-in or role is removed, at the next contact with the server.
+
+  After 7 days without server contact (admin setting; default 7 days) it is **hidden and locked**, not wiped (owner,
+  6 December 2026): the phone shows and uses none of it until the server answers again. Waiting entries are kept
+  and are sent at the next contact. A phone clock that cannot be trusted also locks it; it never deletes it.
 - **The phone syncs** at the start of the shift, whenever it has signal, and at the end. Removed and replaced faces
   reach it first. After **2 days** without a sync (admin setting; default 2 days, from 1 to 3; owner, P155) the
-  phone marks nobody, by face or by hand, until it syncs again, and the face data on the phone is wiped after **7
-  days** without contact with the server (admin setting; default 7 days).
+  phone marks nobody, by face or by hand, until it syncs again, and the face data on the phone is hidden and locked
+  (not wiped) after **7 days** without contact with the server (admin setting; default 7 days).
 
 ## Checks
 

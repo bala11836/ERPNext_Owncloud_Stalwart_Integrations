@@ -74,7 +74,7 @@ fun FaceRegister(
     /** The page's heading: the test page under More says it is on this phone only (walk F1). */
     title: String = "Faces of the team",
 ) {
-    // Nobody registers their own face, HR and the admin included (sir, #225, 13:36): never on the list.
+    // Nobody registers their own face, HR and the admin included (the owner, #225, 13:36): never on the list.
     val people = remember(list, me) { list.filter { me == null || Rules.key(it.employee) != Rules.key(me) } }
     val context = LocalContext.current
     if (!remember { FaceKit.available(context) }) {
@@ -162,7 +162,7 @@ fun FaceRegister(
         broken?.let {
             Text("⚠ $it", fontSize = 16.sp, color = RED, fontWeight = FontWeight.Bold)
             // The only way out of a damaged face store, as in the trial: every face on this phone is deleted. Test
-            // builds only (sir, #225, 1 Dec): a real build never deletes faces at will.
+            // builds only (the owner, #225, 1 Dec): a real build never deletes faces at will.
             if (!com.example.erp.app.BuildConfig.DEBUG) Unit
             else if (!confirmClear) TextButton(onClick = { confirmClear = true }) { Text("Delete all face data on this phone", fontSize = 16.sp, color = RED) }
             else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,7 +204,7 @@ fun FaceRegister(
                 (problem ?: answer)?.let { Text("✗ Cannot be approved: ${named(it)}", fontSize = 15.sp, color = RED, fontWeight = FontWeight.Bold) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Never one's own registration (P155): the person who registered it does not see the button.
-                    // Only the worker's site PM confirms (sir, p155/roles-and-switch), in the Inbox once it exists; the
+                    // Only the worker's site PM confirms (the owner, p155/roles-and-switch), in the Inbox once it exists; the
                     // phone's own card is test builds only (cleanup 2.44, 2.52).
                     if (com.example.erp.app.BuildConfig.DEBUG && Rules.mayApprove(r, me)) Button(onClick = { answer = store.approve(r); if (answer == null) voice.prepareNames(listOf(r.label)) }, enabled = problem == null) { Text("Approve as PM", fontSize = 16.sp) }
                     OutlinedButton(onClick = { store.reject(r) }, enabled = broken == null) { Text("Reject", fontSize = 16.sp) }

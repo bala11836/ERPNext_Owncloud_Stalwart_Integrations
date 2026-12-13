@@ -3,8 +3,8 @@ package com.example.erp.core
 import java.time.LocalDateTime
 
 /*
- * The admin's lists on the key phone (sir's API.md "The admin's phone: block a person now and the lists", "Mobile number
- * check"; plan native-app-unplanned-pieces-2026-12-08, 4a and 5). Phones: every phone with the face part
+ * The admin's lists on the key phone (the owner's API.md "The admin's phone: block a person now and the lists", "Mobile number
+ * check"). Phones: every phone with the face part
  * (`admin_face_phones`), with "Remove the face part" (`face_phone_revoke`, reason 3 to 300) and "Lift the removal"
  * (`face_phone_lift`, reason 10 to 300, on the key phone after the day's check-in), each signed with the fingerprint
  * and sent once under one request ID; "Block this person now" (`custom_hr.api.person_block`, MD-3 = yes, 8 Dec 2026):

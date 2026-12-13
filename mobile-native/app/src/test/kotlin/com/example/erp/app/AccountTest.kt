@@ -73,7 +73,7 @@ class AccountTest {
         /** The refusal code of a `bootstrap` that is not 200 (`no_access`, P134); null: none. */
         @Volatile var bootstrapCode: String? = null
 
-        /** DA-1: the code of a refused token's 401 (`account_disabled`, sir's PR #286); null: none. */
+        /** DA-1: the code of a refused token's 401 (`account_disabled`, the owner's PR #286); null: none. */
         @Volatile var tokenCode: String? = null
 
         /** One header line sent with every 401 (Opus M-1: `WWW-Authenticate: Bearer error="invalid_token"`); null: none. */
@@ -1980,7 +1980,7 @@ class AccountTest {
         assertTrue(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
     }
 
-    /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
+    /** DA-1 (the owner, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
     @Test
     fun s19cAnyOtherRefusalOfTheStartKeepsEverything() = Pretend().use { server ->
         OutboxStoreTest.newStore()
@@ -2064,7 +2064,7 @@ class AccountTest {
         mailGone()
     }
 
-    /** DA-1 (sir's PR #286): a 401 with `account_disabled`: no renewal; copies, grants, faces and unsent work go. */
+    /** DA-1 (the owner's PR #286): a 401 with `account_disabled`: no renewal; copies, grants, faces and unsent work go. */
     @Test
     fun da1_anAccountSwitchedOffTakesEverythingAndAsksNoRenewal() = Pretend().use { server ->
         OutboxStoreTest.newStore()
@@ -2734,7 +2734,7 @@ class AccountTest {
     }
 
     /**
-     * DA-1 (sir, PR #286; P172): a bare 401 and a refused renewal (a gateway, a token refusal) end the sign-in but keep
+     * DA-1 (the owner, PR #286; P172): a bare 401 and a refused renewal (a gateway, a token refusal) end the sign-in but keep
      * the workers' faces: only `account_disabled` takes them (da1_anAccountSwitchedOff...).
      */
     @Test

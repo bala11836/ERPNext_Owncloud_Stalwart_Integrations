@@ -151,15 +151,15 @@ sealed interface LateAnswer {
 }
 
 /**
- * The app's own sign-in key (P82, sir 2 Dec 2026): one key per account, made in the phone's chip (StrongBox where the
+ * The app's own sign-in key (P82, the owner 2 Dec 2026): one key per account, made in the phone's chip (StrongBox where the
  * phone has one, else its trusted environment), usable only for one strong fingerprint match each time, destroyed by
  * the chip when a fingerprint is added, never exported and never in a backup. The chip's rules are the lock's
  * ([ChipKey]). Its attestation carries the client data's hash, so the server can see the key was made in hardware
  * for this app (`android-key`).
  *
  * Called by nothing yet: the sign-in route (the passkey service on Android 14+, the app signing in for itself, or
- * the own QR route of sir's trial) calls [makeCredential] and [getAssertion] once sir's contract is posted. Nothing
- * here goes to the network. Aligned with sir's P82 trial (`Keys.kt`, `Store.kt`, `CreateActivity.kt`) and contract: 32 random
+ * the own QR route of the owner's trial) calls [makeCredential] and [getAssertion] once the owner's contract is posted. Nothing
+ * here goes to the network. Aligned with the owner's P82 trial (`Keys.kt`, `Store.kt`, `CreateActivity.kt`) and contract: 32 random
  * bytes as the credential ID (the contract's recommendation; the trial used 16), the key named `passkey-<ID>`, the public details only in a plain file.
  *
  * Path table (`AppKeyTest`; the bytes' rows PK1-PK14 are in core `WebAuthn`):
@@ -181,8 +181,8 @@ sealed interface LateAnswer {
  * | PK30 | a request for another relying party than this build's, or no sign-in host set | Trouble, before any chip call or fingerprint question |
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered. The server removes a person's old key for a new one only in a re-key (contract 5.7 and 9; not built in the app yet): a first enrolment for a person who has an enrolled key is refused there (`already-enrolled`) |
- * | PK34 | a sign-in's counter (sir's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
- * | PK35 | sign a `signed` document for one of its fixed purposes (the signed check-in of P172, a boundary, and the four late-save signatures of BG-6) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, sir 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
+ * | PK34 | a sign-in's counter (the owner's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
+ * | PK35 | sign a `signed` document for one of its fixed purposes (the signed check-in of P172, a boundary, and the four late-save signatures of BG-6) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, the owner 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -225,7 +225,7 @@ class AppKey internal constructor(
      * PK35: what the sign-in key may sign besides a sign-in, each with its own fixed first line. The key is a WebAuthn
      * key, so it never signs bytes a caller chose freely: what is signed always starts with one of these prefixes,
      * which no sign-in's bytes can (those start with the SHA-256 of the sign-in host's name). The four LATE_ ones are
-     * the late-save signatures of BG-6 (sir's contract 4aec240c266b): made with the fingerprint when a correction, an
+     * the late-save signatures of BG-6 (the owner's contract 4aec240c266b): made with the fingerprint when a correction, an
      * offline check-out or a task write is saved to be sent later, so the send-only token alone can make none of them.
      */
     internal enum class Purpose(val prefix: String) {
@@ -253,7 +253,7 @@ class AppKey internal constructor(
 
     /**
      * PK35: the app key signs the [purpose]'s prefix followed by the JSON bytes that [document] (a document's `signed`
-     * part, base64url without padding) decodes to (CI-2, sir 6 Dec; core `Attendance.signatureInput`), ECDSA P-256 with SHA-256, after
+     * part, base64url without padding) decodes to (CI-2, the owner 6 Dec; core `Attendance.signatureInput`), ECDSA P-256 with SHA-256, after
      * one strong fingerprint match whose question says [title] (the signed check-in of P172 names what is signed). The
      * confirmed key of this build's sign-in service; none: Gone, more than one person's: Trouble. No counter and no
      * WebAuthn framing. Every signed document goes through here, so none can be signed over the ASCII of `signed`.
@@ -617,7 +617,7 @@ class AppKey internal constructor(
         const val DAMAGED = "This phone's sign-in key record is damaged. Ask for a new key."
         const val NOT_A_DOCUMENT = "What was to be signed could not be read, so nothing was signed. Update the app."
 
-        /** PK25: this build's scope, the private sign-in host and sir's AAGUID; null (no key at all) when none is set. */
+        /** PK25: this build's scope, the private sign-in host and the owner's AAGUID; null (no key at all) when none is set. */
         fun scope(): KeyScope? = KeyScope.of(BuildConfig.SIGN_IN_HOST)
 
         /** Sign-out, a different person, the set misses, a new fingerprint: called by [PhoneLock] only. */

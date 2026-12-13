@@ -786,8 +786,9 @@
         "P50",
         "mobile-app (#212): compiled into LiteRT 1.4.2 and MediaPipe 1.2.3, which run the face part on the phone"
       ],
-      "status": "evaluating",
-      "note": "the phone app (#212, not merged) ships Eigen inside the LiteRT and MediaPipe libraries; no file of LiteRT 1.4.2 or MediaPipe 1.2.3 names the Eigen commit they were built with (MediaPipe's notice says only \"Eigen 3.3.90\"). The owner, 2 December 2026 (10.1 on #225, \"go, all as recommended\"): the app's notices name Eigen, its licence MPL-2.0 and point to the Eigen project, without naming a commit; enough for the notice. Status becomes adopted, watched through LiteRT and MediaPipe, when the app joins main"
+      "status": "adopted",
+      "note": "the phone app (#212, not merged) ships Eigen inside the LiteRT and MediaPipe libraries; no file of LiteRT 1.4.2 or MediaPipe 1.2.3 names the Eigen commit they were built with (MediaPipe's notice says only \"Eigen 3.3.90\"). The owner, 2 December 2026 (10.1 on #225, \"go, all as recommended\"): the app's notices name Eigen, its licence MPL-2.0 and point to the Eigen project, without naming a commit; enough for the notice. Adopted: the app ships it; watched through LiteRT and MediaPipe",
+      "not_watched": "compiled into LiteRT and MediaPipe; watched through them, a new version only with theirs"
     },
     {
       "name": "ONNX",
@@ -1097,10 +1098,12 @@
       "licence": "Apache-2.0",
       "used_in": [
         "P73",
-        "P50"
+        "P50",
+        "mobile-native (chat)"
       ],
-      "status": "evaluating",
-      "note": "Matrix client library for the phone app, through its Kotlin bindings; adoption check passed 27 November 2026 (use 0.20.0 or later)"
+      "status": "adopted",
+      "note": "Matrix client library for the phone app, through its Kotlin bindings; adoption check passed 27 November 2026 (use 0.20.0 or later); the native app ships its Kotlin bindings org.matrix.rustcomponents:sdk-android 26.11.17 (chat), pinned by version and checksum in gradle/verification-metadata.xml, a new version only through a pull request",
+      "not_watched": "the Kotlin bindings' Maven releases have no feed the daily watch reads; pinned by version and SHA-256, advisories checked through OSV at each change, a new version only through a pull request"
     },
     {
       "name": "Ltt.rs",
@@ -1269,16 +1272,22 @@
       "repo": "https://chromium.googlesource.com/chromium/src",
       "licence": "BSD-3-Clause (and bundled third-party licences; Debian copyright file of 156.0.8078.114-1~deb13u1, read 2 December 2026)",
       "used_in": [
-        "P82",
         "P166",
         "thinclient"
       ],
-      "status": "borrowed",
-      "note": "P82: test values and message layouts from its FIDO hybrid (caBLE v2) tests and source (device/fido/cable) at commit 5b8c951c (2 December 2026), read back in mobile-native core ChromiumVectorsTest; no program code. thin clients (P166): the kiosk browser, from Debian's packages; chosen over Firefox, which cannot use a phone as the passkey on Linux (Mozilla bug 1543674) (being evaluated, not built yet)",
-      "not_watched": "test values and message layouts taken for tests; no program code: from its hybrid (caBLE v2) tests and source at commit 5b8c951c (2 Dec 2026), read back in mobile-native core ChromiumVectorsTest; re-read at a change of the FIDO hybrid transport",
-      "also": [
-        "https://github.com/chromium/chromium"
+      "status": "evaluating",
+      "note": "thin clients (P166): the kiosk browser, from Debian's packages; chosen over Firefox, which cannot use a phone as the passkey on Linux (Mozilla bug 1543674)"
+    },
+    {
+      "name": "Chromium FIDO hybrid test vectors",
+      "repo": "https://github.com/chromium/chromium",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "P82"
       ],
+      "status": "borrowed",
+      "note": "P82: test values and message layouts from Chromium's FIDO hybrid (caBLE v2) tests and source (device/fido/cable) at commit 5b8c951c (2 December 2026), read back in mobile-native core ChromiumVectorsTest; no program code",
+      "not_watched": "test values and message layouts taken for tests; no program code; re-read at a change of the FIDO hybrid transport",
       "credit": "Chromium (FIDO hybrid test vectors)"
     },
     {

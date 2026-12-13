@@ -586,7 +586,7 @@ class SignupDesk internal constructor(
 
     private fun start(given: Invitation, keys: KeyAsk) {
         invitation = given
-        // A new start: a key of an earlier attempt that never finished is deleted here (sir, b1b67a5).
+        // A new start: a key of an earlier attempt that never finished is deleted here (the owner, b1b67a5).
         dropUnsent(keys)
         flow = KeyFlow(http!!, scope!!, bases!!.first, bases.second, account.config.returnAddress)
         enrolling = true

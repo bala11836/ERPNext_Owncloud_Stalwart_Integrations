@@ -53,7 +53,7 @@ class Out(val send: List<ByteArray> = emptyList(), val advert: ByteArray? = null
 /**
  * One sign-in on a computer, from the read QR code to the end, as a state machine over bytes: the app moves the bytes
  * (relay, Bluetooth) and asks the fingerprint; every decision is here (path table in [Hybrid]). [scope] is this
- * deployment's own sign-in host and sir's AAGUID: the only relying party answered (H10). Times are the phone's steady
+ * deployment's own sign-in host and the owner's AAGUID: the only relying party answered (H10). Times are the phone's steady
  * clock in ms.
  * Not thread-safe: the app calls it under one lock.
  */

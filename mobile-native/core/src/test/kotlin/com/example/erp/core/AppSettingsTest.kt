@@ -337,7 +337,7 @@ class AppSettingsTest {
     @Test
     fun b54HandMarkReviewPercent() {
         whole(AppSettings.HAND_MARK_REVIEW_PERCENT, 12)
-        // Sir's numbers of 1 December 2026 (P155): 5 picks, 2 days without a sync, 5 failed checks, 3 hand marks, 10 %.
+        // The owner's numbers of 1 December 2026 (P155): 5 picks, 2 days without a sync, 5 failed checks, 3 hand marks, 10 %.
         assertEquals(listOf(5, 2, 5, 3, 10), listOf(d.picksBeforeBlock, d.daysWithoutSyncStop, d.failedChecksMarkByHand, d.handMarksBeforeReregistration, d.handMarkReviewPercent))
     }
 

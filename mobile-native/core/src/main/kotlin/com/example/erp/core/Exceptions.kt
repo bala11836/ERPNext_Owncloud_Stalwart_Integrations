@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /*
- * Attendance exceptions (AD3; sir's API.md "Attendance exceptions", P156, P159): a rejected day, a supervisor who marked
+ * Attendance exceptions (AD3; the owner's API.md "Attendance exceptions", P156, P159): a rejected day, a supervisor who marked
  * many workers by hand, or a person who checked in without a location. The admin and the HR Head see all, a project
  * manager and an HR Exec their sites' ones (`attendance_exceptions`, GET); one opens with `attendance_exception_detail`
  * (GET) and is reviewed with `attendance_exception_review` (POST, signed on the phone): a cause, what was done, kept

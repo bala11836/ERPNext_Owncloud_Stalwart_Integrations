@@ -14,7 +14,7 @@ import java.util.Locale
  * against the picked person's registered face; null when that person is not registered, or their record is mixed or
  * old. The sentence for the supervisor never names anyone: least of all the person the phone recognised instead.
  *
- * Team marking is always by face (P155, sir, #225, 1 December 2026). An unregistered worker is never marked present;
+ * Team marking is always by face (P155, the owner, #225, 1 December 2026). An unregistered worker is never marked present;
  * a worker whose first registration the project manager has not approved yet (`awaiting_confirmation`, `kind: first`)
  * counts as unregistered. Absent stays as before: allowed, no photo, not a hand mark (MD, 1 Dec; reasons in Release 2). Marking by hand, which
  * includes picking a name, opens only after `failed_checks_mark_by_hand` (default 5) failed face checks in ONE capture

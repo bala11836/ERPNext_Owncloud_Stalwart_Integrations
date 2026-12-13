@@ -1,8 +1,8 @@
 package com.example.erp.core
 
 /*
- * Sending finished entries while the phone is locked or the app is closed (BG-1; owner, 6 December 2026, #225; plan
- * HERP docs/plans/native-app-background-send-plan-2026-12-06.md; sir's contract 4aec240c266b, API.md "Sending while
+ * Sending finished entries while the phone is locked or the app is closed (BG-1; owner, 6 December 2026, #225; the owner's
+ * contract 4aec240c266b, API.md "Sending while
  * the phone is locked"). A platform job sends the outbox's own items with a send-only token, sealed with a second
  * hardware key that needs no fingerprint (app `SendSafe`, `SendJob`). It shows, reads, downloads and decides nothing.
  * This file holds the rules; the app carries them out.
@@ -55,7 +55,7 @@ package com.example.erp.core
  * | U1  | the next unlock                             | each answer becomes the told line the open app would have shown      |
  */
 
-/** BG-6 (sir, 6 Dec): a late save's kind, its signature's first line, and the field that says when it was saved. */
+/** BG-6 (the owner, 6 Dec): a late save's kind, its signature's first line, and the field that says when it was saved. */
 enum class LateSave(val prefix: String, val time: String) {
     SELF_CORRECT("unformat-late-self-correct-v1\n", "made_at"),
     SELF_CHECK_OUT("unformat-late-self-check-out-v1\n", "device_captured_at"),

@@ -146,7 +146,7 @@ class AppKeyTest {
         assertEquals(
             listOf(
                 "unformat-check-in-v1\n", "unformat-boundary-v1\n",
-                // BG-6 (sir's contract 4aec240c266b): the four late-save signatures.
+                // BG-6 (the owner's contract 4aec240c266b): the four late-save signatures.
                 "unformat-late-self-correct-v1\n", "unformat-late-self-check-out-v1\n", "unformat-late-task-add-v1\n", "unformat-late-task-act-v1\n",
                 // S10: the decision's.
                 "unformat-decision-v1\n",
@@ -165,7 +165,7 @@ class AppKeyTest {
         }
     }
 
-    /** b97: each late save's purpose is core `LateSave`'s prefix (sir's LATE_KINDS: `unformat-<kind>-v1\n`). */
+    /** b97: each late save's purpose is core `LateSave`'s prefix (the owner's LATE_KINDS: `unformat-<kind>-v1\n`). */
     @Test
     fun b97EachLateSaveSignsUnderItsOwnPrefix() {
         for (late in com.example.erp.core.LateSave.entries) assertEquals(late.name, late.prefix, AppKey.Purpose.of(late).prefix)
@@ -202,7 +202,7 @@ class AppKeyTest {
 
     /**
      * b97: with a confirmed key, the save's one fingerprint signs the late document: one question, never the plain one,
-     * and the signature verifies as sir's `_late_check` verifies it (prefix, newline, the exact bytes of `late_signed`).
+     * and the signature verifies as the owner's `_late_check` verifies it (prefix, newline, the exact bytes of `late_signed`).
      */
     @Test
     fun b97TheSavesOneFingerprintSignsItsLateDocument() {
@@ -216,7 +216,7 @@ class AppKeyTest {
         val raw = java.util.Base64.getUrlDecoder().decode(checkOutDocument)
         assertTrue(verify(pair, "unformat-late-self-check-out-v1\n".toByteArray() + raw, answer.signature))
         assertFalse("never under the check-in's prefix", verify(pair, "unformat-check-in-v1\n".toByteArray() + raw, answer.signature))
-        // Sir's signed_content: every field sent but NOT_SIGNED, plus `photo_sha256` (null) and `user`; the request ID and
+        // The owner's signed_content: every field sent but NOT_SIGNED, plus `photo_sha256` (null) and `user`; the request ID and
         // `device_captured_at` present (else `signature_mismatch`).
         val document = org.json.JSONObject(String(raw, Charsets.UTF_8))
         val sent = org.json.JSONObject(com.example.erp.core.Attendance.json(checkOut))
@@ -533,7 +533,7 @@ class AppKeyTest {
         assertTrue(key.confirmed(made.credentialId))
         assertEquals(mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ"), records())
         assertEquals(listOf(AppKey.MAKE), titles)
-        assertTrue("sir's AAGUID", made.authenticatorData.copyOfRange(37, 53).contentEquals(WebAuthn.aaguid(KeyScope.AAGUID)))
+        assertTrue("the owner's AAGUID", made.authenticatorData.copyOfRange(37, 53).contentEquals(WebAuthn.aaguid(KeyScope.AAGUID)))
     }
 
     @Test

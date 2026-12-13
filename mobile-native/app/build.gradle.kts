@@ -190,13 +190,13 @@ android {
         buildConfigField("String", "CLIENT_ID", "\"$client\"")
         val linkHost = providers.gradleProperty("erpAppLinkHost").getOrElse(server.removePrefix("https://").substringBefore(":").ifEmpty { "app.invalid" })
         require(Regex("[a-z0-9]([a-z0-9.-]*[a-z0-9])?").matches(linkHost)) { "erpAppLinkHost must be a host name in small letters and nothing else" }
-        // The return path is `/signed-in` (sir, #225, 1 Dec 2026, contract 64089e43b406: `/app/signed-in` is refused once
+        // The return path is `/signed-in` (the owner, #225, 1 Dec 2026, contract 64089e43b406: `/app/signed-in` is refused once
         // the test site runs that deploy). The App Link filter in the manifest takes the same value (appLinkPath).
         val linkPath = providers.gradleProperty("erpAppLinkPath").getOrElse("/signed-in")
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(linkPath)) { "erpAppLinkPath must be a plain path" }
         buildConfigField("String", "APP_LINK_HOST", "\"$linkHost\"")
         buildConfigField("String", "APP_LINK_PATH", "\"$linkPath\"")
-        // The chat sign-in's return (sir, C2, 6 Dec 2026): an https App Link on the same host, path `/chat-signed-in` by
+        // The chat sign-in's return (the owner, C2, 6 Dec 2026): an https App Link on the same host, path `/chat-signed-in` by
         // default; no private scheme in any build. The manifest's filter takes the same value (chatLinkPath).
         val chatLinkPath = providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(chatLinkPath) && chatLinkPath != linkPath) { "erpChatLinkPath must be a plain path of its own" }

@@ -402,7 +402,7 @@ class Account(
         val first = usable(mine) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read)
         if (reply !is Reply.Answer || reply.status != 401) return reply
-        // DA-1 (sir, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
+        // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
         if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
@@ -578,7 +578,7 @@ class Account(
         }
 
     /**
-     * DA-1 (sir, #225; PR #286): a 401 with `account_disabled`: the account is switched off (rule 7: deactivation). As
+     * DA-1 (the owner, #225; PR #286): a 401 with `account_disabled`: the account is switched off (rule 7: deactivation). As
      * [ended], and the unsent work goes too (as `no_access`), and the person is told how much.
      */
     @Synchronized
@@ -605,7 +605,7 @@ class Account(
 
     /**
      * The sign-in ended. The tokens go; the person's other data stays for when they sign in again. The workers' faces
-     * (P135: face numbers, face key, registration) go only with [faces]: the account switched off (DA-1, sir, PR #286;
+     * (P135: face numbers, face key, registration) go only with [faces]: the account switched off (DA-1, the owner, PR #286;
      * P172: `account_disabled`) and, since b93 (MD, 11 Dec 2026), the server's ending codes (a sign-out for safety:
      * `refresh_reused`, `sign_in_ended`, `sign_in_expired`). [faces] uses the existing withdrawal
      * ([com.example.erp.face.FaceKit.withdraw]): the team's unsent marks and every other unsent work stay (rule 7).
@@ -739,7 +739,7 @@ class Account(
         val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
-        // DA-1 (sir, #225; PR #286): only a 403 with `no_access` is the account's refusal. A 403 without it (a gateway) and
+        // DA-1 (the owner, #225; PR #286): only a 403 with `no_access` is the account's refusal. A 403 without it (a gateway) and
         // any other refusal (a 429 rate limit, another 4xx) keep everything: the last start stays; without one, "Please
         // try again later" (S19b) with its "Try again" (Door.Stuck, retry): the recovery passes also ask again by
         // themselves (MainActivity's onPass), spaced by Recovery's waits (5 s, 15 s, 60 s, then every 5 minutes).
@@ -1139,7 +1139,7 @@ class Account(
         /** `bootstrap`'s refusal when the account may not use the app (P134). */
         private const val NO_ACCESS = "no_access"
 
-        /** A 401's code when the account is switched off (DA-1, sir's PR #286). */
+        /** A 401's code when the account is switched off (DA-1, the owner's PR #286). */
         private const val ACCOUNT_DISABLED = "account_disabled"
 
         /** P216 (S9) `client_revoked`: the call's answer while the server does not take this app (kept, tried again). */

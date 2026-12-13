@@ -126,7 +126,7 @@ internal class RunParts(
 ) {
     /**
      * The app's own key on this route: one fingerprint question each, the sign-in signed for a computer, so with an
-     * even counter (sir's P173, AppKey PK34, [AppKey.Route.COMPUTER]).
+     * even counter (the owner's P173, AppKey PK34, [AppKey.Route.COMPUTER]).
      */
     constructor(
         key: AppKey, ask: AskFingerprint, relay: (Socket, String) -> RelaySocket, announce: (ByteArray, (String) -> Unit) -> (() -> Unit),

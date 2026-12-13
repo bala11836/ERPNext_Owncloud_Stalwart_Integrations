@@ -70,7 +70,7 @@ fun interface FileFetch {
 }
 
 /**
- * Project files through the ERP (core `DriveFiles`, its path table; sir's `file_links` at ad5f1c32): [reader] for
+ * Project files through the ERP (core `DriveFiles`, its path table; the owner's `file_links` at ad5f1c32): [reader] for
  * `places`, a folder, `details` and `mine` (GET), [writer] for `make` and `revoke` through the one [Saver], each with
  * one request ID kept for Try again; [fetcher] for the file itself, into a random folder under [root]. Every function
  * blocks: call it off the main thread. Nothing read is kept beyond the screen that shows it.

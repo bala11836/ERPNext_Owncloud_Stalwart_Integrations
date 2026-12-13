@@ -17,7 +17,7 @@ import java.net.CookieManager
 import java.net.CookiePolicy
 
 /**
- * One session of the app with the sign-in service, without a browser (P82, sir's contract d6097fb): the enrolment
+ * One session of the app with the sign-in service, without a browser (P82, the owner's contract d6097fb): the enrolment
  * flow that makes the app's key with an invitation ([open], [sendKey]), or the app's own sign-in ([signIn],
  * [sendSignature]). Its own cookie jar, in memory only, gone with this object; every request through the app's one
  * connection ([HttpTransport.hop]), https only, no redirect followed by the connection: each step is decided by

@@ -1056,7 +1056,7 @@ class ServerInboxTest {
     }
 
     /**
-     * b11: every kind of sir's signal shape `v: 2` lands somewhere real in a real build, signed in: a decision or what
+     * b11: every kind of the owner's signal shape `v: 2` lands somewhere real in a real build, signed in: a decision or what
      * came back opens that item in Inbox, a reminder the list, and work, mail and chat, which a real build has no
      * screen for yet, say "Open this on the web for now." with the way there. A removal or a "read" opens nothing.
      */

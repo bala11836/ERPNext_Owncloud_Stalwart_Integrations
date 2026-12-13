@@ -1,8 +1,7 @@
 package com.example.erp.core
 
 /*
- * The private network on the phone (b94, stage 1; plans native-app-private-network-feasibility-2026-12-07 and
- * native-app-tsnet-vetting-2026-12-08; our questions to the owner #225 3a-3g, not answered yet). The node itself is a
+ * The private network on the phone (b94, stage 1; our questions to the owner #225 3a-3g, not answered yet). The node itself is a
  * userspace node inside the app (no VPN, nothing changed for other apps); the app's own HTTPS goes through it to the
  * server's private address, with TLS and its certificate checks unchanged inside the tunnel.
  *

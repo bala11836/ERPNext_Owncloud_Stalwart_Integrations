@@ -87,7 +87,7 @@ import java.util.Base64
  * |     |                                                            | the last use and within the hours of the answer's server time       | |
  * | S35 | 400 or 401 with the OAuth `error` `unauthorized_client`    | the admin's `signout_on_unauthorized_client` (B70, default no): yes | SignInTest s35 |
  * |     | (the login service no longer accepts this app)             | ends the sign-in as S13; no keeps the tokens as S14 (no answer)     | |
- * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
+ * | S33 | the return path                                            | `/signed-in` by default (the owner, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
 
@@ -299,7 +299,7 @@ object SignIn {
         // alignment), 4fc7b8f3ddfa and 92d4d1534890 (S1-S6 joined with P82; the test site should report 92d4d1534890).
         // 5ce39daadfb9 (p82/erp-signup) and defb6bc1b5de (test/p82-signup, the build the test site should report now).
         "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890", "5ce39daadfb9", "defb6bc1b5de",
-        // 62148e689e35: sir's launch round 2 (the test site from 5 Dec 2026), with P172/P173: the signed check-in with
+        // 62148e689e35: the owner's launch round 2 (the test site from 5 Dec 2026), with P172/P173: the signed check-in with
         // its step (`check_in_cue`). f35a04c22c24: launch rounds 3 to 6 (test/launch-round-6, what the test site reports
         // from 6 Dec 2026); the own check-in's part is unchanged from round 2.
         "62148e689e35", "f35a04c22c24",

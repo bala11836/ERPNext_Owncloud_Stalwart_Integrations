@@ -102,7 +102,7 @@ package com.example.erp.core
  * `trace_visible_to` are the server's, shown only. `same_network_rule` and `same_network_check_minutes` (round 8): while
  * the rule is on, the key phone sends `phone_heartbeat` that often (`Heartbeat`).
  *
- * The face rows are the server's own names (P155; sir, #225, 1 December 2026; API.md "What every answer to a phone
+ * The face rows are the server's own names (P155; the owner, #225, 1 December 2026; API.md "What every answer to a phone
  * carries"): they come in the face download's `limits`, not in `bootstrap.settings`, and are read with this same
  * `parse`. ponytail: the app does not read the face download yet (#218), so the defaults hold until it does.
  * `days_without_sync_stop` stops ALL team marking, at every site, by face and by hand (a sync is
@@ -325,7 +325,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val TASK_COUNT_PARTS = listOf("overdue", "today", "to_confirm")
         val TASKS_COUNT = Texts("tasks_count", "B51", "Tasks: what the number on the bar counts", TASK_COUNT_PARTS, options = TASK_COUNT_PARTS)
 
-        // Team marking by face (P155, sir, #225, 1 Dec 2026): the server's names, from the face download's `limits`.
+        // Team marking by face (P155, the owner, #225, 1 Dec 2026): the server's names, from the face download's `limits`.
         val PICKS_BEFORE_BLOCK = Whole("picks_before_block", "B53", "Faces: picks of one worker's name before picking is blocked", 5, 1, 20, "picks")
         val DAYS_WITHOUT_SYNC_STOP = Whole("days_without_sync_stop", "B55", "A phone that has not been online for this long marks nobody, by face or by hand", 2, 1, 3, "days")
         val FAILED_CHECKS_MARK_BY_HAND = Whole("failed_checks_mark_by_hand", "B23", "Marking by hand (or picking a name) only after this many failed face checks in one capture session", 5, 1, 5, "failed checks")

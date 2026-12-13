@@ -8,7 +8,7 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 
 /*
- * Project files through the ERP (Drive plan of 6 December 2026, door A; sir's `file_links/README.md` at ad5f1c32, the
+ * Project files through the ERP (Drive plan of 6 December 2026, door A; the owner's `file_links/README.md` at ad5f1c32, the
  * real contract): the places a person may open (`places`), a folder (`drive_store.api.files`), one file (`details`)
  * and its bytes (`fetch`), and links for someone outside (`make`, `mine`, `revoke`). Everything with the ERP's own
  * token at the ERP's own host; nothing new to reach. Nothing is kept on the phone: a file opened is written to a
@@ -115,7 +115,7 @@ object DriveFiles {
     /**
      * DF19: above this a file is not fetched on mobile data before the person says so (1 MB = 1,000,000 bytes, as
      * the face files count). ponytail: fixed in the app, as the plan's question 6 recommends; an admin setting when
-     * sir adds one.
+     * the owner adds one.
      */
     const val ASK_ON_DATA_BYTES = 20_000_000L
 
@@ -198,7 +198,7 @@ object DriveFiles {
         return DriveGot.No(sentence(code) ?: readable(fields["message"]) ?: DRIVE_BUSY, again = code !in FINAL, code = code)
     }
 
-    /** DF16: a file waiting for chat since [queuedMs] is never sent after one day (sir's guide: "at most one day"). */
+    /** DF16: a file waiting for chat since [queuedMs] is never sent after one day (the owner's guide: "at most one day"). */
     fun tooOldForChat(queuedMs: Long, nowMs: Long): Boolean = nowMs - queuedMs >= 86_400_000L
 
     // ---------- the answers, strictly: a field missing or of the wrong kind makes the whole answer unreadable ----------

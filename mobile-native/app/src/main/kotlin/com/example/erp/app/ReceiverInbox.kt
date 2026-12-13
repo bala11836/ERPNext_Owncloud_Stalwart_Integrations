@@ -36,7 +36,7 @@ internal interface HeardQueue {
 }
 
 /**
- * The number-check receiver's SMS side (S6 option A, b88; plan native-app-number-receiver-plan-2026-12-06 sections 2-3,
+ * The number-check receiver's SMS side (S6 option A, b88,
  * with RV-S2's narrower match). The listener [SmsIn] is a manifest component that is off on every phone; it is switched
  * on only by a fresh start answer that lists `number_receiver` ([follow], from `Account.granted`), and off by every
  * answer that does not, by every wipe and sign-out ([forget]). A process start changes nothing: the setting is the

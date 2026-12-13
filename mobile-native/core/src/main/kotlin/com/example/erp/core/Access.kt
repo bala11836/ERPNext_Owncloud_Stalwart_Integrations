@@ -39,7 +39,7 @@ import java.time.LocalDateTime
  * |     |                                                    | (`hr`, `hr_head`: an HR Head is a recorded confirmer of a new phone, b104);     |
  * |     |                                                    | anyone else (a line manager) only while `pending` lists them a request: the app |
  * |     |                                                    | reads it when More is shown ([accessRequests]; app FrameState.accessAlways)  |
- * | R17 | Phones and Number-check receivers under More,      | the admin (`manager`) only: both lists are the admin's on the key phone (sir's |
+ * | R17 | Phones and Number-check receivers under More,      | the admin (`manager`) only: both lists are the admin's on the key phone (the owner's |
  * |     | group Admin (AD5, AD6)                             | API.md "The admin's phone"); not the HR Head, a PM or anyone else ([adminLists])|
  * | R18 | Attendance exceptions under More, group Work (AD3) | the admin, HR (the HR Head and an HR Exec) and a project manager, whom the     |
  * |     |                                                    | server lists them to; nobody else (the server answers others `not_allowed`)    |

@@ -77,7 +77,7 @@ internal val OLD_MODELS = listOf("face_recognition_sface_2021dec.onnx", "MiniFAS
 // The ArcFace face layout (112 x 112): eye on the picture's left, other eye, nose tip, mouth corners left and right.
 private val ARC = doubleArrayOf(38.2946, 51.6963, 73.5318, 51.5014, 56.0252, 71.7366, 41.5493, 92.3655, 70.7299, 92.2041)
 // Silent-Face's MiniFASNet weights (Apache-2.0) in float32 LiteRT, each with its crop scale (MD, 1 Dec 2026: "2 a";
-// float16 and int8 changed decisions: never used). Their SHA-256 is the server's manifest's for a downloaded copy (sir's
+// float16 and int8 changed decisions: never used). Their SHA-256 is the server's manifest's for a downloaded copy (the owner's
 // own build, #229; cleanup 2.60), and in the field build its APK's (FaceFiles); FaceFiles checks it at every load.
 internal class FasModel(val file: String, val scale: Double)
 internal val FAS_MODELS = listOf(FasModel("MiniFASNetV2_float32.tflite", 2.7), FasModel("MiniFASNetV1SE_float32.tflite", 4.0))

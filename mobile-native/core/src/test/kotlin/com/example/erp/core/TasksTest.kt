@@ -457,7 +457,7 @@ class TasksAnswerTest {
         assertEquals(Opened.Failed("This task no longer exists.", retry = false), Tasks.opened(Reply.Answer(404), emptyMap()))
         assertEquals(Opened.Failed(RefusalCode.NOT_ALLOWED.sentence, retry = false), Tasks.opened(Reply.Answer(403), emptyMap()))
         assertTrue(Tasks.opened(Reply.NoConnection("x"), emptyMap()).let { it is Opened.Failed && it.retry })
-        // A task without its trail, without `trail_hidden` (always sent, sir 2 Dec), a step without its time, a hidden
+        // A task without its trail, without `trail_hidden` (always sent, the owner 2 Dec), a step without its time, a hidden
         // trail that is not yes/no: unreadable, read again.
         for (damaged in listOf(
             wire(mapOf("trail_hidden" to false)), wire(mapOf("trail" to emptyList<Any>())),

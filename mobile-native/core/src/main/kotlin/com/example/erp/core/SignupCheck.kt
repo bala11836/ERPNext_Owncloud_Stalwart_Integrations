@@ -3,7 +3,7 @@ package com.example.erp.core
 import java.time.LocalDateTime
 
 /*
- * The project manager's and the admin's side of the phone sign-up (P82, sir's API.md "Phone sign-up" at 91d5286,
+ * The project manager's and the admin's side of the phone sign-up (P82, the owner's API.md "Phone sign-up" at 91d5286,
  * contract 5ce39daadfb9): a request waits in their Inbox (`waiting`, doctype `Phone Sign-up Request`, reason
  * `verify`); its page is `detail`; the project manager confirms the identity (`confirm_identity`, the check code typed
  * from the person's phone, the document's type, the phone's list checked), the admin approves (`approve`), either
@@ -35,7 +35,7 @@ import java.time.LocalDateTime
  * | SC14 | `pending` read (AD1)                                      | each item as SC2; one damaged item makes the list unreadable,   |
  * |      |                                                           | never shorter; a time that is no server time, a yes/no that is  |
  * |      |                                                           | neither: damaged                                                |
- * | SC15 | the list's sections (AD1, sir S-9: `pending` holds all)   | To approve (Identity confirmed), Approved, not on their phone   |
+ * | SC15 | the list's sections (AD1, the owner S-9: `pending` holds all)   | To approve (Identity confirmed), Approved, not on their phone   |
  * |      |                                                           | yet (Approved), Waiting for the identity check (Pending         |
  * |      |                                                           | identity), Re-keys (kind Re-key), Other requests (a state this  |
  * |      |                                                           | app does not know); by the server's fields, never by words;     |
@@ -43,7 +43,7 @@ import java.time.LocalDateTime
  * | SC16 | a row's state and time                                    | mark and words by state and actions; "Runs out <when>", or "Has |
  * |      |                                                           | run out" once `expires_at` passed                               |
  * | SC17 | the checks before a decision (AD2)                        | who checked the identity (role), when, which document; the      |
- * |      |                                                           | reader's own check warned (`identity_by`, sir: a user ID); a    |
+ * |      |                                                           | reader's own check warned (`identity_by`, the owner: a user ID); a    |
  * |      |                                                           | Replacement; `number_verified` yes or no (round 8; none when    |
  * |      |                                                           | the server sends none); a re-key's reason, face and confirmer   |
  * | SC18 | the photo                                                 | kept only with `confirm_identity` in actions (the checker):     |
@@ -56,7 +56,7 @@ import java.time.LocalDateTime
  * |      |                                                           | who may confirm is said (the project manager; the line manager  |
  * |      |                                                           | or the HR Head when there is none or it waited too long)        |
  * | SC21 | `confirm_rekey` done                                      | said with the role the server recorded (`confirmer_role`)       |
- * | SC22 | `key_suspended` (403, before the version check; sir RK-S4)| the reader's own key is suspended: said; nothing decided        |
+ * | SC22 | `key_suspended` (403, before the version check; the owner RK-S4)| the reader's own key is suspended: said; nothing decided        |
  * | SC23 | a new phone accepted at once, `undo` in actions (P217, S10)| "<name> moved to a new phone", "Undo possible until <when>"     |
  * |      |                                                           | (`undo_until`, wording only); the photo kept with `undo` too;   |
  * |      |                                                           | `has_photo` read when sent (P224)                               |

@@ -535,7 +535,7 @@ class OutboxStoreTest {
         assertTrue(store().told.single().ok)
     }
 
-    /** b97: the late document says exactly what the late copy sends, as sir's `signed_content` reads it. */
+    /** b97: the late document says exactly what the late copy sends, as the owner's `signed_content` reads it. */
     private fun assertSignedAsSent(kept: Pending, document: String) {
         val signed = org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(document), Charsets.UTF_8))
         val sent = kept.args - setOf(BackgroundSend.LATE_SIGNED, BackgroundSend.LATE_SIGNATURE)

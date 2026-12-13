@@ -77,8 +77,8 @@ package com.example.erp.core
  * | L2   | its refusals                             | `too_old_to_save`, `time_invalid`, `time_future`, `clock_invalid`,    |
  * |      |                                          | `online_only`: each its own sentence, told and cleared                |
  *
- * Every save of the app, classified (C rows; the same table, with reasons, in HERP
- * docs/plans/native-app-outbox-classes-2026-12-06.md). QUEUE: safe to send later and kept here; NEVER: needs a
+ * Every save of the app, classified (C rows).
+ * QUEUE: safe to send later and kept here; NEVER: needs a
  * connection now; ASK: not kept until the MD says. OUT-1 (owner, 6 Dec; contract cc5065183fe5): `self_correct` and the
  * team tasks' `add` and `act` (but `confirm` and `reopen`) are late saves; every decision stays online only.
  */
@@ -279,7 +279,7 @@ object Outbox {
     }
 
     /**
-     * I6, OF-1 (sir, 6 Dec): the line on the item's own screen. An item with a limit (an offline own check-in: the
+     * I6, OF-1 (the owner, 6 Dec): the line on the item's own screen. An item with a limit (an offline own check-in: the
      * server refuses `offline_too_old` past capture + 24 h; a late save: `late_save_max_days`) says by when it must reach
      * the server, on the phone's clock.
      */

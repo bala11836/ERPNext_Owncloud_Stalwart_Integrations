@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Files (Drive door A) of a real build against a pretend server shaped from sir's `file_links` at ad5f1c32 (path table
+ * Files (Drive door A) of a real build against a pretend server shaped from the owner's `file_links` at ad5f1c32 (path table
  * DF1 to DF20 in core `DriveFiles`): the places, a folder, a file's details, the file checked before it shows, inside
  * the app or handed to another app read only, links made once and sent as text, My links, and every file deleted.
  */

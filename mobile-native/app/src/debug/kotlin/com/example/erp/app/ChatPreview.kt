@@ -136,7 +136,7 @@ private fun sampleSpaces(now: LocalDateTime): List<Space> {
                         ),
                     ),
                 ),
-                // No notices room: sir asked to hide `#notices-` rooms (C8; handbook 4.11), notices are in Inbox (walk R14).
+                // No notices room: the owner asked to hide `#notices-` rooms (C8; handbook 4.11), notices are in Inbox (walk R14).
                 // A room the person may read and not write in, as the server says.
                 Room(
                     "ho-rules", "Site rules", RoomKind.DEPARTMENT, member = true, mayPost = false,

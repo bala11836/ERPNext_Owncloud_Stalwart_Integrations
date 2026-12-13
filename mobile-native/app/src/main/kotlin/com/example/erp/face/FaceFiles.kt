@@ -58,7 +58,7 @@ object FaceFiles {
 
     /**
      * The app's own sums for the publisher files (deployment/face-models.json): a downloaded copy must have these too
-     * (FaceAddon A5). The MiniFASNet files have none: their sums are the manifest's (sir, entry 576; cleanup 2.60).
+     * (FaceAddon A5). The MiniFASNet files have none: their sums are the manifest's (the owner, entry 576; cleanup 2.60).
      */
     val PINS: Map<String, String> = mapOf(
         AURA_FILE to AURA_SHA256, "strangers.bin" to STRANGERS_SHA256, "ict468.bin" to ICT_SHA256, LANDMARKER to LANDMARKER_SHA256,

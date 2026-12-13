@@ -146,7 +146,7 @@ class BackgroundSendTest {
     /**
      * b97: an offline check-out kept as the screen keeps it (its fields, the late document, the key's signature over the
      * prefix and that document's bytes, both late fields inside `payload`) is sent by the job, and what leaves verifies
-     * as sir's `_late_check` verifies it.
+     * as the owner's `_late_check` verifies it.
      */
     @Test
     fun b97_theJobSendsALateSignedCheckOut() {

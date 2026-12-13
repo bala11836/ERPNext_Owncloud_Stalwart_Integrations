@@ -3,7 +3,7 @@ package com.example.erp.core
 import java.math.BigDecimal
 
 /*
- * Cockpit's figures (P150; sir, 1 December 2026; API.md "Crash reports and Cockpit cards"): the person's cards are
+ * Cockpit's figures (P150; the owner, 1 December 2026; API.md "Crash reports and Cockpit cards"): the person's cards are
  * ERPNext's own Number Cards, chosen per role by the admin on the server (Cockpit Settings). `cockpit_cards` says which
  * exist for the person; the phone reads each figure by calling the card's `call` with its `args`, as the person, so
  * ERPNext's permissions decide what is counted. The phone never chooses a card by a title or a role of its own, never

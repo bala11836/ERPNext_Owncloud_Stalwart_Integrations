@@ -231,7 +231,7 @@ object AlertCenter {
         // Approvals are known by the server's 32-character mark since signal shape v 2; an older 16-character one can
         // never be removed by a signal, so it is dropped instead of ringing for ever (review, 30 Nov).
         fun serverMarks(name: String) = marks(name).filter { MARK.matches(it) }.toSet()
-        // Each shown alert's `seq` as "mark=seq" (sir's S5); an entry that cannot be read is no entry: its removal applies.
+        // Each shown alert's `seq` as "mark=seq" (the owner's S5); an entry that cannot be read is no entry: its removal applies.
         val seqs = marks("seqs").mapNotNull { entry ->
             val mark = entry.substringBefore('=')
             (Alerts.seq(mapOf("seq" to entry.substringAfter('=', "")) ) as? Alerts.Seq.Of)?.takeIf { MARK.matches(mark) }?.let { mark to it.value }
@@ -483,7 +483,7 @@ object AlertCenter {
         val now = state(context)
         for (mark in known.marks) {
             if ((changedAt[mark] ?: 0L) > known.generation) continue
-            // N30 (sir, 5 Dec): the list holds only `decide` records, and a `work` alert may carry a decision's mark (N29):
+            // N30 (the owner, 5 Dec): the list holds only `decide` records, and a `work` alert may carry a decision's mark (N29):
             // a mark whose decide alert is gone already must never take that work alert away.
             if (mark !in now.deciding && mark !in now.rejected && mark != now.several) continue
             receive(context, listOfNotNull("kind" to "remove", "mark" to mark, known.seqs[mark]?.let { "seq" to it.toString() }).toMap(), tell = false)

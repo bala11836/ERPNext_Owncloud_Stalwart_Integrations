@@ -12,7 +12,7 @@
 # Pinned: Go (the image below, by digest: golang:1.27.4-bookworm); gomobile and gobind from go.mod's tool lines
 # (golang.org/x/mobile v0.0.0-20240806205939-81131f6468ab, checked by go.sum, installed with -mod=readonly); the NDK
 # r27d (27.3.13750724) from Google's own address, checked by size, Google's SHA-1 and our SHA-256 (recorded at the
-# first download, 11 Dec 2026: docs, tsnet vetting section 7); the JDK that compiles gomobile's Java bridge (Eclipse
+# first download, 11 Dec 2026); the JDK that compiles gomobile's Java bridge (Eclipse
 # Temurin 17.0.21.1+2 from Adoptium's own release, checked by size and Adoptium's SHA-256); the build tags of tags.txt.
 # Not pinned: the build machine's SDK platform android.jar (the class path only, nothing of it is in the .aar).
 # gomobile's own `go mod tidy` of its temporary module fetches test-only modules of the whole graph: through Go's module

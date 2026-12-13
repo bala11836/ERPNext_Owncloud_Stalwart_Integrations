@@ -501,7 +501,7 @@ class HybridRunTest {
     }
 
     /**
-     * Sir's P173 counter (AppKey PK34): the route signs with the app's real key ([RunParts] made from an [AppKey], here on
+     * The owner's P173 counter (AppKey PK34): the route signs with the app's real key ([RunParts] made from an [AppKey], here on
      * a software chip), so a computer's sign-in carries an even counter above 0, read by the computer in the answer's
      * authenticator data (bytes 33-36, big-endian). A tablet never gets here: the route is not offered on one
      * ([HybridRoute.why], K15c).

@@ -184,7 +184,7 @@ object FacePhone {
 
     fun state(value: Any?): PhoneState? {
         val m = value as? Map<*, *> ?: return null
-        // As sir's `answer_state` sends them (ead47fb): `server_now` and `last_contact` as str(datetime) (the latter null
+        // As the owner's `answer_state` sends them (ead47fb): `server_now` and `last_contact` as str(datetime) (the latter null
         // before a first contact), `server_now_utc` ISO 8601, `time_zone` text or null, `data_epoch` and
         // `settings_version` whole numbers (handshake.data_epoch, app_settings.settings_version). Kept as text.
         val optional = listOf("server_now", "last_contact", "server_now_utc", "time_zone")
@@ -490,7 +490,7 @@ object FacePhone {
 
     /**
      * P12: a next page is asked only after the one before (the server's order), so a `next` that does not move on
-     * stops. Compared without case until sir says how the database orders employee IDs (MariaDB's default order
+     * stops. Compared without case until the owner says how the database orders employee IDs (MariaDB's default order
      * ignores case; asked 2 Dec): two IDs that differ only in case stop the download, never loop it.
      */
     fun movesOn(after: String?, next: String): Boolean = after == null || next.compareTo(after, ignoreCase = true) > 0

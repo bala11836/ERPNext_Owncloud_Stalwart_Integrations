@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The phone's face part against a pretend server (P135; `core` FacePhone P rows that need the app's parts): every
- * answer shaped exactly as sir's server sends it at ead47fb (face_phone.answer_state, register, download, the short
+ * answer shaped exactly as the owner's server sends it at ead47fb (face_phone.answer_state, register, download, the short
  * answer of a phone that must wipe), the envelope sealed as face_crypto.seal does, a software key in place of the chip,
  * and the phone's clocks set by the test. Also the face files' download (FaceFiles.runNow) with its own seams.
  */
@@ -146,7 +146,7 @@ class PhoneFacesTest {
         Session.lock()
     }
 
-    // ---------- the server's answers, as sir's code at ead47fb shapes them ----------
+    // ---------- the server's answers, as the owner's code at ead47fb shapes them ----------
 
     private fun state(facePart: Boolean = true, wipe: Boolean = false) = JSONObject()
         .put("face_part", facePart).put("wipe", wipe).put("stop_marking_after_days", 2).put("wipe_after_days", 7)

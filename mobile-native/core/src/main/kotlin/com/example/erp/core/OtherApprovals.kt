@@ -4,7 +4,7 @@ import java.math.BigDecimal
 import java.time.LocalDateTime
 
 /**
- * The other approvals in the Inbox (sir's P118, API.md "Other approvals in the app", contract `301c914b7eed`):
+ * The other approvals in the Inbox (the owner's P118, API.md "Other approvals in the app", contract `301c914b7eed`):
  * payments, purchases, leave, petty cash and the store, from `notifications.api.approvals` (the list, pages of 100),
  * `approval` (one item, read live) and `approval_decide` (one workflow action, on the version and state the person
  * saw, once per request ID). ERPNext's workflow decides who may act; the buttons are exactly the item's `actions`.

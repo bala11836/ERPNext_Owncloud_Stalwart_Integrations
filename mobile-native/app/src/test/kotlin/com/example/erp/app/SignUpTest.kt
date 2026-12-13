@@ -254,7 +254,7 @@ class SignUpTest {
     private fun signInService(request: Request): Answer = when {
         request.path.startsWith("/api/v3/flows/executor/") -> flow(request)
         // authentik's authorize after the flow: back to the ERP (contract 3a.4).
-        // An explicit consent flow first when the test asks for one (sir, b1b67a5: run it through, never prompt=consent).
+        // An explicit consent flow first when the test asks for one (the owner, b1b67a5: run it through, never prompt=consent).
         request.path == "/application/o/authorize/" && consent && !consented -> Answer(302, headers = listOf("Location: /if/flow/provider-consent/?next=%2Fapplication%2Fo%2Fauthorize%2F"))
         request.path == "/application/o/authorize/" -> Answer(302, headers = listOf("Location: ${server.base}/api/method/${SignIn.AUTHORISE}?again=1"))
         else -> Answer(404)
@@ -441,7 +441,7 @@ class SignUpTest {
         val clientData = JSONObject(String(Base64.getUrlDecoder().decode(response.getJSONObject("response").getString("clientDataJSON"))))
         assertEquals("https://$rp", clientData.getString("origin"))
         assertEquals(WebAuthn.b64url(challenge), clientData.getString("challenge"))
-        // Sir's AAGUID inside the attestation's authenticator data (contract 1, P173), sent again in the prompt step.
+        // The owner's AAGUID inside the attestation's authenticator data (contract 1, P173), sent again in the prompt step.
         val attestation = Base64.getUrlDecoder().decode(response.getJSONObject("response").getString("attestationObject"))
         val aaguid = WebAuthn.aaguid(KeyScope.AAGUID)!!
         assertTrue("the AAGUID is in the attestation", (0..attestation.size - 16).any { i -> attestation.copyOfRange(i, i + 16).contentEquals(aaguid) })
@@ -649,7 +649,7 @@ class SignUpTest {
         desk.poll(keys)
     }
 
-    /** Sir's P1 (4b916c8): a lost `status` answer; the next poll gets the same link once more and the key is made. */
+    /** The owner's P1 (4b916c8): a lost `status` answer; the next poll gets the same link once more and the key is made. */
     @Test
     fun aLostStatusAnswerIsAskedAgainAndTheLinkComesOnceMore() {
         desk.send(form, keys, size = 640 to 480)
@@ -703,7 +703,7 @@ class SignUpTest {
         assertEquals("one key made", 1, keys.pairs.size)
     }
 
-    /** FL18, sir b1b67a5: the key's answer lost; the same session asks for a new key, and the unsent one is deleted. */
+    /** FL18, the owner b1b67a5: the key's answer lost; the same session asks for a new key, and the unsent one is deleted. */
     @Test
     fun aLostKeyAnswerMakesANewKeyAndDeletesTheUnsentOne() {
         keyFails = 1
@@ -744,7 +744,7 @@ class SignUpTest {
         assertTrue(desk.hasKey)
     }
 
-    /** FL17, sir b1b67a5: a consent flow at the own sign-in is run through the executor, never asked for. */
+    /** FL17, the owner b1b67a5: a consent flow at the own sign-in is run through the executor, never asked for. */
     @Test
     fun aConsentFlowAtTheOwnSignInIsRunThrough() {
         consent = true

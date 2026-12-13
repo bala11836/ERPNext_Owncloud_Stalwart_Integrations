@@ -95,7 +95,7 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
 
     /**
      * Chat: the library's own while someone is signed in ([FrameState.chat]); a test build without a server shows the
-     * stand-in. Test builds only until the start answer carries the person's chat name (row 22, C5; sir is asked).
+     * stand-in. Test builds only until the start answer carries the person's chat name (row 22, C5; the owner is asked).
      */
     CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat", screen = Screen.CHAT),
 

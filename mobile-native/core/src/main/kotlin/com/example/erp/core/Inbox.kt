@@ -272,7 +272,7 @@ object Inbox {
  * | A5  | 403 / `not_allowed`                                        | not allowed; nothing decided                                        |
  * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject (N26, 5 Dec): a reason is typed here and the Reject goes again with it in `remarks` |
  * | A11 | N26 (5 Dec): `phone_only`, `sent_to_phone`, `no_check_in`, `away_today`, `key_suspended` on `review` or `hr_confirm` | the approval pages' fixed sentences ([OtherApprovals]); nothing decided; the ID is spent |
- * | A12 | IN-2 (sir, 6 Dec): `review`'s codes `not_approver`, `own_record` (also a 403), `not_ready`, `attendance_exists`, `not_found`, `employee_inactive`, on `review` or `hr_confirm` (which never answers `reason_needed`) | each its own sentence; nothing decided; `not_ready`, `not_found`, `employee_inactive`: back to the list, read again |
+ * | A12 | IN-2 (the owner, 6 Dec): `review`'s codes `not_approver`, `own_record` (also a 403), `not_ready`, `attendance_exists`, `not_found`, `employee_inactive`, on `review` or `hr_confirm` (which never answers `reason_needed`) | each its own sentence; nothing decided; `not_ready`, `not_found`, `employee_inactive`: back to the list, read again |
  * | A7  | `return_off`, `decision_unknown`                           | update the app                                                      |
  * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
  * | A9  | `request_id_mismatch`, `request_id_needed` (P157)          | Requests' plain sentence; the ID is spent: a new one next time      |
@@ -387,7 +387,7 @@ object Approvals {
     /** A waiting list this long is not promised whole (the web's Inbox is cut at this many), so nothing is claimed about what else waits. */
     const val WAITING_LIMIT = 50
 
-    /** Sir, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
+    /** The owner, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
     const val RETURNED_HEADING = "Returned: correct it"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
@@ -682,7 +682,7 @@ object Approvals {
         code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true)
         code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
-        // A12 (IN-2, sir 6 Dec): `review`'s own codes, which `hr_confirm` answers too. `own_record` may come as a 403.
+        // A12 (IN-2, the owner 6 Dec): `review`'s own codes, which `hr_confirm` answers too. `own_record` may come as a 403.
         code == "not_approver" -> Said("You are not an approver of this site. Nothing was decided.", false)
         code == "own_record" -> Said("You cannot decide your own attendance, or an entry you recorded or verified. Nothing was decided.", false)
         code == "not_ready" -> Said("This is not ready for a decision yet. Nothing was decided.", false, reread = true)

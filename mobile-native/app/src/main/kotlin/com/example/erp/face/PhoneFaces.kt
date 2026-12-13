@@ -229,7 +229,7 @@ object PhoneFaces {
      * outbox's file, a state) goes through [unlessWiped] with its token, so nothing it writes lands after the wipe.
      *
      * **For the outbox piece:** the state alone does not tell a removed phone (`face_phone_revoke`) from an ended role
-     * (both answer `face_part: false`, `wipe: true`; a field that tells them apart is asked of sir, 2 Dec). So the hook
+     * (both answer `face_part: false`, `wipe: true`; a field that tells them apart is asked of the owner, 2 Dec). So the hook
      * first sends an empty `face_sync` batch (no captures, no attempts) and uploads the waiting captures only when that
      * is not refused `phone_revoked`; a removed phone uploads nothing.
      */

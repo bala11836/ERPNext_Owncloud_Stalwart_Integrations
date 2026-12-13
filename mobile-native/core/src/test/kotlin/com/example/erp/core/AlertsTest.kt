@@ -279,7 +279,7 @@ class AlertsTest {
         assertEquals(Slot.entries.size, Slot.entries.map { it.id }.toSet().size)
     }
 
-    /** Sir's S5 (2 Dec): a `remove` lower than the shown alert's `seq` is a late removal of an earlier alert. */
+    /** The owner's S5 (2 Dec): a `remove` lower than the shown alert's `seq` is a late removal of an earlier alert. */
     @Test
     fun aLateRemovalOfAnEarlierAlertIsIgnoredAndEqualOrHigherRemoves() {
         fun decide(seq: String?) = signal("approval", *listOfNotNull("v" to "2", "mark" to mark(1), "about" to "attendance", seq?.let { "seq" to it }).toTypedArray())
@@ -306,7 +306,7 @@ class AlertsTest {
         }
     }
 
-    /** Sir (2 Dec): the phone never hides a new alert because of an earlier removal; `waiting` corrects the list. */
+    /** The owner (2 Dec): the phone never hides a new alert because of an earlier removal; `waiting` corrects the list. */
     @Test
     fun aNewAlertIsShownWhateverWasRemovedBeforeAndADamagedSeqNeverRemoves() {
         fun decide(seq: String) = signal("approval", "v" to "2", "mark" to mark(1), "about" to "attendance", "seq" to seq)

@@ -156,7 +156,7 @@ class ApprovalsTest {
         assertEquals("The app cannot open a payment approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
         assertEquals("The app cannot open an attendance exception yet. Open it on the web.", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
         assertEquals("The app cannot open this kind of approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
-        // An entry returned before 1 Dec (sir 4.7): its maker may still correct it, on the web; no record name.
+        // An entry returned before 1 Dec (the owner 4.7): its maker may still correct it, on the web; no record name.
         assertEquals("Returned: correct it", Approvals.heading(item("returned")))
         assertEquals("This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web.", Approvals.notHere(item("returned"), null))
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
@@ -457,7 +457,7 @@ class ApprovalsTest {
     }
 
     /**
-     * A12 (IN-2, sir 6 Dec): every code `hr_confirm` answers has the app's own sentence, never the server's text, on
+     * A12 (IN-2, the owner 6 Dec): every code `hr_confirm` answers has the app's own sentence, never the server's text, on
      * both decisions; `own_record` also as a 403.
      */
     @Test

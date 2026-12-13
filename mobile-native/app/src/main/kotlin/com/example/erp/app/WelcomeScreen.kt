@@ -321,7 +321,7 @@ private fun RequestAccess(facts: WelcomeFacts, actions: WelcomeActions, onHelp: 
         },
         buttons = {
             if (facts.canSignIn) MainButton("Request access", actions.requestAccess, forward = true)
-            // RK-S3 (sir, 6 Dec): the full sign-up stays open to people who had a key (the stricter way); the re-key beside it.
+            // RK-S3 (the owner, 6 Dec): the full sign-up stays open to people who had a key (the stricter way); the re-key beside it.
             if (facts.canSignIn) OutlineButton("I had the app before", { actions.rekey(null) })
             Small(HAD_THE_APP, centre = true)
             actions.signInBrowser?.let { OutlineButton("Sign in in the browser (test builds)", it) }

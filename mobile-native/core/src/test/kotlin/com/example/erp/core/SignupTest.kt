@@ -53,7 +53,7 @@ class SignupTest {
         assertEquals(setOf("surname"), Signup.problems(form.copy(surname = "K9"), 640, 480).keys)
     }
 
-    /** N20 (sir's round 7, 6 Dec): English letters only, as the server's `name_invalid` decides. */
+    /** N20 (the owner's round 7, 6 Dec): English letters only, as the server's `name_invalid` decides. */
     @Test
     fun su2_n20_namesAreEnglishLettersOnly() {
         assertFalse("Telugu", Signup.nameOk("\u0C30\u0C35\u0C3F", required = true))
@@ -69,7 +69,7 @@ class SignupTest {
         assertTrue(Signup.nameOk("O'Neil-Rao Jr.", required = true))
         assertFalse("a tab", Signup.nameOk("Ravi\tKumar", required = true))
         assertTrue("no surname", Signup.nameOk("", required = false))
-        // N20 (sir, 6 Dec): lower case is taken, first letter too.
+        // N20 (the owner, 6 Dec): lower case is taken, first letter too.
         assertTrue("lower case first", Signup.nameOk("ravi kumar", required = true))
         assertFalse("a dot first, also in lower case", Signup.nameOk(".ravi", required = true))
         // N20: runs of spaces become one, before the check and before the send; 60 counts after that.
@@ -262,12 +262,12 @@ class SignupTest {
         assertFalse("the nonce is never in a log line", c.toString().contains(nonce))
         assertFalse(form.toString().contains("name@"))
         assertEquals(RekeyReason.FINGERPRINT_ADDED, RekeyReason.of(KeyLoss.NEW_FINGERPRINT))
-        assertEquals("RK-S6 (sir): wrong fingerprints", RekeyReason.LOST_KEY, RekeyReason.of(KeyLoss.MISSES))
+        assertEquals("RK-S6 (the owner): wrong fingerprints", RekeyReason.LOST_KEY, RekeyReason.of(KeyLoss.MISSES))
         assertEquals(RekeyReason.LOST_KEY, RekeyReason.of(KeyLoss.REMOVED))
         assertNull(RekeyReason.of(null))
     }
 
-    /** RK-S1 (sir, 6 Dec): turn_left is the person's own left, the nose toward the unmirrored picture's right (a higher turn). */
+    /** RK-S1 (the owner, 6 Dec): turn_left is the person's own left, the nose toward the unmirrored picture's right (a higher turn). */
     @Test
     fun theTurnIsThePersonsOwnSide() {
         assertEquals(Cue.TURN_LEFT, Signup.rekeyCue("turn_left"))

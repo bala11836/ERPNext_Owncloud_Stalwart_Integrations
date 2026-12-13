@@ -35,7 +35,7 @@ import javax.crypto.spec.SecretKeySpec
  * advert, so only a computer that heard this phone can talk to it) and the browser's own origin check (the computer's
  * browser writes the client data and hands only its hash, `ClientData.supplied` without an origin).
  *
- * Ported from sir's P82 trial (`mobile/trials/passkey-android`, `Hybrid.kt`, `HybridActivity.kt`, run on the Samsung
+ * Ported from the owner's P82 trial (`mobile/trials/passkey-android`, `Hybrid.kt`, `HybridActivity.kt`, run on the Samsung
  * on Android 13 against Chrome on Windows, 26 Nov). Written from the public standard; microG GmsCore's
  * play-services-fido (Apache-2.0) was the trial's reference for the layouts; no file copied.
  *
@@ -275,7 +275,7 @@ object Hybrid {
     private val OPTIONS = byteArrayOf(0xa3.toByte(), 0x62, 0x72, 0x6b, 0xf5.toByte(), 0x62, 0x75, 0x70, 0xf5.toByte(), 0x62, 0x75, 0x76, 0xf5.toByte())
 
     /**
-     * "Who are you" (the trial's, with sir's AAGUID): 1 versions (S3: only "FIDO_2_0", nothing of 2.1 is claimed), 3 AAGUID, 4 options (keys on the device, the person
+     * "Who are you" (the trial's, with the owner's AAGUID): 1 versions (S3: only "FIDO_2_0", nothing of 2.1 is claimed), 3 AAGUID, 4 options (keys on the device, the person
      * verified by the phone), 9 transports; a map of 4 in canonical key order.
      */
     fun info(aaguid: ByteArray): ByteArray =

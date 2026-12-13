@@ -178,7 +178,7 @@ private fun <T> Shown(part: Part<T>, content: @Composable (T) -> Unit) = when (p
  * HR under More in a real build (Release 1, read only): my leave balances and requests, my attendance by month,
  * holidays, my payslips and my pay and bank details. Asking for and cancelling leave are Release 2 (P145): no button
  * offers them, whatever `leave_apply` says, because the server has no call for them yet. Payslips and pay are read only
- * when their page opens, hidden until "Show", and forgotten when the page is left (sir's decisions 13 and 26, P144).
+ * when their page opens, hidden until "Show", and forgotten when the page is left (the owner's decisions 13 and 26, P144).
  */
 @Composable
 fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings, today: LocalDate = LocalDate.now()) {

@@ -86,7 +86,7 @@ class ServerTasks(
         val mine = take(Tasks.MINE)
         val leads = Tasks.level(mine)?.leads
         // ponytail: `board` has no limit or paging argument (#218 ead47fb); a board over HttpTransport's 1 MB answer cap is
-        // unreadable (cleanup row). Use one when sir adds it.
+        // unreadable (cleanup row). Use one when the owner adds it.
         val book = if (leads == null) null else Tasks.book(mine, if (leads) take(Tasks.BOARD) else null, take(Tasks.PEOPLE))
         if (book != null) return Triple(book, "", false)
         // b42 (R13): the third says whether a pass reads it again: no connection or a server failure, never a refusal.

@@ -86,7 +86,7 @@
                 <data android:host="${appLinkHost}" />
                 <data android:path="${appLinkPath}" />
             </intent-filter>
-            <!-- The chat sign-in's return (sir, C2): the same kind of verified https App Link on the same host, its own
+            <!-- The chat sign-in's return (the owner, C2): the same kind of verified https App Link on the same host, its own
                  path. Believed only as the answer to the chat sign-in this phone started (`core`
                  ChatConnect.checkReturn, app ChatAttempt); never handed to the ERP sign-in. -->
             <intent-filter android:autoVerify="true">

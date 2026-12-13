@@ -45,7 +45,7 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('<data android:path="${appLinkPath}" />', manifest)
         self.assertNotIn('/app/signed-in', manifest)
-        # Sir, C2 (6 Dec): the chat client returns to /chat-signed-in on the same host, a verified App Link, and no
+        # The owner, C2 (6 Dec): the chat client returns to /chat-signed-in on the same host, a verified App Link, and no
         # private scheme in any build (every <data android:scheme> is https).
         self.assertIn('providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")', build)
         self.assertIn('manifestPlaceholders["chatLinkPath"] = chatLinkPath', build)
@@ -154,7 +154,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(manifest.count('android:exported="true"'), 2, 'only the launcher screen and the SMS listener are open')
 
     def test_the_number_receiver_hears_only_through_the_system_and_keeps_nothing_else(self):
-        # S6 (b88; plan native-app-number-receiver-plan-2026-12-06 section 3): RECEIVE_SMS only; never reading older
+        # S6 (b88): RECEIVE_SMS only; never reading older
         # messages, never sending one, never the default SMS app; the listener is off unless the server lists the phone,
         # only telephony reaches it, and the action is checked in code.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
@@ -628,7 +628,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('= {', actions)
 
     def test_the_sign_up_runs_in_the_apps_own_session_and_keeps_no_invitation(self):
-        # P82 (sir's contract d6097fb, API.md 06100d2): the invitation is a verified App Link on the ERP host, path
+        # P82 (the owner's contract d6097fb, API.md 06100d2): the invitation is a verified App Link on the ERP host, path
         # /erp-mobile-invite; its token is read from the fragment only; the flow runs at the app's own sign-in
         # address; every step goes through the one connection, in its own cookie jar, no redirect followed.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
@@ -1507,7 +1507,7 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        # Four verified App Links: the sign-in's return, the chat sign-in's return (sir, C2), the mail sign-in's return
+        # Four verified App Links: the sign-in's return, the chat sign-in's return (the owner, C2), the mail sign-in's return
         # (b61) and the sign-up's invitation (P82, L9).
         self.assertEqual(manifest.count('android:autoVerify='), 4)
         mail = manifest.split('<intent-filter android:autoVerify="true">')[3].split('</intent-filter>')[0]
@@ -1701,7 +1701,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(lock.count('ChipKey.everyUseStrongFingerprint(spec, strongBox)'), 1)
         self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what)', lock)
         self.assertEqual(lock.count('AppKey.forget(app)'), 2)
-        # Sir's AAGUID is written once, in KeyScope; the relying party is a private setting; the key is never exported.
+        # The owner's AAGUID is written once, in KeyScope; the relying party is a private setting; the key is never exported.
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
         self.assertIn('const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"', core)
         sources = ''.join(p.read_text(encoding='utf-8') for p in NATIVE.rglob('src/main/**/*.kt'))
@@ -1731,14 +1731,14 @@ class MobileNativeTests(unittest.TestCase):
         # The sign-in key signs nothing a caller chose freely: fixed purposes, each with its own first line.
         self.assertIn(r'CHECK_IN("unformat-check-in-v1\n")', key)
         self.assertIn(r'BOUNDARY("unformat-boundary-v1\n")', key)
-        # BG-6 (sir's contract 4aec240c266b): the four late-save signatures; S10 (b95): the decision's; no other purpose.
+        # BG-6 (the owner's contract 4aec240c266b): the four late-save signatures; S10 (b95): the decision's; no other purpose.
         for late in ('SELF_CORRECT', 'SELF_CHECK_OUT', 'TASK_ADD', 'TASK_ACT'):
             prefix = late.lower().replace('_', '-')
             self.assertIn(f'LATE_{late}("unformat-late-{prefix}-v1\\n")', key)
         self.assertIn(r'DECISION("unformat-decision-v1\n")', key)
         self.assertEqual(key.count('-v1\\n"),'), 7)
         self.assertNotIn('fun signBytes', key)
-        # CI-2 (sir, 6 Dec): every purpose signs its prefix and the JSON bytes `signed` decodes to, never its ASCII.
+        # CI-2 (the owner, 6 Dec): every purpose signs its prefix and the JSON bytes `signed` decodes to, never its ASCII.
         self.assertIn('val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))', key)
         self.assertNotIn('US_ASCII', (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8'))
         # An enrolled key is given up only when it can never sign in again, and only after the person said yes.
@@ -1830,7 +1830,7 @@ class MobileNativeTests(unittest.TestCase):
         # Two sign-in codes are never handed on: the marker is not a sign-in code (S6 said instead).
         self.assertIn('internal const val TWO_SIGN_IN_CODES = "two sign-in codes"', reader)
         self.assertIn('multi: MultipleBarcodeReader = QRCodeMultiReader()', reader)
-        # A computer's sign-in counts even (sir's P173, AppKey PK34); a tablet is refused (K15c, not answered by the owner).
+        # A computer's sign-in counts even (the owner's P173, AppKey PK34); a tablet is refused (K15c, not answered by the owner).
         self.assertIn('key.getAssertion(request, ask, AppKey.SIGN_ON_COMPUTER, AppKey.Route.COMPUTER, done)', app['HybridRun.kt'])
         self.assertIn('context.resources.configuration.smallestScreenWidthDp >= 600 -> ComputerWords.TABLET', app['HybridRun.kt'])
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
@@ -2439,7 +2439,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('android:taskAffinity=""', main)
 
     def test_background_sending_keeps_to_its_own_safe_and_calls(self):
-        # BG-1 (owner, 6 Dec; sir's contract 4aec240c266b): a second key without a fingerprint, the platform's job
+        # BG-1 (owner, 6 Dec; the owner's contract 4aec240c266b): a second key without a fingerprint, the platform's job
         # scheduler (no new library), the send-only token alone, and only the calls the token takes.
         safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
         self.assertIn('.setUserAuthenticationRequired(false)', safe)

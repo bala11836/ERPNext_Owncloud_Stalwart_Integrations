@@ -130,7 +130,7 @@ open class HttpTransport(
             connection.connectTimeout = CONNECT_MS
             connection.readTimeout = READ_MS
             connection.useCaches = false
-            // JSON for every step, as sir's reference client (p82/android-key-reference) does against the same service.
+            // JSON for every step, as the owner's reference client (p82/android-key-reference) does against the same service.
             connection.setRequestProperty("Accept", "application/json")
             jar.get(uri, emptyMap())["Cookie"]?.takeIf { it.isNotEmpty() }?.let { connection.setRequestProperty("Cookie", it.joinToString("; ")) }
             if (json != null) {
@@ -196,7 +196,7 @@ open class HttpTransport(
     }
 
     /**
-     * BG-1 (sir's contract 4aec240c266b): one call with the send-only token in its own header, **alone**: never with
+     * BG-1 (the owner's contract 4aec240c266b): one call with the send-only token in its own header, **alone**: never with
      * `Authorization` (the server refuses both together) and never with the waiting check-in's header, which belongs to
      * the sign-in. [read] as in [callAs]. Only plain base64url text goes into the header.
      */

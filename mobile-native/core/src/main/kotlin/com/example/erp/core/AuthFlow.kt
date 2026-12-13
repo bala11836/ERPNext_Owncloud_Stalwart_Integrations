@@ -6,7 +6,7 @@ import java.net.URLEncoder
 import java.util.Base64
 
 /*
- * The sign-in service's flow API as the app uses it itself, with no browser (P82, sir's contract d6097fb, sections 2
+ * The sign-in service's flow API as the app uses it itself, with no browser (P82, the owner's contract d6097fb, sections 2
  * to 4): the enrolment flow that makes the app's key with an invitation, and the app's own sign-in (3a). The app is
  * its own WebAuthn client here: it writes the client data with the origin `https://<sign-in host>` and the relying
  * party is that host (core `WebAuthn`, `KeyScope`). These are the rules, free of Android: what each answer of the
@@ -46,8 +46,8 @@ import java.util.Base64
  * |      | "@"), no Location, or a page instead of a redirect        |                                                                 |
  * | FL16 | more than [AuthFlow.MOST_HOPS] steps                      | stop                                                            |
  * | FL17 | `ak-stage-consent` in the provider's flow (the app never  | answered with its token, the flow run on to `xak-flow-redirect` |
- * |      | asks for consent; sir, b1b67a5)                           | (only on the app's own sign-in, never in the enrolment)         |
- * | FL18 | the enrolment's connection lost after step 1 (sir,        | the executor asked again in the same session: the prompt is     |
+ * |      | asks for consent; the owner, b1b67a5)                           | (only on the app's own sign-in, never in the enrolment)         |
+ * | FL18 | the enrolment's connection lost after step 1 (the owner,        | the executor asked again in the same session: the prompt is     |
  * |      | b1b67a5)                                                  | resent with the same bytes; a new registration makes a new key  |
  * |      |                                                           | (the unsent one deleted); `xak-flow-redirect` after the key was |
  * |      |                                                           | sent is enrolled; without the session: a new approval           |
@@ -58,7 +58,7 @@ data class Page(val status: Int, val location: String?, val body: Map<String, An
     override fun toString(): String = "Page($status)" // a Location can hold a code: never printed
 }
 
-/** An invitation lasts at most 24 hours (sir, 8804073): authentik's "Invalid invite" means a new approval. */
+/** An invitation lasts at most 24 hours (the owner, 8804073): authentik's "Invalid invite" means a new approval. */
 const val EXPIRED_APPROVAL = "The approval has expired. Ask your admin to approve again."
 
 /** A refusal of the flow (contract section 4), with what the app does about it. */
@@ -116,7 +116,7 @@ sealed interface Stage {
     /** FL9: sign. */
     class Validate(val rpId: String, val challenge: ByteArray, val allow: List<ByteArray>) : Stage
 
-    /** FL17: a consent step of the provider's flow (sir, b1b67a5: never ask for it; run the flow through). */
+    /** FL17: a consent step of the provider's flow (the owner, b1b67a5: never ask for it; run the flow through). */
     data class Consent(val token: String?) : Stage
 
     /** FL5. */
@@ -225,7 +225,7 @@ object AuthFlow {
             WEBAUTHN -> register(body["registration"] as? Map<*, *>) ?: Stage.Unreadable(component)
             PROMPT -> {
                 val keys = (body["fields"] as? List<*>)?.mapNotNull { ((it as? Map<*, *>)?.get("field_key")) as? String }.orEmpty()
-                // As sir's reference: a prompt that lists its fields must list both; one that lists none is the step.
+                // As the owner's reference: a prompt that lists its fields must list both; one that lists none is the step.
                 if (keys.isEmpty() || (ATTESTATION_FIELD in keys && CLIENT_DATA_FIELD in keys)) Stage.Prompt else Stage.Unreadable(component)
             }
             VALIDATE -> validate(body["device_challenges"] as? List<*>) ?: Stage.Unreadable(component)
@@ -287,7 +287,7 @@ object AuthFlow {
         return mapOf("component" to PROMPT, ATTESTATION_FIELD to WebAuthn.b64url(created.attestationObject), CLIENT_DATA_FIELD to WebAuthn.b64url(clientData))
     }
 
-    /** FL10. K16c (sir): the `userHandle` is always the enrolment's `user.id`; none is never sent. */
+    /** FL10. K16c (the owner): the `userHandle` is always the enrolment's `user.id`; none is never sent. */
     fun signature(asserted: Asserted): Map<String, Any?>? {
         val clientData = asserted.clientDataJson ?: return null
         if (asserted.userHandle.isEmpty()) return null

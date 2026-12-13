@@ -485,7 +485,7 @@ class MainActivity : FragmentActivity() {
             // A link opened the app: the return from the sign-in in the browser, or something posing as it. The
             // rules decide whether it is believed; nothing in it is used before that.
             // An invitation link (P82, L9) goes to the sign-up only; everything else is a sign-in's return or nothing.
-            // A chat sign-in's return goes to chat only, never to the ERP sign-in (sir, C2).
+            // A chat sign-in's return goes to chat only, never to the ERP sign-in (the owner, C2).
             intent.dataString?.let { link ->
                 when {
                     ChatAttempt.isChatReturn(link) -> chatLink.returned(link, SystemClock.elapsedRealtime()) { chatVersion++ }

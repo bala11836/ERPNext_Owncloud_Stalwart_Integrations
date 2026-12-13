@@ -7,7 +7,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** One test per row of the path table in BoundaryWalk.kt; answers shaped as sir's `site_boundary_service` with S5. */
+/** One test per row of the path table in BoundaryWalk.kt; answers shaped as the owner's `site_boundary_service` with S5. */
 class BoundaryWalkTest {
     private val p1 = BoundaryWalk.Point(12.9716, 77.5946, 4.5, "2026-12-10 09:00:01")
     private val p2 = BoundaryWalk.Point(12.9717, 77.5947, 5.0, "2026-12-10 09:00:11")

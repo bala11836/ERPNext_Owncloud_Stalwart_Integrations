@@ -198,7 +198,7 @@ object ChatStore {
  * when it began, so only the return of this phone's own attempt reaches the library (`loginWithOauthCallback`).
  */
 object ChatAttempt {
-    /** Sir, C2: the chat client's return, `https://<ERP host>/chat-signed-in`; the chat sign-in service's values are set privately (empty: chat shut). */
+    /** The owner, C2: the chat client's return, `https://<ERP host>/chat-signed-in`; the chat sign-in service's values are set privately (empty: chat shut). */
     val CONFIG get() = ChatSignInConfig(BuildConfig.CHAT_ISSUER, BuildConfig.CHAT_CLIENT_ID, "https://" + BuildConfig.APP_LINK_HOST + BuildConfig.CHAT_LINK_PATH)
 
     private var state: String? = null

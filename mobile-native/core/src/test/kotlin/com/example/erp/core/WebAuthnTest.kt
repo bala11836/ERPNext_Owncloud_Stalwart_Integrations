@@ -64,7 +64,7 @@ class WebAuthnTest {
         assertRefused { Cbor.encode(listOf(1L, null)) }
     }
 
-    /** The test vectors of sir's P82 trial (`mobile/trials/passkey-android`, `WebAuthnTest.kt`): the same bytes here. */
+    /** The test vectors of the owner's P82 trial (`mobile/trials/passkey-android`, `WebAuthnTest.kt`): the same bytes here. */
     @Test
     fun theTrialsVectorsGiveTheSameBytes() {
         assertEquals(32, WebAuthn.fixed32(BigInteger.ONE).size)

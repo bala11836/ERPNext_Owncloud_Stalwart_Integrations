@@ -33,7 +33,7 @@ class FacePhoneTest {
     private val b64 = Base64.getEncoder()
     private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
-    /** Exactly as sir's `face_phone.answer_state` sends it at ead47fb (face_offline.phone_state, handshake.clock and
+    /** Exactly as the owner's `face_phone.answer_state` sends it at ead47fb (face_offline.phone_state, handshake.clock and
      *  data_epoch, app_settings.settings_version): the types of every field as the JSON reader gives them. */
     private val state = mapOf<String, Any?>(
         "face_part" to true, "wipe" to false, "stop_marking_after_days" to 2, "wipe_after_days" to 7,
@@ -360,7 +360,7 @@ class FacePhoneTest {
         assertTrue(FacePhone.movesOn(null, "E1"))
         assertTrue(FacePhone.movesOn("E1", "E2"))
         assertFalse("a next that does not move on", FacePhone.movesOn("E2", "E2"))
-        assertFalse("case is not order until sir answers", FacePhone.movesOn("emp-2", "EMP-2"))
+        assertFalse("case is not order until the owner answers", FacePhone.movesOn("emp-2", "EMP-2"))
         assertTrue(FacePhone.movesOn("emp-2", "EMP-3"))
     }
 

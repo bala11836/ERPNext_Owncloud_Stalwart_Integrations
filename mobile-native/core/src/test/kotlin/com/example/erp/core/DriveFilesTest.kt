@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The core rules of DriveFiles' path table, against answers shaped from sir's `file_links` at ad5f1c32. */
+/** The core rules of DriveFiles' path table, against answers shaped from the owner's `file_links` at ad5f1c32. */
 class DriveFilesTest {
     /** The server's address, written so that no host appears in the source (repository check). */
     private val WEB = "https://" + "erp.example.com"

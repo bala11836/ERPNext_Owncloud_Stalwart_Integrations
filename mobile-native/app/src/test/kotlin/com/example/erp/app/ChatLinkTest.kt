@@ -622,7 +622,7 @@ class ChatLinkTest {
         assertFalse(shows("Site A"))
     }
 
-    /** Sir, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */
+    /** The owner, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */
     @Test
     fun c13TheChatReturnIsBelievedOnlyForThisPhonesOwnAttempt() {
         val good = config.returnLink + "?code=code-1&state=state-1"

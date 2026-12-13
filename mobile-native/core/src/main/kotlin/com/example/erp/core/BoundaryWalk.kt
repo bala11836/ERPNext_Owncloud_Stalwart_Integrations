@@ -4,7 +4,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /*
- * The site boundary walk's sending (P177; sir's API.md "Site boundary", our server PR S5: NP-1, NP-2). The walk's
+ * The site boundary walk's sending (P177; the owner's API.md "Site boundary", our server PR S5: NP-1, NP-2). The walk's
  * points are kept on the phone in walking order (1..n, the order the close signs); `add_points` sends them in batches
  * and `close` signs them once. These are the rules for what to send next after each answer, so nothing is sent twice
  * and nothing is left out, and nothing waits on a tap that the app can do by itself (MD, 9 Dec).

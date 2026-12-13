@@ -86,7 +86,7 @@ data class AlertState(
     /** Work given or overdue, by the server's mark, so its `remove` clears it. */
     val work: Set<String> = emptySet(),
     /**
-     * The highest `seq` of the shown alerts that came with one, by their mark (sir's S5, 2 Dec): a `remove` with a lower
+     * The highest `seq` of the shown alerts that came with one, by their mark (the owner's S5, 2 Dec): a `remove` with a lower
      * one is a late removal of an earlier alert for the same thing, and is ignored. It never goes down while the alert
      * is shown: an older alert that arrives late, or one without a usable `seq`, leaves it (second review, 5 Dec).
      */
@@ -130,7 +130,7 @@ object Alerts {
         MessageDigest.getInstance("SHA-256").digest("room\n$room".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
 
     /**
-     * The order of a message for its mark (sir's S5, 2 Dec 2026): digits, the moment its waiting record was made in
+     * The order of a message for its mark (the owner's S5, 2 Dec 2026): digits, the moment its waiting record was made in
      * microseconds, compared as a 64-bit number, never as text or a time. [Seq.None]: the message has none (sent
      * before that release); [Seq.Damaged]: not digits, or too large for 64 bits.
      */
@@ -224,7 +224,7 @@ object Alerts {
     const val TEST_WORDS = "Test alert. This is how an approval rings."
 
     /**
-     * P183 (sir, 4 Dec): verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet)
+     * P183 (the owner, 4 Dec): verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet)
      * is sent to the phone as the alert `approve_on_phone`. Fixed words: no document type, name or amount; it rings
      * like an approval; its mark is the item's mark in `waiting` (and in `phone_pending`), so a `remove` or a reading
      * of the list takes it away as any other.
@@ -232,7 +232,7 @@ object Alerts {
     const val FROM_COMPUTER_WORDS = "An approval was sent to your phone from a computer."
 
     /**
-     * P183 (sir, 5 Dec): several documents approved together on a computer send one more `approve_on_phone` alert with
+     * P183 (the owner, 5 Dec): several documents approved together on a computer send one more `approve_on_phone` alert with
      * `about` = `approvals` and a mark that stands for no document. Fixed words without a number (any count comes
      * from `phone_pending`); the tap opens Inbox's list, never one item; the mark is not counted among what waits.
      */
@@ -282,7 +282,7 @@ object Alerts {
                     only || deciding.isEmpty() -> about(data)?.words ?: waitingWords(1)
                     else -> waitingWords(deciding.size)
                 }
-                // An alert is shown as it comes, whatever was removed before it (sir, 2 Dec): `waiting` corrects the list.
+                // An alert is shown as it comes, whatever was removed before it (the owner, 2 Dec): `waiting` corrects the list.
                 return state.copy(deciding = deciding, seqs = seqs(state, mark.takeIf { it in deciding }, data)) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = mark.takeIf { only }, about = about(data).takeIf { only })
             }
             "returned" -> {
@@ -306,7 +306,7 @@ object Alerts {
             }
             "remove" -> {
                 val mark = mark(data) ?: return state to AlertAction.Ignore
-                // Sir's S5 (2 Dec): a lower `seq` than the shown alert's is a late removal of an earlier alert: ignored.
+                // The owner's S5 (2 Dec): a lower `seq` than the shown alert's is a late removal of an earlier alert: ignored.
                 // Equal or higher removes; none, or an alert shown without one, applies as before. A damaged `seq` never
                 // removes anything (fail safe: an alert too many, never one lost).
                 when (val seq = seq(data)) {

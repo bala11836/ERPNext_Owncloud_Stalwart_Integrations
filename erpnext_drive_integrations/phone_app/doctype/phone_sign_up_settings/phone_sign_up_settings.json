@@ -333,7 +333,7 @@
   {
    "fieldname": "photo_section",
    "fieldtype": "Section Break",
-   "label": "Sign-up photo (P231)"
+   "label": "Sign-up photo (P232)"
   },
   {
    "fieldname": "photo_views_per_hour",
@@ -347,9 +347,9 @@
    "fieldname": "photo_detail_views_per_hour",
    "fieldtype": "Int",
    "label": "Sign-up photo: photos in the request's details per person in an hour",
-   "default": "120",
+   "default": "60",
    "reqd": 1,
-   "description": "30 to 600; default 120. Counted apart from the stream, so an app that refreshes often never reaches the stream's count; over it the details leave the photo out."
+   "description": "30 to 600; default 60. Counted apart from the stream, so an app that refreshes often never reaches the stream's count; over it the details leave the photo out."
   },
   {
    "fieldname": "photo_orphan_hours",

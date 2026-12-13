@@ -296,7 +296,7 @@ fake.get_site_path = lambda *parts: os.path.join(SITE, *parts)
 STORE = os.path.join(SITE, 'private', 'signup-photo')
 QUEUED = []
 fake.enqueue = lambda method, **kwargs: QUEUED.append((method, kwargs))
-# P231: Frappe's Access Log, written by the view itself (no job of ours).
+# P232: Frappe's Access Log, written by the view itself (no job of ours).
 ACCESS = []
 for _module in ('frappe.core', 'frappe.core.doctype', 'frappe.core.doctype.access_log'):
     sys.modules.setdefault(_module, types.ModuleType(_module))
@@ -306,7 +306,7 @@ sys.modules['frappe.core.doctype.access_log.access_log'] = _access_log
 
 
 def signup_setting(**values):
-    """Phone Sign-up Settings as the admin saved them (P231)."""
+    """Phone Sign-up Settings as the admin saved them (P232)."""
     TABLES['DocType']['Phone Sign-up Settings'] = {'name': 'Phone Sign-up Settings'}
     TABLES.setdefault('Phone Sign-up Settings', {}).setdefault('Phone Sign-up Settings', {}).update(values)
 
@@ -1812,7 +1812,7 @@ class PhotoStore(unittest.TestCase):
         self.assertNotIn(self.name, answer.headers['Content-Disposition'])
         self.assertEqual(ACCESS, [{'doctype': 'Phone Sign-up Request', 'document': self.name,
                                    'method': 'phone_signup_photo', 'file_type': 'jpg'}], 'each view in the Access Log')
-        self.assertEqual(QUEUED, [], 'P231: no job of ours; Frappe stores the Access Log itself')
+        self.assertEqual(QUEUED, [], 'P232: no job of ours; Frappe stores the Access Log itself')
 
     def test_nobody_else_and_no_other_device_streams_it(self):
         on_device('tablet')
@@ -1858,13 +1858,13 @@ class PhotoStore(unittest.TestCase):
 
     def test_views_are_rate_limited_per_person_the_stream_and_detail_apart(self):
         values = signup.settings()
-        self.assertEqual((values['photo_views_per_hour'], values['photo_detail_views_per_hour']), (30, 120))
+        self.assertEqual((values['photo_views_per_hour'], values['photo_detail_views_per_hour']), (30, 60))
         signup_setting(photo_views_per_hour=5, photo_detail_views_per_hour=30)
         for _ in range(5):
             self.stream()
         self.assertEqual(code_of(self.stream)[0], 'rate_limited', 'the admin\'s number, not a fixed one')
         as_user('pm@example.com')
-        self.assertTrue(signup.detail(self.name).get('photo'), 'P231: detail has its own count; a refreshing app '
+        self.assertTrue(signup.detail(self.name).get('photo'), 'P232: detail has its own count; a refreshing app '
                         'never uses up the stream\'s')
         for _ in range(29):
             signup.detail(self.name)
@@ -1943,7 +1943,7 @@ class PhotoStore(unittest.TestCase):
         signup_setting(photo_orphan_hours=3)
         signup.write_photo(old, b'\xff\xd8\xffjpeg')
         os.utime(os.path.join(STORE, old), (hour_ago, hour_ago))
-        self.assertEqual(signup.remove_orphans(), 0, 'P231: two hours is younger than the admin\'s three')
+        self.assertEqual(signup.remove_orphans(), 0, 'P232: two hours is younger than the admin\'s three')
         signup_setting(photo_orphan_hours=1)
         self.assertEqual(signup.remove_orphans(), 1)
         NOW[0] += timedelta(minutes=5)

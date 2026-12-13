@@ -511,7 +511,7 @@ def remove_orphans(older_than_hours=None):
     folder = frappe.get_site_path(*PHOTO_FOLDER)
     if not os.path.isdir(folder):
         return 0
-    hours = older_than_hours or settings()['photo_orphan_hours']  # P231
+    hours = older_than_hours or settings()['photo_orphan_hours']  # P232
     cutoff = time.time() - hours * 3600
     removed = 0
     for key in os.listdir(folder):
@@ -1125,7 +1125,7 @@ def _on_key_phone():
 
 
 def _photo_view(doc, user, limit='photo_views_per_hour', strict=True):
-    """Every view of a photo: counted per person under its own setting (the stream and `detail` apart, P231) and
+    """Every view of a photo: counted per person under its own setting (the stream and `detail` apart, P232) and
     written in the Access Log through Frappe's `make_access_log`, as the viewer (a deferred insert: the row appears
     when the scheduler flushes the queue). False, and no view, once the person is over the count this hour. When the
     log cannot be written, the stream fails closed (`strict`, the error goes up); `detail` (not strict) logs the error

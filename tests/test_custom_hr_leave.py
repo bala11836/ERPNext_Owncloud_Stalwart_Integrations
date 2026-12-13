@@ -1,0 +1,375 @@
+"""Leave from the phone and paging for the person's records (P145, P237; S-A on #225, 13 December 2026).
+
+The rules of custom_hr/leave.py run without Frappe (`fields`, `month_range`, `cancel_action`). Then the real calls of
+custom_hr/api.py (`leave_apply`, `leave_cancel`, `my_leave`, `my_attendance` with `month`, `team` with `offset`) over a
+small fake Frappe and the real request log on its in-memory table (tests/request_log_site.py): the employee is always
+the caller's own, a resend makes one request, a late save is kept with its time, another person's request is refused.
+The live part (Frappe HR's own permissions and rules) runs on the test site.
+"""
+import importlib.util
+import json
+import sys
+import types
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+NOW = datetime(2026, 12, 13, 12, 0, 0)
+
+
+class Refused(Exception):
+    pass
+
+
+class Denied(Exception):
+    pass
+
+
+class Changed(Exception):
+    pass
+
+
+class Row(dict):
+    __getattr__ = dict.get
+
+
+def fake_frappe():
+    frappe = types.ModuleType('frappe')
+    frappe.conf, frappe._ = {}, (lambda text: text)
+    frappe.local = types.SimpleNamespace(response={})
+    frappe.session = types.SimpleNamespace(user='person@x')
+    frappe.ValidationError, frappe.PermissionError, frappe.TimestampMismatchError = Refused, Denied, Changed
+    frappe.AuthenticationError = frappe.DoesNotExistError = Refused
+    frappe.whitelist = lambda **kw: (lambda fn: fn)
+    frappe.parse_json = json.loads
+    frappe._dict = Row
+
+    def throw(message, exc=None):
+        raise (exc or Refused)(message)
+
+    frappe.throw = throw
+    utils = types.ModuleType('frappe.utils')
+    utils.now_datetime = lambda: NOW
+    utils.nowdate = lambda: str(NOW.date())
+    utils.get_datetime = lambda v: v if isinstance(v, datetime) else datetime.fromisoformat(str(v))
+    utils.getdate = lambda v=None: NOW.date()
+    utils.cint = lambda v: int(v or 0)
+    utils.add_days = lambda value, days: value + timedelta(days=days)
+    password = types.ModuleType('frappe.utils.password')
+    password.decrypt = password.encrypt = lambda v: v
+    limiter = types.ModuleType('frappe.rate_limiter')
+    limiter.rate_limit = lambda **kw: (lambda fn: fn)
+    frappe.utils, frappe.rate_limiter = utils, limiter
+    sys.modules.update({'frappe': frappe, 'frappe.utils': utils, 'frappe.utils.password': password,
+                        'frappe.rate_limiter': limiter})
+    return frappe
+
+
+frappe = fake_frappe()
+from erpnext_drive_integrations.custom_hr import api, app_settings, contract, leave, request_log  # noqa: E402
+
+HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
+
+
+def invalid(fn, *args):
+    try:
+        fn(*args)
+    except leave.Invalid as error:
+        return error.code
+    raise AssertionError('not refused')
+
+
+class Fields(unittest.TestCase):
+    """leave.fields: what the phone may set, checked; no Frappe."""
+
+    def sent(self, **extra):
+        return dict(dict(leave_type='Casual Leave', from_date='2026-12-20', to_date='2026-12-22'), **extra)
+
+    def test_only_the_listed_fields_are_taken(self):
+        out = leave.fields(self.sent(employee='EMP-OTHER', status='Approved', docstatus=1, company='Other',
+                                     description='  family  ', leave_approver='boss@x'))
+        self.assertEqual(out, dict(leave_type='Casual Leave', from_date='2026-12-20', to_date='2026-12-22', half_day=0,
+                                   description='family', leave_approver='boss@x'))
+
+    def test_a_half_day(self):
+        self.assertEqual(leave.fields(self.sent(from_date='2026-12-20', to_date='2026-12-20', half_day='1'))
+                         ['half_day_date'], '2026-12-20', 'one day of leave: that day is the half day')
+        self.assertEqual(leave.fields(self.sent(half_day=1, half_day_date='2026-12-21'))['half_day_date'], '2026-12-21')
+        self.assertNotIn('half_day_date', leave.fields(self.sent(half_day=0, half_day_date='2026-12-21')),
+                         'no half-day date without a half day')
+
+    def test_work_from_home(self):
+        out = leave.fields(self.sent(work_from_home=True, wfh_from_date='2026-12-21'))
+        self.assertEqual((out['custom_work_from_home'], out['custom_wfh_from_date'], out['custom_wfh_to_date']),
+                         (1, '2026-12-21', None))
+        self.assertNotIn('custom_work_from_home', leave.fields(self.sent(work_from_home=0)))
+
+    def test_bad_values_are_refused_with_their_code(self):
+        self.assertEqual(invalid(leave.fields, self.sent(leave_type='')), 'leave_type_needed')
+        self.assertEqual(invalid(leave.fields, self.sent(leave_type=5)), 'leave_invalid')
+        self.assertEqual(invalid(leave.fields, self.sent(to_date=None)), 'leave_dates_needed')
+        self.assertEqual(invalid(leave.fields, self.sent(from_date='20-12-2026')), 'leave_invalid')
+        self.assertEqual(invalid(leave.fields, self.sent(to_date='2026-12-19')), 'leave_dates_invalid')
+        self.assertEqual(invalid(leave.fields, self.sent(description='x' * 2001)), 'leave_invalid')
+        leave.fields(self.sent(description='x' * 2000))
+
+
+class Month(unittest.TestCase):
+    def test_a_month_is_its_first_and_last_day(self):
+        self.assertEqual(leave.month_range('2026-12'), ('2026-12-01', '2026-12-31'))
+        self.assertEqual(leave.month_range('2028-02'), ('2028-02-01', '2028-02-29'))
+        for bad in ('2026-13', '2026-1', '12-2026', 'x', '', None, '1999-12'):
+            self.assertEqual(invalid(leave.month_range, bad), 'month_invalid', bad)
+
+
+class Withdraw(unittest.TestCase):
+    def test_what_withdrawing_does(self):
+        act = leave.cancel_action
+        self.assertEqual(act(0, 'Open', None, 'M1'), 'cancel')
+        self.assertEqual(act(0, 'Open', 'M1', 'M1'), 'cancel')
+        self.assertEqual(act(0, 'Cancelled', 'M0', 'M1'), 'already', 'a resend after a lost answer is no error')
+        self.assertEqual(act(2, 'Approved', None, 'M1'), 'already')
+        self.assertEqual(invalid(act, 0, 'Open', 'M0', 'M1'), 'leave_changed')
+        for docstatus, status in ((1, 'Approved'), (1, 'Rejected'), (0, 'Approved'), (0, 'Rejected')):
+            self.assertEqual(invalid(act, docstatus, status, None, 'M1'), 'leave_decided', (docstatus, status))
+
+
+class Leave(dict):
+    """A Leave Application as Frappe HR keeps it, recording what the call does with it."""
+    __getattr__ = dict.get
+
+    def __setattr__(self, key, value):
+        self[key] = value
+
+    def insert(self, ignore_permissions=False):
+        assert not ignore_permissions, 'as the person'
+        self['name'], self['docstatus'], self['modified'] = f'HR-LAP-{len(Site.made) + 1}', 0, 'M1'
+        Site.made.append(self)
+        return self
+
+    def save(self, ignore_permissions=False):
+        assert not ignore_permissions, 'as the person'
+        self['saved'] = self.get('saved', 0) + 1
+
+    def check_permission(self, ptype):
+        self.setdefault('checked', []).append(ptype)
+
+
+class Site(unittest.TestCase):
+    made = []
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('request_log_site', Path(__file__).with_name('request_log_site.py'))
+        site = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site)
+        frappe.local.response.clear()
+        Site.made = []
+        self.stored = {}
+        self.docs = {}
+        self.employees = {'person@x': Row(name='EMP-1', company='C1')}
+        frappe.session.user = 'person@x'
+
+        def get_value(doctype, filters, fields=None, as_dict=False):
+            if doctype == 'Employee' and isinstance(filters, dict):
+                return self.employees.get(filters.get('user_id'))
+            if doctype == 'Employee':
+                return 'boss@x' if fields == 'leave_approver' else None
+            return None
+        frappe.db = types.SimpleNamespace(get_value=get_value)
+
+        def get_doc(values, name=None):
+            if isinstance(values, dict):
+                return Leave(values)
+            return self.docs[name]
+        frappe.get_doc = get_doc
+        self.log = site.RealLog(frappe).start()
+        self.addCleanup(self.log.stop)
+        for patch in (mock.patch.object(app_settings, '_stored', lambda: (self.stored, [])),
+                      mock.patch.object(api, 'require_user', lambda: frappe.session.user)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def code(self, fn, *args, **kwargs):
+        frappe.local.response.clear()
+        self.log.response.clear()
+        try:
+            fn(*args, **kwargs)
+        except (Refused, Denied, Changed):
+            return self.log.response.get('code') or frappe.local.response.get('code')
+        raise AssertionError('not refused')
+
+    def payload(self, **extra):
+        return dict(dict(leave_type='Casual Leave', from_date='2026-12-20', to_date='2026-12-22',
+                         request_id='leave-request-00000001'), **extra)
+
+    # ---------- asking ----------
+
+    def test_a_request_is_made_for_the_persons_own_employee_as_them(self):
+        out = api.leave_apply(self.payload(employee='EMP-OTHER', status='Approved'))
+        (doc,) = Site.made
+        self.assertEqual((doc['doctype'], doc['employee'], doc['company'], doc['status']),
+                         ('Leave Application', 'EMP-1', 'C1', 'Open'), 'never the employee or state sent')
+        self.assertEqual(doc['leave_approver'], 'boss@x', "the Employee's own leave approver when none is sent")
+        self.assertEqual((out['name'], out['status'], out['docstatus'], out['request_id']),
+                         ('HR-LAP-1', 'Open', 0, 'leave-request-00000001'))
+
+    def test_a_resend_makes_one_request_and_other_content_is_refused(self):
+        first = api.leave_apply(self.payload())
+        again = api.leave_apply(self.payload())
+        self.assertEqual(len(Site.made), 1)
+        self.assertTrue(again.get('repeated'))
+        self.assertEqual(again['name'], first['name'])
+        self.assertEqual(self.code(api.leave_apply, self.payload(to_date='2026-12-23')), 'request_id_mismatch')
+
+    def test_a_late_request_is_kept_with_its_time_and_a_too_old_one_is_refused(self):
+        made_at = (NOW - timedelta(days=2)).isoformat()
+        api.leave_apply(self.payload(made_at=made_at, clock_offset_s=60))
+        (row,) = self.log.by_id('leave-request-00000001')
+        self.assertEqual(row.made_on_phone_at, NOW - timedelta(days=2) + timedelta(seconds=60))
+        self.assertEqual(self.code(api.leave_apply, self.payload(request_id='leave-request-00000002',
+                                                                 made_at=(NOW - timedelta(days=8)).isoformat())),
+                         'too_old_to_save')
+        self.assertEqual(len(Site.made), 1)
+
+    def test_refused_without_an_employee_record_when_switched_off_or_unreadable(self):
+        self.stored['leave_apply'] = 'no'
+        self.assertEqual(self.code(api.leave_apply, self.payload()), 'leave_apply_off')
+        self.stored.clear()
+        self.assertEqual(self.code(api.leave_apply, self.payload(from_date='soon', request_id='leave-request-00000002')),
+                         'leave_invalid')
+        self.employees.clear()
+        self.assertEqual(self.code(api.leave_apply, self.payload(request_id='leave-request-00000003')), 'no_employee')
+        self.assertEqual(Site.made, [])
+
+    def test_every_write_needs_a_request_id_from_the_phone_app(self):
+        source = (HR / 'api.py').read_text(encoding='utf-8')
+        for call in ('leave_apply', 'leave_cancel'):
+            self.assertIn(f"request_log.once('{call}'", source)
+
+    # ---------- withdrawing ----------
+
+    def test_the_person_withdraws_their_own_open_request(self):
+        self.docs['HR-LAP-9'] = Leave(name='HR-LAP-9', employee='EMP-1', status='Open', docstatus=0, modified='M1')
+        out = api.leave_cancel('HR-LAP-9', modified='M1', request_id='leave-cancel-0000001')
+        doc = self.docs['HR-LAP-9']
+        self.assertEqual((doc['status'], doc['saved'], doc['checked']), ('Cancelled', 1, ['read']))
+        self.assertEqual((out['status'], out['already']), ('Cancelled', False))
+        again = api.leave_cancel('HR-LAP-9', modified='M1', request_id='leave-cancel-0000001')
+        self.assertTrue(again.get('repeated'))
+        self.assertEqual(doc['saved'], 1, 'once')
+        (row,) = self.log.by_id('leave-cancel-0000001')
+        self.assertEqual((row.reference_doctype, row.reference_name), ('Leave Application', 'HR-LAP-9'))
+
+    def test_another_persons_a_decided_or_a_changed_request_is_refused(self):
+        self.docs['HR-LAP-8'] = Leave(name='HR-LAP-8', employee='EMP-2', status='Open', docstatus=0, modified='M1')
+        self.docs['HR-LAP-7'] = Leave(name='HR-LAP-7', employee='EMP-1', status='Approved', docstatus=1, modified='M1')
+        self.docs['HR-LAP-6'] = Leave(name='HR-LAP-6', employee='EMP-1', status='Open', docstatus=0, modified='M2')
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-8', request_id='leave-cancel-0000002'), 'not_yours')
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-7', request_id='leave-cancel-0000003'), 'leave_decided')
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-6', modified='M1', request_id='leave-cancel-0000004'),
+                         'leave_changed')
+        self.assertTrue(all('saved' not in d for d in self.docs.values()))
+
+    # ---------- reading ----------
+
+    def test_my_leave_reads_only_my_own_in_pages_as_me(self):
+        asked = []
+        frappe.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda f: f == 'custom_wfh_status')
+        frappe.get_list = lambda doctype, **kw: asked.append((doctype, kw)) or [Row(name='A')] * kw['limit_page_length']
+        out = api.my_leave(start='50', limit='500')
+        ((doctype, kw),) = asked
+        self.assertEqual((doctype, kw['filters'], kw['limit_start'], kw['limit_page_length']),
+                         ('Leave Application', {'employee': 'EMP-1'}, 50, 100), 'own only, at most 100 a page')
+        self.assertIn('custom_wfh_status', kw['fields'])
+        self.assertNotIn('custom_wfh_from_date', kw['fields'], 'a field the site lacks is not asked')
+        self.assertEqual((out['start'], out['limit'], out['more']), (50, 100, True))
+
+
+class Paging(unittest.TestCase):
+    def setUp(self):
+        frappe.local.response.clear()
+        frappe.db = types.SimpleNamespace(get_value=lambda *a, **k: 'EMP-1')
+        patch = mock.patch.object(api, 'require_user', lambda: 'person@x')
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_my_attendance_by_month_and_unchanged_without(self):
+        asked = []
+        frappe.get_all = lambda doctype, **kw: asked.append(kw) or []
+        api.my_attendance()
+        api.my_attendance(month='2026-11')
+        old, month = asked
+        self.assertEqual((old['filters'], old['limit']), ({'entry_type': 'Self', 'employee': 'EMP-1'}, 100))
+        self.assertEqual((month['filters']['attendance_date'], month['limit']),
+                         (['between', ['2026-11-01', '2026-11-30']], 500))
+        self.assertEqual(month['fields'], old['fields'])
+        with self.assertRaises(Refused):
+            api.my_attendance(month='November')
+        self.assertEqual(frappe.local.response.get('code'), 'month_invalid')
+
+    def test_team_reads_the_next_500_from_offset(self):
+        queries = []
+        total = {'n': 1203}
+
+        def sql(query, values=None, as_dict=False):
+            queries.append(query)
+            if 'COUNT(*)' in query:
+                return [Row(total=total['n'], missing=0)]
+            start = int(query.rsplit('OFFSET', 1)[1])
+            return [Row(employee=f'E{i}', supervisor='sup@x', team_supervisor='sup@x', department='Civil')
+                    for i in range(start, min(start + 500, total['n']))]
+        frappe.db = types.SimpleNamespace(sql=sql)
+        frappe.get_doc = lambda *a, **k: Row(name='SITE-1')
+        frappe.get_all = lambda *a, **k: []
+        stubs = dict(require_site=lambda site: Row(name=site), site_access=lambda site, role, user: role == 'Approver',
+                     supervised_users=lambda site, user: [])
+        for name, value in stubs.items():
+            patch = mock.patch.object(api, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for module, name, value in ((api.teams, 'may_request', lambda site, user: False),
+                                    (api.teams, 'marking_departments', lambda site, user: set()),
+                                    (api.teams, 'project_manager_anywhere', lambda user: True),
+                                    (api.service, 'shift_details', lambda site, shift: {'attendance_date': '2026-12-13'})):
+            patch = mock.patch.object(module, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        sync = types.ModuleType('face_sync')
+        sync.may_ask_reregistration = lambda *a: False
+        patch = mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.face_sync': sync})
+        patch.start()
+        self.addCleanup(patch.stop)
+        import erpnext_drive_integrations.custom_hr as package
+        patch = mock.patch.object(package, 'face_sync', sync, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        first = api.team('SITE-1', 'Day')
+        self.assertEqual((len(first['workers']), first['truncated'], first['offset'], first['next_offset']),
+                         (500, True, 0, 500), 'an older app that sends no offset gets the first 500, as before')
+        second = api.team('SITE-1', 'Day', offset='500')
+        self.assertEqual((second['workers'][0]['employee'], second['next_offset']), ('E500', 1000))
+        last = api.team('SITE-1', 'Day', offset=1000)
+        self.assertEqual((len(last['workers']), last['truncated'], last['next_offset']), (203, False, None))
+        self.assertIn('ORDER BY e.employee_name, a.employee LIMIT 500 OFFSET 1000', queries[-1],
+                      'a stable order, so a page never repeats or skips a worker')
+        api.team('SITE-1', 'Day', offset='-5')
+        self.assertTrue(queries[-1].endswith('OFFSET 0'), 'a negative offset is the start')
+
+
+class Contract(unittest.TestCase):
+    def test_the_new_calls_read_with_get_and_write_with_post(self):
+        source = (HR / 'api.py').read_text(encoding='utf-8')
+        for name, method in (('leave_apply', "['POST']"), ('leave_cancel', "['POST']"), ('my_leave', "['GET']"),
+                             ('my_attendance', "['GET']")):
+            self.assertIn(f"@frappe.whitelist(methods={method})\ndef {name}(", source)
+
+    def test_the_fingerprint_is_renewed(self):
+        self.assertEqual(contract.compute(), contract.FINGERPRINT)
+
+
+if __name__ == '__main__':
+    unittest.main()

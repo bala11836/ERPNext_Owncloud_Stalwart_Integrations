@@ -1239,6 +1239,21 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   way to approve a leave without a submit, or renames the approver fields.
 - **Tests:** `tests/test_work_from_home.py`.
 
+### HRMS-8 Leave from the phone on the Leave Application (P145, P237)
+
+- **What and why:** the phone app asks for leave, reads and withdraws the person's own requests through our calls
+  `leave_apply`, `leave_cancel` and `my_leave` (S-A on #225, 13 December 2026). No change to HRMS: the calls make and
+  save Leave Applications as the signed-in person.
+- **Relies on:** a draft Leave Application with status `Open` being how HRMS sends a request to the leave approver;
+  a draft may be saved with status `Cancelled` (withdrawn, never submitted); the fields `leave_type`, `from_date`,
+  `to_date`, `half_day`, `half_day_date`, `description`, `leave_approver`, `total_leave_days`, `employee`, `company`;
+  the Employee's `leave_approver`; the Employee role's permissions on its own Leave Application (create, read, write
+  through the Employee user permission), set on the site.
+- **How:** `custom_hr/leave.py`, `custom_hr/api.py`.
+- **Upgrade:** **re-check** on test: apply, withdraw an open request, read the list, and a person who cannot see
+  another's request. **Loud** if HRMS refuses saving a draft as `Cancelled`, or renames those fields.
+- **Tests:** `tests/test_custom_hr_leave.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**

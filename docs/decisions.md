@@ -4,6 +4,34 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Leave from the phone, and paging for one's own check-ins and the team sheet (P237 with P145, #225, 13 December 2026)
+
+Numbered P237 in this pull request; the owner renumbers it if taken.
+
+- **Decision (the developer's server needs 1 to 3 on #225, S-A; ready-made for the owner's agent):**
+  - **Leave:** three calls, `leave_apply`, `leave_cancel` and `my_leave`, on Frappe HR's own Leave Application as the
+    signed-in person (P145's choice: Frappe HR's document under the person's own permissions). They add only what the
+    standard document calls cannot give the phone: the employee is always the caller's own active Employee record,
+    another person's request is refused (`not_yours`) whatever roles the caller holds, a resend never makes two
+    (`request_log.once`, P157; no extra field on Leave Application), a request kept without signal is a late save
+    (`late_save.stamp`, as `self_correct`), and the admin's `leave_apply` setting is enforced on the server
+    (`leave_apply_off`). Withdrawing sets an Open draft's status to `Cancelled`, never deletes; `modified` guards against
+    a change meanwhile (`leave_changed`).
+  - **Safest defaults where the owner decides (marked `OWNER-AGENT` in the code):** the person does not cancel an
+    approved or submitted leave (`leave_decided`; the leave approver or HR does, with Frappe HR's Cancel and the key
+    phone); asking and withdrawing need no key phone and are not among the send-only token's calls (the open app
+    sends them), as on the web, where a leave request is made on any signed-in device.
+  - **Paging:** `my_attendance` takes `month` (`YYYY-MM`, that month's check-ins, at most 500); `team` uses its
+    `offset` (500 workers a page, ordered by name, then Employee ID, so pages never overlap) and answers `offset` and
+    `next_offset`. Both additive: without the new argument the answer is as before.
+- **Why:** the MD's rule for the app (13 December 2026): nothing may need the web because of a missing call or a size
+  limit. Leave was the one daily HR job the app could not do; check-ins older than the newest 100 and workers past 500
+  could not be reached.
+- **Where:** `custom_hr/leave.py`, `custom_hr/api.py` (`leave_apply`, `leave_cancel`, `my_leave`, `my_attendance`,
+  `team`), `custom_hr/API.md` ("The person's own leave", `my_attendance`, `team`), the custom_hr README,
+  `docs/guides/phone-app.md`, register entry HRMS-8; tests in `tests/test_custom_hr_leave.py`; the contract
+  fingerprint renewed. AI-assisted by Claude Code.
+
 ### The sign-up photo's limits are admin settings; `detail` has its own count (P232, 12 December 2026)
 
 Numbered P231 in pull request #350 at first; renumbered P232 by the owner (P231 was taken).

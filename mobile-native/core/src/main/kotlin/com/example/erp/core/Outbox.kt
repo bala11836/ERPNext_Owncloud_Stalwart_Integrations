@@ -80,7 +80,8 @@ package com.example.erp.core
  * Every save of the app, classified (C rows).
  * QUEUE: safe to send later and kept here; NEVER: needs a
  * connection now; ASK: not kept until the MD says. OUT-1 (owner, 6 Dec; contract cc5065183fe5): `self_correct` and the
- * team tasks' `add` and `act` (but `confirm` and `reopen`) are late saves; every decision stays online only.
+ * team tasks' `add` and `act` (but `confirm` and `reopen`) are late saves, and since P237 (13 Dec) the person's own
+ * leave request and its cancel (C51, C52); every decision stays online only.
  */
 
 /** What may wait on the phone (C rows). */
@@ -157,7 +158,7 @@ object Outbox {
     val OWN_DAY = setOf(Attendance.CHECK_IN, Attendance.CHECK_OUT)
 
     /** OB11 (b78): the late saves (L1), whose `late_save_max_days` closes one the server is still saving the same way. */
-    val LATE_SAVES = setOf(Tasks.ADD, Tasks.ACT, HR + "self_correct")
+    val LATE_SAVES = setOf(Tasks.ADD, Tasks.ACT, HR + "self_correct", MyHr.APPLY, MyHr.CANCEL)
 
     /** I6. */
     const val WAITING = "Waiting to send"
@@ -233,8 +234,8 @@ object Outbox {
         Route("C49", PHONE + "phone_heartbeat", null, SendClass.NEVER, false, "says the phone is here now"),
         Route("C50", "delegation", null, SendClass.NEVER, false, "a decision (P110; no server call yet)"),
         Route("C56", ApprovalDocument.AMEND, null, SendClass.NEVER, false, "a corrected copy of a cancelled document (P238), signed like a decision: never queued as a save; a signed one whose answer was lost is kept with its signature and sent again by itself for up to 24 h with the same request ID and header (SD6; the server does it once per request ID)"),
-        Route("C51", MyHr.APPLY, null, SendClass.ASK, false, "the person's own request, but the server keeps no request ID for leave yet (P145, S-I8): a resend after a lost answer could make a second; My HR is read only today"),
-        Route("C52", MyHr.CANCEL, null, SendClass.ASK, false, "as C51"),
+        Route("C51", MyHr.APPLY, null, SendClass.QUEUE, true, "a late save (P237 with P145, contract b0a2a89e096e): the person's own leave request once by its `request_id`, `made_at` and `clock_offset_s` inside `payload`; Frappe HR's own refusals told in its words"),
+        Route("C52", MyHr.CANCEL, null, SendClass.QUEUE, true, "as C51: the person's own Open draft to Cancelled, with the `modified` seen (`leave_changed` when it moved on)"),
         Route("C53", "chat.send", null, SendClass.ASK, false, "the person's own message with its client ID, but chat is a stand-in today (Raven not connected)"),
         Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
         Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
@@ -429,11 +430,11 @@ object Outbox {
             item.decision != null && code == SignedDecision.USED_LOST_CODE -> Settled.Done(Told(item.id, SignedDecision.USED_LOST, ok = false))
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
-            !lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)
+            !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
             else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
         }
         // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false)) else Settled.Keep(stop = false, soon = false)
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)
@@ -468,10 +469,13 @@ object Outbox {
      * (the item's own screen has words for it, or it is about the request ID, a late save or `not_allowed`) and not a
      * passing one. No code (a gateway's answer) or an unknown one: not lasting, the item waits.
      */
-    fun lasting(method: String, code: String?): Boolean {
+    fun lasting(method: String, code: String?, framed: Boolean = false): Boolean {
         // b90 (Opus): `save_capture` refuses most rules with a plain message and no code (a 417 or a 403 from
         // `service.capture`): final, told in the server's words, never tried again.
-        if (code == null) return method == Attendance.SAVE_CAPTURE
+        // Leave (C51, C52): Frappe HR's own refusals (balance, overlap, blocked days) carry no code: final, in its words.
+        // b110 (Opus): only a refusal in Frappe's own frame ([framed]: a 403, 404, 409 or 417 with `exc_type` or
+        // `_server_messages`); a gateway's page, a proxy's 400/408/413 or a code-less 409 outside that frame keeps the item.
+        if (code == null) return framed && (method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL)
         if (code in PASSING) return false
         // SD6: a decision refused with a code the server named is refused for good (the server rolled it back).
         if (SignedDecision.resends(method)) return code != SignedDecision.USED
@@ -480,6 +484,8 @@ object Outbox {
             // Attendance's own refusal falls back to the server's sentence only for a code it does not know.
             Attendance.CHECK_IN, Attendance.CHECK_OUT, Attendance.SAVE_CAPTURE -> Attendance.refusal(code, "").sentence.isNotEmpty()
             Tasks.ADD, Tasks.ACT -> Tasks.refusal(code).code != RefusalCode.UNKNOWN
+            // b110 (Opus): any code the server named for leave is final (its words, or the server's sentence).
+            MyHr.APPLY, MyHr.CANCEL -> true
             else -> false
         }
     }
@@ -490,6 +496,7 @@ object Outbox {
         Attendance.CHECK_OUT -> Attendance.refusal(code, sentence, doing = Doing.CHECK_OUT).sentence
         Attendance.SAVE_CAPTURE -> Attendance.refusal(code, sentence, doing = Doing.MARK).sentence
         Tasks.ADD, Tasks.ACT -> lateRefusal(code) ?: Requests.sentence(code) ?: if (code == null) sentence else Tasks.refusal(code).sentence
+        MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) ?: if (code == null && LeaveSend.noMethod(sentence)) LeaveSend.OFF else sentence
         else -> lateRefusal(code) ?: sentence
     }
 
@@ -502,6 +509,9 @@ object Outbox {
 
     /** I7: the document of an own check-in or check-out: the site and the day it counts for. */
     fun ownDoc(site: String, day: java.time.LocalDate): String = "own|$site|$day"
+
+    /** I7: the document of a leave request: a new one by its request ID, an existing one by its name. */
+    fun leaveDoc(name: String): String = "leave|$name"
 
     /** I7: the document of a task. */
     fun taskDoc(name: String): String = "task|$name"

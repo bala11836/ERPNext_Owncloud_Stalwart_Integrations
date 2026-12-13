@@ -952,7 +952,8 @@ class OutboxStoreTest {
             com.example.erp.core.Outcome.REFUSED to "This record changed. Refresh before editing.",
             com.example.erp.core.Outcome.NOT_ALLOWED to "This worker is no longer assigned to you. Refresh your team.",
         )) {
-            val sent = sendMark(mark(), result(outcome, words))
+            // A refusal in Frappe's own frame (b110): final; a gateway's page would keep it.
+            val sent = sendMark(mark(), result(outcome, words).copy(framed = true))
             assertTrue(words, store().waiting.isEmpty())
             assertEquals("the server's own words", words, sent.refused)
             assertNull(sent.kept)

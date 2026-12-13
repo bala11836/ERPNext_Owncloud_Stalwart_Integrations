@@ -436,7 +436,6 @@ class ServerHrTest {
         replies[LeaveSend.APPLY] = Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true)
         show(settings = applyOn)
         fillAndSend()
-        shown("Try again")
         replies[LeaveSend.APPLY] = applied
         tap("Try again")
         shown(ServerHr.SENT)

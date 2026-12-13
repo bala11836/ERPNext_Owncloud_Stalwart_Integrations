@@ -127,7 +127,7 @@ internal fun DocumentPage(
         Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = close)
             Text(file.first.name, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(file.first, pdf = file.second == DriveView.PDF, maxSide = maxSide) }
+            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(file.first, file.second, maxSide = maxSide) }
             OutlineButton("Close", close)
         }
         return

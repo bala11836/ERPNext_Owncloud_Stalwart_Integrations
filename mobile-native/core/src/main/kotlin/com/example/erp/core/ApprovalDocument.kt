@@ -262,7 +262,7 @@ object ApprovalDocument {
     fun view(name: String): DriveView = when (name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)) {
         "pdf" -> DriveView.PDF
         "png", "jpg", "jpeg", "gif", "webp" -> DriveView.PICTURE
-        else -> DriveView.COMPUTER_ONLY
+        else -> DriveView.NOT_SHOWN
     }
 
     /** D7, D8: why an attachment is not fetched; null when it may be. */

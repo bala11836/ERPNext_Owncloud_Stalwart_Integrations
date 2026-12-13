@@ -144,7 +144,10 @@ class MailLinkTest {
         assertEquals(MailSignIn.TOKEN, net.forms.single().first)
         assertTrue("the verifier went with the code", "code_verifier=" in net.forms.single().second)
         assertEquals(Tokens("a1", "r1", clock + 300_000), Tokens.parse(Safe(app, Safe.MAIL).get(MailLink.TOKENS)))
-        assertFalse("sealed, never in the clear", Safe(app, Safe.MAIL).sealed(MailLink.TOKENS)!!.contains("a1"))
+        // The whole plain value is looked for (its line breaks never occur in the sealed Base64 text), never two letters
+        // that random sealed bytes can hold by chance.
+        val plain = Tokens("a1", "r1", clock + 300_000).sealed()
+        assertFalse("sealed, never in the clear", Safe(app, Safe.MAIL).sealed(MailLink.TOKENS)!!.contains(plain))
         assertEquals(MailGate.RUN, mail.gate(listOf("mail"), hasMailbox = true, open = true, offlineDue = false))
         // The same return a second time finds nothing in progress.
         assertEquals(MailSignInFailure.NOT_EXPECTED, mail.returned(back()))

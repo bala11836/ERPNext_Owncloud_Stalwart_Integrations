@@ -61,8 +61,11 @@ class MatrixChatTest {
     private val chatHost = "chat.example.com"
     private val session = ChatSession("@a:$chatHost", "DEVICE1", "access-1", null, "https://$chatHost", null)
 
-    /** Every stand-in made, and how often each was closed. */
-    private val made = mutableListOf<Pair<String, AtomicInteger>>()
+    /**
+     * Every stand-in made, and how often each was closed. The library's threads add to it while the test thread reads
+     * it (it was a plain list: a ConcurrentModificationException now and then, and lost entries), so a list safe for both.
+     */
+    private val made = java.util.concurrent.CopyOnWriteArrayList<Pair<String, AtomicInteger>>()
 
     private fun closer(what: String) = AtomicInteger().also { made += what to it }
 
@@ -128,7 +131,7 @@ class MatrixChatTest {
 
     private inner class FakeRoom(val id: String, private val failPage: Boolean = false, private val posts: Boolean = true) : LibraryRoom(NoHandle) {
         val closed = closer("room $id")
-        val timelines = mutableListOf<FakeTimeline>()
+        val timelines = java.util.concurrent.CopyOnWriteArrayList<FakeTimeline>()
 
         override suspend fun getPowerLevels(): RoomPowerLevels = object : RoomPowerLevels(NoHandle) {
             val closed = closer("levels $id")
@@ -151,13 +154,14 @@ class MatrixChatTest {
 
     /** The server's spaces and rooms as the stand-in hands them out; [failing] spaces cannot be read now. */
     private inner class Server {
-        val spaces = mutableListOf("site-a", "site-b")
-        val children = mutableMapOf("site-a" to listOf("a-eng"), "site-b" to listOf("b-eng"))
-        val failing = mutableSetOf<String>()
-        var serviceFails = false
-        val rooms = mutableMapOf<String, FakeRoom>()
-        var started = 0
-        var stopped = 0
+        // Read by the library's threads while the test changes or reads them: collections safe for both.
+        val spaces = java.util.concurrent.CopyOnWriteArrayList(listOf("site-a", "site-b"))
+        val children = java.util.concurrent.ConcurrentHashMap(mapOf("site-a" to listOf("a-eng"), "site-b" to listOf("b-eng")))
+        val failing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        @Volatile var serviceFails = false
+        val rooms = java.util.concurrent.ConcurrentHashMap<String, FakeRoom>()
+        @Volatile var started = 0
+        @Volatile var stopped = 0
 
         /** The library's listeners for the spaces and for each space's rooms. */
         val told = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()

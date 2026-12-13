@@ -2497,7 +2497,7 @@ names another document or field than the table says.
 | `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
 
 No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face
-lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay.
+lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls (`approve_thinclient` too, P234) and bulk pay.
 
 The site walk's close is not a decision: `site_boundary_service.close` (BoundaryWalk.CLOSE) carries its own boundary
 signature by the phone key over the walked points (`signed`, `signature`) and is never asked for `X-Signed-Decision`.
@@ -2834,6 +2834,63 @@ approvals wait on your phone" and opens the `phone_pending` list** instead of on
 Each document still has its own item there and is decided separately, exactly as before. A document sent after
 the 10 seconds is alerted as a first one again. "Send again" (`phone_request_resend`) sends one document's own
 alert, with its own mark.
+
+### Approve this thin client (P234; owner, 13 December 2026)
+
+A thin client that is not on the private network yet shows a code and a QR code ("This stick needs an
+administrator's approval"). A person with the role **"Approves Thin Clients"** (given by the admin) approves it from
+the app. Guide: `docs/guides/thin-clients.md`, section 4; SOP `docs/sop/thin-client-approval.md`.
+
+**The screen in the app** ("Approve this thin client", shown only when `bootstrap`'s `roles` holds "Approves Thin
+Clients"):
+1. scan the QR code with the camera;
+2. read it: it is text `UFTC1:<code>:<machine key>:<time>:<name>`, five fields split on `:` (the code: 8 to 64 of
+   `A-Z a-z 0-9 _ -`; the machine key: 32 lower-case hex digits; the time: Unix seconds, a whole minute; the name:
+   lower-case letters, digits and `-`). Anything else: say "This is not a thin client's code" and send nothing;
+3. show the name large ("Approve thinclient-a1b2c3?") with the words "Check that this is the name on the thin
+   client's screen", and Cancel and Approve; never show the code;
+4. on Approve: the fingerprint, then the call below, signed like every decision;
+5. show the answer: "Approved: <name>, on the network until <until>", or the refusal's message.
+
+#### `erpnext_drive_integrations.private_network.phone_approval.approve_thinclient` (POST)
+
+| Field | Required | Meaning |
+|:--|:--|:--|
+| `qr` | yes | the scanned text exactly as read, not changed or trimmed |
+| `request_id` | yes | a new random ID per approval (16 to 80 of `A-Z a-z 0-9 _ -`), the same on the app's own resend |
+
+Headers: the app's token (`Authorization`) and `X-Signed-Decision` over the body as sent (method
+`erpnext_drive_integrations.private_network.phone_approval.approve_thinclient`), as in "Device and presence security"
+(P217). From the key phone's app only. It names no document: a resend later than `decision_signature_seconds` is
+refused `decision_too_old` (scan again).
+
+Answer:
+
+```json
+{"message": {"ok": true, "name": "thinclient-a1b2c3", "node_id": "24", "until": "2027-01-12",
+             "approved_today": 1, "per_day": 10}}
+```
+
+`until` is the day the approval runs out (UTC, may be empty). A resend with the same `request_id` gets the first
+answer.
+
+Refusals (`code` next to the message; nothing is approved; each is logged):
+
+| Code | When | The app |
+|:--|:--|:--|
+| `not_allowed` | no role "Approves Thin Clients", or the built-in Administrator | show the message (ask the admin) |
+| `not_available` | the phone path is not set up on this site | show the message (the admin uses the typed code) |
+| `phone_only`, `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `decision_too_old`, `no_check_in`, ... | the guard of every decision (P172, P217) | as for every decision |
+| `not_a_thin_client` | the QR code is not a thin client's, or the control server found another kind of device behind the code | show the message |
+| `code_expired` | the QR code was drawn more than `thinclient_code_minutes` (10, admin 2 to 30) ago | "Scan the thin client's screen again" |
+| `code_time_wrong` | the QR code's time is more than two minutes ahead | show the message (a clock is wrong) |
+| `busy` | another approval is being carried out at this moment | try again in a few seconds (same `request_id` is fine) |
+| `daily_limit` | `thinclient_approvals_per_day` (10, admin 1 to 100, whole site) reached today, or the service's own cap | show the message |
+| `unknown_code` | the thin client is no longer waiting with this code (restarted, or approved already) | "Look at the thin client's screen and scan again" |
+| `key_mismatch` | another device answered to the code; it was removed | show the message; it is an incident for the admin |
+| `approval_service_error` | the approval service cannot be reached or refused the ERP | show the message (the admin uses the typed code) |
+
+The settings are server-side only (not in `bootstrap`'s settings): the app needs none of them.
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 

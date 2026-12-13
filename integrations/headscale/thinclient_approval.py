@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""The thin-client approval service (P234; owner, 13 December 2026): the only holder of a Headscale API key for the
+phone app's approvals, next to the control server.
+
+Why a service: Headscale v0.29.8 has no scoped API keys; any key can do everything (users, keys, policy, every node).
+The ERP must not hold one. This service holds it, on the control server's host, and offers one operation only:
+
+  POST /approve   {"code": "<the code the thin client shows>", "machine_key": "<32 hex>", "name": "<node name>"}
+  GET  /healthz
+
+`/approve` registers the waiting request under one Headscale user (`HEADSCALE_USER`, which the policy gives no rights,
+so a node is nothing until it is tagged), checks that the node it got is the thin client whose screen was scanned (its
+machine key starts with `machine_key`, its name is `name` and has the thin clients' form, it has no tag but
+`tag:thinclient`), then gives it `tag:thinclient` and its expiry. The tag is a constant: no request can ask for
+another. A node that fails a check is removed (a new one) or expired (one that had the tag), and the request refused.
+
+Who may call it: only the addresses in `APPROVAL_ALLOW_FROM` (the ERP's), with the ERP's token as a bearer token; the
+service keeps only the token's SHA-256. It counts its own approvals per UTC day and refuses past
+`APPROVALS_PER_DAY_MAX`, whatever the ERP's setting, so a stolen ERP token approves at most that many a day.
+
+Settings (environment, `/etc/headscale-thinclient-approval.env`; the unit `systemd/headscale-thinclient-approval.service`):
+
+  APPROVAL_BIND           required: one address to listen on (the host's private-network address), never 0.0.0.0
+  APPROVAL_PORT           8087 (1024 to 65535)
+  APPROVAL_ALLOW_FROM     required: the ERP's addresses, comma-separated
+  HEADSCALE_URL           required: Headscale's own address, http on a private address or https
+  HEADSCALE_USER          thinclient-approvals: the Headscale user the waiting node is registered under
+  THINCLIENT_NAME_PREFIX  thinclient: the thin clients' `hostname_prefix`; names are <prefix>[-<6 hex>][-weak]
+  APPROVALS_PER_DAY_MAX   100 (1 to 100)
+  HEADSCALE_THINCLIENT_EXPIRY_DAYS  30 (1 to 365), the same setting as expire_thinclients.py
+
+Secrets come as systemd credentials (`LoadCredential=`), never in the environment: `headscale-api-key` (the Headscale
+API key) and `erp-token-sha256` (64 hex digits). Logs carry the time, the result, the node id and name, never a code,
+a key or the token. Standard library only.
+"""
+import datetime
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+TAG = 'tag:thinclient'                      # the only tag this service ever gives
+AUTH_PREFIX = 'hskey-authreq-'
+CODE = re.compile(r'[A-Za-z0-9_-]{8,64}')
+MACHINE_KEY = re.compile(r'[0-9a-f]{32}')
+NAME = re.compile(r'[a-z][a-z0-9-]{0,62}')
+BODY_MAX = 1024
+TIMEOUT = 15
+PER_DAY = (1, 100, 100)
+EXPIRY_DAYS = (1, 365, 30)
+PORT = (1024, 65535, 8087)
+
+
+class SettingsError(ValueError):
+    pass
+
+
+class Refused(Exception):
+    def __init__(self, status, code, message):
+        super().__init__(message)
+        self.status, self.code = status, code
+
+
+def _number(env, name, limits):
+    low, high, default = limits
+    raw = env.get(name, '')
+    try:
+        value = int(raw) if raw != '' else default
+    except ValueError:
+        raise SettingsError(f'{name}: a whole number from {low} to {high}')
+    if not low <= value <= high:
+        raise SettingsError(f'{name}: {value} is outside {low} to {high}')
+    return value
+
+
+def _address(text, name):
+    try:
+        return ipaddress.ip_address(text.strip())
+    except ValueError:
+        raise SettingsError(f'{name}: {text!r} is not an IP address')
+
+
+def headscale_url(value):
+    parts = urllib.parse.urlsplit(value or '')
+    if parts.username or parts.password or parts.query or parts.fragment or parts.path not in ('', '/'):
+        raise SettingsError('HEADSCALE_URL must be a plain address')
+    host = parts.hostname or ''
+    if parts.scheme == 'https' and re.fullmatch(r'[a-z0-9.-]+', host):
+        return f'https://{parts.netloc}'
+    if parts.scheme == 'http':
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address and (address.is_private or address.is_loopback or address in ipaddress.ip_network('100.64.0.0/10')):
+            return f'http://{parts.netloc}'
+    raise SettingsError('HEADSCALE_URL must be https, or http on a private address')
+
+
+def settings(env, credentials):
+    """Checked settings from the environment and the credentials folder; SettingsError names no secret."""
+    bind = _address(env.get('APPROVAL_BIND', ''), 'APPROVAL_BIND')
+    if bind.is_unspecified:
+        raise SettingsError('APPROVAL_BIND must be one address, never 0.0.0.0 or ::')
+    allow = [_address(a, 'APPROVAL_ALLOW_FROM') for a in env.get('APPROVAL_ALLOW_FROM', '').split(',') if a.strip()]
+    if not allow:
+        raise SettingsError('APPROVAL_ALLOW_FROM: at least one address (the ERP)')
+    user = env.get('HEADSCALE_USER') or 'thinclient-approvals'
+    if not re.fullmatch(r'[A-Za-z0-9._@-]{1,64}', user):
+        raise SettingsError('HEADSCALE_USER must be a Headscale user name')
+    prefix = env.get('THINCLIENT_NAME_PREFIX') or 'thinclient'
+    if not re.fullmatch(r'[a-z][a-z0-9-]{0,30}', prefix):
+        raise SettingsError('THINCLIENT_NAME_PREFIX must be the thin clients\' hostname_prefix')
+
+    def secret(name):
+        try:
+            with open(os.path.join(credentials or '', name), encoding='utf-8') as handle:
+                return handle.read().strip()
+        except OSError:
+            raise SettingsError(f'the credential {name} is missing (LoadCredential=)')
+    api_key = secret('headscale-api-key')
+    if not re.fullmatch(r'[A-Za-z0-9._-]{20,200}', api_key):
+        raise SettingsError('the credential headscale-api-key is not a Headscale API key')
+    token_sha256 = secret('erp-token-sha256').lower()
+    if not re.fullmatch(r'[0-9a-f]{64}', token_sha256):
+        raise SettingsError('the credential erp-token-sha256 must be 64 hexadecimal digits')
+    return {'bind': str(bind), 'port': _number(env, 'APPROVAL_PORT', PORT), 'allow': allow,
+            'headscale': headscale_url(env.get('HEADSCALE_URL')), 'user': user, 'prefix': prefix,
+            'per_day': _number(env, 'APPROVALS_PER_DAY_MAX', PER_DAY),
+            'expiry_days': _number(env, 'HEADSCALE_THINCLIENT_EXPIRY_DAYS', EXPIRY_DAYS),
+            'api_key': api_key, 'token_sha256': token_sha256}
+
+
+def thin_client_name(name, prefix):
+    return bool(re.fullmatch(re.escape(prefix) + r'(-[0-9a-f]{6})?(-weak)?', name or ''))
+
+
+def request_fields(body):
+    """The three fields of an approval, checked; anything else in the request is refused (a tag included)."""
+    try:
+        data = json.loads(body.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        raise Refused(400, 'bad_request', 'not JSON')
+    if not isinstance(data, dict) or set(data) != {'code', 'machine_key', 'name'}:
+        raise Refused(400, 'bad_request', 'exactly code, machine_key and name')
+    code, key, name = data['code'], data['machine_key'], data['name']
+    if not (isinstance(code, str) and CODE.fullmatch(code) and isinstance(key, str) and MACHINE_KEY.fullmatch(key)
+            and isinstance(name, str) and NAME.fullmatch(name)):
+        raise Refused(400, 'bad_request', 'a field is not in its form')
+    return code, key, name
+
+
+def _field(node, *names):
+    for name in names:
+        if node.get(name) not in (None, ''):
+            return node.get(name)
+    return None
+
+
+class Headscale:
+    """Headscale's REST API with the service's key; errors carry the status only."""
+
+    def __init__(self, base, key, opener=None):
+        self.base, self._key, self._open = base.rstrip('/'), key, opener or urllib.request.urlopen
+
+    def call(self, method, path, body=None, query=None):
+        url = self.base + '/api/v1/' + path + ('?' + urllib.parse.urlencode(query) if query else '')
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(url, data=data, method=method, headers={
+            'Authorization': 'Bearer ' + self._key, 'Accept': 'application/json',
+            **({'Content-Type': 'application/json'} if data is not None else {})})
+        try:
+            with self._open(request, timeout=TIMEOUT) as answer:
+                text = answer.read().decode('utf-8', 'replace')
+        except urllib.error.HTTPError as error:
+            raise Refused(error.code, 'headscale_refused', f'Headscale answered {error.code}') from None
+        except (urllib.error.URLError, OSError, ValueError):
+            raise Refused(502, 'headscale_unreachable', 'Headscale could not be reached') from None
+        try:
+            return json.loads(text) if text.strip() else {}
+        except ValueError:
+            raise Refused(502, 'headscale_unreachable', 'Headscale sent no JSON') from None
+
+
+class Counter:
+    """Approvals per UTC day, in a small file in the state folder (systemd StateDirectory=)."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def today(self, now):
+        day = now.strftime('%Y-%m-%d')
+        try:
+            with open(self.path, encoding='utf-8') as handle:
+                data = json.load(handle)
+            return day, int(data.get(day, 0)) if isinstance(data, dict) else 0
+        except (OSError, ValueError, TypeError):
+            return day, 0
+
+    def add(self, now):
+        day, count = self.today(now)
+        tmp = self.path + '.new'
+        with open(tmp, 'w', encoding='utf-8') as handle:
+            json.dump({day: count + 1}, handle)
+        os.replace(tmp, self.path)
+        return count + 1
+
+
+def approve(config, client, counter, code, machine_key, name, now=None):
+    """Register the waiting request, check the node, tag it as a thin client. Returns the node's id and name."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    if not thin_client_name(name, config['prefix']):
+        raise Refused(409, 'not_a_thin_client', 'the name is not a thin client\'s')
+    if counter.today(now)[1] >= config['per_day']:
+        raise Refused(429, 'daily_limit', 'the service\'s own daily limit is reached')
+    try:
+        node = client.call('POST', 'auth/register', {'user': config['user'], 'authId': AUTH_PREFIX + code}).get('node')
+    except Refused as error:
+        if error.code == 'headscale_refused':
+            raise Refused(404, 'unknown_code', 'no waiting request has this code (approved, expired or mistyped)')
+        raise
+    node = node if isinstance(node, dict) else {}
+    node_id = str(_field(node, 'id') or '')
+    if not re.fullmatch(r'[0-9]{1,12}', node_id):
+        raise Refused(502, 'headscale_unreachable', 'Headscale returned no node')
+    got_key = str(_field(node, 'machineKey', 'machine_key') or '')
+    got_name = str(_field(node, 'name', 'givenName', 'given_name') or '')
+    tags = [t for t in (node.get('tags') or []) if isinstance(t, str)]
+    problem = None
+    if not got_key.startswith('mkey:' + machine_key):
+        problem = Refused(409, 'key_mismatch', 'the node is not the one whose code was scanned')
+    elif got_name != name or not thin_client_name(got_name, config['prefix']) or set(tags) - {TAG}:
+        problem = Refused(409, 'not_a_thin_client', 'the node is not a thin client')
+    if problem:
+        try:
+            if tags:   # a node that had a tag before: it only loses its session
+                client.call('POST', f'node/{node_id}/expire')
+            else:      # new, owned by the service user with no rights: removed
+                client.call('DELETE', f'node/{node_id}')
+        except Refused:
+            pass
+        log(f'refused {problem.code}: node {node_id} ({got_name or "?"}) undone')
+        raise problem
+    client.call('POST', f'node/{node_id}/tags', {'tags': [TAG]})
+    until = now + datetime.timedelta(days=config['expiry_days'])
+    client.call('POST', f'node/{node_id}/expire', query={'expiry': until.strftime('%Y-%m-%dT%H:%M:%SZ')})
+    count = counter.add(now)
+    log(f'approved: node {node_id} ({got_name}) as {TAG} until {until:%Y-%m-%d}; {count} today')
+    return {'ok': True, 'node_id': node_id, 'name': got_name, 'until': until.strftime('%Y-%m-%d'),
+            'approved_today': count}
+
+
+def log(text):
+    print(f'{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ} {text}', flush=True)
+
+
+def authorised(config, address, header):
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return 'not_allowed_from'
+    if ip not in config['allow']:
+        return 'not_allowed_from'
+    if not isinstance(header, str) or not header.startswith('Bearer '):
+        return 'unauthorised'
+    given = hashlib.sha256(header[len('Bearer '):].strip().encode()).hexdigest()
+    return None if hmac.compare_digest(given, config['token_sha256']) else 'unauthorised'
+
+
+def handler(config, client, counter):
+    class Approval(BaseHTTPRequestHandler):
+        timeout = 10
+        server_version = 'thinclient-approval'
+        sys_version = ''
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, status, body):
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.path == '/healthz':
+                return self.answer(200, {'ok': True})
+            self.answer(404, {'ok': False, 'code': 'not_found'})
+
+        def do_POST(self):
+            if self.path != '/approve':
+                return self.answer(404, {'ok': False, 'code': 'not_found'})
+            problem = authorised(config, self.client_address[0], self.headers.get('Authorization'))
+            if problem:
+                log(f'refused {problem} from {self.client_address[0]}')
+                return self.answer(403 if problem == 'not_allowed_from' else 401, {'ok': False, 'code': problem})
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                length = -1
+            if not 0 < length <= BODY_MAX:
+                return self.answer(400, {'ok': False, 'code': 'bad_request'})
+            try:
+                code, key, name = request_fields(self.rfile.read(length))
+                return self.answer(200, approve(config, client, counter, code, key, name))
+            except Refused as error:
+                if error.code in ('bad_request', 'daily_limit', 'unknown_code', 'headscale_unreachable',
+                                  'headscale_refused'):
+                    log(f'refused {error.code}')
+                return self.answer(error.status, {'ok': False, 'code': error.code})
+
+        def do_PUT(self):
+            self.answer(405, {'ok': False, 'code': 'not_found'})
+
+        do_DELETE = do_PATCH = do_PUT
+    return Approval
+
+
+def main():
+    try:
+        config = settings(os.environ, os.environ.get('CREDENTIALS_DIRECTORY'))
+    except SettingsError as error:
+        print(f'thinclient-approval: {error}', file=sys.stderr)
+        return 2
+    state = os.environ.get('STATE_DIRECTORY') or '/var/lib/headscale-thinclient-approval'
+    client = Headscale(config['headscale'], config['api_key'])
+    counter = Counter(os.path.join(state.split(':')[0], 'approvals-per-day.json'))
+    server = HTTPServer((config['bind'], config['port']), handler(config, client, counter))   # one request at a time
+    log(f'listening on {config["bind"]}:{config["port"]} for {len(config["allow"])} address(es); '
+        f'at most {config["per_day"]} approvals a day')
+    server.serve_forever()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

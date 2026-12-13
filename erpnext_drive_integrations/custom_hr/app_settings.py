@@ -205,6 +205,12 @@ SETTINGS = (
             'on their late signature alone', 'correction, check_out, tasks: each is sent while the phone is locked, or '
             'as a correction without a second fingerprint, on the signature the phone key made when it was saved; '
             'one left out waits for the open app', choices=LATE_SIGNATURE_KINDS, owner_only=True),
+    # P234 (owner, 13 December 2026): approving a thin client from the phone app (private_network/phone_approval.py).
+    Setting('thinclient_code_minutes', 10, 'number', 'Minutes a thin client\'s QR code may be old when it is approved',
+            'from the minute the thin client drew it; an older scan is refused (code_expired)', 2, 30, phone=False),
+    Setting('thinclient_approvals_per_day', 10, 'number', 'Thin clients approved from the phone a day',
+            'for the whole site; past it the phone path is refused (daily_limit) and the admin approves with the '
+            'typed code', 1, 100, phone=False),
     Setting('signout_on_unauthorized_client', 'no', 'yes_no',
             'Sign out when the sign-in service no longer knows the app',
             'yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the '

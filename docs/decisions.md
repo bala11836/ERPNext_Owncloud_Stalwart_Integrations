@@ -4,6 +4,43 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A thin client approved from the phone, and a service that holds the control server's key (P234, 13 December 2026)
+
+- **Decision (owner, 13 December 2026):** a thin client waiting for an approval can be approved from the phone app
+  by a person with the role "Approves Thin Clients" (the owner's wording; the admin gives it): scan the QR code on its
+  screen, check the name, approve with the phone key. The administrator's typed code stays as it is.
+- **The approval is a signed decision** (P217's guard), refused without the role, without a valid signature, for a
+  code drawn more than `thinclient_code_minutes` ago (10, 2 to 30), for anything that is not a thin client, and past
+  `thinclient_approvals_per_day` (10, 1 to 100; for the whole site). Every attempt goes to the Activity Log (who,
+  when, the thin client's name, the result).
+- **The ERP does not hold the control server's admin key.** Headscale 0.29.8 has no scoped keys: every API key may do
+  everything (users, keys, policy, every node). So the key stays on the control server's host in a small service
+  (`integrations/headscale/thinclient_approval.py`, Python's standard library only, a hardened systemd unit) that does
+  one thing: register a waiting request and give it `tag:thinclient` with the usual expiry. The tag is a constant;
+  the request has exactly three fields (code, machine key, name). It answers only the ERP's addresses (its own list
+  and systemd's IP firewall), only with the ERP's token (it keeps its SHA-256), has its own daily cap (100), and
+  registers under its own Headscale user that the access policy gives no rights, so the moment between register and
+  tag grants nothing. A stolen ERP token can at most let waiting thin clients in, one by one, up to the cap, each
+  logged on the host.
+  - *Considered:* the ERP calling Headscale with an admin key (as the Devices page, P196, is designed to; not set up on
+    production): rejected for this path, because a stolen ERP site config would then control the whole private
+    network. *Considered:* a pre-auth key per thin client: it does not approve a request already waiting, and the
+    stick would need a new key written to it.
+- **The QR code carries the machine key, not the node key** (found while building): Tailscale has no node key until it
+  is approved (its status shows zeros), but its machine key is known and is what Headscale records for the request.
+  The service checks the registered device's machine key against the scanned one and deletes the device when they
+  differ (`key_mismatch`), and checks its name and tags (`not_a_thin_client`). The QR code is drawn again every minute
+  with the minute in it; the minute stops an old photo, not a person who knows the code.
+- **Weak PCs keep their private-network state in a root-only file in memory** (`/run`, tmpfs) instead of Tailscale's
+  `mem:` store, so the thin client can read the machine key's public half for the QR code; it still ends with the
+  power, as P227 decided (the thin-client pull request).
+- **Why:** an IT person at a branch can bring a new or moved PC onto the network on the spot, without the control
+  server's admin and without the ERP gaining power over the private network.
+- **Where:** [thin clients](guides/thin-clients.md), section 4 "Approving a waiting thin client from the phone";
+  SOP [Approving a thin client](sop/thin-client-approval.md); `erpnext_drive_integrations/private_network/` (README);
+  `integrations/headscale/` (README, "The thin-client approval service"); `custom_hr/API.md` ("Approve this thin
+  client"); tests `tests/test_thinclient_approval.py`.
+
 ### The sign-up photo is kept outside Frappe's files (P229, #225, 12 December 2026)
 
 Numbered P224 in pull request #341 at first; renumbered P229 by the owner (P224 was taken).

@@ -70,7 +70,10 @@
   "pay_resend_after_rollback",
   "decision_web_view_unsigned",
   "late_signature_kinds",
-  "signout_on_unauthorized_client"
+  "signout_on_unauthorized_client",
+  "section_thinclients",
+  "thinclient_code_minutes",
+  "thinclient_approvals_per_day"
  ],
  "fields": [
   {
@@ -540,6 +543,25 @@
    "default": "no",
    "description": "Default no; allowed yes or no. Yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the app applies it.",
    "options": "yes\nno"
+  },
+  {
+   "fieldname": "section_thinclients",
+   "label": "Thin clients approved from the phone (P234)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "thinclient_code_minutes",
+   "label": "Minutes a thin client's QR code may be old when it is approved",
+   "fieldtype": "Int",
+   "default": "10",
+   "description": "Default 10; allowed 2 to 30. From the minute the thin client drew it; an older scan is refused (code_expired)."
+  },
+  {
+   "fieldname": "thinclient_approvals_per_day",
+   "label": "Thin clients approved from the phone a day",
+   "fieldtype": "Int",
+   "default": "10",
+   "description": "Default 10; allowed 1 to 100. For the whole site; past it the phone path is refused (daily_limit) and the admin approves with the typed code."
   }
  ],
  "permissions": [

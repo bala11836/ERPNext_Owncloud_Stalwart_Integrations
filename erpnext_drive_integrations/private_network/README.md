@@ -29,6 +29,12 @@ Development is assisted by AI agents (Claude Code).
   that change something also call the presence guard of an HR approval (the key phone, a check-in today), and refuse the built-in `Administrator`
   account in a web request (`_settings_for_a_change`), which the guard would skip as system work.
 - `desk.py`: the Desk menu entry, only for administrators on sites with the settings.
+- `thinclient_approval.py` (no Frappe; unit-tested) and `phone_approval.py`: approving a waiting thin client from the
+  phone app (P234). `approve_thinclient` takes the scanned QR code and the phone-key signature (P217's guard), checks
+  the role "Approves Thin Clients" (made at migrate by `ensure_role`), the code's age and the day's limit, and asks the
+  approval service next to Headscale (`integrations/headscale/thinclient_approval.py`) to approve it. It holds no
+  Headscale key: only the service's address and its token. Every attempt goes to the Activity Log. Contract:
+  `custom_hr/API.md`, "Approve this thin client"; guide `docs/guides/thin-clients.md`, section 4.
 - `../www/private-network.html`, `../www/private_network.py`: the page (`/private-network`).
   `../public/private_network/`: its script and style.
 
@@ -65,6 +71,23 @@ Site settings (`site_config.json`, written by the deployment profile), never in 
 | `key_hours` | 1 | 1 to 24 (the page may ask for any value in the range) | admin, per key |
 | `thinclient_expiry_days` | 30 | 1 to 365 | owner |
 
+**Approving thin clients from the phone (P234)** has its own block, independent of `cloud_private_network`:
+
+```json
+"cloud_thinclient_approval": {
+  "url": "http://100.64.0.5:8087",
+  "token": "<the ERP's token for the approval service, from the password manager>"
+}
+```
+
+| Setting | Default | Range | Who changes it |
+|---|---|---|---|
+| (whole block) | absent: the call answers `not_available` | `enabled: false` turns it off | operator |
+| `url` | none (required) | https on any name; http only on a private or tailnet address | operator |
+| `token` | none (required) | 32 to 200 characters of `A-Z a-z 0-9 . _ ~ -` (secret; never shown, logged or returned) | operator |
+| `thinclient_code_minutes` (Phone App Settings) | 10 | 2 to 30 | admin |
+| `thinclient_approvals_per_day` (Phone App Settings) | 10 | 1 to 100, for the whole site | admin |
+
 The API key: `headscale apikeys create --expiration 90d` on the control server, kept in the password manager and the
 deployment profile; rotate it before it expires (`docs/sop/private-network-devices.md`).
 
@@ -73,6 +96,8 @@ deployment profile; rotate it before it expires (`docs/sop/private-network-devic
 `tests/test_private_network.py`: the settings and their ranges, who may act, codes and confirmations, the REST calls
 against a fake control server, and the page's calls on a fake site with the real module (the API key and the
 one-time key never reach a record).
+`tests/test_thinclient_approval.py`: the approval service, the QR code's rules, and `approve_thinclient` on a fake
+site (every refusal, the role, the settings' ranges, the log).
 
 ## Reuse
 

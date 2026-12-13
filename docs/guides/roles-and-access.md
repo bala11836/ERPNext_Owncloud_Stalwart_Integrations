@@ -92,6 +92,7 @@ Field Site, not by sign-in groups:
 | No check-in today (after a grace window, default 60 min, admin 15–240): no submit, verify, approve or pay. The daily check-in is a photo with a one-second random cue, a server-issued single-use cue online (`check_in_cue_seconds`, default 30, owner 10–120), signed by the key. Promoters are exempt by an admin control. Offline check-ins are accepted, kept signed on the phone and matched by the server on reconnect (or sent to an approver). | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | Absent or on leave with activity: sessions end and the day is flagged at once; the key is suspended only after HR confirms. A check-in counts by its capture time; "waiting to sync" counts as checked in. Own check-ins are matched on the server; ordinary staff phones hold no face data; the face files are only on phones that mark or register teams. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | Work from home is asked and approved with the leave application; never for supervisors. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
+| A waiting thin client is approved from the phone only by a person with the role "Approves Thin Clients", given by the admin; the built-in Administrator account cannot. The role gives nothing else. | Owner, 13 December 2026 (P234): "approves thin clients", the owner's wording, so it is no made-up role. | "A thin client approved from the phone, and a service that holds the control server's key (P234)" |
 
 ## 5. In the code
 
@@ -113,6 +114,8 @@ Field Site, not by sign-in groups:
 - the generic roles that do not count for what is shown: All, Guest, Desk User;
 - the apps ruled by that check: erpnext, hrms, india_compliance, onboarding;
 - the combined site also creates a "Mailbox Administrator" role.
+- the app creates the role "Approves Thin Clients" at migrate (P234; `private_network/phone_approval.py`;
+  [thin clients](thin-clients.md), section 4).
 
 **Refusals:** "This identity is not approved" (not approved, or the mail address does not match); "This account is
 disabled" or "This account is disabled on this app".

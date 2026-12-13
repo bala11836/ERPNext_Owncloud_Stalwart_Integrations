@@ -1,0 +1,57 @@
+# The thin-client approval service (P234; owner, 13 December 2026): the phone app's approvals reach Headscale only
+# through this one operation (register a waiting thin client, tag it tag:thinclient), so the ERP never holds a
+# Headscale API key. Install (docs/sop/thin-client-approval.md): copy thinclient_approval.py to /opt/headscale/, this
+# unit to /etc/systemd/system/, write /etc/headscale-thinclient-approval.env (no secret in it), the two root-only
+# credential files, and the drop-in allow.conf with IPAddressAllow= (the ERP's address and Headscale's), then
+# `systemctl enable --now headscale-thinclient-approval.service`.
+[Unit]
+Description=Headscale: approve waiting thin clients for the ERP (one operation, tag:thinclient only)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/headscale-thinclient-approval.env
+EnvironmentFile=-/etc/headscale-thinclient.env
+ExecStart=/usr/bin/python3 /opt/headscale/thinclient_approval.py
+Restart=on-failure
+RestartSec=5
+# Secrets as credentials, readable only by this service's process: the Headscale API key and the SHA-256 of the ERP's
+# token (the token itself is only in the ERP's site config).
+LoadCredential=headscale-api-key:/etc/headscale-thinclient-approval/headscale-api-key
+LoadCredential=erp-token-sha256:/etc/headscale-thinclient-approval/erp-token-sha256
+StateDirectory=headscale-thinclient-approval
+DynamicUser=yes
+# Network: nothing but what the drop-in allows (the ERP's address in, Headscale's address out). When Headscale runs
+# in Docker with a published port, Docker forwards the host address to the container's own address, so the drop-in
+# allows the container's addresses too (`docker inspect`), or the service answers headscale_unreachable (P234 test).
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6
+# Hardening: no privileges, no writable system, no devices.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+MemoryMax=64M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

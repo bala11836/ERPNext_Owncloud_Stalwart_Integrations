@@ -313,7 +313,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
  * key question go through [keys] (MainActivity's one guard); none here: nothing is signed. Nothing about the key changes.
  */
 @Composable
-private fun rememberCheckInKey(server: ServerAttendance, keys: KeyQuestions?): CheckInKey {
+internal fun rememberCheckInKey(server: ServerAttendance, keys: KeyQuestions?): CheckInKey {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
     return remember(server, keys) {

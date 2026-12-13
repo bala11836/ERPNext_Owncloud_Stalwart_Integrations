@@ -246,6 +246,9 @@ class OutboxTest {
         // The background job's answer (no sentence of its own) says the same.
         val job = BackgroundSend.told(JobAnswer(item().id, JobAnswer.Kind.ANSWERED, Outcome.NOT_ALLOWED, "phone_only"), item())
         assertEquals("Not accepted: Check in at Site A. Check in only from the phone that holds your sign-in key. Nothing was recorded.", job.sentence)
+        // b109: a kept check-out in the check-out's own words.
+        val out = Outbox.settle(item(method = Attendance.CHECK_OUT), result(Outcome.NOT_ALLOWED), "phone_only") as Settled.Done
+        assertEquals("Not accepted: Check in at Site A. Check out only from the phone that holds your sign-in key. Nothing was recorded.", out.told.sentence)
     }
 
     @Test

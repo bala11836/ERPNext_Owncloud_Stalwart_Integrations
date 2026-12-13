@@ -107,6 +107,15 @@ class SignupStore(context: Context) {
         private const val ENROLLED = "enrolled"
 
         fun forget(context: Context) = SignupStore(context).forget()
+
+        /** b109: the ID of this person's enrolled sign-in key, or null: the one record [AppKey] may sign documents with. */
+        fun enrolledKey(context: Context): ByteArray? = SignupStore(context).let { if (it.enrolled) it.keyId else null }
+
+        /**
+         * b109: the key records the start's clean-up ([AppKey.keepOnly]) keeps: the enrolled key, and the key the sign-up
+         * names but has not marked taken (a stop between its confirmation and `taken`: repaired by the next `status`).
+         */
+        fun keysToKeep(context: Context): List<ByteArray> = listOfNotNull(enrolledKey(context), SignupStore(context).keyId)
     }
 }
 
@@ -123,6 +132,9 @@ interface KeyAsk {
     fun confirmed(credentialId: ByteArray): Boolean
 
     fun discard(credentialId: ByteArray): Boolean
+
+    /** b109: an enrolled key the sign-up gives up ([AppKey.giveUp]): it never signs again. */
+    fun giveUp(credentialId: ByteArray): Boolean
 }
 
 /** b102: what More → Test builds only needs to make a key from an invitation; a real build never draws its screen. */
@@ -268,6 +280,9 @@ class SignupDesk internal constructor(
     private var step: KeyFlow.Step? = null
     private var approvedPolls = 0
     private var polling = false
+
+    /** b109: the request whose `status` answered (Got or Refused): only then may [startOver] give up a key made for it (memory only). */
+    private var checkedBefore: String? = null
 
     /** The install ID, or null (and the trouble said) when the phone could not keep it. */
     private fun installId(): String? = try {
@@ -513,6 +528,8 @@ class SignupDesk internal constructor(
             main {
                 polling = false
                 if (record?.signupId != asked.signupId || enrolling) return@main
+                // b109: the service answered for this request, so a key made for it may be given up at the next Start again.
+                if (answer is SignupAnswer.Got || answer is SignupAnswer.Refused) checkedBefore = asked.signupId
                 pollMs = Signup.nextPollMs(answer)
                 when (answer) {
                     is SignupAnswer.Got -> got(answer, keys)
@@ -657,11 +674,27 @@ class SignupDesk internal constructor(
      * the sign-in service still holds it until the re-key's new key replaces it. [rekey]: the re-key's form opens
      * instead of the sign-up's; a re-key's own "Ask again" and "Start again" open it too (RK19).
      */
-    fun startOver(rekey: Welcome.ReKey? = null) {
+    fun startOver(keys: KeyAsk, rekey: Welcome.ReKey? = null) {
         if (busy != null || enrolling) return
         if (store.enrolled && !newKey) return
+        // b109: a key made here and not marked taken while its request is still kept: the service may have taken it (the
+        // app stopped between its confirmation and `taken`). `status` is asked first, which repairs it (ENROLLED); only
+        // the next tap, once that request was checked, gives it up.
+        val open = record
+        if (!store.enrolled && store.name != null && open != null && !open.state.closed && checkedBefore != open.signupId) {
+            trouble = null
+            words = CHECKING
+            poll(keys)
+            return
+        }
         val opens = rekey ?: if (record?.rekey == true) Welcome.ReKey() else null
         if (store.name != null) {
+            // b109: the given-up key's record goes too (a re-key proves itself with its new key, never the old one). Its
+            // name is forgotten only once the record is gone, so a failed removal is tried again at the next tap.
+            if (store.keyId?.let { keys.giveUp(it) } == false) {
+                trouble = NOT_GIVEN_UP
+                return
+            }
             store.forgetKey()
             keyChanged++
         }
@@ -825,7 +858,8 @@ class SignupDesk internal constructor(
         }
         when (stop.refusal) {
             // The contract's own word that the service no longer accepts this key: it is forgotten at once.
-            FlowRefusal.SIGN_IN -> {
+            // b109: its record on the phone goes too; while that fails, the name stays and the next refusal tries again.
+            FlowRefusal.SIGN_IN -> if (store.keyId?.let { keys.giveUp(it) } != false) {
                 store.forgetKey()
                 keyChanged++
             }
@@ -896,6 +930,7 @@ class SignupDesk internal constructor(
         const val CANNOT_CHECK = "Cannot check right now: no connection. The app asks again by itself while this screen is open."
         const val NOT_ASKED = "That link is not for a request sent from this phone, so it was not used."
         const val ALREADY_HOLDS = "This phone already holds your sign-in key."
+        const val NOT_GIVEN_UP = "The old key could not be removed from this phone. Try again; if it stays, ask your admin."
         const val NOT_MADE = "No key was made. Tap Make my key and touch the sensor."
         const val ALREADY = "The login service already holds a key from this phone for this account. Ask your admin to approve your request again."
         const val ALREADY_MAKING = "A key is being made already, so that link was not used."

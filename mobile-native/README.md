@@ -14,7 +14,7 @@ against stand-ins.
   site asks, a selfie; a rejected day is final, P155) and "My team" (mark the workers by hand, present with a photo or
   absent with a reason, and send the sheet for approval with one fingerprint). A real build shows them only while
   someone is signed in and reads `custom_hr` on the server: reading calls as GET (`bootstrap`, `my_attendance`,
-  `team`, `my_records`, `entry`, and `entry_photo` as a picture in memory only), saves as POST with their request IDs, refusals by their `code`. My days says when the automatic check-out is due or was made, when `my_attendance` sends `auto_checkout_at` (S3, AT-1; O43). The place is one
+  `team`, `my_records`, `entry`, and `entry_photo` as a picture in memory only), saves as POST with their request IDs, refusals by their `code`. My days says when the automatic check-out is due or was made, when `my_attendance` sends `auto_checkout_at` (S3, AT-1; O43). My days shows the newest 31 days; "Show older days" adds 31 more up to the 100 sent; past them: "Older days are in HR, under My attendance, month by month." (R4). The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
   the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, taken by itself with no button once the
   frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** face
@@ -538,18 +538,34 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Show", forgotten when the page is left), holidays. The unsent form and its request ID survive leaving HR; a new
   ID only after the server accepted. Nothing to sign without a connection. **Not live:** the stand-in
   (`HrPreview.kt`, test builds only) sends through the real `Saver` to a pretend server. Missing on the server: a
-  call to apply for and cancel leave.
+  the request ID for leave (the real HR sends online only, see below).
 
-- **HR, real** (`core` `HrRead`, `app` `ServerHr.kt`; Release 1, read only), under More while someone is signed in:
-  my leave balances (`hrms.api.get_leave_balance_map`), my requests and their states (`hrms.api.get_leave_applications`),
-  my attendance by month (`my_attendance`, the months it reaches, by state; "maybe incomplete" in the oldest month
-  when 100 came back), holidays (`hrms.api.get_holidays_for_employee`; weekly days off are not in it), payslips
-  (`frappe.client.get_list` on Salary Slip, only rows of my own Employee ID, P144) and pay and bank details
-  (`custom_hr.pay_privacy.my_pay_details`). Payslips and pay are read only when their page opens, hidden until "Show",
-  the account number masked to its last 4, and forgotten when the page is left. Each part that cannot be read says
-  why (no connection, signed out, not allowed, not offered, server failed, unreadable) and never shows as empty or
-  zero. Nothing is asked for or cancelled, whatever `leave_apply` says. The HRMS calls were read in Frappe HR's own
-  source (branch version-16), not yet tried against the test site.
+- **HR, real** (`core` `HrRead`, `LeaveSend` in `MyHr.kt` with rows LS1-LS6, `app` `ServerHr.kt`), under More while someone is signed in:
+  my leave balances (`hrms.api.get_leave_balance_map`), my requests and their states (`my_leave`, the owner's P237,
+  50 at a time; "Show older requests" reads the next page while `more`, R5; a server without it: Frappe HR's
+  `hrms.api.get_leave_applications`, the newest 50; which server has the leave calls is read from the start
+  answer's contract, LS7: b0a2a89e096e or one newer than any known), my attendance by month (`my_attendance`; when its newest 100 stop
+  inside a month, that month and up to 24 earlier ones are read by `month`, R3; a server without `month` says "Older
+  check-ins of this month are not sent to the phone yet"), holidays (`hrms.api.get_holidays_for_employee`; weekly days
+  off are not in it), payslips (`frappe.client.get_list` on Salary Slip, only rows of my own Employee ID, P144) and
+  pay and bank details (`custom_hr.pay_privacy.my_pay_details`). Payslips and pay are read only when their page opens,
+  hidden until "Show", the account number masked to its last 4, and forgotten when the page is left. Each part that
+  cannot be read says why (no connection, signed out, not allowed, not offered, server failed, unreadable) and never
+  shows as empty or zero. **Asking for leave and cancelling (R1; P145 with the owner's P237, contract b0a2a89e096e)**
+  while the admin's `leave_apply` is on: the shared leave form (kind, days, half day, work from home, reason) sends
+  `leave_apply` with its request ID (never the employee or a leave approver: the server takes the person and the
+  Employee's own approver); "Cancel this request" on one's own Open request sends `leave_cancel` with the `modified`
+  read; both only on a server with the leave calls (else the off sentence). The request being sent is sealed in the
+  safe first with when it was made (and the clock offset when the clock is trusted); after an app stop it joins the
+  outbox by itself at the next start under the same request ID and time (never one still on its way), and only when
+  the outbox cannot take it does HR offer Try again or Discard. A send without an
+  answer is kept in the outbox as a late save (`made_at`, `clock_offset_s` inside `payload`;
+  core Outbox C51, C52) and sent by itself, done once; without a server time it is Try again under the same ID. Each
+  refusal code has plain words (the work-from-home ones too); Frappe HR's own refusals are shown in its words. A kept
+  request is cleared only by a code the server named or a refusal in Frappe's own frame (a 403, 404, 409 or 417 with `exc_type`
+  or `_server_messages`); a gateway's page, a proxy's refusal or a code-less conflict keeps it. Approved leave: "Approved leave can
+  only be cancelled by your leave approver or HR." `leave_apply` off: "Leave requests in the app are switched off by
+  your company. Ask HR." (R2). No sentence points to the web. Not yet tried against the test site (P237 not merged).
 
 - **Files, project files through the ERP** (Drive plan of 6 December 2026, door A; the owner's `file_links` at ad5f1c32; `core`
   `DriveFiles` with its path table DF1-DF23, `app` `ServerFiles.kt`, `FileOpen.kt`), under More, Work, while someone is
@@ -950,7 +966,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   GPS site too) and the selfie always goes with the own face check ("Work from home: a selfie with your own face check is
   needed."). `wfh_not_for_supervisors` says "Work from home is
   not for supervisors. Check in at your site."; an answer with `work_from_home` says "Work from home." on the result
-  line. No leave or work-from-home request screen (web only in Release 1).
+  line. Work from home is asked with the leave in HR (R1).
 
 - **Round 8, the network rule's heartbeat** (`core` `Heartbeat.kt`, rows H1-H8; `app` `PhoneBeat.kt`): while the
   setting `same_network_rule` is "yes" (B65; default "no"), this phone holds the taken sign-in key and the app is signed
@@ -1366,7 +1382,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1290), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1908, one of them skipped) and a
+runs the rules module's unit tests (1285), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1930, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

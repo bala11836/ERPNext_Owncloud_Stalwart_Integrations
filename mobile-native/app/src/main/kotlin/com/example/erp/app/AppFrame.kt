@@ -887,7 +887,7 @@ private fun MoreScreen(
     }
     if (tool == Tool.HR) {
         val server = state.hr
-        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings)
+        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings, sign = sign)
         else MadeUp(madeUp) { TestParts.Hr(sign, onLeave = { onTool(null) }, settings = settings) }
         return
     }

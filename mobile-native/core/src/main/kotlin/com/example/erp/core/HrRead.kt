@@ -5,8 +5,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /*
- * My HR against the real server, read only (Release 1, 2 December 2026: asking for and cancelling leave is Release 2,
- * P145, so this part sends nothing). It reads what the server really offers, as the signed-in person, and turns each
+ * My HR against the real server, the reading part (asking for and cancelling leave, R1 and P145 of 13 December 2026,
+ * are in `LeaveSend`, MyHr.kt). It reads what the server really offers, as the signed-in person, and turns each
  * answer into what the screen shows. A damaged answer is "unreadable", never empty or zero; a part that cannot be read
  * says why on its own and never hides the others.
  *
@@ -15,7 +15,7 @@ import java.time.YearMonth
  * - `custom_hr.api.bootstrap` (GET): `employee`, the person's own Employee ID;
  * - `hrms.api.get_leave_balance_map` (GET): {kind: {allocated_leaves, balance_leaves}} of the signed-in person;
  * - `hrms.api.get_leave_applications` (GET, `employee`, `limit`): the person's requests (not cancelled ones: HRMS leaves
- *   out docstatus 2), through Frappe's own permission check;
+ *   out docstatus 2), through Frappe's own permission check; older ones by asking again with a larger `limit` (R5);
  * - `custom_hr.api.my_attendance` (GET): the person's own check-ins, newest first, at most 100;
  * - `hrms.api.get_holidays_for_employee` (GET, `employee`): the holidays of the person's list, weekly days off left out;
  * - `frappe.client.get_list` on Salary Slip (GET): the person's submitted payslips; P144 lets nobody but the person,
@@ -101,7 +101,7 @@ object HrRead {
     val SLIP_FIELDS = listOf("name", "employee", "docstatus", "start_date", "end_date", "net_pay", "currency")
     const val PAY = "erpnext_drive_integrations.custom_hr.pay_privacy.my_pay_details"
 
-    /** The requests read at once: enough for a year of anyone's leave; older ones are on the web. */
+    /** The requests read at once: enough for a year of anyone's leave; "Show older requests" asks for more (R5, LeaveSend.MORE). */
     const val REQUESTS_SHOWN = 50
 
     /** The payslips read at once: one year. */
@@ -183,6 +183,7 @@ object HrRead {
             halfDay = it.yes("half_day"),
             halfDayDate = it.text("half_day_date")?.let { day -> Attendance.day(day) ?: return null },
             reason = reason,
+            modified = it.text("modified").orEmpty(),
         )
     }?.sortedByDescending { it.from }
 

@@ -512,6 +512,8 @@ object AdminLists {
     fun blockRefusal(code: String?): String? = when (code) {
         "not_allowed" -> "Only the admin can do this."
         "own_request" -> "You cannot block yourself. Another admin must do it."
+        // Recheck of #362 (b113): the owner's accounts are blocked by the owner only.
+        "owner_only" -> "This is the owner's account. Only the owner can block it."
         "reason_needed" -> Presence.REASON_SHORT
         "not_found" -> "This person was not found. Read the list again."
         "last_admin" -> "They are the last admin with the app. Add another admin first."

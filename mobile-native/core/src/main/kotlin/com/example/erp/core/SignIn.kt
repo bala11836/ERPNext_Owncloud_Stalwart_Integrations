@@ -233,7 +233,7 @@ sealed interface Start {
      * @param newerServer the server's `contract` is one this app was not built against (S21).
      * @param lock the lock numbers to use and to keep: the stricter of the phone's and the server's (S23).
      */
-    data class Go(val person: SignedIn, val settings: ParsedSettings, val lock: LockNumbers, val newerServer: Boolean) : Start
+    data class Go(val person: SignedIn, val settings: ParsedSettings, val lock: LockNumbers, val newerServer: Boolean, val contract: String? = null) : Start
 
     /** The server accepts only a newer app (S20). */
     data class Update(val have: String, val need: String) : Start
@@ -261,7 +261,8 @@ sealed interface Door {
     data object Busy : Door
 
     /** Signed in. [problems] are the settings the server sent wrongly. */
-    data class In(val person: SignedIn, val newerServer: Boolean = false, val problems: List<String> = emptyList(), val facts: Facts? = null) : Door
+    /** [contract]: the start answer's `contract`, so a screen is offered only where the server has its calls (b113). */
+    data class In(val person: SignedIn, val newerServer: Boolean = false, val problems: List<String> = emptyList(), val facts: Facts? = null, val contract: String? = null) : Door
 
     data class Update(val have: String, val need: String) : Door
 
@@ -357,6 +358,11 @@ object SignIn {
         // 13 Dec 2026, b111 (additive): b584ec7f6d4e, P238 on the owner's main 88445c35 (not merged): every approval's
         // amount and `money`, `approval_document`, `approval_amend`; with S5's `seq` and S8's zones.
         "b584ec7f6d4e",
+        // 14 Dec 2026, b113 (additive): fa6ff30a58d0, the owner's needs 8, 9, 10 after the Opus review (#362, not merged yet;
+        // `admin_setting_set` `before`, `save_site` `modified` and kept `enabled`): the admin's jobs from the key
+        // phone, `admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`, `admin_setting_set`, `save_site` and
+        // `create_shifts` with `reason` and `request_id` (core AdminPhone.ADMIN_CONTRACTS); S5's `seq` and S8's zones.
+        "fa6ff30a58d0",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -622,7 +628,8 @@ object SignIn {
         val parsed = AppSettings.parse(sent)
         val lock = LockNumbers.of(parsed.settings).stricter(kept)
         val settings = ParsedSettings(AppSettings.parse(sent + lock.asSettings()).settings, unreadable + parsed.problems)
-        return Start.Go(person, settings, lock, newerServer = (answer["contract"] as? String) !in KNOWN_CONTRACTS)
+        val contract = answer["contract"] as? String
+        return Start.Go(person, settings, lock, newerServer = contract !in KNOWN_CONTRACTS, contract = contract)
     }
 
     /** Whose data the phone holds, against who just signed in (S24, S25). Compared exactly: an ID, not a name. */

@@ -1,5 +1,7 @@
 # Enrolment and re-keying of the phone app's key
 
+**Last reviewed:** 13 December 2026
+
 **Purpose:** give each person one sign-in key, on their own phone, that only they can use, and make a new key only
 when it is really them (P172, decision of 2 December 2026).
 
@@ -36,7 +38,9 @@ confirms it, as before.
    compares the face with the photo registered at enrolment. The match is made on the server, never on the phone.
 4. **Accepted at once** when the face matches at the automatic line (the re-key line + 5 by default, owner setting)
    and the sign-in counts (`rekey_auto_passkey`: a synced passkey or a QR sign-in by default; owner setting). The
-   person is told by mail; the project manager gets a notice in the app (no name in it) with **Undo**.
+   person is told by mail. Every recorded confirmer (project managers, line manager, HR Heads; not the admin) gets it
+   in their Inbox with **Undo**; the push carries no name. A confirmer without the app gets one mail instead, with the
+   link and no personal data.
 5. **Sent to the project manager** instead when any of these holds: the face is below the automatic line; the way the
    person signed in is unknown (the sign-in service sent no passkey mark; the request records "unknown"); the
    person's new phone was undone in the last 30 days (owner setting); automatic accepts are switched off. The project
@@ -64,6 +68,9 @@ person does nothing extra.
 - **Project manager not available:** the person's line manager or HR confirms instead, and the record says who.
 - **A new phone accepted at once that the person did not ask for:** whoever got the notice presses Undo at once;
   HR then reviews it with the person.
+- **A confirmer who got only the mail** can't Undo without the app (the Undo is signed on the key phone). They ask
+  another recorded confirmer who has the app, or HR, to Undo it within the window. After the window, the admin
+  removes the phone by the normal route.
 - **Suspected sharing** (several re-keys, a fingerprint added again and again): HR reviews the record with the
   person; sharing a phone or fingerprint is a disciplinary matter.
 

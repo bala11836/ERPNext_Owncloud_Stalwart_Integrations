@@ -321,7 +321,7 @@ class CallBudgetTest {
             refresh = { kotlin.concurrent.thread { attendance.own(); refreshed.incrementAndGet() } },
             phoneSettings = null,
             now = { now },
-            key = CheckInKey(cue = { done -> kotlin.concurrent.thread { val cue = attendance.cue(); main.post { done(cue) } } }, sign = { _, done -> done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) }),
+            key = CheckInKey(cue = { done -> kotlin.concurrent.thread { val cue = attendance.cue(); main.post { done(cue) } } }, sign = { _, done -> done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) }, held = { true }),
         )
         val fingerprint = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
         compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-A", listOf(site), emptyList(), user = ME), actions, onLeave = {}, draft = AttendanceDraft(), settings = fingerprint) } }

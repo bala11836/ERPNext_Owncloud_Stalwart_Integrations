@@ -102,6 +102,21 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
      `https://<vpn host>/thinclient/updates/latest.json` answers with the new version.
+   - **The stick image of the release** (P225; owner, 12 December 2026: keep each release's stick image downloadable,
+     "project sites has flaky internet. make the download resumable"). With every thin-client release the stick image
+     is built again from the released version, with the signed list just published (`stick_in_container.sh
+     --signed-list`, so a new stick's first slot starts "verified"), and kept in two places:
+     - on the host, in the folder `thinclient-sticks/<version>/` next to `thinclient-updates/`: `stick.img`,
+       `stick.img.sha256` (one line, `<sha256>  stick.img`) and `version.txt`. Then the link `thinclient-sticks/latest`
+       is moved to that folder (`ln -sfn <version> latest.new && mv -T latest.new latest`, inside the folder, so it
+       switches at once). Older versions stay; remove one from the host only when its disk passes 80 percent, never
+       from the backup bucket.
+     - in the protected backup bucket on the TrueNAS (`upstream-copies`, versioned; the test VM's writer key cannot
+       delete versions), under `own-builds/thinclient-sticks/<version>/`, with the same three files.
+     The settings server serves the host folder at `http://<host's private-network address>:<settings port>/thinclient/sticks/`
+     only on the private network: the public route sends only `/thinclient/settings/` and `/thinclient/updates/` there.
+     Check that `.../thinclient/sticks/latest/version.txt` names the new version and that a range request for
+     `.../latest/stick.img` (`curl -r 0-99 -o /dev/null -w '%{http_code}'`) answers 206.
 2. **The desktops** (owner, 10 December 2026: "capability for admin to push live upgrades for windows efi image
    too"): a desktop set up with a bundle from 10 December 2026 on takes **the same published update as the sticks**,
    at the same times; it writes the idle slot's folder on its TC_DATA partition (`\live` or `\live-b`) and nothing
@@ -115,6 +130,12 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    set", or why shim and grub were kept ("this PC's firmware would not start the new shim", "revoked on this PC"). A
    PC whose new menu did not start shows "did not start on this PC" and keeps its boot files: record it and tell the
    developers; nothing needs doing on the PC.
+   **The move to systemd-boot (P223):** the first version whose boot files carry systemd-boot moves a PC that starts
+   GRUB the UEFI way. After the restart that makes the boot files current, restart once more and check the journal
+   (`journalctl -u thinclient-stick-good`): "systemd-boot started this PC: GRUB's copy removed" is done;
+   "systemd-boot did not start this PC: GRUB is shim's second stage again" means the PC keeps GRUB (it starts
+   normally): record its model in the release record and tell the developers. `thinclient-stick status` shows the
+   loader ("started by sdboot" or "grub-efi"). An old BIOS PC keeps GRUB and shows "grub-pc".
 4. The other sticks fetch it about 10 minutes after a start and every 6 hours after that, and run it from their next
    restart (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.
@@ -122,6 +143,33 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    logo, in the private repository) is built into the image as well as published with the settings, so a new or
    rewritten stick shows it from the first second. Check on the virtual PC's first screen that the logo is the
    deployment's, not ours.
+
+### Download a stick image (P225)
+
+An administrator on the private network downloads the current release's stick image from the settings server; the
+address is in the private companion. The download continues after a break: run the same command again and it fetches
+only the rest.
+
+- **Windows** (curl is built into Windows 10 and 11), in a folder with about 8 GB free:
+
+      curl.exe -C - -o stick.img http://<address>/thinclient/sticks/latest/stick.img
+      curl.exe -o stick.img.sha256 http://<address>/thinclient/sticks/latest/stick.img.sha256
+      curl.exe http://<address>/thinclient/sticks/latest/version.txt
+      certutil -hashfile stick.img SHA256
+
+  If the line breaks, run the first command again. `Start-BitsTransfer -Source <url> -Destination stick.img` also
+  continues by itself. The number `certutil` prints must equal the one in `stick.img.sha256`; if it does not, delete
+  `stick.img` and download it again.
+- **Linux:**
+
+      curl -C - -o stick.img http://<address>/thinclient/sticks/latest/stick.img
+      curl -o stick.img.sha256 http://<address>/thinclient/sticks/latest/stick.img.sha256
+      sha256sum -c stick.img.sha256
+
+- An older version: replace `latest` with the version (`version.txt` names it; the folder names are the versions).
+- Name the file after its version (for example `thinclient-stick-<version>.img`) before writing sticks with it, and
+  write it as in "A USB stick that joins the private network" below. Never copy a stick that has been used to make
+  another: it carries that PC's identity and saved state.
 
 ### A USB stick that joins the private network (P194)
 
@@ -158,9 +206,19 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
     its DMI product UUID, board serial, CPU identifier, the serial of its first internal disk and the permanent address
     of its first wired card (never its memory, so adding RAM changes nothing). Placeholder values a maker left
     ("To be filled by O.E.M.", "Default string", all zeros) are left out. It joins and restarts like a PC with a TPM.
-11. **A weak PC:** when fewer than two of those IDs are real, the PC still binds but its node name ends in `-weak`
-    (`headscale nodes list`). Check at set-up whether the maker left the IDs empty; record it with the device record.
-    Such a PC is easier to imitate: give it the same care as a lost stick when anything about it looks wrong.
+11. **A weak PC** (P227; owner, 12 December 2026: "go, narrow P227 to a and b"): when fewer than two of the IDs that
+    tell one PC from another of its model are real (product UUID, board serial, internal disk serial, wired card
+    address; the CPU's identifier does not count, every PC of a model shares it), the PC **keeps no vault**. Its node
+    name ends in `-weak`, the support report says `vault lock: none kept: a weak PC`, and **every start shows the
+    approval code**: approve it as in step 8 only when you know the PC is the one at its place and someone is at it.
+    A Wi-Fi network is not saved either (it lives in the vault): give such a PC a cable where you can.
+    Each start makes a new node: delete the PC's older `-weak` nodes that are offline (`headscale nodes list`, then
+    `headscale nodes delete -i <id>`). A vault such a PC had before is wiped at its next start.
+    - **At set-up:** check whether the maker left the IDs empty (a `-weak` name at the first approval); record it
+      with the device record. If the PC is to stay a thin client, prefer one with a TPM 2.0 or with real IDs: a
+      weak PC needs an administrator at every start.
+    - **Before (7 to 12 December 2026):** a weak PC still bound its vault to its one or two IDs, flagged `-weak`. A
+      copy of its stick opened wherever those IDs were faked; that is why it now keeps none.
 12. **A repair that changes the board, the disk or the wired card** (or a firmware update that changes the Secure Boot
     state on a PC with a TPM): the vault no longer opens, so the PC shows the approval page and code as in step 8.
     Approve it once the repair is confirmed; the stick binds to the repaired PC. The vault is tried three times, five
@@ -170,6 +228,46 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
     PC's TPM shows the approval code once. Expect a wave of codes on the desktops in the weeks Windows rolls the update
     out; check that the PC really had that update (Windows Update history), approve, and record it with the device
     record. PCs bound by fingerprint (no TPM) are not affected.
+14. **A PC asks for approval after a change to what starts it** (P224, from 12 December 2026). On a PC with a TPM 2.0
+    that systemd-boot starts, the vault is sealed to what started too: the boot programs and kernel (PCR 4), the
+    Secure Boot state (PCR 7), and the start-up files and command line (PCR 9). Updates and new boot files re-seal it
+    before the PC restarts, so they never cost an approval. A code after anything else means something changed that no
+    update made:
+    - **Read the support report first** (`thinclient-support-report`, sent with the node's name): its `vault lock:`
+      line says "THE SAVED STATE DID NOT OPEN" and names what changed since it was sealed: the boot programs or kernel,
+      the Secure Boot state, or the start-up files or command line.
+    - **The Secure Boot state alone** (a firmware or Secure Boot database update, as in step 13): approve, record it.
+    - **The boot programs, the kernel, the start-up files or the command line,** with no update in progress: treat it
+      as a stick that may have been changed. Do not approve. Take the stick back, write a fresh one, approve that, and
+      record the old one as a lost stick (step 8).
+    - **After a manual upgrade** (owner, 12 December 2026: "yes, accept one approval after manual upgrade"): a stick or
+      desktop upgraded with an installer (`install.cmd`, the Linux installer, or Upgrade from the stick's own menu)
+      shows one code at its first start after the upgrade, because an installer changes the boot files without
+      re-sealing. Check with the person who ran the upgrade that it was this PC and just now, approve the code
+      (`approve-thinclient.sh 'CODE'`), and note the upgrade in the device record. A second code on the same PC without
+      another upgrade is handled as above.
+    - **Saved Wi-Fi networks are gone** after such a code: they were in the vault, which is new. The person at the PC
+      chooses the network again on the Wi-Fi page.
+
+### A node connected from two machines (P227)
+
+The control server's job `headscale-duplicate-nodes` (every minute) raises a **critical alert** in the admin's inbox,
+"One private-network node is connected from two machines (a copied stick?)", naming the node's id and name, when one
+node has held two or more connections for `HEADSCALE_DUPLICATE_MINUTES` (default 5). One identity is then in use on
+two machines: usually a copied stick or a copied desktop TC_DATA, on a PC whose vault the copier could open.
+
+1. **Who:** the administrator (System Manager by default), the same day; at once when the alert was mailed.
+2. **Check:** `headscale nodes list` for the node; ask the site who uses that thin client and whether a second one was
+   set up from its stick, or the stick was copied or lent. A PC that lost its network and came back can hold two
+   connections for a minute or two; the job waits 5 minutes for that reason, so a lasting alert is not that.
+3. **Act:** remove the node (`headscale nodes delete -i <id>`). Both machines lose the private network and show the
+   approval code at their next start. Approve only the PC you can confirm (step 8 above): the code on its screen,
+   read to you by the person at that PC. Treat the other as a lost stick: find it, wipe it, record it.
+4. **Record:** the alert, what was found and the node removed, with the device record and in the private records.
+   The alert resolves by itself at the job's next run once the node has one connection or none.
+5. **Goes wrong:** the job cannot read Headscale's connection page (it exits 1, a failed check in the inbox): check
+   the container runs and its `metrics_listen_addr` is `127.0.0.1:9090` (Headscale README). The job never removes or
+   expires a node itself.
 
 ### Set a PC up from a stick (P218)
 
@@ -183,7 +281,8 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
 2. **A PC with Linux:** start Linux, plug in the stick, open a terminal in its TC_INSTALL drive and follow "A Linux
    PC" below.
 3. **A PC with no system, or with unallocated space** (a new PC, a spare disk): start the PC from the stick and **hold
-   Shift** (or press Esc) as it starts; the stick's menu shows. Choose **"Install on this PC"** (never the default: the
+   Space** (or press it repeatedly) as it starts; the stick's menu shows (P223: systemd-boot's menu; on an old BIOS PC
+   GRUB's, with Shift or Esc). Choose **"Install on this PC"** (never the default: the
    thin client is). A text screen lists the PC's disks and what it would do on each:
    - a **blank disk**: a new GPT, an EFI partition (512 MB) and `TC_DATA` (4 GB; 2 GB when that is all the room, with
      a note); the rest stays unallocated;
@@ -200,7 +299,7 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
 4. Then as for any new PC: the approval code on the screen, `approve-thinclient.sh 'CODE'`, the device record. Nothing
    of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
 5. **A PC that already has the thin client** (owner, 11 December 2026), set up from a stick, inside Windows or inside
-   Linux: start from the stick, hold Shift, choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
+   Linux: start from the stick, hold Space (Shift on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
    pick the disk. The screen shows **"Installed: X · This stick: Y"** and **1 Upgrade, 2 Remove, 3 Cancel**:
    - **Upgrade** (type 1): the new system goes into the slot not in use and is checked, the boot files and the menu are
      replaced, the boot entry is put first, and the trial is written last. Restart: the new version starts; **no new
@@ -230,7 +329,8 @@ needed as an installer. **A drive that says it is incomplete** (the installers r
 **Tried in the virtual PC** (11 December 2026, Secure Boot on): installing on a blank disk and next to a stand-in
 Windows, the refusals, removing, and the installed PC's menu with Windows and another Linux. **Not yet tried:** a real
 Windows Boot Manager, Windows reading TC_INSTALL read-only, a stick in use getting partition 6, and real PCs. To open
-the stick's menu in a virtual PC, press F4 (or Esc) repeatedly as it starts; Shift works on a real keyboard.
+the stick's menu in a virtual PC, press F4 (or Esc) repeatedly as it starts; Shift works on a real keyboard. Since P223
+a UEFI PC shows systemd-boot's menu: press Space repeatedly as the stick starts.
 
 ### An old BIOS PC (P221)
 
@@ -254,6 +354,39 @@ When it goes wrong:
   it again from the current download, and tell the administrator (a stick changed by someone is an incident).
 - **A black screen after the start** on old graphics: set `boot.software_render` in the deployment profile for that
   stick's image (the screen is then drawn without the graphics chip).
+
+### Make a new stick (P226)
+
+When a stick is needed and the downloaded image is not at hand (lost, or no internet at a project site). Who: the
+operator (IT or the administrator). It needs a running thin client (a stick or an office desktop) and an empty USB
+stick of 8 GB or more; everything on that stick is erased.
+
+1. A stick: start the PC from it and hold Space while it starts (Shift on an old BIOS PC), then choose
+   **"Make a new stick"**. An office desktop: choose **"Make a new stick"** in its start menu.
+2. The screen shows the version and its image check. "verified": the new stick starts checked too. "unverified":
+   it starts unchecked until its first update online; carry on only if no current stick or download is at hand.
+   "Stopped: the image check refused this slot": the stick is changed or damaged; do not use it, and tell the
+   administrator (an incident).
+3. Plug in the empty stick **now** (not before: a thin-client stick that was in at the start is refused), and press
+   Enter. The screen lists the disks; the one to write has a number, every other one says why it is refused. Check
+   the model and size against the stick in your hand.
+4. Type its number, read the line "Write the new stick on: …", and type **ERASE**. Writing takes a few minutes; the
+   screen ends with "The new stick is ready: version …, image check on it: verified".
+5. Take out the stick or disk the PC started from, press Enter: the PC restarts from the new stick, which shows an
+   approval code. Approve it as for any new stick (step 8 of "A USB stick that joins the private network"), and record
+   the stick with the device record.
+
+What to record: the new stick in the device record; the support report of the thin client it was made from lists the
+run under "Sticks made from this thin client".
+
+When it goes wrong:
+- **"No disk can be written"**: each disk's reason is on the screen. "too small": use an 8 GB stick or larger; "not a
+  removable (USB) disk": the program never writes a PC's own disk; "plug it in again": take the stick out, press
+  Enter, plug it in, press Enter.
+- **"this version carries no set of boot files"** (a version from before 11 December 2026): let the thin client update
+  first, or write a stick from the image.
+- **"Stopped" while writing, or "did not read back as written":** the new stick is not usable; try another stick.
+  The run is in `make-stick.log`.
 
 ### Office desktop without a stick (P195)
 
@@ -354,7 +487,8 @@ menu stop with "error: file `/live/vmlinuz` not found": take the stick out and r
 
 The owner, 7 December 2026: "in the uefi boot, pl add instructions for linux systems too". The same bundle carries
 `linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh` and `linux/README.txt`. The steps mirror Windows, with
-one difference: **the script never shrinks or moves a partition.** It makes `TC_DATA` (ext4, 4 GB by default
+one difference: **the script never shrinks or moves a partition.** It makes `TC_DATA` (FAT32 with systemd-boot's
+XBOOTLDR type since P223, ext4 before; 4 GB by default
 since P222; 2 GB when that is all the room) only in space that is already unallocated (and an upgrade grows it only
 into unallocated space right after it), because shrinking a mounted Linux file system (ext4, LVM, LUKS,
 btrfs) from a running system is not safe. A PC that runs **Debian** itself is refused (its own `EFI/debian/grub.cfg`
@@ -362,7 +496,7 @@ is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint a
 
 **On each Linux PC** (IT, with `sudo`):
 1. Back up anything important. Check the PC starts in UEFI mode (`/sys/firmware/efi` exists) and has `sgdisk`,
-   `efibootmgr` and `mkfs.ext4` (Debian or Ubuntu: `apt install gdisk efibootmgr e2fsprogs`).
+   `efibootmgr` and `mkfs.vfat` (Debian or Ubuntu: `apt install gdisk efibootmgr dosfstools e2fsprogs`).
 2. Plug in a current stick and open a terminal in its TC_INSTALL drive (or a copy of it). Run
    `sudo bash linux/install-thinclient.sh --dry-run --sums-sha256 <the value from the release record>`. It runs every
    check and prints every step it would take, and changes nothing.
@@ -373,8 +507,11 @@ is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint a
 4. Run it for real: `sudo bash linux/install-thinclient.sh --sums-sha256 <value>`. It:
    - makes `TC_DATA` in the free space (GPT attributes 62 and 63 set, as on Windows: hidden, no automount) and copies
      the system and an empty vault file to it;
-   - copies the boot files to `EFI/thinclient` and the menu to `EFI/debian/grub.cfg`; the menu finds the PC's own
-     Linux, Windows and any other system at each start (P218; before, the setup wrote one line for the PC's Linux);
+   - copies the boot files to `EFI/thinclient` (shim and, since P223, systemd-boot), systemd-boot's settings to
+     `loader/loader.conf` on the EFI partition and its lines to `TC_DATA`; the menu lists Windows and every other
+     system's loader on that EFI partition (P218; before, the setup wrote one line for the PC's Linux). A PC whose EFI
+     partition already has another systemd-boot's settings is refused (use a stick). A desktop set up inside Linux
+     before P223 (ext4 `TC_DATA`) keeps GRUB when it is upgraded;
    - adds the "Thin client" boot entry first, the old boot order after it (`efibootmgr`);
    - enables `thinclient-bootorder.service`, which puts the entry first again when Linux starts, if a system update
      (`grub-install`) moved it.
@@ -560,7 +697,13 @@ itself the same way; by hand, run `install.cmd` from a stick of the previous ver
   checksums of the files in the version folder.
 - The previous version is still published.
 - The stick was made with `--signed-list` (the release's signed list), so its first start says "Image check, slot A:
-  verified" on the console and in the support report (P221).
+  verified" on the console and in the support report (P221), and the support report's check line shows `release=1`
+  (a release stick: a slot without its list is refused, not started unverified). A stick made without
+  `--signed-list` is a test stick only; never hand one out.
+- **When a PC says "was not started" after a release stick was handed out:** the stick was changed or damaged
+  ("a system layer the signed list does not name", "no signed list in this slot, and this stick needs one", or a
+  file that does not match). Take the stick back, do not write it again in the field; IT writes a new stick from the
+  current download and keeps the old one for a look at what changed.
 - A stick in a BIOS virtual PC (`qemu_stick_test.sh --bios --cpu Penryn`) starts the kiosk (P221).
 
 ## Record

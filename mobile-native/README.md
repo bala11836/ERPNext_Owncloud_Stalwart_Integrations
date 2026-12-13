@@ -318,7 +318,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `cue_id`), the selfie and the key's signature after one fingerprint, with `offline`, `device_captured_at` and
   `clock_offset_s` from the last start answer; while it waits every call carries `X-Unformat-Pending-Check-In`. The
   person sees "Saved on this phone, N waiting to send." over the app, "Waiting to send: ..." on the screen, and each
-  answer once with OK. Only the signed-in person's items are shown or sent; the sign-out question lists them before
+  answer once with OK. A phone that does not hold the person's sign-in key (This phone's "Sign-in key" row) refuses the
+  own check-in and check-out at the tap, with or without signal, before any step, camera or fingerprint, and keeps
+  nothing (b107); a check-in kept earlier and refused `phone_only` when sent is told "Not accepted: ... Nothing was
+  recorded." and cleared. Only the signed-in person's items are shown or sent; the sign-out question lists them before
   they are erased; a key erase, another person and `no_access` erase them too. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
   the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
@@ -1328,7 +1331,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1247), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1858, one of them skipped) and a
+runs the rules module's unit tests (1248), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1862, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

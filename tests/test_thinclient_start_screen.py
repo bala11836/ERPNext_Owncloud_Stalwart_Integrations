@@ -100,9 +100,13 @@ class OneBrowser(unittest.TestCase):
     def test_the_approval_restarts_the_browser_once_and_the_page_moves_on_by_itself(self):
         text = (MODULE / 'rootfs/usr/local/sbin/thinclient-tailnet').read_text(encoding='utf-8')
         kiosk = text[text.index('def kiosk('):text.index('def wait_for_approval')]
-        self.assertEqual(kiosk.count("'systemctl', 'restart', 'thinclient-kiosk.service'"), 1)
         self.assertLess(kiosk.index('if show_approval:'), kiosk.index("'systemctl', 'restart'"))
         self.assertLess(kiosk.index("'systemctl', 'restart'"), kiosk.index('elif os.path.exists(flag):'))
+        # After the approval no restart (the page moves on by itself), except when the company offers Personal here:
+        # then once, so the start page offers Work or Personal (P236; tested in test_thinclient_tailnet).
+        after = kiosk[kiosk.index('elif os.path.exists(flag):'):]
+        self.assertEqual(kiosk.count("'systemctl', 'restart', 'thinclient-kiosk.service'"), 2)
+        self.assertLess(after.index('if os.path.exists(PERSONAL_OFFER):'), after.index("'systemctl', 'restart'"))
 
     def test_a_file_without_a_logo_still_reaches_older_images(self):
         """Images built before the start screen refuse unknown keys: the group stays out while it holds defaults."""
@@ -215,7 +219,7 @@ class Image(unittest.TestCase):
 
     def test_the_settings_server_serves_the_logo_and_nothing_else_new(self):
         conf = (ROOT / 'integrations/headscale/settings-nginx.conf').read_text(encoding='utf-8')
-        self.assertIn(r'(settings\.json|settings\.json\.sig|logo\.svg|logo\.png)$', conf)
+        self.assertIn(r'(settings\.json|settings\.json\.sig|enrol\.json|enrol\.json\.sig|logo\.svg|logo\.png)$', conf)
 
 
 class BuiltInLogo(unittest.TestCase):

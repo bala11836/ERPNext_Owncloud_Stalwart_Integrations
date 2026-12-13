@@ -20,6 +20,8 @@ README = (MODULE / 'README.md').read_text(encoding='utf-8')
 RESERVED_SUFFIXES = ('example.com', 'example.org', 'example.net', '.example', '.test', '.invalid', '.localhost')
 PUBLIC_HOSTS = {'snapshot.debian.org', 'pkgs.tailscale.com', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
                 'chromium.googlesource.com', 'example.com',
+                # P236: the block list's pinned release (blocklist.py)
+                'raw.githubusercontent.com', 'api.github.com',
                 'www.w3.org'}   # the SVG namespace in the built-in logo
 DOC_NETS = [ipaddress.IPv4Network(n) for n in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '127.0.0.0/8',
                                                 '0.0.0.0/32', '255.255.255.0/24', '1.1.1.1/32')]

@@ -3094,9 +3094,12 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 
 - **What and why (P218, owner, 10 December 2026):** every stick carries the install bundle on partition 6, TC_INSTALL
   (FAT32, GPT type basic data). It relies on Windows honouring GPT attribute 60 (read-only) on a removable disk so the
-  drive is shown read-only, and on Linux ignoring it (our own refresh writes it; the attribute is lifted and set again
-  around the write, with `sgdisk -A`). It relies on `sgdisk -e` moving the backup GPT header to the disk's end and on
-  `sgdisk -n` with explicit sectors to add partition 6 to a stick in use without touching the others, and on
+  drive is shown read-only, and on Linux ignoring it (our own refresh writes it with the attribute set; until the P221
+  fix of 12 December 2026 it was lifted and set again with `sgdisk -A`, which also wrote a new protective MBR on a
+  stick larger than its image at every start, and an old BIOS PC then refused the stick). It relies on `sgdisk -e`
+  moving the backup GPT header to the disk's end and on `sgdisk -n` with explicit sectors to add partition 6 to a
+  stick in use without touching the others (the stick's first sector is put back as written afterwards, since
+  `sgdisk` writes a new protective MBR), and on
   `partx -a` making the new partition known while the stick is in use. The install mode relies on live-boot mounting
   the started system's partition at `/run/live/medium` (to tell the stick from the PC's disks) and on systemd's
   `systemd.unit=` and `ConditionKernelCommandLine=` (to start only the install program).
@@ -3141,22 +3144,33 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   CRX not installed.
 - **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text).
 
-### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context and swaybar
+### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context, floating windows and scratchpad
 
-- **What and why (P219; sway chosen by the owner, 11 December 2026, in place of cage):** the Desk and the Web app run on
-  two workspaces of one sway, and the Web browser must not be able to see or drive the Desk. Against the Debian 13
+- **What and why (P219; sway chosen by the owner, 11 December 2026, in place of cage; P231, owner, 12 December 2026:
+  the Web window below the Desk bar, swaybar no longer used):** the Desk fills one workspace of sway and the Web
+  browser's window floats above it under the Desk bar, and the Web browser must not be able to see or drive the Desk. Against the Debian 13
   packages sway 1.10.1-2 (with swaybar), swayidle 1.8.0-1, swaybg 1.2.1-1 and libwlroots-0.18 0.18.2-3, it relies on:
   - `sway --config FILE` reading only that file, and the commands in it (`xwayland disable`, `swaynag_command -`,
     `default_border none`, `focus_on_window_activation none`, `floating_modifier none`, `tiling_drag disable`,
-    `workspace desk output *`, a `bar` with `mode invisible`, `modifier none` and `status_command`);
+    `workspace desk output *`; since P231 no `bar`);
   - sway switching consoles only on the `XF86Switch_VT_1` to `_12` keysyms (`sway/input/keyboard.c`), so
     `xkb_options srvrkeys:none` (plain F1 to F12 under Ctrl+Alt) closes the way to a text console; no other built-in
     key does anything without a binding;
   - libxkbcommon taking `XKB_DEFAULT_LAYOUT` and `_VARIANT` from the environment for what the configuration leaves
     empty (sway creates its xkb context without `XKB_CONTEXT_NO_ENVIRONMENT_NAMES`);
   - `SWAYSOCK` from the environment as the IPC socket's place when nothing is there (`sway/ipc-server.c`), and the
-    i3 IPC messages `RUN_COMMAND`, `GET_WORKSPACES`, `GET_TREE` and `SUBSCRIBE` to `window` events, with each window's
-    `pid` (from the client socket's credentials) and `fullscreen_mode`; `bar <id> mode dock|invisible` at run time;
+    i3 IPC messages `RUN_COMMAND`, `GET_WORKSPACES`, `GET_OUTPUTS` (`scale`), `GET_TREE` and `SUBSCRIBE` to `window`
+    events, with each window's `pid` (from the client socket's credentials), `app_id`, `focused` and `fullscreen_mode`,
+    and the scratchpad as the workspace `__i3_scratch` in the tree;
+  - (P231) the commands `floating enable|disable`, `resize set width W px height H px`, `move position X Y` (relative to
+    the workspace), `move scratchpad`, `[con_id=N] scratchpad show`, `fullscreen enable|disable` and `focus`; a
+    floating window drawn above the tiled Desk window, and never above a full-screen one (sway 1.10.1 also ignores a
+    move onto a workspace whose window is full screen: seen in the virtual PC, 12 December 2026), hence the Desk as an
+    app window kept out of full screen; floating windows without a border (`default_floating_border none`), and
+    Chromium's app windows drawing no title bar of their own on sway (server-side decorations); sway keeping the size
+    a floating window's program asks for, so a Web window is placed again half a second after it opens and after a
+    refused full screen (Chromium sets its own size then: seen in the virtual PC, 12 December 2026); the watch
+    placing the windows already there when it connects (`sweep`);
   - `wp_security_context_manager_v1` (wayland-protocols staging): sway hides from a client on such a socket
     screencopy, export-dmabuf, data-control, foreign-toplevel, virtual keyboard and pointer, layer-shell, session lock,
     shortcut inhibiting, input method, output management and the security-context manager itself
@@ -3164,7 +3178,8 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
     until the close fd hangs up;
   - sway avoiding `wayland-0` (its main socket is `wayland-1` as a rule), found by `tcwindow.wayland_display` and
     `thinclient-vnc` in the kiosk user's runtime folder;
-  - swaybar's i3bar protocol with `click_events` (`thinclient-web-bar`), and swayidle's `timeout` and `resume` hooks;
+  - swayidle's `timeout` and `resume` hooks (swaybar's i3bar protocol is no longer used: `thinclient-web-bar` was removed
+    with P231);
   - wlroots choosing its renderer itself on real PCs, and `WLR_RENDERER=pixman` drawing with the processor in the
     virtual PC (`boot.software_render`, test images only).
 - **Known limits:** sway 1.10.1 has no window criteria for the security context, so windows are placed by the user
@@ -3174,14 +3189,17 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   stops the build if the package is installed).
 - **How:** `rootfs/usr/share/thinclient/sway/config`, `rootfs/etc/systemd/system/thinclient-kiosk.service`,
   `rootfs/usr/local/lib/thinclient/tcwindow.py` (`Sway`, `SwayIPC`), `rootfs/usr/local/lib/thinclient/tcwayland.py`,
-  `rootfs/usr/local/sbin/thinclient-web-bar`, `thinclient-web-ctl` (`seat`), `thinclient.py` (`CORE_PACKAGES`,
+  `rootfs/usr/local/sbin/thinclient-web-ctl` (`seat`, `show`, `desk`), `thinclient-web-helper` (`/web/show` `top`,
+  `/web/hide`), `templates/thinclient-browser.template` (`--app` with sites), `thinclient.py` (`CORE_PACKAGES`,
   `COMPOSITOR`, `boot.software_render`), `customize.sh`.
 - **Upgrade:** **re-check** at every move of `debian.snapshot` that changes sway, swayidle, swaybg or wlroots, and at a
   move to a new Debian release, on the test VM's virtual PC: Ctrl+Alt+F1 to F12 do nothing; no key switches workspaces
-  or ends sway; the bar shows on the Web workspace only; in the Web browser, a screenshot tool and a fake-input tool
+  or ends sway; the Web window shows under the Desk bar, hides to the scratchpad and comes back on the same page, and
+  the Desk window shows no browser bars; in the Web browser, a screenshot tool and a fake-input tool
   run through its socket find no screencopy or virtual-keyboard global (`wayland-info`), while the support screen's
   wayvnc still works; a Web window asking for full screen is put back. Read sway's release notes for changes to
-  `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling and the bar commands. **Silent:** a sway that showed a
+  `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling, floating and scratchpad commands, and how floating windows
+  are drawn over full-screen ones. **Silent:** a sway that showed a
   privileged global to sandboxed clients would let the Web browser capture or drive the Desk with no error: the
   `wayland-info` check is the only guard. Advisories: security-tracker.debian.org (sway, swayidle, swaybg, wlroots) and
   OSV (`Debian:13`), recorded in the release record.
@@ -3239,10 +3257,75 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   Debian's shim names `.vendor_cert` through the COFF string table (a long section name): read it from there.
 - **Tests:** `tests/test_thinclient_boot_files.py`; the virtual-PC run is in the pull request.
 
+### THINCLIENT-13 Debian's signed systemd-boot is shim's second stage on UEFI PCs, with its boot counting as our trial
+
+- **What and why (P223, owner, 12 December 2026: "do this", after four high GRUB advisories open that month):** UEFI
+  PCs start Debian's signed systemd-boot instead of grub. We rely on: shim starting whatever lies beside it as
+  `grubx64.efi` (Debian's signed systemd-boot there) and checking what that program loads through shim's own
+  verification; systemd-boot 257's Type #1 entries (`loader/entries/*.conf`: `title`, `version`, `linux`, `initrd`,
+  `options`, `efi`) and `loader/loader.conf` (`timeout`, `default` with a glob, `editor no`, `auto-entries`,
+  `auto-firmware`, `console-mode`); its order (entries with no tries left last, then by name, highest first) and its
+  default (the first entry matching the glob); its boot counting by file name (`+LEFT-DONE`, renamed at each start
+  before the kernel runs); "auto-windows" for `\EFI\Microsoft\Boot\bootmgfw.efi` on the same EFI partition; the
+  XBOOTLDR partition (type `bc13c2ff-59e6-4262-a352-b275fd6f7172`, FAT, same disk) for a desktop's entries and kernels;
+  the `.sdmagic` section and the `LoaderInfo` string to tell systemd-boot from grub; a key press at start showing a
+  hidden menu (`timeout 0`). We do not run `bootctl` or `systemd-bless-boot`: `thinclient-stick` writes and renames the
+  entries itself from the boot state it keeps (grubenv), so the BIOS way (grub, P221) and the UEFI way share one state.
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsdboot.py` (the entries, the order, the plan),
+  `rootfs/usr/local/sbin/thinclient-stick` (`sd_*`: the menu after every change of state, the move from grub with grub
+  kept as `tc-z0-grub`, `tc_loader=` read from the kernel line), `templates/stick-grub.cfg` and
+  `templates/desktop-grub.cfg` (`tc_loader=grub-$grub_platform`, `tc_loader=grub-efi`), `build_stick.sh` and
+  `build_desktop.sh` (systemd-boot as the boot set's `grubx64.efi`, the first menu), `stick_in_container.sh`
+  (`systemd-boot-efi-amd64-signed`), the Windows and Linux installers (XBOOTLDR `TC_DATA`, the entries, the move) and
+  uninstallers (only files whose first line is `# thinclient-sdboot`).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (systemd-boot-efi-amd64-signed comes from it) and before
+  taking a newer systemd-boot by update, on the stick's virtual PC with Secure Boot on: the start, a trial taken, a bad
+  trial falling back by the count, the Windows line, the move from grub and the refresh of systemd-boot by update
+  (`p223-vmtests` in the pull request). **Re-check** when Debian moves shim to Microsoft's 2023 CA, as THINCLIENT-12.
+  **Loud** if systemd-boot does not start a PC during the move (grub goes back, `sdboot=failed`, the journal says so);
+  **silent** if systemd-boot changes its order or its count (a trial would not fall back): the virtual test shows it.
+- **Retire:** none planned; grub stays for BIOS PCs (P221).
+- **Tests:** `tests/test_thinclient_sdboot.py` (with an emulation of systemd-boot's order and count); the virtual-PC
+  run is in the pull request.
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
 read from the trial server that day).
+
+### THINCLIENT-14 The personal profile relies on Chromium's policies, swaybar's click events, resolved's stub and nftables' DNAT
+
+- **What and why (P236, owner, 13 December 2026):** a sealed, ephemeral personal Chromium beside the Work kiosk. Against
+  the Debian 13 packages chromium (the snapshot's), sway 1.10.1-2 with swaybar, systemd 257 (resolved) and nftables
+  1.1.x, it relies on:
+  - Chromium's managed policies read from `/etc/chromium/policies/managed` (a read-only bind of the session's own
+    folder): `URLBlocklist` and `URLAllowlist` (the company's names; at most 1000 entries, which is why the public
+    block list is a DNS filter), `DnsOverHttpsMode` `off` (so lookups go to the filter), `BrowserSignin` 1 (the
+    person's own Google sign-in), `ExtensionInstallBlocklist`, `ExtensionInstallAllowlist`, `ExtensionInstallSources`,
+    `BlockExternalExtensions`, `PrintingEnabled`, `FullscreenAllowed`, `DownloadRestrictions`,
+    `SafeBrowsingProtectionLevel`, `DownloadDirectory`; and the Web Store installing into `--user-data-dir`;
+  - swaybar's i3bar protocol with `click_events` (`tcpersonal-bar`) and the IPC command `bar <id> mode dock|invisible`;
+  - systemd-resolved's stub at 127.0.0.53:53, to which the personal user's lookups are sent before the `nat output`
+    chain moves them to the filter at 127.0.0.1:5353; nftables' `meta skuid` in `output` and `nat` chains;
+  - systemd's `BindPaths`, `BindReadOnlyPaths`, `InaccessiblePaths`, `ProtectHome=tmpfs`, `MemoryMax` and
+    `KillMode=control-group` for the sandbox; `DynamicUser` for the filter.
+- **Known limits:** Chromium could add its own resolver path (a future default of DoH or a built-in resolver ignoring
+  the policy): the firewall still refuses the company's addresses and every private range, but the block list would be
+  bypassed. QUIC (UDP 443) is allowed like TCP 443.
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcpersonal.py` (`policy`, `flags`,
+  `firewall_rules`), `rootfs/usr/local/sbin/thinclient-profile-ctl`, `thinclient-personal-dns`,
+  `rootfs/etc/systemd/system/thinclient-personal.service`, `thinclient-personal-dns.service`,
+  `rootfs/usr/local/lib/thinclient/tcpersonal-bar`, `rootfs/usr/share/thinclient/sway/config` (`bar personal`).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes chromium, sway, systemd or nftables, on the
+  virtual PC: a blocked name does not open in Personal; the Desk's address and an office address do not open;
+  `chrome://policy` lists the policies above with no errors; an extension installs from the Web Store (or the test
+  source); the bar's "End Personal" ends the session. Read Chromium's release notes for policy deprecations
+  (`DnsOverHttpsMode`, `BrowserSignin`, the extension policies). **Silent:** a Chromium that ignored
+  `DnsOverHttpsMode` would bypass the block list with no error; the virtual-PC check of a blocked name is the only
+  guard.
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_personal.py` (the policy, the flags, the firewall rule, the DNS filter, the bar's
+  protocol); the virtual PC in the pull request.
 
 ### HEADSCALE-1 The Devices page relies on Headscale's REST API
 
@@ -3258,6 +3341,20 @@ read from the trial server that day).
   remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
   register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
 - **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
+### HEADSCALE-2 The duplicate-connection alert reads Headscale's debug page (P227)
+
+- **What and why:** one node connected from two machines at once means a copied stick in use (owner, 12 December
+  2026). Headscale has no API for a node's connections; its debug page `/debug/batcher` on the metrics address
+  (`metrics_listen_addr: 127.0.0.1:9090`, inside the container only) lists `Node <id>:\tconnected (<n> connections)`.
+  Seen on v0.29.8: a second machine with the same node key gets a second connection beside the first, not a
+  replacement; a closed connection drops at once.
+- **How:** `integrations/headscale/duplicate_nodes.py` reads the page with `nsenter` into the container's network
+  (nothing published) and parses those lines; `headscale nodes list -o json` for the node's name.
+- **Upgrade:** **re-check** at every Headscale upgrade on the test control server: two clients with one node's state
+  show "2 connections" and the job alerts; the page and its wording are not a stable interface. **Silent:** a changed
+  line format gives "0 nodes connected" and no alert, so the job also fails (exit 1) when the page lacks its title.
+- **Tests:** `tests/test_headscale_duplicates.py` (the page as v0.29.8 serves it).
+
 ## FusionPBX and FreeSWITCH (office phone system)
 
 ### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)

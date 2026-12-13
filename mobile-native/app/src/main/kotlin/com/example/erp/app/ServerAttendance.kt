@@ -298,10 +298,14 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
 @Composable
 private fun rememberCheckInKey(server: ServerAttendance, keys: KeyQuestions?): CheckInKey {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
     return remember(server, keys) {
+        // b107: the flag This phone's "Sign-in key" row reads (SignupDesk.hasKey); only read, the key is not touched.
+        val store = SignupStore(context)
         CheckInKey(
             cue = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.cue() }) } },
             sign = { signed, done -> keys?.checkIn?.invoke(signed, done) ?: done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint.")) },
+            held = { store.enrolled },
             signLate = keys?.late,
         )
     }

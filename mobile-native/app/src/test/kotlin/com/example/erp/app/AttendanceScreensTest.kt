@@ -142,6 +142,8 @@ class AttendanceScreensTest {
         val keySigned = mutableListOf<String>()
         /** b97: true: the key's question stays open until the page closes it. */
         var holdKey = false
+        /** b107: whether this phone holds the person's sign-in key (`SignupStore.enrolled`). */
+        var keyHeld = true
         var keyClosed = 0
         /** b97: true: the key signs a late document with the save's fingerprint; false: it cannot (the plain question). */
         var lateKey = false
@@ -211,6 +213,7 @@ class AttendanceScreensTest {
                     // b97: held open as MainActivity's guard holds it: leaving the page closes it (Cancelled).
                     if (holdKey) FingerprintQuestion.close = { keyClosed++; done(KeyOutcome.Cancelled) } else done(keyOutcome)
                 },
+                held = { keyHeld },
                 // b97: MainActivity's late question: the key's where it can sign ([lateKey]), else the plain one (as `askSigned`).
                 signLate = { what, late, text, done ->
                     if (!lateKey) sign(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
@@ -2797,6 +2800,71 @@ class AttendanceScreensTest {
             box.forget()
             Session.lock()
         }
+    }
+
+    /**
+     * b107 (MD, Samsung, 12 Dec): a phone without the person's sign-in key refuses the own check-in and check-out at the
+     * tap, with and without signal: no server step, no camera, no fingerprint, nothing sent, nothing kept.
+     */
+    private fun noKeyRefuses(online: Boolean) {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(checkedIn, signing = true, outbox = box).apply { keyHeld = false }
+            showOwn(script, me.copy(days = if (online) emptyList() else null, online = online), settings = fingerprintOn)
+            tap(if (online) "Take a selfie and check in, with your fingerprint" else "Take a selfie and check in without signal, with your fingerprint")
+            shown(NO_KEY_HERE_IN)
+            // The same screen, now with an open check-in: the check-out is refused the same way.
+            ownFacts = me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = online)
+            compose.waitForIdle()
+            tap(if (online) "Check out, with your fingerprint" else "Check out without signal, with your fingerprint")
+            shown(NO_KEY_HERE_OUT)
+            assertEquals("no server step", 0, script.cuesAsked)
+            assertEquals("no camera", 0, script.photos)
+            assertTrue("no fingerprint", script.keySigned.isEmpty() && signed.isEmpty())
+            assertTrue("nothing sent", script.sent.isEmpty())
+            assertTrue("nothing kept", box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun b107_withoutSignalAndWithoutTheSignInKeyNothingIsTakenOrKept() = noKeyRefuses(online = false)
+
+    @Test
+    fun b107_withSignalAndWithoutTheSignInKeyNothingIsTakenOrSent() = noKeyRefuses(online = true)
+
+    /** b107: with the key, the same tap without signal goes on as before (the camera, the key's fingerprint, kept). */
+    @Test
+    fun b107_withTheSignInKeyAnOfflineCheckInIsKeptAsBefore() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.KEPT)
+            assertEquals(1, script.photos)
+            assertEquals(1, script.keySigned.size)
+            assertEquals(1, box.waiting.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b107: with the key and signal: the server's step, the camera, the key's fingerprint and the send, as before. */
+    @Test
+    fun b107_withTheSignInKeyAnOnlineCheckInIsSentAsBefore() {
+        val script = Script(checkedIn, signing = true)
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(1, script.cuesAsked)
+        assertEquals(1, script.keySigned.size)
+        assertEquals(1, script.sent.size)
     }
 
     @Test

@@ -232,6 +232,22 @@ class OutboxTest {
         assertEquals("the Saver's own sentence elsewhere", "x", Outbox.refusalWords(Attendance.SUBMIT, "anything", "x"))
     }
 
+    /**
+     * b107: a check-in kept earlier on a phone without the person's key, refused `phone_only` when sent (a 417 or a
+     * 403): cleared and told plainly that nothing was recorded, never left waiting.
+     */
+    @Test
+    fun b107_aKeptCheckInRefusedForTheMissingKeyIsToldAndCleared() {
+        for (outcome in listOf(Outcome.REFUSED, Outcome.NOT_ALLOWED)) {
+            val done = Outbox.settle(item(), result(outcome, "Only from the key phone."), "phone_only") as Settled.Done
+            assertFalse(done.told.ok)
+            assertEquals("Not accepted: Check in at Site A. Check in only from the phone that holds your sign-in key. Nothing was recorded.", done.told.sentence)
+        }
+        // The background job's answer (no sentence of its own) says the same.
+        val job = BackgroundSend.told(JobAnswer(item().id, JobAnswer.Kind.ANSWERED, Outcome.NOT_ALLOWED, "phone_only"), item())
+        assertEquals("Not accepted: Check in at Site A. Check in only from the phone that holds your sign-in key. Nothing was recorded.", job.sentence)
+    }
+
     @Test
     fun ob4_inProgressOrAServerFailureKeepsItAndItsDocumentWaits() {
         assertEquals(Settled.Keep(stop = false), Outbox.settle(item(), result(Outcome.REFUSED), "in_progress"))

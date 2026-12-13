@@ -198,6 +198,30 @@ those of every approval (`no_check_in`, `away_today`, `key_suspended`); for the 
 **Setup checklist.** (1) The admin is enrolled on a phone key and checks in. (2) The sign-in service can be asked
 (`cloud_signup_authentik`). (3) At least two admins have enrolled keys, so one can be blocked if needed.
 
+## The admin's phone: people, settings and site setup (needs 8, 9, 10 on #225)
+
+**Workflow.** Every admin job can be done from the admin's key phone too (MD, 8 December 2026): **People** (search a
+person, see their roles, give or take one role, switch an account off or on), **Settings** (each setting with its
+value, default and range; change one) and **Sites** (make or change a site, the standard shifts). Each change needs
+the day's check-in, the fingerprint (the phone key signs the request), a reason and is written in the Activity Log
+(subject `admin-phone: ...`). The computer's Desk pages stay as they are.
+
+**Logic.** Only roles on the owner's list `phone_admin_roles` (Phone App Settings, owner only; System Manager only if
+the owner adds it; Frappe's own roles never) are given or taken. Nobody changes their own account; Administrator and
+Guest are never changed; the last enabled admin keeps the role and the account (`last_admin`). Switching an account
+off ends its sessions here at once; for a lost phone use *block* above. A setting is changed through its page's own
+checks, as on the Desk; a security setting by the owner only (`owner_only`). Tables (modules by role, Cockpit
+figures) and the integration pages stay on the Desk.
+
+**Code.** `custom_hr/admin_phone.py` (`users`, `set_role`, `set_enabled`, `settings`, `change_setting`,
+`site_change`), `custom_hr/api.py` (`admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`,
+`admin_setting_set`; `save_site` and `create_shifts` take the phone's path first), the setting in
+`custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
+Tests: `tests/test_admin_phone_jobs.py`, `tests/test_presence_gates.py` (`WhereItIsChecked`).
+
+**Setup checklist.** (1) The owner checks `phone_admin_roles` (Phone App Settings). (2) The admin is enrolled on a
+phone key and checks in. (3) At least two enabled admins, so neither is the last.
+
 ## Sending while the phone is locked: the send-only token (owner, 6 December 2026)
 
 **Workflow.** The person works on their key phone as before; what they finish without signal (an own check-in, team

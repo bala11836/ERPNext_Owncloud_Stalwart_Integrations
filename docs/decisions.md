@@ -9347,3 +9347,29 @@ check themselves in keep their existing workflows.
   `tcpersonal.py`, `thinclient-personal-dns`, `tcpersonal-bar`, the units, `start.html`, `blocklist.py`,
   `blocklist-lock.json`, `tcsettings.py`, `tcwindow.py`, `thinclient-web-helper`, `sway/config`); tests
   `test_thinclient_personal.py`, `test_thinclient_sessions.py`; `docs/open-source.json`. AI-assisted by Claude Code.
+
+### The admin's jobs from the key phone: people and roles, settings, site setup (P2xx, needs 8, 9, 10 on #225, 13 December 2026)
+
+- **Why:** every admin job must be possible from the admin's phone too (MD, 8 December 2026); the app's admin
+  screens had only a "do it on a computer" note for people, settings and sites.
+- **Decision:**
+  - People: `admin_users` (read), `admin_role_set` (one role, add or remove) and `admin_user_enable` (off or on;
+    off ends the person's sessions here). Roles only from a new owner-only setting `phone_admin_roles` (Phone App
+    Settings; default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User, HR
+    Manager; System Manager only if the owner adds it; Administrator, Guest, All and Desk User never). Never one's own
+    account, never Administrator or Guest, never the last enabled admin (`last_admin`). An account whose role profile
+    undoes the change is refused (`role_profile`), not reported done.
+  - Settings: `admin_settings` (read every documented key of seven pages: app, face, signup, approvals, exceptions,
+    crash, notifications) and `admin_setting_set` (one key). The page's own `validate` decides, as on the Desk; a
+    security key is refused `owner_only` first for anyone but the owner. Tables and integration pages stay on the Desk.
+  - Site setup: `save_site` and `create_shifts` take the key phone's path when called from it; the computer's path is
+    unchanged. `setup_options` is a read and works the same.
+  - Every change: the admin (System Manager) on the key phone, after the day's check-in, signed by the phone key
+    (`presence.guard('approve')`), a reason, once per request ID and one Activity Log row (`admin-phone: ...`), as
+    `person_block` and the receivers (MD-2). Contract fingerprint renewed; additive, no minimum raised.
+- **Not decided here:** whether the HR Head may manage people too (`admin_phone.MAY`), and whether switching an account
+  off also deactivates it at the sign-in service (today: `person_block`). Both are lines marked for the owner.
+- **Where:** guide `docs/guides/device-and-presence.md` (the admin's phone: people, settings and site setup);
+  `custom_hr/admin_phone.py`, `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype,
+  `custom_hr/contract.py`, API.md, the module README; tests `tests/test_admin_phone_jobs.py`,
+  `tests/test_presence_gates.py`. AI-assisted by Claude Code.

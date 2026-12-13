@@ -209,6 +209,13 @@ SETTINGS = (
     Setting('thinclient_waiting_minutes', 30, 'number', 'Minutes a waiting thin client stays on the admin\'s page',
             'from its first message; after it the entry has expired (entry_expired) and the person restarts the thin '
             'client for a new code', 5, 120, phone=False),
+    # Needs 8 on #225 (MD, 8 December 2026): the roles the admin may give or take from the key phone
+    # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there.
+    # OWNER-AGENT: the default list.
+    Setting('phone_admin_roles', ['Employee', 'Field Supervisor', 'Field Attendance Approver',
+                                  'Field Attendance Verifier', 'HR User', 'HR Manager'], 'roles',
+            'Roles the admin may give or take on the key phone', 'one per line; System Manager only if the owner adds '
+            'it here; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
     Setting('signout_on_unauthorized_client', 'no', 'yes_no',
             'Sign out when the sign-in service no longer knows the app',
             'yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the '

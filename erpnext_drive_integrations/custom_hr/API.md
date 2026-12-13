@@ -2769,6 +2769,62 @@ Both answer `code` (`done` or `nothing_to_do`), `receiver`, `number` (last four 
 Each item of the sign-up `pending` answer also has `number_verified` (true or false): the request's mobile number is
 the one of its account's newest verified number check (SMS or in person). False while the request has no account.
 
+### The admin's jobs from the key phone: people, settings, site setup (needs 8, 9, 10 on #225)
+
+For the admin (System Manager) on their key phone (`phone_only` otherwise; others `not_allowed`), in
+`custom_hr/admin_phone.py`. Every change is an approval under the key-phone rule, as `person_block`: the day's
+check-in, the phone key's signature over the request (`X-Signed-Decision`), a `reason` (5 to 1,000 characters), a
+`request_id` (once per ID) and one Activity Log row (subject `admin-phone: ...`, with the reason). Refusals of every
+change also: `reason_needed`, `no_check_in`, `away_today`, `key_suspended` and the signature's codes.
+
+#### `admin_users` (GET)
+
+Takes `search` (optional; matches the user or the name). Answers `items` (each `user`, `full_name`, `enabled`, `roles`
+without Frappe's own, `admin` (holds System Manager), `own` (the caller)), `count`, `limit` (500) and `assignable`:
+the roles `admin_role_set` may give or take (the owner's setting `phone_admin_roles`, those that exist). Desk users
+only, without Administrator and Guest; disabled accounts included. Refusals: `not_allowed`, `phone_only`.
+
+#### `admin_role_set` (POST)
+
+Takes `user`, `role`, `action` (`add` or `remove`), `reason`, `request_id`. Answers `code` (`done`, or `nothing_to_do`
+when the person already had it or did not), `user`, `role`, `action`, `roles` (the person's roles now). Never one's
+own account (`own_request`), never Administrator or Guest (`not_allowed`); only a role on `assignable`
+(`role_not_allowed`; Administrator, Guest, All and Desk User never, whatever the list says); never the role System
+Manager from the last enabled admin (`last_admin`). An account whose role profile sets its roles is refused
+`role_profile` (change the profile on a computer). Refusals also: `not_found`, `action_invalid`.
+
+#### `admin_user_enable` (POST)
+
+Takes `user`, `enabled` (`0` off, `1` on), `reason`, `request_id`. Answers `code` (`done` or `nothing_to_do`), `user`,
+`enabled`. Off also ends every session of the person here at once, with their app tokens (as a block does); the
+sign-in service's account is not touched (use `person_block` for a lost phone). Never one's own account, Administrator
+or Guest; never the last enabled admin (`last_admin`). Refusals also: `not_found`, `action_invalid`.
+
+#### `admin_settings` (GET)
+
+Takes `page` (optional). Answers `pages` (each `page` and `items`: `key`, `label`, `value` as stored (null or empty:
+`default` applies), `default`, `range` (words), `owner_only`, `may_change`) and `owner` (the caller is the owner). The
+pages: `app` (Phone App Settings, every key of the module README's table), `face` (Field Face Settings), `signup`
+(Phone Sign-up Settings), `approvals` (Field Approval Settings: `<item>_approver`), `exceptions` (Field Attendance
+Exception Settings), `crash` (App Crash Settings), `notifications` (Notification Service Settings). The tables
+(modules by role, Cockpit figures) and the integration pages stay on the Desk. Refusals: `not_allowed`, `phone_only`,
+`page_unknown`.
+
+#### `admin_setting_set` (POST)
+
+Takes `page`, `key`, `value` (a number, text, or a list for a list setting; empty means the default), `reason`,
+`request_id`. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
+(`owner_only`) is refused `owner_only` for anyone but the owner. Answers `code` `done`, `page`, `key`, `value` (as now
+stored). A change to `app` or `face` makes a new settings version, as on the Desk. Refusals also: `page_unknown`,
+`setting_unknown` (not a documented key of that page), `setting_invalid` (the page's own sentence), `not_allowed`.
+
+#### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
+
+From the admin's key phone, `save_site` (`payload` as before) and `create_shifts` also take `reason` and `request_id`
+and follow the rules above (Activity Log `admin-phone: save_site <site>` or `create_shifts`); the site's own checks
+apply as before (`pm_also_marks`, `self_added`). From a computer they work as before, without them. `setup_options`
+is a read and answers the same on the phone.
+
 ### Approve on the phone, started on a computer (P183)
 
 Owner, 4 December 2026. When a person presses verify, approve or pay on a laptop, desktop, thin client or tablet

@@ -70,6 +70,7 @@
   "pay_resend_after_rollback",
   "decision_web_view_unsigned",
   "late_signature_kinds",
+  "phone_admin_roles",
   "signout_on_unauthorized_client",
   "section_thinclients",
   "thinclient_waiting_minutes"
@@ -534,6 +535,14 @@
    "default": "correction\ncheck_out\ntasks",
    "description": "Default correction, check_out, tasks; allowed correction, check_out, tasks. Each is sent while the phone is locked, or as a correction without a second fingerprint, on the signature the phone key made when it was saved; one left out waits for the open app. Empty means the default. Security setting (owner only).",
    "permlevel": 1
+  },
+  {
+   "fieldname": "phone_admin_roles",
+   "label": "Roles the admin may give or take on the key phone",
+   "fieldtype": "Small Text",
+   "permlevel": 1,
+   "default": "Employee\nField Supervisor\nField Attendance Approver\nField Attendance Verifier\nHR User\nHR Manager",
+   "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User, HR Manager; allowed roles that exist. One per line; System Manager only if the owner adds it here; Administrator, Guest, All and Desk User never. Changed by the owner only."
   },
   {
    "fieldname": "signout_on_unauthorized_client",

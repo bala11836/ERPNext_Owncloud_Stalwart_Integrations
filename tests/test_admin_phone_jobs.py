@@ -1,0 +1,286 @@
+"""The admin's jobs from the key phone (needs 8, 9, 10 on #225): `custom_hr.admin_phone` on the fake site of
+`test_presence_gates` (the guard real; Frappe's User, settings pages and Activity Log stood in for).
+
+These checks fail if a person's roles, account or a setting can be changed from anything but the admin's key phone, or
+without a reason; if one's own account, Administrator or Guest can be changed; if a role off the owner's list (or a
+Frappe role, whatever the list says) can be given or taken; if the last admin can lose the role or be switched off;
+if a change the account's role profile undid is reported done; if a security setting is changed by anyone but the
+owner, or a page's own checks are bypassed; if a change is not written in the Activity Log.
+"""
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_presence_gates as gates  # noqa: E402  (the fake site; imported as a module so its tests run once, there)
+
+from erpnext_drive_integrations.custom_hr import access, admin_phone, app_settings, face_settings, presence  # noqa: E402
+
+fake = gates.fake
+Bag = gates.Bag
+ADMIN, ADMIN2, PERSON = 'hr@x', 'boss@x', 'pm@x'
+REASON = 'new project manager for the site'
+
+
+class UserDoc:
+    def __init__(self, name, roles, enabled=1, profile=False):
+        self.name, self.enabled, self.profile = name, enabled, profile
+        self.roles = [Bag(role=r) for r in roles]
+        self.saved = 0
+
+    def get(self, field):
+        return getattr(self, field)
+
+    def append(self, field, row):
+        getattr(self, field).append(Bag(row))
+
+    def set(self, field, value):
+        setattr(self, field, value)
+
+    def save(self, **_):
+        self.saved += 1
+        if self.profile:  # a role profile puts its roles back at every save
+            self.roles = [Bag(role=r) for r in self.profile]
+
+
+class SettingsDoc(dict):
+    def __init__(self, values, error=None):
+        super().__init__(values)
+        self.error, self.saved = error, 0
+
+    def set(self, key, value):
+        self[key] = value
+
+    def save(self, **_):
+        if self.error:
+            raise self.error
+        self.saved += 1
+
+
+class Jobs(gates.Site):
+    def setUp(self):
+        super().setUp()
+        self.records, self.ended = [], []
+        self.users = {ADMIN: UserDoc(ADMIN, ['System Manager', 'Employee']),
+                      ADMIN2: UserDoc(ADMIN2, ['System Manager']),
+                      PERSON: UserDoc(PERSON, ['Employee', 'Field Supervisor'])}
+        self.allowed = list(app_settings.BY_KEY['phone_admin_roles'].default)
+        self.owner = False
+        self.page = SettingsDoc({'lock_misses': 5, 'remind_hours': 2})
+        patches = [
+            mock.patch.object(fake, 'get_doc', side_effect=self.get_doc),
+            mock.patch.object(fake, 'get_roles', create=True, side_effect=lambda user=None: [
+                r.role for r in self.users[user or fake.session.user].roles] if (user or fake.session.user) in self.users else []),
+            mock.patch.object(fake, 'get_all', create=True, side_effect=self.get_all),
+            mock.patch.object(fake, 'get_single', create=True, side_effect=lambda doctype: self.page),
+            mock.patch.object(fake.db, 'exists', side_effect=lambda d, f=None: (
+                d == 'User' and f in self.users) or (d == 'Role' and f in self.allowed + ['System Manager'])),
+            mock.patch.object(fake.db, 'get_value', side_effect=self.get_value),
+            mock.patch.object(fake.db, 'get_singles_dict', create=True, side_effect=lambda doctype, cast=False: dict(self.page)),
+            mock.patch.object(app_settings, 'value', side_effect=lambda key: {'phone_admin_roles': self.allowed}[key]),
+            mock.patch.object(access, 'is_owner', side_effect=lambda user=None: self.owner),
+            mock.patch.object(presence, 'end_all_sessions', side_effect=self.ended.append),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def get_doc(self, *args, **_):
+        if isinstance(args[0], dict):
+            return types.SimpleNamespace(insert=lambda **_: self.records.append(args[0]))
+        return self.users[args[1]]
+
+    def get_value(self, doctype, filters, field=None, **_):
+        if doctype == 'Employee':
+            return fake.db.employees.get(filters.get('user_id')) if isinstance(filters, dict) else None
+        if doctype == 'User':
+            return self.users[filters].enabled if filters in self.users else None
+        return None
+
+    def get_all(self, doctype, filters=None, fields=None, pluck=None, **_):
+        if doctype == 'Has Role' and pluck:
+            return [u for u, d in self.users.items() if filters['role'] in {r.role for r in d.roles}]
+        if doctype == 'Has Role':
+            return [{'parent': u, 'role': r.role} for u, d in self.users.items() for r in d.roles]
+        if doctype == 'User':
+            return [{'name': u, 'full_name': u.upper(), 'enabled': d.enabled} for u, d in self.users.items()]
+        if doctype == 'Role':
+            return self.allowed + ['System Manager']
+        return []
+
+    def as_admin(self, claim='phone', user=ADMIN):
+        self.sign_in(claim, user=user, sid=f'a-{claim}-{user}')
+        fake.local.response = {}
+
+    def code(self, call, *args):
+        fake.local.response = {}
+        with self.assertRaises(Exception):
+            call(*args)
+        return fake.local.response.get('code')
+
+    def roles(self, user):
+        return sorted(r.role for r in self.users[user].roles)
+
+    # ---------- who may ----------
+    def test_only_the_admin_on_the_key_phone(self):
+        calls = ((admin_phone.users,), (admin_phone.settings,), (admin_phone.set_role, PERSON, 'HR User', 'add', REASON),
+                 (admin_phone.set_enabled, PERSON, 0, REASON),
+                 (admin_phone.change_setting, 'app', 'remind_hours', 3, REASON),
+                 (admin_phone.site_change, 'create_shifts', REASON, lambda: {}))
+        for call, *args in calls:
+            for claim in ('qr', 'tablet', None):
+                self.as_admin(claim)
+                self.assertEqual(self.code(call, *args), 'phone_only', (call.__name__, claim))
+            self.as_admin(user=PERSON)
+            self.assertEqual(self.code(call, *args), 'not_allowed', call.__name__)
+        self.assertEqual((self.roles(PERSON), self.users[PERSON].enabled, self.page.saved, self.records),
+                         (['Employee', 'Field Supervisor'], 1, 0, []))
+
+    def test_every_change_needs_a_reason(self):
+        self.as_admin()
+        for call, *args in ((admin_phone.set_role, PERSON, 'HR User', 'add'), (admin_phone.set_enabled, PERSON, 0),
+                            (admin_phone.change_setting, 'app', 'remind_hours', 3),
+                            (admin_phone.site_change, 'save_site', lambda: {})):
+            self.assertEqual(self.code(call, *args[:-1], 'no', *args[-1:]) if call is admin_phone.site_change
+                             else self.code(call, *args, 'no'), 'reason_needed', call.__name__)
+        self.assertEqual(self.records, [])
+
+    # ---------- people ----------
+    def test_the_list_has_each_persons_roles_and_what_may_be_given(self):
+        self.as_admin()
+        answer = admin_phone.users()
+        person = next(i for i in answer['items'] if i['user'] == PERSON)
+        self.assertEqual(person, {'user': PERSON, 'full_name': 'PM@X', 'enabled': True,
+                                  'roles': ['Employee', 'Field Supervisor'], 'admin': False, 'own': False})
+        self.assertTrue(next(i for i in answer['items'] if i['user'] == ADMIN)['own'])
+        self.assertNotIn('System Manager', answer['assignable'])
+        self.assertEqual(answer['limit'], 500)
+
+    def test_give_and_take_a_role_from_the_list(self):
+        self.as_admin()
+        answer = admin_phone.set_role(PERSON, 'Field Attendance Approver', 'add', REASON)
+        self.assertEqual((answer['code'], answer['roles']),
+                         ('done', ['Employee', 'Field Attendance Approver', 'Field Supervisor']))
+        self.assertEqual(admin_phone.set_role(PERSON, 'Field Attendance Approver', 'add', REASON)['code'], 'nothing_to_do')
+        self.assertEqual(admin_phone.set_role(PERSON, 'Field Supervisor', 'remove', REASON)['roles'],
+                         ['Employee', 'Field Attendance Approver'])
+        self.assertEqual([r['subject'] for r in self.records],
+                         ['admin-phone: pm@x: add role Field Attendance Approver',
+                          'admin-phone: pm@x: remove role Field Supervisor'])
+        self.assertTrue(all(r['user'] == ADMIN and REASON in r['content'] for r in self.records))
+
+    def test_roles_off_the_list_and_frappes_own_roles_are_refused(self):
+        self.as_admin()
+        self.assertEqual(self.code(admin_phone.set_role, PERSON, 'System Manager', 'add', REASON), 'role_not_allowed')
+        self.allowed += ['Administrator', 'All']  # even if the owner lists them
+        for role in ('Administrator', 'All', 'Nonsense'):
+            self.assertEqual(self.code(admin_phone.set_role, PERSON, role, 'add', REASON), 'role_not_allowed', role)
+        self.assertEqual(self.code(admin_phone.set_role, PERSON, 'HR User', 'grant', REASON), 'action_invalid')
+        self.assertEqual(self.roles(PERSON), ['Employee', 'Field Supervisor'])
+
+    def test_never_ones_own_account_administrator_guest_or_a_stranger(self):
+        self.as_admin()
+        for user, code in ((ADMIN, 'own_request'), ('Administrator', 'not_allowed'), ('Guest', 'not_allowed'),
+                           ('ghost@x', 'not_found'), ('', 'not_found')):
+            self.assertEqual(self.code(admin_phone.set_role, user, 'HR User', 'add', REASON), code, user)
+            self.assertEqual(self.code(admin_phone.set_enabled, user, 0, REASON), code, user)
+        self.assertEqual(self.records, [])
+
+    def test_the_last_admin_keeps_the_role_and_the_account(self):
+        self.allowed.append('System Manager')  # the owner allowed it on the phone
+        self.as_admin()
+        self.assertEqual(admin_phone.set_role(ADMIN2, 'System Manager', 'remove', REASON)['code'], 'done')
+        self.users[ADMIN2].roles.append(Bag(role='System Manager'))
+        self.users[ADMIN].enabled = 0  # the caller no longer counts as the other admin
+        self.users[ADMIN].roles = [Bag(role='System Manager')]
+        with mock.patch.object(admin_phone, 'require_admin', return_value=ADMIN):
+            self.assertEqual(self.code(admin_phone.set_role, ADMIN2, 'System Manager', 'remove', REASON), 'last_admin')
+            self.assertEqual(self.code(admin_phone.set_enabled, ADMIN2, 0, REASON), 'last_admin')
+        self.assertEqual(self.users[ADMIN2].enabled, 1)
+
+    def test_a_role_profile_that_undoes_the_change_is_refused(self):
+        self.users[PERSON].profile = ['Employee', 'Field Supervisor']
+        self.as_admin()
+        self.assertEqual(self.code(admin_phone.set_role, PERSON, 'HR User', 'add', REASON), 'role_profile')
+        self.assertEqual(self.records, [])
+
+    def test_switch_an_account_off_and_on(self):
+        self.as_admin()
+        self.assertEqual(admin_phone.set_enabled(PERSON, '0', REASON), {'code': 'done', 'user': PERSON, 'enabled': False})
+        self.assertEqual((self.users[PERSON].enabled, self.ended), (0, [PERSON]))
+        self.assertEqual(admin_phone.set_enabled(PERSON, 0, REASON)['code'], 'nothing_to_do')
+        self.assertEqual(admin_phone.set_enabled(PERSON, 1, REASON)['code'], 'done')
+        self.assertEqual((self.users[PERSON].enabled, self.ended), (1, [PERSON]))
+        self.assertEqual(self.code(admin_phone.set_enabled, PERSON, 'maybe', REASON), 'action_invalid')
+        self.assertEqual([r['subject'] for r in self.records],
+                         ['admin-phone: pm@x: account off', 'admin-phone: pm@x: account on'])
+
+    # ---------- settings ----------
+    def test_the_settings_list_has_every_documented_key(self):
+        self.as_admin()
+        answer = admin_phone.settings()
+        pages = {p['page']: {i['key']: i for i in p['items']} for p in answer['pages']}
+        self.assertEqual(set(pages), {'app', 'face', 'signup', 'approvals', 'exceptions', 'crash', 'notifications'})
+        self.assertEqual(set(pages['app']), set(app_settings.BY_KEY))
+        self.assertEqual(set(pages['face']), set(face_settings.BY_KEY))
+        lock = pages['app']['lock_misses']
+        self.assertEqual((lock['value'], lock['default'], lock['range'], lock['owner_only'], lock['may_change']),
+                         (5, 5, '3 to 10', True, False))
+        self.assertTrue(pages['app']['remind_hours']['may_change'])
+        self.assertFalse(answer['owner'])
+        self.assertEqual(self.code(admin_phone.settings, 'nonsense'), 'page_unknown')
+
+    def test_change_one_setting_through_the_pages_own_checks(self):
+        self.as_admin()
+        answer = admin_phone.change_setting('app', 'remind_hours', 3, REASON)
+        self.assertEqual(answer, {'code': 'done', 'page': 'app', 'key': 'remind_hours', 'value': 3})
+        self.assertEqual(self.page.saved, 1)
+        self.assertEqual(self.records[0]['subject'], 'admin-phone: setting app.remind_hours: 2 -> 3')
+        admin_phone.change_setting('app', 'modules', ['cockpit', 'tasks'], REASON)
+        self.assertEqual(self.page['modules'], 'cockpit\ntasks')
+        self.page.error = fake.ValidationError('Hours between reminders must lie between 1 and 24.')
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 99, REASON), 'setting_invalid')
+        self.page.error = fake.PermissionError('Not permitted')
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 4, REASON), 'not_allowed')
+        self.assertEqual(len(self.records), 2)
+
+    def test_security_settings_by_the_owner_only_and_unknown_keys_refused(self):
+        self.as_admin()
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'lock_misses', 4, REASON), 'owner_only')
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'phone_admin_roles', 'System Manager', REASON),
+                         'owner_only')
+        self.assertEqual(self.code(admin_phone.change_setting, 'face', 'match_line', 0.5, REASON), 'owner_only')
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'module_rules', 'x', REASON), 'setting_unknown')
+        self.assertEqual(self.code(admin_phone.change_setting, 'cockpit', 'cards', 'x', REASON), 'page_unknown')
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', {'x': 1}, REASON), 'setting_invalid')
+        self.assertEqual((self.page.saved, self.records), (0, []))
+        self.owner = True
+        self.assertEqual(admin_phone.change_setting('app', 'lock_misses', 4, REASON)['code'], 'done')
+
+    def test_the_allowed_roles_setting_is_the_owners_and_never_holds_frappes_roles(self):
+        setting = app_settings.BY_KEY['phone_admin_roles']
+        self.assertTrue(setting.owner_only)
+        self.assertFalse(setting.phone)
+        self.assertFalse({'System Manager', 'Administrator', 'Guest', 'All'} & set(setting.default))
+
+    # ---------- site setup ----------
+    def test_site_setup_from_the_phone_is_an_approval_and_recorded(self):
+        self.as_admin()
+        self.assertEqual(admin_phone.site_change('save_site', REASON, lambda: {'name': 'SITE-1'}), {'name': 'SITE-1'})
+        self.assertEqual(self.records[0]['subject'], 'admin-phone: save_site SITE-1')
+        self.assertTrue(admin_phone.on_phone())
+        self.as_admin('qr')
+        self.assertFalse(admin_phone.on_phone(), 'the computer keeps its own path (api.save_site)')
+
+    def test_the_site_calls_take_the_phone_path_first(self):
+        text = (gates.ROOT / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
+        for name in ('save_site', 'create_shifts'):
+            body = text.split(f'def {name}(')[1].split('\ndef ')[0]
+            self.assertLess(body.index('if admin_phone.on_phone():'), body.index('require_manager()'), name)
+            self.assertIn(f"request_log.once('{name}',request_id,lambda:admin_phone.site_change('{name}',reason,", body)
+
+
+if __name__ == '__main__':
+    unittest.main()

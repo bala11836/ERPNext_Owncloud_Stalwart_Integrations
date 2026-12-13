@@ -1,0 +1,290 @@
+"""The admin's jobs from the key phone (needs 8, 9 and 10 on #225; MD, 8 December 2026: every admin action can be done
+from the admin's phone too): people and their roles, the admin settings, and the site setup.
+
+Every change here follows the admin's other changes from the phone (`person_block`, `number_check_receiver_add`):
+an approval under the key-phone rule (`presence.guard('approve')`: the key phone, the day's check-in, the phone key's
+signature over the request, `X-Signed-Decision`), the admin, a reason (5 to 1,000 characters), once per request ID
+(`request_log.once`, in `api.py`) and one Activity Log row (subject `admin-phone: ...`). The lists change nothing.
+
+* People: `users` (read), `set_role` (give or take one role from the allowed list, the owner's setting
+  `phone_admin_roles`), `set_enabled` (switch an account off or on; off also ends their sessions here). Never one's own
+  account, never Administrator or Guest, never the last enabled admin (`last_admin`).
+* Settings: `settings` (read: every documented key of each settings page, its value, default and range) and
+  `change_setting` (one key). The page's own checks decide (the doctype's `validate`: ranges, owner-only keys, the
+  rules between settings); an owner-only key is refused `owner_only` here first for anyone but the owner.
+* Site setup: `site_change` wraps `save_site` and `create_shifts` when they come from the key phone; the computer's
+  path is unchanged (`api.py`).
+
+Refusals: `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `role_not_allowed`,
+`role_profile`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, and those of every approval
+(`no_check_in`, `away_today`, `key_suspended`, `signature_*`).
+"""
+import frappe
+from frappe import _
+
+from erpnext_drive_integrations.custom_hr import presence
+from erpnext_drive_integrations.custom_hr import presence_rules as rules
+
+RECORD = 'admin-phone'
+LIST_CAP = 500
+# Who may do these jobs from the phone. OWNER-AGENT: add 'HR Manager' here if the HR Head should manage people too
+# (the settings pages stay writable by System Manager only, so their save refuses an HR Manager: `not_allowed`).
+MAY = ('System Manager',)
+PROTECTED_USERS = ('Administrator', 'Guest')
+# Roles Frappe gives by itself: never given or taken here, whatever the allowed list says.
+AUTOMATIC_ROLES = ('Administrator', 'Guest', 'All', 'Desk User')
+
+
+def on_phone():
+    return presence.request_device() == rules.PHONE
+
+
+def _refuse(message, code, exc=frappe.ValidationError):
+    presence.refuse(message, code, exc)
+
+
+def require_admin():
+    """The admin on the key phone (reads and changes alike)."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    admin_tools.require_phone()
+    user = frappe.session.user
+    if not set(MAY) & set(frappe.get_roles(user)):
+        _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
+    return user
+
+
+def _reason(reason):
+    reason = str(reason or '').strip()
+    if rules.reason_problem(reason):
+        _refuse(_('Give the reason in 5 to 1,000 characters.'), 'reason_needed')
+    return reason
+
+
+def record(actor, text, reason):
+    """The Activity Log row; never stops the change."""
+    try:
+        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: {text}'[:140],
+                        'content': f'{text}. {reason}'[:2000], 'operation': '', 'status': 'Success',
+                        'user': actor}).insert(ignore_permissions=True)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title=f'{RECORD} not recorded')
+
+
+# ---------- people and roles (need 8) ----------
+
+def allowed_roles():
+    """The roles the admin may give or take on the phone: the owner's setting, without Frappe's own roles."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    return [r for r in app_settings.value('phone_admin_roles') if r not in AUTOMATIC_ROLES]
+
+
+def users(search=None):
+    """Every desk user (not Administrator or Guest), with their roles, capped; and the roles that may be changed."""
+    actor = require_admin()
+    filters = {'user_type': 'System User', 'name': ['not in', list(PROTECTED_USERS)]}
+    or_filters = None
+    text = str(search or '').strip()[:100]
+    if text:
+        or_filters = {'name': ['like', f'%{text}%'], 'full_name': ['like', f'%{text}%']}
+    rows = frappe.get_all('User', filters=filters, or_filters=or_filters, fields=['name', 'full_name', 'enabled'],
+                          order_by='full_name asc', limit=LIST_CAP)
+    roles = {}
+    if rows:
+        for row in frappe.get_all('Has Role', filters={'parenttype': 'User', 'parent': ['in', [r['name'] for r in rows]]},
+                                  fields=['parent', 'role']):
+            if row['role'] not in AUTOMATIC_ROLES:
+                roles.setdefault(row['parent'], set()).add(row['role'])
+    existing = set(frappe.get_all('Role', filters={'disabled': 0}, pluck='name'))
+    items = [{'user': r['name'], 'full_name': r.get('full_name'), 'enabled': bool(r.get('enabled')),
+              'roles': sorted(roles.get(r['name'], ())), 'admin': 'System Manager' in roles.get(r['name'], ()),
+              'own': r['name'] == actor} for r in rows]
+    return {'items': items, 'count': len(items), 'limit': LIST_CAP,
+            'assignable': [r for r in allowed_roles() if r in existing]}
+
+
+def _target(user, actor):
+    user = str(user or '').strip()
+    if user in PROTECTED_USERS:
+        _refuse(_('This account is never changed from the phone.'), 'not_allowed', frappe.PermissionError)
+    if not user or not frappe.db.exists('User', user):
+        _refuse(_('There is no such person.'), 'not_found', frappe.DoesNotExistError)
+    if user == actor:
+        _refuse(_('Another admin changes your own account.'), 'own_request')
+    return user
+
+
+def _another_admin(target):
+    """Whether an enabled admin other than `target` (and the user Administrator) is left."""
+    names = frappe.get_all('Has Role', filters={'role': 'System Manager', 'parenttype': 'User'}, pluck='parent')
+    return any(frappe.db.get_value('User', n, 'enabled') for n in set(names) - {target, 'Administrator'})
+
+
+def set_role(user, role, action, reason):
+    """Give (`add`) or take (`remove`) one role from the allowed list. Answers `code` (`done` or `nothing_to_do`),
+    `user`, `role`, `action` and `roles` (the person's roles now)."""
+    presence.guard('approve')
+    actor = require_admin()
+    user = _target(user, actor)
+    reason = _reason(reason)
+    role = str(role or '').strip()
+    if action not in ('add', 'remove'):
+        _refuse(_('Say add or remove.'), 'action_invalid')
+    if role not in allowed_roles() or not frappe.db.exists('Role', role):
+        _refuse(_('This role cannot be given or taken on the phone.'), 'role_not_allowed', frappe.PermissionError)
+    doc = frappe.get_doc('User', user)
+    held = {r.role for r in doc.get('roles') or []}
+    if (role in held) == (action == 'add'):
+        return {'code': 'nothing_to_do', 'user': user, 'role': role, 'action': action, 'roles': sorted(held)}
+    if action == 'remove' and role == 'System Manager' and doc.enabled and not _another_admin(user):
+        _refuse(_('This is the last admin. Taking the role would leave nobody to manage the system.'), 'last_admin')
+    if action == 'add':
+        doc.append('roles', {'role': role})
+    else:
+        doc.set('roles', [r for r in doc.get('roles') or [] if r.role != role])
+    doc.save(ignore_permissions=True)
+    now = {r.role for r in doc.get('roles') or []}
+    if (role in now) != (action == 'add'):
+        # A role profile on the account sets its roles: the change did not hold (rolled back with the refusal).
+        _refuse(_('This account takes its roles from a role profile. Change the profile on a computer.'),
+                'role_profile')
+    record(actor, f'{user}: {action} role {role}', reason)
+    return {'code': 'done', 'user': user, 'role': role, 'action': action, 'roles': sorted(now - set(AUTOMATIC_ROLES))}
+
+
+def set_enabled(user, enabled, reason):
+    """Switch an account off (`enabled` 0) or on (1). Off also ends every session of the person here, with their app
+    tokens. Answers `code` (`done` or `nothing_to_do`), `user`, `enabled`.
+    OWNER-AGENT: the sign-in service's account is not switched off here (use `person_block` for a lost phone)."""
+    presence.guard('approve')
+    actor = require_admin()
+    user = _target(user, actor)
+    reason = _reason(reason)
+    if str(enabled) not in ('0', '1', 'True', 'False', 'true', 'false'):
+        _refuse(_('Say on or off.'), 'action_invalid')
+    enabled = str(enabled) in ('1', 'True', 'true')
+    doc = frappe.get_doc('User', user)
+    if bool(doc.enabled) == enabled:
+        return {'code': 'nothing_to_do', 'user': user, 'enabled': enabled}
+    if not enabled and 'System Manager' in {r.role for r in doc.get('roles') or []} and not _another_admin(user):
+        _refuse(_('This is the last admin. Switching them off would leave nobody to manage the system.'), 'last_admin')
+    doc.enabled = int(enabled)
+    doc.save(ignore_permissions=True)
+    if not enabled:
+        presence.end_all_sessions(user)
+    record(actor, f'{user}: account {"on" if enabled else "off"}', reason)
+    return {'code': 'done', 'user': user, 'enabled': enabled}
+
+
+# ---------- admin settings (need 9) ----------
+
+def _numbers(spec):
+    return f"{spec['low']} to {spec['high']}"
+
+
+def pages():
+    """Each settings page the phone reads and changes: (doctype, [(key, label, default, range)], owner-only keys).
+    Only plain keys; the tables (modules by role, Cockpit figures) stay on the Desk.
+    OWNER-AGENT: add or drop a page here (the integration pages hold service addresses and stay on the Desk)."""
+    from erpnext_drive_integrations.custom_hr import app_settings, approval_rules, exception_rules, face_settings
+    from erpnext_drive_integrations.notifications import mail_rules, rules as notice_rules
+    from erpnext_drive_integrations.phone_app import crash_rules, signup_rules
+    timing = notice_rules.DEFAULT
+    day = 'a time of day such as 07:00; the day is 5 to 24 hours long'
+    notices = [('day_start', 'Start of the day for reminders', str(timing.day_start), day),
+               ('day_end', 'End of the day for reminders', str(timing.day_end), day),
+               ('notice_mail', 'Mail an unread notice once', int(timing.notice_mail), '1 or 0')]
+    notices += [(k, k.replace('_', ' ').capitalize(), getattr(timing, k), f'{low} to {high}')
+                for k, (low, high) in notice_rules.LIMITS.items()]
+    notices += [(k, k.replace('_', ' ').capitalize(), d, f'{low} to {high}') for k, (d, low, high) in mail_rules.LIMITS.items()]
+    return {
+        'app': (app_settings.DOCTYPE, [(s.key, s.label, s.default, s.range_text()) for s in app_settings.SETTINGS],
+                app_settings.OWNER_ONLY),
+        'face': (face_settings.DOCTYPE, [(s.key, s.label, s.default, f'{s.low} to {s.high}')
+                                         for s in face_settings.SETTINGS], face_settings.OWNER_ONLY),
+        'signup': (signup_rules.SETTINGS_DOCTYPE, [(s['key'], s['label'], s['default'], _numbers(s))
+                                                   for s in signup_rules.SETTINGS], signup_rules.OWNER_ONLY),
+        'approvals': (approval_rules.SETTINGS_DOCTYPE, [(approval_rules.field(k), label, d,
+                                                         ', '.join(approval_rules.APPROVERS))
+                                                        for k, label, d in approval_rules.ITEMS], ()),
+        'exceptions': (exception_rules.SETTINGS_DOCTYPE, [(s['key'], s['label'], s['default'], s['range'])
+                                                          for s in exception_rules.SETTINGS], ()),
+        'crash': (crash_rules.SETTINGS_DOCTYPE, [(s['key'], s['label'], s['default'], _numbers(s))
+                                                 for s in crash_rules.SETTINGS], ()),
+        'notifications': ('Notification Service Settings', notices, ()),
+    }
+
+
+def _plain(value):
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    return list(value) if isinstance(value, (list, tuple)) else str(value)
+
+
+def settings(page=None):
+    """Every documented key of each page (or one `page`): `key`, `label`, `value` (as stored; null or empty: the
+    default applies), `default`, `range`, `owner_only`, `may_change`. Also `owner` (the caller is the owner)."""
+    from erpnext_drive_integrations.custom_hr import access
+    require_admin()
+    found = pages()
+    if page is not None and page not in found:
+        _refuse(_('There is no such settings page.'), 'page_unknown')
+    owner = bool(access.is_owner())
+    out = []
+    for name, (doctype, items, owner_only) in found.items():
+        if page is not None and name != page:
+            continue
+        try:
+            stored = frappe.db.get_singles_dict(doctype, cast=False) or {}
+        except Exception:  # noqa: BLE001 - a page whose module is not installed here
+            continue
+        out.append({'page': name, 'items': [
+            {'key': key, 'label': label, 'value': _plain(stored.get(key)), 'default': _plain(default), 'range': span,
+             'owner_only': key in owner_only, 'may_change': owner or key not in owner_only}
+            for key, label, default, span in items]})
+    return {'pages': out, 'owner': owner}
+
+
+def change_setting(page, key, value, reason):
+    """Change one key of one page, through the page's own checks. Answers `code` `done`, `page`, `key`, `value` (as
+    now stored)."""
+    from erpnext_drive_integrations.custom_hr import access
+    presence.guard('approve')
+    actor = require_admin()
+    reason = _reason(reason)
+    found = pages()
+    if page not in found:
+        _refuse(_('There is no such settings page.'), 'page_unknown')
+    doctype, items, owner_only = found[page]
+    if key not in {k for k, _l, _d, _r in items}:
+        _refuse(_('This setting cannot be changed on the phone.'), 'setting_unknown')
+    if key in owner_only and not access.is_owner():
+        _refuse(_('This is a security setting: only the owner can change it.'), 'owner_only', frappe.PermissionError)
+    if isinstance(value, (list, tuple)):
+        value = '\n'.join(str(v) for v in value)
+    elif value is not None and not isinstance(value, (str, int, float)):
+        _refuse(_('This value cannot be read.'), 'setting_invalid')
+    doc = frappe.get_single(doctype)
+    before = _plain(doc.get(key))
+    doc.set(key, value)
+    try:
+        doc.save()
+    except frappe.PermissionError as error:
+        _refuse(str(error) or _('Not allowed.'), 'owner_only' if 'owner' in str(error) else 'not_allowed',
+                frappe.PermissionError)
+    except frappe.ValidationError as error:
+        _refuse(str(error), 'setting_invalid')
+    after = _plain(doc.get(key))
+    record(actor, f'setting {page}.{key}: {before} -> {after}', reason)
+    return {'code': 'done', 'page': page, 'key': key, 'value': after}
+
+
+# ---------- site setup (need 10) ----------
+
+def site_change(what, reason, work):
+    """`save_site` or `create_shifts` from the key phone: the approval rules, then the call's own work, recorded."""
+    presence.guard('approve')
+    actor = require_admin()
+    reason = _reason(reason)
+    result = work()
+    record(actor, f'{what} {(result or {}).get("name") or ""}'.strip(), reason)
+    return result

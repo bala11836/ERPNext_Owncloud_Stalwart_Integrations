@@ -9,7 +9,10 @@ save, as on the web. What these calls add:
   reading and withdrawing refuse another person's request (`not_yours`), whatever roles the caller holds (HR works
   on other people's leave in the Desk and through the approvals, not here);
 - **once per request ID:** `leave_apply` and `leave_cancel` run through `request_log.once` (P157), so a resend after a
-  lost answer never makes a second request; the request ID is kept on its App Request row with the leave's name;
+  lost answer never makes a second request; the request ID is kept on its App Request row with the leave's name
+  (`reference_name`);
+- **the approver on record:** a leave approver sent must be one of the person's approvers on record
+  (`leave_approver_invalid`); none sent, the Employee's own;
 - **a late save:** a request made without signal and sent later carries `made_at` and `clock_offset_s`
   (`late_save.stamp`, refused `too_old_to_save` past `late_save_max_days`), kept as `made_on_phone_at`;
 - **the admin's switch:** `leave_apply` (Phone App Settings) "no" refuses a new request (`leave_apply_off`); reading
@@ -127,12 +130,28 @@ def own_employee(user):
 
 
 def own_leave(name, employee):
-    """The person's own Leave Application, read as them; another person's is refused `not_yours`."""
-    doc = frappe.get_doc(LEAVE, name)
-    if doc.get('employee') != employee:
+    """The person's own Leave Application, read as them. Another person's and one that does not exist get the same
+    answer, `not_yours`, so the call never tells whether a name exists."""
+    if not name or frappe.db.get_value(LEAVE, name, 'employee') != employee:
         stop(Invalid('This is not your leave request.', 'not_yours'), frappe.PermissionError)
+    doc = frappe.get_doc(LEAVE, name)
     doc.check_permission('read')
     return doc
+
+
+def approver(sent, employee):
+    """The leave approver of a new request. Sent: only one of the person's approvers on record (P174's
+    `approvers_on_record`: the Employee's own, else their department's; never the person, and none when the person set
+    them themselves), else `leave_approver_invalid`. Not sent: the Employee's own leave approver (Frappe HR decides
+    when there is none)."""
+    # OWNER-AGENT: the web path is looser: on the Desk the person may pick any leave approver Frappe HR's own check
+    # lets through. Decide whether the Desk should get the same rule (a validate hook) or the phone the Desk's.
+    if not sent:
+        return frappe.db.get_value('Employee', employee, 'leave_approver') or None
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    if sent not in work_from_home.approvers_on_record(employee):
+        stop(Invalid('This leave approver is not yours on record. Leave it out to use yours.', 'leave_approver_invalid'))
+    return sent
 
 
 def answer(doc):
@@ -156,9 +175,7 @@ def apply(payload, user):
         values = fields(payload)
     except Invalid as error:
         stop(error)
-    if not values.get('leave_approver'):
-        # Frappe HR's own choice of the approver (the Employee's, else the department's first); HRMS decides when none.
-        values['leave_approver'] = frappe.db.get_value('Employee', employee, 'leave_approver') or None
+    values['leave_approver'] = approver(values.get('leave_approver'), employee)
     doc = frappe.get_doc(dict(values, doctype=LEAVE, employee=employee, company=company, status=OPEN))
     # As the person: their permissions and Frappe HR's validation decide (no ignore_permissions).
     doc.insert()

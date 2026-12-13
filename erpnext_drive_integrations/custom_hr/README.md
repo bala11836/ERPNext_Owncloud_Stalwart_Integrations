@@ -449,7 +449,8 @@ in [`API.md`](API.md), "Work from home" and `self_check_in`.
 
 - **The person's own leave** (`leave.py`; calls `leave_apply`, `leave_cancel`, `my_leave`): Frappe HR's own Leave
   Application, as the signed-in person, so their permissions and Frappe HR's rules decide on every save. The employee
-  is always the caller's own active Employee record; another person's request is refused (`not_yours`). A request is
+  is always the caller's own active Employee record; another person's request is refused (`not_yours`), and a leave approver sent must be one on record
+  (`leave_approver_invalid`). A request is
   kept once per `request_id` (P157) and may be a late save (`made_at`). Withdrawing sets an Open draft's status to
   `Cancelled`; an approved or submitted leave is cancelled by the leave approver or HR (`leave_decided`). The admin's
   `leave_apply` ("no") switches new requests off (`leave_apply_off`).

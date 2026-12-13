@@ -15,11 +15,14 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
     another person's request is refused (`not_yours`) whatever roles the caller holds, a resend never makes two
     (`request_log.once`, P157; no extra field on Leave Application), a request kept without signal is a late save
     (`late_save.stamp`, as `self_correct`), and the admin's `leave_apply` setting is enforced on the server
-    (`leave_apply_off`). Withdrawing sets an Open draft's status to `Cancelled`, never deletes; `modified` guards against
+    (`leave_apply_off`). A leave approver sent must be one of the person's approvers on record (P174's
+    `approvers_on_record`, never the person; `leave_approver_invalid`); none sent, the Employee's own. The request ID's
+    row names the leave it made (`request_log.once` takes the reference as a function of the answer). A name that does
+    not exist and another person's get the same `not_yours`. Withdrawing sets an Open draft's status to `Cancelled`, never deletes; `modified` guards against
     a change meanwhile (`leave_changed`).
   - **Safest defaults where the owner decides (marked `OWNER-AGENT` in the code):** the person does not cancel an
     approved or submitted leave (`leave_decided`; the leave approver or HR does, with Frappe HR's Cancel and the key
-    phone); asking and withdrawing need no key phone and are not among the send-only token's calls (the open app
+    phone); the Desk stays looser on the leave approver (Frappe HR's own check only); asking and withdrawing need no key phone and are not among the send-only token's calls (the open app
     sends them), as on the web, where a leave request is made on any signed-in device.
   - **Paging:** `my_attendance` takes `month` (`YYYY-MM`, that month's check-ins, at most 500); `team` uses its
     `offset` (500 workers a page, ordered by name, then Employee ID, so pages never overlap) and answers `offset` and

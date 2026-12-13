@@ -70,7 +70,7 @@ def fake_frappe():
 
 
 frappe = fake_frappe()
-from erpnext_drive_integrations.custom_hr import api, app_settings, contract, leave, request_log  # noqa: E402
+from erpnext_drive_integrations.custom_hr import api, app_settings, contract, leave, request_log, work_from_home  # noqa: E402
 
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 
@@ -178,6 +178,8 @@ class Site(unittest.TestCase):
                 return self.employees.get(filters.get('user_id'))
             if doctype == 'Employee':
                 return 'boss@x' if fields == 'leave_approver' else None
+            if doctype == 'Leave Application' and fields == 'employee':
+                return (self.docs.get(filters) or {}).get('employee')
             return None
         frappe.db = types.SimpleNamespace(get_value=get_value)
 
@@ -188,7 +190,9 @@ class Site(unittest.TestCase):
         frappe.get_doc = get_doc
         self.log = site.RealLog(frappe).start()
         self.addCleanup(self.log.stop)
+        self.on_record = ['boss@x', 'deputy@x']
         for patch in (mock.patch.object(app_settings, '_stored', lambda: (self.stored, [])),
+                      mock.patch.object(work_from_home, 'approvers_on_record', lambda employee: list(self.on_record)),
                       mock.patch.object(api, 'require_user', lambda: frappe.session.user)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -246,9 +250,33 @@ class Site(unittest.TestCase):
         self.assertEqual(Site.made, [])
 
     def test_every_write_needs_a_request_id_from_the_phone_app(self):
-        source = (HR / 'api.py').read_text(encoding='utf-8')
-        for call in ('leave_apply', 'leave_cancel'):
-            self.assertIn(f"request_log.once('{call}'", source)
+        headers = {'X-App-Version': '1.4.0'}
+        frappe.get_request_header = lambda key, default=None: headers.get(key, default)
+        self.addCleanup(delattr, frappe, 'get_request_header')
+        self.log.headers.update(headers)
+        self.assertEqual(self.code(api.leave_apply, self.payload(request_id=None)), 'request_id_needed')
+        self.docs['HR-LAP-9'] = Leave(name='HR-LAP-9', employee='EMP-1', status='Open', docstatus=0, modified='M1')
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-9', modified='M1'), 'request_id_needed')
+        self.assertEqual(Site.made, [])
+        self.assertNotIn('saved', self.docs['HR-LAP-9'])
+
+    def test_the_row_names_the_request_it_made(self):
+        api.leave_apply(self.payload())
+        (row,) = self.log.by_id('leave-request-00000001')
+        self.assertEqual((row.reference_doctype, row.reference_name), ('Leave Application', 'HR-LAP-1'))
+
+    def test_only_an_approver_on_record_is_taken(self):
+        api.leave_apply(self.payload(leave_approver='deputy@x'))
+        self.assertEqual(Site.made[0]['leave_approver'], 'deputy@x')
+        for n, sent in enumerate(('friend@x', 'person@x')):
+            self.assertEqual(self.code(api.leave_apply, self.payload(leave_approver=sent,
+                                                                     request_id=f'leave-request-0000001{n}')),
+                             'leave_approver_invalid', sent)
+        self.on_record = []  # the person set their approver themselves: none counts
+        self.assertEqual(self.code(api.leave_apply, self.payload(leave_approver='boss@x',
+                                                                 request_id='leave-request-00000020')),
+                         'leave_approver_invalid')
+        self.assertEqual(len(Site.made), 1)
 
     # ---------- withdrawing ----------
 
@@ -269,6 +297,8 @@ class Site(unittest.TestCase):
         self.docs['HR-LAP-7'] = Leave(name='HR-LAP-7', employee='EMP-1', status='Approved', docstatus=1, modified='M1')
         self.docs['HR-LAP-6'] = Leave(name='HR-LAP-6', employee='EMP-1', status='Open', docstatus=0, modified='M2')
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-8', request_id='leave-cancel-0000002'), 'not_yours')
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-404', request_id='leave-cancel-0000005'), 'not_yours',
+                         'a made-up name gets the same answer: nothing tells whether it exists')
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-7', request_id='leave-cancel-0000003'), 'leave_decided')
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-6', modified='M1', request_id='leave-cancel-0000004'),
                          'leave_changed')
@@ -358,6 +388,24 @@ class Paging(unittest.TestCase):
                       'a stable order, so a page never repeats or skips a worker')
         api.team('SITE-1', 'Day', offset='-5')
         self.assertTrue(queries[-1].endswith('OFFSET 0'), 'a negative offset is the start')
+
+
+class Unassigned(unittest.TestCase):
+    def test_unassigned_still_answers_its_first_500(self):
+        queries = []
+
+        def sql(query, values=None, as_dict=False):
+            queries.append(query)
+            return [Row(name='E1', employee_name='A')] if as_dict else [(1,)]
+        frappe.db = types.SimpleNamespace(sql=sql, get_value=lambda *a, **k: 'C1')
+        frappe.get_all = lambda *a, **k: []
+        for name, value in (('require_user', lambda: 'admin@x'), ('is_manager', lambda user: True)):
+            patch = mock.patch.object(api, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        out = api.unassigned('A', site='SITE-1')
+        self.assertEqual(([w['name'] for w in out['workers']], out['total'], out['truncated']), (['E1'], 1, False))
+        self.assertTrue(queries[0].endswith('ORDER BY e.employee_name LIMIT 500'))
 
 
 class Contract(unittest.TestCase):

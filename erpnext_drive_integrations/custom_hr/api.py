@@ -441,7 +441,8 @@ def leave_apply(payload):
     payload=with_payload_id(payload)
     user=require_user()
     made=late_save.stamp('leave_apply',payload.get('request_id'),payload.get('made_at'),payload.get('clock_offset_s'))
-    return request_log.once('leave_apply',payload.get('request_id'),lambda:leave.apply(payload,user),content=payload,
+    return request_log.once('leave_apply',payload.get('request_id'),lambda:leave.apply(payload,user),
+                            lambda answer:answer.get('name'),reference_doctype=leave.LEAVE,content=payload,
                             made_on_phone_at=made)
 
 
@@ -552,7 +553,7 @@ def unassigned(search='',site=None):
     values=('%'+str(search or '')[:100]+'%','%'+str(search or '')[:100]+'%')
     if site:
         join+=' AND e.company=%s';values+=(frappe.db.get_value('Field Site',site,'company'),)
-    rows=frappe.db.sql('SELECT e.name,e.employee_name,e.company,e.designation,e.department '+join+' ORDER BY e.employee_name, a.employee LIMIT 500 OFFSET '+str(offset),values,as_dict=True)
+    rows=frappe.db.sql('SELECT e.name,e.employee_name,e.company,e.designation,e.department '+join+' ORDER BY e.employee_name LIMIT 500',values,as_dict=True)
     waiting=set(frappe.get_all('Field Team Request',filters={'employee':['in',[r.name for r in rows] or ['']],'state':'Pending'},pluck='employee')) if rows else set()
     for row in rows:row.team_request_pending=row.name in waiting
     total=frappe.db.sql('SELECT COUNT(*) '+join,values)[0][0]

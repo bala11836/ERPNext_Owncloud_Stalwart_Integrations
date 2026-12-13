@@ -82,8 +82,6 @@ class ServerInboxTest {
     private var held: ((Boolean, String?) -> Unit)? = null
     private var webOpened = 0
 
-    @Volatile
-    private var browser = true
     private val opened = mutableListOf<WaitingItem>()
 
     private class Call(val method: String, val args: Map<String, String?>)
@@ -304,7 +302,7 @@ class ServerInboxTest {
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
                     AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }

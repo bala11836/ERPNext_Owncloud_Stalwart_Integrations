@@ -853,9 +853,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
   it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
   most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open); each
-  opens on the phone read live (`approval`): title, amount through Money (₹1,50,000.00; another currency by its
-  code; an amount ERPNext hides from the person says "Amount hidden from you", never 0, and is then not decided in
-  the app), who sent it, since when, the state, who else it waits for. The buttons are exactly the workflow's
+  opens on the phone read live (`approval`): title, amount through `Money.shown` (₹1,50,000.00; every decimal the
+  server sent, never rounded; another currency by its code with its own decimals; a money amount whose currency the server left out says
+  "Currency not sent", never rupees, and is not decided; a money document, by the server's
+  `money` (P238) or the app's own list, whose amount did not come says "Amount hidden from you", never 0, and is then
+  not decided: the last guard only), who sent it, since when, the state, who else it waits for. "Show the whole
+  document" (R11, R15, `core` `ApprovalDocument.kt` with its path table D1-D10, the server's P238
+  `approval_document`): its stage and amount, the fields its printed form shows by their labels, each table (items,
+  taxes) line by line, 50 lines at a time (a table past the server's 500 lines says so), numbers by their type exactly
+  as sent (Currency with Indian grouping, never rounded, a currency code only where the server sends one for that
+  field; a 8 MB answer limit, past it "too large for the phone"), and its attachments, a picture or a PDF opened inside the app
+  after its first bytes match (`download_file`; at most 25 MB, over 20 MB on mobile data asked first), deleted on Close and at every lock. A cancelled document offers "Make
+  a corrected copy" (`approval_amend`): a reason of 5 to 500 characters, one fingerprint, a signed decision with one
+  request ID kept for Try again, and every refusal in plain words. Nothing sends anyone to the web. The buttons are exactly the workflow's
   `actions`, after "I have looked at everything above", each signed with the fingerprint ("Approve payment
   ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; there is no
   "Decide later" (MD, 28 Nov): Back goes back and sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
@@ -864,7 +874,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, `phone_only`, `apple_pay_limit`,
   `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
   or damaged answer keeps the ID, and Try again first asks `request_status` (a done first answer stands, otherwise
-  the same call again). A kind the app does not know opens on the web only. **Every other kind** (tasks, HR's
+  the same call again). A kind the app does not know is not decided in the app yet (R12). **Every other kind** (tasks, HR's
   attendance exceptions, unknown kinds) shows what is known and "Open it on the web", which opens the item's own page
   (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
   home page). A server that
@@ -1350,7 +1360,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1263), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1886, one of them skipped) and a
+runs the rules module's unit tests (1278), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1898, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

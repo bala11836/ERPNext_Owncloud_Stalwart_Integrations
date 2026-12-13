@@ -423,8 +423,6 @@ fun AppFrame(
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
     onOpenWeb: (() -> Boolean)? = null,
-    /** Opens one Inbox item's own page on the server's web; null for a build without a server. */
-    onOpenItem: ((com.example.erp.core.WaitingItem) -> Boolean)? = null,
     /** The phone's day, asked when a screen opens (b57: never on a timer): when it changed, the tasks are read again so "due today" turns to "overdue". */
     today: () -> LocalDate = LocalDate::now,
     /** S10 (SD4): the decision screens' question: it also unlocks the decision's one signature. Others use [sign]. */
@@ -701,7 +699,7 @@ fun AppFrame(
                 }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
+                    if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { jump = null }, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,

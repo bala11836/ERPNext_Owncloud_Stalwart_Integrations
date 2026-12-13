@@ -13,7 +13,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.example.erp.core.About
+import com.example.erp.core.ApprovalDocument
 import com.example.erp.core.Approvals
 import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.OtherApprovals
@@ -87,6 +89,10 @@ class ServerApprovalsTest {
     @Volatile
     private var state = "Pending"
 
+    /** Null: the server left the currency out (the person may not read it). */
+    @Volatile
+    private var currency: String? = "INR"
+
     /** Set: `approval`'s answer for every document. */
     @Volatile
     private var oneReply: Reply? = null
@@ -94,7 +100,7 @@ class ServerApprovalsTest {
     private fun fields(doctype: String, about: String?) = mapOf(
         "doctype" to doctype, "name" to "DOC-$about", "path" to "/desk/x/DOC-$about", "about" to about, "title" to "Title of $about", "state" to state,
         "version" to version, "sent_by" to """{"user": "eng@example.com", "name": "A. Example"}""", "since" to "2026-12-02 08:00:00.000001",
-        "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to "INR",
+        "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to currency,
         "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
     )
 
@@ -111,9 +117,57 @@ class ServerApprovalsTest {
                     .put("mark", mark).toString()
             } + "]", "more" to "false", "next" to null))
             OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+            ApprovalDocument.READ -> documentReply ?: Reply.Answer(200, fields = document(args["doctype"]!!, args["name"]!!))
             Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             else -> Reply.Answer(404)
         }
+    }
+
+    /** R11: `approval_document`'s answer as the transport hands it on (top values as text, lists as JSON text). */
+    @Volatile
+    private var docstatus = 1
+
+    private fun document(doctype: String, name: String) = mapOf(
+        "doctype" to doctype, "name" to name, "title" to "Title of payment", "state" to state, "docstatus" to docstatus.toString(), "version" to version,
+        "amount" to "150000.00", "currency" to "INR", "money" to "true", "amended_from" to null,
+        "fields" to org.json.JSONArray(listOf(mapOf("field" to "party", "label" to "Supplier", "type" to "Link", "value" to "Supplier A"),
+            mapOf("field" to "paid_amount", "label" to "Paid Amount", "type" to "Currency", "value" to "150000.00"))).toString(),
+        "tables" to org.json.JSONArray(listOf(mapOf("field" to "items", "label" to "Items", "type" to "Table", "more" to false,
+            "columns" to listOf(mapOf("field" to "item_name", "label" to "Item Name", "type" to "Data"), mapOf("field" to "rate", "label" to "Rate", "type" to "Currency"),
+                mapOf("field" to "amount", "label" to "Amount", "type" to "Currency")),
+            "rows" to listOf(mapOf("item_name" to "Cement 50 kg", "rate" to "1500.50", "amount" to "150050.00"))))).toString(),
+        "attachments" to org.json.JSONArray(attachments.map { (file, bytes) -> mapOf("name" to file, "file_name" to file, "file_url" to "/private/files/$file", "size" to bytes.size, "private" to true) } +
+            listOfNotNull(bigFile?.let { mapOf("name" to "plan.pdf", "file_name" to "plan.pdf", "file_url" to "/private/files/plan.pdf", "size" to it, "private" to true) })).toString(),
+    )
+
+    /** Set: one more attachment, "plan.pdf", of this size (not fetched in these tests). */
+    @Volatile
+    private var bigFile: Int? = null
+
+    /** Set: `approval_document`'s answer for every document. */
+    @Volatile
+    private var documentReply: Reply? = null
+
+    /** R11: a real picture (Android's own PNG), and a file that only says it is one. */
+    private val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    private val attachments = listOf("bill.png" to png, "fake.png" to "not a picture".toByteArray(), "rates.xlsx" to ByteArray(10))
+    private val fetched = java.util.concurrent.CopyOnWriteArrayList<Pair<Map<String, String?>, java.io.File>>()
+    /** Set: `download_file`'s answer instead of the file. */
+    @Volatile
+    private var fetchRefused: Fetched? = null
+
+    /** Set: the download waits here until the test lets it go. */
+    @Volatile
+    private var fetchHang: java.util.concurrent.CountDownLatch? = null
+    private val fetcher = FileFetch { method, args, part, size, _, _ ->
+        assertEquals(ApprovalDocument.FETCH, method)
+        fetchRefused?.let { return@FileFetch it }
+        fetchHang?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+        val bytes = attachments.single { "/private/files/${it.first}" == args["file_url"] }.second
+        assertEquals(bytes.size.toLong(), size)
+        part.writeBytes(bytes)
+        fetched += args to part
+        Fetched.Whole
     }
 
     private val writer = Transport { method, args, _ ->
@@ -126,14 +180,14 @@ class ServerApprovalsTest {
 
     private fun show(attendance: ServerAttendance? = null) {
         InboxIds.clear()
-        val server = ServerInbox(reader, writer, Tracer()) { null }
+        val server = ServerInbox(reader, writer, Tracer(), fetcher) { null }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = server),
                     { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { true }, onOpenItem = { opened += it; true },
+                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { true },
                     onSignOut = { signOuts++ },
                 )
             }
@@ -146,7 +200,7 @@ class ServerApprovalsTest {
         val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                ServerInboxScreen(server, { what, done -> signed += what; done(true, null) }, onOpenItem = { opened += it; true }, onCheckIn = { checkIns++ }, onSignOut = { signOuts++ })
+                ServerInboxScreen(server, { what, done -> signed += what; done(true, null) }, onCheckIn = { checkIns++ }, onSignOut = { signOuts++ })
             }
         }
     }
@@ -276,9 +330,234 @@ class ServerApprovalsTest {
         waitFor("This cannot be decided in the app yet.")
         absent("with your fingerprint")
         // P26: the web is only to look at it (it decides nothing, P173).
-        absent("decide it on the web")
-        tap("See the document on the web")
-        assertEquals("DOC-payment", opened.single().name)
+        // P26, R11: nothing sends anyone to the web; the whole document opens in the app.
+        absent("on the web")
+        tap("Show the whole document")
+        waitFor("Supplier: Supplier A")
+        assertTrue(opened.isEmpty())
+    }
+
+    /** R11 (core ApprovalDocument D1 to D9): the whole document, its lines and attachments, in the app; then the decision as before. */
+    @Test
+    fun r11_theWholeDocumentWithItsLinesAndAttachmentsOpensInTheAppBeforeDeciding() {
+        openItem()
+        absent("on the web")
+        tap("Show the whole document")
+        waitFor("Supplier: Supplier A")
+        assertEquals(mapOf("doctype" to "Payment Entry", "name" to "DOC-payment"), read.last { it.method == ApprovalDocument.READ }.args)
+        shown("Paid Amount: 1,50,000.00")
+        shown("Amount: ₹1,50,000.00")
+        shown("Now: Submitted · Pending")
+        absent("Amounts in")
+        // Not cancelled: no corrected copy offered.
+        absent("Make a corrected copy")
+        shown("Items (1)")
+        shown("Cement 50 kg")
+        shown("Rate: 1,500.50")
+        shown("Amount: 1,50,050.00")
+        // D8: another kind of file is named, never opened or handed on.
+        shown(ApprovalDocument.NOT_SHOWN)
+        // A picture opens inside the app; Close deletes it.
+        tap("Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong()))
+        waitFor("Close")
+        val (args, file) = fetched.single()
+        assertEquals(mapOf("file_url" to "/private/files/bill.png"), args)
+        tap("Close")
+        waitFor("Supplier: Supplier A")
+        compose.waitUntil(WAIT_MS) { file.parentFile?.exists() == false }
+        // A file that is not what its name says is not shown, and does not stay.
+        tap("Open fake.png · 1 KB")
+        waitFor(ApprovalDocument.NOT_WHAT_IT_SAYS)
+        assertTrue(fetched.last().second.parentFile?.exists() == false)
+        // Back to the approval; the decision is as before, signed once.
+        tap("Back to the approval")
+        waitFor("I have looked at everything above")
+        approve()
+        waitSent(1)
+        assertEquals(listOf("Approve payment ₹1,50,000.00: Title of payment"), signed)
+    }
+
+    /** R11, D8 (Opus, 13 Dec): an open attachment lives only under the sweep's folder: lock and sign-out delete it. */
+    @Test
+    fun r11_anOpenAttachmentGoesAtLockAndSignOut() {
+        openItem()
+        tap("Show the whole document")
+        tap("Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong()))
+        waitFor("Close")
+        val file = fetched.single().second
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertTrue(file.canonicalPath.startsWith(DriveOpen.root(context).canonicalPath + java.io.File.separator))
+        assertTrue(file.exists())
+        // What the lock (DriveOpen.sweepAtLock) and every sign-out and wipe (forgetServerFiles) run.
+        forgetServerFiles(context)
+        assertTrue(!file.exists() && file.parentFile?.exists() == false)
+    }
+
+    /** R11, D8: leaving the page while a file still comes leaves no file behind. */
+    @Test
+    fun r11_leavingDuringADownloadLeavesNoFile() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        fetchHang = gate
+        openItem()
+        tap("Show the whole document")
+        tap("Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong()))
+        waitFor("Fetching the attachment.")
+        tap("Back to the approval")
+        waitFor("I have looked at everything above")
+        gate.countDown()
+        compose.waitUntil(WAIT_MS) { fetched.isNotEmpty() }
+        compose.waitUntil(WAIT_MS) { fetched.single().second.parentFile?.exists() == false }
+        absent("Close")
+    }
+
+    /** R11, D8: a refusal of `download_file` says why, and keeps nothing. */
+    @Test
+    fun r11_aRefusedDownloadSaysWhy() {
+        openItem()
+        tap("Show the whole document")
+        val label = "Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong())
+        waitFor("Supplier: Supplier A")
+        fetchRefused = Fetched.Refused(401, null)
+        tap(label)
+        waitFor(com.example.erp.core.DriveFiles.SIGNED_OUT)
+        fetchRefused = Fetched.Refused(403, null)
+        tap(label)
+        waitFor(ApprovalDocument.FILE_NOT_ALLOWED)
+        absent("Close")
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertTrue(DriveOpen.root(context).listFiles().isNullOrEmpty())
+    }
+
+    /** P6b (Opus, 13 Dec): an amount without its currency is never shown as rupees and is never decided. */
+    @Test
+    fun p6b_anAmountWithoutItsCurrencyIsNotDecided() {
+        currency = null
+        openItem()
+        shown("Currency not sent")
+        shown(OtherApprovals.CURRENCY_MISSING)
+        absent("₹")
+        absent("with your fingerprint")
+    }
+
+    /** R11, D6b: a document too large for the phone says so, with no Try again that cannot help. */
+    @Test
+    fun r11_aDocumentTooLargeSaysSo() {
+        documentReply = Reply.Answer(413, fields = mapOf("code" to ApprovalDocument.TOO_LARGE_CODE))
+        openItem()
+        tap("Show the whole document")
+        waitFor(ApprovalDocument.TOO_LARGE)
+        absent("Try again")
+    }
+
+    /** The document page alone, as an approval opens it; [metered]: the phone is on mobile data. */
+    private fun showDocument(metered: Boolean = false) {
+        InboxIds.clear()
+        val server = ServerApprovals(reader, writer, Tracer(), fetcher)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                DocumentPage(server, "Payment Entry", "DOC-payment", "Payment to approve", { what, done -> signed += what; done(true, null) }, onBack = {}, metered = { metered })
+            }
+        }
+    }
+
+    /** R11, D7 (DF19, Opus recheck): a large attachment on mobile data is asked about first; Cancel fetches nothing. */
+    @Test
+    fun r11_aLargeAttachmentOnMobileDataIsAskedAboutFirst() {
+        bigFile = 21_000_000
+        showDocument(metered = true)
+        tap("Open plan.pdf · 21.0 MB")
+        waitFor(com.example.erp.core.DriveFiles.dataQuestion(21_000_000))
+        tap("Cancel")
+        compose.waitForIdle()
+        absent(com.example.erp.core.DriveFiles.dataQuestion(21_000_000))
+        assertTrue(fetched.isEmpty())
+        // A small one is not asked about, even on mobile data.
+        tap("Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong()))
+        waitFor("Close")
+        assertEquals(1, fetched.size)
+    }
+
+    /** R15, SD13 (Opus recheck): reopened while the outbox keeps its signed corrected copy: said so, no form, no Try again. */
+    @Test
+    fun r15_aCorrectedCopyTheOutboxKeepsIsSaidWithoutAForm() {
+        docstatus = 2
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(ApprovalDocument.AMEND, mapOf("doctype" to "Payment Entry", "name" to "DOC-payment", "version" to version, "reason" to "wrong rate", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            showDocument()
+            waitFor("Now: Cancelled")
+            shown(ApprovalDocument.KEPT)
+            absent("Make a corrected copy with your fingerprint")
+            absent("Try again")
+            // The outbox finished it while the page is open: read again, the kept line gone, nothing stale.
+            val before = read.count { it.method == ApprovalDocument.READ }
+            box.forget()
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(ApprovalDocument.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** R11, D6: a document the person may not read, or that cannot be read, is said, with Try again where it helps. */
+    @Test
+    fun r11_aDocumentThatCannotBeReadIsSaid() {
+        documentReply = Reply.Answer(403)
+        openItem()
+        tap("Show the whole document")
+        waitFor("You may not open this, or it no longer waits.")
+        documentReply = Reply.NoConnection("timeout")
+        tap("Back to the approval")
+        tap("Show the whole document")
+        waitFor(ApprovalDocument.UNREADABLE)
+        documentReply = null
+        tap("Try again")
+        waitFor("Supplier: Supplier A")
+    }
+
+    /** R15 (core ApprovalDocument D9, D10): a cancelled document's corrected copy: a reason, one fingerprint, one request ID. */
+    @Test
+    fun r15_aCancelledDocumentGetsACorrectedCopySignedOnce() {
+        docstatus = 2
+        openItem()
+        tap("Show the whole document")
+        waitFor("Now: Cancelled")
+        // Without a reason nothing is asked or sent.
+        tap("Make a corrected copy with your fingerprint")
+        waitFor(ApprovalDocument.REASON_SHORT)
+        assertTrue(signed.isEmpty())
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.NoConnection("timeout", sent = true)
+        tap("Make a corrected copy with your fingerprint")
+        waitSent(1)
+        assertEquals(listOf("Make a corrected copy of DOC-payment: Title of payment. Reason: wrong rate"), signed)
+        val call = sent.single()
+        assertEquals(ApprovalDocument.AMEND, call.method)
+        assertEquals(mapOf("doctype" to "Payment Entry", "name" to "DOC-payment", "version" to version, "reason" to "wrong rate"), call.args - "request_id")
+        // The answer was lost: Try again sends the same request with the same ID.
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to "Payment Entry", "name" to "DOC-payment-1", "amended_from" to "DOC-payment", "state" to "Draft", "version" to "v2"))
+        tap("Try again")
+        waitSent(2)
+        assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
+        waitFor("Done: the corrected copy DOC-payment-1 is made as a draft.")
+        absent("on the web")
+    }
+
+    /** R15, D10: a corrected copy made earlier is named; nothing new is made. */
+    @Test
+    fun r15_anAmendmentMadeEarlierIsNamed() {
+        docstatus = 2
+        openItem()
+        tap("Show the whole document")
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.Answer(417, fields = mapOf("code" to "already_amended", "amended" to "DOC-payment-1"))
+        tap("Make a corrected copy with your fingerprint")
+        waitFor("A corrected copy was made already: DOC-payment-1. Nothing new was made.")
+        assertEquals(1, sent.size)
     }
 
     @Test
@@ -288,7 +567,7 @@ class ServerApprovalsTest {
         shown("Amount hidden from you")
         absent("₹")
         absent("0.00")
-        shown("The amount is hidden from you, so this cannot be decided in the app.")
+        shown(OtherApprovals.AMOUNT_MISSING)
         absent("with your fingerprint")
     }
 
@@ -449,7 +728,7 @@ class ServerApprovalsTest {
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
         tap("Try again")
-        waitFor("The amount is hidden from you")
+        waitFor(OtherApprovals.AMOUNT_MISSING)
         assertEquals(1, sent.size)
         assertEquals("no fingerprint is asked for what cannot go", 1, signed.size)
     }

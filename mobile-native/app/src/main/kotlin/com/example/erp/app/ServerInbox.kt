@@ -64,14 +64,14 @@ import kotlinx.coroutines.withContext
  * what waits and for one entry (GET), [writer] for a decision, through the one [Saver] with its trace. Every function
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
-class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, user: () -> String?) {
+class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, fetcher: FileFetch? = null, user: () -> String?) {
     /** The phone sign-up's requests (P82): their own page, not the web; [user] the signed-in user, for SC17. */
     val signups = ServerSignups(reader, writer, tracer, user)
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
     /** The other approvals (P118): payment, purchase, leave, petty cash, store. */
-    val other = ServerApprovals(reader, writer, tracer)
+    val other = ServerApprovals(reader, writer, tracer, fetcher)
 
     private fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, String?>? {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
@@ -205,14 +205,12 @@ internal fun InboxPage(content: @Composable ColumnScope.() -> Unit) = CockpitTyp
 /**
  * Inbox in a real build: the list from the server, one item's detail, and its decision signed with the fingerprint.
  * An alert's [jump] (the mark it carried) opens that item's detail after a reading of the list that began after the
- * tap: an approval that rang just now is not in an older list (second review, 1 Dec).
- *
- * @param onOpenItem opens the item's own page on the server's web, or its home page when the item has no safe address.
+ * tap: an approval that rang just now is not in an older list (second review, 1 Dec). No item opens on the web (MD, 13 Dec).
  */
 @Composable
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
-    onOpenItem: ((WaitingItem) -> Boolean)? = null, now: () -> LocalDateTime = LocalDateTime::now,
+    now: () -> LocalDateTime = LocalDateTime::now,
     /** The bar's Inbox number (walk R2): each reading of the list answers the frame with it, in the frame's order; null: not here. */
     count: ReadOrder<List<WaitingItem>>? = null,
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
@@ -384,7 +382,7 @@ fun ServerInboxScreen(
             LaunchedEffect(item.mark, sent?.version) { if (sent != null) InboxIds.noteShown(item.mark, sent.version) }
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
-        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
         else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return

@@ -188,6 +188,8 @@ class ZonesTest {
         assertTrue(Zones.zonesServer("000000000000"))
         assertTrue(Zones.zonesServer(null))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(Zones.ZONE_CONTRACTS))
+        // b111: P238 (approval_document, approval_amend) on the owner's main carries the zones.
+        assertTrue(Zones.zonesServer("b584ec7f6d4e") && "b584ec7f6d4e" in Zones.ZONE_CONTRACTS)
     }
 
     @Test

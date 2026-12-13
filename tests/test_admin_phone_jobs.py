@@ -116,6 +116,8 @@ class Jobs(gates.Site):
 
     def run_sql(self, query, values=None, pluck=False, **_):
         self.sql.append(query)
+        if 'tabSingles' in query:
+            return [[self.page[values[1]]]] if values[1] in self.page else []
         return [u for u, d in self.users.items() if values[0] in {r.role for r in d.roles}]
 
     def key(self, user):
@@ -352,6 +354,8 @@ class Jobs(gates.Site):
         self.assertEqual((self.page.saved, self.page['remind_hours']), (1, 3))
         self.assertEqual(admin_phone.change_setting('app', 'remind_hours', 4, REASON, ' 3 ')['code'], 'done')
         self.assertEqual(admin_phone.change_setting('app', 'remind_hours', 5, REASON)['code'], 'done', 'an older app sends none')
+        # Recheck of #362, 2: the stored value is read under a row lock, after the page was loaded for the save.
+        self.assertIn('select value from tabSingles where doctype=%s and field=%s for update', self.sql)
         self.assertEqual([admin_phone.as_text(v) for v in (None, ['a', 'b'], True, 3.0, 0.5, ' x ')],
                          ['', 'a\nb', '1', '3', '0.5', 'x'])
 
@@ -368,6 +372,8 @@ class Jobs(gates.Site):
                 return not self.get('name')
 
             def save(self, **_):
+                if self.get('clash'):
+                    raise self['clash']('Document has been modified after you have opened it')
                 self['saved'] = (self.get('saved') or 0) + 1
 
         site = SiteDoc(name='SITE-1', modified='2026-12-13 10:00:00.000001', enabled=0, members=[], assets=[])
@@ -397,6 +403,26 @@ class Jobs(gates.Site):
             self.assertEqual((site['enabled'], site['saved']), (1, 2))
             admin_phone.write_site({'site_name': 'B', 'members': [{'user': PERSON, 'team_role': 'Supervisor'}]}, phone=True)
             self.assertEqual((made['enabled'], made['members'][0]['enabled']), (1, 1), 'a new site is on')
+            # Recheck of #362, 4: a yes/no as text or true/false; null leaves it as it is.
+            site['modified'] = '2026-12-14 09:00:00'
+            admin_phone.write_site({'name': 'SITE-1', 'site_name': 'A', 'modified': '2026-12-14 09:00:00', 'enabled': 'true',
+                                    'team_photo_required': None, 'poor_gps_site': True,
+                                    'members': [{'user': PERSON, 'team_role': 'Supervisor', 'enabled': 'true'},
+                                                {'user': ADMIN2, 'team_role': 'Approver', 'enabled': None},
+                                                {'user': ADMIN, 'team_role': 'Staff', 'enabled': 'false'}], 'assets': []}, phone=True)
+            self.assertEqual((site['enabled'], site.get('team_photo_required'), site['poor_gps_site']), (1, None, 1))
+            self.assertEqual([m['enabled'] for m in site['members']], [1, 1, 0])
+            self.assertEqual([admin_phone._flag(v) for v in (True, 'true', 'TRUE', 1, '1', 1.0, False, 'false', 0, '0', 'x', None)],
+                             [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, None])
+            # Recheck of #362, 3: another save landing between the check and the save is `stale_decision` too.
+            class Mismatch(Exception):
+                pass
+            site['clash'] = Mismatch
+            with mock.patch.object(fake, 'TimestampMismatchError', Mismatch, create=True):
+                fake.local.response = {}
+                with self.assertRaises(Exception):
+                    admin_phone.write_site({'name': 'SITE-1', 'site_name': 'A', 'modified': '2026-12-14 09:00:00', 'members': [], 'assets': []}, phone=True)
+                self.assertEqual(fake.local.response.get('code'), 'stale_decision')
 
 
 if __name__ == '__main__':

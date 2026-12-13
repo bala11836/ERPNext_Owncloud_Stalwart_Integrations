@@ -17,7 +17,7 @@ otherwise; an Apple sign-in never counts). The lists change nothing, hold no sec
 * `request_trace` (TR-1): what one person's or one phone's latest app requests got (portal/trace.py).
 
 Each step's outcome is `done`, `nothing_to_do` or `failed` (with a `code`). Refusals: `phone_only`, `not_allowed`,
-`own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error` (a list that could not be read, or
+`own_request`, `owner_only`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error` (a list that could not be read, or
 the lock-out check) and the refusals of every approval (`no_check_in`, `away_today`, `key_suspended`).
 Docs: `docs/guides/device-and-presence.md`, SOP `docs/sop/block-a-person-now.md`.
 """
@@ -206,13 +206,10 @@ def block_person(user, reason):
     presence.guard(rules.APPROVE)
     admin = require_admin()
     # The stored name (the database matches names in any case, so `HR@X` is `hr@x`): the own-account and last-admin
-    # checks and every step run on it.
-    sent = str(user or '').strip()
-    user = sent and frappe.db.get_value('User', {'name': sent}, 'name')
-    if not user:
-        presence.refuse(_('There is no such person.'), 'not_found', frappe.DoesNotExistError)
-    if user.casefold() == str(admin).casefold():
-        presence.refuse(_('Another admin blocks you.'), 'own_request')
+    # checks and every step run on it. Recheck of #362, 1: the same account checks as every admin change from the phone
+    # (admin_phone._target): never Administrator or Guest, never oneself, the owner's accounts by the owner only.
+    from erpnext_drive_integrations.custom_hr import admin_phone
+    user = admin_phone._target(user, admin)
     reason = str(reason or '').strip()
     if rules.reason_problem(reason):
         presence.refuse(_('Give the reason in 5 to 1,000 characters.'), 'reason_needed', frappe.ValidationError)

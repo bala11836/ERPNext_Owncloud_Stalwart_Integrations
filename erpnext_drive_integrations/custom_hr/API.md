@@ -2683,7 +2683,9 @@ and `failed` names when some phone was not revoked), `phone_key` and `sessions` 
 (`face_phone_not_revoked`, `signin_service_error`). One failing step never stops the others. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
 sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
-`hr@x`), and every check and step uses the stored name. Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
+`hr@x`), and every check and step uses the stored name. Never Administrator or Guest (`not_allowed`), never one's
+own account (`own_request`), the owner's accounts only by the owner (`owner_only`), as every admin change from the
+phone (since the recheck of #362, 14 December 2026). Refusals: `not_allowed`, `own_request`, `owner_only`, `reason_needed`, `not_found`,
 `last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
 (the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
 
@@ -2821,7 +2823,7 @@ Exception Settings), `crash` (App Crash Settings), `notifications` (Notification
 Takes `page`, `key`, `value` (a number, text, or a list for a list setting; empty means the default), `reason`,
 `request_id`, and `before` (the value as `admin_settings` gave it, as text: empty for none, a list one item per line;
 optional for older apps): when sent and the stored value differs, refused `stale_decision`, so a change kept on the
-phone and sent again later never overwrites a newer one. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
+phone and sent again later never overwrites a newer one. The stored value is read under a row lock with the save. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
 (`owner_only`) is refused `owner_only` for anyone but the owner, by its name before the page is saved. On the phone
 the owner alone also changes who reviews and when: `exceptions` `no_location_review_count` and `reminder_days`, and
 `approvals` `away_check_in_approver` (marked `owner_only`; the admin still changes them on the Desk). Answers `code` `done`, `page`, `key`, `value` (as now
@@ -2835,8 +2837,9 @@ and follow the rules above (Activity Log `admin-phone: save_site <site>` or `cre
 apply as before (`pm_also_marks`, `self_added`). From a computer they work as before, without them. `setup_options`
 is a read and answers the same on the phone. A change to a site from the key phone carries the site's `modified` as
 read (from a computer when sent): `save_site` replaces the members and assets whole, so a site changed since is
-refused `stale_decision`. Each member row keeps its own `enabled` (default 1), and the site keeps its `enabled` unless
-`enabled` is sent (a new site is on).
+refused `stale_decision` (also when another save lands between the check and the save). Each member row keeps its own
+`enabled` (default 1), and the site keeps its `enabled` unless `enabled` is sent (a new site is on). A yes/no is on
+for `true`, `"true"`, `1` or `"1"`, off for anything else; `null` leaves it as it is.
 
 ### Approve on the phone, started on a computer (P183)
 

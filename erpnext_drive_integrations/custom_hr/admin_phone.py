@@ -311,12 +311,15 @@ def change_setting(page, key, value, reason, before=None):
         value = '\n'.join(str(v) for v in value)
     elif value is not None and not isinstance(value, (str, int, float)):
         _refuse(_('This value cannot be read.'), 'setting_invalid')
+    doc = frappe.get_single(doctype)
     if before is not None:
-        stored = (frappe.db.get_singles_dict(doctype, cast=False) or {}).get(key)
+        # Recheck of #362, 2: read under a row lock, so the compare and the save below are one step against another
+        # admin changing the same key at the same moment.
+        rows = frappe.db.sql('select value from tabSingles where doctype=%s and field=%s for update', (doctype, key))
+        stored = rows[0][0] if rows else None
         if as_text(stored) != str(before).strip():
             _refuse(_('This setting was changed since you opened it. Open it again and change it again.'),
                     'stale_decision')
-    doc = frappe.get_single(doctype)
     before = _plain(doc.get(key))
     doc.set(key, value)
     try:
@@ -332,11 +335,24 @@ def change_setting(page, key, value, reason, before=None):
 
 # ---------- site setup (need 10) ----------
 
-def _flag(value):
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
+def _flag(value, default=None):
+    """A yes/no as sent: true, "true", 1, "1" (or 1.0) are on, anything else off; None is [default] (None: unchanged)."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return int(value)
+    return 1 if str(value).strip().lower() in ('1', 'true', '1.0') else 0
+
+
+def _switch(doc, key, value):
+    """A site's yes/no, only when a value was sent (None leaves it as it is)."""
+    flag = _flag(value)
+    if flag is not None:
+        doc.set(key, flag)
+
+
+class _NeverRaised(Exception):
+    pass
 
 
 def write_site(p, phone=False):
@@ -353,23 +369,27 @@ def write_site(p, phone=False):
               'maximum_accuracy_m'):
         doc.set(f, p.get(f))
     if 'engineer_verification' in p:
-        doc.set('engineer_verification', _flag(p.get('engineer_verification')))
+        _switch(doc, 'engineer_verification', p.get('engineer_verification'))
     if 'team_photo_required' in p:
-        doc.set('team_photo_required', _flag(p.get('team_photo_required')))
+        _switch(doc, 'team_photo_required', p.get('team_photo_required'))
     if 'poor_gps_site' in p:  # owner, 2 December 2026
-        doc.set('poor_gps_site', _flag(p.get('poor_gps_site')))
+        _switch(doc, 'poor_gps_site', p.get('poor_gps_site'))
     if 'enabled' in p:
-        doc.set('enabled', _flag(p.get('enabled')))
-    elif doc.is_new():
+        _switch(doc, 'enabled', p.get('enabled'))
+    if doc.is_new() and doc.get('enabled') is None:
         doc.set('enabled', 1)
     doc.set('members', [])
     doc.set('assets', [])
     for row in p.get('members', []):
-        doc.append('members', dict(user=row['user'], team_role=row['team_role'], enabled=_flag(row.get('enabled', 1)),
+        doc.append('members', dict(user=row['user'], team_role=row['team_role'], enabled=_flag(row.get('enabled'), 1),
                                    verifier=row.get('verifier'), department=row.get('department')))
     for asset in p.get('assets', []):
         doc.append('assets', dict(asset=asset))
-    doc.save(ignore_permissions=True)
+    try:
+        doc.save(ignore_permissions=True)
+    except getattr(frappe, 'TimestampMismatchError', _NeverRaised):
+        # Recheck of #362, 3: another save landed between the check above and this one.
+        _refuse(_('This site was changed since you opened it. Open it again and save again.'), 'stale_decision')
     return {'name': doc.name}
 
 

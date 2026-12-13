@@ -2823,7 +2823,9 @@ Exception Settings), `crash` (App Crash Settings), `notifications` (Notification
 Takes `page`, `key`, `value` (a number, text, or a list for a list setting; empty means the default), `reason`,
 `request_id`, and `before` (the value as `admin_settings` gave it, as text: empty for none, a list one item per line;
 optional for older apps): when sent and the stored value differs, refused `stale_decision`, so a change kept on the
-phone and sent again later never overwrites a newer one. The stored value is read under a row lock with the save. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
+phone and sent again later never overwrites a newer one. The stored value is read under a row lock with the save; a
+save that meets another one at the same moment (Frappe's timestamp check, a deadlock, a lock wait that ran out) is
+`stale_decision` too, never `setting_invalid`. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
 (`owner_only`) is refused `owner_only` for anyone but the owner, by its name before the page is saved. On the phone
 the owner alone also changes who reviews and when: `exceptions` `no_location_review_count` and `reminder_days`, and
 `approvals` `away_check_in_approver` (marked `owner_only`; the admin still changes them on the Desk). Answers `code` `done`, `page`, `key`, `value` (as now

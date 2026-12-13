@@ -324,6 +324,9 @@ def change_setting(page, key, value, reason, before=None):
     doc.set(key, value)
     try:
         doc.save()
+    except _changed_meanwhile():
+        # Follow-up on #362: another save of this page, or a lock held by one, at the same moment; never `setting_invalid`.
+        _refuse(_('This setting was changed since you opened it. Open it again and change it again.'), 'stale_decision')
     except frappe.PermissionError as error:  # owner-only keys were refused above, by name
         _refuse(str(error) or _('Not allowed.'), 'not_allowed', frappe.PermissionError)
     except frappe.ValidationError as error:
@@ -351,8 +354,12 @@ def _switch(doc, key, value):
         doc.set(key, flag)
 
 
-class _NeverRaised(Exception):
-    pass
+def _changed_meanwhile():
+    """Frappe's "another save landed first" (`TimestampMismatchError`) and the database's lock errors (a deadlock, a
+    lock wait that ran out): someone changed the same record at the same moment. Looked up when needed, so a test's
+    small fake Frappe without them still works (as request_log._busy)."""
+    return tuple(error for error in (getattr(frappe, 'TimestampMismatchError', None), getattr(frappe, 'QueryDeadlockError', None),
+                                     getattr(frappe, 'QueryTimeoutError', None)) if error)
 
 
 def write_site(p, phone=False):
@@ -387,7 +394,7 @@ def write_site(p, phone=False):
         doc.append('assets', dict(asset=asset))
     try:
         doc.save(ignore_permissions=True)
-    except getattr(frappe, 'TimestampMismatchError', _NeverRaised):
+    except _changed_meanwhile():
         # Recheck of #362, 3: another save landed between the check above and this one.
         _refuse(_('This site was changed since you opened it. Open it again and save again.'), 'stale_decision')
     return {'name': doc.name}

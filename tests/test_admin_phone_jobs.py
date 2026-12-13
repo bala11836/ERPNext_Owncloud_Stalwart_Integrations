@@ -359,6 +359,21 @@ class Jobs(gates.Site):
         self.assertEqual([admin_phone.as_text(v) for v in (None, ['a', 'b'], True, 3.0, 0.5, ' x ')],
                          ['', 'a\nb', '1', '3', '0.5', 'x'])
 
+    def test_a_setting_saved_by_someone_else_at_the_same_moment_is_stale_not_invalid(self):
+        # Follow-up on #362: Frappe's TimestampMismatchError and the database's lock errors, both subclasses of
+        # ValidationError in this fake as TimestampMismatchError is in Frappe, are `stale_decision`.
+        self.as_admin()
+        for name in ('TimestampMismatchError', 'QueryDeadlockError', 'QueryTimeoutError'):
+            error = type(name, (fake.ValidationError,), {})
+            with mock.patch.object(fake, name, error, create=True):
+                self.page['remind_hours'] = 2  # the failed save left its value on the page object
+                self.page.error = error('Document has been modified after you have opened it')
+                self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 3, REASON, '2'), 'stale_decision', name)
+        self.page['remind_hours'] = 2
+        self.page.error = fake.ValidationError('Hours between reminders must lie between 1 and 24.')
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 3, REASON, '2'), 'setting_invalid')
+        self.assertEqual((self.page.saved, self.records), (0, []))
+
     def test_save_site_keeps_what_it_is_not_sent_and_refuses_an_old_read(self):
 
         class SiteDoc(Bag):

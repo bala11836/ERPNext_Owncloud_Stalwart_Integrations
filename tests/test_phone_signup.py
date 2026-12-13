@@ -16,6 +16,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -295,6 +296,19 @@ fake.get_site_path = lambda *parts: os.path.join(SITE, *parts)
 STORE = os.path.join(SITE, 'private', 'signup-photo')
 QUEUED = []
 fake.enqueue = lambda method, **kwargs: QUEUED.append((method, kwargs))
+# P232: Frappe's Access Log, written by the view itself (no job of ours).
+ACCESS = []
+for _module in ('frappe.core', 'frappe.core.doctype', 'frappe.core.doctype.access_log'):
+    sys.modules.setdefault(_module, types.ModuleType(_module))
+_access_log = types.ModuleType('frappe.core.doctype.access_log.access_log')
+_access_log.make_access_log = lambda **kwargs: ACCESS.append(kwargs)
+sys.modules['frappe.core.doctype.access_log.access_log'] = _access_log
+
+
+def signup_setting(**values):
+    """Phone Sign-up Settings as the admin saved them (P232)."""
+    TABLES['DocType']['Phone Sign-up Settings'] = {'name': 'Phone Sign-up Settings'}
+    TABLES.setdefault('Phone Sign-up Settings', {}).setdefault('Phone Sign-up Settings', {}).update(values)
 
 
 def stored():
@@ -425,7 +439,15 @@ SERVICE = [None]
 _Client = authentik.Client
 authentik.Client = lambda url, token, send=None, timeout=15: _Client(url, token, send=SERVICE[0].send)
 TOLD, SETTLED = [], []
-signup.tell = lambda users, doc: TOLD.append((sorted(users), doc.name, doc.state))
+REAL_SETTLE = signup.settle
+def _told(users, doc):
+    # P230 guard: a sign-up decision is only ever asked for while the request waits (told_once in the notification
+    # service keys on the state Approved, which only the move of tell_moved may use); every test that tells fails here.
+    assert doc.state in rules.OPEN, f'a decision asked for in the state {doc.state}'
+    TOLD.append((sorted(users), doc.name, doc.state))
+
+
+signup.tell = _told
 signup.settle = lambda doc: SETTLED.append((doc.name, doc.state))
 signup._alerts = lambda: None
 signup.MIN_ANSWER_SECONDS = 0  # the padding has its own test
@@ -446,6 +468,7 @@ def reset():
     fake.db.after_commit, fake.db.after_rollback = Callbacks(), Callbacks()
     shutil.rmtree(STORE, ignore_errors=True)
     QUEUED.clear()
+    ACCESS.clear()
     on_device('phone')
     fake.conf['cloud_signup_authentik'] = {'url': 'https://sso.example.com', 'token': TOKEN,
                                           'erp_mobile_aaguid': AAGUID}
@@ -1795,9 +1818,9 @@ class PhotoStore(unittest.TestCase):
         self.assertEqual(answer.headers['Cache-Control'], 'no-store, private')
         self.assertEqual(answer.headers['X-Content-Type-Options'], 'nosniff')
         self.assertNotIn(self.name, answer.headers['Content-Disposition'])
-        self.assertEqual(QUEUED, [('erpnext_drive_integrations.phone_app.signup.record_photo_view',
-                                   {'queue': 'short', 'enqueue_after_commit': False, 'name': self.name,
-                                    'viewer': 'pm@example.com'})], 'each view in the Access Log, by a job')
+        self.assertEqual(ACCESS, [{'doctype': 'Phone Sign-up Request', 'document': self.name,
+                                   'method': 'phone_signup_photo', 'file_type': 'jpg'}], 'each view in the Access Log')
+        self.assertEqual(QUEUED, [], 'P232: no job of ours; Frappe stores the Access Log itself')
 
     def test_nobody_else_and_no_other_device_streams_it(self):
         on_device('tablet')
@@ -1809,7 +1832,7 @@ class PhotoStore(unittest.TestCase):
             self.assertEqual(code_of(lambda: self.stream(user))[0], 'not_allowed', user)
         self.assertEqual(code_of(lambda: self.stream(name='PSU-2026-99999'))[0], 'not_allowed',
                          'the same as for a request that exists')
-        self.assertEqual(QUEUED, [], 'a refused view is no view')
+        self.assertEqual(ACCESS, [], 'a refused view is no view')
 
     def test_an_expired_request_or_an_inactive_person_shows_no_photo_before_the_sweep_review_1(self):
         row = only_request()
@@ -1821,7 +1844,7 @@ class PhotoStore(unittest.TestCase):
         TABLES['User']['ravi@example.com']['enabled'] = 0
         self.assertFalse(signup.may_see_photo(signup.lock(self.name), ['confirm_identity']), 'not active')
         self.assertEqual(code_of(self.stream)[0], 'not_allowed')
-        self.assertEqual(QUEUED, [], 'no view')
+        self.assertEqual(ACCESS, [], 'no view')
 
     def test_after_the_decision_nobody_streams_it_and_it_is_deleted_at_the_commit(self):
         key = only_request()['photo']
@@ -1841,23 +1864,47 @@ class PhotoStore(unittest.TestCase):
         self.assertFalse(item['has_photo'])
         self.assertNotIn('photo', item)
 
-    def test_views_are_rate_limited_per_person(self):
-        for _ in range(signup.PHOTO_VIEWS_HOUR):
+    def test_views_are_rate_limited_per_person_the_stream_and_detail_apart(self):
+        values = signup.settings()
+        self.assertEqual((values['photo_views_per_hour'], values['photo_detail_views_per_hour']), (30, 60))
+        signup_setting(photo_views_per_hour=5, photo_detail_views_per_hour=30)
+        for _ in range(5):
             self.stream()
-        self.assertEqual(code_of(self.stream)[0], 'rate_limited')
+        self.assertEqual(code_of(self.stream)[0], 'rate_limited', 'the admin\'s number, not a fixed one')
         as_user('pm@example.com')
-        queued = len(QUEUED)
+        self.assertTrue(signup.detail(self.name).get('photo'), 'P232: detail has its own count; a refreshing app '
+                        'never uses up the stream\'s')
+        for _ in range(29):
+            signup.detail(self.name)
+        logged = len(ACCESS)
         item = signup.detail(self.name)
-        self.assertEqual((item['has_photo'], 'photo' in item, len(QUEUED)), (True, False, queued),
-                         'over the count detail leaves only the photo out, and logs no view (review point 4)')
+        self.assertEqual((item['has_photo'], 'photo' in item, len(ACCESS)), (True, False, logged),
+                         'over its count detail leaves only the photo out, and logs no view')
         self.assertEqual(code_of(self.stream)[0], 'rate_limited', 'the stream still refuses')
+
+    def test_a_view_the_access_log_cannot_take_detail_leaves_out_the_stream_refuses_p232(self):
+        def broken(**kwargs):
+            raise RuntimeError('the Access Log queue is down')
+        errors = []
+        with mock.patch.object(_access_log, 'make_access_log', side_effect=broken), \
+                mock.patch.object(fake, 'log_error', side_effect=lambda **kw: errors.append(kw), create=True):
+            as_user('pm@example.com')
+            item = signup.detail(self.name)
+            self.assertEqual((item['has_photo'], 'photo' in item, item['name']), (True, False, self.name),
+                             'the request still opens, without the photo')
+            self.assertEqual([e['title'] for e in errors],
+                             ['Phone sign-up: a photo view could not be written in the Access Log'])
+            self.assertNotIn('ravi', json.dumps(errors, default=str).lower(), 'no personal data in the error')
+            with self.assertRaises(RuntimeError):
+                self.stream()
+        self.assertEqual(ACCESS, [])
 
     def test_detail_keeps_the_data_url_for_todays_apps_only_on_the_key_phone(self):
         as_user('pm@example.com')
         item = signup.detail(self.name)
         self.assertTrue(item['has_photo'])
         self.assertTrue(item['photo'].startswith('data:image/jpeg;base64,'))
-        self.assertEqual(len(QUEUED), 1, 'a view: logged')
+        self.assertEqual(len(ACCESS), 1, 'a view: logged')
         on_device('tablet')
         item = signup.detail(self.name)
         self.assertTrue(item['has_photo'])
@@ -1901,6 +1948,12 @@ class PhotoStore(unittest.TestCase):
             os.utime(os.path.join(STORE, key), (hour_ago, hour_ago))
         self.assertEqual(signup.remove_orphans(), 1)
         self.assertEqual(stored(), sorted([named, new, 'notes.txt']), 'named, too new to judge, or not ours: kept')
+        signup_setting(photo_orphan_hours=3)
+        signup.write_photo(old, b'\xff\xd8\xffjpeg')
+        os.utime(os.path.join(STORE, old), (hour_ago, hour_ago))
+        self.assertEqual(signup.remove_orphans(), 0, 'P232: two hours is younger than the admin\'s three')
+        signup_setting(photo_orphan_hours=1)
+        self.assertEqual(signup.remove_orphans(), 1)
         NOW[0] += timedelta(minutes=5)
         os.utime(os.path.join(STORE, new), (hour_ago, hour_ago))
         signup.sweep()
@@ -1985,6 +2038,27 @@ class PhotoPatch(unittest.TestCase):
         self.assertEqual((TABLES['Phone Sign-up Request'][waiting]['photo'], stored(), TABLES['File']), (key, [key], {}))
 
 
+class FakeNotices:
+    """The notification service as the sign-up uses it (P230): one open decision per person and thing; `resolve` keeps
+    the items made for the state the thing is in now."""
+    RECORD, DECIDE = 'Notification Record', 'decide'
+
+    def notify(self, users, kind, doctype, name, reason=None, state=None):
+        for user in sorted(set(users)):
+            key = f'{kind}|{doctype}|{name}|{user}'
+            if any(r['open_key'] == key for r in TABLES['Notification Record'].values()):
+                continue
+            record = f'NR-{len(TABLES["Notification Record"]) + 1}'
+            TABLES['Notification Record'][record] = {
+                'name': record, 'user': user, 'kind': kind, 'reason': reason, 'state': state or '',
+                'reference_doctype': doctype, 'reference_name': name, 'open_key': key}
+
+    def resolve(self, doctype, name, current_state=None):
+        for r in TABLES['Notification Record'].values():
+            if r['reference_name'] == name and r['open_key'] and (current_state is None or r['state'] != current_state):
+                r['open_key'] = None
+
+
 class AutoAccept(Rekey):
     """P217 (S10, Q26): a new phone started from its own fresh passkey sign-in is accepted at once after the server's
     face check, and its confirmers may undo it. These fail if it is accepted without a fresh sign-in, for a suspended
@@ -2003,6 +2077,111 @@ class AutoAccept(Rekey):
             patch.start()
             self.addCleanup(patch.stop)
         self.mock = mock
+        TABLES['Notification Record'] = {}
+        notices = FakeNotices()
+        self.notices = lambda: notices
+        for patch in (mock.patch.object(signup, '_notices', side_effect=lambda: (notices, notices)),
+                      mock.patch.object(signup, 'settle', side_effect=REAL_SETTLE)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def inbox(self, name, open_only=True):
+        return sorted((r for r in TABLES['Notification Record'].values() if r['reference_name'] == name
+                       and (r['open_key'] or not open_only)), key=lambda r: r['user'])
+
+    def test_every_recorded_confirmer_gets_one_inbox_item_the_admin_none_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        row = TABLES['Phone Sign-up Request'][name]
+        confirmers = sorted(signup.recorded_confirmers(row))
+        self.assertGreater(len(confirmers), 1, 'the project manager and the HR Head at least')
+        self.assertNotIn('admin@example.com', confirmers)
+        items = self.inbox(name)
+        self.assertEqual([r['user'] for r in items], confirmers, 'one each, nobody else, never the admin as such')
+        self.assertEqual({(r['kind'], r['reason'], r['state']) for r in items}, {('decide', 'verify', rules.APPROVED)})
+        self.assertFalse([r for r in TABLES['Notification Log'].values() if r.get('document_name') == name],
+                         'no bell notice any more')
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        SERVICE[0].key('new-key', 7)
+        NOW[0] += timedelta(minutes=1)
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.ENROLLED)
+        self.assertEqual(len(self.inbox(name)), len(confirmers), 'the enrolment leaves them open for the Undo')
+        signup.sweep()
+        self.assertEqual(len(self.inbox(name, open_only=False)), len(confirmers), 'no second item on a sweep')
+
+    def test_the_undo_closes_every_inbox_item_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        self.assertTrue(self.inbox(name))
+        self.undo(name)
+        self.assertEqual(self.inbox(name), [])
+
+    def test_the_end_of_the_undo_window_closes_them_once_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        SERVICE[0].key('new-key', 7)
+        NOW[0] += timedelta(minutes=1)
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.ENROLLED)
+        count = len(self.inbox(name))
+        NOW[0] += timedelta(hours=71)
+        signup.sweep()
+        self.assertEqual(len(self.inbox(name)), count, 'still open inside the window')
+        NOW[0] += timedelta(hours=2)
+        signup.sweep()
+        self.assertEqual(self.inbox(name), [])
+        self.assertEqual(signup.close_moved(), 0, 'a repeat sweep finds nothing to do')
+        self.assertEqual(len(self.inbox(name, open_only=False)), count, 'and makes no new item')
+
+    def test_an_admin_refusing_the_accepted_phone_closes_the_items_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        self.assertTrue(self.inbox(name))
+        as_user('admin@example.com')
+        signup.refuse_request(name, 'Not this person', version(name))
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.REFUSED)
+        self.assertEqual(self.inbox(name), [])
+
+    def test_approved_requests_that_cannot_be_undone_close_their_items_p230(self):
+        _, confirmed = self.passed()
+        self.notices().notify(['hrhead@example.com'], 'decide', signup.DOCTYPE, confirmed, state=rules.APPROVED)
+        self.confirm(confirmed)
+        self.assertEqual(TABLES['Phone Sign-up Request'][confirmed]['state'], rules.APPROVED)
+        self.assertEqual(self.inbox(confirmed), [], 'a re-key a person confirmed has no Undo window')
+        for state in (rules.APPROVED, rules.ENROLLED):
+            TABLES['Phone Sign-up Request']['PSU-FIRST']['state'] = state
+            self.notices().notify(['pm@example.com'], 'decide', signup.DOCTYPE, 'PSU-FIRST', state=rules.APPROVED)
+            signup.settle(signup.lock('PSU-FIRST'))
+            self.assertEqual(self.inbox('PSU-FIRST'), [], f'a first phone, {state}')
+
+    def test_the_sweep_closes_the_items_of_a_request_that_is_gone_and_one_failure_stops_nothing_p230(self):
+        answer, name = self.started()
+        self.face(answer)
+        self.notices().notify(['pm@example.com'], 'decide', signup.DOCTYPE, 'PSU-GONE', state=rules.APPROVED)
+        NOW[0] += timedelta(hours=73)
+        _, other = self.passed(install='install-2' + 'c' * 40)
+        broken = TABLES['Phone Sign-up Request'][other]
+        broken.update(state=rules.APPROVED, kind=rules.REKEY, rekey_undo_until=NOW[0] - timedelta(hours=1))
+        self.notices().notify(['pm@example.com'], 'decide', signup.DOCTYPE, other, state=rules.APPROVED)
+        real = signup.settle
+        with self.mock.patch.object(signup, 'settle',
+                                    side_effect=lambda doc: (_ for _ in ()).throw(RuntimeError('stopped'))
+                                    if doc.name == other else real(doc)):
+            self.assertEqual(signup.close_moved(), 2, 'the gone request and the ended window, not the broken one')
+        self.assertEqual((self.inbox('PSU-GONE'), self.inbox(name)), ([], []))
+        self.assertEqual(len(self.inbox(other)), 1, 'tried again at the next sweep')
+        self.assertEqual(signup.close_moved(), 1)
+        self.assertEqual(self.inbox(other), [])
+
+    def test_the_push_carries_no_name_p230(self):
+        from erpnext_drive_integrations.mobile_push import rules as push_rules
+        data = push_rules.message('token', 'decide', about='signup', mark='m-1')['message']['data']
+        self.assertFalse({'ravi', 'Ravi', 'Ravi Kumar', 'ravi@example.com'} & set(map(str, data.values())))
+        self.assertEqual(set(data), {'v', 'kind', 'about', 'mark'})
 
     def start(self, install=INSTALL, reason='new_phone', request_id=None):
         as_user('ravi@example.com')
@@ -2052,9 +2231,8 @@ class AutoAccept(Rekey):
         self.assertEqual((row['state'], row['rekey_confirmer_role'], row['rekey_confirmed_by']),
                          (rules.APPROVED, 'auto', None))
         self.assertEqual(row['rekey_undo_until'], NOW[0] + timedelta(hours=72))
-        moved = [r for r in TABLES['Notification Log'].values() if r.get('subject') == signup.MOVED]
-        self.assertEqual([r['for_user'] for r in moved], ['pm@example.com'])
-        self.assertNotIn('Ravi', signup.MOVED, 'S7: no name in a notice')
+        self.assertEqual([r['user'] for r in self.inbox(name)], sorted(signup.recorded_confirmers(row)),
+                         'P230: every recorded confirmer in the Inbox')
         self.assertIn(row['photo'], stored(), 'the straight photo is kept for the Undo window (P229: no File)')
         self.assertEqual(TABLES['File'], {})
         fake.session.user = 'Guest'
@@ -2648,6 +2826,39 @@ class SignInRecord(unittest.TestCase):
         fake.local.cloud_native_binding = {'browser': 'br-1', 'oidc_sid': 'oidc-1', 'signed_in': 100, 'created': 100}
         self.sql('UPDATE browsers SET revoked=1')
         self.assertIsNone(signup._sign_in(), "a token from a revoked browser's sign-in")
+
+
+class OnlyTheMoveIsApproved(unittest.TestCase):
+    """P230: the notification service never reminds a sign-up decision in the state Approved (`told_once`), because
+    only a move is one. This fails if any other code path could ask for such a decision: only `tell` and `tell_moved`
+    call the notification service, `tell_moved` is called once (after an accept at once, which sets Approved), and
+    `tell` runs only for waiting requests (checked at run time by every test above through the fake `tell`)."""
+
+    def test_only_tell_and_tell_moved_ask_for_decisions_and_the_move_only_after_an_accept(self):
+        import ast
+        root = Path(__file__).resolve().parents[1] / 'erpnext_drive_integrations'
+        callers = {}
+        for path in root.rglob('*.py'):
+            text = path.read_text(encoding='utf-8')
+            if 'Phone Sign-up Request' not in text and 'phone_app' not in str(path):
+                continue
+            tree = ast.parse(text)
+            for func in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+                for call in (c for c in ast.walk(func) if isinstance(c, ast.Call)):
+                    name = getattr(call.func, 'attr', None) or getattr(call.func, 'id', None)
+                    if name in ('notify', 'tell_moved'):
+                        callers.setdefault(name, set()).add(f'{path.name}:{func.name}')
+        from erpnext_drive_integrations.phone_app import number_check_rules
+        self.assertNotEqual(number_check_rules.DOCTYPE, signup.DOCTYPE, 'the number check notifies its own records')
+        self.assertEqual({c for c in callers['notify'] if not c.startswith('number_check.py:')},
+                         {'signup.py:tell', 'signup.py:tell_moved'})
+        self.assertEqual(callers['tell_moved'], {'signup.py:rekey_face'})
+        source = (root / 'phone_app' / 'signup.py').read_text(encoding='utf-8')
+        face = source.split('\ndef rekey_face(')[1].split('\ndef ')[0]
+        self.assertEqual(face.count('tell_moved('), 1)
+        self.assertRegex(face, r'if accepted:\n(?:\s+.*\n)*?\s+tell_moved\(', 'only in the accepted branch')
+        self.assertIn("rules.APP_STATE[rules.APPROVED] if accepted", face)
+        self.assertNotIn(rules.APPROVED, rules.OPEN)
 
 
 class Settings(unittest.TestCase):

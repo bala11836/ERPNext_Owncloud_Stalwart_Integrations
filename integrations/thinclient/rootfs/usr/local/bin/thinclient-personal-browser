@@ -1,0 +1,12 @@
+#!/bin/sh
+# The personal profile's browser (P236), inside its sandbox (thinclient-personal.service, user tcpersonal): a normal
+# Chromium window, tabs and the address bar, starting on the notice page. The profile is in the session's memory and
+# wiped when the personal session ends. TCPERSONAL_FLAGS: written by thinclient-profile-ctl (tcpersonal.flags).
+set -eu
+flags=${TCPERSONAL_FLAGS:---ozone-platform=wayland}
+mkdir -p "$HOME/.profile" "$HOME/Downloads"
+# shellcheck disable=SC2086  # the flags are checked words without spaces (tcpersonal.flags)
+exec /usr/bin/chromium \
+  $flags \
+  --user-data-dir="$HOME/.profile" \
+  file:///usr/share/thinclient/personal/start.html

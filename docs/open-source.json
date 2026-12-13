@@ -1326,7 +1326,7 @@
       ],
       "status": "adopted",
       "not_watched": "a Debian 13 package (1.10.1-2) from the thin-client image's pinned snapshot, not an image or a lock entry: its Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP; register THINCLIENT-10)",
-      "note": "thin clients (P219; chosen by the owner 11 December 2026): the kiosk's Wayland compositor in place of cage; the Desk and the Web app on two workspaces, the Web browser on a socket with a security context, no key bindings, no Xwayland. With swaybar (part of sway), swayidle 1.8.0-1 and swaybg 1.2.1-1 (both MIT, LICENSE files read 11 December 2026)"
+      "note": "thin clients (P219; chosen by the owner 11 December 2026): the kiosk's Wayland compositor in place of cage; the Desk and the Web app on one workspace (P231: the Web window floating below the Desk bar, swaybar no longer used), the Web browser on a socket with a security context, no key bindings, no Xwayland. With swaybar (part of sway), swayidle 1.8.0-1 and swaybg 1.2.1-1 (both MIT, LICENSE files read 11 December 2026)"
     },
     {
       "name": "labwc",
@@ -1454,7 +1454,18 @@
         "P221"
       ],
       "status": "evaluating",
-      "note": "thin clients (P221): GRUB's BIOS loader (i386-pc) on every stick, so old BIOS PCs start it; the Debian 13 package grub-pc-bin 2.12-9+deb13u4 from the build's snapshot, used only while the stick image is made (the UEFI way keeps Debian's signed grub)"
+      "note": "thin clients (P221): GRUB's BIOS loader (i386-pc) on every stick, so old BIOS PCs start it; the Debian 13 package grub-pc-bin 2.12-9+deb13u4 from the build's snapshot, used only while the stick image is made (since P223 the UEFI way starts systemd-boot; GRUB stays for BIOS PCs and, during a move by update, as the way back on UEFI PCs that started it)"
+    },
+    {
+      "name": "systemd-boot (Debian's signed build, systemd-boot-efi-amd64-signed)",
+      "repo": "https://github.com/systemd/systemd",
+      "licence": "LGPL-2.1-or-later (to verify from the Debian copyright file of systemd 257.13-1~deb13u1)",
+      "used_in": [
+        "thinclient",
+        "P223"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P223, owner 12 December 2026): the boot loader on UEFI PCs, started by Debian's Microsoft-signed shim as its second stage, in place of GRUB (four high GRUB advisories open in December 2026; systemd-boot reads only FAT and its own files). Debian 13 package systemd-boot-efi-amd64-signed 257.13-1~deb13u1 from the build's snapshot; relies on its Type #1 entries, boot counting and XBOOTLDR (register THINCLIENT-13). Alternative on record: GRUB (kept for BIOS PCs). Tracked through the Debian snapshot pin like shim and grub."
     },
     {
       "name": "dosfstools",
@@ -1545,6 +1556,28 @@
       "note": "thin clients (P166): the virtual machine that tries each image on the test VM before a PC gets it (testing only, not shipped)"
     },
     {
+      "name": "zxing-cpp",
+      "repo": "https://github.com/zxing-cpp/zxing-cpp",
+      "licence": "Apache-2.0 (LICENSE file on the default branch, read 13 December 2026; Debian copyright file of 2.3.0-4 to read from the built image)",
+      "used_in": [
+        "thinclient",
+        "P235"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P235): reads the company's enrolment QR code from a USB camera frame (ZXingReader) and draws the enrolment sheet's QR code on the signing computer (ZXingWriter); the Debian 13 package zxing-cpp-tools 2.3.0-4 from the image's snapshot. Chosen over ZBar (decision log, 13 December 2026); OSV for Debian 13: none open, 13 December 2026"
+    },
+    {
+      "name": "ZBar",
+      "repo": "https://github.com/mchehab/zbar",
+      "licence": "LGPL-2.1-or-later",
+      "used_in": [
+        "thinclient",
+        "P235"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P235): considered 13 December 2026 as the QR reader and set aside for zxing-cpp: its Debian tools pull in ImageMagick, and OSV lists five Debian entries for it"
+    },
+    {
       "name": "FusionPBX",
       "repo": "https://github.com/fusionpbx/fusionpbx",
       "licence": "MPL-1.1",
@@ -1622,6 +1655,40 @@
       ],
       "status": "evaluating",
       "note": "sign-in to the phone system's admin page through authentik, with its generic plugin (P167 trial); pinned commit, no licence file (MPL 1.1 file headers)"
+    },
+    {
+      "name": "StevenBlack/hosts",
+      "repo": "https://github.com/StevenBlack/hosts",
+      "licence": "MIT",
+      "used_in": [
+        "P236",
+        "thinclient"
+      ],
+      "status": "adopted",
+      "note": "the thin client's personal profile block list (adult, gambling, malware) at a pinned release; only its sources under MIT, CC BY 4.0 or CC BY-SA 4.0 (integrations/thinclient/blocklist-lock.json lists each file and licence); attribution in the image's block-list folder",
+      "watch": [
+        "StevenBlack/hosts"
+      ]
+    },
+    {
+      "name": "hagezi/dns-blocklists",
+      "repo": "https://github.com/hagezi/dns-blocklists",
+      "licence": "GPL-3.0",
+      "used_in": [
+        "P236"
+      ],
+      "status": "evaluating",
+      "note": "considered for the personal profile's block list (P236, 13 December 2026) and set aside: one maintainer"
+    },
+    {
+      "name": "blocklistproject/Lists",
+      "repo": "https://github.com/blocklistproject/Lists",
+      "licence": "Unlicense",
+      "used_in": [
+        "P236"
+      ],
+      "status": "evaluating",
+      "note": "considered for the personal profile's block list (P236, 13 December 2026) and set aside: archived"
     }
   ]
 }

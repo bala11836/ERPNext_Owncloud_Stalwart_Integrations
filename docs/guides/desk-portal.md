@@ -172,9 +172,10 @@ There is no full-screen button, no bell and no search box. Each application keep
 
 ## The Web app on thin clients (P219; owner, 10 December 2026)
 
-- **What a person sees:** on a thin client only, a **Web** button (a globe) at the end of the applications. Its menu
-  opens a separate browser window with the allowed government sites, lists the sites, and offers **Add a file from
-  Drive…**. Downloads from the sites are saved at once into Drive, Personal, Downloads. Signing out with a download not
+- **What a person sees:** on a thin client only, a **Web** button (a globe) at the end of the applications. It shows a
+  separate browser window with the allowed government sites below the Desk bar, like any other app (P231; owner,
+  12 December 2026); another app hides it with its pages kept. Pressed again while the window is in front, it opens a
+  menu with the sites and **Add a file from Drive…**. Downloads from the sites are saved at once into Drive, Personal, Downloads. Signing out with a download not
   saved yet first shows "Your downloads are not saved yet": Save (preselected), Delete (asked twice), Stay signed in.
 - **Not for other computers:** only a browser the thin client marked (`?thinclient=1`) shows the button or calls the
   thin client; Desk App Access (application Web) decides who sees it.

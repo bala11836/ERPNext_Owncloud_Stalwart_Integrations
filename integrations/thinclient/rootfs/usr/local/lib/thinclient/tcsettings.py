@@ -94,6 +94,21 @@ DEFAULTS = {
         'ports': [80, 443],          # the outside ports the Web browser may reach (443 also over UDP, for HTTP/3)
         'pdf_download': True,        # PDFs are downloaded (and saved to Drive), not opened in the browser
     },
+    # P236 (owner, 13 December 2026): the personal profile, a full and sealed browser in memory. Whether it is offered,
+    # to whom, when, its idle time and the extension lists are the company's admin settings in the ERP (Thin Client
+    # Profile Settings); these are only what this machine gives it. Left out of the signed file while they hold their
+    # defaults, so images built before P236 still take the file.
+    'personal': {
+        'memory_max_mb': 1500,       # the personal browser's memory ceiling, so it can never push the kiosk out
+        'session_mb': 1024,          # its folder in memory: profile, extensions, cache and downloads together
+        'ports': [80, 443],          # the outside ports it may reach (443 also over UDP, for HTTP/3)
+        # Addresses an extension may be installed from besides the Chrome Web Store (Chromium's ExtensionInstallSources
+        # patterns, https only): [] = the Web Store only.
+        'extension_sources': [],
+        # How long the start page waits for the ERP's answer on Personal before it goes on to Work (seconds; 0: no
+        # wait). A later answer still shows the choice while nobody has signed in (single update, 13 December 2026).
+        'offer_wait_seconds': 20,
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
@@ -103,8 +118,10 @@ LIMITS = {
     'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
     'web.ports': (1, 10), 'web.port': (1, 65535),
+    'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
+    'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
 }
-GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web')
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal')
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -112,6 +129,7 @@ SHA256 = re.compile(r'^[0-9a-f]{64}$')
 PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings and the logo in force
 START_PAGE = 'file://' + PAGES_DIR + '/start.html'
 TAILNET_RESERVED_PORTS = {41641}
+ENROL_PAGE = 'http://127.0.0.1:8769'          # P235: the enrolment page (thinclient-enrol serve; 8768 is P219's helper)
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
@@ -348,6 +366,7 @@ def check(raw, ignored=None):
     if s['boot_menu']['default'] not in MENU_DEFAULTS:
         errors.append('boot_menu.default: "thinclient" or "other"')
     errors.extend(web_errors(s))
+    errors.extend(personal_errors(s))
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -443,6 +462,29 @@ def web_errors(s):
     return errors
 
 
+EXTENSION_SOURCE = re.compile(r'^https://(\*\.)?[a-z0-9.-]{1,200}(/[A-Za-z0-9._~*/-]{0,200})?$')
+
+
+def personal_errors(s):
+    """P236: the personal profile's machine settings."""
+    errors, p = [], s['personal']
+    for key in ('memory_max_mb', 'session_mb', 'offer_wait_seconds'):
+        _int(errors, 'personal.' + key, p[key])
+    ports = p['ports']
+    low, high = LIMITS['personal.ports']
+    if not isinstance(ports, list) or not low <= len(ports) <= high or any(
+            isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= 65535 for x in ports) \
+            or len(set(ports)) != len(ports):
+        errors.append(f'personal.ports: {low} to {high} different port numbers from 1 to 65535')
+    sources = p['extension_sources']
+    low, high = LIMITS['personal.extension_sources']
+    if not isinstance(sources, list) or not low <= len(sources) <= high or any(
+            not isinstance(x, str) or not EXTENSION_SOURCE.match(x) for x in sources):
+        errors.append(f'personal.extension_sources: at most {high} https:// address patterns (Chromium\'s '
+                      'ExtensionInstallSources)')
+    return errors
+
+
 # ---------- what the settings become on the thin client ----------
 
 def chromium_flags(s, consent=True):
@@ -478,6 +520,9 @@ def chromium_policy(s, wifi=False, consent=True):
     if wifi:
         allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
     allow.append('http://127.0.0.1:8767')       # the administrator-approval page (thinclient-tailnet)
+    allow.append(ENROL_PAGE)                    # P235: the Universal Client's enrolment page (thinclient-enrol)
+    # P236: the start page's Work and Personal buttons open the helper's /choose, which goes on to the Desk.
+    allow.append('http://127.0.0.1:8768/choose')
     # Print preview and the PDF viewer are browser pages; blocking them breaks printing. An allowed entry wins over a
     # blocked one when it is the more specific (chrome://print over chrome://*).
     allow += KIOSK_BROWSER_PAGES + ['about:blank']
@@ -511,6 +556,9 @@ def chromium_policy(s, wifi=False, consent=True):
         'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
+        # P235: the enrolment page reads the QR code from a USB camera without asking; no other page gets the camera
+        # without the person's yes (the Desk's own camera use, if any, still asks).
+        'VideoCaptureAllowedUrls': [ENROL_PAGE],
         'DownloadDirectory': '${home}/Downloads',
         'PromptForDownloadLocation': False,
     }
@@ -615,6 +663,27 @@ def web_settings(s):
             **{k: w[k] for k in ('idle_minutes', 'save_seconds', 'handover_mb', 'memory_max_mb', 'ports')}}
 
 
+def company_hosts(s, settings_url=''):
+    """P236: every host name of the company the personal profile must never reach: the Desk, the allowed hosts
+    (sign-in, mail, Drive, chat), the sign-in gate's hosts, the private network's control server, the update server and
+    the settings server. Each covers its subdomains (the DNS filter and the policy match by suffix)."""
+    out = []
+    try:
+        out += desk_domains(s)
+    except (TypeError, ValueError, AttributeError):
+        pass
+    for url in (s.get('update_url'), (s.get('tailnet') or {}).get('login_server'), settings_url):
+        host = (urlsplit(url).hostname or '').lower() if isinstance(url, str) and url else ''
+        if host:
+            out.append(host)
+    return list(dict.fromkeys(h for h in out if h))
+
+
+def personal_settings(s):
+    """What the personal profile's root service reads (thinclient-profile-ctl)."""
+    return dict(s['personal'])
+
+
 def printers_conf(s):
     lines = ['# name|uri|description|location (from the signed settings; P166, P194)']
     for p in s['printers']:
@@ -638,6 +707,10 @@ def files(s, build=None):
         'etc/thinclient/desk-origin': ('{0.scheme}://{0.netloc}\n'.format(urlsplit(s['desk_url']))
                                        if s['desk_url'] else '', 'kiosk'),
         'etc/thinclient/browser-flags': (' '.join(shlex.quote(f) for f in chromium_flags(s)) + '\n', 'kiosk'),
+        # P231 (owner, 12 December 2026): with the Web app the Desk runs as an app window (the launcher's --app), which
+        # shows no browser bars when it is not full screen, so the Web window can float above it under the Desk bar.
+        # Without sites: '' (the kiosk exactly as before, one full-screen window).
+        'etc/thinclient/desk-window': ('app\n' if (s.get('web') or {}).get('sites') else '', 'kiosk'),
         'etc/chromium/policies/managed/thinclient.json':
             (json.dumps(chromium_policy(s, wifi=bool(build.get('wifi'))), indent=2) + '\n', 'kiosk'),
         'etc/thinclient/kiosk.env': (kiosk_env(s), 'kiosk'),
@@ -653,7 +726,8 @@ def files(s, build=None):
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
             {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
-             'seconds': s['start_screen']['seconds'], 'repeat': s['start_screen']['repeat']})
+             'seconds': s['start_screen']['seconds'], 'repeat': s['start_screen']['repeat'],
+             'offer_wait': s['personal']['offer_wait_seconds']})
             + ';\n', 'kiosk'),
         # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
@@ -672,6 +746,11 @@ def files(s, build=None):
             'web'),
         WEB_EXTENSION_DIR.lstrip('/') + '/sites.json': (json.dumps(
             {'hosts': web_hosts(s), 'tiles': WEB_TILES}) + '\n', 'web'),
+        # P236: the personal profile reads these at its next start (a running one keeps its settings).
+        'etc/thinclient-personal/personal.json': (json.dumps(personal_settings(s), indent=2) + '\n', 'personal'),
+        'etc/thinclient-personal/company-hosts': ('\n'.join(company_hosts(s)) + '\n', 'personal'),
+        'etc/systemd/system/thinclient-personal.service.d/memory.conf':
+            (f"[Service]\nMemoryMax={s['personal']['memory_max_mb']}M\nMemorySwapMax=0\n", 'personal'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

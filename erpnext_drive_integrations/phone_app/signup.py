@@ -179,10 +179,13 @@ def tell(users, doc):
 
 
 def settle(doc):
-    """The request left the state its Inbox items were made for: close them."""
+    """The request left the state its Inbox items were made for: close them. P230: while a new phone accepted at once
+    may still be undone, the items made at its accept (state Approved, `tell_moved`) stay open, also once it enrolled;
+    the Undo or the end of the window closes them."""
     notices, _ = _notices()
     if notices:
-        notices.resolve(DOCTYPE, doc.name, doc.state if doc.state in rules.OPEN else None)
+        current = doc.state if doc.state in rules.OPEN else rules.APPROVED if undo_open(doc) else None
+        notices.resolve(DOCTYPE, doc.name, current)
 
 
 PERSON_MAIL = {
@@ -429,8 +432,6 @@ def decode_photo(data):
 # `phone_app.patches.signup_photos_private` moved the older requests' File photos here.
 PHOTO_FOLDER = ('private', 'signup-photo')
 PHOTO_KEY = re.compile(r'su-[0-9a-f]{32}\.jpg')
-PHOTO_VIEWS_HOUR = 30        # photo views per person per hour (the stream and `detail` together)
-ORPHAN_HOURS = 1             # a stored photo no request names is deleted once this old (a newer one may be mid-save)
 
 
 def photo_file_name():
@@ -507,13 +508,14 @@ def photo_url(doc):
     return 'data:image/jpeg;base64,' + base64.b64encode(content).decode() if content else None
 
 
-def remove_orphans(older_than_hours=ORPHAN_HOURS):
+def remove_orphans(older_than_hours=None):
     """With the sweep: a stored photo no request names (a worker stopped between writing it and its commit, or after a
     commit before the file was removed) is deleted once it is old enough that no running save can still own it."""
     folder = frappe.get_site_path(*PHOTO_FOLDER)
     if not os.path.isdir(folder):
         return 0
-    cutoff = time.time() - older_than_hours * 3600
+    hours = older_than_hours or settings()['photo_orphan_hours']  # P232
+    cutoff = time.time() - hours * 3600
     removed = 0
     for key in os.listdir(folder):
         path = photo_path(key)
@@ -1027,6 +1029,11 @@ def sweep():
         remove_orphans()
     except Exception:  # noqa: BLE001 - the next sweep tries again
         log('Phone sign-up: stored photos no request names could not be removed')
+    try:
+        close_moved()
+    except Exception:  # noqa: BLE001 - tried again at the next sweep (reading the open items failed)
+        frappe.db.rollback()
+        log('Phone sign-up: the Inbox items of an ended Undo window could not be closed')
     return len(names) + len(left)
 
 
@@ -1100,9 +1107,10 @@ def view(doc, user, with_photo=False):
     out['link_handed'] = bool(doc.get('link_handed_at'))
     path = photo_path(doc.get('photo'))
     out['has_photo'] = may_see_photo(doc, out['actions']) and bool(path) and os.path.isfile(path)
-    if with_photo and out['has_photo'] and _on_key_phone() and _photo_view(doc, user):
+    if (with_photo and out['has_photo'] and _on_key_phone()
+            and _photo_view(doc, user, 'photo_detail_views_per_hour', strict=False)):
         # P229: kept in `detail` for the apps of today (a data URL), with the stream's own checks; `photo` streams it.
-        # Over the hourly count `photo` is left out (review point 4); the rest of the request still answers.
+        # Over the hourly count, or when the view cannot be logged, `photo` is left out; the rest still answers.
         out['photo'] = photo_url(doc)
     out['undo_until'] = str(doc.rekey_undo_until) if doc.get('rekey_undo_until') else None
     return out
@@ -1124,13 +1132,22 @@ def _on_key_phone():
     return presence.request_device() == presence_rules.PHONE
 
 
-def _photo_view(doc, user):
-    """Every view of a photo: counted per person and written in the Access Log, by a job (a GET does not commit).
-    False, and no view, once the person is over `PHOTO_VIEWS_HOUR` this hour."""
-    if not count('signup-photo', user, 3600, PHOTO_VIEWS_HOUR):
+def _photo_view(doc, user, limit='photo_views_per_hour', strict=True):
+    """Every view of a photo: counted per person under its own setting (the stream and `detail` apart, P232) and
+    written in the Access Log through Frappe's `make_access_log`, as the viewer (a deferred insert: the row appears
+    when the scheduler flushes the queue). False, and no view, once the person is over the count this hour. When the
+    log cannot be written, the stream fails closed (`strict`, the error goes up); `detail` (not strict) logs the error
+    without the call's values and leaves the photo out, so the request still opens."""
+    if not count('signup-' + limit, user, 3600, settings()[limit]):
         return False
-    frappe.enqueue('erpnext_drive_integrations.phone_app.signup.record_photo_view', queue='short',
-                   enqueue_after_commit=False, name=doc.name, viewer=user)
+    from frappe.core.doctype.access_log.access_log import make_access_log
+    try:
+        make_access_log(doctype=DOCTYPE, document=doc.name, method='phone_signup_photo', file_type='jpg')
+    except Exception:  # noqa: BLE001 - no photo without its log; see the docstring
+        if strict:
+            raise
+        log('Phone sign-up: a photo view could not be written in the Access Log')
+        return False
     return True
 
 
@@ -1139,12 +1156,6 @@ def _open_photo(doc, user):
     if not _photo_view(doc, user):
         refuse('Too many requests. Try again later.', 'rate_limited', _rate_error())
     return doc
-
-
-def record_photo_view(name, viewer):
-    """The job of a photo view: the Access Log, as the viewer (a job runs as the user who queued it)."""
-    from frappe.core.doctype.access_log.access_log import make_access_log
-    make_access_log(doctype=DOCTYPE, document=name, method='phone_signup_photo', file_type='jpg')
 
 
 def photo(name):
@@ -1909,7 +1920,7 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
     if accepted:
         supersede(doc)
         tell_person(doc, 'rekey_confirmed')
-        tell_moved(_first_confirmers(found), doc)
+        tell_moved(recorded_confirmers(doc), doc)
     elif found:
         tell(_first_confirmers(found), doc)
     else:
@@ -2149,9 +2160,6 @@ def _accept_at_once(doc, values):
     return True
 
 
-MOVED = 'A person on your team moved to a new phone: check it in the app'
-
-
 def undone_recently(doc, days):
     """Whether a new phone of this person was undone within `days` (S8): then the next one waits for the project
     manager."""
@@ -2162,17 +2170,44 @@ def undone_recently(doc, days):
 
 
 def tell_moved(users, doc):
-    """The confirmers hear that a person on their team moved to a new phone, with Undo in the app (a bell notice,
-    which their phone gets as a push). No name and no other data in the text (CLAUDE rule 6): the app shows the
-    request after the fingerprint."""
-    for user in users:
+    """P230 (owner, 12 December 2026): every recorded confirmer (project managers, line manager, HR Heads; never the
+    admin as such) gets the new phone in their Inbox, a decision (`decide`, reason `verify`) whose push carries no
+    name or other data (the phone writes the text; the app shows the request after the fingerprint), with Undo in
+    the app. It stays open for the Undo window (`settle`); the Undo or the window's end (`close_moved`) closes it."""
+    notices, notice_rules = _notices()
+    if not (notices and users):
+        return
+    try:
+        notices.notify(sorted(users), notice_rules.DECIDE, DOCTYPE, doc.name, reason='verify', state=doc.state)
+    except Exception:  # noqa: BLE001 - telling never fails the accept
+        quiet()
+        log('Phone re-key: a confirmer could not be told of a new phone')
+
+
+def close_moved():
+    """With the sweep (P230): the Inbox items of new phones whose Undo window ended are closed. Only requests that
+    still have an open item are read, so a repeat sweep finds nothing to do."""
+    notices, _ = _notices()
+    if not notices:
+        return 0
+    names = set(frappe.get_all(notices.RECORD, filters={'reference_doctype': DOCTYPE, 'open_key': ['is', 'set']},
+                               pluck='reference_name'))
+    closed = 0
+    for name in sorted(names):
         try:
-            frappe.get_doc(dict(doctype='Notification Log', for_user=user, type='Alert',
-                                subject=MOVED, document_type=DOCTYPE,
-                                document_name=doc.name)).insert(ignore_permissions=True)
-        except Exception:  # noqa: BLE001 - telling never fails the accept
-            quiet()
-            log('Phone re-key: a confirmer could not be told of a new phone')
+            if not frappe.db.exists(DOCTYPE, name):
+                notices.resolve(DOCTYPE, name, None)  # the request is gone: nothing waits on it
+                closed += 1
+            else:
+                doc = frappe.get_doc(DOCTYPE, name)
+                if doc.get('rekey_undo_until') and doc.state not in rules.OPEN and not undo_open(doc):
+                    settle(doc)
+                    closed += 1
+            frappe.db.commit()
+        except Exception:  # noqa: BLE001 - one request never stops the others; tried again at the next sweep
+            frappe.db.rollback()
+            log('Phone sign-up: the Inbox items of an ended Undo window could not be closed')
+    return closed
 
 
 def rekey_undo(name, reason):

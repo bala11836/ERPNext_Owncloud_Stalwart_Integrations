@@ -136,8 +136,10 @@ it takes two people besides the person.
    with their passkey (for example by QR from the old phone or a computer) and starts at once (`rekey_start`, at most
    `rekey_signin_minutes` after the sign-in). The cue and the two photos are as in 6, matched by the business system
    (never the phone). With a match at `rekey_auto_match_percent` and a sign-in that counts under
-   `rekey_auto_passkey`, the new phone is accepted without waiting: the person is told by mail, the project managers
-   in their bell. Otherwise it waits for the project manager as in 6 (`face_mismatch_review`). For `rekey_undo_hours`
+   `rekey_auto_passkey`, the new phone is accepted without waiting: the person is told by mail, and every recorded
+   confirmer (project managers, line manager, HR Heads; not the admin) gets it in their Inbox, with no name in the
+   push, until the Undo or the window's end (P230). A confirmer without the app gets one mail instead, with the link
+   to the sign-up check page and no personal data (the owner, 12 December 2026); nobody is reminded of a move. Otherwise it waits for the project manager as in 6 (`face_mismatch_review`). For `rekey_undo_hours`
    (72) those told can **Undo** it with a reason: every new key goes (also one enrolled a moment before), the person's
    sessions end in the ERP and at the sign-in service, and their send-only token; HR is told (and decides on any
    suspension). A key whose enrolment was already under way still gets removed: the ERP keeps looking until the
@@ -263,6 +265,9 @@ activity.
 | `rekey_signin_minutes` (owner only) | 10 | 1 to 30 |
 | `rekey_auto_passkey` (owner only; O5, the owner: both) | 2 (a synced passkey or a QR sign-in through the old phone, `amr` `hybrid`; an `amr` that shows no passkey, such as `pwd`, `otp` or none: the project manager) | 1 to 2 (1: only the QR sign-in) |
 | `rekey_auto_cooldown_days` (owner only) | 30 | 1 to 365 (after an Undo, the person's next new phone waits for the project manager) |
+| `photo_views_per_hour` (P232) | 30 | 5 to 300 (views of the sign-up photo stream per person in an hour) |
+| `photo_detail_views_per_hour` (P232) | 60 | 30 to 600 (photos in a request's details per person in an hour, counted apart from the stream) |
+| `photo_orphan_hours` (P232) | 1 | 1 to 24 (a stored photo no request names is deleted once this old) |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):
 `not_available`, `install_id_invalid`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`,

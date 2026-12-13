@@ -4,6 +4,45 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind a switch (batch S-D, #225, 13 December 2026)
+
+- **Decision (needs 4 and 5 of our post on #225; the phone app's gap list R17, R18):**
+  - **The photo of a rejected face capture** whose attendance exception is open is streamed by a new GET call
+    `attendance_exception_photo`, built exactly like `face_queue_photo` (S10) and the sign-up photo (P229, P232): on
+    the key phone only (`phone_only`), only to someone who may review that exception (`may_review`: for a rejection the
+    site's project manager, never the people it is about), only while the exception is not closed and the capture is
+    rejected (`not_allowed`), `no_photo` once the capture's copy is gone (the face queue's retention), `no-store`,
+    `nosniff`, inline, never a file address; counted under the face queue's admin setting `queue_photo_per_hour`
+    (Frappe counts this call apart); every view in the Access Log through Frappe's `make_access_log` as the viewer,
+    in the request (fails closed). A rejected entry's photo stays with `entry_photo`.
+  - **HR records the worked day from the phone** with `attendance_exception_record_day`, a signed decision
+    (`approve`, key phone, `revision`, `request_id`, reason, Activity Log): a new HR Attendance (Present or Half Day)
+    inserted and submitted as the signed-in person, so Frappe HR's own permissions and Attendance rules and our
+    `guards.validate_attendance` (the site's HR Exec or the HR Head while the rejection's exception is open, never a
+    project manager or the people it is about) decide; or a record HR already made, linked. The link follows the
+    review's rules (`checked_correction`); the exception's state stays for the project manager's review.
+    `attendance_exception_detail` answers `can_record_day`.
+  - **Behind an admin switch, off:** the owner decided on 1 December 2026 that HR records the day in its own
+    Attendance screen and nothing in the exception code creates attendance. So the new call works only while the
+    admin setting `exception_record_day_on_phone` (Phone App Settings, yes or no, **no** by default) is yes; while no
+    it is refused `record_day_off` and everything is as before. OWNER-AGENT: turning it on, and the statuses allowed
+    (Present, Half Day), are the owner's.
+  - **Not built: closing team entries still "Returned" from before 1 December** (need 6, R9). The entry has no
+    closed or expired state (Draft, Submitted, Returned, Approved, Pending Verification, Verified, Rejected), and the
+    owner's code keeps a returned entry correctable on purpose (`domain.may_correct`: "one returned before is still
+    corrected here, so nothing old breaks"). Setting them to Rejected would be a decision nobody made (and a
+    rejection opens an exception); deleting loses evidence. OWNER-AGENT: the owner chooses (a) leave them (the app
+    shows them as closed by HR), (b) a patch that sets them Rejected with a remark and no exception, or (c) a new
+    state.
+- **Why:** everything in the phone app (MD's rule); the photo is the evidence a reviewer needs and is already kept
+  for the retention days; recording the day by HR's own Attendance rules as the signed-in person adds no new right,
+  and the switch keeps the owner's 1 December decision in force until the owner changes it.
+- **Where:** [field attendance](guides/field-attendance.md) (exceptions); [device and presence](guides/device-and-presence.md)
+  (signed decisions); `erpnext_drive_integrations/custom_hr/attendance_exception.py` (`capture_photo`, `record_day`,
+  `may_record_day`), `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype, API.md and the
+  module README; tests `tests/test_custom_hr_exception.py`, `tests/test_presence_gates.py`,
+  `tests/test_custom_hr_app_settings.py`. AI-assisted by Claude Code.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

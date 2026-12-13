@@ -153,6 +153,19 @@ class FaceApprovalAndSignOut(unittest.TestCase):
         self.assertEqual([values[k] for k in self.KEYS], ['yes', 'yes'])
 
 
+class RecordDayOnPhone(unittest.TestCase):
+    # Batch S-D (R18): HR records an exception's worked day on the key phone only when the admin says yes.
+    def test_no_by_default_sent_to_the_phone_and_the_admins(self):
+        setting = a.BY_KEY['exception_record_day_on_phone']
+        self.assertEqual((setting.kind, setting.default, setting.owner_only, setting.phone),
+                         ('yes_no', 'no', False, True))
+        self.assertEqual(a.phone_values(a.resolve({}), {})['exception_record_day_on_phone'], 'no')
+        self.assertEqual(a.validate({'exception_record_day_on_phone': 'yes'}, owner=False)
+                         ['exception_record_day_on_phone'], 'yes')
+        with self.assertRaises(a.SettingError):
+            a.check(setting, 'maybe')
+
+
 class PhoneAnswer(unittest.TestCase):
     def test_the_answer_is_flat_with_the_face_numbers_under_their_own_names(self):
         out = a.phone_values(a.resolve({}), FACE)

@@ -81,6 +81,17 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   `apply_workflow`, on the version (required) and state the person saw, under a row lock, once per request ID
   (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `not_allowed`,
   `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
+- P238 (13 December 2026): the amount and currency of **every money document type** (`rules.AMOUNTS`, extended by
+  the admin's `approval_amounts`) and `money` (true for such a type, so the app knows a missing amount is missing);
+  `api.approval_document` (GET): the whole document (header, tables with their lines, attachments) as the person may
+  read it, numbers as exact decimal text; `api.approval_amend` (POST): a cancelled document amended into a new draft
+  as Frappe's Amend button does (key phone, signed, `version`, `reason`, `request_id`, Activity Log), only for the
+  types of `approval_amend_doctypes` and as the document type's own amend permission allows. Settings (Notification
+  Service Settings, checked on save by `approvals.check_settings`): `approval_amounts` (default: empty, the built-in
+  list; at most 100 lines `Document Type: amount_field, currency_field`, a business-app type, a Currency or Float
+  field) and `approval_amend_doctypes` (default: empty, Purchase Order, Purchase Invoice, Purchase Receipt, Material
+  Request, Stock Entry, Expense Claim, Employee Advance, Leave Application; `none` for no type; each a submittable
+  business-app type).
 - `entry_points` (through `override_whitelisted_methods` on Frappe's client, form, bulk and `run_doc_method` calls,
   and an auth hook on the REST, v2 `run_doc_method` and MCP routes, after the caller is signed in): where a person's
   own request names a document under an active workflow,

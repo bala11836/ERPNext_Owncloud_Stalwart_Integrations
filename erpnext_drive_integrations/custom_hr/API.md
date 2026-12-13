@@ -1011,7 +1011,8 @@ the list. `approval` takes `doctype` and `name` and answers one item. Each item:
 | `version` | the document's `modified`, to send back with the decision |
 | `sent_by` | `{user, name}`: who made the document |
 | `since` | since when it waits for this person (`null` when it does not wait for them) |
-| `amount`, `currency` | the amount as decimal text (`"12500.50"`) and its currency, **read from the document as it is now** (Payment Entry `paid_amount`; Purchase Order and Purchase Invoice `grand_total`; Expense Claim `total_claimed_amount`; the company's currency when the document has none); `null` for other types, and when the person may not read that field (field-level permissions) |
+| `amount`, `currency` | the amount as decimal text (`"12500.50"`, the field's own decimals) and its currency, **read from the document as it is now**: since 13 December 2026 (P238) for every money document type (Payment Entry `paid_amount`; Payment Request, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice, Delivery Note and Quotation `grand_total`; Journal Entry `total_debit`; Stock Entry `total_amount`; Expense Claim `total_claimed_amount`; Employee Advance `advance_amount`; plus the admin's lines in Notification Service Settings, `approval_amounts`); the company's currency when the document has none; `null` for other types, and when the person may not read that field (field-level permissions) |
+| `money` | (P238) true for a money document type: an `amount` of `null` then means it is missing (a field the person may not read, or one the type lacks), and the app does not decide on it |
 | `actions` | the workflow's actions this person may take now, in the workflow's order (`[]` on their own document) |
 | `own` | true when it is the person's own document |
 | `others` | `{user, name}` of the others it waits for; only for a person who may decide it themselves |
@@ -1047,6 +1048,57 @@ locked while it is decided, so a second approver waits for the first.
 
 Refusals carry only their own sentence: messages Frappe collected on the way are cleared, and ERPNext's sentence in
 `refused` is plain text.
+
+### `approval_document` (GET; P238, 13 December 2026)
+
+The whole document behind one approval, for the app's "Show the whole document" page. Takes `doctype` and `name`;
+the same documents as `approval` (refused the same: `not_allowed`, `no_workflow`, `own_screen`, `not_found`), read
+as the signed-in person with Frappe's own field-level read permissions applied to the header and the lines (a field
+they may not read is left out). Answers:
+
+| Field | Meaning |
+|:--|:--|
+| `doctype`, `name`, `title`, `state`, `docstatus` (0, 1, 2), `version` | as in `approval`; `version` is the `modified` to send back |
+| `amount`, `currency`, `money` | as in `approval` |
+| `amended_from` | the cancelled document this one amends, or `null` |
+| `fields` | the header: `[{field, label, type, value}]` in the form's order, only fields the printed form shows (not hidden, not "print hide", no layout or password fields) and only those with a value |
+| `tables` | each table (items, taxes, ...): `{field, label, type, columns: [{field, label, type}], rows: [{<field>: value}], more}`; a row leaves out its empty fields; at most 500 rows, `more` true when there are others |
+| `attachments` | `[{name, file_name, file_url, size, private}]`, oldest first; the app downloads `file_url` with its own sign-in (Frappe checks the person may read the file) |
+
+Values: Currency, Float and Percent as **exact decimal text** with the field's own decimals (`"62.50"`, `"1.500"`,
+`"-3.00"`); Check as `true`/`false`; Int as a whole number; everything else (links, dates, text) as text. A Currency
+field's currency is the answer's `currency`.
+
+### `approval_amend` (POST; P238, 13 December 2026)
+
+Puts a mistaken decision right from the phone: the document was cancelled through its workflow (`approval_decide`
+with the workflow's cancel action), and this call amends it into a new draft, as Frappe's **Amend** button does
+(`amended_from`, the next `-1` name, the fields Frappe does not copy left out, the workflow's first state). Never a
+delete. Takes `doctype`, `name` (the cancelled document), `version` (its `modified` as the person saw it; required),
+`reason` (at least 5 characters; the first 500 kept) and `request_id` (required). Like a decision it is made only on
+the key phone after the day's check-in and carries the phone key's signature (`X-Signed-Decision`, as
+`approval_decide`; the device, check-in and signature refusals are those of `approval_decide`). Who may amend
+follows the document type's own permissions (Frappe's **Amend** and **Create**); the amended draft belongs to the
+person who amended it, and neither they nor the first document's people may approve it (nobody decides their own
+document). Only the document types in Notification Service Settings, `approval_amend_doctypes` (default: Purchase
+Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
+Application; payments are left out). The reason is written in the Activity Log and as a comment on the new draft.
+
+Answers `code: done`, `doctype`, `name` (the new draft), `amended_from`, `state` (the workflow's first state) and
+`version` (the draft's). A repeat with the same `request_id` answers the first answer with `repeated: true`.
+
+| Code | When |
+|:--|:--|
+| `not_cancelled` | the document is not cancelled: cancel it through its workflow first |
+| `already_amended` | it was amended before; the answer's `amended` names that draft |
+| `amend_off` (403) | this document type is not amended from the phone (the admin's list) |
+| `not_allowed` (403) | the person may not amend or create this document type, or may not read the document |
+| `changed` (`TimestampMismatchError`) | the document changed since it was opened; also carries `now` |
+| `busy` (409) | someone else is acting on it at this moment |
+| `refused` | ERPNext refused the new draft; the sentence is ERPNext's own, as plain text |
+| `reason_needed`, `version_needed`, `request_id_needed` | the call came without them |
+| `request_id_mismatch` | this `request_id` was used for another document |
+| `no_workflow`, `own_screen`, `not_found` | as in `approval`: only the business apps' documents under a workflow |
 
 ### Attendance review (point 4.3), confirmed
 

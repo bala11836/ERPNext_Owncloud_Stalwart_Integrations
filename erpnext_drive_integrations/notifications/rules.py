@@ -289,17 +289,74 @@ def desk_path(doctype, name):
 # Other approvals in the app (P118; owner, 28 November 2026: "for other ERPNext approvals the app shows the actions
 # each workflow has"). The amount the app shows comes from the document as it is now, never from an alert: for the
 # document types below, from this field, in this currency field (the company's currency when the document has none).
-# A document type that is not listed shows no amount.
+# A document type that is not listed shows no amount. P238 (13 December 2026): every money document type of
+# ERPNext and Frappe HR by default; an admin adds types or changes their fields in Notification Service Settings
+# (`approval_amounts`, see `amounts`). A field the document type lacks gives no amount, never an error.
 AMOUNTS = {'Payment Entry': ('paid_amount', 'paid_from_account_currency'),
+           'Payment Request': ('grand_total', 'currency'),
+           'Journal Entry': ('total_debit', None),
            'Purchase Order': ('grand_total', 'currency'),
            'Purchase Invoice': ('grand_total', 'currency'),
-           'Expense Claim': ('total_claimed_amount', 'currency')}
+           'Purchase Receipt': ('grand_total', 'currency'),
+           'Supplier Quotation': ('grand_total', 'currency'),
+           'Sales Order': ('grand_total', 'currency'),
+           'Sales Invoice': ('grand_total', 'currency'),
+           'Delivery Note': ('grand_total', 'currency'),
+           'Quotation': ('grand_total', 'currency'),
+           'Stock Entry': ('total_amount', None),
+           'Expense Claim': ('total_claimed_amount', 'currency'),
+           'Employee Advance': ('advance_amount', 'currency')}
 APPROVALS_LIMIT = 100   # items in one answer of `approvals`; `more` says when there are others
+AMOUNT_LINES = 100      # lines an admin may write in `approval_amounts`
 
 
-def amount_field(doctype):
-    """(amount field, currency field) for the document type, or (None, None)."""
-    return AMOUNTS.get(doctype, (None, None))
+def amounts(text=None):
+    """The amount field of every money document type: the defaults (`AMOUNTS`) with the admin's lines
+    (`approval_amounts`) added or put in their place. One line per type: `Document Type: amount_field` or
+    `Document Type: amount_field, currency_field`; blank lines and lines starting with `#` are skipped. Raises
+    RuleError with a plain sentence for a line it cannot read; whether the fields exist is checked against the site
+    on save (`approvals.check_settings`)."""
+    found = dict(AMOUNTS)
+    lines = [line.strip() for line in str(text or '').splitlines()]
+    lines = [line for line in lines if line and not line.startswith('#')]
+    if len(lines) > AMOUNT_LINES:
+        raise RuleError(f'At most {AMOUNT_LINES} amount lines.')
+    for line in lines:
+        doctype, _, fields = line.partition(':')
+        names = [name.strip() for name in fields.split(',')]
+        if not doctype.strip() or len(names) > 2 or not names[0] or not all(_fieldname(n) for n in names if n):
+            raise RuleError(f'Write each amount line as "Document Type: amount_field, currency_field": {line[:80]}')
+        found[doctype.strip()] = (names[0], names[1] if len(names) == 2 and names[1] else None)
+    return found
+
+
+def _fieldname(name):
+    return name.isascii() and name.isidentifier() and name == name.lower()
+
+
+def amount_field(doctype, table=None):
+    """(amount field, currency field) for the document type, or (None, None); `table` is `amounts()`'s answer."""
+    return (AMOUNTS if table is None else table).get(doctype, (None, None))
+
+
+# P238: a cancelled document is amended from the phone only for these types by default; an admin changes the list in
+# Notification Service Settings (`approval_amend_doctypes`: one type per line; `none` for no type). Payments are left
+# out until the owner decides.
+AMEND_DOCTYPES = ('Purchase Order', 'Purchase Invoice', 'Purchase Receipt', 'Material Request', 'Stock Entry',
+                  'Expense Claim', 'Employee Advance', 'Leave Application')
+AMEND_REASON = (5, 500)   # an amendment's reason: at least this many characters, at most this many kept
+DOCUMENT_ROWS = 500       # lines of one table sent by `approval_document`; `more` says when there are others
+
+
+def amend_doctypes(text=None):
+    """The document types amended from the phone: the admin's list, the default when blank, none for `none`."""
+    lines = [line.strip() for line in str(text or '').splitlines()]
+    lines = [line for line in lines if line and not line.startswith('#')]
+    if not lines:
+        return AMEND_DOCTYPES
+    if [line.lower() for line in lines] == ['none']:
+        return ()
+    return tuple(dict.fromkeys(lines))
 
 
 def amount_text(value, precision=2):

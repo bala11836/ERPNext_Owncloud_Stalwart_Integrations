@@ -4,6 +4,51 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Approvals: every amount, the whole document, and amend from the phone (P238, #225, 13 December 2026)
+
+Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner confirms or renumbers it.
+
+- **Why (the app's need 7 on #225, 13 December 2026):** the phone app refused petty cash, store and other money
+  documents because `approval` sent an amount only for four document types; an approver could not read the lines of
+  what they approve; and a mistaken decision could only be put right on a computer.
+- **Decision:**
+  - **Every money document type sends `amount` and `currency`** from the document as it is now, as exact decimal
+    text with the field's own decimals. Default list in one place (`rules.AMOUNTS`): Payment Entry, Payment Request,
+    Journal Entry, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice,
+    Delivery Note, Quotation, Stock Entry, Expense Claim, Employee Advance. **An admin extends it** in Notification
+    Service Settings, `approval_amounts` (one `Document Type: amount_field, currency_field` per line, at most 100;
+    checked on save: a business-app type, a Currency or Float field, a currency field that exists; a stored line
+    that cannot be read is logged and the defaults apply). Each item also says `money`, so the app can tell "no
+    amount expected" from "amount missing" (a field the approver may not read: they cannot judge it on the web
+    either, and the phone does not let them decide).
+  - **The whole document** (`approval_document`): the header fields the printed form shows, every table with its
+    lines (at most 500 per table, then `more`) and the attachments, for the same documents as `approval`, read as
+    the signed-in person with Frappe's field-level read permissions. A call of our own rather than Frappe's
+    `frappe.client.get`, because the standard answer carries numbers as floating-point JSON, while money must reach
+    the app as exact decimal text, and needs a second call for the attachments.
+  - **A mistaken decision is put right by cancel and amend, never by delete** (`approval_amend`): the document is
+    cancelled through its workflow (`approval_decide`), then amended into a new draft as Frappe's Amend button does,
+    as the person (Frappe's Amend and Create permissions decide who), on the key phone after the day's check-in,
+    signed like a decision, on the version seen, with a reason (Activity Log and a comment on the draft) and a
+    request ID. One amendment per cancelled document. Only the types in `approval_amend_doctypes` (default: Purchase
+    Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
+    Application; `none` turns it off). **Payments (Payment Entry, Journal Entry, Payment Request) are left out by
+    default** until the owner decides.
+  - **For the owner to decide (OWNER-AGENT):** the default amount fields (Stock Entry `total_amount` is empty for
+    Manufacture and Repack, so such entries show no amount; Journal Entry `total_debit`); whether payments may be
+    amended from the phone; the default amend list; whether the whole-document view should leave out "print hide"
+    fields as it does now.
+- **Replaces:** an amount only for Payment Entry, Purchase Order, Purchase Invoice and Expense Claim (P118, 28 November
+  2026).
+- **Alternatives set aside:** the standard document API for the page (floats for money, two calls); undoing a
+  decision (Frappe has no undo of a submitted document; cancel and amend is its rule).
+- **Where:** guide `docs/guides/notifications-and-phone-alerts.md` (rules, settings, code); SOP
+  `docs/sop/workflow-approvals.md` (step 10); `erpnext_drive_integrations/notifications/approvals.py` (`document`,
+  `amend_once`, `check_settings`, `amount_table`), `notifications/rules.py` (`AMOUNTS`, `amounts`, `AMEND_DOCTYPES`,
+  `amend_doctypes`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
+  `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
+  tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
+
 ### The sign-up photo's limits are admin settings; `detail` has its own count (P232, 12 December 2026)
 
 Numbered P231 in pull request #350 at first; renumbered P232 by the owner (P231 was taken).

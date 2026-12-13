@@ -933,6 +933,20 @@ Made against: v16.60.2 (`2df0425`).
   repeat with the same request ID answers the first answer with `repeated`; after the first migrate, the log lists
   the transitions ticked "Sends for approval" and HR Settings shows both "prevent self approval" boxes ticked, and
   unticking one is refused.
+- **P238 (13 December 2026) also relies on:** `Document.apply_fieldlevel_read_permissions` (blanks what the person
+  may not read, in the header and the table rows, as `frappe.client.get` does), `frappe.get_meta(...).fields` with
+  `hidden`, `print_hide`, `fieldtype`, `options`, `label`, `Document.precision` on table rows, the `File` record's
+  `attached_to_doctype` / `attached_to_name` / `file_url` / `is_private` / `is_folder`; for the amend:
+  `frappe.copy_doc(doc, ignore_no_copy=False)` leaving out `no_copy` fields, `amended_from` naming the draft
+  `<name>-1` (Frappe's `_get_amended_name`), the workflow's first state set by `validate_workflow` on a draft without
+  a state, `frappe.has_permission(doctype, 'amend', doc)` and `'create'`, `Document.add_comment`, and the Activity Log
+  doctype's `reference_doctype` / `reference_name`. **Upgrade: re-check** on the test site: `approval_document` of a
+  Purchase Order with a field at a higher permission level leaves that field out in the header and the lines, and
+  numbers come as decimal text; cancel a Purchase Order through its workflow, then `approval_amend` makes `<name>-1`
+  in the workflow's first state with `amended_from` set and a comment, the Activity Log has the row, and a second
+  amend answers `already_amended`. **Loud** if a name moves (the call fails); **silent** if `copy_doc` starts copying
+  `no_copy` fields (the draft would carry the old workflow state: the explicit clear of the state field covers that
+  one field).
 - **Tests:** `tests/test_app_approvals.py`, `tests/test_notification_service.py` (offline; Frappe's side only on the
   test site).
 

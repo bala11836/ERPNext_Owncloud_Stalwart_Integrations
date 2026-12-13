@@ -783,7 +783,7 @@ const els={};const mk=id=>({id,hidden:false,style:{},children:[],textContent:'',
 const $=id=>els[id]||null;
 els['ph-tc-data']={textContent:JSON.stringify({user:'ann@example.com',csrf:'tok'})};
 globalThis.document={createElement:t=>{const e=mk(t);return e;},body:{append(e){els[e.id]=e;}}};
-globalThis.window={thinclientWebToken:'T0'};
+globalThis.window={thinclientWebToken:'T0'};const listeners={};globalThis.addEventListener=(t,f)=>{listeners[t]=f;};
 globalThis.setTimeout=(f,ms)=>{if(ms===1500)f();return 1;};globalThis.clearTimeout=()=>{};
 globalThis.fetch=async(url,init)=>{init=init||{};const body=init.body?JSON.parse(init.body):undefined;calls.push([url.replace('http://127.0.0.1:8768',''),body,init.headers||{}]);
  const reply=(status,data)=>({ok:status<300,status,json:async()=>data});
@@ -806,6 +806,8 @@ out.refused=await run(Object.assign({},st,{chosen:'personal'}),{ok:false,error:'
 ticketAnswer={ok:true,ticket:'TK'};els['ph-tc-note'].children[1].onclick();for(let i=0;i<20;i++)await settle();out.afterContinue=calls.map(c=>c[0].replace(/^\/api\/method\/erpnext_drive_integrations\.thinclient_sessions\.api\./,'api.'));
 out.old=await run({available:false},{ok:true,ticket:'TK'});
 const w=await run(st,{ok:true,ticket:'TK'});signoutEnds[0]();await settle();out.signout=calls.slice(-1).map(c=>[c[0],c[1]]);
+delete window.thinclientWebToken;const late=run(st,{ok:true,ticket:'TK'});await settle();out.lateBefore=calls.length;
+window.thinclientWebToken='T1';listeners['thinclient-web-token']();const l=await late;out.late=l.calls.map(c=>c[0]);out.lateHeader=l.headers[0];
 console.log(JSON.stringify(out));})();
 """
 
@@ -850,6 +852,10 @@ class DeskPage(unittest.TestCase):
         self.assertEqual(out['afterContinue'][-2:], ['api.ticket', '/session/begin'])
         self.assertEqual(out['old']['calls'], [['/session/status', None]])   # an older image: nothing more
         self.assertEqual(out['signout'], [['/session/end', {'reason': 'sign-out'}]])
+        # the extension hands the token a moment after the page loads: the first call waits for it
+        self.assertEqual(out['lateBefore'], 0)
+        self.assertEqual(out['late'], ['/session/status', 'api.ticket', '/session/begin'])
+        self.assertEqual(out['lateHeader'], {'X-Thinclient-Web-Token': 'T1'})
 
 
 class Page(unittest.TestCase):

@@ -2,7 +2,7 @@
 # Make the USB stick image inside a pinned Debian container (P166), so the build host only needs Docker.
 #
 #   sudo ./stick_in_container.sh --out DIR --version VERSION [--slot-mb N] [--wifi-name NAME] [--authkey-file FILE]
-#                                [--menu-seconds N] [--install-mb N] [--signed-list DIR] [--pmbr-active]
+#                                [--menu-seconds N] [--install-mb N] [--signed-list DIR] [--pmbr-active] [--xz]
 #
 # The stick image is the one download (P218, owner 10 December 2026): it carries the install bundle for Windows and
 # Linux PCs on its TC_INSTALL partition (build_stick.sh runs build_desktop.sh inside the same container).
@@ -22,6 +22,7 @@ while [ $# -gt 0 ]; do
     --authkey-file) key=$(readlink -f "$2"); rest+=(--authkey-file /key); shift 2 ;;
     --signed-list) list=$(readlink -f "$2"); rest+=(--signed-list /list); shift 2 ;;
     --pmbr-active) rest+=(--pmbr-active); shift ;;
+    --xz) rest+=(--xz); shift ;;   # P237: also stick.img.xz (always with --signed-list)
     *) die "unknown argument $1" ;;
   esac
 done
@@ -35,5 +36,5 @@ docker run --rm --network host -e TC_TOOLS_MIRROR="$mirror" "${mounts[@]}" "$IMA
     echo "deb [check-valid-until=no] $TC_TOOLS_MIRROR trixie main" > /etc/apt/sources.list
     apt-get -q update >/dev/null
     apt-get -q install -y --no-install-recommends gdisk dosfstools mtools e2fsprogs shim-signed systemd-boot-efi-amd64-signed \
-      grub-common grub-pc-bin python3-minimal ca-certificates >/dev/null
+      grub-common grub-pc-bin python3-minimal xz-utils ca-certificates >/dev/null
     /module/build_stick.sh --out /out --version "'"$version"'" "$@"' _ "${rest[@]}"

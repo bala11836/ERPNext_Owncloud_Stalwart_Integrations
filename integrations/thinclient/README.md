@@ -236,6 +236,15 @@ pulling it stops the thin client. The state file (grubenv) says which slot is go
 sets a trial with two tries, and the loader falls back to the good slot when the trial slot did not report success
 (systemd-boot by its own boot counting, grub on BIOS PCs by the state file's tries).
 
+**Shipped compressed (P237, owner, 13 December 2026: "stop the download and do it now / should've done it long ago").**
+`stick.img` is 6.7 GB but about 1.5 GB of data. A release stick (`--signed-list`), or any stick with `--xz`, is also
+written as `stick.img.xz` by `stick_xz.py compress` (xz preset 6, multi-threaded, 64 MiB blocks, at most a quarter of
+the memory), kept only when it unpacks to `stick.img.sha256`, with `stick.img.xz.sha256` for the download. Write it
+with balenaEtcher or Rufus (both take the `.xz`), or on Linux `sudo python3 stick_xz.py write stick.img.xz /dev/sdX`
+(refuses a disk that is not removable, mounted, read-only or too small; asks for the path; reads the stick back).
+`stick_xz.py verify stick.img.xz` checks a download; `qemu_stick_test.sh --image .../stick.img.xz` starts a virtual stick
+written from it.
+
 **systemd-boot on UEFI PCs (P223, owner, 12 December 2026).** Debian's signed systemd-boot is shim's second stage on
 UEFI PCs instead of grub (four high grub advisories were open in December 2026; systemd-boot reads only FAT and its own
 files). `thinclient-stick` writes its menu (`loader/entries/`, `loader/loader.conf`) from the state file whenever the

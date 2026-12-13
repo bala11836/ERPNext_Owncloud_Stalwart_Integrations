@@ -71,13 +71,15 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   administrator starts any thin client's stick holding Space (Shift on an old BIOS PC), or chooses the office
   desktop's own menu line, and picks "Make a new stick". The screen shows the version and its image check, asks to
   plug in a USB stick of 8 GB or more, lists the disks with the reason any is refused, and writes the chosen stick
-  after ERASE is typed. The new stick asks for its own approval code at its first start (SOP "Make a new stick").
+  after ERASE is typed. At its first start the new stick shows its own approval code; a Universal Client shows its
+  enrolment page first (SOP "Make a new stick").
 - **An old PC turned into a thin client only** (P233, owner 13 December 2026): an operator backs up what the PC's last
   user still needs, starts the PC from a stick holding Space (Shift on an old BIOS PC) and picks "Erase this PC and
   install the thin client only". The screen lists the PC's internal disks only (model, size, partition table, the
   systems and partitions on each), asks for the disk, quick or full erase and ERASE typed; it erases that disk and
   writes the thin client onto it; on a UEFI PC it puts the disk's boot entry first. The stick is taken out before the
-  restart, and the PC then starts from its own disk and shows its own approval code (SOP
+  restart, and the PC then starts from its own disk and shows its own approval code, a Universal Client its enrolment
+  page first (SOP
   [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md)).
 - **A PC that already has the thin client** (P218, owner 11 December 2026): the same three ways (the stick started
   with Space held, `install.cmd` in Windows, `linux/install-thinclient.sh` in Linux) show one screen, "Installed: <version> ·
@@ -281,7 +283,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
       system, TC_B empty, TC_DATA with an empty Wi-Fi name, TC_VAULT zeroed, TC_INSTALL, TC_BIOS and the start code in
       the protective MBR; 2560 MB slots): the system and its signed list from the running slot, the boot files from
       the slot's `boot.tar`, the install drive from its `install.tar`. Never copied: the vault, TC_DATA, saved Wi-Fi,
-      the private-network key, settings. So it starts "verified" and shows its own approval code, like a stick written
+      the private-network key, settings, the enrolment. So it starts "verified" and shows its own approval code (a
+      Universal Client its enrolment page first), like a stick written
       from the image. Why not a copy of the disk: a used stick carries its identity, and a copy would be a second
       device with the same one (on a PC without TPM 2.0, it could join as the original).
     - **A release stick makes a release stick** (P221 with P226, found when both were tested as one update,
@@ -350,7 +353,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
       the same layout (TC_EFI, TC_A with the system and its signed list, TC_B, TC_DATA with an empty Wi-Fi name,
       TC_VAULT zeroed, TC_INSTALL with the install bundle, TC_BIOS with GRUB's BIOS loader, the start code in the
       protective MBR), the release-stick marks when the stick is a release stick, and the read-back. Nothing of the
-      stick's identity or saved state is written: the PC shows its own approval code at its first start. TC_INSTALL is
+      stick's identity or saved state is written: the PC shows its own approval code at its first start (a Universal
+      Client its enrolment page first; the screen says which, from `build.json`). TC_INSTALL is
       kept (it is not needed on a PC's own disk) so that the disk is laid out exactly as a stick: every update path
       (the slots, the fall-back, the resumed download, the boot files, systemd-boot on UEFI and GRUB on BIOS, the seal)
       runs unchanged, and the TC_INSTALL refresh never has to add a partition.

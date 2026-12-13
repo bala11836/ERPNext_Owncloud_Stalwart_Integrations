@@ -7,6 +7,7 @@ import importlib.util
 import io
 import os
 import re
+import json
 import shutil
 import stat
 import sys
@@ -397,3 +398,35 @@ class TheRestart(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WhatComesNext(unittest.TestCase):
+    """The screens say what the new stick or disk shows at its first start (single update, 13 December 2026): nothing
+    of this machine's enrolment is written, so a Universal Client shows its enrolment page first, then its approval
+    code; an image built for one company shows its approval code."""
+
+    def test_the_text_follows_the_kind_of_image(self):
+        mod = load('boot=live tc_mode=makestick systemd.unit=thinclient-install.target\n')
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        build = folder / 'build.json'
+        for body, want in (({'universal': True}, True), ({'version': 'v1'}, False), (None, False)):
+            if body is None:
+                build.unlink(missing_ok=True)
+            else:
+                build.write_text(json.dumps(body), encoding='utf-8')
+            self.assertEqual(mod.universal(str(build)), want)
+        build.write_text('not json', encoding='utf-8')
+        self.assertFalse(mod.universal(str(build)))
+        text = mod.first_start_text('the PC', True)
+        self.assertIn('the enrolment page', text)
+        self.assertLess(text.index('enrolment page'), text.index('approval code'))
+        self.assertEqual(mod.first_start_text('it', False), 'At its first start it shows its own approval code.')
+
+    def test_the_erase_and_make_stick_screens_use_it(self):
+        for name, uses in (('thinclient-erase-install', 2), ('thinclient-make-stick', 2)):
+            text = (SBIN / name).read_text(encoding='utf-8')
+            self.assertEqual(text.count('first_start_text('), uses + (1 if name == 'thinclient-make-stick' else 0),
+                             name)
+            self.assertNotIn("asks for its own approval code at its first start.')", text)
+            self.assertNotIn("say('At its first start it shows its own approval code.')", text)

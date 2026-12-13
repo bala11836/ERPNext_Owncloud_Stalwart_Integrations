@@ -11,7 +11,8 @@ whole internal disk is erased and a fresh, unapproved thin client is written ont
 thinclient-make-stick's writer (P226): GPT, TC_EFI, slots TC_A and TC_B, TC_DATA, TC_VAULT, TC_INSTALL and TC_BIOS with
 GRUB's BIOS loader and the start code in the protective MBR. So the disk starts the UEFI way (shim, systemd-boot) and the
 BIOS way (GRUB), and updates, their fall-back, the boot files and the seal work on it exactly as on a stick. Nothing of
-the stick's identity or saved state is written: the PC shows its own approval code at its first start.
+the stick's identity or saved state is written: at its first start the PC shows its enrolment page and then its own
+approval code (a Universal Client), or its own approval code (an image built for one company).
 
 The screen:
   1. lists each internal disk with its model, size, partition table and what is on it (each partition's label, file
@@ -510,7 +511,7 @@ def main():
                     'partition names). That disk is not offered.')
             say('Everything on the disk you choose is erased: Windows or Linux, programs, files. Back it up first.')
             say('Written: a fresh thin client of this version. Never written: the stick\'s approval, private-network '
-                'identity, saved Wi-Fi or settings. The PC asks for its own approval code at its first start.')
+                'identity, saved Wi-Fi, settings or enrolment. ' + ms.first_start_text('the PC', ms.universal()))
             need = ms.total_mb(info['install_mb']) * ms.MIB
             dev = choose_disk(block_devices(), sources, need)
             if dev is None:
@@ -549,7 +550,7 @@ def main():
             say()
             say(f'The thin client is on this PC\'s disk: version {info["version"]}, image check on it: {line}.')
             say(f'Boot: {entry}.')
-            say('At its first start it shows its own approval code.')
+            say(ms.first_start_text('it', ms.universal()))
             if not wait_for_stick_out(src['disk']):
                 say('The stick was not taken out.')
                 return 2

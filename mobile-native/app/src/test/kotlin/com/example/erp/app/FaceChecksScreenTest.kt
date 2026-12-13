@@ -236,14 +236,15 @@ class FaceChecksScreenTest {
     }
 
     @Test
-    fun aPhotoWithAFaceMatch_isNotApprovedHereUntilThePhotoCanBeShown_andThePhotoIsOnlyNamed() {
+    fun aPhotoWithAFaceMatch_withTheSwitchOff_isOnlyRejected_andThePhotoIsNotAsked() {
         // B69 off (the default): approving stays off on the phone.
         show()
         tap("Taken by Sam Supervisor")
         shown("Taken without signal.")
         shown("Place measured to within about 12 m.")
         shown("Note: Two faces in the photo.")
-        shown(FaceQueue.OPEN_ON_WEB)
+        absent(FaceQueue.SEE_PHOTO)
+        absent("web")
         shown("Face match: Worker Two.")
         shown(FaceQueue.APPROVE_OFF)
         absent("Yes, it is")
@@ -257,11 +258,14 @@ class FaceChecksScreenTest {
     }
 
     @Test
-    fun withTheAdminsSwitchOn_theFaceMatchIsApprovedOnThePhone_underThePhotoNote() {
+    fun withTheAdminsSwitchOn_anOlderRowsPhotoIsStreamed_thenTheFaceMatchIsApprovedOnThePhone() {
         show(approveOnPhone = true)
         tap("Taken by Sam Supervisor")
-        shown(FaceQueue.CHECK_PHOTO_FIRST)
+        shown(FaceQueue.PHOTO_FIRST)
         absent(FaceQueue.APPROVE_OFF)
+        absent("web")
+        tap(FaceQueue.SEE_PHOTO)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of this team photo")).fetchSemanticsNodes().isNotEmpty() }
         tap("Yes, it is Worker Two")
         shown("Saved. Worker Two is marked present for this shift.")
         val one = sent.single()
@@ -275,7 +279,7 @@ class FaceChecksScreenTest {
         tap("Taken by Sam Supervisor")
         shown(FaceQueue.APPROVE_OFF)
         absent("Yes, it is")
-        absent(FaceQueue.CHECK_PHOTO_FIRST)
+        absent(FaceQueue.SEE_PHOTO)
         shown("Reject")
         assertEquals(0, sent.size)
     }
@@ -285,6 +289,8 @@ class FaceChecksScreenTest {
         answers += Reply.Answer(403, fields = mapOf("code" to FaceQueue.APPROVE_OFF_CODE))
         show(approveOnPhone = true)
         tap("Taken by Sam Supervisor")
+        tap(FaceQueue.SEE_PHOTO)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of this team photo")).fetchSemanticsNodes().isNotEmpty() }
         tap("Yes, it is Worker Two")
         shown(FaceQueue.APPROVE_OFF)
         assertEquals("sent once, never again", 1, sent.size)
@@ -315,7 +321,7 @@ class FaceChecksScreenTest {
         tap("Taken by Eve Engineer")
         shown(FaceQueue.NO_MATCH)
         absent("Yes, it is")
-        absent(FaceQueue.OPEN_ON_WEB)
+        absent("web")
         reason("Nobody of ours.")
         tap("Reject")
         shown(FaceQueue.REJECTED)
@@ -508,14 +514,14 @@ class FaceChecksScreenTest {
     fun theFramePassesTheAdminsApproveSwitch_off() {
         throughTheFrame(AppSettings.DEFAULTS)
         shown(FaceQueue.APPROVE_OFF)
-        absent(FaceQueue.CHECK_PHOTO_FIRST)
+        absent(FaceQueue.SEE_PHOTO)
         absent("Yes, it is")
     }
 
     @Test
     fun theFramePassesTheAdminsApproveSwitch_on() {
         throughTheFrame(AppSettings.DEFAULTS.with(AppSettings.FACE_APPROVE_ON_PHONE, true)!!)
-        shown(FaceQueue.CHECK_PHOTO_FIRST)
+        shown(FaceQueue.PHOTO_FIRST)
         absent(FaceQueue.APPROVE_OFF)
         shown("Yes, it is Worker Two")
     }
@@ -527,8 +533,7 @@ class FaceChecksScreenTest {
         show(approveOnPhone = true)
         tap("Taken by Sam Supervisor")
         shown(FaceQueue.PHOTO_FIRST)
-        absent(FaceQueue.CHECK_PHOTO_FIRST)
-        absent(FaceQueue.OPEN_ON_WEB)
+        absent("web")
         tap("Yes, it is Worker Two")
         compose.waitForIdle()
         assertEquals("not enabled before the photo: nothing sent", 0, sent.size)

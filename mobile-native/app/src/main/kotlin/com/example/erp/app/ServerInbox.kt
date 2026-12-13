@@ -31,6 +31,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.PendingTeamRequest
 import com.example.erp.core.Lead
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
@@ -50,6 +51,7 @@ import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
 import com.example.erp.core.Zones
 import com.example.erp.core.SignedDecision
+import com.example.erp.core.TeamDecisions
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -98,11 +100,29 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
      * rest could. The bar's number is this list's size (walk R2).
      */
     fun list(): Pair<List<WaitingItem>?, Boolean> {
-        val items = waiting()
+        val read = waiting()
         // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
-        val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        val hr = if (read != null && read.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        // R8 (T3): `waiting` does not list team requests: those this person decides are added; unreadable, the whole
+        // list is unreadable (W1: never shorter).
+        val team = read?.let { teamRequests() }
+        val items = read?.let { r -> team?.let { TeamDecisions.merge(r, TeamDecisions.waiting(it)) } }
         return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
+
+    /**
+     * R8 (T1, T2): the team requests waiting that this person may see (`team_requests`, Pending); null when they could not
+     * be read. A server without the call (404): none.
+     */
+    fun teamRequests(): List<PendingTeamRequest>? {
+        val reply = reader.call(TeamDecisions.LIST, emptyMap(), UUID.randomUUID().toString())
+        if (reply is Reply.Answer && reply.status == 404) return emptyList()
+        return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { TeamDecisions.rows(ServerAttendance.nested(it["value"])) }
+    }
+
+    /** R8 (T6): one team request decision (signed, SD1), and the refusal's `code` when the server gave one. */
+    fun teamDecide(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =
+        saver.save(id, "Team request", TeamDecisions.DECIDE, args) to codes.take(id)
 
     /**
      * PP1 (P183): the approvals pressed on a computer and sent to this phone; null when the answer could not be read.
@@ -176,7 +196,7 @@ internal object InboxIds {
 }
 
 @Composable
-private fun InboxPage(content: @Composable ColumnScope.() -> Unit) = CockpitType {
+internal fun InboxPage(content: @Composable ColumnScope.() -> Unit) = CockpitType {
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
@@ -185,14 +205,12 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) = CockpitType
 /**
  * Inbox in a real build: the list from the server, one item's detail, and its decision signed with the fingerprint.
  * An alert's [jump] (the mark it carried) opens that item's detail after a reading of the list that began after the
- * tap: an approval that rang just now is not in an older list (second review, 1 Dec).
- *
- * @param onOpenItem opens the item's own page on the server's web, or its home page when the item has no safe address.
+ * tap: an approval that rang just now is not in an older list (second review, 1 Dec). No item opens on the web (MD, 13 Dec).
  */
 @Composable
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
-    onOpenItem: ((WaitingItem) -> Boolean)? = null, now: () -> LocalDateTime = LocalDateTime::now,
+    now: () -> LocalDateTime = LocalDateTime::now,
     /** The bar's Inbox number (walk R2): each reading of the list answers the frame with it, in the frame's order; null: not here. */
     count: ReadOrder<List<WaitingItem>>? = null,
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
@@ -365,7 +383,7 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
+        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
@@ -439,7 +457,7 @@ fun ServerInboxScreen(
 
 @Composable
 private fun ItemView(
-    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
+    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** PP3: drawn above the decisions once the item has loaded. */
     above: @Composable () -> Unit = {},
@@ -454,6 +472,8 @@ private fun ItemView(
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above, onSending)
+    // R8: a team request has its own page (core TeamDecisions).
+    if (TeamDecisions.isTeam(item)) return TeamRequestPage(server, item, sign, sending, onSending, onBack, onDecided, onCheckIn, onSignOut)
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }
@@ -547,8 +567,6 @@ private fun ItemView(
         }
     }
 
-    // A tap no browser took says so ([NO_BROWSER]), never nothing.
-    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE && item.doctype != Approvals.NUMBER_CHECK }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     if (confirm && onSignOut != null) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
     InboxPage {
         TopBar(onBack = back)
@@ -568,13 +586,13 @@ private fun ItemView(
                 if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; trouble = null; pageVersion++ })
-                if (words.web) web?.invoke()
                 OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
                 // What it is in plain words, never the bare record name (walk R1).
                 Notice(StatusKind.INFO, Approvals.notHere(item, null)!!)
-                web?.invoke()
+                // MD, 13 Dec: never a web pointer; it stays in the list.
+                OutlineButton("Back to the list", back)
             }
             !pageLoaded -> Status(StatusKind.WAIT, "Reading the entry.")
             entry == null -> {
@@ -604,7 +622,15 @@ private fun ItemView(
                     held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
                     why != null -> {
                         Notice(StatusKind.INFO, why)
-                        web?.invoke()
+                        // R10 (MD, 13 Dec): never the web: read again. HR's row comes with the list: back to it, read anew.
+                        MainButton("Read it again", {
+                            if (item.reason == Approvals.HR_REASON) {
+                                onDecided()
+                                onBack()
+                            } else {
+                                pageVersion++
+                            }
+                        })
                     }
                     // b34: shown from the kept copy: decisions need a connection; nothing is sent.
                     asOf != null -> Notice(StatusKind.NONE, if (hrReason) HR_NOT_READ_DECIDE else NEEDS_CONNECTION_DECIDE)

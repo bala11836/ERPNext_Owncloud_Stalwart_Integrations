@@ -88,6 +88,7 @@ class AccessRequestsScreenTest {
     private val answers = ConcurrentLinkedQueue<Reply>()
     private val signed = CopyOnWriteArrayList<String>()
     private val pendingReads = AtomicInteger()
+    private val detailReads = AtomicInteger()
     private val pendingAnswers = AtomicInteger()
 
     @Volatile
@@ -145,6 +146,7 @@ class AccessRequestsScreenTest {
                 Reply.Answer(200, fields = mapOf("items" to if (listDamaged) "not a list" else JSONArray(items.map(::json)).toString())).also { pendingAnswers.incrementAndGet() }
             }
             SignupChecks.DETAIL -> {
+                detailReads.incrementAndGet()
                 val row = items.first { it["name"] == args["name"] }.let { if (detailWithoutNumber) it - "number_verified" else it } + if (photoInDetail) mapOf("photo" to PHOTO) else emptyMap()
                 // A top-level answer, as the connection gives it: a list as JSON text, a yes/no as its word.
                 Reply.Answer(200, fields = row.mapValues { (_, v) -> if (v is List<*>) JSONArray(v).toString() else v?.toString() })
@@ -389,6 +391,21 @@ class AccessRequestsScreenTest {
         tap("Worker C")
         shown("Reason: A new phone.")
         assertTrue(compose.onAllNodesWithText("Confirm new phone with fingerprint").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** R16 (MD, 13 Dec): no action for this person now: plain words and a fresh read of `detail`, never the web. */
+    @Test
+    fun aRequestWithoutActions_saysSoInPlainWords_andReadsItAgain() {
+        items = listOf(workerA + ("actions" to emptyList<String>()))
+        show()
+        tap("Worker A")
+        shown(SignupChecks.NOTHING_FOR_YOU)
+        absent("web")
+        absent("Approve with fingerprint")
+        val before = detailReads.get()
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { detailReads.get() > before }
+        shown(SignupChecks.NOTHING_FOR_YOU)
     }
 
     @Test

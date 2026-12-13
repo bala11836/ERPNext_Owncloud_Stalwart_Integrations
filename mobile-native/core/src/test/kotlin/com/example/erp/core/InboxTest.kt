@@ -151,15 +151,16 @@ class ApprovalsTest {
             assertFalse(other.doctype, Approvals.opensHere(other))
             // Walk R1: in plain words what it is, never the record's name.
             val why = Approvals.notHere(other, null)!!
-            assertTrue(why, why.endsWith(" on the web.") && other.name !in why)
+            // MD, 13 Dec: never a web pointer; what happens next instead.
+            assertTrue(why, !Regex("web|computer").containsMatchIn(why) && other.name !in why)
         }
-        assertEquals("The app cannot open a payment approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
-        assertEquals("The app cannot open an attendance exception yet. Open it on the web.", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
-        assertEquals("The app cannot open this kind of approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
-        // An entry returned before 1 Dec (the owner 4.7): its maker may still correct it, on the web; no record name.
+        val stays = " cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
+        assertEquals("A payment approval$stays", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
+        assertEquals("An attendance exception$stays", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
+        assertEquals("This kind of approval$stays", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
+        // R9: an entry returned before 1 Dec (old test data): nothing asked of the person; no record name.
         assertEquals("Returned before 1 December", Approvals.heading(item("returned")))
-        assertEquals(Approvals.OLD_RETURNED, Approvals.notHere(item("returned"), null))
-        assertFalse(Approvals.OLD_RETURNED.contains("web"))
+        assertEquals(Approvals.RETURNED_OLD, Approvals.notHere(item("returned"), null))
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
         assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))
@@ -193,7 +194,9 @@ class ApprovalsTest {
         // The reason and the server's permission must agree; no Return anywhere.
         assertEquals(emptyList<Verdict>(), Approvals.choices(item("verify"), page))
         assertEquals(emptyList<Verdict>(), Approvals.choices(item("approval"), page.copy(canReview = false, canVerify = true)))
-        assertEquals("You cannot decide this one here. Open it on the web if you think you should.", Approvals.notHere(item(), page.copy(canReview = false)))
+        // R10 (MD, 13 Dec): plain words and a fresh read, never a web pointer.
+        assertEquals(Approvals.NOTHING_FOR_YOU, Approvals.notHere(item(), page.copy(canReview = false)))
+        assertFalse(Regex("web|computer").containsMatchIn(Approvals.NOTHING_FOR_YOU))
         // No Return anywhere; HR's two (H2) go to `hr_confirm`.
         assertEquals(listOf("APPROVE", "REJECT", "VERIFY", "FLAG", "HR_APPROVE", "HR_REJECT"), Verdict.entries.map { it.name })
     }
@@ -394,7 +397,7 @@ class ApprovalsTest {
         // Read, but no row of mine (`not_allowed`, or `can_confirm` false and so left out): "You cannot decide this one here."
         val notMine = Approvals.withHr(waiting, emptyList())[0]
         assertEquals("Attendance to confirm", Approvals.heading(notMine))
-        assertEquals("You cannot decide this one here.", Approvals.notHere(notMine, null))
+        assertEquals(Approvals.NOTHING_FOR_YOU, Approvals.notHere(notMine, null))
         assertTrue(Approvals.choices(notMine, Attendance.entryPage(mapOf("name" to "FAE-9", "employee_name" to "PM", "site" to "S", "attendance_date" to "2026-12-02", "state" to "Submitted"))!!).isEmpty())
     }
 

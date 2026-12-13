@@ -1,12 +1,13 @@
 package com.example.erp.core
 
-import java.time.LocalDateTime
-
 /*
  * Teams on the phone (A3; the owner's P159, API.md "Team requests and the approval screen"): the site's HR Exec, the
  * HR Head or the admin ask for a new worker's first team (`unassigned`, then `team_request`: kind Setup) or a change of
  * team (a worker of `team`, then `team_request`: kind Change). Nobody moves a worker directly: the approver the
- * approval screen names decides each request in the Inbox (`team_request_decide`, R8). Nothing is kept on the phone.
+ * approval screen names decides each request in the Inbox (`team_request_decide`, R8, core `TeamDecisions`, which
+ * reads the same `team_requests` with the same reader). The Teams screen's own reads go straight to the server and are
+ * not kept on the phone (Inbox's reading of `team_requests` is a kept copy, OfflineCopies); a request without an answer
+ * is kept in the outbox (TR7) until sent.
  *
  * Path table (one test per row in TeamRequestsTest, named by its number):
  *
@@ -15,8 +16,8 @@ import java.time.LocalDateTime
  * | TR1 | who                  | a site with `may_request_team` (bootstrap): Teams under    | no such site: no Teams; the server refuses       |
  * |     |                      | More, for those sites only                                 | anyone else (`not_allowed`)                      |
  * | TR2 | workers without team | `unassigned` read strictly, a waiting request said         | a row without ID or name: unreadable             |
- * | TR3 | waiting requests     | `team_requests` rows: kind, worker, the leads by name      | a row without name, worker, kind or state:       |
- * |     |                      | (`*_name`), never a user ID                                | unreadable; no name: "the lead now"/"a new lead" |
+ * | TR3 | waiting requests     | `team_requests` read by [TeamDecisions.rows] (one call, one| a row it cannot read: unreadable; no lead name:  |
+ * |     |                      | reader): kind, worker, the leads by name, never a user ID  | "the lead now"/"a new lead"                      |
  * | TR4 | the new lead         | one of the site's `supervisors[]`, not the worker's lead   | none left: nothing to send                       |
  * | TR5 | what is sent         | `payload`: site, supervisor, employee, remarks (at most    | no lead, remarks over 2,000: not sent            |
  * |     |                      | 2,000), request_id; one ID per worker, lead and remarks    |                                                  |
@@ -29,16 +30,9 @@ import java.time.LocalDateTime
 /** TR2: a worker without a team (`unassigned`). */
 data class LooseWorker(val employee: String, val name: String, val designation: String?, val department: String?, val pending: Boolean)
 
-/** TR3: one team request (`team_requests`). [setup]: a first team; otherwise a change. */
-data class TeamRequest(
-    val name: String, val setup: Boolean, val employee: String, val employeeName: String, val site: String?,
-    val currentLead: String?, val newLead: String?, val state: String, val requestedAt: LocalDateTime?, val remarks: String?,
-)
-
 object TeamRequests {
     private const val API = "erpnext_drive_integrations.custom_hr.api."
     const val UNASSIGNED = API + "unassigned"
-    const val REQUESTS = API + "team_requests"
     const val REQUEST = API + "team_request"
     const val REMARKS_MAX = 2000
     const val ASKED = "Asked. It waits for approval; the approver decides it in their Inbox."
@@ -64,28 +58,9 @@ object TeamRequests {
         LooseWorker(m.text("name") ?: return null, m.text("employee_name") ?: return null, m.text("designation"), m.text("department"), m.yes("team_request_pending"))
     }
 
-    /** TR3: `team_requests`' rows; null when any cannot be read. */
-    fun requests(value: Any?): List<TeamRequest>? = (value as? List<*>)?.map { row ->
-        val m = row as? Map<*, *> ?: return null
-        val kind = m.text("kind") ?: return null
-        if (kind != "Setup" && kind != "Change") return null
-        TeamRequest(
-            m.text("name") ?: return null, kind == "Setup", m.text("employee") ?: return null, m.text("employee_name") ?: return null, m.text("site"),
-            m.text("current_supervisor_name"), m.text("new_supervisor_name"), m.text("state") ?: return null,
-            m.text("requested_at")?.let { at ->
-                try {
-                    LocalDateTime.parse(at.take(19).replace(' ', 'T'))
-                } catch (e: java.time.format.DateTimeParseException) {
-                    return null
-                }
-            },
-            m.text("remarks"),
-        )
-    }
-
     /** TR3: a request in one line, names only. */
-    fun line(r: TeamRequest): String =
-        if (r.setup) "First team, with ${r.newLead ?: "a new lead"}." else "From ${r.currentLead ?: "the lead now"} to ${r.newLead ?: "a new lead"}."
+    fun line(r: PendingTeamRequest): String =
+        if (!r.change) "First team, with ${r.newLead ?: "a new lead"}." else "From ${r.currentLead ?: "the lead now"} to ${r.newLead ?: "a new lead"}."
 
     /** TR4: the leads a worker may be asked for: the site's, without the worker's lead now. */
     fun leads(site: TeamSite, current: String?): List<Pair<String, String>> = site.supervisors.filterKeys { it != current }.toList()

@@ -38,7 +38,8 @@ import com.example.erp.core.Requests
 import com.example.erp.core.SAVED_BEFORE
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
-import com.example.erp.core.TeamRequest
+import com.example.erp.core.PendingTeamRequest
+import com.example.erp.core.TeamDecisions
 import com.example.erp.core.TeamRequests
 import com.example.erp.core.TeamSite
 import com.example.erp.core.Tracer
@@ -55,7 +56,8 @@ class TeamWho(val employee: String, val name: String, val change: Boolean, val l
 
 /**
  * Teams (A3, core `TeamRequests`) against the server: [reader] for the reads (GET), [writer] for `team_request` through
- * the one [Saver] with its trace and request ID. Blocks: off the main thread. Nothing is kept.
+ * the one [Saver] with its trace and request ID. Blocks: off the main thread. Its reads go straight to the server
+ * (never a kept copy: MainActivity gives it the plain reader); a request without an answer is kept in the outbox (TR7).
  */
 class ServerTeams(
     private val reader: Transport, writer: Transport, tracer: Tracer,
@@ -85,10 +87,10 @@ class ServerTeams(
     }
 
     /** TR3: the site's waiting requests. */
-    fun waiting(site: String): Part<List<TeamRequest>> {
-        val (got, why) = fields(TeamRequests.REQUESTS, mapOf("site" to site, "state" to "Pending"))
+    fun waiting(site: String): Part<List<PendingTeamRequest>> {
+        val (got, why) = fields(TeamDecisions.LIST, mapOf("site" to site, "state" to "Pending"))
         if (got == null) return Part.Missing(why ?: Why.UNREADABLE)
-        return TeamRequests.requests(ServerAttendance.nested(got["value"]))?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+        return TeamDecisions.rows(ServerAttendance.nested(got["value"]))?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
     }
 
     /** TR2 or the site's team: the workers found by [search], for a first team ([change] false) or a change. */
@@ -167,7 +169,7 @@ fun TeamsScreen(server: ServerTeams, sign: (String, (Boolean, String?) -> Unit) 
     var version by remember { mutableIntStateOf(0) }
     var sites by remember { mutableStateOf<Part<List<TeamSite>>?>(null) }
     var chosen by remember { mutableStateOf<String?>(null) }
-    var waiting by remember { mutableStateOf<Part<List<TeamRequest>>?>(null) }
+    var waiting by remember { mutableStateOf<Part<List<PendingTeamRequest>>?>(null) }
     // The step on screen: null the list; false/true finding a worker for a first team / a change; then the request.
     var finding by remember { mutableStateOf<Boolean?>(null) }
     var who by remember { mutableStateOf<TeamWho?>(null) }

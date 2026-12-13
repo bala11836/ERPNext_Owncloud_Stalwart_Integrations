@@ -110,9 +110,10 @@ class FaceQueueTest {
     }
 
     @Test
-    fun q7_thePhotoIsNeverFetched_onlyTheWebIsNamed() {
-        assertEquals("Open the photo on the web", FaceQueue.OPEN_ON_WEB)
+    fun q7_anOlderRowsPhotoIsStreamedLikeEveryRow_neverTheWeb() {
         assertFalse(one("photo" to null).hasPhoto)
+        assertTrue("an older row with a photo: offered in the app (R19)", FaceQueue.photoOffered(one(), "pm@example.com", onPhone = true))
+        assertFalse("and approved only after it was seen", FaceQueue.approveReady(one(), photoSeen = false))
         // Nothing in the rules reads or keeps the photo's address: only whether there is one.
         assertFalse(QueuedCapture::class.java.declaredFields.any { it.name.contains("photo", ignoreCase = true) && it.type == String::class.java })
     }
@@ -124,7 +125,6 @@ class FaceQueueTest {
         assertFalse("on, but can_approve false", FaceQueue.approveShown(one("can_approve" to false), "pm@example.com", onPhone = true))
         assertFalse("on, but the person took it", FaceQueue.approveShown(one(), "sup@example.com", onPhone = true))
         assertFalse(AppSettings.DEFAULTS.faceApproveOnPhone)
-        assertEquals("The photo is not shown in the app. Check it on a computer before you approve.", FaceQueue.CHECK_PHOTO_FIRST)
         assertTrue("on, a match, can_approve false: another approver", FaceQueue.anotherDecides(one("can_approve" to false), onPhone = true))
         assertFalse("off: the approve line instead", FaceQueue.anotherDecides(one("can_approve" to false), onPhone = false))
         assertFalse("no match: nothing to approve", FaceQueue.anotherDecides(one("can_approve" to false, "suggested_employee" to null), onPhone = true))
@@ -132,9 +132,10 @@ class FaceQueueTest {
         assertEquals("Another approver decides this one.", FaceQueue.ANOTHER_DECIDES)
         // The server's refusal while the switch is off (approve_off, 403): its own sentence, never the server's words.
         assertEquals(
-            "Approving faces on the phone is switched off. You can still reject, or approve on the computer if allowed.",
+            "Your company's admin has switched off approving face photos. You can reject this photo; the supervisor then marks the worker again.",
             FaceQueue.refusal("approve_off", "server words"),
         )
+        assertFalse("no web or computer pointer (R19)", Regex("web|computer").containsMatchIn(FaceQueue.APPROVE_OFF))
     }
 
     /** S4 (NM-1): who took it, with the role word; without one the name alone; never the user ID. */
@@ -168,16 +169,13 @@ class FaceQueueTest {
     fun q9_anS10RowsPhotoIsOfferedToItsProjectManager_onlyWithTheSwitchOn() {
         val c = streamed()
         assertTrue(c.hasPhoto)
-        assertTrue(c.photoStreamed)
         assertFalse("has_photo false", streamed("has_photo" to false).hasPhoto)
         assertNull("has_photo that is neither: unreadable", FaceQueue.captures(listOf(row + ("has_photo" to "maybe"))))
-        assertFalse("an older server's row: not streamed", one().photoStreamed)
         assertTrue(FaceQueue.photoOffered(c, "pm@example.com", onPhone = true))
         assertFalse("the switch off", FaceQueue.photoOffered(c, "pm@example.com", onPhone = false))
         assertFalse("the person took it", FaceQueue.photoOffered(c, "sup@example.com", onPhone = true))
         assertFalse("no photo kept", FaceQueue.photoOffered(streamed("has_photo" to false), "pm@example.com", onPhone = true))
         assertFalse("decided already", FaceQueue.photoOffered(streamed("state" to "Resolved"), "pm@example.com", onPhone = true))
-        assertFalse("an older server's row: never fetched", FaceQueue.photoOffered(one(), "pm@example.com", onPhone = true))
         assertEquals("erpnext_drive_integrations.custom_hr.api.face_queue_photo", FaceQueue.PHOTO)
         assertEquals(mapOf("name" to "FFC-1"), FaceQueue.photoArgs(c))
     }
@@ -188,7 +186,7 @@ class FaceQueueTest {
         assertFalse("not opened yet", FaceQueue.approveReady(c, photoSeen = false))
         assertTrue("opened on this page", FaceQueue.approveReady(c, photoSeen = true))
         assertFalse("no photo kept: never", FaceQueue.approveReady(streamed("has_photo" to false), photoSeen = true))
-        assertTrue("an older server's row: as before (Q8)", FaceQueue.approveReady(one(), photoSeen = false))
+        assertTrue("an older row once seen (R19)", FaceQueue.approveReady(one(), photoSeen = true))
         assertEquals("Open the photo first, then approve.", FaceQueue.refusal("photo_not_seen", "x"))
         assertEquals(FaceQueue.PHOTO_FIRST, "Open the photo first, then approve.")
     }

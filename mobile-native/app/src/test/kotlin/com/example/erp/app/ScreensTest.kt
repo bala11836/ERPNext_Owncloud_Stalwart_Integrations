@@ -2068,6 +2068,8 @@ class ScreensTest {
                     """[{"name": "R1", "employee": "W3", "employee_name": "fake-staff3", "site": "S1", "shift": "NIGHT", "attendance_date": "2026-11-28", "state": "Returned"}]"""))
                 "waiting" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("items" to
                     """[{"mark": "0123456789abcdef0123456789abcdef", "reason": "returned", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "R1", "waiting_since": "2026-11-28 21:20:00"}]"""))
+                // R8 (b114): Inbox's list reads team requests beside `waiting`.
+                "team_requests" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to "[]"))
                 else -> com.example.erp.core.Reply.NoConnection("test")
             }
         }
@@ -2103,6 +2105,8 @@ class ScreensTest {
                        {"name": "R2", "employee": "ME", "employee_name": "Own Person", "site": "S1", "shift": "NIGHT", "attendance_date": "2026-11-26", "state": "Rejected"}]"""))
                 "waiting" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("items" to
                     """[{"mark": "0123456789abcdef0123456789abcdef", "reason": "returned", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "cqfqk7cvid", "waiting_since": "2026-11-28 21:20:00"}]"""))
+                // R8 (b114): Inbox's list reads team requests beside `waiting`.
+                "team_requests" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to "[]"))
                 else -> com.example.erp.core.Reply.NoConnection("test")
             }
         }
@@ -2141,9 +2145,10 @@ class ScreensTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Inbox: 1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         // The left-over item: no record name, no "returned" (walk R1).
         place(Place.INBOX).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Returned before 1 December").fetchSemanticsNodes().isNotEmpty() }
-        tap("Returned before 1 December")
-        shown(com.example.erp.core.Approvals.OLD_RETURNED)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(com.example.erp.core.Approvals.RETURNED_HEADING).fetchSemanticsNodes().isNotEmpty() }
+        tap(com.example.erp.core.Approvals.RETURNED_HEADING)
+        shown(com.example.erp.core.Approvals.RETURNED_OLD)
+        assertEquals(0, compose.onAllNodesWithText("web", substring = true).fetchSemanticsNodes().size)
         absent("cqfqk7cvid")
         // Stand-ins beside the real screens say they are made up (walk R3).
         place(Place.TASKS).performClick()

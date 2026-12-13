@@ -33,15 +33,15 @@ class TeamRequestsTest {
     fun tr3WaitingRequests() {
         val change = mapOf("name" to "FTR-1", "kind" to "Change", "employee" to "EMP-1", "employee_name" to "Worker One", "site" to "Site A",
             "current_supervisor" to "lead-a@example.com", "current_supervisor_name" to "Lead A", "new_supervisor" to "lead-b@example.com",
-            "new_supervisor_name" to "Lead B", "state" to "Pending", "requested_at" to "2026-12-12 09:30:00.123456")
-        val read = TeamRequests.requests(listOf(change, change + mapOf("kind" to "Setup", "new_supervisor_name" to null)))!!
+            "new_supervisor_name" to "Lead B", "state" to "Pending", "requested_at" to "2026-12-12 09:30:00", "machine_required" to 0, "can_decide" to false)
+        val read = TeamDecisions.rows(listOf(change, change + mapOf("kind" to "Setup", "new_supervisor_name" to null)))!!
         assertEquals("From Lead A to Lead B.", TeamRequests.line(read[0]))
         assertEquals("First team, with a new lead.", TeamRequests.line(read[1]))
         assertFalse("never a user ID", TeamRequests.line(read[0]).contains("@"))
         assertEquals(java.time.LocalDateTime.of(2026, 12, 12, 9, 30), read[0].requestedAt)
-        assertNull(TeamRequests.requests(listOf(change + ("kind" to "Move"))))
-        assertNull(TeamRequests.requests(listOf(change - "state")))
-        assertNull(TeamRequests.requests(listOf(change + ("requested_at" to "yesterday"))))
+        assertNull(TeamDecisions.rows(listOf(change + ("kind" to "Move"))))
+        assertNull(TeamDecisions.rows(listOf(change - "employee")))
+        assertNull(TeamDecisions.rows(listOf(change + ("requested_at" to "yesterday"))))
     }
 
     @Test

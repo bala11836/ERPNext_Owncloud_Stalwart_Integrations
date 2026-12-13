@@ -58,8 +58,8 @@ class TeamsScreenTest {
                 "supervisor": "lead-a@example.com", "team_request_pending": false}]""", "total" to "1", "truncated" to "false", "missing" to "1")).also { teamReads += args }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "hr@example.com", "sites" to """[{"name": "S1", "label": "Site A", "shifts": [{"name": "SH-1", "label": "Day"}], "shift_now": "SH-1", "assets": [],
                 "may_request_team": true, "supervisors": [{"user": "lead-a@example.com", "label": "Lead A"}, {"user": "lead-b@example.com", "label": "Lead B"}]}]"""))
-            TeamRequests.REQUESTS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FTR-1", "kind": "Change", "employee": "EMP-9", "employee_name": "Worker Nine",
-                "current_supervisor_name": "Lead A", "new_supervisor_name": "Lead B", "state": "Pending", "requested_at": "2026-12-12 09:30:00"}]"""))
+            com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FTR-1", "kind": "Change", "employee": "EMP-9", "employee_name": "Worker Nine",
+                "current_supervisor_name": "Lead A", "new_supervisor_name": "Lead B", "state": "Pending", "requested_at": "2026-12-12 09:30:00", "machine_required": 0, "can_decide": false}]"""))
             TeamRequests.UNASSIGNED -> Reply.Answer(200, fields = mapOf("workers" to """[{"name": "EMP-1", "employee_name": "Worker One", "team_request_pending": false},
                 {"name": "EMP-2", "employee_name": "Worker Two", "team_request_pending": true}]""", "total" to "2", "truncated" to "false").also { assertEquals("S1", args["site"]) })
             else -> Reply.Answer(404)

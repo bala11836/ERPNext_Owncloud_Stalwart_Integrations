@@ -355,6 +355,10 @@ class MobileNativeTests(unittest.TestCase):
         teams_screen = (KOTLIN / 'TeamsScreen.kt').read_text(encoding='utf-8')
         self.assertIn('KeepOffScreenshots()', teams_screen)
         self.assertIn('sign("Ask for a team: ', teams_screen)
+        # Teams' own reads are never kept copies (the plain reader); team_requests is one call and one reader (TeamDecisions).
+        self.assertIn('ServerTeams(account.reader, ', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('TeamDecisions.rows(', teams_screen)
+        self.assertNotIn('"team_requests"', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/TeamRequests.kt').read_text(encoding='utf-8'))
         self.assertIn('TeamRequestIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         self.assertIn('ExceptionIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')

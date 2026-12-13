@@ -440,8 +440,6 @@ private fun CaptureFacts(c: QueuedCapture) {
     if (c.capturedOffline) Status(StatusKind.INFO, "Taken without signal.")
     FaceQueue.placeWords(c)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     c.note?.let { Text("Note: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
-    // Q7: an older server's photo is not fetched by the app; never kept on the phone. S10's is opened above (Q9).
-    if (c.hasPhoto && !c.photoStreamed) Notice(StatusKind.INFO, FaceQueue.OPEN_ON_WEB)
     Status(if (c.suggested != null) StatusKind.INFO else StatusKind.WARN, FaceQueue.matchWords(c))
 }
 
@@ -453,9 +451,8 @@ private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolea
     }
     if (FaceQueue.approveShown(c, me, approveOnPhone)) {
         val ready = FaceQueue.approveReady(c, photoSeen)
-        // Q7: an older server's photo is never shown here, so the note stays; Q10: S10's must be opened first.
+        // Q10 (R19): every row's photo is opened above first; none kept: only Reject.
         when {
-            !c.photoStreamed -> Notice(StatusKind.WARN, FaceQueue.CHECK_PHOTO_FIRST)
             !c.hasPhoto -> Notice(StatusKind.INFO, FaceQueue.NO_PHOTO)
             !ready -> Notice(StatusKind.INFO, FaceQueue.PHOTO_FIRST)
         }

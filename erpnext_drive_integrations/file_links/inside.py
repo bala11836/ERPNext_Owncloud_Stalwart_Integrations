@@ -8,7 +8,10 @@ token; this server has no part in it. What goes through the business system is w
 1. **A project's Drive space** (the photo store's spaces). They belong to the store's Drive account and people are
    not members of them; the business system lets a person into the folders of their own sites (the photo store's
    rule). `places` lists them, the photo store's `files` lists a folder, `details` answers one file and `fetch`
-   hands its bytes over, read with the store's account.
+   hands its bytes over, read with the store's account: the whole file, or one part of it (`fetch_part`, #225
+   need 11) so a large file reaches the phone over a weak signal and goes on where it stopped. Every part checks
+   the person's folders again; the first opening of a file version by a person in an hour is written in the Access
+   Log.
 2. **A file sent in chat.** The original is kept once, in Drive, and the message keeps a link:
    - `chat_link`: a file that is already in a project's space, which the sender may read;
    - `chat_upload`: a file from the phone, kept first in the room's folder (`inside_rules.chat_home`);
@@ -77,7 +80,8 @@ def _file(found, values):
     return {'name': found['name'], 'path': found['path'], 'size': found['size'], 'modified': found['modified'],
             'type': found['type'], 'version': found['etag'], 'image': drive.is_image(found['path']),
             'sensitive': rules.sensitive(found['path'], rules.lines(values['sensitive_words'])),
-            'too_large': found['size'] > values['max_file_mb'] * MB}
+            'too_large': found['size'] > values['max_file_mb'] * MB,
+            'part_bytes': values['part_mb'] * MB, 'too_large_for_parts': found['size'] > values['part_file_mb'] * MB}
 
 
 def details(project=None, path=None):
@@ -98,8 +102,64 @@ def fetch(project=None, path=None):
     except Exception:
         spool.close()
         raise
+    _opened(user, project, found)
     spool.seek(0)
     return {'file': spool, 'name': rules.file_name(found['path']), 'size': size, 'sha256': sha256}
+
+
+def fetch_part(project=None, path=None, start=None, version=None):
+    """One part of a file the person may read: bytes `start` to the end of the part (`part_mb`) of the version
+    `version` (as `details` answered it), as an open temporary spool: `{file, name, size, sha256, start, total,
+    version, checksum}` (`size` and `sha256` are the part's; `total` and `checksum`, Drive's own, the whole file's).
+    A file changed since `version` is refused (`file_changed`); the caller starts again. The caller sends it and
+    closes it."""
+    user, values = _enter()
+    signup.limited('file-fetch-part', user, HOUR, values['parts_per_person_hour'])
+    try:
+        start, version = inside_rules.part_args(start, version)
+    except rules.LinkError as error:
+        service.refuse_error(error)
+    found = service.readable_file(user, project, path)
+    if found['etag'] != version:
+        refuse('file_changed', message='The file was changed in Drive while it came. Open it again.')
+    if found['size'] > values['part_file_mb'] * MB:
+        refuse('file_too_large', message=f"This file is larger than {values['part_file_mb']} MB, the most the "
+                                         'phone fetches.')
+    try:
+        end = inside_rules.part_end(start, found['size'], values['part_mb'] * MB)
+    except rules.LinkError as error:
+        service.refuse_error(error)
+    spool, digest = tempfile.SpooledTemporaryFile(max_size=service.SPOOL_MEMORY), hashlib.sha256()
+    try:
+        try:
+            for piece in drive_files.part(found['space_id'], found['path'], start, end, version):
+                digest.update(piece)
+                spool.write(piece)
+        except drive_files.FileChanged:
+            refuse('file_changed', message='The file was changed in Drive while it came. Open it again.')
+        except drive_files.FileGone:
+            refuse('file_not_found', frappe.DoesNotExistError, 'This file was not found in Drive.')
+        except (drive.DriveError, ValueError):
+            frappe.log_error(title='File links: Drive could not hand over a part of a file')
+            refuse('drive_unavailable')
+    except Exception:
+        spool.close()
+        raise
+    _opened(user, project, found)
+    spool.seek(0)
+    return {'file': spool, 'name': rules.file_name(found['path']), 'size': end - start + 1,
+            'sha256': digest.hexdigest(), 'start': start, 'total': found['size'], 'version': version,
+            'checksum': found.get('checksum') or ''}
+
+
+def _opened(user, project, found):
+    """The Access Log (Frappe's `make_access_log`, as the person): one row per person, file version and hour, so a
+    file fetched in parts is one row, not one a part. A log that cannot be written fails the call."""
+    if signup.count('file-fetch-log', '|'.join((user, project, found['path'], found['etag'])), HOUR, 1):
+        from frappe.core.doctype.access_log.access_log import make_access_log
+        make_access_log(doctype='Project', document=project, method='file_links.fetch',
+                        file_type=found['path'].rsplit('.', 1)[-1][:10] if '.' in found['path'] else '',
+                        page=found['path'])
 
 
 # ---------- the chat room ----------

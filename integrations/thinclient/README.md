@@ -360,9 +360,9 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   made it with. Only that PC opens it: a stolen stick, or a copy of it, gives no node. In another PC the stick makes a
   new vault for that PC and asks to join without a key: the kiosk shows "This stick needs an administrator's
   approval" and a code (a local page, `127.0.0.1:8767`), and an administrator approves it with
-  `integrations/headscale/approve-thinclient.sh CODE`. Beside the code the page shows a QR code (P234,
-  `lib/thinclient/tcapproval.py`: the code, the machine key's public half, the minute, the node's name) that a person
-  with the role "Approves Thin Clients" scans in the phone app; either way approves. Once the 30 days pass (set on the control server), the stick goes to the
+  `integrations/headscale/approve-thinclient.sh CODE`, or on the ERP's page "Thin clients waiting" (P234: while it
+  waits the PC sends the ERP its code, name and machine key's public half once a minute, `lib/thinclient/tcwaiting.py`;
+  the admin approves after typing the last six characters the person reads out over the phone). Once the 30 days pass (set on the control server), the stick goes to the
   same approval: the code on screen, one command, no new key on the stick. **A PC without a TPM 2.0** binds the vault to
   its hardware fingerprint instead: SHA-256 over its labelled, stable IDs in a fixed order (DMI product UUID, board
   serial, CPU identifier, the first internal disk's serial, the first wired card's permanent address; never RAM),

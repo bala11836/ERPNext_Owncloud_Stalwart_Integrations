@@ -43,7 +43,7 @@ import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcseal  # noqa: E402  P224: the seal to what started
-import tcapproval  # noqa: E402  P234: the approval page's QR code
+import tcwaiting  # noqa: E402  P234: tell the ERP this PC is waiting
 
 CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
@@ -599,49 +599,26 @@ def desk_url():
     return url if re.fullmatch(r'https://[^\s"\'<>\\]+', url) else ''
 
 
-def approval_page(code, desk='', qr=''):
+def approval_page(code, desk=''):
     """The page with the code. It asks its own program for the code every 3 seconds; once the program has stopped
     (approved, or given up for now) it opens the Desk itself, so the browser is not restarted (P207, 10 December 2026:
-    every restart blanked the screen and played the start again). P234: beside the code, a QR code for the phone app
-    (redrawn every minute with its time); the typed code stays as it was."""
+    every restart blanked the screen and played the start again)."""
     return ('<!doctype html><meta charset="utf-8">'
-            '<title>Approval needed</title><body style="font:24px sans-serif;margin:5% auto;max-width:44em">'
+            '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
             '<h1>This stick needs an administrator\'s approval</h1>'
             '<p>It was started in a PC it does not know, or its time on the private network ran out.</p>'
-            '<div style="display:flex;flex-wrap:wrap;gap:1.5em;align-items:center">'
-            '<div><p>Give this code to an administrator:</p>'
-            f'<p id="code" style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p></div>'
-            f'<div id="qrbox" style="{"" if qr else "display:none"}">'
-            '<div id="qr" style="width:11em;height:11em">' + (qr or '') + '</div>'
-            '<p style="font-size:18px;margin:.3em 0 0">or scan it with the phone app:<br>'
-            '"Approve this thin client"</p></div></div>'
+            '<p>Give this code to an administrator:</p>'
+            f'<p id="code" style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>'
             '<p>This page goes on by itself once it is approved.</p>'
             '<script>const desk=' + json.dumps(desk).replace('<', '\\u003c') + ';'
             'setInterval(async()=>{try{const d=await (await fetch("/code",{cache:"no-store"})).json();'
-            'if(d.code)document.getElementById("code").textContent=d.code;'
-            'const q=document.getElementById("qr");if(d.qr&&q.dataset.t!==d.qr_time){q.innerHTML=d.qr;'
-            'q.dataset.t=d.qr_time;document.getElementById("qrbox").style.display=""}}'
+            'if(d.code)document.getElementById("code").textContent=d.code}'
             'catch(e){if(desk)location.replace(desk)}},3000);</script></body>')
 
 
-def approval_qr(raw_code, name, now=None):
-    """The QR code for the phone app (P234) as (svg, time): the code, this PC's machine key, the minute it is drawn
-    and the node's name (tcapproval.qr_text). ('', '') when the machine key cannot be read: then only the typed code
-    is shown."""
-    when = int((time.time() if now is None else now) // 60 * 60)
-    text = tcapproval.qr_text(raw_code, tcapproval.machine_key_fingerprint(state_file()), when, name)
-    return (tcapproval.qr_svg(text), str(when)) if text else ('', '')
-
-
-def serve_approval(get_code, get_qr=None):
+def serve_approval(get_code):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import threading
-
-    def qr():
-        try:
-            return get_qr() if get_qr else ('', '')
-        except Exception:  # noqa: BLE001 - the typed code is shown whatever happens to the QR code
-            return '', ''
 
     class Page(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -649,10 +626,9 @@ def serve_approval(get_code, get_qr=None):
 
         def do_GET(self):
             if self.path == '/code':
-                svg, when = qr()
-                body, kind = json.dumps({'code': get_code(), 'qr': svg, 'qr_time': when}).encode(), 'application/json'
+                body, kind = json.dumps({'code': get_code()}).encode(), 'application/json'
             else:
-                body, kind = approval_page(get_code(), desk_url(), qr()[0]).encode(), 'text/html; charset=utf-8'
+                body, kind = approval_page(get_code(), desk_url()).encode(), 'text/html; charset=utf-8'
             self.send_response(200)
             self.send_header('Content-Type', kind)
             self.send_header('Cache-Control', 'no-store')
@@ -680,17 +656,8 @@ def wait_for_approval(base):
     args = [a for a in base if not a.startswith('--timeout')] + ['--timeout=0s']
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     shown = {'code': ''}
-    name = next((a.split('=', 1)[1] for a in base if a.startswith('--hostname=')), '')
-    drawn = {}
-
-    def get_qr():
-        raw = shown['code'].replace(' ', '')
-        key = (raw, int(time.time() // 60))
-        if raw and key not in drawn:
-            drawn.clear()
-            drawn[key] = approval_qr(raw, name)
-        return drawn.get(key, ('', ''))
-    server = serve_approval(lambda: shown['code'], get_qr)
+    server = serve_approval(lambda: shown['code'])
+    stop = announcer(lambda: shown['code'], next((a.split('=', 1)[1] for a in base if a.startswith('--hostname=')), ''))
     try:
         while proc.poll() is None:
             st = status()
@@ -711,10 +678,35 @@ def wait_for_approval(base):
             proc.kill()
             proc.wait()
     finally:
+        stop.set()
         server.shutdown()
         if shown['code']:
             kiosk(False)
     return status().get('BackendState') == 'Running'
+
+
+def announcer(get_code, name, every=tcwaiting.ANNOUNCE_SECONDS):
+    """P234: while the PC waits, tell the ERP once a minute (and at once when the code changes) that it is waiting,
+    so the admin's page lists it with its code. In its own thread: the screen and the wait never depend on it. Returns
+    the event that stops it."""
+    import threading
+    stop = threading.Event()
+
+    def run():
+        sent = ('', 0.0)
+        while not stop.is_set():
+            code = get_code().replace(' ', '')
+            if code and (code != sent[0] or time.monotonic() - sent[1] >= every):
+                try:
+                    ok = tcwaiting.announce(desk_url(), code, tcwaiting.machine_key_fingerprint(state_file()), name)
+                except Exception:  # noqa: BLE001 - the next minute tries again; the wait goes on
+                    ok = False
+                if ok and code != sent[0]:
+                    log("the admin's page lists this PC as waiting")
+                sent = (code, time.monotonic())
+            stop.wait(3)
+    threading.Thread(target=run, daemon=True).start()
+    return stop
 
 
 def has_state_place():
@@ -772,7 +764,7 @@ def cmd_prepare():
 def state_file():
     """tailscaled's state file: in the state folder, or else in a root-only folder under /run (P234). /run is held in
     memory, so a weak PC's node is still gone at the next start (P227), as with `mem:` before; the file only lets the
-    approval page read the machine key's public half for its QR code."""
+    waiting PC read the machine key's public half for the admin's page."""
     folder = state_dir()
     return os.path.join(folder or os.path.join(RUN, 'tailscale'), 'tailscaled.state')
 

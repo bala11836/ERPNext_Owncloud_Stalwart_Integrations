@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
@@ -300,6 +301,81 @@ class TheMenus(unittest.TestCase):
         self.assertIn("MAKE_STICK_NOTE = 'make-stick.log'", text)
         mod = load('boot=live tc_mode=makestick\n')
         self.assertEqual(mod.LOG, 'make-stick.log')
+
+
+def load_install(cmdline_text):
+    sys.dont_write_bytecode = True
+    folder = Path(tempfile.mkdtemp())
+    (folder / 'cmdline').write_text(cmdline_text, encoding='utf-8')
+    os.environ['THINCLIENT_CMDLINE'] = str(folder / 'cmdline')
+    loader = importlib.machinery.SourceFileLoader('thinclient_install_restart', str(SBIN / 'thinclient-install'))
+    spec = importlib.util.spec_from_loader('thinclient_install_restart', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class TheRestart(unittest.TestCase):
+    """The restart after "Make a new stick" (fixed 13 December 2026): P233 found on a virtual PC that, once the stick a
+    PC started from is taken out, "systemctl reboot" hangs (its units are on the stick's system image). The person is
+    asked to take that stick out here too, so the kernel restarts the PC, as in P233."""
+
+    def setUp(self):
+        self.mod = load_install('boot=live tc_mode=makestick systemd.unit=thinclient-install.target\n')
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.medium = self.folder / 'sdb'
+        self.medium.write_bytes(b'')
+        self.calls = []
+        self.keys = []
+
+    def fake_run(self, rc_reboot=0):
+        def run(command, **kwargs):
+            self.calls.append(list(command))
+            return mock.Mock(returncode=rc_reboot if command[:2] == ['systemctl', 'reboot'] else 0)
+        return run
+
+    def main(self, take_out, rc_reboot=0):
+        def ask(prompt):
+            if take_out:
+                self.medium.unlink()
+            return ''
+        sysrq = self.folder / 'sysrq-trigger'
+
+        def sleep(_):
+            if sysrq.exists():
+                self.keys.append(sysrq.read_text(encoding='ascii'))
+        with mock.patch.object(self.mod, 'medium_disk', return_value=str(self.medium)), \
+                mock.patch.object(self.mod.subprocess, 'run', self.fake_run(rc_reboot)), \
+                mock.patch.object(self.mod, 'ask', ask), mock.patch.object(self.mod, 'say'), \
+                mock.patch.object(self.mod, 'SYSRQ', str(sysrq)), mock.patch.object(self.mod.time, 'sleep', sleep):
+            return self.mod.main()
+
+    def test_with_the_stick_out_the_kernel_restarts_the_pc_not_systemd(self):
+        self.assertEqual(self.main(take_out=True), 0)
+        self.assertEqual(self.calls, [[self.mod.MAKE_STICK]], 'systemctl is never asked once the stick is gone')
+        self.assertEqual(self.keys, ['s', 'u', 'b'])
+        self.assertEqual((self.folder / 'sysrq-trigger').read_text(encoding='ascii'), 'b')
+
+    def test_with_the_medium_still_there_systemd_restarts_it_and_the_kernel_only_if_it_stalls(self):
+        self.assertEqual(self.main(take_out=False), 0)
+        self.assertEqual(self.calls, [[self.mod.MAKE_STICK], ['systemctl', 'reboot']])
+        self.assertEqual((self.folder / 'sysrq-trigger').read_text(encoding='ascii'), 'b',
+                         'still running after REBOOT_WAIT: the kernel restarts the PC')
+
+    def test_systemd_refusing_falls_back_to_the_kernel(self):
+        self.main(take_out=False, rc_reboot=1)
+        self.assertEqual(self.calls[-1], ['systemctl', 'reboot'])
+        self.assertEqual((self.folder / 'sysrq-trigger').read_text(encoding='ascii'), 'b')
+
+    def test_the_make_stick_path_no_longer_calls_systemctl_reboot_itself(self):
+        text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
+        branch = text[text.index("if which == 'makestick':"):text.index("if which == 'erase':")]
+        self.assertNotIn("'systemctl', 'reboot'", branch)
+        self.assertIn('medium = medium_disk()', branch)
+        self.assertLess(branch.index('medium = medium_disk()'), branch.index('[MAKE_STICK]'),
+                        'the medium is found before the stick is taken out')
+        self.assertIn('restart_after(medium)', branch)
 
 
 if __name__ == '__main__':

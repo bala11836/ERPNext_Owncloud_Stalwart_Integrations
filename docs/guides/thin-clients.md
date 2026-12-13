@@ -303,6 +303,12 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
       model, size, serial and what it holds; ERASE typed; it is looked up again before writing (same size and serial).
     - **Read back:** the boot files, the BIOS loader, the system files and the image check are read again from the new
       stick before it is called ready.
+    - **The restart after it** (fixed 13 December 2026, with P233's finding): the screen asks to take out the stick or
+      disk the PC started from, then Enter. With that stick gone, the kernel restarts the PC (`/proc/sysrq-trigger`:
+      sync, read-only, restart), as in P233: `systemctl reboot` hangs once the stick is out, because systemd reads its
+      restart units from the stick's system image. With the medium still there (an office desktop, or the stick left
+      in), systemd restarts it as before, and the kernel does if systemd refuses or has not restarted the PC within
+      90 seconds (`thinclient-install`'s `restart_after`; test `test_thinclient_make_stick.TheRestart`).
     - **Noted for the support report:** each run adds a line to `make-stick.log` on this thin client's TC_DATA (time,
       version, the disk's model, size and serial, written or failed and why; the last 50 kept); the support report
       sends the last 10 at the next normal start.
@@ -921,7 +927,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 | What | Where |
 |:--|:--|
 | The code, the server address, the QR text, the bundle's checks, keeping it, what it becomes on the PC, migration | `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcenrol.py` |
-| At start (`start`), the page (`serve`, 127.0.0.1:8768), `status` | `rootfs/usr/local/sbin/thinclient-enrol`, `thinclient-enrol.service` (before the settings), `thinclient-enrol-page.service` |
+| At start (`start`), the page (`serve`, 127.0.0.1:8769), `status` | `rootfs/usr/local/sbin/thinclient-enrol`, `thinclient-enrol.service` (before the settings), `thinclient-enrol-page.service` |
 | The start page and the Wi-Fi page lead to the enrolment page | `rootfs/usr/share/thinclient/pages/start.html` (`enrol-needed.js`), `thinclient-wifi` (`desk_url`) |
 | The kiosk may open the page; only it gets the camera | `tcsettings.chromium_policy` (`URLAllowlist`, `VideoCaptureAllowedUrls`) |
 | The bundle's servers stand in for empty settings | `thinclient-settings` (`load`), `tcenrol.fill_settings` |
@@ -946,7 +952,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 | `no-place` | This device has nowhere to keep its enrolment. | Report it (support report): the vault could not be opened. |
 
 **Settings:** `universal` in the image profile (`false`; README). No new setting in the signed file: the code length,
-the address of the bundle (`/thinclient/settings/enrol.json`), the page's port (8768) and the limits (bundle 96 KB,
+the address of the bundle (`/thinclient/settings/enrol.json`), the page's port (8769; 8768 is the Web app's helper, P219) and the limits (bundle 96 KB,
 logo 2 MB, camera frame 3 MB, fetch 20 seconds) are fixed in `tcenrol.py` and `thinclient-enrol`, because a company
 changing them would break its own enrolment.
 

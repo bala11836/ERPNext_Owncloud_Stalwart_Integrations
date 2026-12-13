@@ -43,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 RUN = '/run/thinclient-install'
@@ -59,6 +60,8 @@ STICK_LABELS = {'TC_EFI', 'TC_A', 'TC_B', 'TC_VAULT', 'TC_INSTALL'}   # a thin-c
 GO = {'install': 'INSTALL', 'remove': 'REMOVE'}
 MAKE_STICK = os.environ.get('THINCLIENT_MAKE_STICK', '/usr/local/sbin/thinclient-make-stick')   # P226
 ERASE_INSTALL = os.environ.get('THINCLIENT_ERASE_INSTALL', '/usr/local/sbin/thinclient-erase-install')   # P233
+SYSRQ = os.environ.get('THINCLIENT_SYSRQ', '/proc/sysrq-trigger')   # the kernel's restart (P226 fix, as P233)
+REBOOT_WAIT = 90            # seconds systemd's reboot may take before the kernel restarts the PC instead
 
 
 def mode():
@@ -531,18 +534,46 @@ def do_remove(devices, medium, bundle):
     return choose(next(s for s in setups if s['disk'] is dev), bundle)
 
 
+def kernel_restart():
+    """Restart through the kernel: sync (s), every file system read-only (u), reset (b). /proc/sysrq-trigger works
+    whatever kernel.sysrq says. P233 found that systemd cannot restart a PC whose start medium was taken out."""
+    for key, pause in (('s', 1), ('u', 1), ('b', 0)):
+        with open(SYSRQ, 'w', encoding='ascii') as handle:
+            handle.write(key)
+        time.sleep(pause)
+
+
+def restart_after(medium):
+    """The restart after "Make a new stick" (P226; fixed 13 December 2026 with P233's finding): the person was asked to
+    take out the stick this started from. Once it is gone, "systemctl reboot" hangs (its reboot target and units are
+    read from the stick's system image: input/output errors), so the kernel restarts the PC. With the medium still
+    there (an office desktop, or the stick left in), systemd restarts it as before; if systemd refuses or has not
+    restarted the PC within REBOOT_WAIT seconds, the kernel does."""
+    if medium and not os.path.exists(medium):
+        kernel_restart()
+        return
+    try:
+        code = subprocess.run(['systemctl', 'reboot'], timeout=60).returncode
+    except (OSError, subprocess.SubprocessError):
+        code = 1
+    if code == 0:
+        time.sleep(REBOOT_WAIT)   # systemd stops this program on its way down; still here means the reboot stalled
+    kernel_restart()
+
+
 def main():
     which = mode()
     if not which:
         say('thinclient-install runs only in the stick\'s install mode (tc_mode=install, remove, makestick or erase).')
         return 2
     if which == 'makestick':   # P226: its own program; no TC_INSTALL needed (an office desktop has none)
+        medium = medium_disk()   # before the stick is taken out: its device is gone afterwards
         code = subprocess.run([MAKE_STICK]).returncode
         say()
         say('Done.' if code == 0 else 'Not done (see above).')
         ask('Take out the stick or disk this started from (keep the new stick in to try it), then press Enter to '
             'restart the PC. ')
-        subprocess.run(['systemctl', 'reboot'])
+        restart_after(medium)
         return code
     if which == 'erase':   # P233: its own program; once the disk is written it waits for the stick to be taken out and
         # restarts the PC itself (through the kernel: systemd cannot without the stick). Here only when it stopped.

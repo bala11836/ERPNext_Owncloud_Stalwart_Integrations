@@ -8829,6 +8829,12 @@ check themselves in keep their existing workflows.
   that system too, but the new stick's image check then refuses it at its start unless its signed list was replaced
   as well (the same limit as the stick's start-time check, P221 and P224); an office desktop's slot has no install
   bundle, so its new stick's TC_INSTALL fills at the new stick's first update.
+- **The restart afterwards (fixed 13 December 2026, single update):** P233's test found that `systemctl reboot` hangs
+  once the stick the PC started from is taken out (systemd reads its restart units from the stick's system image).
+  "Make a new stick" asks for that stick to be taken out and then used `systemctl reboot` too. Now, with that stick
+  gone, the kernel restarts the PC (sync, read-only, restart through `/proc/sysrq-trigger`, as P233 does); with the
+  medium still there (an office desktop, or the stick left in) systemd restarts it, and the kernel does if systemd
+  refuses or has not restarted the PC within 90 seconds. Replaces: `systemctl reboot` alone.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick`, `thinclient-install`,
   `tcsdboot.py` (`tc-m0-makestick`), `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`, `build_stick.sh`
   (`i386-pc/boot.img`), the units that stay off in install mode, `thinclient-support-report`; guide
@@ -9105,6 +9111,10 @@ check themselves in keep their existing workflows.
 - **Known limits:** a weak PC enrols at every start; a slot not verified (a stick written before P221 that never
   fetched its list) does not migrate and asks to enrol once; the boot menu says "Universal Client", not the company's
   name; the QR camera path is untested on real cameras.
+- **The enrolment page's port (single update, 13 December 2026):** 127.0.0.1:8769, its own. It was first on 8768,
+  the Web app helper's port (P219), which always runs: the two raced for the port, and allowing the page's origin
+  (and the camera) in the kiosk also opened the helper's whole origin, which P236 keeps to `/choose`. Found when P235
+  and P236 were merged; replaces 8768.
 - **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcenrol.py`, `rootfs/usr/local/sbin/thinclient-enrol`,
   `thinclient-enrol.service`, `thinclient-enrol-page.service`, `thinclient-settings`, `thinclient-wifi`,
   `tcsettings.py` (the enrolment page and the camera in the kiosk policy), `pages/start.html`, `thinclient.py`

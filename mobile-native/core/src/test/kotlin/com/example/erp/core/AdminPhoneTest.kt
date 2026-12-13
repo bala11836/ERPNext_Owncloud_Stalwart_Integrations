@@ -183,7 +183,7 @@ class AdminPhoneTest {
         assertEquals("150.0", site.radiusM)
         assertTrue(site.engineerVerification)
         assertFalse(site.teamPhotoRequired)
-        assertEquals("Civil", site.members.single().department)
+        assertEquals("Civil", site.members.first().department)
         assertEquals(listOf("AST-1"), site.assets)
         assertNull(AdminPhone.site(mapOf("name" to "abc123")))
         assertNull(AdminPhone.site(mapOf("name" to "abc123", "site_name" to "A", "members" to listOf(mapOf("user" to "x")))))

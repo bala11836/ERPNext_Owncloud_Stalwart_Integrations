@@ -178,7 +178,7 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
     val again: () -> Unit = { version++ }
     val users = read?.value
     val person = users?.items?.firstOrNull { it.user == opened }
-    if (person != null && users != null && read.problem == null) {
+    if (person != null && read.problem == null) {
         val chosen = step
         if (chosen != null) {
             PeopleChange(server, sign, person, chosen, users.assignable, onBack = { step = null }, onFresh = { step = null; opened = null; again() })

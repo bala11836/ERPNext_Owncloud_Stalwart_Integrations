@@ -157,6 +157,12 @@ object PrivateLink {
         now to PrivateNetwork.line(now, line?.takeIf { it != PrivateNetwork.CONNECTED && it != PrivateNetwork.CONNECTING }, fallback = !holdRule())
     }
 
+    /** This phone's own words about the last Join (the fingerprint question's trouble, for example no key): on the row. */
+    fun tell(why: String) {
+        line = why
+        set(status)
+    }
+
     /** Every change of the row (its state, its line, Join) is told, so the open screen never shows an old line. */
     private fun set(now: PrivateNetwork.Status) {
         status = now

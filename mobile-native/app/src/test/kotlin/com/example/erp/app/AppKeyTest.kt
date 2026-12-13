@@ -44,7 +44,9 @@ class AppKeyTest {
     private val scope = KeyScope.of(rp)!!
     private var scopeInUse: KeyScope? = scope
     private var clock = 7L
-    private val key = AppKey(app, chip, lockReady = { lockKey }, scope = { scopeInUse }, now = { clock })
+    /** b109: the key the sign-up names as this person's enrolled one (`SignupStore.enrolledKey`); [registered] sets it. */
+    private var owned: ByteArray? = null
+    private val key = AppKey(app, chip, lockReady = { lockKey }, owner = { owned }, scope = { scopeInUse }, now = { clock })
     private var asked = 0
     private val titles = mutableListOf<String>()
 
@@ -78,7 +80,7 @@ class AppKeyTest {
 
     /** Made, and the server took it (the route's upload succeeded). */
     private fun registered(user: ByteArray = byteArrayOf(1)): Created =
-        (make(user) as KeyOutcome.Done).value.also { assertTrue(key.confirmed(it.credentialId)) }
+        (make(user) as KeyOutcome.Done).value.also { assertTrue(key.confirmed(it.credentialId)); owned = it.credentialId }
 
     private fun signIn(request: GetRequest, ask: AskFingerprint = touch, title: String = AppKey.SIGN, route: AppKey.Route = AppKey.Route.OWN, with: AppKey = key): KeyOutcome<com.example.erp.core.Asserted> {
         var result: KeyOutcome<com.example.erp.core.Asserted>? = null
@@ -319,7 +321,7 @@ class AppKeyTest {
         val made = registered()
         assertEquals(1L, counterOf((signIn(get(made.credentialId)) as KeyOutcome.Done).value))
         // The app's process ended after the signing: a new AppKey reads the kept counter, never sends 1 again.
-        val again = AppKey(app, chip, lockReady = { lockKey }, scope = { scopeInUse }, now = { clock })
+        val again = AppKey(app, chip, lockReady = { lockKey }, owner = { owned }, scope = { scopeInUse }, now = { clock })
         assertEquals(3L, counterOf((signIn(get(made.credentialId), with = again) as KeyOutcome.Done).value))
         assertEquals(4L, counterOf((signIn(get(made.credentialId), route = AppKey.Route.COMPUTER, with = again) as KeyOutcome.Done).value))
     }
@@ -384,6 +386,105 @@ class AppKeyTest {
         var result: KeyOutcome<AppKey.Armed>? = null
         key.arm(ask, PhoneLock.CONFIRM) { result = it }
         return result!!
+    }
+
+    /**
+     * b109: a confirmed record the sign-up does not name as this person's enrolled key (none named, another ID, or the
+     * named one still new) signs nothing: [AppKey.sign] and [AppKey.arm] answer Gone and no fingerprint is asked. So a
+     * walk's or a check-in's key question ends as on a phone without a key, a late save gets only the plain question
+     * (kept without a late signature), and a decision only the lock's (never signed).
+     */
+    @Test
+    fun b109_aRecordTheSignUpDoesNotNameSignsNothing() {
+        val made = registered()
+        val payload = """{"site":"SITE-A"}""".toByteArray()
+        for (named in listOf(null, ByteArray(32) { 9 })) {
+            owned = named
+            asked = 0
+            assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, payload))
+            assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.BOUNDARY, payload))
+            assertEquals(KeyOutcome.Gone, arm())
+            assertEquals("no fingerprint asked", 0, asked)
+            plainAsked = 0
+            assertEquals("a late save: the plain question only, no late signature", LateAnswer.Confirmed, late(checkOutDocument))
+            assertEquals(0, asked)
+            assertEquals(1, plainAsked)
+        }
+        // The named key, but still new (not confirmed): nothing either.
+        owned = (make(byteArrayOf(1)) as KeyOutcome.Done).value.credentialId
+        assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, payload))
+        // The named, confirmed key signs as before.
+        owned = made.credentialId
+        assertTrue(signed(AppKey.Purpose.CHECK_IN, payload) is KeyOutcome.Done)
+        assertTrue("the record stays", WebAuthn.b64url(made.credentialId) in records())
+    }
+
+    /** b109: a key the sign-up gives up goes with its record, confirmed or not; it never signs again. */
+    @Test
+    fun b109_aGivenUpKeyGoesWithItsRecord() {
+        val made = registered()
+        assertTrue(key.giveUp(made.credentialId))
+        assertFalse(WebAuthn.b64url(made.credentialId) in records())
+        assertFalse(AppKey.PREFIX + WebAuthn.b64url(made.credentialId) in chip.keys)
+        asked = 0
+        assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, """{"a":1}""".toByteArray()))
+        assertEquals(0, asked)
+        assertTrue("nothing left to give up: done", key.giveUp(made.credentialId))
+    }
+
+    /**
+     * b109: the keep list of the start's clean-up (`SignupStore.keysToKeep`), in the state of an app killed between
+     * the key's confirmation and `taken`: the name kept, `enrolled` false, the record confirmed: kept, not given up.
+     */
+    @Test
+    fun b109_aKeyKilledBetweenConfirmedAndTakenIsKeptAtStart() {
+        val store = SignupStore(app)
+        store.forget()
+        try {
+            val made = (make() as KeyOutcome.Done).value
+            store.making("a@example.com", made.credentialId)
+            assertTrue(key.confirmed(made.credentialId))
+            assertFalse(store.enrolled)
+            assertEquals(0, key.keepOnly(SignupStore.keysToKeep(app)))
+            assertTrue(WebAuthn.b64url(made.credentialId) in records())
+            store.taken()
+            assertEquals(0, key.keepOnly(SignupStore.keysToKeep(app)))
+            store.forget()
+            assertEquals("nothing named any more: given up", 1, key.keepOnly(SignupStore.keysToKeep(app)))
+        } finally {
+            store.forget()
+        }
+    }
+
+    /** b109: a record that cannot be removed: giveUp says so (false) and the key stays, for the caller to try again. */
+    @Test
+    fun b109_aGiveUpThatCannotRemoveTheRecordSaysSo() {
+        val flaky = FlakyPrefs(app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE))
+        val shaky = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope }, now = { clock }, records = flaky)
+        val made = registered()
+        flaky.failRemove = true
+        assertFalse(shaky.giveUp(made.credentialId))
+        assertTrue(AppKey.PREFIX + WebAuthn.b64url(made.credentialId) in chip.keys)
+        flaky.failRemove = false
+        assertTrue(shaky.giveUp(made.credentialId))
+        assertFalse(AppKey.PREFIX + WebAuthn.b64url(made.credentialId) in chip.keys)
+    }
+
+    /**
+     * b109: the start's clean-up: a confirmed record the sign-up names neither as enrolled nor as the key being made
+     * goes (it could no longer sign a computer's sign-in); the named ones and a new key stay.
+     */
+    @Test
+    fun b109_theStartGivesUpConfirmedRecordsTheSignUpDoesNotName() {
+        val old = registered(byteArrayOf(1))
+        val other = registered(byteArrayOf(2))
+        val mine = registered(byteArrayOf(3))
+        val fresh = (make(byteArrayOf(3)) as KeyOutcome.Done).value
+        assertEquals(2, key.keepOnly(listOf(mine.credentialId)))
+        assertEquals(setOf(mine, fresh).map { WebAuthn.b64url(it.credentialId) }.toSet(), records().keys)
+        assertFalse("never signs a sign-in again", signIn(get(old.credentialId)) is KeyOutcome.Done)
+        assertFalse(signIn(get(other.credentialId)) is KeyOutcome.Done)
+        assertEquals("nothing more the next time", 0, key.keepOnly(listOf(mine.credentialId)))
     }
 
     /** S10, SD4: the decision's one question unlocks one signature, over the DECISION prefix and the document, used once. */
@@ -477,20 +578,21 @@ class AppKeyTest {
     private class Asked(val result: KeyOutcome<AppKey.Armed>, val opens: Boolean, val inside: LockResult? = null)
 
     /** Runs [askDecision] with the key's answer [asked]; what the person was asked and told. */
-    private fun decide(asked: Asked, decisions: Decisions = Decisions()): Triple<List<String>, List<LockResult>, Decisions> {
+    private fun decide(asked: Asked, decisions: Decisions = Decisions(), noKey: String = NO_KEY_DECISION): Triple<List<String>, List<LockResult>, Decisions> {
         val questions = mutableListOf<String>()
         val told = mutableListOf<LockResult>()
         askDecision(
             "Approve PE-1",
             { ask, done -> if (asked.opens) ask(PhoneLock.CONFIRM, Signature.getInstance("SHA256withECDSA"), { done(asked.result) }) { LockResult.Confirmed } else done(asked.result) },
             { title, _, done, _ -> questions += "key: $title"; done(asked.inside ?: LockResult.Confirmed); {} },
-            { done -> questions += "lock"; done(LockResult.Confirmed); {} },
             decisions,
-        ) { told += it }
+            answer = { told += it },
+            noKey = noKey,
+        )
         return Triple(questions, told, decisions)
     }
 
-    /** S10, SD4: one question per decision; the lock's own question only when the phone holds no app key. */
+    /** S10, SD4: one question per decision; b109: a phone without an enrolled app key stops at the phone, no question. */
     @Test
     fun sd4_theDecisionQuestionFallsBackOnlyWhenThereIsNoKeyAndAsksOnce() {
         val armed = AppKey.Armed(Signature.getInstance("SHA256withECDSA"))
@@ -500,9 +602,15 @@ class AppKeyTest {
             assertEquals("armed with its question", "Approve PE-1", decisions.armedFor())
         }
         decide(Asked(KeyOutcome.Gone, opens = false)).let { (questions, told, decisions) ->
-            assertEquals("no app key: the lock's question, once", listOf("lock"), questions)
-            assertEquals(listOf<LockResult>(LockResult.Confirmed), told)
+            assertEquals("no app key: no question at all", emptyList<String>(), questions)
+            assertEquals(NO_KEY_DECISION, (told.single() as LockResult.Trouble).sentence)
+            assertTrue(NO_KEY_DECISION.endsWith(NO_KEY_WAY))
+            assertTrue(NO_KEY_ACTION.endsWith(NO_KEY_WAY))
             assertNull("nothing armed", decisions.armedFor())
+        }
+        decide(Asked(KeyOutcome.Gone, opens = false), noKey = NO_KEY_ACTION).let { (questions, told, _) ->
+            assertEquals("b109: a step that is not an approval: its neutral words, no question", emptyList<String>(), questions)
+            assertEquals(NO_KEY_ACTION, (told.single() as LockResult.Trouble).sentence)
         }
         decide(Asked(KeyOutcome.Trouble(AppKey.MANY), opens = false)).let { (questions, told, _) ->
             assertEquals("the key's trouble: no second question", emptyList<String>(), questions)
@@ -811,7 +919,7 @@ class AppKeyTest {
     @Test
     fun aRecordThatCannotBeRemovedKeepsItsKeyAndStopsTheConfirmation() {
         val flaky = FlakyPrefs(app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE))
-        val shaky = AppKey(app, chip, lockReady = { true }, scope = { scope }, now = { clock }, records = flaky)
+        val shaky = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope }, now = { clock }, records = flaky)
         var made: KeyOutcome<Created>? = null
         shaky.makeCredential(create(), touch) { made = it }
         val a = (made as KeyOutcome.Done).value
@@ -880,7 +988,7 @@ class AppKeyTest {
 class AppKeyRequestTest {
     private val app = RuntimeEnvironment.getApplication()
     private val chip = SoftChip()
-    private val key = AppKey(app, chip, lockReady = { true }, scope = { KeyScope.of("example.com") })
+    private val key = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { KeyScope.of("example.com") })
     private val scope = KeyScope.of("example.com")!!
     private var asked = 0
     private val touch: AskFingerprint = { _, signature, done, onMatch ->

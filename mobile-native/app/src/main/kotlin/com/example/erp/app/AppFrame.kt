@@ -429,6 +429,8 @@ fun AppFrame(
     today: () -> LocalDate = LocalDate::now,
     /** S10 (SD4): the decision screens' question: it also unlocks the decision's one signature. Others use [sign]. */
     decide: (what: String, done: (Boolean, String?) -> Unit) -> Unit = sign,
+    /** b109: [decide] for the signed steps that are not approvals (sign out other devices, phones, zones, number check). */
+    act: (what: String, done: (Boolean, String?) -> Unit) -> Unit = decide,
     /** b97: the app key's questions (the signed check-in, a save kept to send later); null: none here. */
     keys: KeyQuestions? = null,
 ) {
@@ -654,7 +656,7 @@ fun AppFrame(
                         else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
                     },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
-                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide, keys = keys,
+                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide, act = act, keys = keys,
                 )
             }
             val onLead = { lead: Lead ->
@@ -830,6 +832,8 @@ private fun MoreScreen(
     madeUp: Boolean = false,
     incident: String? = null,
     decide: (what: String, done: (Boolean, String?) -> Unit) -> Unit = sign,
+    /** b109: [decide] for the signed steps that are not approvals (sign out other devices, phones, zones, number check). */
+    act: (what: String, done: (Boolean, String?) -> Unit) -> Unit = decide,
     /** b97: the app key's questions (the signed check-in, a save kept to send later); null: none here. */
     keys: KeyQuestions? = null,
 ) {
@@ -887,7 +891,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.SESSIONS) {
-        state.sessions?.let { SessionsScreen(it, decide, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
+        state.sessions?.let { SessionsScreen(it, act, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.ACCESS) {
@@ -895,7 +899,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.PHONES) {
-        state.adminLists?.let { PhonesScreen(it, decide, onLeave = { onTool(null) }) }
+        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.RECEIVERS) {
@@ -903,7 +907,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.ZONES) {
-        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, decide, onLeave = { onTool(null) }, walk = state.walk) }
+        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk) }
         return
     }
     if (tool == Tool.WALK) {
@@ -915,7 +919,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.NUMBER) {
-        state.numberCheck?.let { NumberCheckScreen(it, decide, onLeave = { onTool(null) }) }
+        state.numberCheck?.let { NumberCheckScreen(it, act, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.RECEIVER) {

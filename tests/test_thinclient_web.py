@@ -285,16 +285,20 @@ class FakeWindow(tcwindow.Compositor):
     name, supports_web = 'fake', True
 
     def __init__(self):
-        self.front, self.focused = 'desk', False
+        self.front, self.focused, self.tops = 'desk', False, []
         self.sandboxes, self.sandbox_fails = [], False
 
     def show_desk(self):
         self.front = 'desk'
 
-    def show_web(self):
+    def show_web(self, top=None):
         self.front = 'web'
+        self.tops.append(top)
 
     def web_running(self):
+        return self.front == 'web'
+
+    def web_shown(self):
         return self.front == 'web'
 
     def web_focused(self):
@@ -446,26 +450,29 @@ class RootService(CtlCase):
         with self.assertRaises(tcweb.CtlError):
             self.kiosk('download', {'id': fid})
 
-    def test_close_waits_for_the_desk_to_save_then_wipes(self):
-        self.kiosk('show')
+    def test_the_desk_shows_and_hides_the_web_window_with_its_pages_kept(self):
+        # P231 (owner, 12 December 2026): "Web" shows it under the Desk bar; another app hides it; nothing ends
+        self.kiosk('show', {'top': 60})
+        self.assertEqual((self.window.front, self.window.tops), ('web', [60]))
+        self.assertTrue(self.ctl.status()['shown'])
         self.download('a.pdf')
-        self.kiosk('close')
+        self.kiosk('desk')
         self.assertEqual(self.window.front, 'desk')
-        self.assertFalse(self.system.active)
         status = self.ctl.status()
-        self.assertEqual((status['open'], status['ending'], len(status['unsaved'])), (False, 'close', 1))
-        self.ctl.tick()
-        self.assertTrue(self.ctl.has_session())             # the download waits for the Desk
-        fid = status['unsaved'][0]['id']
-        self.kiosk('saved', {'id': fid})
-        self.ctl.tick()
-        self.assertFalse(self.ctl.has_session())            # saved: the session is wiped
-        self.assertIn(('kill',), self.system.calls)
-
-    def test_close_with_nothing_unsaved_wipes_at_once(self):
+        self.assertEqual((status['open'], status['shown'], status['ending'], len(status['unsaved'])),
+                         (True, False, None, 1))
+        self.assertTrue(self.system.active)                 # the browser keeps running: its pages stay
         self.kiosk('show')
-        self.kiosk('close')
-        self.assertFalse(self.ctl.has_session())
+        self.assertEqual(self.system.calls.count(('start',)), 1)
+        self.assertEqual(self.window.tops, [60, None])       # no height given: the last one stays (tcwindow)
+
+    def test_there_is_no_close_any_more(self):
+        # the Web bar and its Close are gone: a session ends at sign-out, idle, or when its last window closes
+        self.kiosk('show')
+        with self.assertRaises(tcweb.CtlError) as caught:
+            self.kiosk('close')
+        self.assertEqual(caught.exception.status, 404)
+        self.assertTrue(self.system.active)
 
     def test_idle_asks_the_desk_to_save_then_wipes(self):
         self.kiosk('show')
@@ -579,6 +586,13 @@ class RootService(CtlCase):
         self.ctl.tick()
         self.assertEqual(self.ctl.status()['ending'], 'close')
         self.assertEqual(self.window.front, 'desk')
+        self.ctl.dispatch(0, {'verb': 'saved', 'args': {'id': self.ctl.status()['unsaved'][0]['id']}}, None)
+        self.ctl.tick()
+        self.assertFalse(self.ctl.has_session())            # saved: wiped, as Close did before
+        self.kiosk('show')
+        self.download('a.pdf')
+        self.system.active = False
+        self.ctl.tick()
         self.kiosk('show')                                    # the person opens it again: the files are still there
         self.assertIsNone(self.ctl.status()['ending'])
         self.assertEqual(len(self.ctl.status()['unsaved']), 1)
@@ -723,10 +737,16 @@ class Helper(CtlCase):
 
     def test_the_whole_contract(self):
         status = json.loads(self.ask('GET', '/web/status')[1])
-        self.assertEqual(set(status), {'available', 'open', 'sites', 'unsaved', 'ending'})
+        self.assertEqual(set(status), {'available', 'open', 'shown', 'sites', 'unsaved', 'ending'})
         self.assertEqual(set(status['sites'][0]), {'id', 'name', 'url', 'icon'})
-        self.assertEqual(json.loads(self.ask('POST', '/web/show', body=b'{"site": "tax"}',
+        self.assertEqual(json.loads(self.ask('POST', '/web/show', body=b'{"site": "tax", "top": 66}',
                                              headers={'Content-Type': 'application/json'})[1]), {'open': True})
+        self.assertEqual(self.window.tops[-1], 66)
+        self.assertTrue(json.loads(self.ask('GET', '/web/status')[1])['shown'])
+        self.assertEqual(json.loads(self.ask('POST', '/web/hide')[1]), {'shown': False})
+        self.assertEqual(self.window.front, 'desk')
+        self.assertFalse(json.loads(self.ask('GET', '/web/status')[1])['shown'])
+        self.assertTrue(json.loads(self.ask('GET', '/web/status')[1])['open'])
         code, body, _ = self.ask('POST', '/web/handover?name=reply%20letter.pdf', body=b'%PDF',
                                  headers={'Content-Type': 'application/octet-stream'})
         self.assertEqual((code, json.loads(body)['name'], json.loads(body)['size']), (200, 'reply letter.pdf', 4))
@@ -750,6 +770,12 @@ class Helper(CtlCase):
                 ('POST', '/web/handover?name=..%2Fx', b'x', 400, 'bad-name'),
                 ('POST', '/web/show', b'not json', 400, 'bad-request'),
                 ('POST', '/web/show', b'{"site": "nope"}', 404, 'unknown-site'),
+                ('POST', '/web/show', b'{"top": 23}', 400, 'bad-request'),
+                ('POST', '/web/show', b'{"top": 401}', 400, 'bad-request'),
+                ('POST', '/web/show', b'{"top": 44.5}', 400, 'bad-request'),
+                ('POST', '/web/show', b'{"top": "44"}', 400, 'bad-request'),
+                ('POST', '/web/show', b'{"top": true}', 400, 'bad-request'),
+                ('POST', '/web/close', b'', 404, 'unknown'),
                 ('GET', '/nothing', None, 404, 'unknown')):
             got, data, _ = self.ask(method, path, body=body)
             answer = json.loads(data)

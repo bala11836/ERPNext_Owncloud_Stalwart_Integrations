@@ -72,7 +72,9 @@ function closeKeyboardWindow(id, tries) {
   chrome.windows.getAll({populate: true}, (all) => {
     if (chrome.runtime.lastError || !all) return;
     const win = all.find((w) => w.id === id);
-    if (!win || win.type !== 'normal' || all.filter((w) => w.type === 'normal').length < 2) return;
+    // P231: with the Web app the Desk is an "app" window, so the kiosk's own window is the only window at start, of
+    // whichever type; a normal window beside any other window is never the kiosk's own.
+    if (!win || win.type !== 'normal' || all.length < 2) return;
     const tabs = win.tabs || [];
     if (!tabs.length) {
       if (tries > 0) setTimeout(() => closeKeyboardWindow(id, tries - 1), 300);

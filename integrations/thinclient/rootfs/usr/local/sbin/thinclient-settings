@@ -29,6 +29,7 @@ BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
 ROOT = os.environ.get('THINCLIENT_ROOT', '/')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
+ENROL_NEEDED = os.path.join(RUN, 'enrol-needed')   # P235: a Universal Client not enrolled yet (thinclient-enrol)
 DATA_LABEL = ''   # set below from the kernel command line (data_device)
 KEEP = 'settings'          # the folder on TC_DATA with the last good copy
 FETCH_TIMEOUT = 20
@@ -246,6 +247,12 @@ def main(argv):
     command = argv[1] if len(argv) > 1 else ''
     source = read_json(SOURCE)
     if not source or not source.get('url'):
+        if command == 'run' and os.path.exists(ENROL_NEEDED):
+            # P235: a Universal Client before its enrolment. Wait quietly; enrolling restarts this service.
+            log('waiting for the enrolment')
+            while os.path.exists(ENROL_NEEDED):
+                time.sleep(10)
+            return 0
         log('no settings address in this image; nothing to do')
         return 0
     if not tcsettings.plain_url(source['url'], schemes=('https', 'http')):

@@ -188,6 +188,22 @@ class Image(unittest.TestCase):
             open(os.path.join(run, 'enrol-needed'), 'w').close()
             self.assertEqual(wifi.desk_url(), 'http://127.0.0.1:8768/')
 
+    def test_the_settings_service_waits_quietly_for_the_enrolment(self):
+        # Before: with no settings address it stopped and systemd started it again every 30 seconds.
+        with tempfile.TemporaryDirectory() as run:
+            flag = os.path.join(run, 'enrol-needed')
+            open(flag, 'w').close()
+            settings = load_script('thinclient-settings', {'THINCLIENT_RUN': run,
+                                                           'THINCLIENT_SETTINGS_SOURCE': os.path.join(run, 'none.json')})
+            naps = []
+
+            def nap(seconds):
+                naps.append(seconds)
+                os.remove(flag)   # enrolled meanwhile
+            with mock.patch.object(settings.time, 'sleep', nap), mock.patch.object(settings, 'log'):
+                self.assertEqual(settings.main(['thinclient-settings', 'run']), 0)
+            self.assertEqual(naps, [10])
+
 
 class Device(unittest.TestCase):
     """thinclient-enrol on a device: the vault is a folder (its own step, thinclient-tailnet prepare, is replaced)."""

@@ -795,7 +795,8 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
   logo is built into the image" (10 December 2026). An image built for one company (`"universal": false`) stays
   possible and never enrols.
 - **The browser is locked down before enrolment:** the image carries the settings' own defaults (no Desk, every page
-  blocked but the start, Wi-Fi, approval and enrolment pages), so an unenrolled PC opens nothing else.
+  blocked but the start, Wi-Fi, approval and enrolment pages), so an unenrolled PC opens nothing else. The settings
+  service waits quietly until the enrolment, which restarts it.
 - **The code proves the company's key; the key proves the bundle** (design, P235). The enrolment code is the
   fingerprint of the company's settings keyring (the key in use and its P222 spare): 23 Crockford base32 characters of
   a SHA-256 (115 bits) and one check character, shown as six groups of four. The bundle is signed with that key. The

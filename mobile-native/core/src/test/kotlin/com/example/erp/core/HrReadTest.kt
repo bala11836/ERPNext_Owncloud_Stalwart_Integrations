@@ -188,7 +188,9 @@ class HrReadTest {
 
     @Test
     fun p4Money() {
-        assertEquals("₹1,50,000.00", HrRead.money(BigDecimal("150000"), null))
+        // b111: a currency left out is never guessed as rupees.
+        assertEquals("1,50,000.00 (currency not sent)", HrRead.money(BigDecimal("150000"), null))
+        assertEquals("1,50,000.00 (currency not sent)", HrRead.money(BigDecimal("150000"), " \u200B "))
         assertEquals("₹1,50,000.00", HrRead.money(BigDecimal("150000"), "inr"))
         assertEquals("USD 1,50,000.00", HrRead.money(BigDecimal("150000"), "USD"))
         // A double from the JSON reader is taken by its written form, never by its binary value.

@@ -266,9 +266,16 @@ object HrRead {
         }
     }.replace(SPACES, " ").trim()
 
-    /** P4: an amount as the person reads it, exactly, the Indian way. */
-    fun money(amount: BigDecimal, currency: String?): String =
-        if (currency == null || currency.equals("INR", ignoreCase = true)) Money.rupees(amount) else "${currency.uppercase()} ${Money.indian(amount)}"
+    /**
+     * P4: an amount as the person reads it, exactly, the Indian way. A currency the server left out (or only hidden
+     * characters) is never guessed as rupees: the figure alone with "(currency not sent)" (b111, as approvals' P6b).
+     */
+    fun money(amount: BigDecimal, currency: String?): String {
+        // A number read from JSON has lost its written decimals: at least two, every one it still has.
+        val figure = Money.indian(amount, maxOf(2, amount.scale().coerceIn(0, Money.MOST_DECIMALS)))
+        val code = currency?.let(Inbox::short)?.trim()?.uppercase(java.util.Locale.ROOT)?.ifEmpty { null } ?: return "$figure (${ApprovalDocument.NO_CURRENCY})"
+        return if (code == "INR") "₹$figure".replace("₹-", "-₹") else "$code $figure"
+    }
 
     /** M2: the months to look at: those with check-ins and this month, newest first. */
     fun months(entries: List<OwnEntry>, today: LocalDate): List<YearMonth> =

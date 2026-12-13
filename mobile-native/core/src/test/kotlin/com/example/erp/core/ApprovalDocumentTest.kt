@@ -109,6 +109,7 @@ class ApprovalDocumentTest {
         assertEquals("2.50", ApprovalDocument.amountLine(read("currency" to null, "money" to false, "amount" to "2.50")))
         // A currency of only hidden characters is a missing one.
         assertEquals(ApprovalDocument.CURRENCY_MISSING, ApprovalDocument.amountLine(read("currency" to "\u200B")))
+        assertEquals(ApprovalDocument.CURRENCY_MISSING, ApprovalDocument.amountLine(read("currency" to "\u200B \u200B")))
         assertEquals("1.00 (currency not sent)", read("fields" to listOf(field("x", "X", "Currency", "1.00") + ("currency" to "\u202E"))).lines.single().value)
     }
 

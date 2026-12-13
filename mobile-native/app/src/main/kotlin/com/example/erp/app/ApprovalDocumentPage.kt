@@ -198,6 +198,9 @@ internal fun DocumentPage(
                 if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
                 if (words.keepId && !words.kept && !sending) MainButton("Try again", { said = null; amend(amendment, "Try again: make a corrected copy of ${Inbox.short(amendment.name)}. Reason: ${Inbox.short(amendment.reason)}") })
             }
+            // SD6: an amendment kept with its signature sends by itself (up to 24 h, same ID and header): said whether or not
+            // the document can be read now (offline too), and no form again.
+            if (held) Notice(StatusKind.WAIT, ApprovalDocument.KEPT)
             when (val read = got) {
                 null -> Status(StatusKind.WAIT, "Reading the whole document.")
                 is DocGot.No -> {
@@ -230,8 +233,6 @@ internal fun DocumentPage(
                     if (getting) Status(StatusKind.WAIT, "Fetching the attachment.")
                     fileNote?.let { Notice(StatusKind.WARN, it) }
                     // D9: a cancelled document gets a corrected copy, with a reason and the fingerprint.
-                    // SD6: an amendment kept with its signature sends by itself (up to 24 h, same ID and header): said, no form again.
-                    if (held) Notice(StatusKind.WAIT, ApprovalDocument.KEPT)
                     val waiting = said?.second?.keepId == true || held
                     if (ApprovalDocument.amendable(doc) && said?.second?.done != true && !waiting) {
                         Text("Make a corrected copy", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = Look.Ink)

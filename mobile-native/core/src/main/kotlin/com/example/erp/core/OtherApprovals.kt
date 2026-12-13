@@ -18,8 +18,8 @@ import java.time.LocalDateTime
  * | P2  | `more` true with `next`                                      | the next page with `after` = `next`, until `more` is false (at most [MOST_PAGES]) |
  * | P3  | a `waiting` row about payment, purchase, leave, petty cash, store | opens on the phone: `approval` read live ([opensHere])         |
  * | P4  | `about` null or a code this app does not know (also in `approval`'s answer) | "This cannot be decided in the app yet.", never a guess |
- * | P5  | `amount` decimal text with `currency`                        | through Money: ₹1,50,000.00; another currency by its code; exact   |
- * | P6  | `amount` null on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), or on any payment, petty cash or purchase but a Material Request | "Amount hidden from you", never 0; no decision in the app (leave, the store and a Material Request have none by design) |
+ * | P5  | `amount` decimal text with `currency`                        | through Money.shown: ₹1,50,000.00; another currency by its code with its own decimals; never rounded (R14) |
+ * | P6  | `amount` null where the server says `money` true (P238, every money type), on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), or on any payment, petty cash or purchase but a Material Request | "Amount hidden from you", never 0; the last guard only: no decision (leave, the store and a Material Request have none by design) |
  * | P7  | `amount` that is not a decimal                               | the item is unreadable                                             |
  * | P8  | `own` true, or no `actions`                                  | no button; the sentence says why                                   |
  * | P8b | two `actions` that read the same once made one short line    | the item is unreadable: a button must name one action only         |
@@ -41,8 +41,8 @@ import java.time.LocalDateTime
  * | P23 | P173: `phone_only`, `apple_pay_limit`                         | not this phone: the phone that holds the key decides; nothing decided |
  * | P24 | P173: `no_check_in`                                          | "Check in first", with a button to My attendance; without it, that the app cannot check them in here and to ask the admin |
  * | P25 | P173: `away_today`, `key_suspended` (a decision or a reading) | the sessions end: said, and "Sign out"                             |
- * | P26 | P173: the web decides nothing (web sessions are `phone_only`) | no sentence sends anyone to the web to decide; the web is only to look at the document |
- * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: not here (the web only to look); signed out: sign in again; unreadable: Try again |
+ * | P26 | P173, R11: the web decides nothing (web sessions are `phone_only`) | no sentence sends anyone to the web; the whole document (`ApprovalDocument`) opens in the app |
+ * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: nothing to decide here (the whole document opens in the app); signed out: sign in again; unreadable: Try again |
  * | P22 | `others`                                                     | "Also waiting for: <names>" (names only, never a user ID)          |
  */
 data class Actor(val user: String?, val name: String?) {
@@ -65,6 +65,8 @@ data class OtherItem(
     val since: LocalDateTime?,
     val amount: BigDecimal?,
     val currency: String?,
+    /** P238: the server says this is a money document type (null: an older server that does not say). */
+    val money: Boolean?,
     val actions: List<String>,
     val own: Boolean,
     val others: List<Actor>,
@@ -91,8 +93,8 @@ data class OtherPage(val items: List<OtherItem>, val more: Boolean, val next: St
 sealed interface OtherOpen {
     data class Shown(val item: OtherItem) : OtherOpen
 
-    /** The server would not show it here: the sentence, and whether the web is the way on. */
-    data class Refused(val sentence: String, val web: Boolean, val next: ThenStep? = null) : OtherOpen
+    /** The server would not show it here: the sentence, and whether the whole document (R11) is the way on. */
+    data class Refused(val sentence: String, val document: Boolean, val next: ThenStep? = null) : OtherOpen
 
     /** No connection, a failure, or an answer that cannot be read: nothing is shown, and Try again reads it again. */
     data class Unreadable(val sentence: String) : OtherOpen
@@ -130,6 +132,12 @@ object OtherApprovals {
 
     /** P6: the types whose amount the server reads (API.md `approvals`): a null amount on these is hidden from the person. */
     private val WITH_AMOUNT = setOf("Payment Entry", "Purchase Order", "Purchase Invoice", "Expense Claim")
+
+    /**
+     * P6, R13: the last guard, for a money document whose amount the server did not send (the approver's role cannot
+     * read the amount field). The normal path is the amount, sent for every money type (P238).
+     */
+    const val AMOUNT_MISSING = "The company system did not send this document's amount to you, so it cannot be decided. Ask your admin to let your role read the amount."
 
     /** P6: kinds that are always about money, whatever the document type (fail closed), but a Material Request. */
     private val MONEY = setOf(About.PAYMENT, About.PETTY_CASH, About.PURCHASE)
@@ -178,7 +186,7 @@ object OtherApprovals {
         return OtherItem(
             map.must("doctype"), map.must("name"), map.text("path"), About.of(code), code, map.must("title"), map.text("state"), map.must("version"),
             person(map["sent_by"]), map.text("since")?.let { Attendance.time(it) ?: throw Damaged() },
-            map.text("amount")?.let(Money::parse), map.text("currency"),
+            map.text("amount")?.let(Money::parse), map.text("currency"), map["money"]?.let { map.yes("money") },
             actions, map.yes("own"), others, map.text("mark")?.also { if (!MARK.matches(it)) throw Damaged() },
         )
     }
@@ -211,10 +219,10 @@ object OtherApprovals {
     fun known(item: OtherItem): Boolean = item.about in PHONE
 
     /** P5: the amount as the person reads it; null when there is none. */
-    fun amount(item: OtherItem): String? = item.amount?.let { if (item.currency == null || item.currency == "INR") Money.rupees(it) else "${Inbox.short(item.currency)} ${Money.indian(it)}" }
+    fun amount(item: OtherItem): String? = item.amount?.let { Money.shown(it, item.currency) }
 
     /** P6. */
-    fun amountHidden(item: OtherItem): Boolean = item.amount == null && (item.doctype in WITH_AMOUNT || (item.about in MONEY && item.doctype != NO_AMOUNT))
+    fun amountHidden(item: OtherItem): Boolean = item.amount == null && (item.money == true || item.doctype in WITH_AMOUNT || (item.about in MONEY && item.doctype != NO_AMOUNT))
 
     /** P5, P6: the amount's line on the page and in the row. */
     fun amountLine(item: OtherItem): String? = if (amountHidden(item)) "Amount hidden from you" else amount(item)
@@ -231,7 +239,7 @@ object OtherApprovals {
     fun blocked(item: OtherItem): String? = when {
         !known(item) -> WEB
         item.own -> "You sent this. Someone else must decide it."
-        amountHidden(item) -> "The amount is hidden from you, so this cannot be decided in the app."
+        amountHidden(item) -> AMOUNT_MISSING
         else -> null
     }
 
@@ -391,13 +399,13 @@ object OtherApprovals {
 
     /** P21: `approval`'s refusal, by its code. */
     fun refusal(status: Int, code: String?): OtherOpen = when {
-        status == 401 || status in 300..399 -> OtherOpen.Refused(SIGNED_OUT, web = false)
-        code == "away_today" -> OtherOpen.Refused(AWAY_TODAY, web = false, next = ThenStep.SIGN_OUT)
-        code == "key_suspended" -> OtherOpen.Refused(KEY_SUSPENDED, web = false, next = ThenStep.SIGN_OUT)
-        code == "own_screen" -> OtherOpen.Refused("This is decided in its own screen, not here.", web = true)
-        code == "no_workflow" -> OtherOpen.Refused("This has no approval steps now. $WEB", web = true)
+        status == 401 || status in 300..399 -> OtherOpen.Refused(SIGNED_OUT, document = false)
+        code == "away_today" -> OtherOpen.Refused(AWAY_TODAY, document = false, next = ThenStep.SIGN_OUT)
+        code == "key_suspended" -> OtherOpen.Refused(KEY_SUSPENDED, document = false, next = ThenStep.SIGN_OUT)
+        code == "own_screen" -> OtherOpen.Refused("This is decided in its own screen, not here.", document = true)
+        code == "no_workflow" -> OtherOpen.Refused("This has no approval steps now, so there is nothing to decide here.", document = true)
         code == "not_allowed" || code == "not_found" || status == 403 || status == 404 ->
-            OtherOpen.Refused("You may not open this, or it no longer waits. It may be decided already.", web = false)
+            OtherOpen.Refused("You may not open this, or it no longer waits. It may be decided already.", document = false)
         else -> OtherOpen.Unreadable(UNREADABLE)
     }
 

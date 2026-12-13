@@ -24,7 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.ApprovalDocument
 import com.example.erp.core.Approvals
+import com.example.erp.core.Amendment
+import com.example.erp.core.DocGot
 import com.example.erp.core.Format
 import com.example.erp.core.Inbox
 import com.example.erp.core.OtherApprovals
@@ -66,7 +69,7 @@ class OtherAnswer(val result: SaveResult, val code: String?, val now: Map<*, *>?
  * for the list, one item and `request_status`; [writer] for `approval_decide`, through the one [Saver] with its trace.
  * Every function blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
-class ServerApprovals(private val reader: Transport, writer: Transport, tracer: Tracer) {
+class ServerApprovals(private val reader: Transport, writer: Transport, tracer: Tracer, internal val fetcher: FileFetch? = null) {
     private val refusals = HashMap<String, Map<String, String?>>()
 
     @Synchronized
@@ -126,6 +129,29 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
 
     fun firstAnswer(id: String): Map<*, *>? = status(id).second
 
+    /** R11 (core ApprovalDocument D1 to D7): `approval_document`, the whole document read live as the person. */
+    fun document(doctype: String, name: String): DocGot {
+        val reply = get(ApprovalDocument.READ, ApprovalDocument.args(doctype, name))
+        if (reply is Reply.Unsafe) return DocGot.No(reply.sentence)
+        if (reply !is Reply.Answer) return DocGot.No(ApprovalDocument.UNREADABLE)
+        if (reply.status in 200..299) {
+            return ApprovalDocument.document(reply.fields.mapValues { ServerAttendance.nested(it.value) }, doctype, name)?.let { DocGot.Yes(it) }
+                ?: DocGot.No(ApprovalDocument.UNREADABLE)
+        }
+        // The same refusals as `approval` (P21), in the same words.
+        return when (val refused = OtherApprovals.refusal(reply.status, reply.fields["code"])) {
+            is OtherOpen.Refused -> DocGot.No(refused.sentence, again = false)
+            else -> DocGot.No(ApprovalDocument.UNREADABLE)
+        }
+    }
+
+    /** D9, D10: `approval_amend` with the request ID [id], signed like a decision; the answer in plain words. */
+    fun amend(id: String, amendment: Amendment): Said {
+        val result = saver.save(id, "Amend document", ApprovalDocument.AMEND, ApprovalDocument.amendArgs(amendment, id))
+        val refused = take(id)
+        return ApprovalDocument.said(result, refused?.get("code"), refused?.get("amended"))
+    }
+
     private companion object {
         /** `approval`'s fields that are a list or an object; every other field is read as the text it came as. */
         val NESTED = setOf("actions", "sent_by", "others")
@@ -151,7 +177,7 @@ internal fun OtherListNote(rows: List<WaitingItem>, other: OtherList?) {
  */
 @Composable
 internal fun ApprovalPage(
-    server: ServerApprovals, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
+    server: ServerApprovals, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** P24: My attendance, to check in; null where the person has none. P25: signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
@@ -231,6 +257,9 @@ internal fun ApprovalPage(
     val item = (open as? OtherOpen.Shown)?.item
     // "I have looked" belongs to one version of one document.
     var seen by remember(row.mark, item?.version, sentVersion) { mutableStateOf(false) }
+    // R11: the whole document, inside the app; Back returns here with "I have looked" as it was.
+    var whole by remember(row.mark) { mutableStateOf(false) }
+    if (whole) return DocumentPage(server, row.doctype, row.name, Approvals.heading(row), sign, onBack = { whole = false })
 
     /**
      * [decision] as first sent; [again]: Try again after an answer that may have been done: `request_status` first,
@@ -274,8 +303,8 @@ internal fun ApprovalPage(
         }
     }
 
-    // P26: the web is to look at the document; it decides nothing (P173), so no sentence sends anyone there to decide.
-    val web: @Composable () -> Unit = { onOpenItem?.let { OpenWebButton({ it(row) }, "See the document on the web") } }
+    // P26, R11 (MD 13 Dec): the document is read in the app, never on the web.
+    val document: @Composable () -> Unit = { OutlineButton("Show the whole document", { whole = true }) }
     val then: @Composable (ThenStep?) -> Unit = { next ->
         when (next) {
             ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
@@ -294,7 +323,8 @@ internal fun ApprovalPage(
                 if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
                 if (!words.done) then(step)
                 if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
-                if (words.web) web()
+                // R15: after a decision (a Cancel too) the document stays one tap away; a cancelled one gets its corrected copy there.
+                if (words.web || words.done) document()
                 OutlineButton("Back to the list", back)
                 return@Column
             }
@@ -305,16 +335,14 @@ internal fun ApprovalPage(
                     AutoRecover(true) { readCount++ }
                     Notice(StatusKind.NONE, got.sentence)
                     QuietRetry { readCount++ }
-
-                    web()
                 }
                 is OtherOpen.Refused -> {
                     Notice(StatusKind.INFO, got.sentence)
                     then(got.next)
-                    if (got.web) web()
+                    if (got.document) document()
                     OutlineButton("Back to the list", back)
                 }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back, above)
+                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, document, back, above)
             }
         }
     }
@@ -323,7 +351,7 @@ internal fun ApprovalPage(
 @Composable
 private fun Shown(
     item: OtherItem, now: LocalDateTime, changed: String?, next: @Composable () -> Unit, sending: Boolean, trouble: String?, seen: Boolean, onSeen: (Boolean) -> Unit,
-    onAction: (String) -> Unit, web: @Composable () -> Unit, back: () -> Unit, above: @Composable () -> Unit,
+    onAction: (String) -> Unit, document: @Composable () -> Unit, back: () -> Unit, above: @Composable () -> Unit,
 ) {
     changed?.let { Notice(StatusKind.WARN, it) }
     above()
@@ -344,12 +372,12 @@ private fun Shown(
         sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
         why != null -> {
             Notice(StatusKind.INFO, why)
-            web()
+            document()
         }
         else -> {
             trouble?.let { Notice(StatusKind.WARN, it) }
-            Text("The whole document, with its lines, is on the web.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            web()
+            Text("Its lines, taxes and attachments are in the whole document.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            document()
             SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, onSeen)
             if (seen) for (action in item.actions) {
                 OutlineButton("${Inbox.short(action)} with your fingerprint", { onAction(action) }, danger = Inbox.short(action).startsWith("Reject", ignoreCase = true))

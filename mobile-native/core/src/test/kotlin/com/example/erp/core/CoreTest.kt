@@ -35,6 +35,26 @@ class MoneyTest {
         assertFalse(0.1 + 0.2 == 0.3) // the fault this rule exists to avoid
     }
 
+    /** R14: every form the server can send, shown exactly: any decimals, negative, zero, rupees or another currency. */
+    @Test
+    fun shownExactlyInEveryFormTheServerSends() {
+        fun shown(text: String, currency: String?) = Money.shown(Money.parse(text), currency)
+        assertEquals("₹1,50,000.00", shown("150000.00", "INR"))
+        assertEquals("₹1,50,000.00", shown("150000", null))
+        assertEquals("₹0.00", shown("0.00", "INR"))
+        assertEquals("₹0.00", shown("-0.00", "INR"))
+        assertEquals("-₹1,250.50", shown("-1250.50", "INR"))
+        assertEquals("₹100.125", shown("100.125", "INR")) // never rounded
+        assertEquals("₹0.123456789", shown("0.123456789", "INR"))
+        assertEquals("USD 1,250.50", shown("1250.50", "USD"))
+        assertEquals("JPY 1,500", shown("1500", "JPY"))
+        assertEquals("KWD 12.125", shown("12.125", "KWD"))
+        assertEquals("USD -3.10", shown("-3.10", "usd"))
+        assertEquals("EUR 12,34,567.00", shown("1234567.00", "EUR"))
+        // The currency is someone else's text: a turning character never reaches the screen.
+        assertEquals("US D 1.00", shown("1.00", "US‮D"))
+    }
+
     @Test
     fun refusesWhatIsNotAnAmount() {
         assertEquals(BigDecimal("150000.50"), Money.parse(" 150000.50 "))

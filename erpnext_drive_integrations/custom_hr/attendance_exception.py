@@ -556,7 +556,7 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     with `attendance_record`, one HR already recorded. Either is linked to the exception with the `reason` under the
     same rules as a review (`checked_correction`); the exception's state stays for the project manager's review. Written
     in the Activity Log. Refusals: record_day_off, not_allowed, changed, already_linked, status_unknown,
-    attendance_exists (with `attendance_record` beside it), attendance_not_submitted, correction_reason_needed,
+    attendance_exists (with `attendance_record` and `attendance_docstatus` beside it), attendance_not_submitted, correction_reason_needed,
     correction_reason_too_long and the link's codes."""
     if not record_day_on():
         service.stop('Recording the worked day on the phone is switched off. Record it in HR\'s Attendance screen.',
@@ -586,11 +586,16 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
             service.stop('Choose Present or Half Day.', 'status_unknown')
         service.lock_employee(doc.employee)  # two HR people at once wait here, as the approval path does
         existing = frappe.db.get_value('Attendance', {'employee': doc.employee, 'attendance_date': doc.attendance_date,
-                                                      'docstatus': ['<', 2]}, 'name', for_update=True)
+                                                      'docstatus': ['<', 2]}, ['name', 'docstatus'], as_dict=True,
+                                       for_update=True)
         if existing:
-            frappe.local.response['attendance_record'] = existing  # the app may offer to link this one
-            service.stop(f'This day already has an attendance record ({existing}). Link it instead.',
-                         'attendance_exists')
+            # The app may offer to link this one; a draft is submitted in HR's Attendance screen first.
+            frappe.local.response['attendance_record'] = existing['name']
+            frappe.local.response['attendance_docstatus'] = int(existing.get('docstatus') or 0)
+            service.stop(f'This day already has an attendance record ({existing["name"]}). Link it instead.'
+                         if frappe.local.response['attendance_docstatus'] == 1 else
+                         f'This day already has a draft attendance record ({existing["name"]}). Submit it in HR\'s '
+                         'Attendance screen first, then link it.', 'attendance_exists')
         attendance = frappe.get_doc({'doctype': 'Attendance', 'employee': doc.employee,
                                      'attendance_date': doc.attendance_date, 'status': status,
                                      'company': frappe.db.get_value('Employee', doc.employee, 'company')})

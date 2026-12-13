@@ -10,6 +10,7 @@ are faked. The live part runs on the test
 site in custom_hr/integration_tests.py.
 """
 import json
+import re
 import sys
 import types
 import unittest
@@ -894,8 +895,16 @@ class AttendanceAfterRejection(Base):
                     return True
             return False
 
+        tree = ast.parse(source)
+        for node in tree.body:  # no module-level name for the doctype, which a call could use instead of the text
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant):
+                self.assertNotEqual(node.value.value, 'Attendance', ast.unparse(node))
+        hr_table = re.compile(r'(?<!Field )\bAttendance\b(?! Entry| Exception)')
+        for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == 'frappe.db.sql'):
+            for text in (n.value for n in ast.walk(call) if isinstance(n, ast.Constant) and isinstance(n.value, str)):
+                self.assertIsNone(hr_table.search(text), text)
         made = []
-        for function in (n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef)):
+        for function in (n for n in tree.body if isinstance(n, ast.FunctionDef)):
             for call in (n for n in ast.walk(function) if isinstance(n, ast.Call) and names_attendance(n)):
                 how = ast.unparse(call.func)
                 if how == 'frappe.db.get_value':
@@ -905,9 +914,11 @@ class AttendanceAfterRejection(Base):
         self.assertEqual(len(made), 1)
         body = ast.get_source_segment(source, made[0])
         self.assertLess(body.index('record_day_on()'), body.index("'doctype': 'Attendance'"))
-        self.assertIn('attendance.insert()', body)
-        self.assertIn('attendance.submit()', body)
-        self.assertNotIn('attendance.insert(ignore_permissions', body)
+        made_part = body.split("'doctype': 'Attendance'", 1)[1].split('attendance_record = attendance.name', 1)[0]
+        self.assertIn('attendance.insert()', made_part)
+        self.assertIn('attendance.submit()', made_part)
+        self.assertNotIn('ignore_permissions', made_part)
+        self.assertNotIn('attendance.flags', body)
 
     def test_the_desk_form_checks_the_link_too(self):
         doc = self.exceptions[self.name]
@@ -958,14 +969,19 @@ class RecordDay(Base):
 
         self.patch(f, 'get_doc', get_doc)
         base_value = f.db.get_value
+        self.employee_locks = []
+        self.patch(self.m.service, 'lock_employee', self.employee_locks.append)
 
         def get_value(doctype, filters=None, fields=None, as_dict=False, **kw):
             if doctype == EXCEPTION and isinstance(filters, str):
+                self.assertTrue(kw.get('for_update'), 'the link is read again under the lock')
                 return self.exceptions[filters].get(fields)
             if doctype == 'Attendance' and isinstance(filters, dict):
                 self.assertTrue(kw.get('for_update'), 'the check for that day locks')
-                return next((n for n, a in self.attendance.items() if a['employee'] == filters['employee']
+                self.assertEqual(self.employee_locks[-1:], ['EMP-1'], 'the employee is locked before the check')
+                name = next((n for n, a in self.attendance.items() if a['employee'] == filters['employee']
                              and a['attendance_date'] == filters['attendance_date'] and a['docstatus'] < 2), None)
+                return Row(name=name, docstatus=self.attendance[name]['docstatus']) if name else None
             return base_value(doctype, filters, fields, as_dict, **kw)
 
         self.patch(f.db, 'get_value', get_value)
@@ -995,7 +1011,14 @@ class RecordDay(Base):
     def test_a_day_already_recorded_is_offered_never_made_twice(self):
         self.attendance['ATT-1']['attendance_date'] = date(2026, 11, 30)
         self.assertEqual(self.code(self.record), 'attendance_exists')
-        self.assertEqual(self.frappe.local.response.get('attendance_record'), 'ATT-1')
+        self.assertEqual((self.frappe.local.response.get('attendance_record'),
+                          self.frappe.local.response.get('attendance_docstatus')), ('ATT-1', 1))
+        self.attendance['ATT-1']['docstatus'] = 0
+        with self.assertRaises(Refused) as refused:
+            self.record()
+        self.assertIn('Submit it in HR', str(refused.exception))
+        self.assertEqual((self.frappe.local.response.get('code'),
+                          self.frappe.local.response.get('attendance_docstatus')), ('attendance_exists', 0))
         self.attendance['ATT-1']['docstatus'] = 2
         self.assertEqual(self.record()['attendance_record'], 'ATT-NEW1', 'a cancelled one does not count')
         self.assertEqual(len(self.made), 1)

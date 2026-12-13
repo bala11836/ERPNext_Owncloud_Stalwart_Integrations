@@ -1133,7 +1133,10 @@ characters), `revision` (the exception's revision the person opened), `request_i
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
 only to the site's HR Exec or the HR Head while the rejection's exception is open), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
-once make one record: the second is answered `already_linked` or `attendance_exists`. Either is linked to the exception under the rules of `attendance_exception_review`'s link;
+once make one record: the second is answered `already_linked` or `attendance_exists`. On MariaDB 11.8 with snapshot
+isolation the second of two calls at the same moment may first get a deadlock error (Frappe's `QueryDeadlockError`);
+the app resends it by itself with the same `request_id` and signature, and then gets `already_linked` or
+`attendance_exists`. Either is linked to the exception under the rules of `attendance_exception_review`'s link;
 the exception's state stays for the project manager's review. A signed decision (`approve`) on the key phone; the
 Activity Log keeps who linked which record and why (subject `attendance-exception-day: <name>`).
 
@@ -1146,7 +1149,7 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
 | `already_linked` | the exception already has its attendance record |
-| `attendance_exists` | that employee and date already have an Attendance that is not cancelled; its name is beside the code as `attendance_record`, so the app can offer to link it |
+| `attendance_exists` | that employee and date already have an Attendance that is not cancelled; its name is beside the code as `attendance_record` and its state as `attendance_docstatus` (1 submitted: the app can offer to link it; 0 a draft: it is submitted in HR's Attendance screen first, then linked) |
 | `attendance_not_submitted` | the Attendance to link is a draft; only a submitted one is linked |
 | `status_unknown` | `status` is not `Present` or `Half Day` |
 | `correction_reason_needed`, `correction_reason_too_long` | a reason is needed, at most 500 characters |

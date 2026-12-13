@@ -555,7 +555,10 @@ def make_handler(ctl, allowed_uids):
                 tcweb.send_header(self.request, {'ok': False, 'status': 500, 'error': 'failed',
                                                  'message': 'this could not be done'})
                 return
-            tcweb.send_header(self.request, {'ok': True, **answer})
+            try:
+                tcweb.send_header(self.request, {'ok': True, **answer})
+            except (BrokenPipeError, ConnectionResetError):
+                pass        # "End Personal" on the bar: the bar is restarted with the wipe and does not wait for the answer
     return Handler
 
 

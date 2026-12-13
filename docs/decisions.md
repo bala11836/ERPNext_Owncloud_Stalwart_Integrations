@@ -16,7 +16,7 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
     (`request_log.once`, P157; no extra field on Leave Application), a request kept without signal is a late save
     (`late_save.stamp`, as `self_correct`), and the admin's `leave_apply` setting is enforced on the server
     (`leave_apply_off`). A leave approver sent must be one of the person's approvers on record (P174's
-    `approvers_on_record`, never the person; `leave_approver_invalid`); none sent, the Employee's own. The request ID's
+    `approvers_on_record`, never the person; `leave_approver_invalid`); none sent, the Employee's own when it is on record, else none (Frappe HR decides). The request ID's
     row names the leave it made (`request_log.once` takes the reference as a function of the answer). A name that does
     not exist and another person's get the same `not_yours`. Withdrawing sets an Open draft's status to `Cancelled`, never deletes; `modified` guards against
     a change meanwhile (`leave_changed`).

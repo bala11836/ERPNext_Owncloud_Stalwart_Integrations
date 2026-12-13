@@ -272,11 +272,15 @@ class Site(unittest.TestCase):
             self.assertEqual(self.code(api.leave_apply, self.payload(leave_approver=sent,
                                                                      request_id=f'leave-request-0000001{n}')),
                              'leave_approver_invalid', sent)
+        self.on_record = ['deputy@x']
+        api.leave_apply(self.payload(request_id='leave-request-00000030'))
+        self.assertIsNone(Site.made[1]['leave_approver'],
+                          "none sent and the Employee's own is not on record: left for Frappe HR to decide")
         self.on_record = []  # the person set their approver themselves: none counts
         self.assertEqual(self.code(api.leave_apply, self.payload(leave_approver='boss@x',
                                                                  request_id='leave-request-00000020')),
                          'leave_approver_invalid')
-        self.assertEqual(len(Site.made), 1)
+        self.assertEqual(len(Site.made), 2)
 
     # ---------- withdrawing ----------
 
@@ -299,6 +303,15 @@ class Site(unittest.TestCase):
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-8', request_id='leave-cancel-0000002'), 'not_yours')
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-404', request_id='leave-cancel-0000005'), 'not_yours',
                          'a made-up name gets the same answer: nothing tells whether it exists')
+        self.assertEqual(self.code(api.leave_cancel, ['HR-LAP-6'], request_id='leave-cancel-0000006'), 'not_yours',
+                         'a name that is no plain text')
+        self.docs['HR-LAP-5'] = Leave(name='HR-LAP-5', employee='EMP-2', status='Open', docstatus=0, modified='M1')
+        read = frappe.db.get_value
+        frappe.db.get_value = lambda doctype, filters, fields=None, as_dict=False: (
+            'EMP-1' if filters == 'HR-LAP-5' else read(doctype, filters, fields, as_dict))
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-5', request_id='leave-cancel-0000007'), 'not_yours',
+                         'the document read is checked again: it changed between the two reads')
+        frappe.db.get_value = read
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-7', request_id='leave-cancel-0000003'), 'leave_decided')
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-6', modified='M1', request_id='leave-cancel-0000004'),
                          'leave_changed')

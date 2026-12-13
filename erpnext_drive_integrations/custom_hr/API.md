@@ -655,12 +655,12 @@ Takes `payload`:
 | `from_date`, `to_date` | yes | `YYYY-MM-DD` (`leave_dates_needed`; the last before the first: `leave_dates_invalid`) |
 | `half_day` | no | `1` or `0`; `half_day_date` for a leave longer than one day (one day of leave: that day) |
 | `description` | no | the reason, at most 2,000 characters |
-| `leave_approver` | no | only one of the person's leave approvers on record (the Employee's own, else their department's; never the person; none when the person set them themselves), else `leave_approver_invalid`; left out: the Employee's own leave approver |
+| `leave_approver` | no | only one of the person's leave approvers on record (the Employee's own, else their department's; never the person; none when the person set them themselves), else `leave_approver_invalid`; left out: the Employee's own leave approver when it is one on record, else none (Frappe HR decides) |
 | `work_from_home`, `wfh_from_date`, `wfh_to_date` | no | P174's "Work from home" part (never for supervisors; rules in "Work from home") |
 | `request_id` | yes from the phone app | P157: a resend answers the first answer with `repeated: true`; the same ID with other content is refused `request_id_mismatch` |
 | `made_at`, `clock_offset_s` | for a late save | see "A late save" (`too_old_to_save`, `time_future`, `time_invalid`, `clock_invalid`) |
 
-Every other field sent (`employee`, `company`, `status`, `docstatus`, ...) is ignored. Makes a draft with status
+Every other field sent (`employee`, `company`, `status`, `docstatus`, ...) is ignored. `leave_cancel` takes `name` only as plain text. Makes a draft with status
 `Open`, which is how Frappe HR sends it to the leave approver. Answers `name`, `status` (`Open`), `docstatus` (0),
 `modified`, `leave_approver`, `total_leave_days`, `request_id`; the request ID's row names the leave it made.
 Refused: `leave_apply_off` (403; the admin's `leave_apply` is `"no"`), `no_employee` (403), `leave_invalid` (a field

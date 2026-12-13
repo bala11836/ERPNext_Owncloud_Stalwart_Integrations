@@ -772,15 +772,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
 - **People, Settings and Site setup** (b113; `core` `AdminPhone`, `app` `AdminPhoneScreens.kt`; plan rows R30, A1, A2,
   A4; MD, 8 and 13 Dec: every admin job on the phone): under More, group Admin, for the admin only (`manager`) and only
-  where the start answer's `contract` has the calls (`AdminPhone.ADMIN_CONTRACTS`, `21a90058cdaf`; an older known server
+  where the start answer's `contract` has the calls (`AdminPhone.ADMIN_CONTRACTS`, `fa6ff30a58d0`; an older known server
   shows none of them). People (`admin_users`): search by name, each person's roles and account state; give or take one
   role of the server's `assignable` list (`admin_role_set`), switch the account off or on (`admin_user_enable`; the off
-  page says plainly that mail and files still work and that "Block this person now" cuts them off); never one's own.
+  page says plainly that mail and files still work and that "Block this person now", on the same page
+  (`person_block`), cuts them off); never one's own.
   Settings (`admin_settings`): each page and setting with its value, default and allowed range; a change
-  (`admin_setting_set`, empty: the default; a list one per line); the owner's security settings (`may_change` false)
+  (`admin_setting_set`, empty: the default; a list one per line; with `before`, the value as read, so a setting
+  changed since is refused `stale_decision`, never overwritten); the owner's security settings (`may_change` false)
   read only with "Only the owner can change this security setting.". Site setup: the sites (`frappe.client.get_list`
   on Field Site), "Make the two standard shifts" (`create_shifts`), a new site or a change (`frappe.client.get`, then
-  `save_site` with the whole form: name, company, project, both shifts, place, the three switches, people with their team
+  `save_site` with the whole form and the site's `modified` as read, so a site changed since is refused
+  `stale_decision`; a read without its members, assets or `modified` is unreadable, never empty; each member keeps its
+  own on or off, shown "Switched off", and the site's own switch is never sent; logins never shown as names: name, company, project, both shifts, place, the three switches, people with their team
   role, machines; `setup_options` for the choices). Every change: a reason of 5 to 1,000 characters, one fingerprint
   (`act`, a signed decision, `X-Signed-Decision`), one request ID; the server keeps each request ID, so a lost answer is
   kept and sent again by itself (SignedDecision SD6) and the page says so while it is kept (SD13). Receivers (A5) were

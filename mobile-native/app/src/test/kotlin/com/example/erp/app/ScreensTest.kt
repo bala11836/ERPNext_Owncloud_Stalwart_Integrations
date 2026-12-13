@@ -741,6 +741,8 @@ class ScreensTest {
         // b113: People and Site setup only for the admin, with the server's part (state.adminLists, state.adminPhone).
         absent(Tool.PEOPLE.title)
         absent(Tool.SITES.title)
+        // "Settings" (the admin's) is a whole row of its own; the test builds' "Settings preview" is another.
+        assertEquals(0, compose.onAllNodes(hasText(Tool.ADMIN_SETTINGS.title) and hasClickAction()).fetchSemanticsNodes().size)
         // Away-day incidents is not listed without the server's answer for HR or a manager (state.presence).
         absent(Tool.PRESENCE.title)
         // Faces to check is not listed without the server's part for a project manager (state.faceChecks, FaceChecksScreenTest.kt).

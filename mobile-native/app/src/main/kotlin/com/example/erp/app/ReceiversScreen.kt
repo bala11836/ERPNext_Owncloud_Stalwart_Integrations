@@ -147,6 +147,10 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
     val shown = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
+    // Review 6 (SD13): a step the outbox still keeps for this receiver (or any kept add, for a new one) is not offered again.
+    val held = if (row == null) heldWhere(setOf(AdminLists.RECEIVER_ADD))
+    else heldWhere(setOf(AdminLists.RECEIVER_ADD, AdminLists.RECEIVER_REMOVE)) { it["receiver"] == row.name || (row.user != null && it["user"] == row.user) }
+    WhenHeldEnds(held, onFresh)
     // Review 3: Switch on again has its own words; the add words only for a real add.
     val again = step == ReceiverStep.ADD && row != null
     val button = if (again) "Switch on" else step.button
@@ -221,6 +225,7 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Read the list again", back)
+            held -> Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.KEPT)
             keptStep != null -> {
                 Text("Reason: ${keptStep.second["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(keptStep.first, keptStep.second) })

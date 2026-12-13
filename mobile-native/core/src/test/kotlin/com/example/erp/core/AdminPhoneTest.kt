@@ -32,8 +32,8 @@ class AdminPhoneTest {
 
     @Test
     fun ap1TheServerHasThem() {
-        assertTrue(AdminPhone.server("21a90058cdaf"))
-        assertTrue("21a90058cdaf" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(AdminPhone.server("fa6ff30a58d0"))
+        assertTrue("fa6ff30a58d0" in SignIn.KNOWN_CONTRACTS)
         assertTrue("newer: tried, the server decides", AdminPhone.server("ffffffffffff"))
         assertFalse(AdminPhone.server("2fcbbe845df8"))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(AdminPhone.ADMIN_CONTRACTS))
@@ -59,8 +59,11 @@ class AdminPhoneTest {
     @Test
     fun ap3APersonsSteps() {
         val steps = AdminPhone.steps(person, roles)
-        assertEquals(listOf(PeopleStep(PeopleStep.Kind.TAKE, "Field Supervisor"), PeopleStep(PeopleStep.Kind.GIVE, "HR User"), PeopleStep(PeopleStep.Kind.OFF)), steps)
-        assertEquals(PeopleStep(PeopleStep.Kind.ON), AdminPhone.steps(person.copy(enabled = false), roles).last())
+        assertEquals(
+            listOf(PeopleStep(PeopleStep.Kind.TAKE, "Field Supervisor"), PeopleStep(PeopleStep.Kind.GIVE, "HR User"), PeopleStep(PeopleStep.Kind.OFF), PeopleStep(PeopleStep.Kind.BLOCK)),
+            steps,
+        )
+        assertTrue(PeopleStep(PeopleStep.Kind.ON) in AdminPhone.steps(person.copy(enabled = false), roles))
         assertEquals(emptyList<PeopleStep>(), AdminPhone.steps(person.copy(own = true), roles))
         assertFalse("not on the allowed list", PeopleStep(PeopleStep.Kind.GIVE, "System Manager") in steps)
     }
@@ -99,11 +102,12 @@ class AdminPhoneTest {
         for (code in listOf(
             "own_request", "not_found", "action_invalid", "role_not_allowed", "last_admin", "role_profile", "owner_only", "not_desk_user",
             "signin_service_error", "phone_only", "not_allowed", "reason_needed", "no_check_in", "away_today", "key_suspended", "signature_needed",
-            "signature_invalid", "pm_also_marks", "self_added", "page_unknown", "setting_unknown", "in_progress",
+            "signature_invalid", "pm_also_marks", "stale_decision", "self_added", "page_unknown", "setting_unknown", "in_progress",
         )) assertNotNull(code, AdminPhone.refusal(code))
         assertNull(AdminPhone.refusal("something_new"))
         assertTrue(AdminPhone.stale("not_found"))
         assertFalse(AdminPhone.stale("last_admin"))
+        assertTrue("a site or setting changed since: read again", AdminPhone.stale("stale_decision"))
     }
 
     @Test
@@ -127,7 +131,8 @@ class AdminPhoneTest {
     @Test
     fun ap8ASettingsChange() {
         val one = setting()
-        assertEquals(mapOf("page" to "app", "key" to "grace_minutes", "value" to "20", "reason" to "Traffic in the rains"), AdminPhone.settingArgs(one, " 20 ", "Traffic in the rains"))
+        // Review 3: the value as read goes as `before`.
+        assertEquals(mapOf("page" to "app", "key" to "grace_minutes", "value" to "20", "before" to "15", "reason" to "Traffic in the rains"), AdminPhone.settingArgs(one, " 20 ", "Traffic in the rains"))
         assertEquals("empty: the default", "", AdminPhone.settingArgs(one, "", "Back to the default")!!["value"])
         assertNull("the same value", AdminPhone.settingArgs(one, "15", "Traffic in the rains"))
         assertNull(AdminPhone.settingArgs(one, "20", "no"))
@@ -151,6 +156,9 @@ class AdminPhoneTest {
         assertEquals("Tower", options.projects.single().words)
         assertEquals("Company A", options.projects.single().company)
         assertEquals("Supervisor One", options.users.single().words)
+        // Review 4: a login is never shown.
+        val nameless = AdminPhone.options(emptyList<Any>(), emptyList<Any>(), emptyList<Any>(), listOf(mapOf("name" to "x@example.com", "full_name" to null), mapOf("name" to "y@example.com", "full_name" to "z@example.com")), emptyList<Any>())!!
+        assertEquals(listOf("Name not known", "Name not known"), nameless.users.map { it.words })
         assertNull(AdminPhone.options(null, emptyList<Any>(), emptyList<Any>(), emptyList<Any>(), emptyList<Any>()))
         assertNull(AdminPhone.options(listOf(mapOf("x" to 1)), emptyList<Any>(), emptyList<Any>(), emptyList<Any>(), emptyList<Any>()))
     }
@@ -161,9 +169,17 @@ class AdminPhoneTest {
             mapOf(
                 "name" to "abc123", "site_name" to "Site A", "company" to "Company A", "project" to "PRJ-1", "day_shift" to "Day Shift", "night_shift" to "Night Shift",
                 "latitude" to "12.5", "longitude" to "77.25", "radius_m" to "150.0", "maximum_accuracy_m" to "200", "engineer_verification" to "1", "team_photo_required" to "0",
-                "members" to listOf(mapOf("user" to "sup@example.com", "team_role" to "Supervisor", "department" to "Civil")), "assets" to listOf(mapOf("asset" to "AST-1")),
+                "members" to listOf(mapOf("user" to "sup@example.com", "team_role" to "Supervisor", "department" to "Civil", "enabled" to 0), mapOf("user" to "eng@example.com", "team_role" to "Verifier", "verifier" to "pm@example.com", "enabled" to 1)),
+                "assets" to listOf(mapOf("asset" to "AST-1")), "modified" to "2026-12-13 10:00:00.000001",
             ),
         )!!
+        assertEquals("2026-12-13 10:00:00.000001", site.modified)
+        assertEquals(listOf(false, true), site.members.map { it.enabled })
+        assertEquals("pm@example.com", site.members[1].verifier)
+        // Review 1: a missing table or `modified` is unreadable, never empty.
+        val whole = mapOf("name" to "abc123", "site_name" to "A", "members" to emptyList<Any>(), "assets" to emptyList<Any>(), "modified" to "2026-12-13 10:00:00")
+        assertNotNull(AdminPhone.site(whole))
+        for (key in listOf("members", "assets", "modified")) assertNull(key, AdminPhone.site(whole - key))
         assertEquals("150.0", site.radiusM)
         assertTrue(site.engineerVerification)
         assertFalse(site.teamPhotoRequired)
@@ -194,12 +210,22 @@ class AdminPhoneTest {
         val sent = AdminPhone.payload(form.copy(assets = listOf("AST-1")))
         assertFalse("a new site has no name", "\"name\":" in sent.replace("\"site_name\"", ""))
         assertTrue("\"latitude\":12.5" in sent && "\"radius_m\":150.0" in sent)
-        assertTrue("\"members\":[{\"user\":\"sup@example.com\",\"team_role\":\"Supervisor\",\"verifier\":null,\"department\":null}]" in sent)
+        assertTrue(sent, "\"members\":[{\"user\":\"sup@example.com\",\"team_role\":\"Supervisor\",\"verifier\":null,\"department\":null,\"enabled\":1}]" in sent)
+        assertFalse("a new site sends no modified", "\"modified\"" in sent)
+        val edit = AdminPhone.payload(form.copy(name = "abc123", modified = "2026-12-13 10:00:00", members = listOf(SiteMember("sup@example.com", "Supervisor", "pm@example.com", "Civil", enabled = false))))
+        assertTrue(edit, "\"modified\":\"2026-12-13 10:00:00\"" in edit && "\"verifier\":\"pm@example.com\",\"department\":\"Civil\",\"enabled\":0" in edit)
+        assertFalse("the site's own switch is never sent", "\"enabled\":1," in edit.substringBefore("\"members\""))
+        assertNotNull("an edit read without modified is not saved", AdminPhone.siteProblem(form.copy(name = "abc123"), "New tower site"))
         assertTrue("\"assets\":[\"AST-1\"]" in sent && "\"team_photo_required\":1" in sent)
         assertTrue("\"name\":\"abc123\"" in AdminPhone.payload(form.copy(name = "abc123")))
         assertEquals(mapOf("payload" to AdminPhone.payload(form), "reason" to "New tower site"), AdminPhone.siteArgs(form, "New tower site "))
         assertEquals(mapOf("reason" to "Set up shifts"), AdminPhone.shiftsArgs("Set up shifts"))
         assertTrue(AdminPhone.siteResult(mapOf("name" to "abc123")).first)
+        // AP13: block from People, for anyone but oneself.
+        assertEquals(mapOf("user" to "eng@example.com", "reason" to "Left with the keys"), AdminPhone.peopleArgs(person, PeopleStep(PeopleStep.Kind.BLOCK), roles, "Left with the keys"))
+        assertEquals(AdminLists.BLOCK, PeopleStep.Kind.BLOCK.method)
+        assertFalse(PeopleStep(PeopleStep.Kind.BLOCK) in AdminPhone.steps(person.copy(own = true), roles))
+        assertTrue("the off words point to a button that is there", "on their page" in AdminPhone.OFF_WARNING)
         assertTrue(AdminPhone.siteResult(mapOf("created_or_existing" to "[\"Day Shift\",\"Night Shift\"]")).first)
         assertFalse(AdminPhone.siteResult(emptyMap()).first)
     }

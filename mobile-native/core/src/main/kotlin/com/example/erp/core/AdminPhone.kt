@@ -29,10 +29,14 @@ package com.example.erp.core
  * | AP8  | a setting's change    | may_change: page, key, value (text; empty: the default),   | may_change false: read only with the owner's words;  |
  * |      |                       | reason, request_id                                         | the same value as now, a reason problem: not sent    |
  * | AP9  | setup options         | companies, projects, shifts, users, assets                 | a list missing or damaged: unreadable                |
- * | AP10 | a site read           | the Field Site with members and assets, as the form        | no name or site name: unreadable                     |
+ * | AP10 | a site read           | the Field Site with members (their `enabled`, verifier,    | no name, site name or `modified`, no `members` or    |
+ * |      |                       | department) and assets, and its `modified`, as the form    | `assets` key: unreadable (never taken as empty)      |
  * | AP11 | the site's problems   | name, company, project, both shifts, at least one member,  | each missing one: its sentence; latitude past 90,    |
  * |      |                       | numbers where numbers go                                   | longitude past 180, a negative radius: its sentence  |
- * | AP12 | the payload           | every field `save_site` sets, members and assets whole     | (save_site replaces members and assets: never a part)|
+ * | AP12 | the payload           | every field `save_site` sets, members and assets whole,    | (save_site replaces members and assets: never a part;|
+ * |      |                       | each member's `enabled`, the site's `modified` as read     | a site changed since: `stale_decision`)              |
+ * | AP13 | People: block         | "Block this person now" (`person_block`) for anyone but    | one's own: not offered                               |
+ * |      |                       | oneself, next to switching off                             |                                                      |
  */
 
 /** One desk user of `admin_users`. [user] is sent, never shown (a mail address). */
@@ -45,7 +49,7 @@ data class AdminUsers(val items: List<AdminUser>, val count: Int, val limit: Int
 
 /** A change to one person: [role] for a role step, null for switching the account. */
 data class PeopleStep(val kind: Kind, val role: String? = null) {
-    enum class Kind(val method: String) { GIVE(AdminPhone.ROLE_SET), TAKE(AdminPhone.ROLE_SET), OFF(AdminPhone.USER_ENABLE), ON(AdminPhone.USER_ENABLE) }
+    enum class Kind(val method: String) { GIVE(AdminPhone.ROLE_SET), TAKE(AdminPhone.ROLE_SET), OFF(AdminPhone.USER_ENABLE), ON(AdminPhone.USER_ENABLE), BLOCK(AdminLists.BLOCK) }
 
     val button: String
         get() = when (kind) {
@@ -53,6 +57,7 @@ data class PeopleStep(val kind: Kind, val role: String? = null) {
             Kind.TAKE -> "Take the role $role away"
             Kind.OFF -> "Switch the account off"
             Kind.ON -> "Switch the account on"
+            Kind.BLOCK -> "Block this person now"
         }
 }
 
@@ -72,7 +77,7 @@ data class SetupChoice(val name: String, val words: String, val company: String?
 data class SetupOptions(val companies: List<SetupChoice>, val projects: List<SetupChoice>, val shifts: List<SetupChoice>, val users: List<SetupChoice>, val assets: List<SetupChoice>)
 
 /** One member row of a site; [verifier] and [department] are kept as read (the computer's form sets them). */
-data class SiteMember(val user: String, val teamRole: String, val verifier: String? = null, val department: String? = null)
+data class SiteMember(val user: String, val teamRole: String, val verifier: String? = null, val department: String? = null, val enabled: Boolean = true)
 
 /** A site as the phone edits it; the numbers as typed. [name] null: a new site. */
 data class SiteForm(
@@ -80,6 +85,8 @@ data class SiteForm(
     val nightShift: String = "", val latitude: String = "", val longitude: String = "", val radiusM: String = "0",
     val maximumAccuracyM: String = "200", val engineerVerification: Boolean = false, val teamPhotoRequired: Boolean = true,
     val poorGpsSite: Boolean = false, val members: List<SiteMember> = emptyList(), val assets: List<String> = emptyList(),
+    /** The site's `modified` as read: sent back, so a site changed since is refused (`stale_decision`). */
+    val modified: String? = null,
 )
 
 /** A site in the list (`frappe.client.get_list` on Field Site). */
@@ -103,14 +110,14 @@ object AdminPhone {
     /** The signed changes of this file (core SignedDecision.METHODS). */
     val CHANGES = setOf(ROLE_SET, USER_ENABLE, SETTING_SET, SAVE_SITE, CREATE_SHIFTS)
 
-    /** AP1: the contracts with the admin's phone calls: `21a90058cdaf` (needs 8, 9, 10; 13 Dec 2026). */
-    val ADMIN_CONTRACTS = setOf("21a90058cdaf")
+    /** AP1: the contracts with the admin's phone calls: `fa6ff30a58d0` (needs 8, 9, 10 after the Opus review, 14 Dec 2026). */
+    val ADMIN_CONTRACTS = setOf("fa6ff30a58d0")
 
     /** AP1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ADMIN_CONTRACTS
 
     const val OFF_WARNING = "Switching the account off signs them out of the company system and its app at once. " +
-        "It does NOT stop their mail and files: those still work. To cut them off completely, use \"Block this person now\" under Admin, Phones."
+        "It does NOT stop their mail and files: those still work. To cut them off completely, use \"Block this person now\" on their page instead."
     const val OWNER_ONLY = "Only the owner can change this security setting."
     const val PROFILE_NOTE = "Roles from the list the owner allows can be given or taken here."
 
@@ -156,7 +163,7 @@ object AdminPhone {
     fun steps(person: AdminUser, assignable: List<String>): List<PeopleStep> {
         if (person.own) return emptyList()
         val roles = assignable.map { role -> PeopleStep(if (role in person.roles) PeopleStep.Kind.TAKE else PeopleStep.Kind.GIVE, role) }
-        return roles + PeopleStep(if (person.enabled) PeopleStep.Kind.OFF else PeopleStep.Kind.ON)
+        return roles + PeopleStep(if (person.enabled) PeopleStep.Kind.OFF else PeopleStep.Kind.ON) + PeopleStep(PeopleStep.Kind.BLOCK)
     }
 
     /** AP4: the fields of one step, or null when it may not be sent (the request ID is added once signed). */
@@ -166,6 +173,7 @@ object AdminPhone {
             PeopleStep.Kind.GIVE, PeopleStep.Kind.TAKE ->
                 mapOf("user" to person.user, "role" to step.role, "action" to if (step.kind == PeopleStep.Kind.GIVE) "add" else "remove", "reason" to reason.trim())
             PeopleStep.Kind.OFF, PeopleStep.Kind.ON -> mapOf("user" to person.user, "enabled" to if (step.kind == PeopleStep.Kind.ON) "1" else "0", "reason" to reason.trim())
+            PeopleStep.Kind.BLOCK -> mapOf("user" to person.user, "reason" to reason.trim())
         }
     }
 
@@ -179,12 +187,14 @@ object AdminPhone {
             PeopleStep.Kind.TAKE -> "Taken away: ${step.role}."
             PeopleStep.Kind.OFF -> "Switched off. They are signed out of the company system. Their mail and files still work."
             PeopleStep.Kind.ON -> "Switched on. They can sign in again."
+            PeopleStep.Kind.BLOCK -> "Blocked."
         }
         "nothing_to_do" -> true to when (step.kind) {
             PeopleStep.Kind.GIVE -> "They already had this role. Nothing was changed."
             PeopleStep.Kind.TAKE -> "They did not have this role. Nothing was changed."
             PeopleStep.Kind.OFF -> "The account was already off. Nothing was changed."
             PeopleStep.Kind.ON -> "The account was already on. Nothing was changed."
+            PeopleStep.Kind.BLOCK -> "Nothing was left to block."
         }
         else -> false to "The answer could not be read. Read the list again."
     }
@@ -203,6 +213,7 @@ object AdminPhone {
         "not_desk_user" -> "Roles are changed only for staff accounts of the company system."
         "signin_service_error" -> "The login service could not be checked, so nothing was changed. Try again later."
         "page_unknown", "setting_unknown" -> "This setting is not known to the company system. Read the settings again."
+        "stale_decision" -> "It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again."
         "pm_also_marks" -> "One person cannot be the project manager and also a supervisor, engineer or HR Exec of the site."
         "self_added" -> "You cannot add yourself to a site. Another admin must do it."
         "phone_only", "apple_pay_limit" -> "Do this on your key phone."
@@ -213,7 +224,7 @@ object AdminPhone {
     }
 
     /** After these what is on screen is out of date: only reading the list again helps. */
-    fun stale(code: String?): Boolean = code in setOf("not_found", "page_unknown", "setting_unknown")
+    fun stale(code: String?): Boolean = code in setOf("not_found", "page_unknown", "setting_unknown", "stale_decision")
 
     // ---------- settings ----------
 
@@ -274,7 +285,8 @@ object AdminPhone {
     fun settingArgs(item: AdminSetting, value: String, reason: String): Map<String, String?>? {
         if (settingProblem(item, value, reason) != null) return null
         val sent = if (item.list) value.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n") else value.trim()
-        return mapOf("page" to item.page, "key" to item.key, "value" to sent, "reason" to reason.trim())
+        // Review 3: the value as read goes too, so a change made since is refused (`stale_decision`), never overwritten.
+        return mapOf("page" to item.page, "key" to item.key, "value" to sent, "before" to item.value, "reason" to reason.trim())
     }
 
     fun settingKey(item: AdminSetting, value: String, reason: String): String = listOf("setting", item.page, item.key, value.trim(), reason.trim()).joinToString("\n")
@@ -291,7 +303,9 @@ object AdminPhone {
     private fun choices(value: Any?, words: String, company: Boolean = false): List<SetupChoice>? = rows(value)?.map { row ->
         val name = row.text("name") as? String ?: return null
         val shown = row.text(words).let { if (it === BAD) return null else it as String? }
-        SetupChoice(name, shown ?: name, if (company) (row.text("company") as? String) else null)
+        // Review 4: a login (a mail address) is never shown; a person without a name is "Name not known".
+        val label = listOf(shown, name).firstOrNull { it != null && '@' !in it } ?: "Name not known"
+        SetupChoice(name, label, if (company) (row.text("company") as? String) else null)
     }
 
     /** AP9: `setup_options`' answer (the lists nested); null when it cannot be read. */
@@ -339,10 +353,15 @@ object AdminPhone {
             radiusM = number(fields["radius_m"]), maximumAccuracyM = number(fields["maximum_accuracy_m"]),
             engineerVerification = flag("engineer_verification", false), teamPhotoRequired = flag("team_photo_required", true),
             poorGpsSite = flag("poor_gps_site", false),
-            members = (if (fields["members"] == null) emptyList() else rows(fields["members"]) ?: return null).map { row ->
-                SiteMember(row.text("user") as? String ?: return null, row.text("team_role") as? String ?: return null, row.text("verifier") as? String, row.text("department") as? String)
+            // Review 1: a missing table is unreadable, never empty (saving would wipe it).
+            members = (rows(fields["members"]) ?: return null).map { row ->
+                SiteMember(
+                    row.text("user") as? String ?: return null, row.text("team_role") as? String ?: return null, row.text("verifier") as? String,
+                    row.text("department") as? String, enabled = row["enabled"].let { it == null || it == true || it == 1 || it == 1L || it == "1" },
+                )
             },
-            assets = (if (fields["assets"] == null) emptyList() else rows(fields["assets"]) ?: return null).map { it.text("asset") as? String ?: return null },
+            assets = (rows(fields["assets"]) ?: return null).map { it.text("asset") as? String ?: return null },
+            modified = fields.text("modified") as? String ?: return null,
         )
     }
 
@@ -359,18 +378,19 @@ object AdminPhone {
         decimal(form.radiusM)?.let { it >= 0 } != true -> "The radius is a number of metres, 0 or more."
         decimal(form.maximumAccuracyM)?.let { it > 0 } != true -> "The most allowed place error is a number of metres above 0."
         form.members.isEmpty() -> "Add at least one person to the site."
+        form.name != null && form.modified == null -> "Read the site again before you save it."
         else -> Presence.reasonProblem(reason)
     }
 
     /** AP12: `save_site`'s payload: every field it sets, the members and assets whole (it replaces them). */
     fun payload(form: SiteForm): String = Attendance.json(
         linkedMapOf<String, Any?>(
-            "name" to form.name, "site_name" to form.siteName.trim(), "company" to form.company, "project" to form.project,
+            "name" to form.name, "modified" to form.modified?.takeIf { form.name != null }, "site_name" to form.siteName.trim(), "company" to form.company, "project" to form.project,
             "day_shift" to form.dayShift, "night_shift" to form.nightShift, "latitude" to decimal(form.latitude),
             "longitude" to decimal(form.longitude), "radius_m" to decimal(form.radiusM), "maximum_accuracy_m" to decimal(form.maximumAccuracyM),
             "engineer_verification" to if (form.engineerVerification) 1 else 0, "team_photo_required" to if (form.teamPhotoRequired) 1 else 0,
             "poor_gps_site" to if (form.poorGpsSite) 1 else 0,
-            "members" to form.members.map { linkedMapOf("user" to it.user, "team_role" to it.teamRole, "verifier" to it.verifier, "department" to it.department) },
+            "members" to form.members.map { linkedMapOf("user" to it.user, "team_role" to it.teamRole, "verifier" to it.verifier, "department" to it.department, "enabled" to if (it.enabled) 1 else 0) },
             "assets" to form.assets,
         ).filterValues { it != null },
     )

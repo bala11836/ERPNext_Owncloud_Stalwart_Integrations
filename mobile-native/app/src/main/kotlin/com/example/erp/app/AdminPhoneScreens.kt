@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.erp.core.AdminPhone
 import com.example.erp.core.AdminSetting
@@ -48,11 +47,6 @@ private typealias Sign = (String, (Boolean, String?) -> Unit) -> Unit
 
 /** A change ready to sign: [key] finds its request ID, [args] go without it, [says] is the fingerprint question's line. */
 internal class AdminChange(val key: String, val method: String, val label: String, val args: Map<String, String?>, val says: String)
-
-/** SD13 for a change without a document of its own (site setup): the outbox keeps one by any of [methods]. */
-@Composable
-private fun heldAny(methods: Set<String>): Boolean =
-    OutboxStore.of(LocalContext.current).waiting.any { it.decision != null && it.method in methods }
 
 /**
  * One signed change on its own page: [form] draws the fields and calls its argument with the change (or the reason it
@@ -200,10 +194,9 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
             if (roles.isNotEmpty()) SectionHeader("Roles")
             else if (!person.own) Text("No role may be given or taken on the phone. The owner decides which roles are on that list.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             for (each in roles) OutlineButton(each.button, { step = each }, danger = each.kind == PeopleStep.Kind.TAKE)
-            steps.firstOrNull { it.role == null }?.let { each ->
-                SectionHeader("Account")
-                OutlineButton(each.button, { step = each }, danger = each.kind == PeopleStep.Kind.OFF)
-            }
+            val account = steps.filter { it.role == null }
+            if (account.isNotEmpty()) SectionHeader("Account")
+            for (each in account) OutlineButton(each.button, { step = each }, danger = each.kind == PeopleStep.Kind.OFF || each.kind == PeopleStep.Kind.BLOCK)
         }
         return
     }
@@ -229,9 +222,21 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
 @Composable
 private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser, step: PeopleStep, assignable: List<String>, onBack: () -> Unit, onFresh: () -> Unit) {
     var reason by remember { mutableStateOf("") }
-    val held = heldDecision(setOf(AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE), person.user, "user")
-    ChangePage(server, sign, "${step.button}: ${person.person}", held, onBack, onFresh, result = { AdminPhone.peopleResult(step, it) }) { submit ->
+    val held = heldDecision(setOf(AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, com.example.erp.core.AdminLists.BLOCK), person.user, "user")
+    val block = step.kind == PeopleStep.Kind.BLOCK
+    ChangePage(
+        server, sign, "${step.button}: ${person.person}", held, onBack, onFresh,
+        // The block's answer step by step, as on Phones (core AdminLists.blockResult).
+        result = { fields ->
+            if (!block) AdminPhone.peopleResult(step, fields)
+            else com.example.erp.core.AdminLists.blockResult(fields["code"], ServerAttendance.nested(fields["steps"])).let { read ->
+                !read.partly to (listOf(read.headline(false)) + read.lines.map { it.words }).joinToString(" ")
+            }
+        },
+        refusal = { code, sentence -> (if (block) com.example.erp.core.AdminLists.blockRefusal(code) else AdminPhone.refusal(code)) ?: sentence },
+    ) { submit ->
         when (step.kind) {
+            PeopleStep.Kind.BLOCK -> Notice(StatusKind.WARN, com.example.erp.core.AdminLists.BLOCK_WARNING)
             PeopleStep.Kind.OFF -> Notice(StatusKind.WARN, AdminPhone.OFF_WARNING)
             PeopleStep.Kind.TAKE -> Notice(StatusKind.WARN, "They lose what this role lets them do, at once.")
             else -> Unit
@@ -243,7 +248,7 @@ private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser
                 args?.let { AdminChange(AdminPhone.peopleKey(person, step, reason), step.kind.method, step.button, it, "${step.button}: ${person.person}. Reason: ${it["reason"]}") },
                 Presence.reasonProblem(reason),
             )
-        }, danger = step.kind == PeopleStep.Kind.OFF || step.kind == PeopleStep.Kind.TAKE)
+        }, danger = step.kind != PeopleStep.Kind.GIVE && step.kind != PeopleStep.Kind.ON)
     }
 }
 
@@ -285,7 +290,8 @@ fun AdminSettingsScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Uni
 private fun SettingChange(server: ServerAdminLists, sign: Sign, item: AdminSetting, onBack: () -> Unit, onFresh: () -> Unit) {
     var value by remember { mutableStateOf(item.value) }
     var reason by remember { mutableStateOf("") }
-    val held = heldDecision(setOf(AdminPhone.SETTING_SET), item.key, "key")
+    // Review 7: held by page and key (two pages may share a key).
+    val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
     ChangePage(
         server, sign, item.label, held, onBack, onFresh, result = AdminPhone::settingResult, refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence },
     ) { submit ->
@@ -319,7 +325,7 @@ fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
     var open by remember { mutableStateOf<SiteOpen?>(null) }
     val again: () -> Unit = { version++ }
     val setup = read?.value
-    val held = heldAny(setOf(AdminPhone.SAVE_SITE, AdminPhone.CREATE_SHIFTS))
+    val held = heldWhere(setOf(AdminPhone.SAVE_SITE, AdminPhone.CREATE_SHIFTS))
     when (val now = open) {
         SiteOpen.Shifts -> {
             var reason by remember { mutableStateOf("") }
@@ -395,7 +401,8 @@ private fun SitePage(server: ServerAdminLists, sign: Sign, name: String?, option
         SwitchRow("Poor signal site", "The phone's place is often rough here (a tunnel, a basement).", form.poorGpsSite, { form = form.copy(poorGpsSite = it) })
         SectionHeader("People", count = form.members.size.toString())
         for (member in form.members) {
-            RowCard(R.drawable.ic_person, words[member.user] ?: "Name not known", AdminPhone.roleWords(member.teamRole))
+            // Review 2: a switched-off member row stays off and says so.
+            RowCard(R.drawable.ic_person, words[member.user] ?: "Name not known", AdminPhone.roleWords(member.teamRole), pill = if (member.enabled) null else StatusKind.NONE to "Switched off")
             SmallAction("Remove from the site", { form = form.copy(members = form.members - member) }, says = "Remove ${words[member.user] ?: "this person"} from the site", danger = true)
         }
         Field("Add a person: search by name", who, { who = it.take(100) })

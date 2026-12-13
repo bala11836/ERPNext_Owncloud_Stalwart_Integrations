@@ -352,10 +352,11 @@ object SignIn {
         // 13 Dec 2026, b108 (additive): a046a5e4f967, the server's private-network join (`custom_hr.api.pn_join`, a signed
         // decision; core PrivateNetwork.JOIN_CALL) on the owner's main: S5's `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
         "a046a5e4f967",
-        // 13 Dec 2026, b113 (additive): 21a90058cdaf, the owner's needs 8, 9, 10 (not merged yet): the admin's jobs from the key
+        // 14 Dec 2026, b113 (additive): fa6ff30a58d0, the owner's needs 8, 9, 10 after the Opus review (#362, not merged yet;
+        // `admin_setting_set` `before`, `save_site` `modified` and kept `enabled`): the admin's jobs from the key
         // phone, `admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`, `admin_setting_set`, `save_site` and
         // `create_shifts` with `reason` and `request_id` (core AdminPhone.ADMIN_CONTRACTS); S5's `seq` and S8's zones.
-        "21a90058cdaf",
+        "fa6ff30a58d0",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

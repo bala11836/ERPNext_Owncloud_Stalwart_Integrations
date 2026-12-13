@@ -88,6 +88,22 @@ class AdminPhoneScreensTest {
                     "assets" to "[]",
                 ),
             )
+            com.example.erp.core.AdminLists.RECEIVERS -> Reply.Answer(
+                200,
+                fields = mapOf(
+                    "items" to """[{"name": "NCR-1", "user": "rec@example.com", "full_name": "Receiver One", "number": "xxxxxxxx4321", "enabled": true, "state": "Confirmed"}]""",
+                    "count" to "1", "limit" to "5",
+                ),
+            )
+            AdminPhone.SITE_GET -> Reply.Answer(
+                200,
+                fields = mapOf(
+                    "name" to "abc123", "site_name" to "Site A", "company" to "Company A", "project" to "PRJ-1", "day_shift" to "Day Shift", "night_shift" to "Night Shift",
+                    "latitude" to "12.5", "longitude" to "77.25", "radius_m" to "150", "maximum_accuracy_m" to "200", "enabled" to "0", "modified" to "2026-12-13 10:00:00.000001",
+                    "members" to """[{"user": "sup@example.com", "team_role": "Supervisor", "verifier": "pm@example.com", "department": "Civil", "enabled": 0}]""",
+                    "assets" to """[{"asset": "AST-1"}]""",
+                ),
+            )
             else -> Reply.Answer(404)
         }
     }
@@ -192,7 +208,7 @@ class AdminPhoneScreensTest {
         tap("Save with your fingerprint")
         shown("Saved. The new value applies from now.")
         val change = writes().single()
-        assertEquals(mapOf("page" to "app", "key" to "grace_minutes", "value" to "20", "reason" to "Traffic in the rains", "request_id" to change.id), change.args)
+        assertEquals(mapOf("page" to "app", "key" to "grace_minutes", "value" to "20", "before" to "15", "reason" to "Traffic in the rains", "request_id" to change.id), change.args)
     }
 
     @Test
@@ -226,6 +242,77 @@ class AdminPhoneScreensTest {
         val payload = save.args["payload"]!!
         assertTrue(payload, "\"site_name\":\"Site B\"" in payload && "\"project\":\"PRJ-1\"" in payload && "\"night_shift\":\"Night Shift\"" in payload)
         assertTrue(payload, "\"members\":[{\"user\":\"sup@example.com\",\"team_role\":\"Supervisor\"" in payload)
+    }
+
+    @Test
+    fun siteSetup_anEditKeepsEveryRowAndSendsWhatItRead() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SiteSetupScreen(server, sign, onLeave = {}) } }
+        tap("Site A")
+        shown("Supervisor One")
+        shown("Switched off")
+        type("Reason", "Radius corrected")
+        answers += Reply.Answer(200, fields = mapOf("name" to "abc123"))
+        tap("Save the site with your fingerprint")
+        shown("Saved. The site is set up.")
+        val payload = writes().single().args["payload"]!!
+        for (part in listOf(
+            "\"name\":\"abc123\"", "\"modified\":\"2026-12-13 10:00:00.000001\"", "\"assets\":[\"AST-1\"]",
+            "{\"user\":\"sup@example.com\",\"team_role\":\"Supervisor\",\"verifier\":\"pm@example.com\",\"department\":\"Civil\",\"enabled\":0}",
+        )) assertTrue(payload, part in payload)
+    }
+
+    @Test
+    fun siteSetup_changedSinceItWasRead_saysSoAndReadsAgain() {
+        answers += Reply.Answer(409, fields = mapOf("code" to "stale_decision"))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SiteSetupScreen(server, sign, onLeave = {}) } }
+        tap("Site A")
+        type("Reason", "Radius corrected")
+        tap("Save the site with your fingerprint")
+        shown(AdminPhone.refusal("stale_decision")!!)
+        shown("Read the list again")
+        absent("Try again")
+    }
+
+    /** SD6: a signed change whose answer was lost is kept and sends by itself: no Try again. */
+    @Test
+    fun aKeptChange_saysItSendsByItself() {
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Engineer One")
+        tap("Give the role HR User")
+        type("Reason", "New HR helper")
+        tap("Give the role HR User with your fingerprint")
+        shown(com.example.erp.core.SignedDecision.KEPT)
+        absent("Try again")
+        shown("Back to the list")
+    }
+
+    /** SD6 on the receivers (b113: their changes are signed decisions now). */
+    @Test
+    fun aKeptReceiverChange_saysItSendsByItself() {
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ReceiversScreen(server, sign, onLeave = {}) } }
+        tap("Switch off Receiver One")
+        type("Reason", "Phone given back")
+        tap("Switch off the receiver with your fingerprint")
+        shown(com.example.erp.core.SignedDecision.KEPT)
+        absent("Try again")
+        assertEquals(com.example.erp.core.AdminLists.RECEIVER_REMOVE, writes().single().method)
+    }
+
+    @Test
+    fun people_blockFromThePersonsPage() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "steps" to """{"face_phones": {"outcome": "nothing_to_do"}, "phone_key": {"outcome": "done"}, "sessions": {"outcome": "done"}}"""))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Engineer One")
+        tap("Block this person now")
+        shown(com.example.erp.core.AdminLists.BLOCK_WARNING)
+        type("Reason", "Left with the keys")
+        tap("Block this person now with your fingerprint")
+        shown("Their phone key is stopped.")
+        val block = writes().single()
+        assertEquals(com.example.erp.core.AdminLists.BLOCK, block.method)
+        assertEquals(mapOf("user" to "eng@example.com", "reason" to "Left with the keys", "request_id" to block.id), block.args)
     }
 
     @Test

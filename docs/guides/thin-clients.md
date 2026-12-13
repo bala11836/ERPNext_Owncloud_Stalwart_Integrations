@@ -570,6 +570,18 @@ Refusals logged by the thin client: a bad signature, a value out of range, an ol
 A stick moved to another PC, or whose node expired, shows "This stick needs an administrator's approval" and a code;
 the administrator approves it with one command (SOP `thin-client-image.md`, steps 8 and 9; owner, 7 December 2026;
 an admin screen for it comes with P196).
+**P234 (owner, 13 December 2026: "let it show qr code. but give the regular code to the admin. can be done either
+way"):** beside the typed code the page shows a QR code, `UFTC1:<code>:<machine key>:<time>:<name>`
+(`lib/thinclient/tcapproval.py`): the code; the first 32 hexadecimal digits of the PC's private-network machine key
+(public half, read from tailscaled's state; the node key is not known to the client before it is approved); the minute
+it was drawn (redrawn every minute, so a photo goes stale after the ERP's `thinclient_code_minutes`); the node's name.
+A person with the role "Approves Thin Clients" scans it in the phone app and signs with the phone key; the ERP and the
+approval service next to the control server check it (the ERP's side and the SOP "Approving a thin client" come with
+their own pull request). The typed code and the administrator's command are unchanged, and whichever comes first
+approves. When the machine key cannot be read the page shows the typed code only. A weak PC's node state (P227) is now
+a file in a root-only folder under `/run` rather than tailscaled's `mem:`: still memory, still gone at the next start,
+but readable for the QR code. Tests: `tests/test_thinclient_approval_qr.py` (the encoder against fixed matrices that
+OpenCV decoded, and again with OpenCV where it is installed; the machine key against RFC 7748; the page).
 
 Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py`,
 `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,

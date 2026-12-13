@@ -360,14 +360,16 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   made it with. Only that PC opens it: a stolen stick, or a copy of it, gives no node. In another PC the stick makes a
   new vault for that PC and asks to join without a key: the kiosk shows "This stick needs an administrator's
   approval" and a code (a local page, `127.0.0.1:8767`), and an administrator approves it with
-  `integrations/headscale/approve-thinclient.sh CODE`. Once the 30 days pass (set on the control server), the stick goes to the
+  `integrations/headscale/approve-thinclient.sh CODE`. Beside the code the page shows a QR code (P234,
+  `lib/thinclient/tcapproval.py`: the code, the machine key's public half, the minute, the node's name) that a person
+  with the role "Approves Thin Clients" scans in the phone app; either way approves. Once the 30 days pass (set on the control server), the stick goes to the
   same approval: the code on screen, one command, no new key on the stick. **A PC without a TPM 2.0** binds the vault to
   its hardware fingerprint instead: SHA-256 over its labelled, stable IDs in a fixed order (DMI product UUID, board
   serial, CPU identifier, the first internal disk's serial, the first wired card's permanent address; never RAM),
   placeholder values left out, and a key derived with HKDF-SHA256 from it and a random salt kept on the data partition
   (`vault-salt`, not secret). **A weak PC keeps no vault** (P227, 12 December 2026): one with fewer than two IDs that
   tell it from another PC of its model (product UUID, board serial, disk serial, wired card address; the CPU's
-  identifier does not count) keeps its node in memory, is flagged `-weak` in its node name and asks for an
+  identifier does not count) keeps its node in memory (a root-only file under `/run` since P234), is flagged `-weak` in its node name and asks for an
   administrator's approval at every start; a vault it had before is wiped. Before, it still bound to its one or two
   IDs, so a copy of its stick opened wherever those were faked.
   The fingerprint vault uses LUKS2's default key stretching (argon2id), so each guess at the IDs is slow. It **binds the

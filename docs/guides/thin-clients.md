@@ -640,6 +640,19 @@ Refusals logged by the thin client: a bad signature, a value out of range, an ol
 A stick moved to another PC, or whose node expired, shows "This stick needs an administrator's approval" and a code;
 the administrator approves it with one command (SOP `thin-client-image.md`, steps 8 and 9; owner, 7 December 2026;
 an admin screen for it comes with P196).
+**P234 (owner, 13 December 2026: "mobile phones are personal but thinclients are shared ... giving QR is a bad idea.
+lets just keep this to admin only. is sending code necessary? can the admin see code on his panel? user spells out over
+phone to confirm"):** the page is unchanged (the typed code). While it waits, the PC tells the ERP once a minute that it
+is waiting (`lib/thinclient/tcwaiting.py`, a form POST to the Desk's address,
+`/api/method/erpnext_drive_integrations.private_network.waiting.announce`): its code, its node name and the first 32
+hexadecimal digits of its private-network machine key (public half, read from tailscaled's state; the node key is not
+known before the approval). The admin's page "Thin clients waiting" lists it; the person at the PC phones the admin and
+reads the code; the admin types its last six characters and approves (the ERP's side, the approval service and the SOP
+"Approving a thin client" come with their own pull request). The message is not trusted: anyone can send one, and the
+admin's typed match decides. It never holds up the page; without a Desk address nothing is sent. The administrator's
+command stays as the fallback. A weak PC's node state (P227) is now a file in a root-only folder under `/run` rather
+than tailscaled's `mem:`: still memory, still gone at the next start, but readable for the machine key. Tests:
+`tests/test_thinclient_waiting.py`.
 
 Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py`,
 `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,

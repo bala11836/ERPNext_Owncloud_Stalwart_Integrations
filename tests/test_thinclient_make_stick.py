@@ -139,7 +139,8 @@ class TheNewStick(unittest.TestCase):
         self.assertEqual(files['EFI/thinclient/boot/current/menu.cfg'], b'menu')
         entries = sorted(n for n in files if n.startswith('loader/entries/'))
         self.assertEqual(entries, ['loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m1-remove.conf',
-                                   'loader/entries/tc-m2-install.conf', 'loader/entries/tc-z1-good-A.conf'])
+                                   'loader/entries/tc-m2-install.conf', 'loader/entries/tc-m3-erase.conf',
+                                   'loader/entries/tc-z1-good-A.conf'])
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A', good)
         self.assertNotIn('toram', good, 'the start\'s own words are not copied into the new menu')
@@ -284,7 +285,7 @@ class TheMenus(unittest.TestCase):
 
     def test_the_install_program_hands_the_mode_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
-        self.assertIn('tc_mode=(install|remove|makestick)', text)
+        self.assertIn('tc_mode=(install|remove|makestick|erase)', text)
         self.assertIn("if which == 'makestick':", text)
         self.assertIn("'/usr/local/sbin/thinclient-make-stick'", text)
 

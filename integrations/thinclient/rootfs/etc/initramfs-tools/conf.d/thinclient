@@ -1,5 +1,6 @@
 # The start-up image keeps the network drivers (the node and the settings need the network), not every disk driver; the
-# stick and the desktop option add the disk and file system drivers they need (STICK_MODULES in thinclient.py) (P166).
+# stick and the desktop option add the disk and file system drivers they need (STICK_MODULES in thinclient.py) (P166),
+# and since P233 those of a PC's own disk (IDE, legacy-mode SATA, eMMC, virtio).
 MODULES=netboot
 COMPRESS=zstd
 BUSYBOX=y

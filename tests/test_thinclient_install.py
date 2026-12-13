@@ -121,11 +121,11 @@ class TheStickMenu(unittest.TestCase):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
         names = re.findall(r'^menuentry "([^"]+)"', self.cfg, re.M)
-        self.assertEqual(names, ['@NAME@', 'Install on this PC', 'Remove from this PC', 'Make a new stick'],
-                         'install is never the default')
+        self.assertEqual(names, ['@NAME@', 'Erase this PC and install the thin client only', 'Install on this PC',
+                                 'Remove from this PC', 'Make a new stick'], 'install is never the default')
 
     def test_the_install_lines_start_the_good_slot_in_install_mode_without_a_slot_of_their_own(self):
-        for mode in ('install', 'remove', 'makestick'):
+        for mode in ('install', 'remove', 'makestick', 'erase'):
             body = self.cfg.split(f'tc_mode={mode}')[0].rsplit('menuentry', 1)[1] + self.cfg.split(f'tc_mode={mode}')[1].split('}')[0]
             self.assertIn('TC_$slot', body, 'the good slot, never a trial')
             self.assertNotIn('tc_slot=', body, 'the slot helpers stay off')

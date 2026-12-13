@@ -65,6 +65,7 @@ private companion.
 | B9 | Register the native app with a site: its OAuth client ID, app ID and signing-key fingerprint into the private profile (P134) | owner (fingerprint), operator | first sign-in on a site, new signing key | designed | [native app link](native-app-link.md) | yes |
 | B10 | Diskless thin clients: build, try and roll out an image; roll back; a PC that will not start (P166) | operator, owner go | security fix, profile change, monthly | designed | [thin-client image](thin-client-image.md) (draft) | yes |
 | B11 | The "thin client only" group: adding and removing a person (P193) | admin, owner decides | owner names a person; thin client on their desk | designed | [thin-client-only group](thin-client-only-group.md) | yes |
+| B12 | Turning an old PC into a thin client: back up, erase one internal disk (quick or full) and install the thin client from the stick's menu; the TPM 1.2 note; what to do on failure (P233) | operator; admin approves | an old PC given to the thin client | built, not released | [old PC into a thin client](thin-client-erase-and-install.md) | no |
 
 ### C. Attendance and HR
 

@@ -6,6 +6,7 @@ Description=Thin client status line, two minutes after boot and every ten minute
 ConditionKernelCommandLine=!tc_mode=install
 ConditionKernelCommandLine=!tc_mode=remove
 ConditionKernelCommandLine=!tc_mode=makestick
+ConditionKernelCommandLine=!tc_mode=erase
 
 [Timer]
 OnBootSec=120s

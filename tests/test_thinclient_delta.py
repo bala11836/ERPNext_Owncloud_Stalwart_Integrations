@@ -474,6 +474,39 @@ class DesktopUpdate(unittest.TestCase):
         self.assertEqual((data / 'live/filesystem.squashfs').read_bytes(), image(OLD_BLOCKS))
 
 
+class StartUpImage(unittest.TestCase):
+    """The start-up image (initrd.img, 40 MB) is the same for the same packages and files, so an update copies it from
+    the running slot. mkinitramfs sets every file time newer than SOURCE_DATE_EPOCH to it; the build's epoch is the
+    commit time (or the build time without git), which differs at every release, so the epoch for the start-up image
+    is the kernel package's own file time (test VM, 14 December 2026: the same epoch twice gave the same bytes,
+    another epoch other bytes)."""
+
+    def test_the_start_up_image_is_made_with_the_kernel_package_time(self):
+        text = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        calls = [line.strip() for line in text.splitlines()
+                 if 'update-initramfs' in line and not line.lstrip().startswith('#')]
+        self.assertEqual(calls, ['in_root env SOURCE_DATE_EPOCH="$initrd_epoch" update-initramfs -u -k all'])
+        self.assertIn('initrd_epoch=$(stat -c %Y "$root"/boot/vmlinuz-* | sort -n | tail -1)', text)
+        self.assertLess(text.index('initrd_epoch=$('), text.index('update-initramfs -u'))
+
+    @unittest.skipUnless(SH and shutil.which('stat') and shutil.which('sort'), 'needs a POSIX shell with stat and sort')
+    def test_the_epoch_does_not_depend_on_when_the_build_runs(self):
+        text = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        line = next(l for l in text.splitlines() if l.startswith('initrd_epoch='))
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, 'boot'))
+            kernel = os.path.join(root, 'boot', 'vmlinuz-6.12.0-test-amd64')
+            Path(kernel).write_bytes(b'kernel')
+            os.utime(kernel, (1796537748, 1796537748))
+            Path(os.path.join(root, 'boot', 'config-6.12.0-test-amd64')).write_text('new file')   # a build-time file
+            out = []
+            for epoch in ('1797166530', '1797999999'):
+                done = subprocess.run([SH, '-c', line + '\necho "$initrd_epoch"'], capture_output=True, text=True,
+                                      env=dict(os.environ, root=root, SOURCE_DATE_EPOCH=epoch), check=True)
+                out.append(done.stdout.strip())
+        self.assertEqual(out, ['1796537748', '1796537748'])
+
+
 class Server(unittest.TestCase):
     def test_the_update_server_serves_the_index_beside_the_image(self):
         conf = (ROOT / 'integrations/headscale/settings-nginx.conf').read_text(encoding='utf-8')

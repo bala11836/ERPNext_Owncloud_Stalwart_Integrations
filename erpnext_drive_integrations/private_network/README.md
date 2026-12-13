@@ -29,10 +29,12 @@ Development is assisted by AI agents (Claude Code).
   that change something also call the presence guard of an HR approval (the key phone, a check-in today), and refuse the built-in `Administrator`
   account in a web request (`_settings_for_a_change`), which the guard would skip as system work.
 - `desk.py`: the Desk menu entry, only for administrators on sites with the settings.
-- `phone.py` (P2xx, built ahead, off): the key phone's single-use join key, the call `custom_hr.api.pn_join`; and
-  `people`, which names the person each phone node in the list was made for (`person` in `devices`). Off unless the
-  Phone App Settings switch `private_network` is yes and `phones` is set below. Guide: `docs/guides/private-network.md`,
-  section 8.
+- `phone.py` (P2xx, built ahead, off): the key phone's single-use join key, the call `custom_hr.api.pn_join`
+  (signed by the phone key, as a decision); `people`, which names the person each phone node in the list was made for
+  (`person` in `devices`); and the removal of a person's phone nodes at a suspension, a deactivation, the kill switch
+  or a new phone key (from `send_token.end`). Off unless the Phone App Settings switch `private_network` is yes and
+  `phones` is set below (checked only there, so a wrong value never hides this page). Guide:
+  `docs/guides/private-network.md`, section 8.
 - `../www/private-network.html`, `../www/private_network.py`: the page (`/private-network`).
   `../public/private_network/`: its script and style.
 

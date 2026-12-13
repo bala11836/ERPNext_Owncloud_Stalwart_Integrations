@@ -714,11 +714,13 @@ def send_token_revoke():
 
 
 @frappe.whitelist(methods=['POST'])
-def pn_join():
-    """P2xx: the key phone's single-use join key for the private network, as the signed-in person. Answers `key`
-    (once; never kept), `control_url`, `server_address` (100.x.y.z:port) and `expires_in` (seconds). Off unless the
-    owner switched it on (`private_network`, B71). Refusals: private_network_off, phone_only, key_suspended,
-    private_network_not_allowed, too_many_joins, control_unavailable, send_only."""
+def pn_join(request_id=None):
+    """P2xx: the key phone's single-use join key for the private network, as the signed-in person, signed by the phone
+    key like a decision (`X-Signed-Decision` over this call, `request_id` and the exact body). Answers `key` (once;
+    never kept), `control_url`, `server_address` (100.x.y.z:port) and `expires_in` (seconds). Off unless the owner
+    switched it on (`private_network`, B71). Refusals: private_network_off, phone_only, the signature's codes,
+    key_check_unavailable, key_suspended, private_network_not_allowed, too_many_joins, sign_in_ending,
+    control_unavailable, send_only."""
     from erpnext_drive_integrations.private_network import phone
     require_user()
     return phone.join()

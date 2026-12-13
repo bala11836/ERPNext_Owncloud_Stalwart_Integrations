@@ -10,25 +10,35 @@ discussion that led to a decision is not repeated here.
   are not given yet):** the server side the phone app's private-network node needs is built ahead, **off**, so the
   owner's agent only fills in values and switches it on. The key phone's app asks `pn_join` (custom_hr API) once after
   sign-in and unlock; it answers a single-use, ephemeral join key tagged `tag:phone`, valid for
-  `private_network_key_minutes` (owner, default 10, 1 to 60), with the control server's address and this server's
-  private address. Later starts reuse the node kept on the phone and need no key.
-- **Off until both are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; also sent
-  in `bootstrap`'s `settings`) and the phones' values in the site config, `cloud_private_network.phones`
-  (`control_url`, `server_address`: server details, absent by default).
-- **Who:** only the key phone's own app sign-in (`phone_only`, as the send-only token's issue), a key not suspended,
-  and a person with one of `private_network_roles` when it names roles (admin, default empty: every person with the
-  app on their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48):
-  a phone needs a new key only when its node was removed.
+  `private_network_key_minutes` (owner, default 10, 1 to 60) and never past the phone sign-in's end, with the control
+  server's address and this server's private address. Later starts reuse the node kept on the phone and need no key.
+- **Must be settled before it is switched on: who makes the keys.** Built as the ERP calling Headscale with the Devices
+  page's API key (P196). Headscale 0.29 has no scoped keys, so that key controls the whole private network, and P234
+  (#354) keeps it off the ERP for thin clients with a narrow service on the control server's host. Marked
+  `OWNER-AGENT` in `private_network/phone.py`; only the two calls to the control server change if the owner chooses
+  the service.
+- **Off until both are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; sent in
+  `bootstrap`'s `settings`, as yes only while phones can join) and the phones' values in the site config,
+  `cloud_private_network.phones` (`control_url`, `server_address`: server details, absent by default). A wrong
+  `phones` value only switches phones off; the Devices page keeps working.
+- **Who:** only the key phone's own app sign-in (`phone_only`), with the phone key's signature over the request as for
+  a decision (P217: a stolen sign-in token alone gets no key), a readable enrolled key, a key not suspended, and a
+  person with one of `private_network_roles` when it names roles (admin, default empty: every person with the app on
+  their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48), counted
+  under a lock on the person and recorded before the key is made (no record, no key).
 - **What is kept:** the key is returned once and never stored or logged; its id goes into the Activity Log with the
-  person (`private-network: phone key <id>`), so the Devices list (P196) names the person each phone node belongs to,
-  and an administrator removes a node there.
-- **Left to the owner (marked `OWNER-AGENT` in the code):** who mints the key (built as the ERP with the Devices page's
-  Headscale API key; P234 keeps that key off the ERP for thin clients), ephemeral or kept phone nodes and removal at
-  sign-out or deactivation (3d), the own relay and an empty public relay list (3b), the certificate pins (3e), when the
-  public address closes (3f), the background-running page (3g), the PC tether (PN-4), and the switch itself (B71).
+  person (`private-network: phone key <id>`), so the Devices list (P196) names the person each phone node belongs to.
+- **Removal (3d, built):** a job deletes a person's phone nodes when all their sessions end (a key suspension, an
+  away-today incident, the admin's block), at the kill switch, when the user is disabled or the Employee leaves, and
+  at a new phone key. Whether a plain sign-out removes them on the server too is left to the owner (today the app
+  leaves by itself).
+- **Left to the owner (marked `OWNER-AGENT` in the code):** who makes the keys (above, first); ephemeral nodes and the
+  daily limit (a phone silent for 30 minutes needs a new key each time); removal at a plain sign-out (3d); the own
+  relay and an empty public relay list (3b); the certificate pins (3e); when the public address closes (3f); the
+  background-running page (3g); the PC tether (PN-4); and the switch itself (B71).
 - **Where:** guide [private network](guides/private-network.md), section 8 "Phones join"; `custom_hr/API.md`
   (`pn_join`); `erpnext_drive_integrations/private_network/` (README, `phone.py`); settings in `custom_hr/app_settings.py`;
-  tests `tests/test_private_network.py`. AI-assisted by Claude Code.
+  tests `tests/test_private_network.py`, `tests/test_send_token.py`. AI-assisted by Claude Code.
 
 ### The sign-up photo's limits are admin settings; `detail` has its own count (P232, 12 December 2026)
 

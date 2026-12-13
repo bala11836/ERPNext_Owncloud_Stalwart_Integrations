@@ -710,6 +710,10 @@ def for_phone(user):
     import frappe
     _, rules = _stored()
     from erpnext_drive_integrations.custom_hr import face_settings
-    return {'settings': phone_values(values(), face_settings.values(), frappe.get_roles(user), rules,
-                                     _existing_roles()),
-            'settings_version': settings_version()}
+    settings = phone_values(values(), face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
+    if settings.get('private_network') == 'yes':
+        # P2xx: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
+        from erpnext_drive_integrations.private_network import phone
+        if not phone.ready():
+            settings['private_network'] = 'no'
+    return {'settings': settings, 'settings_version': settings_version()}

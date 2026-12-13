@@ -92,9 +92,9 @@ class Headscale:
         until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours)
         return self._preauth(tag, until)['key'], until
 
-    def join_key(self, tag, minutes, ephemeral):
+    def join_key(self, tag, seconds, ephemeral):
         """A phone's single-use join key (P2xx): `key` (returned once, never kept here) and its `id` (kept, so the
         device it makes can be traced to the person it was made for)."""
-        until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=minutes)
+        until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)
         made = self._preauth(tag, until, ephemeral)
         return {'key': made['key'], 'id': str(made.get('id') or '')}

@@ -92,8 +92,7 @@ def settings(raw, features=None):
     low, high, default = EXPIRY_DAYS
     expiry_days = _int(raw, 'thinclient_expiry_days', low, high, default)
     return {'base_url': base_url(raw.get('base_url')), 'api_key': key, 'role': role, 'service_user': user,
-            'tags': list(dict.fromkeys(tags)), 'key_hours': key_hours, 'thinclient_expiry_days': expiry_days,
-            'phones': phones(raw.get('phones'))}
+            'tags': list(dict.fromkeys(tags)), 'key_hours': key_hours, 'thinclient_expiry_days': expiry_days}
 
 
 def server_address(value):
@@ -120,14 +119,20 @@ def phones(raw):
     if not isinstance(raw, dict):
         raise SettingsError('cloud_private_network.phones must be an object.')
     control = raw.get('control_url')
-    parts = urllib.parse.urlsplit(control) if isinstance(control, str) else None
+    try:
+        parts = urllib.parse.urlsplit(control) if isinstance(control, str) else None
+        port = parts.port if parts else None
+    except ValueError:
+        parts = None
     if not parts or parts.scheme != 'https' or not re.fullmatch(r'[a-z0-9.-]+', parts.hostname or '') or \
-            parts.username or parts.password or parts.query or parts.fragment or parts.path not in ('', '/'):
+            parts.username or parts.password or parts.query or parts.fragment or parts.path not in ('', '/') or \
+            parts.netloc.endswith(':') or (port is not None and not 1 <= port <= 65535):
         raise SettingsError('cloud_private_network.phones.control_url must be a plain https address.')
     if not server_address(raw.get('server_address')):
         raise SettingsError('cloud_private_network.phones.server_address must be 100.x.y.z:port, inside '
                             '100.64.0.0/10.')
-    return {'control_url': f'https://{parts.netloc}', 'server_address': raw['server_address']}
+    return {'control_url': f'https://{parts.hostname}' + (f':{port}' if port else ''),
+            'server_address': raw['server_address']}
 
 
 def may_join(user_roles, allowed_roles):

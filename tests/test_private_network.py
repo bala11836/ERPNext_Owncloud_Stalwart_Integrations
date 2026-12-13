@@ -79,22 +79,27 @@ PHONES = {'control_url': 'https://vpn.example.com', 'server_address': '100.100.0
 class PhoneSettings(unittest.TestCase):
     """P2xx: the phones' join values are server details in the site config; absent, phones do not join."""
 
-    def test_absent_by_default(self):
-        self.assertIsNone(rules.settings(RAW)['phones'])
+    def test_absent_by_default_and_a_wrong_one_never_hides_the_devices_page(self):
+        self.assertIsNone(rules.phones(None))
+        self.assertNotIn('phones', rules.settings(RAW))
+        self.assertTrue(rules.settings(dict(RAW, phones={'control_url': 'typo'})), 'checked only where phones join')
 
     def test_the_values_the_app_accepts_and_nothing_else(self):
-        self.assertEqual(rules.settings(dict(RAW, phones=PHONES))['phones'], PHONES)
-        self.assertEqual(rules.settings(dict(RAW, phones=dict(PHONES, control_url='https://vpn.example.com/')))
-                         ['phones']['control_url'], 'https://vpn.example.com')
+        self.assertEqual(rules.phones(PHONES), PHONES)
+        for url, clean in (('https://vpn.example.com/', 'https://vpn.example.com'),
+                           ('https://VPN.example.com:8443', 'https://vpn.example.com:8443')):
+            self.assertEqual(rules.phones(dict(PHONES, control_url=url))['control_url'], clean)
         for change in ({'control_url': 'http://100.100.0.2'}, {'control_url': 'https://vpn.example.com/x'},
                        {'control_url': 'https://u:p@vpn.example.com'}, {'control_url': None},
+                       {'control_url': 'https://vpn.example.com:0'}, {'control_url': 'https://vpn.example.com:70000'},
+                       {'control_url': 'https://vpn.example.com:x'}, {'control_url': 'https://vpn.example.com:'},
                        {'server_address': '10.0.0.5:443'}, {'server_address': '100.100.0.1'},
                        {'server_address': '100.128.0.1:443'}, {'server_address': '100.100.0.1:0'},
                        {'server_address': '100.100.0.1:70000'}, {'server_address': 'vpn:443'}):
             with self.assertRaises(rules.SettingsError, msg=change):
-                rules.settings(dict(RAW, phones=dict(PHONES, **change)))
+                rules.phones(dict(PHONES, **change))
         with self.assertRaises(rules.SettingsError):
-            rules.settings(dict(RAW, phones=['x']))
+            rules.phones(['x'])
 
     def test_every_person_may_join_unless_roles_are_named(self):
         self.assertTrue(rules.may_join(['Employee'], []))
@@ -224,7 +229,7 @@ class Client(unittest.TestCase):
 
 
     def test_a_phones_join_key_is_single_use_ephemeral_tagged_and_short(self):
-        made = self.client.join_key('tag:phone', 10, True)
+        made = self.client.join_key('tag:phone', 600, True)
         body = self.server.calls[-1][3]
         self.assertEqual(made, {'key': 'one-time-key-value', 'id': '17'})
         self.assertEqual((body['reusable'], body['ephemeral'], body['aclTags']), (False, True, ['tag:phone']))
@@ -404,11 +409,12 @@ class Page(unittest.TestCase):
 
 
 class Join(unittest.TestCase):
-    """P2xx: `pn_join` with the real module on a fake site: off unless switched on, only the key phone, and the key is
-    returned once and never recorded."""
+    """P2xx: `pn_join` with the real module on a fake site: off unless switched on, only the key phone with its
+    signature, the day's limit recorded before the key, and the key returned once and never recorded."""
 
     SETTINGS = {'private_network': 'yes', 'private_network_roles': [], 'private_network_key_minutes': 10,
                 'private_network_joins_per_day': 2}
+    NOW = datetime.datetime(2026, 12, 13, 10, 0)
 
     def load(self, conf=None, settings=None, roles=('Employee',)):
         import importlib
@@ -417,27 +423,49 @@ class Join(unittest.TestCase):
         frappe.ValidationError = type('ValidationError', (Refused,), {})
         frappe.AuthenticationError = type('AuthenticationError', (Refused,), {})
         frappe.local = types.SimpleNamespace(response={})
-        frappe.utils = types.SimpleNamespace(now_datetime=datetime.datetime.now)
+        frappe.utils = types.SimpleNamespace(now_datetime=lambda: self.NOW)
         frappe.get_roles = lambda user=None: list(roles)
+        frappe.enqueued, frappe.locked = [], []
+        frappe.enqueue = lambda method, **kwargs: frappe.enqueued.append((method, kwargs))
 
         def count(doctype, filters):
             return sum(1 for row in frappe.activity if row['user'] == filters['user']
-                       and row['subject'].startswith(filters['subject'][1].rstrip('%')))
-        frappe.db = types.SimpleNamespace(count=count)
+                       and row['subject'].startswith(filters['subject'][1].rstrip('%'))
+                       and row['creation'] >= filters['creation'][1])
+
+        def set_value(doctype, name, field, value, update_modified=True):
+            next(row for row in frappe.activity if row['name'] == name)[field] = value
+        frappe.db = types.SimpleNamespace(count=count, set_value=set_value,
+                                          sql=lambda query, values: frappe.locked.append((query, values)))
+        self.record_fails = False
 
         class Doc(dict):
+            name = None
+
             def insert(self, ignore_permissions=False):
-                frappe.activity.append(dict(self))
+                if self_.record_fails:
+                    raise RuntimeError('database down')
+                self.name = f'log-{len(frappe.activity)}'
+                frappe.activity.append(dict(self, name=self.name, creation=self_.NOW))
+        self_ = self
         frappe.get_doc = Doc
         self.frappe = frappe
-        state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False}
+        state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False,
+                              'signature': None, 'signed': [], 'ends': self.NOW + datetime.timedelta(days=30)}
+
+        def signed(action):
+            state['signed'].append(action)
+            if state['signature']:
+                refuse('signature', state['signature'])
         fakes = {
             'erpnext_drive_integrations.custom_hr.app_settings': {
                 'values': lambda: dict(self.SETTINGS, **(settings or {}))},
             'erpnext_drive_integrations.custom_hr.presence': {
-                'request_device': lambda: state['device'], 'suspended': lambda user: state['suspended']},
+                'request_device': lambda: state['device'], 'suspended': lambda user: state['suspended'],
+                'require_signed_decision': signed},
             'erpnext_drive_integrations.custom_hr.send_token': {
-                'in_use': lambda: state['send_only'], 'refuse_send_only': lambda what=None: refuse('send only', 'send_only')},
+                'in_use': lambda: state['send_only'], 'refuse_send_only': lambda what=None: refuse('send only', 'send_only'),
+                'key_mark': lambda user: 'f' * 64, '_sign_in_ends_at': lambda binding: state['ends']},
             'erpnext_drive_integrations.custom_hr.request_log': {'refuse': None},
             'erpnext_drive_integrations.portal.mobile': {
                 'token_binding_now': lambda: state['binding'], 'binding_device': lambda b: b['device']},
@@ -449,6 +477,7 @@ class Join(unittest.TestCase):
         fakes['erpnext_drive_integrations.custom_hr.request_log']['refuse'] = refuse
         import erpnext_drive_integrations.custom_hr as custom_hr
         import erpnext_drive_integrations.portal as portal
+        import erpnext_drive_integrations.private_network as package
         saved = {name: sys.modules.get(name) for name in list(fakes) + ['frappe', 'erpnext_drive_integrations.private_network.phone']}
         for name, parts in fakes.items():
             module = types.ModuleType(name)
@@ -466,7 +495,6 @@ class Join(unittest.TestCase):
             for name in fakes:
                 (custom_hr if '.custom_hr.' in name else portal).__dict__.pop(name.rsplit('.', 1)[1], None)
             package.__dict__.pop('phone', None)
-        import erpnext_drive_integrations.private_network as package
         self.addCleanup(restore)
         sys.modules.pop('erpnext_drive_integrations.private_network.phone', None)
         package.__dict__.pop('phone', None)
@@ -475,35 +503,52 @@ class Join(unittest.TestCase):
         phone._client = lambda config: headscale.Headscale(config, opener=self.server)
         return phone
 
+    def made(self):
+        return [c for c in self.server.calls if c[0] == 'POST' and c[1].endswith('preauthkey')]
+
     def refused(self, phone, code):
         with self.assertRaises(Refused):
             phone.join()
         self.assertEqual(self.frappe.local.response.get('code'), code)
-        self.assertEqual([c for c in self.server.calls if c[0] == 'POST'], [], 'no key was made')
+        self.assertEqual(self.made(), [], 'no key was made')
 
     def test_the_answer_the_app_reads(self):
         phone = self.load()
         answer = phone.join()
         self.assertEqual(answer, {'key': 'one-time-key-value', 'control_url': 'https://vpn.example.com',
                                   'server_address': '100.100.0.1:443', 'expires_in': 600})
-        body = self.server.calls[-1][3]
+        body = self.made()[-1][3]
         self.assertEqual((body['aclTags'], body['reusable'], body['ephemeral']), (['tag:phone'], False, True))
+        self.assertEqual(self.state['signed'], ['approve'], 'signed by the phone key, as a decision')
+        self.assertEqual(self.frappe.locked, [('SELECT name FROM `tabUser` WHERE name=%s FOR UPDATE',
+                                               ('worker@example.com',))])
         self.assertEqual(self.frappe.activity[-1]['subject'], 'private-network: phone key 17')
         self.assertEqual(self.frappe.activity[-1]['user'], 'worker@example.com')
-        self.assertNotIn('one-time-key-value', json.dumps(self.frappe.activity + self.frappe.logged))
+        self.assertNotIn('one-time-key-value', json.dumps(self.frappe.activity + self.frappe.logged, default=str))
 
     def test_off_by_default(self):
         self.refused(self.load(settings={'private_network': 'no'}), 'private_network_off')
         self.refused(self.load(conf=RAW), 'private_network_off')       # no phones' values in the site config
         self.refused(self.load(conf={}), 'private_network_off')        # no private network on this site
-        self.refused(self.load(conf=dict(RAW, phones=dict(PHONES, server_address='8.8.8.8:443'))), 'private_network_off')
+        phone = self.load(conf=dict(RAW, phones=dict(PHONES, server_address='8.8.8.8:443')))
+        self.assertFalse(phone.ready())
+        self.refused(phone, 'private_network_off')
         self.assertTrue(self.frappe.logged, 'a wrong site config is logged')
+        self.assertTrue(self.load().ready())
 
-    def test_only_the_key_phones_own_app(self):
+    def test_guest_and_only_the_key_phones_own_app_with_its_signature(self):
+        phone = self.load()
+        self.frappe.session.user = 'Guest'
+        with self.assertRaises(self.frappe.AuthenticationError):
+            phone.join()
         for change in ({'device': 'qr'}, {'binding': None}, {'binding': {'device': 'tablet'}}):
             phone = self.load()
             self.state.update(change)
             self.refused(phone, 'phone_only')
+        phone = self.load()
+        self.state['signature'] = 'signature_needed'
+        self.refused(phone, 'signature_needed')
+        self.assertEqual(self.frappe.activity, [])
 
     def test_a_suspended_key_a_send_only_token_and_a_role_not_named(self):
         phone = self.load()
@@ -515,12 +560,29 @@ class Join(unittest.TestCase):
         self.refused(self.load(settings={'private_network_roles': ['Site Engineer']}), 'private_network_not_allowed')
         self.assertTrue(self.load(settings={'private_network_roles': ['Employee']}).join()['key'])
 
-    def test_joins_a_day_are_limited(self):
+    def test_the_key_never_outlives_the_sign_in(self):
         phone = self.load()
+        self.state['ends'] = self.NOW + datetime.timedelta(minutes=4)
+        self.assertEqual(phone.join()['expires_in'], 240)
+        phone = self.load()
+        self.state['ends'] = self.NOW + datetime.timedelta(seconds=30)
+        self.refused(phone, 'sign_in_ending')
+
+    def test_joins_a_day_are_limited_and_yesterday_does_not_count(self):
+        phone = self.load()
+        self.frappe.activity.append({'name': 'old', 'subject': 'private-network: phone key 3', 'user': 'worker@example.com',
+                                     'creation': self.NOW - datetime.timedelta(days=1)})
         phone.join()
         phone.join()
         self.server.calls.clear()
         self.refused(phone, 'too_many_joins')
+
+    def test_no_record_no_key(self):
+        phone = self.load()
+        self.record_fails = True
+        with self.assertRaises(RuntimeError):
+            phone.join()
+        self.assertEqual(self.made(), [], 'the record comes before the key')
 
     def test_the_control_server_down(self):
         phone = self.load()
@@ -528,7 +590,31 @@ class Join(unittest.TestCase):
         with self.assertRaises(Refused):
             phone.join()
         self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
-        self.assertEqual(self.frappe.activity, [], 'nothing recorded without a key')
+
+    def test_a_leavers_phone_nodes_are_removed_and_only_theirs(self):
+        phone = self.load()
+        self.server.nodes['2']['preAuthKey'] = {'id': '17'}
+        self.server.nodes['3'] = dict(node(3, 'phone-cccccc', ('tag:phone',)), preAuthKey={'id': '18'})
+        self.server.nodes['1']['preAuthKey'] = {'id': '17'}  # a thin client: never removed here
+        self.frappe.activity += [{'subject': 'private-network: phone key 17', 'user': 'worker@example.com'},
+                                 {'subject': 'private-network: phone key 18', 'user': 'other@example.com'}]
+        phone.remove_nodes_later('worker@example.com', 'sessions_ended')
+        self.assertEqual(self.frappe.enqueued, [(phone.JOB, {'queue': 'short', 'enqueue_after_commit': False,
+                                                              'user': 'worker@example.com', 'why': 'sessions_ended'})])
+        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'sessions_ended'), 1)
+        self.assertEqual(sorted(self.server.nodes), ['1', '3'])
+        self.assertTrue(self.frappe.activity[-1]['subject'].startswith('private-network: phone nodes removed'))
+
+    def test_removal_is_off_where_phones_do_not_join_and_never_fails_the_caller(self):
+        phone = self.load(conf=RAW)
+        phone.remove_nodes_later('worker@example.com', 'kill_switch')
+        self.assertEqual(self.frappe.enqueued, [])
+        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
+        self.assertEqual(self.server.calls, [])
+        phone = self.load()
+        self.server.fail = 503
+        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
+        self.assertTrue(self.frappe.logged)
 
 if __name__ == '__main__':
     unittest.main()

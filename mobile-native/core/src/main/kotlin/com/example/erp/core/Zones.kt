@@ -346,7 +346,7 @@ object Zones {
      * whose contract is known and not one of these has no zones, so a missing `outside_zones` there means "not outside";
      * an unknown or missing contract may be newer and stays strict.
      */
-    val ZONE_CONTRACTS = setOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8", "a046a5e4f967", "fa6ff30a58d0")
+    val ZONE_CONTRACTS = setOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8", "a046a5e4f967", "b584ec7f6d4e", "fa6ff30a58d0")
 
     fun zonesServer(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ZONE_CONTRACTS
 

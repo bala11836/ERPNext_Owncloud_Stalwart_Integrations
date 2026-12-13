@@ -352,6 +352,9 @@ object SignIn {
         // 13 Dec 2026, b108 (additive): a046a5e4f967, the server's private-network join (`custom_hr.api.pn_join`, a signed
         // decision; core PrivateNetwork.JOIN_CALL) on the owner's main: S5's `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
         "a046a5e4f967",
+        // 13 Dec 2026, b111 (additive): b584ec7f6d4e, P238 on the owner's main 88445c35 (not merged): every approval's
+        // amount and `money`, `approval_document`, `approval_amend`; with S5's `seq` and S8's zones.
+        "b584ec7f6d4e",
         // 14 Dec 2026, b113 (additive): fa6ff30a58d0, the owner's needs 8, 9, 10 after the Opus review (#362, not merged yet;
         // `admin_setting_set` `before`, `save_site` `modified` and kept `enabled`): the admin's jobs from the key
         // phone, `admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`, `admin_setting_set`, `save_site` and

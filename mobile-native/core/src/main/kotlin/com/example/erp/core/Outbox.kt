@@ -80,7 +80,8 @@ package com.example.erp.core
  * Every save of the app, classified (C rows).
  * QUEUE: safe to send later and kept here; NEVER: needs a
  * connection now; ASK: not kept until the MD says. OUT-1 (owner, 6 Dec; contract cc5065183fe5): `self_correct` and the
- * team tasks' `add` and `act` (but `confirm` and `reopen`) are late saves; every decision stays online only.
+ * team tasks' `add` and `act` (but `confirm` and `reopen`) are late saves, and since P237 (13 Dec) the person's own
+ * leave request and its cancel (C51, C52); every decision stays online only.
  */
 
 /** What may wait on the phone (C rows). */
@@ -232,8 +233,8 @@ object Outbox {
         Route("C48", SignIn.FORGET_PHONE, null, SendClass.NEVER, false, "at sign-out, best effort; the phone is wiped"),
         Route("C49", PHONE + "phone_heartbeat", null, SendClass.NEVER, false, "says the phone is here now"),
         Route("C50", "delegation", null, SendClass.NEVER, false, "a decision (P110; no server call yet)"),
-        Route("C51", MyHr.APPLY, null, SendClass.ASK, false, "the person's own request, but the server keeps no request ID for leave yet (P145, S-I8): a resend after a lost answer could make a second; My HR is read only today"),
-        Route("C52", MyHr.CANCEL, null, SendClass.ASK, false, "as C51"),
+        Route("C51", MyHr.APPLY, null, SendClass.QUEUE, true, "a late save (P237 with P145, contract e31936f9f325): the person's own leave request once by its `request_id`, `made_at` and `clock_offset_s` inside `payload`; Frappe HR's own refusals told in its words"),
+        Route("C52", MyHr.CANCEL, null, SendClass.QUEUE, true, "as C51: the person's own Open draft to Cancelled, with the `modified` seen (`leave_changed` when it moved on)"),
         Route("C53", "chat.send", null, SendClass.ASK, false, "the person's own message with its client ID, but chat is a stand-in today (Raven not connected)"),
         Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
         Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
@@ -470,7 +471,8 @@ object Outbox {
     fun lasting(method: String, code: String?): Boolean {
         // b90 (Opus): `save_capture` refuses most rules with a plain message and no code (a 417 or a 403 from
         // `service.capture`): final, told in the server's words, never tried again.
-        if (code == null) return method == Attendance.SAVE_CAPTURE
+        // Leave (C51, C52): Frappe HR's own refusals (balance, overlap, blocked days) carry no code: final, in its words.
+        if (code == null) return method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL
         if (code in PASSING) return false
         // SD6: a decision refused with a code the server named is refused for good (the server rolled it back).
         if (SignedDecision.resends(method)) return code != SignedDecision.USED
@@ -479,6 +481,7 @@ object Outbox {
             // Attendance's own refusal falls back to the server's sentence only for a code it does not know.
             Attendance.CHECK_IN, Attendance.CHECK_OUT, Attendance.SAVE_CAPTURE -> Attendance.refusal(code, "").sentence.isNotEmpty()
             Tasks.ADD, Tasks.ACT -> Tasks.refusal(code).code != RefusalCode.UNKNOWN
+            MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) != null
             else -> false
         }
     }
@@ -489,6 +492,7 @@ object Outbox {
         Attendance.CHECK_OUT -> Attendance.refusal(code, sentence, doing = Doing.CHECK_OUT).sentence
         Attendance.SAVE_CAPTURE -> Attendance.refusal(code, sentence, doing = Doing.MARK).sentence
         Tasks.ADD, Tasks.ACT -> lateRefusal(code) ?: Requests.sentence(code) ?: if (code == null) sentence else Tasks.refusal(code).sentence
+        MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) ?: sentence
         else -> lateRefusal(code) ?: sentence
     }
 
@@ -501,6 +505,9 @@ object Outbox {
 
     /** I7: the document of an own check-in or check-out: the site and the day it counts for. */
     fun ownDoc(site: String, day: java.time.LocalDate): String = "own|$site|$day"
+
+    /** I7: the document of a leave request: a new one by its request ID, an existing one by its name. */
+    fun leaveDoc(name: String): String = "leave|$name"
 
     /** I7: the document of a task. */
     fun taskDoc(name: String): String = "task|$name"

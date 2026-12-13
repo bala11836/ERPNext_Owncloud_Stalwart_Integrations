@@ -348,6 +348,9 @@ object SignIn {
         // 12 Dec 2026, b100 (additive): 2fcbbe845df8, S10 (PR #328 at dec96694) joined onto the owner's main 7bb79a40: S5's
         // `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
         "2fcbbe845df8",
+        // 13 Dec 2026, b110 (additive): e31936f9f325, the owner's P237 with P145 (not merged yet): `leave_apply`,
+        // `leave_cancel`, `my_leave`, `my_attendance` with `month`, `team` with `offset` (core LeaveSend, Outbox C51, C52).
+        "e31936f9f325",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

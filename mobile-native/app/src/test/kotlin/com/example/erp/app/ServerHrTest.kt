@@ -21,7 +21,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Format
 import com.example.erp.core.HrRead
+import com.example.erp.core.LeaveSend
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
@@ -42,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The real HR (read only, Release 1) against a pretend server whose answers have the shape HttpTransport gives them:
  * every view in every look, damaged answers unreadable, pay hidden until "Show", bank details masked, refusals and no
- * connection, nothing asked for or cancelled.
+ * connection; asking for leave and cancelling one's own request (R1), older requests (R5), and no web pointer (R2, R3).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -84,10 +86,8 @@ class ServerHrTest {
         ),
     )
 
-    private val opened = CopyOnWriteArrayList<String>()
-
-    @Volatile
-    private var browser = true
+    /** Every call with its arguments, in order. */
+    private val sent = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
     /**
      * B1 (second review): like Frappe's get_list, the pretend server answers only the fields asked for, so a field the
      * reader needs but the call does not ask for makes the page fail here, as it would on the real server.
@@ -110,11 +110,11 @@ class ServerHrTest {
     private val server = ServerHr(
         Transport { method, args, _ ->
             calls += method
+            sent += method to args
             if (method == HrRead.PAY) hang?.await(20, java.util.concurrent.TimeUnit.SECONDS)
             val reply = replies[method] ?: healthy[method] ?: Reply.Answer(404)
             if (method == HrRead.LIST) onlyAsked(reply, args["fields"]) else reply
         },
-        openWeb = { opened += it; browser },
     )
     private var view: android.view.View? = null
     private var settingsNow by mutableStateOf(AppSettings.DEFAULTS)
@@ -182,9 +182,9 @@ class ServerHrTest {
         checkLayout("$name / pay")
         back()
         shown("4.5 days left of 12 days.")
-        // Release 1 is read only: nothing is asked for or cancelled here.
+        // B32 off (the default): nothing is offered to send, and no other way is pointed to (R2).
         absent("Ask for leave")
-        absent("Cancel this request")
+        absent("web")
     }
 
     @Test fun everyViewLight() = walk(Palettes.LIGHT)
@@ -263,33 +263,198 @@ class ServerHrTest {
         absent(Why.UNREADABLE.sentence)
     }
 
+    private fun hundredDays(): String = (0 until HrRead.ATTENDANCE_MOST).joinToString(",", "[", "]") {
+        val day = today.minusDays(it.toLong())
+        """{"name": "FAE-$it", "site": "Site A", "shift": "Day", "attendance_date": "$day", "state": "Approved", "check_in_time": "$day 09:00:00", "check_out_time": null}"""
+    }
+
+    /** R3: the newest 100 stop inside a month: that month and earlier ones are read month by month (`month`). */
     @Test
-    fun anIncompleteMonthOpensTheCheckInsOnTheWeb() {
-        val rows = (0 until HrRead.ATTENDANCE_MOST).joinToString(",") {
-            val day = today.minusDays(it.toLong())
-            """{"name": "FAE-$it", "site": "Site A", "shift": "Day", "attendance_date": "$day", "state": "Approved", "check_in_time": "$day 09:00:00", "check_out_time": null}"""
-        }
-        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to "[$rows]")
+    fun olderMonthsAreReadMonthByMonth() {
+        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to hundredDays())
         show()
         shown("4.5 days left of 12 days.")
-        while (compose.onAllNodes(hasText("Earlier month") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) tap("Earlier month")
-        shown("Older check-ins of this month may be missing here")
-        // Two "Open the web": the leave one, then the check-ins one under the month.
-        val buttons = compose.onAllNodes(hasText("Open the web") and hasClickAction())
-        assertEquals(2, buttons.fetchSemanticsNodes().size)
-        buttons[1].also { runCatching { it.performScrollTo() } }.performClick()
-        assertEquals(listOf(ATTENDANCE_ON_WEB), opened.toList())
+        // 100 days back from 2 Dec 2026 ends in August 2026: four "Earlier month" taps reach it.
+        repeat(4) { tap("Earlier month") }
+        shown("August 2026")
+        compose.waitUntil(WAIT_MS) { sent.any { it.first == ServerAttendance.MY_ATTENDANCE && it.second["month"] == "2026-08" } }
+        tap("Earlier month")
+        shown("July 2026")
+        compose.waitUntil(WAIT_MS) { sent.any { it.first == ServerAttendance.MY_ATTENDANCE && it.second["month"] == "2026-07" } }
+        absent(OLDER_NOT_SENT)
+        absent("web")
+    }
+
+    /** R3 on a server before P237 (no `month`): the newest 100 only, said plainly, no web pointer. */
+    @Test
+    fun aServerWithoutMonthSaysOlderCheckInsAreNotSent() {
+        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to hundredDays())
+        show()
+        shown("4.5 days left of 12 days.")
+        repeat(3) { tap("Earlier month") }
+        replies[ServerAttendance.MY_ATTENDANCE] = Reply.Answer(404)
+        tap("Earlier month")
+        shown(OLDER_NOT_SENT)
+        absent("web")
+    }
+
+    /** R2: with the admin's `leave_apply` off (the default) the page says so in plain words, and points nowhere else. */
+    @Test
+    fun leaveOffSaysSoWithoutAWebPointer() {
+        show()
+        shown(LEAVE_OFF)
+        absent("Ask for leave")
+        absent("web")
+    }
+
+    private val applyOn get() = AppSettings.DEFAULTS.with(AppSettings.LEAVE_APPLY, true)!!
+
+    private val applied = ok("name" to "LA-2", "status" to "Open", "docstatus" to "0", "modified" to "m2", "request_id" to "x")
+
+    private fun fillAndSend(name: String = "light") {
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        shown("This asks for 1 day of Casual Leave.")
+        checkLayout("$name / leave form")
+        tap("Send")
+    }
+
+    private fun payload(call: Int = 0) = org.json.JSONObject(sent.filter { it.first == LeaveSend.APPLY }[call].second["payload"]!!)
+
+    private fun asksForLeaveOnce(palette: Palette) {
+        replies[LeaveSend.APPLY] = applied
+        show(palette, applyOn)
+        fillAndSend(palette.name)
+        shown(ServerHr.SENT)
+        assertEquals(1, calls.count { it == LeaveSend.APPLY })
+        val doc = payload()
+        assertEquals("Casual Leave", doc.getString("leave_type"))
+        assertEquals("2026-12-02", doc.getString("from_date"))
+        assertEquals(0, doc.getInt("work_from_home"))
+        assertTrue(doc.getString("request_id").isNotEmpty())
+        assertTrue(!doc.has("employee") && !doc.has("made_at"))
+        tap("Back to HR")
+        shown("4.5 days left of 12 days.")
+    }
+
+    /** R1: the form, one request with its request ID, "Sent" only on the server's answer; every look. */
+    @Test fun asksForLeaveLight() = asksForLeaveOnce(Palettes.LIGHT)
+
+    @Test fun asksForLeaveOutdoor() = asksForLeaveOnce(Palettes.OUTDOOR)
+
+    @Test @Config(fontScale = 2.0f) fun asksForLeaveAtDoubleFontSize() = asksForLeaveOnce(Palettes.DARK)
+
+    @Test @Config(qualifiers = "w1100dp-h800dp") fun asksForLeaveOnATablet() = asksForLeaveOnce(Palettes.LIGHT)
+
+    @Test
+    fun workFromHomeIsSentWhenTicked() {
+        replies[LeaveSend.APPLY] = applied
+        show(settings = applyOn)
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        tap("Work from home")
+        tap("Send")
+        shown(ServerHr.SENT)
+        assertEquals(1, payload().getInt("work_from_home"))
     }
 
     @Test
-    fun theLinesThatNameTheWebOpenItAndSayWhenNoBrowserCan() {
+    fun frappeHrsOwnRefusalIsShownInItsWords() {
+        replies[LeaveSend.APPLY] = Reply.Answer(417, "Not enough leave balance for Casual Leave.")
+        show(settings = applyOn)
+        fillAndSend()
+        shown("Not enough leave balance for Casual Leave.")
+        absent(ServerHr.SENT)
+    }
+
+    @Test
+    fun aCodedRefusalHasPlainWordsAndTheNextSendANewId() {
+        replies[LeaveSend.APPLY] = Reply.Answer(403, "leave_apply_off", mapOf("code" to "leave_apply_off"))
+        show(settings = applyOn)
+        fillAndSend()
+        shown("Leave requests in the app are switched off by your company. Ask HR.")
+        replies[LeaveSend.APPLY] = applied
+        tap("Send")
+        shown(ServerHr.SENT)
+        assertTrue(payload(0).getString("request_id") != payload(1).getString("request_id"))
+    }
+
+    /** Without an outbox (or a server time) a lost answer is tried again under the same request ID: done once. */
+    @Test
+    fun aLostAnswerIsTriedAgainUnderTheSameId() {
+        replies[LeaveSend.APPLY] = Reply.NoConnection("timeout", sent = true)
+        show(settings = applyOn)
+        fillAndSend()
+        shown("No answer came back")
+        replies[LeaveSend.APPLY] = applied.copy(fields = applied.fields + ("repeated" to "true"))
+        tap("Send")
+        shown(ServerHr.SENT)
+        assertEquals(payload(0).getString("request_id"), payload(1).getString("request_id"))
+    }
+
+    /** R1 (LS3): the person's own waiting request is cancelled with the `modified` read and a request ID. */
+    @Test
+    fun cancelsOwnWaitingRequest() {
+        replies[LeaveSend.MINE] = myLeave("""{"name": "LA-1", "employee": "EMP-A", "leave_type": "Casual Leave", "from_date": "2026-12-10", "to_date": "2026-12-11",
+            "status": "Open", "docstatus": 0, "total_leave_days": 2.0, "half_day": 0, "modified": "2026-12-01 10:00:00"}""", more = false)
+        replies[LeaveSend.CANCEL] = ok("name" to "LA-1", "status" to "Cancelled")
+        show(settings = applyOn)
+        tap("Casual Leave, 2 days")
+        tap("Cancel this request")
+        checkLayout("cancel")
+        tap("Yes, cancel it")
+        shown(ServerHr.CANCELLED)
+        val args = sent.single { it.first == LeaveSend.CANCEL }.second
+        assertEquals("LA-1", args["name"])
+        assertEquals("2026-12-01 10:00:00", args["modified"])
+        assertTrue(args["request_id"]!!.isNotEmpty())
+    }
+
+    @Test
+    fun aRequestDecidedMeanwhileSaysSo() {
+        replies[LeaveSend.CANCEL] = Reply.Answer(409, "leave_decided", mapOf("code" to "leave_decided"))
+        show(settings = applyOn)
+        tap("Casual Leave, 2 days")
+        tap("Cancel this request")
+        tap("Yes, cancel it")
+        shown("This request was decided meanwhile, so it cannot be cancelled here.")
+    }
+
+    @Test
+    fun anApprovedRequestOffersNoCancel() {
+        show(settings = applyOn)
+        tap("Sick Leave, 0.5 days")
+        shown(LeaveSend.APPROVED_NOT_YOURS)
+        absent("Cancel this request")
+    }
+
+    private fun myLeave(rows: String, more: Boolean, start: Int = 0) = ok("requests" to "[$rows]", "start" to start.toString(), "limit" to "50", "more" to more.toString())
+
+    /** R5 (LS6): `more` offers "Show older requests", which reads the next page from its `start` and adds it below. */
+    @Test
+    fun showOlderRequests() {
+        fun rows(from: Int, n: Int) = (from until from + n).joinToString(",") {
+            val day = today.minusDays(it.toLong() * 3)
+            """{"name": "LA-$it", "employee": "EMP-A", "leave_type": "Casual Leave", "from_date": "$day", "to_date": "$day", "status": "Approved", "docstatus": 1, "total_leave_days": 1.0, "half_day": 0}"""
+        }
+        replies[LeaveSend.MINE] = myLeave(rows(0, 50), more = true)
         show()
-        tap("Open the web")
-        assertEquals(listOf(LEAVE_ON_WEB), opened.toList())
-        absent(NO_BROWSER)
-        browser = false
-        tap("Open the web")
-        shown(NO_BROWSER)
+        shown("4.5 days left of 12 days.")
+        replies[LeaveSend.MINE] = myLeave(rows(50, 3), more = false, start = 50)
+        tap("Show older requests")
+        compose.waitUntil(WAIT_MS) { sent.any { it.first == LeaveSend.MINE && it.second["start"] == "50" } }
+        shown(Format.date(today.minusDays(52L * 3)))
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Show older requests").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** A server before P237 (no `my_leave`): Frappe HR's own list, the newest page, nothing older offered. */
+    @Test
+    fun aServerWithoutMyLeaveShowsFrappeHrsList() {
+        show()
+        shown("Casual Leave, 2 days")
+        assertTrue(calls.contains(LeaveSend.MINE))
+        assertTrue(calls.contains(HrRead.REQUESTS))
+        absent("Show older requests")
     }
 
     @Test
@@ -309,15 +474,6 @@ class ServerHrTest {
         tap("Pay and bank details")
         shown("Account: •••• 7890")
         absent("001234567890")
-    }
-
-    @Test
-    fun leaveApplyFromTheServerStillOffersNothingToSend() {
-        show(settings = AppSettings.DEFAULTS.with(AppSettings.LEAVE_APPLY, true)!!)
-        shown("Casual Leave, 2 days")
-        absent("Ask for leave")
-        absent("Cancel")
-        shown("Leave is asked for on the web desk, not in this app.")
     }
 
     @Test

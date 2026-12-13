@@ -387,7 +387,7 @@ class CockpitCardsTest {
     fun aRealBuildShowsCockpitAndHrOnlyWithTheServers() {
         healthy()
         val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
-        val hr = ServerHr({ _, _, _ -> Reply.Answer(404) }, openWeb = { false })
+        val hr = ServerHr({ _, _, _ -> Reply.Answer(404) })
         val attendance = ServerAttendance({ _, _, _ -> Reply.Answer(404) }, { _, _, _ -> Reply.Answer(404) }, com.example.erp.core.Tracer())
         var signedIn by mutableStateOf(false)
         compose.setContent {

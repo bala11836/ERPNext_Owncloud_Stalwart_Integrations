@@ -118,8 +118,8 @@ class MainActivity : FragmentActivity() {
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }
 
-    /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
-    private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
+    /** My HR (leave asked and cancelled online, R1) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
+    private val serverHr by lazy { ServerHr(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
     private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer) }
     private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer, picture = account::picture) }

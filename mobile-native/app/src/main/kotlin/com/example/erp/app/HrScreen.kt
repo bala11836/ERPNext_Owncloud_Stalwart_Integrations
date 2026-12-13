@@ -88,6 +88,15 @@ class HrDraft(private val newId: () -> String = { UUID.randomUUID().toString() }
         unanswered = false
     }
 
+    /**
+     * The real server refused it with its answer: the form may change, and the next send goes under a new ID, so a
+     * changed request never meets the server's `request_id_mismatch`.
+     */
+    fun renew() {
+        unanswered = false
+        requestId = newId()
+    }
+
     /** The server accepted it: the next request gets a new ID. */
     fun sent() {
         unanswered = false
@@ -276,7 +285,7 @@ private fun HomeView(facts: HrFacts, today: LocalDate, settings: AppSettings, on
     TopBar(onBack = onBack)
     Text("HR", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     if (!facts.online) Notice(StatusKind.NONE, "No connection. This is the last copy. Sending needs a connection.")
-    if (facts.hr) Notice(StatusKind.INFO, "You have the HR role. Here you see your own records; other people's are on the web desk.")
+    if (facts.hr) Notice(StatusKind.INFO, "You have the HR role. Here you see your own records.")
 
     Eyebrow("My leave")
     val types = facts.types
@@ -287,7 +296,7 @@ private fun HomeView(facts: HrFacts, today: LocalDate, settings: AppSettings, on
             RowCard(R.drawable.ic_today, type.name, line)
         }
         if (settings.leaveApply) MainButton("Ask for leave", onAsk, forward = true)
-        else Text("Leave is asked for on the web desk, not in this app.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        else Text(LEAVE_OFF, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     }
 
     Eyebrow("My requests")
@@ -333,8 +342,9 @@ private fun HomeView(facts: HrFacts, today: LocalDate, settings: AppSettings, on
     }
 }
 
+/** The leave form; [workFromHome]: the real server's work-from-home tick is offered (P174). Shared with the real HR. */
 @Composable
-private fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, asking: Boolean, fingerprint: Boolean, onForm: (LeaveForm) -> Unit, onBack: () -> Unit, onSend: () -> Unit) = HrPage {
+internal fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, asking: Boolean, fingerprint: Boolean, onForm: (LeaveForm) -> Unit, onBack: () -> Unit, onSend: () -> Unit, workFromHome: Boolean = false) = HrPage {
     TopBar(onBack = onBack)
     Text("Ask for leave", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Eyebrow("Kind of leave")
@@ -351,6 +361,7 @@ private fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, tro
         val half = form.halfDayDate ?: from
         Stepper("The half day", Format.date(half), "Half day earlier", "Half day later", { onForm(form.copy(halfDayDate = half.minusDays(1))) }, { onForm(form.copy(halfDayDate = half.plusDays(1))) })
     }
+    if (workFromHome) SwitchRow("Work from home", "Work from home on these days instead. Your leave approver decides it with the leave. Not for supervisors.", form.workFromHome, { onForm(form.copy(workFromHome = it)) })
     ReasonField(form.reason, { onForm(form.copy(reason = it.take(MyHr.MAX_REASON))) }, "Reason (optional)")
     val refusal = MyHr.refusal(form, facts, today)
     val type = facts.types.orEmpty().firstOrNull { it.name == form.type }
@@ -395,7 +406,7 @@ private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
 }
 
 @Composable
-private fun RequestView(request: LeaveRequest, me: String, onBack: () -> Unit, onCancel: () -> Unit) = HrPage {
+internal fun RequestView(request: LeaveRequest, me: String, onBack: () -> Unit, onCancel: () -> Unit) = HrPage {
     TopBar(onBack = onBack)
     Text(request.type, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text(MyHr.span(request.from, request.to), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
@@ -408,13 +419,13 @@ private fun RequestView(request: LeaveRequest, me: String, onBack: () -> Unit, o
     }
     when {
         MyHr.canCancel(request, me) -> OutlineButton("Cancel this request", onCancel, danger = true)
-        request.state == LeaveState.APPROVED -> Text("An approved leave is changed or cancelled by HR.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        request.state == LeaveState.APPROVED -> Text(com.example.erp.core.LeaveSend.APPROVED_NOT_YOURS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         else -> Unit
     }
 }
 
 @Composable
-private fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?, sending: Boolean, fingerprint: Boolean, retry: Boolean, onBack: () -> Unit, onCancel: () -> Unit) = HrPage {
+internal fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?, sending: Boolean, fingerprint: Boolean, retry: Boolean, onBack: () -> Unit, onCancel: () -> Unit) = HrPage {
     TopBar(onBack = onBack)
     Text("Cancel this request?", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Notice(StatusKind.WARN, "Your request for ${request.type}, ${MyHr.span(request.from, request.to)}, is cancelled and your leave approver no longer has it. This cannot be undone; a new request can be made.")

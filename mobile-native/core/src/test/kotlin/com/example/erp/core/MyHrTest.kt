@@ -232,4 +232,88 @@ class MyHrTest {
         assertEquals("0.5 days", MyHr.days(BigDecimal("0.5")))
         assertEquals("2 days", MyHr.days(BigDecimal("2.00")))
     }
+
+    // ---- LeaveSend (R1, P145 with P237): one test per row LS1-LS6 ----
+
+    private fun row(name: String = "LA-1", employee: String = "EMP-A", status: String = "Open") = mapOf(
+        "name" to name, "employee" to employee, "leave_type" to "Casual Leave", "from_date" to "2026-12-10", "to_date" to "2026-12-11",
+        "total_leave_days" to 2.0, "half_day" to 0, "status" to status, "docstatus" to 0, "modified" to "2026-12-01 10:00:00.000001",
+    )
+
+    @Test
+    fun ls1MyLeave() {
+        val page = LeaveSend.page(mapOf("requests" to listOf(row()), "start" to 0, "limit" to 50, "more" to true), "EMP-A")!!
+        assertEquals(listOf("LA-1"), page.requests.map { it.id })
+        assertEquals("2026-12-01 10:00:00.000001", page.requests[0].modified)
+        assertTrue(page.more)
+        // As the transport hands them: text.
+        assertEquals(false, LeaveSend.page(mapOf("requests" to emptyList<Any>(), "start" to "50", "more" to "false"), "EMP-A")!!.more)
+        assertNull(LeaveSend.page(mapOf("requests" to listOf(row(employee = "EMP-B")), "start" to 0, "more" to false), "EMP-A"))
+        assertNull(LeaveSend.page(mapOf("requests" to "damaged", "start" to 0, "more" to false), "EMP-A"))
+        assertNull(LeaveSend.page(mapOf("requests" to listOf(row()), "start" to 0), "EMP-A"))
+        assertNull(LeaveSend.page(mapOf("requests" to listOf(row()), "more" to false), "EMP-A"))
+    }
+
+    @Test
+    fun ls2WhatIsSent() {
+        assertEquals(
+            mapOf("payload" to """{"leave_type":"Casual Leave","from_date":"2026-12-02","to_date":"2026-12-02","half_day":0,"description":"Family","work_from_home":0,"request_id":"R-1"}"""),
+            LeaveSend.applyArgs(form(dec2, reason = " Family "), "R-1"),
+        )
+        val half = form(dec2, dec2.plusDays(2), halfDay = true, halfDayDate = dec2.plusDays(1)).copy(workFromHome = true)
+        assertEquals(
+            """{"leave_type":"Casual Leave","from_date":"2026-12-02","to_date":"2026-12-04","half_day":1,"half_day_date":"2026-12-03","work_from_home":1,"request_id":"R-2","made_at":"2026-12-02T09:00:00+05:30","clock_offset_s":-3}""",
+            LeaveSend.applyArgs(half, "R-2", mapOf("made_at" to "2026-12-02T09:00:00+05:30", "clock_offset_s" to "-3"))["payload"],
+        )
+        // No half day: no half-day date, even one left in the form; never the employee.
+        val whole = LeaveSend.applyArgs(form(dec2, dec2.plusDays(1), halfDayDate = dec2), "R-3")["payload"]!!
+        assertFalse(whole.contains("half_day_date"))
+        assertFalse(whole.contains("description"))
+        assertFalse(whole.contains("employee"))
+        assertFalse(whole.contains("leave_approver"))
+    }
+
+    @Test
+    fun ls3TheCancel() {
+        val open = request(dec2).copy(id = "LA-1", modified = "m1")
+        assertEquals(mapOf("name" to "LA-1", "modified" to "m1", "request_id" to "R-1"), LeaveSend.cancelArgs(open, "R-1"))
+        assertEquals(
+            mapOf("name" to "LA-1", "modified" to "m1", "request_id" to "R-1", "made_at" to "t", "clock_offset_s" to "0"),
+            LeaveSend.cancelArgs(open, "R-1", mapOf("made_at" to "t", "clock_offset_s" to "0")),
+        )
+    }
+
+    @Test
+    fun ls4Refusals() {
+        for (code in listOf("leave_apply_off", "leave_approver_invalid", "no_employee", "leave_type_needed", "leave_dates_needed", "leave_dates_invalid", "leave_invalid", "not_yours", "leave_changed", "leave_decided",
+            "request_id_needed", "request_id_mismatch", "request_id_used", "in_progress", "too_old_to_save", "time_future", "time_invalid", "clock_invalid")) {
+            val words = LeaveSend.refusal(code)
+            assertTrue(code, words != null && words.endsWith(".") && !words.contains("_"))
+        }
+        assertEquals("Leave requests in the app are switched off by your company. Ask HR.", LeaveSend.refusal("leave_apply_off"))
+        // Frappe HR's own refusals come without a code: the server's sentence is shown.
+        assertNull(LeaveSend.refusal(null))
+        assertNull(LeaveSend.refusal("something_new"))
+        // Kept on the phone: a leave refusal with or without a code is final, told in these words.
+        assertTrue(Outbox.lasting(MyHr.APPLY, null))
+        assertTrue(Outbox.lasting(MyHr.CANCEL, "leave_decided"))
+        assertFalse(Outbox.lasting(MyHr.APPLY, "in_progress"))
+        assertTrue(Outbox.keeps(MyHr.APPLY))
+        assertTrue(Outbox.keeps(MyHr.CANCEL))
+    }
+
+    @Test
+    fun ls5ApprovedLeave() {
+        assertFalse(MyHr.canCancel(request(dec2, state = LeaveState.APPROVED), "EMP-A"))
+        assertTrue(MyHr.canCancel(request(dec2), "EMP-A"))
+        assertEquals("Approved leave can only be cancelled by your leave approver or HR.", LeaveSend.APPROVED_NOT_YOURS)
+    }
+
+    @Test
+    fun ls6OlderRequests() {
+        val rows = List(50) { request(dec2).copy(id = "LA-$it") }
+        assertEquals(50, LeaveSend.next(LeavePage(rows, 0, more = true)))
+        assertEquals(150, LeaveSend.next(LeavePage(rows, 100, more = true)))
+        assertNull(LeaveSend.next(LeavePage(rows, 0, more = false)))
+    }
 }

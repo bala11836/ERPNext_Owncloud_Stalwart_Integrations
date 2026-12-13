@@ -32,6 +32,8 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.Cue
 import com.example.erp.core.CueAnswer
+import com.example.erp.core.Format
+import com.example.erp.core.HrRead
 import com.example.erp.core.ServerCue
 import com.example.erp.core.EntryPage
 import com.example.erp.core.Fence
@@ -1132,6 +1134,21 @@ class AttendanceScreensTest {
         compose.waitForIdle()
         shown("Checked in at 09:00. Present.")
         absent("Waiting for approval")
+    }
+
+    /** R4: "Show older days" shows the rest of the 100 days the server sent; past them, plain words and no web pointer. */
+    @Test
+    fun r4_showOlderDays_thenWordsWithoutAWebPointer() {
+        val days = (0 until HrRead.ATTENDANCE_MOST).map { OwnEntry("FAE-$it", "SITE-A", "SHIFT-DAY", today.minusDays(it + 1L), "Approved", now.minusDays(it + 1L)) }
+        showOwn(Script(), ownFacts.copy(days = days))
+        val oldest = Format.date(today.minusDays(HrRead.ATTENDANCE_MOST.toLong()))
+        absent(oldest)
+        repeat(3) { tap("Show older days") }
+        compose.waitForIdle()
+        reach(compose.onNodeWithText(oldest)).assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Show older days").fetchSemanticsNodes().size)
+        shown(OLDER_NOT_SENT_DAYS)
+        absent("web")
     }
 
     @Test

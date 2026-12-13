@@ -9,6 +9,8 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.BackgroundSend
 import com.example.erp.core.LateSave
 import com.example.erp.core.NewTask
+import com.example.erp.core.LeaveForm
+import com.example.erp.core.MyHr
 import com.example.erp.core.Outbox
 import com.example.erp.core.Palettes
 import com.example.erp.core.Pending
@@ -533,6 +535,44 @@ class OutboxStoreTest {
         assertEquals("exactly what was kept", kept.args, back.calls.last().second)
         assertTrue(store().waiting.isEmpty())
         assertTrue(store().told.single().ok)
+    }
+
+    /** C51 (P237): a leave request without signal is kept as a late save, its time inside `payload`, sent once later. */
+    @Test
+    fun c51_aLeaveRequestWithoutSignalIsKeptAndSentWithItsTime() {
+        store().keepClock(-3)
+        val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        val form = LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2))
+        val answer = hr.ask(form, "req-0000000000000010")
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), answer)
+        val kept = store().waiting.single()
+        assertEquals(MyHr.APPLY, kept.method)
+        assertEquals("Leave request: Casual Leave, 2 Dec 2026", kept.what)
+        assertEquals(7 * Outbox.ONE_DAY_MS, kept.limitMs)
+        val payload = org.json.JSONObject(kept.args["payload"]!!)
+        assertEquals("req-0000000000000010", payload.getString("request_id"))
+        assertEquals(-3, payload.getInt("clock_offset_s"))
+        assertEquals(Outbox.lateFields(T0, java.time.ZoneId.systemDefault(), -3)["made_at"], payload.getString("made_at"))
+        // Asked again from the screen: kept already, nothing sent twice.
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(form, "req-0000000000000010"))
+        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9", "status" to "Open")))
+        flush(store(), back)
+        assertEquals(listOf(Requests.STATUS, MyHr.APPLY), back.calls.map { it.first })
+        assertEquals("exactly what was kept", kept.args, back.calls.last().second)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
+    /** C51: Frappe HR's own refusal of a kept request (no code) is final and told in its words, never tried again. */
+    @Test
+    fun c51_aKeptLeaveRefusedByFrappeHrIsToldOnce() {
+        store().keepClock(0)
+        val hr = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        hr.ask(LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2)), "req-0000000000000011")
+        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(417, "Not enough leave balance for Casual Leave."))
+        flush(store(), back)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().sentence.contains("Not enough leave balance for Casual Leave."))
     }
 
     /** b97: the late document says exactly what the late copy sends, as the owner's `signed_content` reads it. */

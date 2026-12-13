@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import com.example.erp.core.People
 import com.example.erp.core.Unanswered
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
+import com.example.erp.core.HrRead
 import com.example.erp.core.LateSave
 import com.example.erp.core.LostNext
 import com.example.erp.core.NoPlace
@@ -1063,11 +1065,12 @@ private fun OwnHome(
     }
 
     Eyebrow("My days")
+    var shownDays by rememberSaveable { mutableIntStateOf(SHOWN_DAYS) }
     when {
         days == null -> Text("Your days could not be loaded.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         days.isEmpty() -> Text("No check-ins yet.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         else -> {
-            for (entry in days.take(SHOWN_DAYS)) {
+            for (entry in days.take(shownDays)) {
                 val (tone, word) = Attendance.ownWord(entry.state, waiting)
                 val line = listOfNotNull(
                     sites.orEmpty().firstOrNull { it.name == entry.site }?.label ?: entry.site,
@@ -1080,10 +1083,15 @@ private fun OwnHome(
                 // O43 (S3, AT-1): the automatic check-out, only when the server sends it.
                 Attendance.autoCheckOut(entry)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             }
-            if (days.size > SHOWN_DAYS) Text("Older days are on the web desk.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            // R4: the rest of what the server sent, a month's worth at a time; past its newest 100, HR has them by month (R3).
+            if (days.size > shownDays) OutlineButton("Show older days", { shownDays += SHOWN_DAYS })
+            else if (days.size >= HrRead.ATTENDANCE_MOST) Text(OLDER_NOT_SENT_DAYS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
     }
 }
 
-/** How many of the newest days the list shows (the server sends up to 100). */
+/** How many of the newest days the list shows at first and adds per "Show older days" (the server sends up to 100). */
 private const val SHOWN_DAYS = 31
+
+/** R4: past the newest 100 check-ins this list has: the older ones are in the app, in HR, month by month (R3). */
+internal const val OLDER_NOT_SENT_DAYS = "Older days are in HR, under My attendance, month by month."

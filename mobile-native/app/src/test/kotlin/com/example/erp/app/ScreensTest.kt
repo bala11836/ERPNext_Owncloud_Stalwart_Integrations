@@ -2001,6 +2001,38 @@ class ScreensTest {
         absent(NO_KEY_YET)
     }
 
+    /** b108: This phone's "Company network" row (mark and words) and the maker's background steps with their button. */
+    @Test
+    fun thisPhoneShowsTheCompanyNetworkAndBackgroundRunning() {
+        var network by mutableStateOf(com.example.erp.core.PrivateNetwork.Status.OFF to com.example.erp.core.PrivateNetwork.OFF_LINE)
+        var opened = 0
+        var joined = 0
+        var join by mutableStateOf<(() -> Unit)?>(null)
+        val actions = AlertActions(fix = { if (it == Fix.BATTERY) opened++ }, openKind = {}, signal = {}, removeAll = {}, remind = {}, seen = {})
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                PhoneScreen(phone, "Test Phone", "0.1.0", companyNetwork = network, join = join, background = { BackgroundRunning(AlertsView(maker = com.example.erp.core.Maker.XIAOMI), actions) })
+            }
+        }
+        shown("Company network")
+        shown("Off")
+        shown(com.example.erp.core.PrivateNetwork.OFF_LINE)
+        val held = com.example.erp.core.PrivateNetwork.line(com.example.erp.core.PrivateNetwork.Status.NOT_JOINED, null, fallback = false)
+        network = com.example.erp.core.PrivateNetwork.Status.NOT_JOINED to held
+        compose.waitForIdle()
+        shown("Not joined")
+        shown(held)
+        assertEquals("no Join unless offered", 0, compose.onAllNodes(hasText("Join") and hasClickAction()).fetchSemanticsNodes().size)
+        join = { joined++ }
+        compose.waitForIdle()
+        compose.onNode(hasText("Join") and hasClickAction()).performScrollTo().performClick()
+        assertEquals(1, joined)
+        shown("BACKGROUND RUNNING")
+        shown("1. " + com.example.erp.core.Maker.XIAOMI.steps[0])
+        compose.onNode(hasText(Fix.BATTERY.label) and hasClickAction()).performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
     /** b102: the test page without a login service says so and offers nothing to tap but Back. */
     @Test
     fun theInvitationPageWithoutALoginServiceMakesNothing() {

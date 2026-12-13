@@ -57,6 +57,8 @@ open class HttpTransport(
     private val fileLimit: (method: String, bytes: Long) -> Long = CallLimits::fileMs,
     /** b94: the private network's proxy for a host, while the node carries it ([PrivateLink]); null (always, while the setting is off): opened as before. */
     private val route: (host: String?) -> java.net.Proxy? = PrivateLink::proxyFor,
+    /** b108: a call the private network holds while it is not joined and the fallback is no ([PrivateLink.holds]). */
+    private val held: (URI) -> Boolean = PrivateLink::holds,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -97,7 +99,16 @@ open class HttpTransport(
      * b94: every connection is opened here. Through the private network's proxy only for the one host it carries; the
      * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
      */
-    private fun open(uri: URI): HttpURLConnection = (route(uri.host)?.let { uri.toURL().openConnection(it) } ?: uri.toURL().openConnection()) as HttpURLConnection
+    @androidx.annotation.VisibleForTesting
+    internal fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
+        val proxy = route(uri.host)
+        // b108 (PN19-PN21): not joined and no fallback: held as "no connection", never a silent switch to the normal route.
+        // [signIn]: a step of the sign-in itself ([hop], [form]), which keeps the public address (#225 3f).
+        if (proxy == null && !signIn && held(uri)) throw PrivateLink.NotJoined()
+        if (proxy == null) return uri.toURL().openConnection() as HttpURLConnection
+        // b108 (PN17, PN18): through the node, the certificate must also match one of the company system's pins.
+        return (uri.toURL().openConnection(proxy) as HttpURLConnection).also { (it as? javax.net.ssl.HttpsURLConnection)?.let(PrivateLink::pin) }
+    }
 
     /**
      * One step of the app's own sign-in or key enrolment (P82, [KeyFlow]): a GET, or a POST of [json], to the ERP or
@@ -114,7 +125,7 @@ open class HttpTransport(
         }
         if (uri.rawUserInfo != null || listOfNotNull(root, signInRoot).none { it.scheme == uri.scheme && it.rawAuthority == uri.rawAuthority }) return null
         val connection = try {
-            open(uri)
+            open(uri, signIn = true)
         } catch (e: IOException) {
             return null
         } catch (e: IllegalArgumentException) {
@@ -676,7 +687,7 @@ open class HttpTransport(
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
         val connection = try {
-            open(at.resolve(path))
+            open(at.resolve(path), signIn = true)
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }

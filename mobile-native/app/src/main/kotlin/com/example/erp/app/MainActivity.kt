@@ -316,9 +316,9 @@ class MainActivity : FragmentActivity() {
             // Review S1: sent at once, after any run on its way (the unlock's send may still run).
             (door as? Door.In)?.takeIf { it !== startSeen }?.let {
                 startSeen = it
+                followPrivateNetwork() // b94: the start answer carries the setting; first, so its hold rule is kept before anything goes
                 outbox.unpark()
                 sendWaiting(wait = true)
-                followPrivateNetwork() // b94: the start answer carries the setting
             }
             traces = tracer.all()
             if (!asking) readLock()
@@ -332,6 +332,7 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
+        if (PrivateLink.changed === onNetwork) PrivateLink.changed = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         if (AlertCenter.sendWake === sendWake) AlertCenter.sendWake = null
         wakeSend.cancel()
@@ -349,15 +350,30 @@ class MainActivity : FragmentActivity() {
      * on in this process: nothing at all happens, not even a thread.
      */
     private fun followPrivateNetwork() {
-        val on = SettingsInUse.now.privateNetwork
+        val settings = SettingsInUse.now
+        val on = settings.privateNetwork
         if (!on && PrivateLink.line == null) return
         val host = java.net.URI(account.config.server).host ?: return
         val made = account.signInNumber
         work {
-            PrivateLink.follow(applicationContext, on, account.signedIn, host) {
-                account.transportFor(made).call(com.example.erp.core.PrivateNetwork.JOIN_CALL, emptyMap(), java.util.UUID.randomUUID().toString())
+            // b108: the pins only as the company system sent them (PN13, PN14).
+            PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings)) {
+                // PN24: a join is a signed decision; only right after the person's fingerprint for it ([joinNetwork]),
+                // with a new request ID each time; otherwise nothing is sent and This phone offers "Join".
+                com.example.erp.core.PrivateNetwork.joinOrAsk(DECISIONS.armedFor()) {
+                    val id = java.util.UUID.randomUUID().toString()
+                    account.transportFor(made).call(com.example.erp.core.PrivateNetwork.JOIN_CALL, com.example.erp.core.PrivateNetwork.joinArgs(id), id)
+                }
             }
+            // Joined: what was held meanwhile goes now, by itself (no tap).
+            if (PrivateLink.status == com.example.erp.core.PrivateNetwork.Status.ON) runOnUiThread { sendWaiting() }
         }
+    }
+
+    /** PN24: This phone's "Join": one fingerprint for the join ([decide]), then the join right after. */
+    private fun joinNetwork() = act(com.example.erp.core.PrivateNetwork.JOIN_WHAT) { ok, why ->
+        // b109: a step that is not an approval; without the person's key the question does not open and nothing is sent.
+        if (ok) followPrivateNetwork() else why?.let(PrivateLink::tell)
     }
 
     private fun work(block: () -> Unit) {
@@ -410,6 +426,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private var alerts by mutableStateOf(AlertsView())
+
+    /** b108: This phone's "Company network" row ([PrivateLink.shown]), read again at every change. */
+    private var companyNetwork by mutableStateOf(PrivateLink.shown())
+    private var networkAsks by mutableStateOf(false)
+    private val onNetwork: () -> Unit = { runOnUiThread { companyNetwork = PrivateLink.shown(); networkAsks = PrivateLink.asks } }
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
@@ -645,8 +666,8 @@ class MainActivity : FragmentActivity() {
         // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
         Recover.arrived()
+        followPrivateNetwork() // first: its hold rule is kept before anything goes (PN20)
         if (Session.isOpen) sendWaiting()
-        followPrivateNetwork()
         PhoneBeat.of(this).run()
         // RK5: a re-key's cue that ended while the phone slept closes now.
         desk.checkCue()
@@ -682,6 +703,10 @@ class MainActivity : FragmentActivity() {
         // those are stricter, so the door is never looser than the server asked.
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
+        PrivateLink.changed = onNetwork
+        PrivateLink.load(applicationContext)
+        PrivateLink.signedIn = { account.signedIn }
+        companyNetwork = PrivateLink.shown()
         door = account.door
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         AlertCenter.sendWake = sendWake
@@ -791,6 +816,8 @@ class MainActivity : FragmentActivity() {
                             MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         holdsKey = desk.hasKey,
+                        companyNetwork = companyNetwork,
+                        joinNetwork = if (networkAsks && now is Door.In) ({ joinNetwork() }) else null,
                         // b102: test builds only (the tool is test-only; a real build's TestParts draws nothing).
                         invite = if (testBuild && desk.ready) InviteHere(desk, keys) else null,
                     ),

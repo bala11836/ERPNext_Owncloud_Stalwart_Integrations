@@ -348,6 +348,9 @@ object SignIn {
         // 12 Dec 2026, b100 (additive): 2fcbbe845df8, S10 (PR #328 at dec96694) joined onto the owner's main 7bb79a40: S5's
         // `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
         "2fcbbe845df8",
+        // 13 Dec 2026, b108 (additive): a046a5e4f967, the server's private-network join (`custom_hr.api.pn_join`, a signed
+        // decision; core PrivateNetwork.JOIN_CALL) on the owner's main: S5's `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
+        "a046a5e4f967",
         // 13 Dec 2026, b111 (additive): b584ec7f6d4e, P238 on the owner's main 88445c35 (not merged): every approval's
         // amount and `money`, `approval_document`, `approval_amend`; with S5's `seq` and S8's zones.
         "b584ec7f6d4e",

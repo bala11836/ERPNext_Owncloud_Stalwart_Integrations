@@ -104,6 +104,7 @@ class SendJob : JobService() {
                 return PassEnd.DONE
             }
             val token = SendBox.token(context) ?: return PassEnd.DONE
+            PrivateLink.load(context) // b108 (PN20): this process may not have the open app's settings: the kept hold rule
             // b58 (Lanes L8): the server asked every call to wait (Retry-After): the job comes back later, with its backoff.
             // Each call's own hold answers at once in HttpTransport, as for the open app (b56 S10).
             if (APP_HOLDS.busyMs() > 0) return PassEnd.AGAIN

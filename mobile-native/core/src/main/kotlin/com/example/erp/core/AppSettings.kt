@@ -373,6 +373,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
          * `PrivateNetwork.pins`, read from the company system only).
          * OWNER-AGENT: B73's name and default (yes until the public address is switched off, #225 3f); B74's name and
          * which certificate's key is pinned (#225 3e).
+         * OWNER-AGENT: with B73 no and the phone not joined for longer than B72 (`decision_resend_hours`, 24 h), kept signed
+         * approvals run out exactly as without signal (#225 3f): is that what the owner wants?
          */
         val PRIVATE_NETWORK_FALLBACK = YesNo("private_network_fallback", "B73", "Use the normal connection while the company network is not joined", true)
         val PRIVATE_NETWORK_PINS = Texts("private_network_pins", "B74", "Certificate pins of the company network (current and next)", emptyList(), valid = PrivateNetwork::pinOk, what = "SHA-256 pins in base64")

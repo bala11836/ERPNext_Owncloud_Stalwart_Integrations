@@ -30,8 +30,8 @@ package com.example.erp.core
  * | PN14| pins only from the default or changed on this phone (test)  | none: a pin is never taken from anywhere else       |
  * | PN15| a pin that is not a SHA-256 in base64 (44 characters)       | the whole list refused (the setting's default: none) |
  * | PN16| on, library, signed in, unlocked, but no pins               | NO_PINS: never joined (nothing to check the tunnel by) |
- * | PN17| a certificate in the chain whose key matches a pin          | passes: the current or the next one (rotation: both |
- * |     |                                                             | are listed while the certificate changes, no gap)   |
+ * | PN17| a key of the VERIFIED chain (the one the phone's trust rules | passes: the current or the next one (rotation: both |
+ * |     | built for the name, never the certificates as sent) matches | are listed while the certificate changes, no gap)   |
  * | PN18| no key in the chain matches, an empty chain, or no pins     | refused: the connection fails as unsafe (fail closed) |
  * | PN19| not joined, the fallback (B73) yes (the default)            | the normal route, and This phone says so           |
  * | PN20| not joined, the fallback no, signed in                      | the server's calls held (no connection; unsent work |
@@ -72,7 +72,8 @@ object PrivateNetwork {
 
     /**
      * PN17, PN18: true only when the public key of a certificate of [chain] (each the SubjectPublicKeyInfo bytes) hashes
-     * to one of [pins]. Any match passes, so the next key listed beside the current one takes over without a gap.
+     * to one of [pins]. [chain] must be the verified chain (the app's `PrivateLink.pinned` passes the one the phone's
+     * trust rules built), never the certificates as sent: an extra certificate added to a sent chain proves nothing. Any match passes, so the next key listed beside the current one takes over without a gap.
      */
     fun pinned(pins: List<String>, chain: List<ByteArray>): Boolean {
         if (pins.isEmpty()) return false
@@ -139,8 +140,15 @@ object PrivateNetwork {
 
     private val NO_POINT = setOf(
         "private_network_off", "phone_only", "key_suspended", "private_network_not_allowed", "account_disabled", "signature_invalid",
-        "signature_mismatch", "sign_in_ending",
+        "signature_mismatch", "sign_in_ending", "too_many_joins",
     )
+
+    /**
+     * PN24: the join call only right after the person's fingerprint for it ([armedFor] is the armed question's words);
+     * otherwise nothing is sent and the app's own [ASK_CODE] answers.
+     */
+    fun joinOrAsk(armedFor: String?, call: () -> Reply): Reply =
+        if (armedFor == JOIN_WHAT) call() else Reply.Answer(428, fields = mapOf("code" to ASK_CODE))
 
     /**
      * PN23: a refused `pn_join`, in the app's own words for each of the server's codes; anything else (no answer, a code
@@ -201,7 +209,7 @@ object PrivateNetwork {
     const val CONNECTING = "Connecting securely…"
     const val CONNECTED = "Connected securely."
     const val NOT_IN_BUILD_LINE = "The secure connection is not in this version of the app yet."
-    const val FAILED = "Could not connect securely. Tap Join below to try again."
+    const val FAILED = "Could not connect securely."
     const val NO_PINS_LINE = "The company system has not sent this phone what it needs to check the company network yet."
     const val OFF_LINE = "The app connects the normal way."
     const val FALLBACK_LINE = "Until then the app uses the normal connection."

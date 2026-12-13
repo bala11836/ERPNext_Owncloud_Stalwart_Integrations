@@ -211,13 +211,29 @@ class PrivateNetworkTest {
         assertEquals(mapOf("request_id" to "id-1"), PrivateNetwork.joinArgs("id-1"))
         assertEquals("{\"request_id\":\"id-1\"}", SignedDecision.body(PrivateNetwork.joinArgs("id-1")))
         fun refused(code: String?, status: Int = 417) = Reply.Answer(status, fields = listOfNotNull(code?.let { "code" to it }).toMap())
-        for (again in listOf(PrivateNetwork.ASK_CODE, "signature_needed", "signature_expired", "signature_used", "decision_too_old", "key_check_unavailable", "too_many_joins", "control_unavailable", "send_only", SignedDecision.NOT_SIGNED_CODE)) {
+        for (again in listOf(PrivateNetwork.ASK_CODE, "signature_needed", "signature_expired", "signature_used", "decision_too_old", "key_check_unavailable", "control_unavailable", "send_only", SignedDecision.NOT_SIGNED_CODE)) {
             assertTrue(again, PrivateNetwork.asks(refused(again)))
         }
         assertTrue("a lost answer: the signature may be used", PrivateNetwork.asks(Reply.NoConnection("no signal")))
-        for (no in listOf("private_network_off", "phone_only", "key_suspended", "private_network_not_allowed", "account_disabled", "signature_invalid", "signature_mismatch", "sign_in_ending")) {
+        for (no in listOf("private_network_off", "phone_only", "key_suspended", "private_network_not_allowed", "account_disabled", "signature_invalid", "signature_mismatch", "sign_in_ending", "too_many_joins")) {
             assertFalse(no, PrivateNetwork.asks(refused(no)))
         }
         assertFalse("signed out", PrivateNetwork.asks(refused(null, 401)))
+        // Only a line that may say "Tap Join below" is one whose refusal offers Join.
+        for (line in listOf(PrivateNetwork.REFUSED_TOO_MANY, PrivateNetwork.FAILED, PrivateNetwork.REFUSED_SIGNATURE, PrivateNetwork.REFUSED_SIGN_IN_ENDING)) assertFalse(line, "Join" in line)
+    }
+
+    @Test
+    fun pn24TheJoinGoesOnlyRightAfterItsOwnFingerprint() {
+        var sent = 0
+        val call = { sent++; Reply.Answer(200) }
+        for (armed in listOf(null, "Approve this leave request")) {
+            val reply = PrivateNetwork.joinOrAsk(armed, call) as Reply.Answer
+            assertEquals(armed, PrivateNetwork.ASK_CODE, reply.fields["code"])
+            assertTrue(PrivateNetwork.asks(reply))
+        }
+        assertEquals("nothing sent without the join's own fingerprint", 0, sent)
+        assertEquals(200, (PrivateNetwork.joinOrAsk(PrivateNetwork.JOIN_WHAT, call) as Reply.Answer).status)
+        assertEquals(1, sent)
     }
 }

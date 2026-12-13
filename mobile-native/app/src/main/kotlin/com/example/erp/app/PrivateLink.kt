@@ -12,7 +12,12 @@ import java.net.Proxy
 import java.net.URI
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
+import java.security.KeyStore
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
 import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * The private network on the phone (b94, stage 1; rules in core [PrivateNetwork]). Off by default (setting B71): then
@@ -87,15 +92,48 @@ object PrivateLink {
     var asks = false
         private set
 
-    /** Told at every change of [status] (on whichever thread): the open screen reads [shown] again. */
+    /** Told at every change of [status], [line] or [asks] (on whichever thread): the open screen reads [shown] again. */
     @Volatile
     var changed: () -> Unit = {}
 
-    /** The rule of [holds], as the last [follow] saw it (PN19-PN21); a wipe clears it (sign-in on the public address). */
+    /** PN19-PN21: the server's name, whose calls [holds] may hold (a test sets its own). */
     @Volatile
-    private var rule = Rule(on = false, fallback = true, signedIn = false, host = null)
+    internal var server: String? = try {
+        URI(BuildConfig.SERVER).host
+    } catch (e: java.net.URISyntaxException) {
+        null
+    }
 
-    private data class Rule(val on: Boolean, val fallback: Boolean, val signedIn: Boolean, val host: String?)
+    /**
+     * PN20, PN21: whether someone is signed in, read at every call; the open app sets the account's. A process the open
+     * app did not start runs only a background send, which is always for a signed-in person: true.
+     */
+    @Volatile
+    var signedIn: () -> Boolean = { true }
+
+    /**
+     * PN20 (Opus review of b108): the hold rule (`private_network` yes and the fallback no) as the company system last
+     * said, kept in plain preferences (not secret), so a process started by a background send, or the open app before
+     * its start answer, holds as well. Written at every start answer and resume ([keep]); gone at every wipe.
+     */
+    @Volatile
+    private var kept = false
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** At every start answer and resume, before anything is sent: the rule as the company system says it now. */
+    fun keep(context: Context, hold: Boolean) {
+        kept = hold
+        prefs(context).edit().putBoolean(HOLD, hold).apply()
+    }
+
+    /** At a process start (the open app, the background send): the kept rule. */
+    fun load(context: Context) {
+        kept = prefs(context).getBoolean(HOLD, false)
+    }
+
+    /** The settings in use now, or the kept rule: hold the server's calls while not joined. */
+    private fun holdRule(): Boolean = SettingsInUse.now.let { it.privateNetwork && !it.privateNetworkFallback } || kept
 
     /** PN17, PN18: one verifier per pin set (a new set gives new connections: none verified with older pins is reused). */
     @Volatile
@@ -115,11 +153,11 @@ object PrivateLink {
 
     /** PN22: the row's status and line, for This phone. */
     fun shown(): Pair<PrivateNetwork.Status, String> = status.let { now ->
-        now to PrivateNetwork.line(now, line?.takeIf { it != PrivateNetwork.CONNECTED && it != PrivateNetwork.CONNECTING }, rule.fallback)
+        now to PrivateNetwork.line(now, line?.takeIf { it != PrivateNetwork.CONNECTED && it != PrivateNetwork.CONNECTING }, fallback = !holdRule())
     }
 
+    /** Every change of the row (its state, its line, Join) is told, so the open screen never shows an old line. */
     private fun set(now: PrivateNetwork.Status) {
-        if (status == now) return
         status = now
         changed()
     }
@@ -130,10 +168,10 @@ object PrivateLink {
      * work stays and is sent by itself once joined.
      */
     fun holds(uri: URI): Boolean {
-        val now = rule
-        if (uri.host == null || uri.host != now.host) return false
+        if (uri.host == null || uri.host != server) return false
         val method = uri.path.orEmpty().takeIf { it.startsWith(API) }?.removePrefix(API)
-        return PrivateNetwork.held(now.on, now.fallback, now.signedIn, up?.host == uri.host, method)
+        // Read at every call (Opus review): the settings in use or the kept rule, and the account's sign-in now.
+        return PrivateNetwork.held(on = holdRule(), fallback = false, signedIn = signedIn(), joined = up?.host == uri.host, method = method)
     }
 
     /** What [HttpTransport] throws for a held call: an I/O failure, so every caller reads it as "no connection". */
@@ -144,18 +182,43 @@ object PrivateLink {
         connection.hostnameVerifier = verifier
     }
 
-    /** [name]: the phone's own name check (a test passes its own, as no made-up certificate carries a real name). */
-    internal fun pinned(set: List<String>, name: HostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()): HostnameVerifier {
-        return HostnameVerifier { host, session ->
-            val chain = try {
-                session.peerCertificates.map { it.publicKey.encoded }
-            } catch (e: SSLPeerUnverifiedException) {
-                emptyList()
-            }
-            // Fail closed: the name as always, and one key of the chain among the pins; refused, the call is "unsafe".
-            (name.verify(host, session) && PrivateNetwork.pinned(set, chain)).also { if (!it) android.util.Log.w("PrivateLink", "pin refused") }
+    /** The pin check in use now (one object per pin set). */
+    internal fun check(): HostnameVerifier = verifier
+
+    /**
+     * PN17, PN18. The pins are compared with the chain the phone's own trust rules built and verified for [host]
+     * (`X509TrustManagerExtensions`, the app's trusted roots), never with the certificates as the server sent them: a
+     * pinned certificate merely added to a sent chain proves nothing (the CVE-2016-2402 class, Opus review of b108).
+     * [name]: the phone's own name check; [verify]: the verified chain (a test passes its own for made-up certificates).
+     */
+    internal fun pinned(
+        set: List<String>,
+        name: HostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier(),
+        verify: (Array<X509Certificate>, String) -> List<X509Certificate> = ::verified,
+    ): HostnameVerifier = HostnameVerifier { host, session ->
+        val chain = try {
+            verify(session.peerCertificates.filterIsInstance<X509Certificate>().toTypedArray(), host).map { it.publicKey.encoded }
+        } catch (e: SSLPeerUnverifiedException) {
+            emptyList()
+        } catch (e: CertificateException) {
+            emptyList()
+        } catch (e: RuntimeException) {
+            android.util.Log.w("PrivateLink", "chain not verified: ${e.javaClass.simpleName}")
+            emptyList()
         }
+        // Fail closed: the name as always, and one key of the verified chain among the pins; refused, the call is "unsafe".
+        (name.verify(host, session) && PrivateNetwork.pinned(set, chain)).also { if (!it) android.util.Log.w("PrivateLink", "pin refused") }
     }
+
+    /** The phone's default trust rules (the app's network security configuration), with the host-aware check. */
+    private val trust by lazy {
+        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        factory.init(null as KeyStore?)
+        android.net.http.X509TrustManagerExtensions(factory.trustManagers.filterIsInstance<X509TrustManager>().first())
+    }
+
+    /** The chain as verified for [host]; throws [CertificateException] when it does not verify. */
+    private fun verified(chain: Array<X509Certificate>, host: String): List<X509Certificate> = trust.checkServerTrusted(chain, "RSA", host)
 
     /** The proxy for a connection to [host], only while the node carries that name; null: open it as before. */
     fun proxyFor(host: String?): Proxy? {
@@ -169,8 +232,7 @@ object PrivateLink {
      * [join] asks `pn_join` as the signed-in person.
      */
     @Synchronized
-    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, pins: List<String>, fallback: Boolean, join: () -> Reply) {
-        rule = Rule(on, fallback, signedIn, serverHost)
+    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, pins: List<String>, join: () -> Reply) {
         if (pins != this.pins) {
             this.pins = pins
             verifier = pinned(pins)
@@ -249,6 +311,8 @@ object PrivateLink {
                 } else {
                     stop(node)
                 }
+                // Locked while joining: a new key was used, so a new try needs a new fingerprint (Join); wiped: nothing.
+                asks = fresh && generation == made
                 return PrivateNetwork.FAILED
             }
             return null
@@ -293,7 +357,8 @@ object PrivateLink {
             (up to generation).also { up = null }
         }
         line = null
-        rule = Rule(on = false, fallback = true, signedIn = false, host = null)
+        kept = false
+        prefs(context).edit().remove(HOLD).apply()
         asks = false
         set(PrivateNetwork.Status.OFF)
         forgetState(context)
@@ -333,6 +398,8 @@ object PrivateLink {
 
     private const val LOOPBACK = "127.0.0.1"
     private const val API = "/api/method/"
+    private const val PREFS = "pn"
+    private const val HOLD = "hold"
 
     /** [made]: the wipe generation it was made in; after a wipe it writes nothing (a leaving node never writes its key back). */
     private class SealedStore(private val safe: Safe, private val made: Int) : Store {

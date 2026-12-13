@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import com.example.erp.core.AppSettings
 import com.example.erp.core.PrivateNetwork
 import com.example.erp.core.Reply
 import java.io.File
@@ -86,6 +87,9 @@ class PrivateLinkTest {
 
     @After
     fun tearDown() {
+        SettingsInUse.now = AppSettings.DEFAULTS
+        PrivateLink.server = null
+        PrivateLink.signedIn = { true }
         Safe.wipe(app)
         PrivateLink.library = null
         Session.lock()
@@ -94,8 +98,13 @@ class PrivateLinkTest {
     /** A made-up pin (b108): without one the node is never joined (PN16). */
     private val pins = listOf("A".repeat(43) + "=")
 
-    private fun follow(on: Boolean = true, signedIn: Boolean = true, fallback: Boolean = true, pins: List<String> = this.pins, host: String = "erp.example.com", join: () -> Reply = joinAnswer) =
-        PrivateLink.follow(app, on, signedIn, host, pins, fallback, join)
+    private fun follow(on: Boolean = true, signedIn: Boolean = true, pins: List<String> = this.pins, host: String = "erp.example.com", join: () -> Reply = joinAnswer) =
+        PrivateLink.follow(app, on, signedIn, host, pins, join)
+
+    /** The settings in use (B71 on, B73 as given), as the start answer would set them. */
+    private fun settings(fallback: Boolean) {
+        SettingsInUse.now = AppSettings.parse(mapOf("private_network" to "yes", "private_network_fallback" to if (fallback) "yes" else "no")).settings
+    }
 
     @Test
     fun settingOffChangesNothing() {
@@ -389,6 +398,8 @@ class PrivateLinkTest {
         try {
             follow(on = false)
             assertEquals(PrivateNetwork.Status.OFF to PrivateNetwork.OFF_LINE, PrivateLink.shown())
+            assertEquals("every follow tells the screen", listOf(PrivateNetwork.Status.OFF), told.toList())
+            told.clear()
             follow()
             assertEquals(listOf(PrivateNetwork.Status.JOINING, PrivateNetwork.Status.ON), told.toList())
             assertEquals(PrivateNetwork.Status.ON to PrivateNetwork.CONNECTED, PrivateLink.shown())
@@ -403,73 +414,149 @@ class PrivateLinkTest {
 
     @Test
     fun aRefusalIsSaidInTheAppsOwnWords() {
-        follow(fallback = false) { Reply.Answer(417, "the server's sentence", fields = mapOf("code" to "too_many_joins")) }
-        assertEquals(PrivateNetwork.REFUSED_TOO_MANY, PrivateLink.line)
-        assertEquals(PrivateNetwork.Status.NOT_JOINED to "${PrivateNetwork.REFUSED_TOO_MANY} ${PrivateNetwork.HELD_LINE}", PrivateLink.shown())
+        settings(fallback = false)
+        follow { Reply.Answer(417, "the server's sentence", fields = mapOf("code" to "control_unavailable")) }
+        assertEquals(PrivateNetwork.REFUSED_CONTROL, PrivateLink.line)
+        assertTrue("a new try can help: Join", PrivateLink.asks)
+        assertEquals(PrivateNetwork.Status.NOT_JOINED to "${PrivateNetwork.REFUSED_CONTROL} ${PrivateNetwork.HELD_LINE}", PrivateLink.shown())
+        follow { Reply.Answer(417, fields = mapOf("code" to "too_many_joins")) }
+        assertFalse("too many today: no Join", PrivateLink.asks)
     }
 
     /** PN24: no fingerprint for the join yet: nothing sent, This phone offers Join; after it, the join, and no offer. */
     @Test
     fun theJoinWaitsForItsFingerprint() {
-        follow { Reply.Answer(428, fields = mapOf("code" to PrivateNetwork.ASK_CODE)) }
-        assertTrue(starts.isEmpty())
-        assertTrue(PrivateLink.asks)
-        assertEquals(PrivateNetwork.ASK_LINE, PrivateLink.line)
-        follow { Reply.Answer(403, fields = mapOf("code" to "private_network_not_allowed")) }
-        assertFalse("a new try cannot help: no Join", PrivateLink.asks)
-        follow()
-        assertFalse(PrivateLink.asks)
-        assertEquals(PrivateNetwork.Status.ON, PrivateLink.status)
+        val told = CopyOnWriteArrayList<String?>()
+        PrivateLink.changed = { told += PrivateLink.line }
+        try {
+            follow { PrivateNetwork.joinOrAsk(null) { error("never sent") } }
+            assertTrue(starts.isEmpty())
+            assertTrue(PrivateLink.asks)
+            assertEquals(PrivateNetwork.ASK_LINE, PrivateLink.line)
+            assertEquals("the screen was told of the new line", PrivateNetwork.ASK_LINE, told.last())
+            follow { Reply.Answer(403, fields = mapOf("code" to "private_network_not_allowed")) }
+            assertFalse("a new try cannot help: no Join", PrivateLink.asks)
+            assertEquals(PrivateNetwork.REFUSED_NOT_ALLOWED, told.last())
+            follow { PrivateNetwork.joinOrAsk(PrivateNetwork.JOIN_WHAT, joinAnswer) }
+            assertFalse(PrivateLink.asks)
+            assertEquals(PrivateNetwork.Status.ON, PrivateLink.status)
+        } finally {
+            PrivateLink.changed = {}
+        }
     }
+
+    private fun call(server: ServerSocket, method: String = "custom_hr.api.anything"): Reply {
+        server.soTimeout = 300
+        return HttpTransport("http://$loopback:${server.localPort}").callAs("t", method, emptyMap(), java.util.UUID.randomUUID().toString())
+    }
+
+    private fun reached(server: ServerSocket) = runCatching { server.accept().close() }.isSuccess
+
+    private fun held(port: Int, method: String = "custom_hr.api.anything") = PrivateLink.holds(java.net.URI("http://$loopback:$port/api/method/$method"))
 
     @Test
     fun withoutTheFallbackTheServersCallsAreHeldNotSwitched() {
         PrivateLink.library = null // not in this build: never joined
+        PrivateLink.server = loopback
         ServerSocket(0, 1, InetAddress.getByName(loopback)).use { server ->
-            follow(fallback = false, host = loopback)
-            assertTrue(PrivateLink.holds(java.net.URI("http://$loopback:${server.localPort}/api/method/custom_hr.api.anything")))
-            assertFalse("the start answer", PrivateLink.holds(java.net.URI("http://$loopback/api/method/${com.example.erp.core.SignIn.BOOTSTRAP}")))
-            assertFalse("the join", PrivateLink.holds(java.net.URI("http://$loopback/api/method/${PrivateNetwork.JOIN_CALL}")))
-            assertFalse("a sign-in page", PrivateLink.holds(java.net.URI("http://$loopback/login")))
+            val port = server.localPort
+            settings(fallback = false)
+            follow(host = loopback)
+            assertTrue(held(port))
+            assertFalse("the start answer", held(port, com.example.erp.core.SignIn.BOOTSTRAP))
+            assertFalse("the join", held(port, PrivateNetwork.JOIN_CALL))
+            assertFalse("a sign-in page", PrivateLink.holds(java.net.URI("http://$loopback:$port/login")))
             assertFalse("another host", PrivateLink.holds(java.net.URI("https", "mail.example.com", "/api/method/x", null)))
-            server.soTimeout = 300
-            val reply = HttpTransport("http://$loopback:${server.localPort}").callAs("t", "custom_hr.api.anything", emptyMap(), java.util.UUID.randomUUID().toString())
+            val reply = call(server)
             assertTrue("no connection: kept and sent by itself later: $reply", reply is Reply.NoConnection)
-            assertTrue("nothing reached the server", runCatching { server.accept().close() }.isFailure)
+            assertFalse("nothing reached the server", reached(server))
             assertTrue(PrivateLink.shown().second.endsWith(PrivateNetwork.HELD_LINE))
-            // The fallback yes: the normal route again, and the row says so.
-            follow(fallback = true, host = loopback)
-            assertFalse(PrivateLink.holds(java.net.URI("http://$loopback:${server.localPort}/api/method/custom_hr.api.anything")))
+            // The settings are read at every call: the fallback yes, the normal route at once, and the row says so.
+            settings(fallback = true)
+            assertFalse(held(port))
             assertTrue(PrivateLink.shown().second.endsWith(PrivateNetwork.FALLBACK_LINE))
-            // Signed out (a wipe): sign-in uses the public address, never held.
-            follow(fallback = false, host = loopback)
+            // The account's sign-in is read at every call too.
+            settings(fallback = false)
+            PrivateLink.signedIn = { false }
+            assertFalse("signed out: sign-in on the public address", held(port))
+        }
+    }
+
+    /** Opus review of b108: held before the start answer, in a background send's own process, and while a join runs. */
+    @Test
+    fun theKeptRuleHoldsWhereTheSettingsAreNotLoaded() {
+        PrivateLink.server = loopback
+        ServerSocket(0, 1, InetAddress.getByName(loopback)).use { server ->
+            val port = server.localPort
+            PrivateLink.keep(app, true)
+            // A new process (the background send): the settings are the defaults, the kept rule is read.
+            SettingsInUse.now = AppSettings.DEFAULTS
+            PrivateLink.load(app)
+            assertTrue(held(port))
+            assertTrue(call(server) is Reply.NoConnection)
+            assertFalse(reached(server))
+            // While a join is on its way, nothing else goes on the public address.
+            var during: Boolean? = null
+            follow(host = loopback, join = { during = held(port); joinAnswer() })
+            assertEquals(true, during)
+            assertFalse("joined: through the node", held(port))
+            // The company system says the fallback is yes again: kept at the next start answer, not held.
+            PrivateLink.keep(app, false)
+            PrivateLink.locked()
+            assertFalse(held(port))
+            PrivateLink.keep(app, true)
             Safe.wipe(app)
-            assertFalse(PrivateLink.holds(java.net.URI("http://$loopback:${server.localPort}/api/method/custom_hr.api.anything")))
+            PrivateLink.load(app)
+            assertFalse("every wipe forgets the rule", held(port))
         }
     }
 
     @Test
-    fun theTunnelsCertificateMustMatchAPin() {
-        val root = app.resources.openRawResource(R.raw.chat_root_isrg_x1).use { java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(it) }
+    fun theTunnelsCertificateMustMatchAPinOfTheVerifiedChain() {
+        val root = app.resources.openRawResource(R.raw.chat_root_isrg_x1).use { java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(it) } as java.security.cert.X509Certificate
+        val other = app.resources.openRawResource(R.raw.chat_root_isrg_x2).use { java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(it) } as java.security.cert.X509Certificate
         val pin = java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(root.publicKey.encoded))
         fun session(certificates: Array<java.security.cert.Certificate>?) = java.lang.reflect.Proxy.newProxyInstance(
             javax.net.ssl.SSLSession::class.java.classLoader, arrayOf(javax.net.ssl.SSLSession::class.java),
         ) { _, method, _ -> if (method.name == "getPeerCertificates") certificates ?: throw javax.net.ssl.SSLPeerUnverifiedException("none") else null } as javax.net.ssl.SSLSession
         val anyName = javax.net.ssl.HostnameVerifier { _, _ -> true }
-        assertTrue("the current pin", PrivateLink.pinned(listOf(pin), anyName).verify(server, session(arrayOf(root))))
-        assertTrue("the next pin beside it", PrivateLink.pinned(listOf(pins.single(), pin), anyName).verify(server, session(arrayOf(root))))
-        assertFalse("no pin matches", PrivateLink.pinned(pins, anyName).verify(server, session(arrayOf(root))))
-        assertFalse("no pins", PrivateLink.pinned(emptyList(), anyName).verify(server, session(arrayOf(root))))
-        assertFalse("no certificates", PrivateLink.pinned(listOf(pin), anyName).verify(server, session(null)))
-        assertFalse("the name check still counts", PrivateLink.pinned(listOf(pin)) { _, _ -> false }.verify(server, session(arrayOf(root))))
-        // A connection through the node gets the pin check; the same pins give the same check (connections may be reused).
+        val asSent: (Array<java.security.cert.X509Certificate>, String) -> List<java.security.cert.X509Certificate> = { chain, _ -> chain.toList() }
+        assertTrue("the current pin", PrivateLink.pinned(listOf(pin), anyName, asSent).verify(server, session(arrayOf(root))))
+        assertTrue("the next pin beside it", PrivateLink.pinned(listOf(pins.single(), pin), anyName, asSent).verify(server, session(arrayOf(root))))
+        assertFalse("no pin matches", PrivateLink.pinned(pins, anyName, asSent).verify(server, session(arrayOf(root))))
+        assertFalse("no pins", PrivateLink.pinned(emptyList(), anyName, asSent).verify(server, session(arrayOf(root))))
+        assertFalse("no certificates", PrivateLink.pinned(listOf(pin), anyName, asSent).verify(server, session(null)))
+        assertFalse("the name check still counts", PrivateLink.pinned(listOf(pin), { _, _ -> false }, asSent).verify(server, session(arrayOf(root))))
+        // CVE-2016-2402 class: an unpinned leaf with the pinned certificate added after it. The phone's trust rules build
+        // the chain from the leaf (here: up to another root); the added certificate is not in it, so it is refused.
+        val builtFromTheLeaf: (Array<java.security.cert.X509Certificate>, String) -> List<java.security.cert.X509Certificate> = { chain, _ -> listOf(chain.first(), other) }
+        assertFalse("a pinned certificate merely added to the sent chain", PrivateLink.pinned(listOf(pin), anyName, builtFromTheLeaf).verify(server, session(arrayOf(other, root))))
+        val refuses: (Array<java.security.cert.X509Certificate>, String) -> List<java.security.cert.X509Certificate> = { _, _ -> throw java.security.cert.CertificateException("not trusted") }
+        assertFalse("a chain that does not verify", PrivateLink.pinned(listOf(pin), anyName, refuses).verify(server, session(arrayOf(root))))
+    }
+
+    @Test
+    fun newPinsNewCheckSamePinsSameCheck() {
         follow()
-        val connection = java.net.URL("https://$server/").openConnection() as javax.net.ssl.HttpsURLConnection
-        val before = connection.hostnameVerifier
-        PrivateLink.pin(connection)
-        assertTrue(connection.hostnameVerifier !== before)
-        val again = java.net.URL("https://$server/").openConnection() as javax.net.ssl.HttpsURLConnection
-        PrivateLink.pin(again)
-        assertTrue(connection.hostnameVerifier === again.hostnameVerifier)
+        val first = PrivateLink.check()
+        follow()
+        assertTrue("same pins: same check, connections may be reused", first === PrivateLink.check())
+        PrivateLink.locked()
+        follow(pins = pins + ("B".repeat(43) + "="))
+        assertTrue("new pins: a new check, nothing verified with the old pins is reused", first !== PrivateLink.check())
+    }
+
+    /** The transport: through the node, the connection's verifier is the pin check; straight, the phone's own; held: no connection. */
+    @Test
+    fun theTransportPinsOnlyTheNodesConnections() {
+        follow()
+        val base = "https://" + server
+        val address = java.net.URI("$base/api/method/x")
+        val proxied = HttpTransport(base, route = { java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(loopback, 1)) }).open(address) as javax.net.ssl.HttpsURLConnection
+        assertTrue(proxied.hostnameVerifier === PrivateLink.check())
+        val straight = HttpTransport(base, route = { null }).open(address) as javax.net.ssl.HttpsURLConnection
+        assertTrue(straight.hostnameVerifier !== PrivateLink.check())
+        val error = runCatching { HttpTransport(base, route = { null }, held = { true }).open(address) }.exceptionOrNull()
+        assertTrue("$error", error is PrivateLink.NotJoined)
     }
 }

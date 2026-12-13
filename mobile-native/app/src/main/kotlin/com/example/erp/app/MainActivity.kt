@@ -310,9 +310,9 @@ class MainActivity : FragmentActivity() {
             // Review S1: sent at once, after any run on its way (the unlock's send may still run).
             (door as? Door.In)?.takeIf { it !== startSeen }?.let {
                 startSeen = it
+                followPrivateNetwork() // b94: the start answer carries the setting; first, so its hold rule is kept before anything goes
                 outbox.unpark()
                 sendWaiting(wait = true)
-                followPrivateNetwork() // b94: the start answer carries the setting
             }
             traces = tracer.all()
             if (!asking) readLock()
@@ -346,17 +346,17 @@ class MainActivity : FragmentActivity() {
     private fun followPrivateNetwork() {
         val settings = SettingsInUse.now
         val on = settings.privateNetwork
+        // PN20: the hold rule kept first, before anything else is sent (a background send reads it too).
+        PrivateLink.keep(applicationContext, on && !settings.privateNetworkFallback)
         if (!on && PrivateLink.line == null) return
         val host = java.net.URI(account.config.server).host ?: return
         val made = account.signInNumber
         work {
-            // b108: the pins only as the company system sent them (PN13, PN14); the fallback B73.
-            PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings), settings.privateNetworkFallback) {
+            // b108: the pins only as the company system sent them (PN13, PN14).
+            PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings)) {
                 // PN24: a join is a signed decision; only right after the person's fingerprint for it ([joinNetwork]),
                 // with a new request ID each time; otherwise nothing is sent and This phone offers "Join".
-                if (DECISIONS.armedFor() != com.example.erp.core.PrivateNetwork.JOIN_WHAT) {
-                    com.example.erp.core.Reply.Answer(428, fields = mapOf("code" to com.example.erp.core.PrivateNetwork.ASK_CODE))
-                } else {
+                com.example.erp.core.PrivateNetwork.joinOrAsk(DECISIONS.armedFor()) {
                     val id = java.util.UUID.randomUUID().toString()
                     account.transportFor(made).call(com.example.erp.core.PrivateNetwork.JOIN_CALL, com.example.erp.core.PrivateNetwork.joinArgs(id), id)
                 }
@@ -656,8 +656,8 @@ class MainActivity : FragmentActivity() {
         // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
         Recover.arrived()
+        followPrivateNetwork() // first: its hold rule is kept before anything goes (PN20)
         if (Session.isOpen) sendWaiting()
-        followPrivateNetwork()
         PhoneBeat.of(this).run()
         // RK5: a re-key's cue that ended while the phone slept closes now.
         desk.checkCue()
@@ -694,6 +694,8 @@ class MainActivity : FragmentActivity() {
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
         PrivateLink.changed = onNetwork
+        PrivateLink.load(applicationContext)
+        PrivateLink.signedIn = { account.signedIn }
         companyNetwork = PrivateLink.shown()
         door = account.door
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)

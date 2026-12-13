@@ -8608,7 +8608,8 @@ check themselves in keep their existing workflows.
   chk signatures when our thinclients start regardless its on bios or efi". The list with both: "yes add all four, go".
 - **Decision:** every stick carries GRUB's BIOS loader as well (partition 7 `TC_BIOS`, in the gap before partition 1,
   so partitions 1 to 6 keep their numbers), reading the same menu and boot state; one image for every PC. A BIOS PC
-  runs from the stick; the stick does not install onto MBR disks. Every start, UEFI and BIOS, checks the slot's system
+  runs from the stick; the stick does not install onto MBR disks (**replaced in part 13 December 2026** by P233: "Erase this
+  PC and install the thin client only" erases such a disk and writes the stick's layout onto it). Every start, UEFI and BIOS, checks the slot's system
   against the signed list the slot keeps (written by every update, and by `build_stick.sh --signed-list` into a new
   stick's first slot) with the update keys built into the image; a slot that fails is not started (a trial gives way
   at once, a good slot to the other one when it checks out, else the PC turns off).
@@ -8833,6 +8834,57 @@ check themselves in keep their existing workflows.
   (`i386-pc/boot.img`), the units that stay off in install mode, `thinclient-support-report`; guide
   `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md` ("Make a new stick"); tests
   `tests/test_thinclient_make_stick.py`. AI-assisted by Claude Code.
+
+### Thin client: "Erase this PC and install the thin client only" (P233, 13 December 2026)
+
+- **Owner (13 December 2026):** "yes build it and push this along with other updates waiting", for a line in the
+  stick's hidden menu that erases an old PC's disk and installs the thin client only. Before: an old BIOS PC with an MBR
+  disk (Windows 7) could only run from a stick left plugged in (P221: "the stick does not install onto MBR disks"), and
+  "Install on this PC" never repartitions, so a PC whose disk is full or MBR could not have the thin client on its own
+  disk.
+- **Decided:** a fourth tool line in the stick's hidden menu, never the default (`tc_mode=erase`; systemd-boot
+  `tc-m3-erase`, first of the tool lines, and GRUB's menu in the same order). `thinclient-erase-install`:
+  - lists the PC's internal disks only (never the disk it started from, never a removable or USB disk), each with its
+    model, size, serial, partition table, partitions (label, file system, size) and the systems found by a read-only
+    look (Windows, a Linux by its `os-release` name, BitLocker, the thin client); refuses read-only, mounted, held,
+    4K-sector and too-small disks with the reason on the screen;
+  - asks for the disk, quick erase (the default) or full erase, and `ERASE` typed exactly; anything else changes
+    nothing;
+  - quick erase: `wipefs` on every partition and the disk, the first and last MiB zeroed, a discard where supported, a
+    new partition table; full erase: the disk's own secure discard where it has one, else zeros over every block with
+    the progress and an estimate;
+  - writes a fresh, unapproved thin client with "Make a new stick"'s writer (P226): the stick's own layout (GPT, TC_EFI,
+    TC_A, TC_B, TC_DATA, TC_VAULT, TC_INSTALL, TC_BIOS and the start code), the source checks, the release-stick marks
+    and the read-back; nothing of the stick's identity or saved state;
+  - on a UEFI start adds a firmware boot entry for the disk (`\EFI\BOOT\BOOTX64.EFI`, shim), first in the boot order,
+    and removes the entries of the erased partitions; asks for the stick to be taken out before the restart;
+  - notes each run in the stick's `make-stick.log` (sent by its support report).
+  `thinclient-stick install` adds TC_INSTALL only to a removable or USB disk (`fixed_disk`), so nothing at a start
+  rewrites an installed disk's first sector or GPT (the P221 fix's rule, #347).
+- **Why the stick's whole layout, TC_INSTALL included:** the disk is then a stick in every respect the thin client
+  looks at, so the update with two slots and fall-back, the resumed download (P225), the boot files (P222),
+  systemd-boot on UEFI and GRUB on BIOS (P223, P221) and the seal (P224) run unchanged and were not rewritten for a
+  second layout; and the TC_INSTALL refresh never needs to add a partition on such a disk. Cost: about 1 GB of the
+  disk holds an install bundle nobody runs from it. **Why reuse P226's writer:** one writer, already read back and
+  tested; a second one would drift.
+- **Why ask for the stick out:** the thin client finds its partitions by name, which the disk and the stick share; with
+  both in, a start may mix them. **Honest limit:** a stick started on a PC set up this way may take the PC's disk's
+  system for its own (as two sticks in one PC may); the screen then says so and does not offer that disk, so such a PC
+  is wiped with another tool before it is set up again. Making the thin client find its partitions on the disk it
+  started from (rather than by name) would remove this and the two-stick case; it touches every helper and the start-up
+  image, and is a later item if the case comes up.
+- **Alternatives:** "Install on this PC" growing an MBR-to-GPT conversion or a shrink (risky on a disk that holds a
+  system, and it keeps a system nobody uses); a copy of the stick onto the disk with `dd` (carries the stick's identity
+  and saved state, a second device with one identity); leaving old PCs on a stick (works, but a stick can be pulled or
+  lost).
+- **Accepted, as before (P221):** BIOS PCs start without Secure Boot; a PC with a TPM 1.2 or none locks its saved state
+  with its hardware IDs, which is weaker than a TPM 2.0 seal (SOP note). The installed disk's own serial is not one of
+  those IDs.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-erase-install`, `thinclient-install`
+  (`tc_mode=erase`), `thinclient-stick` (`fixed_disk`), `tcsdboot.py` (`tc-m3-erase`), `templates/stick-grub.cfg`, the
+  units that stay off in the tool modes, `customize.sh`; guide `docs/guides/thin-clients.md`, SOP
+  `docs/sop/thin-client-erase-and-install.md`, the module README; tests `tests/test_thinclient_erase.py`. AI-assisted
+  by Claude Code.
 
 ### The Web app on thin clients, the Desk's side (P219, 10 December 2026)
 

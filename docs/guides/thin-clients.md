@@ -62,6 +62,13 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   desktop's own menu line, and picks "Make a new stick". The screen shows the version and its image check, asks to
   plug in a USB stick of 8 GB or more, lists the disks with the reason any is refused, and writes the chosen stick
   after ERASE is typed. The new stick asks for its own approval code at its first start (SOP "Make a new stick").
+- **An old PC turned into a thin client only** (P233, owner 13 December 2026): an operator backs up what the PC's last
+  user still needs, starts the PC from a stick holding Space (Shift on an old BIOS PC) and picks "Erase this PC and
+  install the thin client only". The screen lists the PC's internal disks only (model, size, partition table, the
+  systems and partitions on each), asks for the disk, quick or full erase and ERASE typed; it erases that disk and
+  writes the thin client onto it; on a UEFI PC it puts the disk's boot entry first. The stick is taken out before the
+  restart, and the PC then starts from its own disk and shows its own approval code (SOP
+  [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md)).
 - **A PC that already has the thin client** (P218, owner 11 December 2026): the same three ways (the stick started
   with Space held, `install.cmd` in Windows, `linux/install-thinclient.sh` in Linux) show one screen, "Installed: <version> ·
   This stick (or bundle): <version>", with 1 Upgrade (keeps the PC's approval and saved Wi-Fi), 2 Remove (REMOVE typed;
@@ -294,6 +301,60 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
     - **The start code in the protective MBR** now rides in the boot set (`i386-pc/boot.img`, already set to load
       core.img from sector 34), so a thin client writes it from its own version; a set without it takes it from the
       stick the program runs from, and failing that the new stick starts UEFI PCs only (said on the screen).
+  - **"Erase this PC and install the thin client only"** (P233, owner 13 December 2026: "yes build it", after asking for
+    a way to give an old PC to the thin client for good; before: an old BIOS PC with an MBR disk could only run from a
+    stick left in it, since "Install on this PC" never repartitions and does not install onto MBR disks). A line in
+    the stick's hidden menu, never the default, first of the tool lines (systemd-boot `tc-m3-erase`, which sorts above
+    "Install on this PC"; GRUB's menu in the same order). It starts the good slot's signed system with `tc_mode=erase`
+    (no `tc_slot`); only `thinclient-erase-install` runs, and every unit that stays off for the other tool lines stays
+    off (`!tc_mode=erase`). Its rules:
+    - **Only an internal disk, never the stick:** the disk this started from (and the one systemd-boot says it
+      started from) and every removable or USB disk are not listed at all; loop, optical, RAM and eMMC boot areas are
+      not disks. A listed disk that is read-only, mounted (swap included), held by a volume manager or an open
+      encryption, has sectors other than 512 bytes, or is smaller than the thin client needs (the same size as a
+      stick of this version, about 7 GB) is shown with its reason and has no number.
+    - **What is on each disk, looked at read-only:** model, size, serial, partition table (GPT or "MBR (old BIOS
+      layout)"), each partition's label, file system and size, and the systems found: Windows (its `Windows\System32`),
+      a Linux by the name in its `os-release` (also in a btrfs subvolume `@`), "Windows (BitLocker)" and "the thin
+      client" by type; a partition's type alone ("Linux (ext4)", "Windows or Windows files (NTFS)") when nothing more
+      is found. The look sets the partition read-only in the kernel first and mounts it without replaying a journal
+      (`noload`, `norecovery`, `rescue=nologreplay`), so a stop at any question leaves the disk exactly as it was.
+      Encrypted and swap partitions are never opened. Why: the person erasing must see what they erase.
+    - **The words:** the disk's number; 1 quick erase (Enter, the default) or 2 full erase; then `ERASE` exactly.
+      Any other answer stops with "Nothing was changed". The disk is looked up again before anything is written (same
+      size and serial, still allowed).
+    - **Quick erase:** `wipefs -a` on every partition and on the disk, zeros over the first and last MiB, a discard of
+      the whole disk where it supports one (`discard_max_bytes` above 0), and a new partition table. **Full erase:**
+      the disk's own secure discard (`blkdiscard --secure`) where it has one, else zeros over every block (4 MiB at a
+      time, the progress, speed and time left on the screen every 5 seconds), then a new partition table. Why both:
+      quick is enough for a PC whose disk held nothing confidential and takes minutes; full is for disks that held
+      personal or confidential data and takes hours.
+    - **The thin client is written by "Make a new stick"'s writer** (`write_stick`, P226): the same source checks,
+      the same layout (TC_EFI, TC_A with the system and its signed list, TC_B, TC_DATA with an empty Wi-Fi name,
+      TC_VAULT zeroed, TC_INSTALL with the install bundle, TC_BIOS with GRUB's BIOS loader, the start code in the
+      protective MBR), the release-stick marks when the stick is a release stick, and the read-back. Nothing of the
+      stick's identity or saved state is written: the PC shows its own approval code at its first start. TC_INSTALL is
+      kept (it is not needed on a PC's own disk) so that the disk is laid out exactly as a stick: every update path
+      (the slots, the fall-back, the resumed download, the boot files, systemd-boot on UEFI and GRUB on BIOS, the seal)
+      runs unchanged, and the TC_INSTALL refresh never has to add a partition.
+    - **A PC's own disk is never repartitioned at a start:** `thinclient-stick install` adds TC_INSTALL to an old
+      stick only when the disk is removable or USB (`fixed_disk`), so the first sector and the GPT of an installed
+      disk stay as written (the P221 fix's rule, from #347: an old BIOS refused a stick whose protective MBR an
+      `sgdisk` at a start had rewritten).
+    - **Boot:** on a PC started the UEFI way, `efibootmgr` makes an entry for the disk's `\EFI\BOOT\BOOTX64.EFI`
+      (shim, which starts systemd-boot beside it) named after the boot name, puts it first in the boot order, and
+      removes the entries that pointed at the erased partitions (Windows Boot Manager on that disk). On a BIOS start
+      nothing is needed: the BIOS starts the disk from its first sector.
+    - **The stick is taken out before the restart:** the screen waits for the stick to be gone. The thin client finds
+      its partitions by their names (`TC_A`, `TC_EFI`, ...), which the disk and the stick share.
+    - **Noted:** each run adds a line to `make-stick.log` on the stick's TC_DATA ("erase and install (quick|full):
+      version -> disk model, size, serial: written" or "failed" and why), which the stick's support report sends.
+    - **Limits:** with a thin-client stick plugged into a PC set up this way, the stick's start may use the PC's
+      disk's system (the names are shared, as with two sticks in one PC); the screen then says so and does not offer
+      that disk, so such a PC is wiped with another tool before it is set up again. The disk's own serial does not
+      count among the PC's hardware IDs (it is the thin client's disk), so a PC with few IDs may be "weak" (P227). A
+      PC with only a TPM 1.2, or none, locks its saved state with its hardware IDs, not a TPM seal (P221's accepted
+      exception).
   - **One screen for a PC that already has the thin client** (owner, 11 December 2026: "if i boot pc with this key and
     if that pc happens to have thinclient already, it can compare the two and give a choice if the use wants to upgrade
     or remove the installed image and bring the bootloader back to bootable state" and "when usb.key is run within
@@ -488,8 +549,9 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
     boot-file trial): one small file per line in `loader/entries/`, made again whenever that state changes, and
     `loader/loader.conf` (the wait and the default; the editor is off, so nobody changes the kernel line at the PC).
     Lines: `tc-z3-boot-<slot>` new boot files on trial, `tc-z2-trial-<slot>` an update's trial, `tc-z1-good-<slot>` the
-    good slot, `tc-z0-grub` GRUB while a PC moves (below), on a stick "Install on this PC" and "Remove from this PC",
-    and on a stick and a desktop `tc-m0-makestick` "Make a new stick" (P226), never the default. The default is the first line whose name matches `tc-z*`.
+    good slot, `tc-z0-grub` GRUB while a PC moves (below), on a stick `tc-m3-erase` "Erase this PC and install the
+    thin client only" (P233), "Install on this PC" and "Remove from this PC", and on a stick and a desktop
+    `tc-m0-makestick` "Make a new stick" (P226), never the default. The default is the first line whose name matches `tc-z*`.
   - **Trial and fall-back by systemd-boot's own count:** a trial's line is counted (`+2-0` in its name); each start
     spends one try, and a line with none left is never picked by default again, so a version that does not start
     twice falls back to the good slot without anyone at the PC, as GRUB's tries did. The good mark then writes the
@@ -525,6 +587,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 
 | File | What it does |
 |:--|:--|
+| `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): the disk list (`listed`, `refusal`, `held`), what is on each disk read-only (`systems`, `look_inside`, `found_in`), the words (`choose_kind`, `confirmed`), the erase (`quick_erase`, `full_erase`, `overwrite`), the boot entry (`firmware_entry`), the stick taken out (`wait_for_stick_out`); writes with `thinclient-make-stick`'s `write_stick`; started by `thinclient-install` for `tc_mode=erase`; `thinclient-stick`'s `fixed_disk` keeps an installed disk's partition table as written; tests `tests/test_thinclient_erase.py` |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
@@ -606,10 +669,12 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 
 ## 6. SOPs and related guides
 
-- SOP: [thin-client image](../sop/thin-client-image.md) (build, try, roll out, roll back, a PC that will not start).
+- SOP: [thin-client image](../sop/thin-client-image.md) (build, try, roll out, roll back, a PC that will not start);
+  [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md) (P233).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
-  P218 (the stick as the one download and installer), P226 (a new stick from a thin client).
+  P218 (the stick as the one download and installer), P226 (a new stick from a thin client), P233 (erase an old PC and
+  install the thin client only).
 
 ## 7. The Web app (P219, thin-client side)
 

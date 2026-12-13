@@ -750,7 +750,7 @@ open class HttpTransport(
         const val READ_MS = 30_000
         const val MAX_BYTES = 1_048_576
 
-        /** A mail answer: a mail's text with "Show all" (core `Jmap.ALL_BYTES`) and its JSON around it. */
+        /** A mail answer: a mail's first 64 KB of text (core `Jmap.BODY_BYTES`) and its JSON around it. */
         const val MAIL_BYTES = 2 * 1_048_576
 
         /** ponytail: 200 workers of 10 templates is about 7 MB sealed; raise it if the server's pages grow. */

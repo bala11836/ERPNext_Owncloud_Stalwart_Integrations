@@ -250,6 +250,15 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** AD6 (R17): the number-check receiver phones and their test message; the admin only, with the server's part. */
     RECEIVERS("Number-check receivers", "The phones that receive number-check messages: in use, battery, last check-in.", R.drawable.ic_phone, Group.ADMIN),
 
+    /** b113 (A1): people, their roles and their accounts; the admin only, on a server with these calls (core AdminPhone). */
+    PEOPLE("People", "Give or take a role, switch an account off or on.", R.drawable.ic_person, Group.ADMIN),
+
+    /** b113 (A4): the admin settings, page by page; the admin only, on a server with these calls. */
+    ADMIN_SETTINGS("Settings", "The app, face check, sign-up, approval and reminder settings.", R.drawable.ic_display, Group.ADMIN),
+
+    /** b113 (A2): sites, their people and shifts; the admin only, on a server with these calls. */
+    SITES("Site setup", "Make or change a site: its project, shifts, people and machines.", R.drawable.ic_groups, Group.ADMIN),
+
     /** P215 (S8, b86): each site's zones and their settings; the admin and a project manager, with the server's part. */
     ZONES("Site zones", "Where a check-in counts as at the site: zones, their approval and settings.", R.drawable.ic_fact_check, Group.ADMIN),
 
@@ -322,7 +331,7 @@ class FrameState(
     val faceChecks: ServerFaceChecks? = null,
     /** The kill switch (P183) against the server, while someone is signed in; null otherwise (never a stand-in). */
     val sessions: ServerSessions? = null,
-    /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen, and the computer note under Admin (AD0). */
+    /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen. */
     val sessionsAdmin: Boolean = false,
     /** AD0, AD1: the sign-up requests against the server, for anyone signed in (b104; shown by [accessAlways] or while `pending` lists one) (never a stand-in). */
     val accessRequests: ServerSignups? = null,
@@ -330,6 +339,8 @@ class FrameState(
     val accessAlways: Boolean = true,
     /** AD5, AD6 (R17): Phones and Number-check receivers against the server, for the admin only; null otherwise (never a stand-in). */
     val adminLists: ServerAdminLists? = null,
+    /** b113: the server has the admin's phone calls (core AdminPhone.server): People, Settings and Site setup, with [adminLists]. */
+    val adminPhone: Boolean = false,
     /** P215 (S8, b86): Site zones against the server, for the admin and a project manager (core `Access.zones`); null otherwise (never a stand-in). */
     val zones: ServerZones? = null,
     /** b91: the site walk against the server while someone is signed in (Site zones for the admin, Walk a site for an invitation); null otherwise. */
@@ -449,7 +460,7 @@ fun AppFrame(
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
-            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
+            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it !in setOf(Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone)) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
@@ -863,8 +874,6 @@ private fun MoreScreen(
                             GroupRow(item.icon, item.title, text, count = if (item == Tool.ACCESS) accessCount else null) { onTool(item) }
                         }
                     })
-                    // AD0: what the admin does on a computer, said once under their group; no button, no chevron.
-                    if (group == Group.ADMIN && state.sessionsAdmin) ComputerNote()
                 }
             }
         }
@@ -903,7 +912,19 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.RECEIVERS) {
-        state.adminLists?.let { ReceiversScreen(it, sign, onLeave = { onTool(null) }) }
+        state.adminLists?.let { ReceiversScreen(it, act, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.PEOPLE) {
+        state.adminLists?.let { PeopleScreen(it, act, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.ADMIN_SETTINGS) {
+        state.adminLists?.let { AdminSettingsScreen(it, act, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.SITES) {
+        state.adminLists?.let { SiteSetupScreen(it, act, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.ZONES) {
@@ -960,7 +981,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey, companyNetwork = state.companyNetwork, join = state.joinNetwork, background = { BackgroundRunning(state.alerts, alertActions) })
                 Tool.LICENCES -> LicencesScreen()

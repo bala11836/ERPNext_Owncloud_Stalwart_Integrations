@@ -24,6 +24,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AdminLists
+import com.example.erp.core.AdminPhone
+import com.example.erp.core.AdminUsers
+import com.example.erp.core.SettingsPage
+import com.example.erp.core.SetupOptions
+import com.example.erp.core.SiteForm
+import com.example.erp.core.SiteRow
 import com.example.erp.core.BlockResult
 import com.example.erp.core.Presence
 import com.example.erp.core.FacePhoneRow
@@ -97,6 +103,33 @@ class ServerAdminLists(
         },
         args,
     )
+
+    /** b113 (core AdminPhone): the desk users and the roles the admin may give or take; [search] matches a name. */
+    fun users(search: String): Listed<AdminUsers> = read(AdminPhone.USERS, search.trim().takeIf { it.isNotEmpty() }?.let { mapOf("search" to it) } ?: emptyMap()) {
+        AdminPhone.users(ServerAttendance.nested(it["items"]), it["count"], it["limit"], ServerAttendance.nested(it["assignable"]))
+    }
+
+    /** b113: every settings page the phone shows. */
+    fun settings(): Listed<List<SettingsPage>> = read(AdminPhone.SETTINGS) { AdminPhone.settings(ServerAttendance.nested(it["pages"])) }
+
+    /** b113: the sites and the choices for a site (`setup_options`), read together. */
+    fun siteSetup(): Listed<Pair<List<SiteRow>, SetupOptions>> {
+        val sites = read(com.example.erp.core.HrRead.LIST, AdminPhone.SITE_LIST_ARGS) { AdminPhone.sites(ServerAttendance.nested(it["value"])) }
+        val list = sites.value ?: return Listed(null, sites.problem, sites.offline)
+        val options = read(AdminPhone.SETUP_OPTIONS) { f ->
+            fun n(key: String) = ServerAttendance.nested(f[key])
+            AdminPhone.options(n("companies"), n("projects"), n("shifts"), n("users"), n("assets"))
+        }
+        return options.value?.let { Listed(list to it, null) } ?: Listed(null, options.problem, options.offline)
+    }
+
+    /** b113: one site with its members and assets, as the form edits it. */
+    fun site(name: String): Listed<SiteForm> = read(AdminPhone.SITE_GET, mapOf("doctype" to AdminPhone.SITE_DOCTYPE, "name" to name)) { fields ->
+        AdminPhone.site(fields + mapOf("members" to ServerAttendance.nested(fields["members"]), "assets" to ServerAttendance.nested(fields["assets"])))
+    }
+
+    /** b113: one signed change of the admin's jobs, as [send]. */
+    fun change(id: String, label: String, method: String, args: Map<String, String?>): Pair<SaveResult, String?> = save(id, label, method, args)
 
     /** S6 (MD-2): a receiver added or switched off, as [send]. */
     fun send(id: String, step: com.example.erp.core.ReceiverStep, args: Map<String, String?>): Pair<SaveResult, String?> = save(id, step.button, step.method, args)

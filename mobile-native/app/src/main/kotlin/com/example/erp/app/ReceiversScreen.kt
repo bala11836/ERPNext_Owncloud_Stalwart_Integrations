@@ -175,7 +175,12 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
             scope.launch {
                 try {
                     val (result, code) = withContext(Dispatchers.IO) { server.send(id, step, args + ("request_id" to id)) }
-                    when (result.outcome) {
+                    // b113 (SD6): a signed change kept on the phone sends by itself, so no Try again.
+                    if (result.kept) {
+                        kept = null
+                        done = true
+                        answer = StatusKind.WAIT to result.sentence
+                    } else when (result.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             AdminListIds.forget(key)
                             kept = null

@@ -512,7 +512,7 @@ class AccessRequestsScreenTest {
 
     private val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
 
-    /** R16, AD0: the Admin group by the server's facts: the admin (with the computer note), a project manager, HR (b104); nobody else. */
+    /** R16, AD0: the Admin group by the server's facts: the admin (no computer note since b113), a project manager, HR (b104); nobody else. */
     @Test
     fun theAdminGroupInMore_forTheAdminAProjectManagerAndHr() {
         fun facts(vararg answer: Pair<String, Any?>) = Access.facts(mapOf("user" to "a@example.com", *answer))
@@ -536,20 +536,21 @@ class AccessRequestsScreenTest {
         assertEquals(1, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
         // The count in words from the server's own list.
         shown("3 waiting")
-        shown(COMPUTER_NOTE)
+        // b113 (R30): the note that pointed the admin to a computer is gone; the jobs are on the phone.
+        absent("Done on a computer")
         who = pm
         compose.waitForIdle()
         shown(Tool.ACCESS.title)
-        absent(COMPUTER_NOTE)
+        absent("Done on a computer")
         who = hrHead
         compose.waitForIdle()
         shown(Tool.ACCESS.title)
-        absent(COMPUTER_NOTE)
+        absent("Done on a computer")
         who = staff
         compose.waitForIdle()
         absent(Tool.ACCESS.title)
         assertEquals(0, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
-        absent(COMPUTER_NOTE)
+        absent("Done on a computer")
     }
 
     /** b104 (R16): More wired as MainActivity wires it for [who]: the list's server for anyone signed in, always only by the facts. */

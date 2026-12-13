@@ -326,6 +326,7 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
+        if (PrivateLink.changed === onNetwork) PrivateLink.changed = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         if (AlertCenter.sendWake === sendWake) AlertCenter.sendWake = null
         wakeSend.cancel()
@@ -343,16 +344,30 @@ class MainActivity : FragmentActivity() {
      * on in this process: nothing at all happens, not even a thread.
      */
     private fun followPrivateNetwork() {
-        val on = SettingsInUse.now.privateNetwork
+        val settings = SettingsInUse.now
+        val on = settings.privateNetwork
         if (!on && PrivateLink.line == null) return
         val host = java.net.URI(account.config.server).host ?: return
         val made = account.signInNumber
         work {
-            PrivateLink.follow(applicationContext, on, account.signedIn, host) {
-                account.transportFor(made).call(com.example.erp.core.PrivateNetwork.JOIN_CALL, emptyMap(), java.util.UUID.randomUUID().toString())
+            // b108: the pins only as the company system sent them (PN13, PN14); the fallback B73.
+            PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings), settings.privateNetworkFallback) {
+                // PN24: a join is a signed decision; only right after the person's fingerprint for it ([joinNetwork]),
+                // with a new request ID each time; otherwise nothing is sent and This phone offers "Join".
+                if (DECISIONS.armedFor() != com.example.erp.core.PrivateNetwork.JOIN_WHAT) {
+                    com.example.erp.core.Reply.Answer(428, fields = mapOf("code" to com.example.erp.core.PrivateNetwork.ASK_CODE))
+                } else {
+                    val id = java.util.UUID.randomUUID().toString()
+                    account.transportFor(made).call(com.example.erp.core.PrivateNetwork.JOIN_CALL, com.example.erp.core.PrivateNetwork.joinArgs(id), id)
+                }
             }
+            // Joined: what was held meanwhile goes now, by itself (no tap).
+            if (PrivateLink.status == com.example.erp.core.PrivateNetwork.Status.ON) runOnUiThread { sendWaiting() }
         }
     }
+
+    /** PN24: This phone's "Join": one fingerprint for the join ([decide]), then the join right after. */
+    private fun joinNetwork() = decide(com.example.erp.core.PrivateNetwork.JOIN_WHAT) { ok, _ -> if (ok) followPrivateNetwork() }
 
     private fun work(block: () -> Unit) {
         thread { block() }
@@ -404,6 +419,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private var alerts by mutableStateOf(AlertsView())
+
+    /** b108: This phone's "Company network" row ([PrivateLink.shown]), read again at every change. */
+    private var companyNetwork by mutableStateOf(PrivateLink.shown())
+    private var networkAsks by mutableStateOf(false)
+    private val onNetwork: () -> Unit = { runOnUiThread { companyNetwork = PrivateLink.shown(); networkAsks = PrivateLink.asks } }
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
@@ -673,6 +693,8 @@ class MainActivity : FragmentActivity() {
         // those are stricter, so the door is never looser than the server asked.
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
+        PrivateLink.changed = onNetwork
+        companyNetwork = PrivateLink.shown()
         door = account.door
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         AlertCenter.sendWake = sendWake
@@ -779,6 +801,8 @@ class MainActivity : FragmentActivity() {
                             MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         holdsKey = desk.hasKey,
+                        companyNetwork = companyNetwork,
+                        joinNetwork = if (networkAsks && now is Door.In) ({ joinNetwork() }) else null,
                         // b102: test builds only (the tool is test-only; a real build's TestParts draws nothing).
                         invite = if (testBuild && desk.ready) InviteHere(desk, keys) else null,
                     ),

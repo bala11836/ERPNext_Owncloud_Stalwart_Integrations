@@ -9,6 +9,10 @@ import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
 import java.net.Proxy
+import java.net.URI
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /**
  * The private network on the phone (b94, stage 1; rules in core [PrivateNetwork]). Off by default (setting B71): then
@@ -26,6 +30,11 @@ import java.net.Proxy
  * (`pn/build-aar.sh`, checked by SHA-256); null without it, and then the setting on gives one quiet line and changes
  * nothing. The Go library is loaded only at the first join (the setting on, signed in, unlocked).
  * ponytail: the node runs only while the app is open; no background service (stage 1).
+ *
+ * Stage 3 (b108; core rows PN13-PN23): the tunnel's TLS is also checked against the pins the company system sends
+ * (B74, current and next, [check]; no pins: never joined); while not joined, the server's calls take the normal route
+ * only when the fallback (B73) allows it, otherwise they are held as "no connection" ([holds]) and This phone says so
+ * ([status], [shown]). Never a silent switch: a pin refusal is "unsafe", never a fallback.
  */
 object PrivateLink {
     /** One running node: the proxy's port and password (memory only), and the one name it carries. */
@@ -68,6 +77,33 @@ object PrivateLink {
     @Volatile
     private var started = 0
 
+    /** PN22: This phone's row. */
+    @Volatile
+    var status = PrivateNetwork.Status.OFF
+        private set
+
+    /** PN24: This phone offers "Join" (one fingerprint, then [follow] again): the last join needs a new signature. */
+    @Volatile
+    var asks = false
+        private set
+
+    /** Told at every change of [status] (on whichever thread): the open screen reads [shown] again. */
+    @Volatile
+    var changed: () -> Unit = {}
+
+    /** The rule of [holds], as the last [follow] saw it (PN19-PN21); a wipe clears it (sign-in on the public address). */
+    @Volatile
+    private var rule = Rule(on = false, fallback = true, signedIn = false, host = null)
+
+    private data class Rule(val on: Boolean, val fallback: Boolean, val signedIn: Boolean, val host: String?)
+
+    /** PN17, PN18: one verifier per pin set (a new set gives new connections: none verified with older pins is reused). */
+    @Volatile
+    private var pins: List<String> = emptyList()
+
+    @Volatile
+    private var verifier: HostnameVerifier = pinned(emptyList())
+
     /** The line for This phone; null: nothing to say (the setting is off). */
     @Volatile
     var line: String? = null
@@ -76,6 +112,50 @@ object PrivateLink {
     private const val STATE = "pn.state."
     private const val JOINED = "pn.joined"
     private const val USER = "pn"
+
+    /** PN22: the row's status and line, for This phone. */
+    fun shown(): Pair<PrivateNetwork.Status, String> = status.let { now ->
+        now to PrivateNetwork.line(now, line?.takeIf { it != PrivateNetwork.CONNECTED && it != PrivateNetwork.CONNECTING }, rule.fallback)
+    }
+
+    private fun set(now: PrivateNetwork.Status) {
+        if (status == now) return
+        status = now
+        changed()
+    }
+
+    /**
+     * PN19-PN21: a connection to [uri] that must not go out: the node does not carry the server, the fallback is no and
+     * the call is not one of the sign-in, start or join calls. [HttpTransport] then answers "no connection", so unsent
+     * work stays and is sent by itself once joined.
+     */
+    fun holds(uri: URI): Boolean {
+        val now = rule
+        if (uri.host == null || uri.host != now.host) return false
+        val method = uri.path.orEmpty().takeIf { it.startsWith(API) }?.removePrefix(API)
+        return PrivateNetwork.held(now.on, now.fallback, now.signedIn, up?.host == uri.host, method)
+    }
+
+    /** What [HttpTransport] throws for a held call: an I/O failure, so every caller reads it as "no connection". */
+    class NotJoined : java.io.IOException("the company network is not joined")
+
+    /** PN17, PN18: the tunnel's TLS checked against the pins too, for a connection through the node's proxy. */
+    fun pin(connection: HttpsURLConnection) {
+        connection.hostnameVerifier = verifier
+    }
+
+    /** [name]: the phone's own name check (a test passes its own, as no made-up certificate carries a real name). */
+    internal fun pinned(set: List<String>, name: HostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()): HostnameVerifier {
+        return HostnameVerifier { host, session ->
+            val chain = try {
+                session.peerCertificates.map { it.publicKey.encoded }
+            } catch (e: SSLPeerUnverifiedException) {
+                emptyList()
+            }
+            // Fail closed: the name as always, and one key of the chain among the pins; refused, the call is "unsafe".
+            (name.verify(host, session) && PrivateNetwork.pinned(set, chain)).also { if (!it) android.util.Log.w("PrivateLink", "pin refused") }
+        }
+    }
 
     /** The proxy for a connection to [host], only while the node carries that name; null: open it as before. */
     fun proxyFor(host: String?): Proxy? {
@@ -89,32 +169,51 @@ object PrivateLink {
      * [join] asks `pn_join` as the signed-in person.
      */
     @Synchronized
-    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, join: () -> Reply) {
-        when (PrivateNetwork.want(on, library != null, signedIn, Session.isOpen)) {
+    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, pins: List<String>, fallback: Boolean, join: () -> Reply) {
+        rule = Rule(on, fallback, signedIn, serverHost)
+        if (pins != this.pins) {
+            this.pins = pins
+            verifier = pinned(pins)
+        }
+        when (PrivateNetwork.want(on, library != null, signedIn, Session.isOpen, pins.isNotEmpty())) {
             PrivateNetwork.Want.OFF -> {
                 close()
                 line = if (on) line else null
+                set(if (on) PrivateNetwork.Status.NOT_JOINED else PrivateNetwork.Status.OFF)
             }
-            PrivateNetwork.Want.NOT_IN_BUILD -> {
-                close()
-                line = PrivateNetwork.NOT_IN_BUILD_LINE
-            }
+            PrivateNetwork.Want.NOT_IN_BUILD -> notJoined(PrivateNetwork.NOT_IN_BUILD_LINE)
+            PrivateNetwork.Want.NO_PINS -> notJoined(PrivateNetwork.NO_PINS_LINE)
             PrivateNetwork.Want.JOIN -> if (up == null) {
+                asks = false
                 line = PrivateNetwork.CONNECTING
-                line = if (start(context, serverHost, join)) PrivateNetwork.CONNECTED else PrivateNetwork.FAILED
+                set(PrivateNetwork.Status.JOINING)
+                val refused = start(context, serverHost, join)
+                line = refused ?: PrivateNetwork.CONNECTED
+                set(if (refused == null) PrivateNetwork.Status.ON else PrivateNetwork.Status.NOT_JOINED)
             }
         }
     }
 
-    private fun start(context: Context, serverHost: String, join: () -> Reply): Boolean {
-        val lib = library ?: return false
+    private fun notJoined(why: String) {
+        close()
+        line = why
+        set(PrivateNetwork.Status.NOT_JOINED)
+    }
+
+    /** Null: joined; otherwise the line why not (PN23: a refusal in the app's own words). */
+    private fun start(context: Context, serverHost: String, join: () -> Reply): String? {
+        val lib = library ?: return PrivateNetwork.FAILED
         val safe = Safe(context)
         val kept = safe.get(JOINED)?.split('\n')?.takeIf { it.size == 2 }
         val made = generation
         started++
         // With a kept node: rejoin with no key. A failed rejoin (the control server removed the idle node): a new key, once.
         for (fresh in if (kept != null) listOf(false, true) else listOf(true)) {
-            val joined = if (fresh) PrivateNetwork.read(join()) ?: return false else null
+            val joined = if (fresh) {
+                join().let { reply ->
+                    PrivateNetwork.read(reply) ?: return PrivateNetwork.refusal(reply).also { asks = PrivateNetwork.asks(reply) }
+                }
+            } else null
             // The kept node goes only once a new join key is here: a refused or lost pn_join keeps it for the next try.
             if (fresh) forgetState(context)
             val control = joined?.controlUrl ?: kept!![0]
@@ -150,11 +249,12 @@ object PrivateLink {
                 } else {
                     stop(node)
                 }
-                return false
+                return PrivateNetwork.FAILED
             }
-            return true
+            return null
         }
-        return false
+        asks = true // the node did not start with a new key (it is used): a new try needs a new fingerprint
+        return PrivateNetwork.FAILED
     }
 
     /** The proxy's password for the app's own connections: only for a proxy question from 127.0.0.1 at this port. */
@@ -171,6 +271,7 @@ object PrivateLink {
     /** The lock (on the main thread): the node stops on its own thread; its state stays sealed for the next unlock. */
     fun locked() {
         val was = synchronized(gate) { up.also { up = null } } ?: return
+        set(PrivateNetwork.Status.NOT_JOINED)
         Thread({ stop(was.node) }, "pn-close").start()
     }
 
@@ -192,6 +293,9 @@ object PrivateLink {
             (up to generation).also { up = null }
         }
         line = null
+        rule = Rule(on = false, fallback = true, signedIn = false, host = null)
+        asks = false
+        set(PrivateNetwork.Status.OFF)
         forgetState(context)
         dir(context).deleteRecursively()
         if (was != null) {
@@ -228,6 +332,7 @@ object PrivateLink {
     private fun dir(context: Context) = File(context.noBackupFilesDir, "pn")
 
     private const val LOOPBACK = "127.0.0.1"
+    private const val API = "/api/method/"
 
     /** [made]: the wipe generation it was made in; after a wipe it writes nothing (a leaving node never writes its key back). */
     private class SealedStore(private val safe: Safe, private val made: Int) : Store {

@@ -9,32 +9,142 @@
   "sort_field": "started_at",
   "sort_order": "DESC",
   "title_field": "full_name",
-  "field_order": ["session_id", "user", "full_name", "profile", "device", "site", "status", "started_at",
-                  "last_seen", "ended_at", "duration_seconds", "end_reason", "closed_by_server"],
+  "field_order": [
+    "session_id",
+    "user",
+    "full_name",
+    "profile",
+    "device",
+    "site",
+    "status",
+    "started_at",
+    "last_seen",
+    "ended_at",
+    "duration_seconds",
+    "end_reason",
+    "closed_by_server",
+    "short",
+    "planned_end"
+  ],
   "fields": [
-    {"fieldname": "session_id", "fieldtype": "Data", "label": "Session", "read_only": 1, "unique": 1},
-    {"fieldname": "user", "fieldtype": "Link", "label": "Person", "options": "User", "read_only": 1,
-     "in_list_view": 1, "in_standard_filter": 1, "search_index": 1},
-    {"fieldname": "full_name", "fieldtype": "Data", "label": "Name", "read_only": 1},
-    {"fieldname": "profile", "fieldtype": "Select", "label": "Profile", "options": "Work\nPersonal", "read_only": 1,
-     "in_list_view": 1, "in_standard_filter": 1},
-    {"fieldname": "device", "fieldtype": "Data", "label": "Thin client", "read_only": 1, "in_list_view": 1,
-     "search_index": 1},
-    {"fieldname": "site", "fieldtype": "Data", "label": "Site", "read_only": 1, "in_standard_filter": 1},
-    {"fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "open\nended", "read_only": 1,
-     "in_list_view": 1, "search_index": 1},
-    {"fieldname": "started_at", "fieldtype": "Datetime", "label": "Start", "read_only": 1, "in_list_view": 1,
-     "search_index": 1},
-    {"fieldname": "last_seen", "fieldtype": "Datetime", "label": "Last heard from", "read_only": 1},
-    {"fieldname": "ended_at", "fieldtype": "Datetime", "label": "End", "read_only": 1},
-    {"fieldname": "duration_seconds", "fieldtype": "Int", "label": "Duration (seconds)", "read_only": 1},
-    {"fieldname": "end_reason", "fieldtype": "Select", "label": "How it ended",
-     "options": "\nsign-out\nidle\nrestart\ntime-window\nunknown", "read_only": 1},
-    {"fieldname": "closed_by_server", "fieldtype": "Check", "label": "Closed by the server (not heard from)",
-     "read_only": 1, "hidden": 1}
+    {
+      "fieldname": "session_id",
+      "fieldtype": "Data",
+      "label": "Session",
+      "read_only": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "user",
+      "fieldtype": "Link",
+      "label": "Person",
+      "options": "User",
+      "read_only": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "full_name",
+      "fieldtype": "Data",
+      "label": "Name",
+      "read_only": 1
+    },
+    {
+      "fieldname": "profile",
+      "fieldtype": "Select",
+      "label": "Profile",
+      "options": "Work\nPersonal",
+      "read_only": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "device",
+      "fieldtype": "Data",
+      "label": "Thin client",
+      "read_only": 1,
+      "in_list_view": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "site",
+      "fieldtype": "Data",
+      "label": "Site",
+      "read_only": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "status",
+      "fieldtype": "Select",
+      "label": "Status",
+      "options": "open\nended",
+      "read_only": 1,
+      "in_list_view": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "started_at",
+      "fieldtype": "Datetime",
+      "label": "Start",
+      "read_only": 1,
+      "in_list_view": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "last_seen",
+      "fieldtype": "Datetime",
+      "label": "Last heard from",
+      "read_only": 1
+    },
+    {
+      "fieldname": "ended_at",
+      "fieldtype": "Datetime",
+      "label": "End",
+      "read_only": 1
+    },
+    {
+      "fieldname": "duration_seconds",
+      "fieldtype": "Int",
+      "label": "Duration (seconds)",
+      "read_only": 1
+    },
+    {
+      "fieldname": "end_reason",
+      "fieldtype": "Select",
+      "label": "How it ended",
+      "options": "\nsign-out\nidle\nrestart\nshort-session\nrestricted-hours\nunknown",
+      "read_only": 1
+    },
+    {
+      "fieldname": "closed_by_server",
+      "fieldtype": "Check",
+      "label": "Closed by the server (not heard from)",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "short",
+      "fieldtype": "Check",
+      "label": "Short session (during restricted hours)",
+      "read_only": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "planned_end",
+      "fieldtype": "Datetime",
+      "label": "Planned end (restricted hours began while it ran)",
+      "read_only": 1,
+      "hidden": 1
+    }
   ],
   "permissions": [
-    {"role": "System Manager", "read": 1, "report": 1, "export": 1}
+    {
+      "role": "System Manager",
+      "read": 1,
+      "report": 1,
+      "export": 1
+    }
   ],
   "track_changes": 0
 }

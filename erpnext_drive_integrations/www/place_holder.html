@@ -209,7 +209,7 @@ box.replaceChildren();const s=document.createElement('span');s.textContent=text;
 if(action){const b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.cssText='font:inherit;padding:6px 12px;border-radius:6px;border:0;cursor:pointer';b.addEventListener('click',()=>{box.hidden=true;action.run();});box.append(b);b.focus();}
 else box._t=setTimeout(()=>{box.hidden=true;},9000);};
 const tcStatus=async()=>{const st=await tcCall('/session/status');return st&&st.available&&/^[0-9a-f]{32}$/.test(String(st.next_id||''))&&typeof st.device==='string'?st:null;};
-const PLAIN={tc_personal_off:'Personal is not offered on this computer.',tc_personal_not_for_you:'Personal is not open to you. Ask your administrator.',tc_personal_outside_hours:'Personal is not open at this hour.'};
+const PLAIN={tc_personal_off:'Personal is not offered on this computer.',tc_personal_not_for_you:'Personal is not open to you. Ask your administrator.',tc_personal_outside_hours:'Personal is not open at this hour.',tc_short_limit:'You have had all your short personal sessions for today.'};
 /* Work: a ticket, then the thin client starts the session's record. A server or network that does not answer is asked
    again, waiting longer each time, for up to 5 minutes; the Desk is never held up. */
 const tcWork=async first=>{const t0=Date.now();let wait=5000,st=first;for(;;){try{st=st||await tcStatus();if(!st)return;const k=await tcTicket('work',st);

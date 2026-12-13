@@ -3,8 +3,9 @@
 - `offer`: before anyone signs in, whether a thin client shows Personal at its start screen (guest; the answer holds
   nothing but yes or no and until when).
 - `ticket`: after the company sign-in, the Desk page on a thin client asks for a ticket for the session the person
-  starts there (Work or Personal). For Personal the admin's rules are applied here (rules.decide). The session's row
-  is written at once, so the record exists the moment the person is let in.
+  starts there (Work or Personal). For Personal the admin's rules are applied here (rules.decide: the role, the
+  site's switch, restricted hours and short sessions). The session's row is written at once, so the record exists
+  the moment the person is let in.
 - `event`: the thin client itself writes the session's start, a beat every few minutes and its end, with the ticket
   (guest: the ticket is the proof, signed with this site's own key). Every event may arrive more than once (the thin
   client keeps it until it gets an answer): the row comes out the same.
@@ -24,24 +25,25 @@ from erpnext_drive_integrations.thinclient_sessions import rules
 SETTINGS = 'Thin Client Profile Settings'
 SESSION = 'Thin Client Session'
 FIELDS = ['name', 'user', 'full_name', 'profile', 'device', 'site', 'started_at', 'last_seen', 'ended_at',
-          'duration_seconds', 'end_reason', 'status', 'closed_by_server']
+          'duration_seconds', 'end_reason', 'status', 'closed_by_server', 'short', 'planned_end']
 clock = time.time            # the tests set their own
 
 
 # ---------- settings ----------
 
 def stored():
-    """(values, devices, rules) as the settings screen saved them; empty before the first save or the migrate."""
+    """(values, devices, sites, restricted hours) as the settings screen saved them; empty before the first save or
+    the migrate."""
     try:
         doc = frappe.get_single(SETTINGS).as_dict()
     except Exception:  # noqa: BLE001 - the doctype is not installed yet: the defaults
-        return {}, [], []
-    return doc, list(doc.get('devices') or []), list(doc.get('personal_rules') or [])
+        return {}, [], [], []
+    return (doc, list(doc.get('devices') or []), list(doc.get('sites') or []),
+            list(doc.get('restricted_hours') or []))
 
 
 def settings():
-    values, devices, personal_rules = stored()
-    return rules.clean(values, devices, personal_rules)
+    return rules.clean(*stored())
 
 
 def _system_zone():
@@ -85,14 +87,15 @@ def _row(doc):
             'started': _unix(doc.get('started_at')), 'last_seen': _unix(doc.get('last_seen')),
             'ended': _unix(doc.get('ended_at')), 'duration': doc.get('duration_seconds'),
             'reason': doc.get('end_reason') or '', 'status': doc.get('status') or 'open',
-            'closed_by_server': bool(doc.get('closed_by_server'))}
+            'closed_by_server': bool(doc.get('closed_by_server')), 'short': bool(doc.get('short')),
+            'planned_end': _unix(doc.get('planned_end'))}
 
 
 def _fields(row):
     return {'last_seen': _dt(row.get('last_seen')), 'started_at': _dt(row.get('started')),
             'ended_at': _dt(row.get('ended')), 'duration_seconds': row.get('duration') or 0,
             'end_reason': row.get('reason') or '', 'status': row.get('status') or 'open',
-            'closed_by_server': 1 if row.get('closed_by_server') else 0}
+            'closed_by_server': 1 if row.get('closed_by_server') else 0, 'planned_end': _dt(row.get('planned_end'))}
 
 
 def _load(session_id):
@@ -104,11 +107,11 @@ def _save(row):
     frappe.db.set_value(SESSION, row['session_id'], _fields(row), update_modified=False)
 
 
-def _create(session_id, user, profile, device, site, now):
+def _create(session_id, user, profile, device, site, now, short=False):
     doc = frappe.get_doc({'doctype': SESSION, 'name': session_id, 'session_id': session_id, 'user': user,
                           'full_name': _full_name(user), 'profile': rules.PROFILE_NAMES[profile], 'device': device,
                           'site': site, 'started_at': _dt(now), 'last_seen': _dt(now), 'status': 'open',
-                          'duration_seconds': 0})
+                          'duration_seconds': 0, 'short': 1 if short else 0})
     doc.insert(ignore_permissions=True)
     return _load(session_id)
 
@@ -155,22 +158,35 @@ def ticket(profile=None, session_id=None, device=None, tz=None):
         return _refuse(exc.code, exc.message, 400)
     tz = rules.tz_name(tz)
     s = settings()
-    if profile == 'personal':
-        try:
-            rules.decide(s, device, user, frappe.get_roles(user), _now_in(tz))
-        except rules.Refused as exc:
-            return _refuse(exc.code, exc.message, 403)
     now = int(clock())
     row = _load(session_id)
     if row and row['user'] != user:
         return _refuse('tc_session_taken', 'This session belongs to someone else; reload the page.', 409)
+    short = bool(row and row.get('short'))
+    if profile == 'personal' and row is None:
+        try:
+            short = rules.decide(s, device, user, frappe.get_roles(user), _now_in(tz), _shorts(user, now))['short']
+        except rules.Refused as exc:
+            return _refuse(exc.code, exc.message, 403)
     if row is None:
         site = (s['devices'].get(device) or {}).get('site', '')
-        row = _create(session_id, user, profile, device, site, now)
+        row = _create(session_id, user, profile, device, site, now, short)
     _close_others(device, session_id, now)
     issued = row['started'] if row and row.get('started') else now
-    return {'ok': True, 'ticket': rules.make_ticket(_key(), session_id, user, profile, device, tz, issued),
-            'user': user, 'full_name': _full_name(user), 'profile': profile}
+    answer = {'ok': True, 'ticket': rules.make_ticket(_key(), session_id, user, profile, device, tz, issued, short),
+              'user': user, 'full_name': _full_name(user), 'profile': profile}
+    if profile == 'personal':
+        answer['short'] = short
+        answer['policy'] = rules.policy(s, device, user, frappe.get_roles(user), _now_in(tz), row)
+    return answer
+
+
+def _shorts(user, now):
+    """The person's short Personal sessions of the last two days, on any thin client (for the daily limit and the
+    gap)."""
+    docs = frappe.get_all(SESSION, filters={'user': user, 'short': 1, 'started_at': ['>', _dt(now - 2 * 86400)]},
+                          fields=FIELDS)
+    return [_row(d) for d in docs]
 
 
 def _body():
@@ -203,18 +219,26 @@ def event(ticket=None, kind=None, at=None, reason=None):
         row = _load(claim['s'])
         if row is None:          # the row was lost (or deleted by the retention job): written again from the ticket
             site = (s['devices'].get(claim['d']) or {}).get('site', '')
-            row = _create(claim['s'], claim['u'], claim['p'], claim['d'], site, rules.clamp_at(at, None, now))
+            row = _create(claim['s'], claim['u'], claim['p'], claim['d'], site, rules.clamp_at(at, None, now),
+                          bool(claim.get('h')))
         elif row['user'] != claim['u']:
             return _refuse('tc_bad_ticket', 'not a ticket for this session', 403)
         new = rules.apply_event(row, kind, at, reason, now)
     except rules.Refused as exc:
         return _refuse(exc.code, exc.message, 400)
+    if claim['p'] != 'personal':
+        if new != row:
+            _save(new)
+        return {'ok': True, 'policy': {}}
+    moment = _now_in(claim.get('z'))
+    if new.get('status') == 'open':
+        planned = rules.planned_end(s, claim['d'], moment, new)
+        if planned:
+            new = dict(new, planned_end=planned)
     if new != row:
         _save(new)
-    if claim['p'] != 'personal':
-        return {'ok': True, 'policy': {}}
-    return {'ok': True, 'policy': rules.policy(s, claim['d'], claim['u'], frappe.get_roles(claim['u']),
-                                                _now_in(claim.get('z')))}
+    return {'ok': True, 'policy': rules.policy(s, claim['d'], claim['u'], frappe.get_roles(claim['u']), moment,
+                                                new)}
 
 
 # ---------- the admin page's reads ----------
@@ -234,7 +258,8 @@ def _out(row):
     return {'session_id': row['session_id'], 'user': row['user'], 'full_name': row['full_name'],
             'profile': row['profile'], 'device': row['device'], 'site': row['site'], 'started': row['started'],
             'last_seen': row['last_seen'], 'ended': row['ended'], 'duration': row['duration'] or 0,
-            'reason': row['reason'], 'status': row['status']}
+            'reason': row['reason'], 'reason_name': rules.END_REASON_NAMES.get(row['reason'], row['reason']),
+            'short': bool(row.get('short')), 'status': row['status']}
 
 
 @frappe.whitelist(methods=['GET'])

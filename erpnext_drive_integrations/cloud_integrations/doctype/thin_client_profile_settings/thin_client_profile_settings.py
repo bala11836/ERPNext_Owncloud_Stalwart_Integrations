@@ -9,15 +9,14 @@ from erpnext_drive_integrations.thinclient_sessions import rules
 
 class ThinClientProfileSettings(Document):
     def validate(self):
-        values = {key: self.get(key) for key in ('idle_minutes', 'retention_days', 'personal_days', 'personal_from',
-                                                  'personal_to', 'log_reader_roles', 'extensions_allowed',
-                                                  'extensions_blocked')}
+        values = {key: self.get(key) for key in (*rules.SETTINGS, *rules.SWITCHES, 'log_reader_roles',
+                                                  'extensions_allowed', 'extensions_blocked')}
         devices = [{'device': r.device, 'site': r.site, 'company': r.company} for r in self.get('devices') or []]
-        personal_rules = [{'applies_to': r.applies_to, 'value': r.value, 'personal': r.personal, 'days': r.days,
-                           'from_time': r.from_time, 'to_time': r.to_time} for r in self.get('personal_rules') or []]
+        sites = [{'site': r.site, 'personal': r.personal} for r in self.get('sites') or []]
+        restricted = [{'applies_to': r.applies_to, 'value': r.value, 'days': r.days, 'from_time': r.from_time,
+                       'to_time': r.to_time} for r in self.get('restricted_hours') or []]
         try:
-            rules.check(values, devices, personal_rules,
-                        role_exists=lambda name: bool(frappe.db.exists('Role', name)),
-                        user_exists=lambda name: bool(frappe.db.exists('User', name)))
+            rules.check(values, devices, sites, restricted,
+                        role_exists=lambda name: bool(frappe.db.exists('Role', name)))
         except rules.SettingError as e:
             frappe.throw(f'{e} ({e.code})', title=e.code)

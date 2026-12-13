@@ -5,8 +5,8 @@
   const base = '/api/method/erpnext_drive_integrations.thinclient_sessions.api.';
   const $ = (id) => document.getElementById(id);
   const say = (text, bad) => { $('tc-status').textContent = text || ''; $('tc-status').classList.toggle('pn-bad', !!bad); };
-  const REASONS = {'sign-out': 'Signed out', idle: 'Idle', restart: 'Restart', 'time-window': 'Time window ended',
-                   unknown: 'Unknown (power or network lost)'};
+  const REASONS = {'sign-out': 'sign-out', idle: 'idle', restart: 'restart', 'short-session': 'short session ended',
+    'restricted-hours': 'restricted hours', unknown: 'unknown'};
 
   async function call(method, params) {
     const answer = await fetch(base + method + (params ? '?' + new URLSearchParams(params) : ''),
@@ -48,7 +48,7 @@
   }
   async function sessions() {
     const data = await call('sessions', {limit: 200});
-    fill('tc-sessions', (data.sessions || []).map((s) => [`${s.full_name} (${s.user})`, s.profile, s.device,
+    fill('tc-sessions', (data.sessions || []).map((s) => [`${s.full_name} (${s.user})`, s.short ? `${s.profile} (short)` : s.profile, s.device,
       s.site || '—', when(s.started), s.status === 'open' ? 'open' : when(s.ended),
       s.status === 'open' ? '—' : span(s.duration), REASONS[s.reason] || '—']), 8, 'No sessions yet.');
   }

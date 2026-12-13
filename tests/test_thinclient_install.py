@@ -890,3 +890,28 @@ class BootMenuSetting(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WindowsParametersAreNotReused(unittest.TestCase):
+    """PowerShell names are case-insensitive, and a parameter's validation
+    attribute stays on the variable for the whole script. So a later
+    `$action = New-ScheduledTaskAction ...` checked the task object against
+    the -Action parameter's ValidateSet and stopped the install on a real
+    Windows PC (owner's report, 12 December 2026)."""
+
+    def test_no_script_assigns_a_validated_parameter_unless_listed(self):
+        allowed = {('install-thinclient.ps1', 'partitionmb')}  # set to $floorMB (2048), inside its range
+        for path in sorted((MODULE / 'windows').glob('*.ps1')):
+            text = path.read_text(encoding='utf-8')
+            m = re.search(r'(?is)^\s*param\s*\((.*?)\)\s*$', text, re.M)
+            if not m:
+                continue
+            validated = set()
+            for attrs, name in re.findall(r'((?:\[\w+\(.*?\)\]\s*)+)(?:\[\w+\]\s*)?\$(\w+)', m.group(1)):
+                if re.search(r'\[Validate', attrs, re.I):
+                    validated.add(name.lower())
+            body = text[m.end():]
+            assigned = set(n.lower() for n in re.findall(r'^\s*\$(\w+)\s*=', body, re.M))
+            for name in sorted(validated & assigned):
+                self.assertIn((path.name, name), allowed,
+                              f'{path.name} assigns ${name}, a validated parameter; use another name')

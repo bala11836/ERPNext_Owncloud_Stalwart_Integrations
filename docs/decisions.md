@@ -4,6 +4,51 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
+
+- **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key
+  to a pc is a one time process ... giving QR is a bad idea. lets just keep this to admin only. is sending code
+  necessary? can the admin see code on his panel? user spells out over phone to confirm". Only the admin approves a
+  waiting thin client, on a page in the ERP ("Thin clients waiting"): the person at the PC phones the admin and reads
+  the code on the screen; the admin finds the entry, types the code's last six characters as the person spells them,
+  and approves. A Refuse button turns an entry down. The typed-code command on the control server stays as the
+  fallback.
+  - *Replaced the same day, before it was merged:* the first design of P234 (a QR code beside the code, scanned and
+    signed with the phone key in the phone app by a role "Approves Thin Clients", with a daily limit). Dropped by the
+    owner for the reasons above; no role is made.
+- **The typed match decides:** anyone can plug in a stick and make an entry appear, so the page never approves
+  without the last six characters typed by the admin; letters are compared without case (spelled over the phone).
+  Entries expire after `thinclient_waiting_minutes` (30, 5 to 120; the admin's setting) and are not listed again with
+  the same code. Every approval, refusal and refused attempt is in the Activity Log (who, when, the thin client, the
+  result).
+- **Where the list comes from (found while building):** Headscale 0.29.8 has no API that lists waiting requests and
+  does not log their codes. So a waiting thin client tells the ERP once a minute (its code, node name and machine
+  key's public half) through an open call, limited per address and to 50 entries; the message approves nothing.
+- **The ERP does not hold the control server's admin key.** Headscale 0.29.8 has no scoped keys: every API key may do
+  everything (users, keys, policy, every node). So the key stays on the control server's host in a small service
+  (`integrations/headscale/thinclient_approval.py`, Python's standard library only, a hardened systemd unit) that does
+  two things: approve a waiting request as `tag:thinclient` with the usual expiry, or turn one down. The tag is a
+  constant; an approval names exactly the code, the machine key and the name. The service checks the registered
+  device's machine key, name and tags against what the thin client announced and undoes it otherwise. It answers only
+  the ERP's addresses over the private network (its own list and systemd's IP firewall), only with the ERP's secret
+  (it keeps its SHA-256), has its own daily ceiling (100), and registers under its own Headscale user that the access
+  policy gives no rights. A stolen ERP secret can at most let waiting thin clients in, one by one, up to the ceiling,
+  each in the host's journal.
+  - *Considered:* the ERP calling Headscale with an admin key (as the Devices page, P196, is designed to; not set up on
+    production): rejected for this page, because a stolen ERP site config would then control the whole private
+    network.
+- **The machine key, not the node key,** identifies the thin client: Tailscale has no node key until it is approved,
+  but its machine key is known and is what Headscale records for the request. A weak PC's node state is kept in a
+  root-only file in memory (`/run`) instead of Tailscale's `mem:` store so it can be read; it still ends with the
+  power, as P227 decided (the thin-client pull request).
+- **Approve and Refuse need the admin's key phone,** with the presence rule of every private-network change (P196,
+  owner 7 December 2026: the admin's own account, the key phone, a check-in today). Confirmed by the owner for this
+  page, 13 December 2026: "yes, all approvals need key phone".
+- **Where:** [thin clients](guides/thin-clients.md), section 4 "The admin approves a waiting thin client on the page";
+  SOP [Approving a thin client](sop/thin-client-approval.md); [roles and access](guides/roles-and-access.md);
+  `erpnext_drive_integrations/private_network/` (README); `integrations/headscale/` (README, "The thin-client approval
+  service"); tests `tests/test_thinclient_approval.py`.
+
 ### The sign-up photo's limits are admin settings; `detail` has its own count (P232, 12 December 2026)
 
 Numbered P231 in pull request #350 at first; renumbered P232 by the owner (P231 was taken).

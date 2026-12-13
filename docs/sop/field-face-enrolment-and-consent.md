@@ -273,7 +273,9 @@ workers are registered is day one**.
 - A registration cannot be confirmed because the worker has no site: the HR Exec asks for the worker's first team
   ([teams](field-teams.md)).
 - A phone is lost or stolen: tell HR and the admin at once. The admin removes the person's sign-in and the face part
-  from that phone at its next contact, and the phone wipes itself after the days without contact the admin set.
+  from that phone at its next contact, and after the days without contact the admin set, the phone hides and locks
+  the face data (it is deleted only when the phone next reaches the server and is told to wipe, or at sign-out or key
+  erase).
 
 ## Private companion
 

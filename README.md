@@ -80,7 +80,8 @@ OpenCV (opencv-python-headless), YuNet (OpenCV Zoo), AuraFace v1, MiniFASNet ONN
 (face-anti-spoofing), onnx2tf, TensorFlow, LiteRT, Eigen (inside LiteRT and MediaPipe, phone app), ONNX, ONNX
 Runtime, ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0); converted to AuraFace face numbers; no
 pictures, OpenCV for Android, ZXing core (QR code reader), Android key attestation sample library by The
-Android Open Source Project (Apache-2.0), Synapse, Matrix Authentication Service, matrix-rust-sdk, Sygnal,
+Android Open Source Project (Apache-2.0), Jetpack Compose and AndroidX (native app), CameraX (native app),
+Firebase Cloud Messaging for Android, Synapse, Matrix Authentication Service, matrix-rust-sdk, Sygnal,
 Firebase Cloud Messaging (Google service), Element Web, LiveKit server, lk-jwt-service, Element Call,
 Kokoro-82M by hexgrad (Apache-2.0), ONNX by onnx-community, misaki by hexgrad (Apache-2.0), ICT FaceKit by the
 USC Institute for Creative Technologies (MIT), Chromium (FIDO hybrid test vectors) and sway. Used before:

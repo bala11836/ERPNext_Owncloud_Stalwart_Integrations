@@ -1303,7 +1303,8 @@
       ],
       "depends_on": [],
       "tests": [
-        "tests/test_mobile_native.py"
+        "tests/test_mobile_native.py",
+        "tests/test_notices.py"
       ],
       "upstream": [
         {

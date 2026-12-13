@@ -3380,7 +3380,8 @@ ERPNext screens that submitted documents directly, and the face files limited to
 - **A phone that has not synced for `days_without_sync_stop` days marks nobody**, by face or by hand: default 2,
   range 1 to 3 (was 3, 1 to 14), owner-only; the server refuses a synced capture taken more than that after the
   phone's previous complete sync (`phone_sync_too_old`). The wipe after `days_without_contact_wipe` (7) must still not
-  come before it.
+  come before it. (Superseded on 6 December 2026: after those days the phone hides and locks, it does not wipe; see
+  "No wipe after days without contact: the phone hides and locks".)
 - **Own check-in by face:** Field Site **Face check at own check-in** (`own_checkin_face`: Not required, the default,
   or Required). Required, a selfie is always needed and must match the person's own registered face on the server
   (`face_not_registered`, `own_face_not_matched`); a missing engine refuses (`engine_off`) rather than letting an

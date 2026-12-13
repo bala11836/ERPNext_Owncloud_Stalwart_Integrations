@@ -78,7 +78,7 @@ class Kokoro(private val context: Context) {
 
     /** The sounds of a sentence, word by word, with the two small words the dictionary says too strongly. A name is
      *  written in braces, `{Asha}`: each of its words from the dictionary when it is there (an English word such as
-     *  "the owner"), otherwise by the spelling rules for Indian names in English letters. */
+     *  "Mister"), otherwise by the spelling rules for Indian names in English letters. */
     fun sounds(text: String): String {
         // Android's pattern reader (ICU) needs the closing brace escaped too; the PC's Java does not (found 30 Nov).
         val tokens = Regex("\\{[^\\}]*\\}|[A-Za-z']+|[;:,.!?]").findAll(text).map { it.value }.toList()

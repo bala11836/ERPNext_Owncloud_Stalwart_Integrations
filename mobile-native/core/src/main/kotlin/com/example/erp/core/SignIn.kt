@@ -351,6 +351,9 @@ object SignIn {
         // 13 Dec 2026, b112 (additive): f5008d112f58, batch S-D (R17, R18: `attendance_exception_photo`,
         // `attendance_exception_detail.can_record_day`, `attendance_exception_record_day`); S5's `seq` and S8's zones.
         "f5008d112f58",
+        // 13 Dec 2026, b108 (additive): a046a5e4f967, the server's private-network join (`custom_hr.api.pn_join`, a signed
+        // decision; core PrivateNetwork.JOIN_CALL) on the owner's main: S5's `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
+        "a046a5e4f967",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

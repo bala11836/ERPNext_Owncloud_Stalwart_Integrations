@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.PrivateNetwork
 
 /** What the app needs from this phone, checked for real. The same check opens onboarding later (screen A2). */
 class PhoneLine(val kind: StatusKind, val icon: Int, val title: String, val text: String)
@@ -58,6 +59,12 @@ fun PhoneScreen(
     faceWork: (@Composable () -> Unit)? = null,
     /** b102: whether this phone holds the person's sign-in key ([SignupDesk.hasKey]). */
     holdsKey: Boolean = false,
+    /** b108: the company network's state and line ([PrivateLink.shown]). */
+    companyNetwork: Pair<PrivateNetwork.Status, String> = PrivateNetwork.Status.OFF to PrivateNetwork.OFF_LINE,
+    /** b108, PN24: "Join" with one fingerprint, while the last join needs a new one; null: not offered. */
+    join: (() -> Unit)? = null,
+    /** b108: the maker's steps for background running ([BackgroundRunning]); null: not drawn. */
+    background: (@Composable () -> Unit)? = null,
 ) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     // One centred column, so text lines stay readable on a tablet.
@@ -69,12 +76,22 @@ fun PhoneScreen(
             RowCard(R.drawable.ic_person, "Signed in", signedIn ?: "Nobody: this test build has nothing to sign in to, and what it shows is made up.")
             RowCard(R.drawable.ic_key, "Sign-in key", if (holdsKey) HOLDS_KEY else NO_KEY_YET)
             if (newerServer) Notice(StatusKind.INFO, "The company system is newer than this app. If something looks wrong, ask for the new version of the app.")
+            val (network, networkLine) = companyNetwork
+            val kind = when (network) {
+                PrivateNetwork.Status.ON -> StatusKind.OK
+                PrivateNetwork.Status.OFF -> StatusKind.NONE
+                PrivateNetwork.Status.JOINING -> StatusKind.WAIT
+                PrivateNetwork.Status.NOT_JOINED -> StatusKind.WARN
+            }
+            RowCard(R.drawable.ic_shield, "Company network", networkLine, pill = kind to network.words)
+            if (join != null) OutlineButton("Join", join)
             for (line in check.lines) RowCard(line.icon, line.title, line.text, pill = line.kind to line.kind.word)
             Notice(
                 if (check.usable) StatusKind.OK else StatusKind.WARN,
                 if (check.usable) "This phone can keep a fingerprint-locked key." else "This phone cannot keep a fingerprint-locked key yet.",
             )
             faceWork?.invoke()
+            background?.invoke()
             Text("App version $version", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             updateNotice?.let { Notice(StatusKind.INFO, it) }
             if (onSignOut != null) {

@@ -57,13 +57,16 @@ object SignedDecision {
         AdminLists.LIFT, AdminLists.BLOCK, Sessions.TABLET_ALLOW, NumberCheck.IN_PERSON,
         SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY, SignupChecks.REKEY_UNDO,
         Zones.SETTINGS, Zones.DECIDE, Zones.RETIRE, Zones.CIRCLE,
+        // b108: joining the company network is signed too; a signature counts once, so it is never sent again (a new
+        // request ID and a new fingerprint instead, core PrivateNetwork.asks).
+        PrivateNetwork.JOIN_CALL,
     )
 
     /**
      * SD6: the zone calls keep no request ID on the server (a resend could do them twice): signed, never kept to send
      * again; their own screen says what to do.
      */
-    private val NOT_RESENT = setOf(Zones.SETTINGS, Zones.DECIDE, Zones.RETIRE, Zones.CIRCLE)
+    private val NOT_RESENT = setOf(Zones.SETTINGS, Zones.DECIDE, Zones.RETIRE, Zones.CIRCLE, PrivateNetwork.JOIN_CALL)
 
     fun signs(method: String): Boolean = method in METHODS
 

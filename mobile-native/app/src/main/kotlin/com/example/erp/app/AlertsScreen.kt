@@ -151,10 +151,26 @@ private fun NoPage(view: AlertsView, part: Fix) {
 @Composable
 private fun ClosedApp(view: AlertsView, actions: AlertActions) {
     Eyebrow("When the app is closed")
-    Text(
-        "Some phones stop a closed app to save battery, and its alerts then come late or not at all. Set these on this phone:",
-        style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
+    MakerSteps(view, actions, "Some phones stop a closed app to save battery, and its alerts then come late or not at all. Set these on this phone:")
+}
+
+/**
+ * b108: the same steps under This phone, "Background running" (#225 3g): the maker's steps and the button to the closest
+ * settings page. Only shown, never asked for: the app works without it.
+ * OWNER-AGENT: whether Xiaomi, Oppo and Vivo users also get it once by itself after sign-in (#225 3g); off until he says.
+ */
+@Composable
+fun BackgroundRunning(view: AlertsView, actions: AlertActions) {
+    Eyebrow("Background running")
+    MakerSteps(
+        view, actions,
+        "Some phones stop a closed app to save battery. Then alerts come late, and unsent work waits until you open the app. Set these on this phone:",
     )
+}
+
+@Composable
+private fun MakerSteps(view: AlertsView, actions: AlertActions, intro: String) {
+    Text(intro, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
     view.maker.steps.forEachIndexed { n, step -> Text("${n + 1}. $step", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     if (view.batteryFree) Notice(StatusKind.OK, "Battery: Android's battery optimisation is off for this app.")
     else Notice(StatusKind.WARN, "Battery: Android's battery optimisation is on for this app. It may hold back alerts while the app is closed.")

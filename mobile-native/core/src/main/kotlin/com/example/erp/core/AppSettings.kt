@@ -92,6 +92,8 @@ package com.example.erp.core
  * | B70 | signout_on_unauthorized_client   | no                 | yes         | 1               | 2             | "nein"     |
  * | B71 | private_network                  | no                 | yes         | 1               | 2             | "nein"     |
  * | B72 | decision_resend_hours            | 24                 | 12          | 1, 72           | 0, 73         | "24"       |
+ * | B73 | private_network_fallback         | yes                | no          | 0               | 2             | "nein"     |
+ * | B74 | private_network_pins             | none               | [two pins]  | []              | [not a pin]   | a pin      |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
@@ -286,6 +288,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val signoutOnUnauthorizedClient: Boolean get() = this[SIGNOUT_ON_UNAUTHORIZED_CLIENT]
     val privateNetwork: Boolean get() = this[PRIVATE_NETWORK]
     val decisionResendHours: Int get() = this[DECISION_RESEND_HOURS]
+    val privateNetworkFallback: Boolean get() = this[PRIVATE_NETWORK_FALLBACK]
+    val privateNetworkPins: List<String> get() = this[PRIVATE_NETWORK_PINS]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -362,6 +366,19 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         /** B71 (b94, stage 1; our proposal, not in the owner's contract yet): the app joins the private network (core `PrivateNetwork`); no: exactly as before. */
         val PRIVATE_NETWORK = YesNo("private_network", "B71", "Phones connect through the company's private network", false)
 
+        /**
+         * B73, B74 (b108, private network stage 3; our proposal, not in the owner's contract yet: the defaults hold until
+         * the server sends them). B73: while the node is not joined, the app uses the normal route (yes, as before) or
+         * holds its calls to the server (no). B74: the pins of the tunnel's certificate, current and next (core
+         * `PrivateNetwork.pins`, read from the company system only).
+         * OWNER-AGENT: B73's name and default (yes until the public address is switched off, #225 3f); B74's name and
+         * which certificate's key is pinned (#225 3e).
+         * OWNER-AGENT: with B73 no and the phone not joined for longer than B72 (`decision_resend_hours`, 24 h), kept signed
+         * approvals run out exactly as without signal (#225 3f): is that what the owner wants?
+         */
+        val PRIVATE_NETWORK_FALLBACK = YesNo("private_network_fallback", "B73", "Use the normal connection while the company network is not joined", true)
+        val PRIVATE_NETWORK_PINS = Texts("private_network_pins", "B74", "Certificate pins of the company network (current and next)", emptyList(), valid = PrivateNetwork::pinOk, what = "SHA-256 pins in base64")
+
         /** B72 (S10, owner only): how long a signed decision kept on the phone is sent again by itself (core `SignedDecision` SD7). */
         val DECISION_RESEND_HOURS = Whole("decision_resend_hours", "B72", "Approvals kept on the phone are sent again by themselves for", 24, 1, 72, "hours")
 
@@ -377,6 +394,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             CHECK_IN_OFFLINE_ALLOWED,
             LATE_SAVE_MAX_DAYS,
             FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT, PRIVATE_NETWORK, DECISION_RESEND_HOURS,
+            PRIVATE_NETWORK_FALLBACK, PRIVATE_NETWORK_PINS,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

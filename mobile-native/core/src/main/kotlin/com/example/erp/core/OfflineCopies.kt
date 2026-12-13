@@ -42,8 +42,8 @@ object OfflineCopies {
 
     /**
      * OC1, OC10: the only calls whose answers are kept, each one a screen's read of what the person already sees there:
-     * Cockpit's cards and figures, Tasks (mine, the board, the people, one task), Inbox (waiting, HR's confirmations, what
-     * one attendance entry), My attendance and My team (start answer, days, team sheets, records), HR
+     * Cockpit's cards and figures, Tasks (mine, the board, the people, one task), Inbox (waiting, HR's confirmations, team
+     * requests, what one attendance entry), My attendance and My team (start answer, days, team sheets, records), HR
      * (balances, leave requests, holidays), and the other sign-ins. Never payslips or pay, never photos or faces, never
      * request states, sign-up or number checks: none of them is here.
      */
@@ -51,7 +51,7 @@ object OfflineCopies {
         SignIn.BOOTSTRAP,
         Cockpit.CARDS, Cockpit.GET_RESULT,
         Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE, Tasks.TASK,
-        Approvals.WAITING, Approvals.HR_CONFIRMATIONS, Approvals.ENTRY,
+        Approvals.WAITING, Approvals.HR_CONFIRMATIONS, Approvals.ENTRY, TeamDecisions.LIST,
         HR + "my_attendance", HR + "team", HR + "my_records",
         HrRead.BALANCES, HrRead.REQUESTS, LeaveSend.MINE, HrRead.HOLIDAYS,
         Sessions.LIST,

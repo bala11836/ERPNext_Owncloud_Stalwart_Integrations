@@ -1570,6 +1570,40 @@
       ],
       "status": "evaluating",
       "note": "sign-in to the phone system's admin page through authentik, with its generic plugin (P167 trial); pinned commit, no licence file (MPL 1.1 file headers)"
+    },
+    {
+      "name": "StevenBlack/hosts",
+      "repo": "https://github.com/StevenBlack/hosts",
+      "licence": "MIT",
+      "used_in": [
+        "P236",
+        "thinclient"
+      ],
+      "status": "adopted",
+      "note": "the thin client's personal profile block list (adult, gambling, malware) at a pinned release; only its sources under MIT, CC BY 4.0 or CC BY-SA 4.0 (integrations/thinclient/blocklist-lock.json lists each file and licence); attribution in the image's block-list folder",
+      "watch": [
+        "StevenBlack/hosts"
+      ]
+    },
+    {
+      "name": "hagezi/dns-blocklists",
+      "repo": "https://github.com/hagezi/dns-blocklists",
+      "licence": "GPL-3.0",
+      "used_in": [
+        "P236"
+      ],
+      "status": "evaluating",
+      "note": "considered for the personal profile's block list (P236, 13 December 2026) and set aside: one maintainer"
+    },
+    {
+      "name": "blocklistproject/Lists",
+      "repo": "https://github.com/blocklistproject/Lists",
+      "licence": "Unlicense",
+      "used_in": [
+        "P236"
+      ],
+      "status": "evaluating",
+      "note": "considered for the personal profile's block list (P236, 13 December 2026) and set aside: archived"
     }
   ]
 }

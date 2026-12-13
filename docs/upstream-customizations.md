@@ -3293,6 +3293,40 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
 read from the trial server that day).
 
+### THINCLIENT-14 The personal profile relies on Chromium's policies, swaybar's click events, resolved's stub and nftables' DNAT
+
+- **What and why (P236, owner, 13 December 2026):** a sealed, ephemeral personal Chromium beside the Work kiosk. Against
+  the Debian 13 packages chromium (the snapshot's), sway 1.10.1-2 with swaybar, systemd 257 (resolved) and nftables
+  1.1.x, it relies on:
+  - Chromium's managed policies read from `/etc/chromium/policies/managed` (a read-only bind of the session's own
+    folder): `URLBlocklist` and `URLAllowlist` (the company's names; at most 1000 entries, which is why the public
+    block list is a DNS filter), `DnsOverHttpsMode` `off` (so lookups go to the filter), `BrowserSignin` 1 (the
+    person's own Google sign-in), `ExtensionInstallBlocklist`, `ExtensionInstallAllowlist`, `ExtensionInstallSources`,
+    `BlockExternalExtensions`, `PrintingEnabled`, `FullscreenAllowed`, `DownloadRestrictions`,
+    `SafeBrowsingProtectionLevel`, `DownloadDirectory`; and the Web Store installing into `--user-data-dir`;
+  - swaybar's i3bar protocol with `click_events` (`tcpersonal-bar`) and the IPC command `bar <id> mode dock|invisible`;
+  - systemd-resolved's stub at 127.0.0.53:53, to which the personal user's lookups are sent before the `nat output`
+    chain moves them to the filter at 127.0.0.1:5353; nftables' `meta skuid` in `output` and `nat` chains;
+  - systemd's `BindPaths`, `BindReadOnlyPaths`, `InaccessiblePaths`, `ProtectHome=tmpfs`, `MemoryMax` and
+    `KillMode=control-group` for the sandbox; `DynamicUser` for the filter.
+- **Known limits:** Chromium could add its own resolver path (a future default of DoH or a built-in resolver ignoring
+  the policy): the firewall still refuses the company's addresses and every private range, but the block list would be
+  bypassed. QUIC (UDP 443) is allowed like TCP 443.
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcpersonal.py` (`policy`, `flags`,
+  `firewall_rules`), `rootfs/usr/local/sbin/thinclient-profile-ctl`, `thinclient-personal-dns`,
+  `rootfs/etc/systemd/system/thinclient-personal.service`, `thinclient-personal-dns.service`,
+  `rootfs/usr/local/lib/thinclient/tcpersonal-bar`, `rootfs/usr/share/thinclient/sway/config` (`bar personal`).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes chromium, sway, systemd or nftables, on the
+  virtual PC: a blocked name does not open in Personal; the Desk's address and an office address do not open;
+  `chrome://policy` lists the policies above with no errors; an extension installs from the Web Store (or the test
+  source); the bar's "End Personal" ends the session. Read Chromium's release notes for policy deprecations
+  (`DnsOverHttpsMode`, `BrowserSignin`, the extension policies). **Silent:** a Chromium that ignored
+  `DnsOverHttpsMode` would bypass the block list with no error; the virtual-PC check of a blocked name is the only
+  guard.
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_personal.py` (the policy, the flags, the firewall rule, the DNS filter, the bar's
+  protocol); the virtual PC in the pull request.
+
 ### HEADSCALE-1 The Devices page relies on Headscale's REST API
 
 - **What and why:** administrators see and manage the private network's devices from the Desk (P196; owner,

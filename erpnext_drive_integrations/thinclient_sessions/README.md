@@ -1,5 +1,7 @@
 # Thin clients: Work and Personal, and the session log (P236)
 
+## Purpose
+
 A thin client offers two profiles at its start screen: **Work** (the Desk, as always) and **Personal**, a separate
 browser for the person's own use that reaches only the internet and is wiped at sign-out, at idle and at restart.
 Either way the person signs in with their company account first, only so the company knows who used its connection
@@ -25,6 +27,18 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
 - `../www/thin-client-sessions.html`, `../www/thin_client_sessions.py`, `../public/thin_client_sessions/sessions.js`: the
   admin page `/thin-client-sessions`.
 - `../www/place_holder.html` (block "P236") and `place_holder.py`: the Desk page's half on a thin client.
+
+## Requirements
+
+- Thin clients with the P236 image (`integrations/thinclient/`: `thinclient-profile-ctl` and the helper's `/session/*`
+  calls); an older image never asks for a ticket, and its sessions are not logged.
+- The Desk page on thin clients (`?thinclient=1`, P219).
+- The ERP reachable from the thin clients at the Desk's own address (the `offer` and `event` calls carry no sign-in).
+
+## Configuration
+
+Everything is in the admin screen below; there are no site_config keys. The feature can be switched off with
+`cloud_features.thinclient_sessions: false`.
 
 ## Settings (Thin Client Profile Settings; System Manager)
 
@@ -100,3 +114,8 @@ view, totals per day and week, readers only; the Desk page's calls in order (run
 
 Independent of the rest of the add-on apart from the Desk menu entry and the Desk page's block. `rules.py` can be used
 by another Frappe app as it is.
+
+## Licenses
+
+Our own code, under the repository's licence (AGPL-3.0-or-later). The thin client's block list and its sources' licences
+are in `integrations/thinclient/blocklist-lock.json`.

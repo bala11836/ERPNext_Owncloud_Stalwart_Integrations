@@ -8987,3 +8987,64 @@ check themselves in keep their existing workflows.
   `customize.sh`; `erpnext_drive_integrations/www/place_holder.html`; tests `test_thinclient_sway.py`,
   `test_thinclient_web.py`, `test_desk_web_app.py`; guides `docs/guides/thin-clients.md` (section 7),
   `thin-client-web.md`, `desk-portal.md`; the module README; register THINCLIENT-10. AI-assisted by Claude Code.
+
+### Thin clients: Work and Personal, who may use Personal and when, and the session log (P236, 13 December 2026)
+
+- **Why (owner, 13 December 2026):** a personal profile on the thin client, "a full, sealed, ephemeral Chromium" next
+  to the Work kiosk, built now in the single update; then "admin should be able to know whos on private profile. a log
+  should be kept how lona a user spent on private and work profiles", and "admin will have a setting to allow personal
+  profiles for certain users (default to allow) and in certain time only (default - not restricted)".
+- **Decision:**
+  - **The start screen** shows Work and Personal only when the ERP says Personal is offered at this thin client now;
+    otherwise it goes straight to the Desk, as before. Work is unchanged.
+  - **The ERP decides everything about people, places and hours** (Thin Client Profile Settings): the company switch
+    (off by default), Site and Company rules, Role and Person rules (default allowed; the person's rule wins over the
+    role's; any role "Not allowed" blocks otherwise), hours per company, site, role or person (the most specific wins;
+    the thin client's own time zone; overnight allowed), idle minutes (10, 2 to 60), extension allow and block lists
+    (empty: every Web Store extension), retention (90 days, 30 to 365), log readers. Checked on save with refusal
+    codes; Frappe's version history records who changed what. Design: per person and role can only be decided where
+    the people and roles are; the thin client's signed settings carry only machine values (`personal.*`: memory,
+    the session's memory folder, ports, extra extension sources).
+  - **A company sign-in first, only to record who and when:** the Desk, signed in, gets a ticket the ERP signs
+    (HMAC-SHA256, a key derived from the site's encryption key) for the session id the thin client made, and hands it
+    over; the thin client sends start, beat (every five minutes) and end with that ticket. For Personal the Desk then
+    signs itself out, and the personal browser runs as another Linux user (`tcpersonal`) with an empty profile: no
+    cookies or tokens of the sign-in reach it.
+  - **Sealed:** its own nftables table: DNS goes to a local filter; only `personal.ports` (80, 443) to the internet;
+    never this machine, RFC 1918, link-local, CGNAT and the tailnet range, nor the company's own addresses (the Desk,
+    sign-in, settings, updates, private network's hosts, resolved at the start). The company's names are also refused
+    by the DNS filter and in Chromium's `URLBlocklist`. `DnsOverHttpsMode` off so the filter cannot be bypassed. The
+    Web browser's (P219) rule was reused as the model, with its own table, since the two must never share a uid.
+  - **Ephemeral:** a tmpfs per session for the profile, extensions, cache and downloads; wiped (processes killed,
+    unmounted, removed) at End Personal or its last window closed, idle, the end of the hours (after a warning five
+    minutes before), the admin turning it off or blocking the person (next beat), every kiosk restart and shutdown.
+  - **The block list as a DNS filter, not `URLBlocklist`:** Chromium's `URLBlocklist` is limited to 1000 entries;
+    the list has about 150,000 names, and a filter by suffix covers subdomains. Chosen source (tool rules):
+
+    | Candidate | Licence | Maintained | Categories | Result |
+    |:--|:--|:--|:--|:--|
+    | StevenBlack/hosts | MIT (the tool); each source's own licence, recorded per file | releases weekly, many maintainers and contributors (checked 13 December 2026) | adult, gambling, malware, by source | **chosen**, only sources under MIT, CC BY 4.0 or CC BY-SA 4.0; non-commercial or unlicensed sources left out |
+    | hagezi/dns-blocklists | GPL-3.0 | one maintainer | gambling, malware, adult (nsfw) | set aside: "more than one maintainer" fails |
+    | blocklistproject/Lists | Unlicense | archived | many | out: archived |
+    | UT1 blacklists (olbat mirror) | CC BY-SA 4.0 on the original site; no licence file in the mirror | maintained | many, very large adult list | set aside: licence not in the repository read; size |
+
+    Pinned in `integrations/thinclient/blocklist-lock.json` (release, commit, each file's SHA-256 and licence);
+    fetched and checked at the build, so a changed file fails the build. Refreshed by moving the lock with an image
+    update.
+  - **The session log for both profiles:** one row per session (person, thin client, site, profile, start, end,
+    duration, end reason `sign-out`, `idle`, `restart`, `time-window` or `unknown`). Written by the thin client from a
+    queue on its data partition that survives a lost network and a restart; idempotent by session id. Sessions left
+    open are closed as `unknown` at the thin client's next start, and by an hourly ERP job after 30 minutes unheard.
+    A daily job deletes rows older than the retention. The admin page `/thin-client-sessions` shows who is on Personal
+    now and time per person per day and week; only System Manager and the named roles may read it.
+  - **Never logged:** the sites visited, page titles, searches, downloads or anything typed. Both start screens say
+    "Your time here is recorded under your name."; Personal adds "Nothing is saved".
+- **Alternatives set aside:** the setting in the thin clients' signed settings (cannot be per person or role); the
+  person's own Desk session kept in Personal (would carry the company's cookies); a URL policy for the block list (the
+  1000-entry limit); a second sway output (one screen per PC; a workspace and its own bar suffice).
+- **Where:** guide `docs/guides/thin-client-personal.md`; SOP `docs/sop/thin-client-personal.md`;
+  `erpnext_drive_integrations/thinclient_sessions/`, its doctypes, `www/thin-client-sessions.html`, the Desk page's
+  "P236" block in `www/place_holder.html`; `integrations/thinclient/` (`thinclient-profile-ctl`, `tcsession.py`,
+  `tcpersonal.py`, `thinclient-personal-dns`, `tcpersonal-bar`, the units, `start.html`, `blocklist.py`,
+  `blocklist-lock.json`, `tcsettings.py`, `tcwindow.py`, `thinclient-web-helper`, `sway/config`); tests
+  `test_thinclient_personal.py`, `test_thinclient_sessions.py`; `docs/open-source.json`. AI-assisted by Claude Code.

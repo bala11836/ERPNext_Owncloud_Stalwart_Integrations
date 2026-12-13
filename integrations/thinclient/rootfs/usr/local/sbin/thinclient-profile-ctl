@@ -57,6 +57,8 @@ COMPANY_NAMES = os.path.join(BASE, 'company-names')
 SETTINGS = os.environ.get('THINCLIENT_PERSONAL_SETTINGS', tcpersonal.ETC + '/personal.json')
 POLICY_EXTRA = os.environ.get('THINCLIENT_PERSONAL_POLICY_D', tcpersonal.ETC + '/policy.d')
 COMPANY_HOSTS = os.environ.get('THINCLIENT_PERSONAL_COMPANY_HOSTS', tcpersonal.ETC + '/company-hosts')
+DESK_URL = os.environ.get('THINCLIENT_DESK_URL_FILE', '/etc/thinclient/desk-url')
+SETTINGS_SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
 KIOSK_FLAGS = os.environ.get('THINCLIENT_BROWSER_FLAGS', '/etc/thinclient/browser-flags')
 OFFER_SIGN = os.path.join(os.environ.get('THINCLIENT_PAGES', tcsettings.PAGES_DIR), 'personal-offered.js')
 BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
@@ -188,6 +190,8 @@ class Ctl:
         self.seat_idle, self.last_input = False, clock()
         self.personal = None        # {'sid', 'ends_at', 'idle', 'warned', 'sandbox'}
         self.next_id = tcsession.new_id()
+        # sending the log happens beside the request that caused it (the tests run it at once)
+        self.spawn = lambda call: threading.Thread(target=call, daemon=True).start()
 
     # ---------- the offer ----------
 
@@ -243,7 +247,7 @@ class Ctl:
 
     def _desk_url(self):
         try:
-            with open('/etc/thinclient/desk-url', encoding='utf-8') as handle:
+            with open(DESK_URL, encoding='utf-8') as handle:
                 return handle.read().strip()
         except OSError:
             return ''
@@ -272,7 +276,7 @@ class Ctl:
             self.next_id = tcsession.new_id()
             self.chosen = 'work'
             self.next_send = 0
-        threading.Thread(target=self.send, daemon=True).start()
+        self.spawn(self.send)
         return {'session_id': sid, 'profile': 'work'}
 
     def _begin_personal(self, sid, ticket, user):
@@ -352,7 +356,7 @@ class Ctl:
 
     def _settings_url(self):
         try:
-            with open('/etc/thinclient/settings-source.json', encoding='utf-8') as handle:
+            with open(SETTINGS_SOURCE, encoding='utf-8') as handle:
                 return json.load(handle).get('url') or ''
         except (OSError, ValueError, AttributeError):
             return ''
@@ -382,7 +386,7 @@ class Ctl:
             sid, _entry = self.log_.current('work')
             ended = bool(sid) and self.log_.end(sid, reason)
             self.chosen = 'work'
-        threading.Thread(target=self.send, daemon=True).start()
+        self.spawn(self.send)
         if ended and self.offered_now():
             # The start screen comes back after a Work sign-out while Personal is offered, so the next person can
             # choose; without Personal, the kiosk is exactly as before (the Desk's sign-in page).
@@ -410,7 +414,7 @@ class Ctl:
                     self.log_.end(p['sid'], reason)
                     log(f'the personal session ended ({reason}); nothing of it is left')
         if p and reason:
-            threading.Thread(target=self.send, daemon=True).start()
+            self.spawn(self.send)
         if p and restart:
             self.system.restart_kiosk()
 

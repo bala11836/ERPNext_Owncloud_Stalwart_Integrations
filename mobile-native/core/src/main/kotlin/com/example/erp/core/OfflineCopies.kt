@@ -53,7 +53,7 @@ object OfflineCopies {
         Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE, Tasks.TASK,
         Approvals.WAITING, Approvals.HR_CONFIRMATIONS, Approvals.ENTRY, TeamDecisions.LIST,
         HR + "my_attendance", HR + "team", HR + "my_records",
-        HrRead.BALANCES, HrRead.REQUESTS, HrRead.HOLIDAYS,
+        HrRead.BALANCES, HrRead.REQUESTS, LeaveSend.MINE, HrRead.HOLIDAYS,
         Sessions.LIST,
     )
 

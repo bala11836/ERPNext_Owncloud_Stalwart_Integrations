@@ -254,7 +254,7 @@ object Inbox {
  * |:----|:-----------------------------------------------------------|:--------------------------------------------------------------------|
  * | W1  | `waiting` answers its items                                | one row each, oldest first; a damaged row makes the list unreadable, never shorter |
  * | W2  | an attendance entry, `approval` or `verify`                | it opens on the phone ([Approvals.opensHere])                       |
- * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, and the web                                          |
+ * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, in plain words; it stays in the list; never the web (MD, 13 Dec) |
  * | W4  | an alert's mark                                            | the row with that mark; none: "already decided, or no longer waits" |
  * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Exception`: the Attendance exceptions tool (AD3); `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
  * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
@@ -390,8 +390,8 @@ object Approvals {
     /** A waiting list this long is not promised whole (the web's Inbox is cut at this many), so nothing is claimed about what else waits. */
     const val WAITING_LIMIT = 50
 
-    /** The owner, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
-    const val RETURNED_HEADING = "Returned: correct it"
+    /** R9: an entry returned before 1 Dec (old test data, the owner's 4.7); HR closes it, nothing is asked of the person. */
+    const val RETURNED_HEADING = "Returned before 1 December"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
     private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
@@ -529,17 +529,21 @@ object Approvals {
 
     /** W3, B3: why it cannot be decided here; null when it can. */
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
-        item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
+        // R9 (MD, 13 Dec: no web pointer): old test data; HR closes it (server need: the owner's one-off cleanup).
+        item.reason == RETURNED -> RETURNED_OLD
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
         item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
         item.doctype == ZONE -> "A site zone is decided under More, Site zones."
-        !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
+        !opensHere(item) -> "${what(item).replaceFirstChar { it.uppercase() }} cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         // R10 (MD, 13 Dec: no web pointer): the server gives this person no decision on it now; it is read again.
         item.reason == HR_REASON && item.hr?.found == false -> NOTHING_FOR_YOU
         page != null && choices(item, page).isEmpty() -> NOTHING_FOR_YOU
         else -> null
     }
+
+    /** R9: an entry returned before 1 December (old rules): nothing is asked of the person; HR closes it. */
+    const val RETURNED_OLD = "This entry was returned before 1 December, under the old rules. Nothing more is needed from you: HR closes such old entries."
 
     /** R10: listed as waiting, read again, and the server gives this person no decision on it now. */
     const val NOTHING_FOR_YOU = TeamDecisions.NOTHING_FOR_YOU

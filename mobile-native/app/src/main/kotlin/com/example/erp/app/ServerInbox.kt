@@ -385,7 +385,7 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
+        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
@@ -459,7 +459,7 @@ fun ServerInboxScreen(
 
 @Composable
 private fun ItemView(
-    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
+    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** PP3: drawn above the decisions once the item has loaded. */
     above: @Composable () -> Unit = {},
@@ -569,8 +569,6 @@ private fun ItemView(
         }
     }
 
-    // A tap no browser took says so ([NO_BROWSER]), never nothing.
-    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE && item.doctype != Approvals.NUMBER_CHECK }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     if (confirm && onSignOut != null) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
     InboxPage {
         TopBar(onBack = back)
@@ -590,13 +588,13 @@ private fun ItemView(
                 if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; trouble = null; pageVersion++ })
-                if (words.web) web?.invoke()
                 OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
                 // What it is in plain words, never the bare record name (walk R1).
                 Notice(StatusKind.INFO, Approvals.notHere(item, null)!!)
-                web?.invoke()
+                // MD, 13 Dec: never a web pointer; it stays in the list.
+                OutlineButton("Back to the list", back)
             }
             !pageLoaded -> Status(StatusKind.WAIT, "Reading the entry.")
             entry == null -> {

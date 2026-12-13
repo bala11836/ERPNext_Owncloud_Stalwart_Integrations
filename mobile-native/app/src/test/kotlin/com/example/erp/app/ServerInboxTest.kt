@@ -863,7 +863,7 @@ class ServerInboxTest {
         assertTrue(opened.isEmpty())
     }
 
-    /** AD3: without the tool it stays in Inbox and says to open it on the web, as before. */
+    /** AD3: without the tool it stays in Inbox and says so in plain words; never the web (MD, 13 Dec). */
     @Test
     fun ad3_withoutTheToolAnAttendanceExceptionStaysInInbox() {
         exceptionWaits = true
@@ -871,7 +871,8 @@ class ServerInboxTest {
         goTo = Place.INBOX
         waitFor("Attendance exception to review")
         tap("Attendance exception to review")
-        waitFor("The app cannot open an attendance exception yet. Open it on the web.")
+        waitFor("An attendance exception cannot be decided in the app yet. It stays in your list")
+        absent("web")
     }
 
     /** P184: a number check's alert or row opens the Verify my number tool, whose list has the person; never the browser. */
@@ -907,30 +908,26 @@ class ServerInboxTest {
     }
 
     @Test
-    fun w3_o1_aKindTheServerCannotOpenShowsWhatIsKnownAndOpensItselfOnTheWeb() {
+    fun w3_aKindTheAppCannotOpenShowsWhatIsKnown_neverTheWeb() {
         // A task (a payment opens on the phone since P118: ServerApprovalsTest).
         listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(payment, "approval", "Team Task", "TASK-0001", "task") + "]"))
         show()
         tapAlert(payment, About.TASK)
         // b78: the item's own sentence, not its heading, which the list's row has too: the item is open before anything is judged.
-        waitFor("The app cannot open a task approval yet. Open it on the web.")
+        waitFor("A task approval cannot be decided in the app yet. It stays in your list")
         compose.waitForIdle()
         // Walk R1: what it is in plain words; never the bare record name.
         shown("Task to approve")
         absent("TASK-0001")
         absent("with your fingerprint")
-        tap("Open it on the web")
-        compose.waitForIdle()
-        // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).
-        assertEquals(listOf("TASK-0001"), opened.map { it.name })
+        // MD, 13 Dec: no web pointer; Back to the list.
+        absent("web")
+        assertTrue(opened.isEmpty())
         assertEquals(0, webOpened)
         // Nothing of it was read on the phone.
         assertTrue(read.none { it.method == Approvals.ENTRY || it.method == com.example.erp.core.OtherApprovals.ONE })
-        // No browser takes it: said, never nothing (second review S3).
-        absent(NO_BROWSER)
-        browser = false
-        tap("Open it on the web")
-        shown(NO_BROWSER)
+        tap("Back to the list")
+        waitFor("Waiting for me")
     }
 
     @Test
@@ -1165,8 +1162,8 @@ class ServerInboxTest {
         shown("Attendance to verify")
         tapSignal(signal("returned", back, "needs" to "decide", "about" to "attendance"))
         waitFor(Approvals.RETURNED_HEADING)
-        shown("correct it on the web")
-        shown("Open it on the web")
+        shown(Approvals.RETURNED_OLD)
+        absent("web")
         phoneBack()
         tapSignal(signal("reminder", null, "count" to "3", "oldest_hours" to "8"))
         waitFor("Waiting for me")

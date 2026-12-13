@@ -152,6 +152,8 @@ class OfflineCopiesScreensTest {
             "get_leave_applications" -> ok("value" to "[]")
             "get_holidays_for_employee" -> ok("value" to """[{"name": "h1", "holiday_date": "${today.plusDays(20)}", "description": "Kept Holiday"}]""")
             "get_list" -> ok("value" to """[{"name": "SS-1", "employee": "EMP-A", "docstatus": 1, "start_date": "2026-11-01", "end_date": "2026-11-30", "net_pay": 45000.5, "currency": "INR"}]""")
+            // R8 (b114): Inbox's list reads team requests beside `waiting` (kept with it, b34).
+            "team_requests" -> ok("value" to "[]")
             "cockpit_cards" -> ok("cards" to "[$card]", "skipped" to "[]")
             "get_result" -> ok("value" to "7")
             else -> Reply.Answer(404)

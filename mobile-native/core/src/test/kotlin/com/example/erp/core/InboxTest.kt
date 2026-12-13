@@ -151,14 +151,16 @@ class ApprovalsTest {
             assertFalse(other.doctype, Approvals.opensHere(other))
             // Walk R1: in plain words what it is, never the record's name.
             val why = Approvals.notHere(other, null)!!
-            assertTrue(why, why.endsWith(" on the web.") && other.name !in why)
+            // MD, 13 Dec: never a web pointer; what happens next instead.
+            assertTrue(why, !Regex("web|computer").containsMatchIn(why) && other.name !in why)
         }
-        assertEquals("The app cannot open a payment approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
-        assertEquals("The app cannot open an attendance exception yet. Open it on the web.", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
-        assertEquals("The app cannot open this kind of approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
-        // An entry returned before 1 Dec (the owner 4.7): its maker may still correct it, on the web; no record name.
-        assertEquals("Returned: correct it", Approvals.heading(item("returned")))
-        assertEquals("This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web.", Approvals.notHere(item("returned"), null))
+        val stays = " cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
+        assertEquals("A payment approval$stays", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
+        assertEquals("An attendance exception$stays", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
+        assertEquals("This kind of approval$stays", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
+        // R9: an entry returned before 1 Dec (old test data): nothing asked of the person; no record name.
+        assertEquals("Returned before 1 December", Approvals.heading(item("returned")))
+        assertEquals(Approvals.RETURNED_OLD, Approvals.notHere(item("returned"), null))
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
         assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))

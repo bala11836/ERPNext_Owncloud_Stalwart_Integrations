@@ -1035,8 +1035,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "what waits for me" before a reminder rings again, so "Remind me" stays in test builds: a real build's full page and
   banner offer "Open" and "Stop" (stop the ringing; the alert stays in the list), and the server's own reminders come.
   **Where each kind of signal leads (b11):** `approval`, `verify` and `returned` with one thing waiting open that item
-  in Inbox by its mark (an attendance entry opens on the phone, "Returned: correct it" explains itself and offers the
-  web, other kinds offer the web); several waiting, or a `reminder`: the Inbox list; `given` and `overdue` (work, a
+  in Inbox by its mark (an attendance entry opens on the phone, "Returned before 1 December" says HR closes
+  it, other kinds say in plain words that they stay in the list until the app can open them; never the web, b114); several waiting, or a `reminder`: the Inbox list; `given` and `overdue` (work, a
   normal sound, its own phone switch "Tasks") lead to Tasks; mail to More, Mail; chat to Chat; a real build without
   that place says "Open this on the web for now.". `remove` clears decisions, what came back and work; each reading of
   the Inbox list also takes away the alerts of marks it no longer lists (a lost removal; never one whose alert arrived

@@ -72,13 +72,6 @@ internal fun ServerApprovals.fetch(file: DocFile, root: File): DriveGot<File> {
     return result
 }
 
-/** The first bytes of [file]; empty when it is gone. */
-private fun head(file: File): ByteArray = try {
-    file.inputStream().use { input -> ByteArray(12).let { b -> b.copyOf(maxOf(0, input.read(b))) } }
-} catch (e: java.io.IOException) {
-    ByteArray(0) // swept meanwhile: matches no kind, so nothing is shown
-}
-
 /**
  * R11, R15 (core ApprovalDocument): the whole document behind one approval, read live as the person
  * (`approval_document`): its stage and amount, its fields, every table (items, taxes) line by line, and its

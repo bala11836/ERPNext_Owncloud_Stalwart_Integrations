@@ -184,7 +184,7 @@ class ApprovalDocumentTest {
         assertEquals(mapOf("file_url" to "/private/files/bill.pdf"), ApprovalDocument.fetchArgs(files[0]))
         assertEquals(emptyList<DocFile>(), read("attachments" to emptyList<Any>()).files)
         // Mail's and Drive's limit: larger is named, not fetched; on mobile data a large one is asked about first.
-        val big = read("attachments" to listOf(mapOf("file_name" to "scan.pdf", "file_url" to "/files/scan.pdf", "size" to 25_000_001))).files.single()
+        val big = read("attachments" to listOf(mapOf("file_name" to "scan.pdf", "file_url" to "/files/scan.pdf", "size" to ApprovalDocument.FILE_BYTES + 1))).files.single()
         assertEquals(ApprovalDocument.FILE_TOO_BIG, ApprovalDocument.notOpened(big))
         assertNull(ApprovalDocument.notOpened(big.copy(size = ApprovalDocument.FILE_BYTES)))
         assertTrue(DriveFiles.askOnData(21_000_000, metered = true))

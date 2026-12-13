@@ -24,7 +24,7 @@ import java.math.BigDecimal
  * | D5b | `truncated` on a field, or `truncated` [{row, field}] on a table | "(shortened)" after that text                                       |
  * | D6  | another document, a damaged part, or not a document at all     | unreadable: nothing is shown as this document, never a shorter page  |
  * | D6b | an answer past [ANSWER_BYTES]                                  | "too large for the phone" ([TOO_LARGE]), no Try again                 |
- * | D7  | `attachments`: file_name, file_url, size                        | each by its name and size; one without its address or size, or larger than 25 MB, is named, not opened; on mobile data a file over 20 MB is asked about first |
+ * | D7  | `attachments`: file_name, file_url, size                        | each by its name and size; one without its address or size, or larger than 100 MB (Jmap.FILE_BYTES), is named, not opened; on mobile data a file over 20 MB is asked about first |
  * | D8  | opening an attachment                                           | a picture or a PDF opens inside the app once its first bytes match; any other kind is named, with why it does not open yet |
  * | D9  | a cancelled document (docstatus 2)                              | "Make a corrected copy" with a reason (5 to 500 characters), one fingerprint, one request ID kept for Try again; a money document without its amount: not offered |
  * | D10 | `approval_amend`'s answers                                      | done (the new draft named; `repeated` the same), each refusal in plain words; a lost answer: Try again with the same ID |
@@ -102,7 +102,7 @@ object ApprovalDocument {
     const val KEPT = "Corrected copy saved on the phone. It will send by itself."
     const val CURRENCY_MISSING = "Currency not sent: the company system did not send the currency of this amount to you."
     const val TOO_LARGE = "This document is too large for the phone to read at once. Ask the sender to split it, or ask your admin."
-    const val FILE_TOO_BIG = "This file is larger than 25 MB, so it does not open on the phone."
+    const val FILE_TOO_BIG = "This file is larger than 100 MB, so it does not open on the phone."
 
     /** D7: the largest attachment fetched (Mail's and Drive's limit, Jmap.FILE_BYTES). */
     const val FILE_BYTES = Jmap.FILE_BYTES

@@ -942,7 +942,7 @@ class Account(
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
                 if (Access.faceWithdrawn(facts)) com.example.erp.face.FaceKit.withdraw(app)
-                show(Door.In(start.person, start.newerServer, start.settings.problems, facts))
+                show(Door.In(start.person, start.newerServer, start.settings.problems, facts, start.contract))
             }
         }
         settle()

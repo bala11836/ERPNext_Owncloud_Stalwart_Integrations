@@ -142,7 +142,10 @@ class TheMark(unittest.TestCase):
 
     def test_nothing_calls_the_helper_without_the_mark(self):
         self.assertIn('if(thinClient&&button&&menu&&Number.isInteger(W.downloads_check_seconds)){', BLOCK)
-        self.assertEqual(SCRIPT.count("'http://127.0.0.1:8768'"), 1)
+        # P236's block (Work and Personal, the session log) calls the same helper, also only with the mark.
+        self.assertEqual(SCRIPT.count("'http://127.0.0.1:8768'"), 2)
+        p236 = SCRIPT[SCRIPT.index('/* P236 (owner, 13 December 2026)'):SCRIPT.index('/* P219 (owner, 10 December 2026)')]
+        self.assertLess(p236.index('if(thinClient){'), p236.index("HELP='http://127.0.0.1:8768'"))
         self.assertEqual(re.findall(r"'http://[^']*'", BLOCK), ["'http://127.0.0.1:8768'"])
         self.assertLess(BLOCK.index('if(thinClient&&'), BLOCK.index("WEB='http://127.0.0.1:8768'"))
 

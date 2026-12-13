@@ -518,6 +518,29 @@ class OfflineCopiesScreensTest {
         absent(com.example.erp.core.OfflineCopies.LATE)
     }
 
+    /** b109: My attendance's key as the real screen wires it: held only while `SignupStore` says enrolled, read at each tap. */
+    @Test
+    fun b109_theCheckInKeyIsHeldOnlyWhileTheSignUpSaysEnrolled() {
+        val store = SignupStore(app)
+        store.forget()
+        var wired: CheckInKey? = null
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        try {
+            show { wired = rememberCheckInKey(attendance, null) }
+            compose.waitForIdle()
+            val key = wired!!
+            org.junit.Assert.assertFalse("no key here", key.held())
+            store.making("a@example.com", ByteArray(32) { 1 })
+            org.junit.Assert.assertFalse("made, not taken by the service", key.held())
+            store.taken()
+            assertTrue("enrolled", key.held())
+            store.forgetKey()
+            org.junit.Assert.assertFalse("given up", key.held())
+        } finally {
+            store.forget()
+        }
+    }
+
     @Test
     fun myAttendanceNormal() {
         val attendance = ServerAttendance(reader, writer, Tracer())

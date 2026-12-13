@@ -217,9 +217,14 @@ internal const val NOT_SIGNED = "Not signed. Nothing was sent."
 internal const val NO_KEY = "This phone holds no sign-in key for you, so the check-in cannot be signed. Nothing was sent. Ask your admin for a new key."
 internal const val NO_SELFIE = "No selfie was taken. Nothing was sent."
 
-/** b107: said at the tap on a phone without the person's sign-in key; nothing was taken, signed or kept. */
-internal const val NO_KEY_HERE_IN = "This phone does not hold your sign-in key, so it cannot check you in. Nothing was kept. Ask your admin for a new key."
-internal const val NO_KEY_HERE_OUT = "This phone does not hold your sign-in key, so it cannot check you out. Nothing was kept. Ask your admin for a new key."
+/**
+ * b107: said at the tap on a phone without the person's sign-in key; nothing was taken, signed or kept. b109: the way
+ * that exists in a real build: This phone offers none (its invitation tool is test-only); the signed-out Welcome screen's
+ * "I had the app before" makes a new key with the face check.
+ */
+internal const val NO_KEY_WAY = "Sign out, then choose \"I had the app before\", or ask your admin."
+internal const val NO_KEY_HERE_IN = "This phone does not hold your sign-in key, so it cannot check you in. Nothing was kept. $NO_KEY_WAY"
+internal const val NO_KEY_HERE_OUT = "This phone does not hold your sign-in key, so it cannot check you out. Nothing was kept. $NO_KEY_WAY"
 
 /** The fingerprint question of the signed check-in (O35). */
 internal const val SIGN_CHECK_IN = "Sign your check-in"

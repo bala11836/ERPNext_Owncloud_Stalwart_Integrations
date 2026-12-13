@@ -511,7 +511,7 @@ class HybridRunTest {
         val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         java.io.File(app.noBackupFilesDir, AppKey.COUNTERS).delete()
-        val key = AppKey(app, SoftChip(), lockReady = { true }, scope = { scope })
+        val key = AppKey(app, SoftChip(), lockReady = { true }, owner = { null }, scope = { scope })
         val touch: AskFingerprint = { _, signature, done, onMatch -> done(onMatch(signature)) }
         var made: KeyOutcome<Created>? = null
         key.makeCredential(CreateRequest.own(scope, site, "https://$site", ByteArray(32) { 1 }, byteArrayOf(1), listOf(-7L), emptyList())!!, touch) { made = it }

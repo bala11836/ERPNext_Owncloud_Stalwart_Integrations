@@ -244,7 +244,8 @@ class MainActivity : FragmentActivity() {
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
     private val desk by lazy { SignupDesk.of(this, account) }
-    private val appKey by lazy { AppKey(this) }
+    // b109: documents are signed only with the key the sign-up names as this person's enrolled one.
+    private val appKey by lazy { AppKey(this) { SignupStore.enrolledKey(this) } }
 
     /** The fingerprint and the app's sign-in key for the sign-up, on this screen. */
     private val keys = object : KeyAsk {
@@ -263,6 +264,8 @@ class MainActivity : FragmentActivity() {
         override fun confirmed(credentialId: ByteArray) = appKey.confirmed(credentialId)
 
         override fun discard(credentialId: ByteArray) = appKey.discard(credentialId)
+
+        override fun giveUp(credentialId: ByteArray) = appKey.giveUp(credentialId)
     }
 
     /**
@@ -560,9 +563,12 @@ class MainActivity : FragmentActivity() {
     /** S10 (SD4): one verify, approve or pay, from a decision screen only: its one question also unlocks its signature. */
     private fun decide(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = true, done)
 
+    /** b109: the same signed question for a step that is not an approval; only its no-key sentence differs ([NO_KEY_ACTION]). */
+    private fun act(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = true, done, noKey = NO_KEY_ACTION)
+
     /** One question at a time: nothing is confirmed while another question is open. */
-    private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) =
-        guarded({ answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) }) { result ->
+    private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit, noKey: String = NO_KEY_DECISION) =
+        guarded({ answer -> if (decision) decisionQuestion(what, answer, noKey) else lock.confirm(this, what, answer) }) { result ->
             // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
             done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: missWords())
         }
@@ -611,11 +617,11 @@ class MainActivity : FragmentActivity() {
         },
     )
 
-    /** S10 (SD4, [askDecision]): the decision's one question is the app key's; without an app key, the lock's. */
-    private fun decisionQuestion(what: String, answer: (LockResult) -> Unit): () -> Unit = askDecision(
+    /** S10 (SD4, [askDecision]): the decision's one question is the app key's; without an enrolled app key, refused at the phone (b109). */
+    private fun decisionQuestion(what: String, answer: (LockResult) -> Unit, noKey: String): () -> Unit = askDecision(
         what, { ask, done -> appKey.arm(ask, PhoneLock.CONFIRM, done) },
         { title, signature, done, onMatch -> lock.sign(this, title, signature, done, onMatch, what = what) },
-        { done -> lock.confirm(this, what, done) }, DECISIONS, answer,
+        DECISIONS, answer, noKey,
     )
 
     override fun onStart() {
@@ -689,6 +695,9 @@ class MainActivity : FragmentActivity() {
         // DF14, DF15: a project file opened from Drive goes whenever the app is locked, also while it is out of sight
         // (the timer of B44), and at every start, which begins locked.
         lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }
+        // b109: a confirmed sign-in key record the sign-up names neither as enrolled nor as the key being made (left
+        // over from "Ask for a new key" under older builds) is given up, so no computer sign-in can use it.
+        if (savedInstanceState == null) appKey.keepOnly(SignupStore.keysToKeep(this))
 
         setContent {
             ResendLost(outbox, ::sendWaiting)
@@ -790,6 +799,7 @@ class MainActivity : FragmentActivity() {
                     ),
                     sign = ::sign,
                     decide = ::decide,
+                    act = ::act,
                     keys = keyQuestions,
                     alertActions = AlertActions(
                         fix = ::fixAlerts,
@@ -867,12 +877,12 @@ class MainActivity : FragmentActivity() {
                 photosWaiting = desk.photosWaiting,
             ),
             WelcomeActions(
-                requestAccess = { desk.startOver() },
+                requestAccess = { desk.startOver(keys) },
                 send = { form -> desk.send(form, keys) },
                 closeForm = { desk.form = false; desk.rekeyForm = null; desk.trouble = null },
                 takePhoto = { done -> senses.photo.take(selfie = true, done) },
                 checkAgain = { desk.poll(keys) },
-                startAgain = { desk.startOver() },
+                startAgain = { desk.startOver(keys) },
                 requestAgain = { lock.forgetLoss(); desk.keyLost(); readLock() },
                 makeKey = { touch(lock::make) },
                 makeAppKey = { desk.makeAgain(keys) },
@@ -888,7 +898,7 @@ class MainActivity : FragmentActivity() {
                         lock.forgetLoss()
                         desk.keyLost()
                     }
-                    desk.startOver(Welcome.ReKey(reason))
+                    desk.startOver(keys, Welcome.ReKey(reason))
                     readLock()
                 },
                 sendRekey = { form -> desk.rekey(form, keys) },

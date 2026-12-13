@@ -169,6 +169,7 @@ class AttendanceScreensTest {
         var holdFace = false
         var lateFace: (() -> Unit)? = null
         var refreshed = 0
+        val more = mutableListOf<String>()
         var settingsOpened = 0
         var holding = false
         var held: (() -> Unit)? = null
@@ -202,6 +203,7 @@ class AttendanceScreensTest {
                 }
             },
             refresh = { refreshed++ },
+            more = { site -> more += site },
             phoneSettings = { settingsOpened++ },
             identify = { _, _, _, _, _, done -> done(identified) },
             now = { at },
@@ -1887,8 +1889,24 @@ class AttendanceScreensTest {
     fun t9_counts_andATeamTooLargeToShowIsSaidPlainly() {
         showTeam(Script(), team(one, worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true), worker("EMP-3", "Worker Three", "Submitted", "FAE-3"), total = 501))
         shown("Marked 2 of 501 for 30 Nov 2026. Sent: 499.")
-        shown("Only the first 3 of 501 workers are shown here.")
+        // T34: an older server (no `next_offset`): the count only, nothing more to read, never "on the web desk".
+        shown(shownOf(TeamSheet(List(3) { one }, 501, true, today, 0)))
+        absent("web")
+        assertEquals(0, buttons(SHOW_NEXT))
         shown("Send 1 for approval")
+    }
+
+    /** R6 (T33): "Show next 500" asks for the site's next page; the search says to look further while pages are left. */
+    @Test
+    fun t33_showNext500_readsTheNextPage() {
+        val facts = team(one, total = 501)
+        val paged = facts.copy(teams = facts.teams.mapValues { (_, sheet) -> sheet?.copy(nextOffset = 500) })
+        val script = Script()
+        showTeam(script, paged)
+        tap(SHOW_NEXT)
+        assertEquals(listOf(teamSite.name), script.more)
+        type("Nobody of that name")
+        shown(LOOK_FURTHER)
     }
 
     @Test

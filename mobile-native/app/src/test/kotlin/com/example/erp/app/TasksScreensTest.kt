@@ -108,6 +108,7 @@ class TasksScreensTest {
     private fun direct(
         draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection, reload: (() -> Unit)? = null,
         photo: ((done: (String?) -> Unit) -> Unit)? = null,
+        file: ((done: (ChosenFile?) -> Unit) -> Unit)? = null,
         finished: ((Boolean, Int, (Triple<com.example.erp.core.FinishedPage?, String, Boolean>) -> Unit) -> Unit)? = null,
     ) = compose.setContent {
         ErpTheme(Palettes.LIGHT) {
@@ -120,6 +121,7 @@ class TasksScreensTest {
                         add = { new, done -> ids += new.requestId; sentTasks += new; done(answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.")) },
                         open = { name, done -> done(lists.all().firstOrNull { it.name == name }?.let { Opened.Task(it) } ?: Opened.Failed("That task is no longer in your list.", retry = false)) },
                         photo = photo,
+                        file = file,
                         finished = finished,
                         signLate = lateSigns?.let { list -> { what, save, done -> list += what to save; done(true, null) } },
                     ),
@@ -533,10 +535,10 @@ class TasksScreensTest {
         for (allowed in listOf("Start", "Set to waiting", "Mark as done")) assertEquals(allowed, 1, buttons(allowed))
         for (refused in listOf("Move the due date", "Give to a person", "Cancel the task", "Confirm it is done", "Reopen")) assertEquals(refused, 0, buttons(refused))
         back()
-        // A task that needs a file says so and is finished on the web.
+        // R7: a task that needs a file is finished in the app too (its step's page asks for the proof); never "on the web".
         tap("Photograph the column shuttering")
-        shown("Adding one is not in the app yet; finish it on the web.")
-        assertEquals(0, buttons("Mark as done"))
+        absent("on the web")
+        assertEquals(1, buttons("Mark as done"))
     }
 
     @Test
@@ -938,9 +940,9 @@ class TasksScreensTest {
         tap("Take a photo")
         shown(PHOTO_TAKEN)
         // Should-fix 2: the photo itself is shown, from memory.
-        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of the work")).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(1, buttons("Take it again"))
-        assertTrue("48 dp", reach(compose.onNode(hasText("Take it again") and hasClickAction())).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The proof of the work")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, buttons("Take a new photo"))
+        assertTrue("48 dp", reach(compose.onNode(hasText("Take a new photo") and hasClickAction())).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
         tap("Mark as done with your fingerprint")
         assertEquals(2, asked)
         assertEquals(listOf("Mark as done with a photo: Photograph the shuttering"), signed)
@@ -954,14 +956,36 @@ class TasksScreensTest {
         assertEquals(acts[0], acts[1])
     }
 
-    /** Where the app has no camera (the stand-in), a task that needs a file still says to finish it on the web. */
+    /**
+     * R7 (core R91, R92): a task that needs a file is finished with a file chosen on the phone: a file too big is said and
+     * not sent; a PDF goes as its data URL, signed "with a file"; the server's refusal of a file that is no picture is
+     * said in plain words, never "on the web".
+     */
     @Test
-    fun withoutTheCameraATaskThatNeedsAFileIsFinishedOnTheWeb() {
+    fun aTaskThatNeedsAFileIsFinishedWithAChosenFile() {
         val task = oneTask.copy(title = "Photograph the shuttering", needsProof = com.example.erp.core.Proof.FILE, can = setOf(TaskAction.DONE))
-        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null))
+        val pdf = com.example.erp.core.Tasks.fileUrl("application/pdf", "%PDF-1.4 made up".toByteArray())
+        val picks = ArrayDeque(listOf(null, ChosenFile("big.pdf", null, com.example.erp.core.Tasks.FILE_TOO_BIG), ChosenFile("report.pdf", pdf)))
+        actAnswers += TaskResult.Refused(com.example.erp.core.Refusal(com.example.erp.core.RefusalCode.BAD_VALUE, com.example.erp.core.Tasks.FILE_NOT_TAKEN))
+        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null), file = { done -> done(picks.removeFirst()) })
         tap("Photograph the shuttering")
-        shown("finish it on the web")
-        assertEquals(0, buttons("Mark as done"))
+        absent("on the web")
+        tap("Mark as done")
+        shown(PHOTO_NEEDED)
+        assertEquals("no camera here: only the file", 0, buttons("Take a photo"))
+        tap("Choose a file")
+        shown(PHOTO_NEEDED)
+        tap("Choose a file")
+        shown(com.example.erp.core.Tasks.FILE_TOO_BIG)
+        tap("Choose a file")
+        shown(fileChosen("report.pdf"))
+        assertTrue("48 dp", reach(compose.onNode(hasText("Choose another file") and hasClickAction())).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
+        tap("Mark as done with your fingerprint")
+        assertEquals(listOf("Mark as done with a file: Photograph the shuttering"), signed)
+        val input = acts.single()[3] as com.example.erp.core.TaskInput
+        assertEquals(pdf, input.photo)
+        assertTrue(input.hasFile)
+        shown(com.example.erp.core.Tasks.FILE_NOT_TAKEN)
     }
 
     /** 2.63b: the finished tasks, a page at a time; one opened from there goes back to them; a failure says why. */

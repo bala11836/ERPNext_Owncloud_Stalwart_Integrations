@@ -1,5 +1,10 @@
 package com.example.erp.app
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -127,7 +133,7 @@ class ServerTasks(
         val signed = take(key)
         val result = saver.save(id, action.label, Tasks.ACT, args)
         val nested = ServerAttendance.nested(result.fields["task"])
-        val answer = Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }
+        val answer = Tasks.fileRefused(Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }, input)
         val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own, result.paused, signed) else answer
         return late.also { if (!keeps(it)) TaskIds.forget(key) }
     }
@@ -348,6 +354,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // The proof photo's camera (2.63a): one ask at a time; its answer goes on once, to the page that asked.
     var asking by remember { mutableStateOf<((String?) -> Unit)?>(null) }
     asking?.let { ask -> ProofCamera { photo -> if (asking === ask) { asking = null; ask(photo) } } }
+    val chooseFile = rememberFilePicker(scope)
     when {
         !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks.") }
         // The design's sizes, as the screen itself has them.
@@ -404,6 +411,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 waiting = server::waiting,
                 clockOffsetS = server::clockOffsetS,
                 photo = { done -> if (asking == null) asking = done },
+                file = chooseFile,
                 finished = { team, start, done ->
                     scope.launch { done(withContext(Dispatchers.IO) { server.finished(if (team) "team" else "mine", start) }) }
                 },
@@ -418,6 +426,53 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
             }
         }
     }
+}
+
+/**
+ * R7 (core R91): the system's file picker (no permission: the person picks one file, read once through its address),
+ * one pick at a time; [done] with the file read into memory off the main thread, or null when nothing was picked.
+ */
+@Composable
+internal fun rememberFilePicker(scope: kotlinx.coroutines.CoroutineScope): (done: (ChosenFile?) -> Unit) -> Unit {
+    val context = LocalContext.current.applicationContext
+    var waiting by remember { mutableStateOf<((ChosenFile?) -> Unit)?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val done = waiting ?: return@rememberLauncherForActivityResult
+        waiting = null
+        if (uri == null) done(null) else scope.launch { done(withContext(Dispatchers.IO) { chosenFile(context, uri) }) }
+    }
+    return { done -> if (waiting == null) { waiting = done; pick.launch(arrayOf("application/pdf", "image/*")) } }
+}
+
+/** R91: the picked file, at most [Tasks.FILE_MAX_BYTES] read (a bigger one is said, never cut); its name as the phone shows it. */
+internal fun chosenFile(context: Context, uri: Uri): ChosenFile {
+    val resolver = context.contentResolver
+    val name = try {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: RuntimeException) {
+        null
+    }?.trim()?.takeIf { it.isNotEmpty() }?.take(80) ?: "The file"
+    val bytes = try {
+        resolver.openInputStream(uri)?.use { upTo(it, Tasks.FILE_MAX_BYTES + 1) }
+    } catch (e: java.io.IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    } ?: return ChosenFile(name, null, Tasks.FILE_EMPTY)
+    Tasks.chosenProblem(bytes.size.toLong())?.let { return ChosenFile(name, null, it) }
+    return ChosenFile(name, Tasks.fileUrl(resolver.getType(uri), bytes))
+}
+
+/** At most [most] bytes of [input] (InputStream.readNBytes is Android 13 and later only). */
+private fun upTo(input: java.io.InputStream, most: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val part = ByteArray(64 * 1024)
+    while (out.size() < most) {
+        val got = input.read(part, 0, minOf(part.size, most - out.size()))
+        if (got < 0) break
+        out.write(part, 0, got)
+    }
+    return out.toByteArray()
 }
 
 /** I1 (re-review 4): a step is on one's own task only when the signed-in person is the task's responsible. Unknown: not own. */

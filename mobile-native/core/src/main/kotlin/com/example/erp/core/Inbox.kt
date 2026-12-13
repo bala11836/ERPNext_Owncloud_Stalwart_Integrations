@@ -388,7 +388,7 @@ object Approvals {
     const val WAITING_LIMIT = 50
 
     /** The owner, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
-    const val RETURNED_HEADING = "Returned: correct it"
+    const val RETURNED_HEADING = "Returned before 1 December"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
     private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
@@ -523,9 +523,13 @@ object Approvals {
     fun rowLine(item: WaitingItem, now: LocalDateTime): String =
         listOfNotNull(item.since?.let { "Waiting ${Format.waiting(it, now)}" }, item.deadline?.let { "due ${Format.dateTime(it, now)}" }).joinToString(", ").ifEmpty { "Waiting" }
 
+    /** R9: an entry returned before 1 December (no entry is returned since): nothing for the person to do. */
+    const val OLD_RETURNED = "This entry was returned before 1 December. HR closes these old entries; nothing is needed from you."
+
     /** W3, B3: why it cannot be decided here; null when it can. */
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
-        item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
+        // R9: only test data from before 1 December is still `returned`; HR closes it (nothing is corrected any more).
+        item.reason == RETURNED -> OLD_RETURNED
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
         item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
         item.doctype == ZONE -> "A site zone is decided under More, Site zones."

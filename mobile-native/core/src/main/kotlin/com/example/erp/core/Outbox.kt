@@ -237,6 +237,7 @@ object Outbox {
         Route("C53", "chat.send", null, SendClass.ASK, false, "the person's own message with its client ID, but chat is a stand-in today (Raven not connected)"),
         Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
         Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
+        Route("C56", Exceptions.RECORD_DAY, null, SendClass.NEVER, false, "a decision (R18: HR records the worked day, signed)"),
     )
 
     /**

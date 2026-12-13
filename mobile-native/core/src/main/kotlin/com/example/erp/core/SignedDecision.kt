@@ -52,7 +52,7 @@ object SignedDecision {
      * decisions of S8). `team_request_decide` has no screen yet; listed so it is signed the day it gets one.
      */
     val METHODS: Set<String> = setOf(
-        Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM, SheetReview.METHOD, Exceptions.REVIEW, HR + "team_request_decide",
+        Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM, SheetReview.METHOD, Exceptions.REVIEW, Exceptions.RECORD_DAY, HR + "team_request_decide",
         OtherApprovals.DECIDE, FaceRegistration.DECIDE, FaceQueue.RESOLVE, FaceQueue.REJECT, Presence.DECIDE,
         AdminLists.LIFT, AdminLists.BLOCK, Sessions.TABLET_ALLOW, NumberCheck.IN_PERSON,
         SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY, SignupChecks.REKEY_UNDO,

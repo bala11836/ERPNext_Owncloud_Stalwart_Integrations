@@ -121,7 +121,8 @@ class MainActivity : FragmentActivity() {
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
-    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer) }
+    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer, picture = account::picture) }
+    private val serverTeams by lazy { ServerTeams(account.reader, account.transport, account.tracer) }
     private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer, picture = account::picture) }
     /** The kill switch (P183) through the signed-in connection; offered only while someone is signed in. */
     private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
@@ -757,6 +758,8 @@ class MainActivity : FragmentActivity() {
                         accessAlways = Access.accessRequests((now as? Door.In)?.facts),
                         // AD3: the admin, HR and a project manager (R18); the server decides who reviews each one.
                         exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
+                        // A3 (R20): who asks for team setups and changes; the server decides each request.
+                        teams = if (Access.teams((now as? Door.In)?.facts)) serverTeams else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         // S6 (b88): shown while the admin has this phone on as a receiver; the server decides each call.
                         receiver = if (now is Door.In && ReceiverInbox.on) serverReceiver else null,

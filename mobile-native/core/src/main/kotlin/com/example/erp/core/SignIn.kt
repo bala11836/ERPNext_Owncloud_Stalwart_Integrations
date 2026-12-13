@@ -348,6 +348,9 @@ object SignIn {
         // 12 Dec 2026, b100 (additive): 2fcbbe845df8, S10 (PR #328 at dec96694) joined onto the owner's main 7bb79a40: S5's
         // `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
         "2fcbbe845df8",
+        // 13 Dec 2026, b112 (additive): f5008d112f58, batch S-D (R17, R18: `attendance_exception_photo`,
+        // `attendance_exception_detail.can_record_day`, `attendance_exception_record_day`); S5's `seq` and S8's zones.
+        "f5008d112f58",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

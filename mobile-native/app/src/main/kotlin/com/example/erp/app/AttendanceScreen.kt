@@ -180,6 +180,8 @@ class AttendanceActions(
      * kept sealed and sent by itself later. Null where nothing is kept (a stand-in, My team).
      */
     val outbox: OutboxStore? = null,
+    /** R6 (core T33): "Show next 500" of a site's team; null where the team has no more pages to read (a stand-in). */
+    val more: ((site: String) -> Unit)? = null,
 )
 
 /**

@@ -209,6 +209,8 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** AD3: rejected days and the server's reviews (core `Access.exceptions`: the admin, HR, a project manager); only with the server's part. */
     /** b91 (3.56 a): only while `bootstrap` `granted` holds an invitation to walk a site (core `Grant.SiteBoundary`). */
     WALK("Walk a site", "Record a site's edge or a new zone by walking or riding along it.", R.drawable.ic_fact_check, Group.WORK),
+    /** A3 (core `Access.teams`): ask for a worker's first team or a change of team; only with the server's part. */
+    TEAMS("Teams", "Ask for a new worker's first team, or a change of team. The approver decides.", R.drawable.ic_groups, Group.WORK, module = "hr"),
     EXCEPTIONS("Attendance exceptions", "Rejected days, and workers marked by hand or without a location: look into them and close them.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
 
@@ -336,6 +338,8 @@ class FrameState(
     val walk: ServerWalk? = null,
     /** AD3: attendance exceptions against the server, for the admin, HR and a project manager (core `Access.exceptions`); null otherwise (never a stand-in). */
     val exceptions: ServerExceptions? = null,
+    /** A3: team requests against the server, for who asks for teams (core `Access.teams`); null otherwise (never a stand-in). */
+    val teams: ServerTeams? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
@@ -444,7 +448,7 @@ fun AppFrame(
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
             (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
-            (it != Tool.EXCEPTIONS || state.exceptions != null)
+            (it != Tool.EXCEPTIONS || state.exceptions != null) && (it != Tool.TEAMS || state.teams != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -906,6 +910,10 @@ private fun MoreScreen(
         state.walk?.let { WalkInvitesScreen(it, rememberPhoneSenses().place, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.TEAMS) {
+        state.teams?.let { TeamsScreen(it, decide, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.EXCEPTIONS) {
         state.exceptions?.let { ExceptionsScreen(it, decide, onLeave = { onTool(null) }, open = incident) }
         return
@@ -952,7 +960,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.TEAMS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey)
                 Tool.LICENCES -> LicencesScreen()

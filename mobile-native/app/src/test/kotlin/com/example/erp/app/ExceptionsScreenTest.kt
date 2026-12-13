@@ -22,6 +22,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -82,6 +83,17 @@ class ExceptionsScreenTest {
     @Volatile
     private var revision = 1
 
+    /** X16 (R18): the detail's `can_record_day`. */
+    @Volatile
+    private var recordDay = false
+
+    /** X15 (R17): the pictures asked for, and the bytes answered (null: a refusal with [photoCode]). */
+    private val pictures = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
+    @Volatile
+    private var photoBytes: ByteArray? = null
+    @Volatile
+    private var photoCode: String? = "limit_reached"
+
     private val rows = """[
         {"name": "FAX-1", "kind": "Rejection", "opened_at": "2026-12-03 09:15:00", "site": "Site A", "entry": "FAE-9", "employee": "EMP-1", "employee_name": "Worker One",
          "attendance_date": "2026-12-02", "captured_by": "sup@example.com", "rejected_by": "pm@example.com", "rejected_at": "2026-12-03 09:15:00", "rejection_remarks": "Not on site.",
@@ -101,7 +113,7 @@ class ExceptionsScreenTest {
             "captured_by_name" to "Sam", "captured_by_role_word" to "Supervisor", "rejected_by_name" to "Ravi", "rejected_by_role_word" to "Project Manager",
             "revision" to "$revision", "can_review" to "$canReview", "days_open" to "4", "causes" to """["Supervisor", "Process", "Technical", "Other"]""",
             "entry_details" to """{"attendance_status": "Present", "shift": "Day", "check_in_time": "2026-12-02 08:00:00", "location_missing": 1, "has_photo": 1, "verified_by": "eng@example.com"}""",
-            "capture_details" to null,
+            "capture_details" to null, "can_record_day" to "$recordDay",
         ))
         "FAX-2" -> Reply.Answer(200, fields = mapOf(
             "name" to "FAX-2", "kind" to "Supervisor review", "opened_at" to "2026-12-08 06:00:00", "site" to "Site B", "supervisor" to "sup@example.com",
@@ -124,7 +136,10 @@ class ExceptionsScreenTest {
         gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to "FAX-1", "state" to args["state"], "revision" to "2", "request_id" to args["request_id"]))
     }
-    private val server = ServerExceptions(reader, writer, Tracer())
+    private val server = ServerExceptions(reader, writer, Tracer()) { method, args, refused ->
+        pictures += method to args
+        photoBytes ?: null.also { refused(Reply.Answer(429, fields = mapOf("code" to photoCode))) }
+    }
 
     /** Set: the server's answer to a review waits until the test lets it go. */
     @Volatile
@@ -237,8 +252,9 @@ class ExceptionsScreenTest {
         shown("Remarks when rejected: Not on site.")
         shown("Marked: present")
         shown("Recorded without a location")
-        shown("There is a photo. Open it on the web for now.")
-        shown(Exceptions.LINK_ON_COMPUTER)
+        shown(Exceptions.SEE_PHOTO)
+        absent("on the web")
+        shown(Exceptions.LINK_NOT_YET)
         shown("Technical")
         shown("0 of 2,000")
         shown("Save, keep open with your fingerprint")
@@ -250,6 +266,46 @@ class ExceptionsScreenTest {
             compose.waitForIdle()
             shown("Staff Two")
         }
+    }
+
+    /** X15 (R17): the rejected entry's photo opens in the app, in memory; a refusal is said in words, then it opens. */
+    @Test
+    fun thePhotoOfARejectedDayOpensInTheApp() {
+        show(open = "FAX-1")
+        tap(Exceptions.SEE_PHOTO)
+        shown(com.example.erp.core.FaceQueue.PHOTO_LIMIT)
+        val grey = android.graphics.Bitmap.createBitmap(160, 120, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }
+        photoBytes = java.io.ByteArrayOutputStream().also { grey.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        tap(Exceptions.SEE_PHOTO)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("The photo of this day").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf(Exceptions.ENTRY_PHOTO to mapOf("name" to "FAE-9")), pictures.distinct())
+    }
+
+    /** X16 (R18): HR records the worked day with one fingerprint; nothing goes without a status and a reason. */
+    @Test
+    fun hrRecordsTheWorkedDayWithOneFingerprint() {
+        recordDay = true
+        show(open = "FAX-1")
+        absent(Exceptions.LINK_NOT_YET)
+        tap(Exceptions.RECORD_DAY_BUTTON)
+        tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
+        shown("Choose Present or Half day.")
+        tap("Half day")
+        tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
+        shown(Exceptions.DAY_REASON_NEEDED)
+        assertTrue(signed.isEmpty())
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Worked the day; the face was not read")
+        compose.waitForIdle()
+        tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
+        waitSent(1)
+        assertEquals(1, signed.size)
+        val call = sent.single()
+        assertEquals(Exceptions.RECORD_DAY, call.method)
+        assertEquals("Half Day", call.args["status"])
+        assertEquals("Worked the day; the face was not read", call.args["reason"])
+        assertEquals("1", call.args["revision"])
+        assertTrue(call.args["request_id"] != null)
+        shown(Exceptions.DAY_RECORDED)
     }
 
     @Test fun everyLookLight() = walk(Palettes.LIGHT)
@@ -445,7 +501,7 @@ class ExceptionsScreenTest {
         shown("Being reviewed. Opened today")
         shown("You cannot review this one.")
         absent("sup@example.com")
-        absent(Exceptions.LINK_ON_COMPUTER)
+        absent(Exceptions.LINK_NOT_YET)
     }
 
     private val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)

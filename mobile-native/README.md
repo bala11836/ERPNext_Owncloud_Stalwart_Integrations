@@ -504,11 +504,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer is "could not be read", never an empty list); `act` and `add` go through the Saver with one request ID each
   (argument and `X-Request-ID`), kept in memory for Try again after a lost answer, a server failure or `in_progress`,
   so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
-  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R90.
+  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R92.
   A task that needs a file is finished with a photo of the work taken in the app (`ProofCamera.kt`: the rear camera,
   no face check, in memory only, a screen no screenshot shows), sent as `act`'s `photo` with the same request ID; without
   signal the step is kept in the outbox and its photo in its own sealed file (`ProofPhotos.kt`, at most 40 or 80 MB),
-  sent by itself with the same bytes (R90, PP1-PP5); the photo taken is shown on the step's page. "Finished tasks" (in the Team
+  sent by itself with the same bytes (R90, PP1-PP5); the photo taken is shown on the step's page. b112 (R7, R91, R92):
+  beside "Take a photo", "Choose a file" opens the system's file picker (PDF and pictures; no storage permission), the
+  file read into memory (at most about 3 MB, else said) and sent as the same `photo` data URL, signed "with a file";
+  today's server takes pictures only and refuses another file as `bad_value`, said as "The company system takes only
+  pictures (JPEG, PNG or WebP) as proof for now". No task says "finish it on the web" any more. "Finished tasks" (in the Team
   view "Finished in your team") lists `finished`, newest first, 50 at a time with "Show more"; a task opened from it
   goes back to it (R88, R89). Test builds without a server keep
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
@@ -690,8 +694,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `causes`, in its order), "What was done" counted to 2,000 as the server counts, "Save, keep open" and "Close it"
   (asked once more: "A closed exception cannot be opened again."), each signed with the fingerprint and sent once
   (`attendance_exception_review` with `revision` and one request ID; Try again sends the same; `changed`,
-  `not_found`, `exception_closed` read it again). Every refusal code has its sentence. Linking HR's attendance record
-  and the entry's photo stay on a computer for now. From 840 dp: list 40 %, page 60 %. No screenshot; nothing kept.
+  `not_found`, `exception_closed` read it again). Every refusal code has its sentence. b112 (R17, X15): "See the photo"
+  shows the rejected entry's photo (`entry_photo`) or, for a reviewer, the rejected face capture's photo
+  (`attendance_exception_photo`, batch S-D, not on the owner's main yet), in memory only, its refusals in words. b112
+  (R18, X16): with the detail's `can_record_day` (batch S-D, admin setting `exception_record_day_on_phone`), HR's
+  "Record the worked day": Present or Half day, a reason up to 500, one fingerprint, a signed decision
+  (`attendance_exception_record_day`, never kept in the outbox), each refusal in words. From 840 dp: list 40 %, page
+  60 %. No screenshot; nothing kept.
+- **Teams** (`core` `TeamRequests`, `app` `TeamsScreen.kt`; A3, P159): under More (group Work) for who asks for team
+  setups and changes (`sites[].may_request_team`: a site's HR Exec, the HR Head, the admin; core `Access.teams`, R20),
+  only with the server's part. A site's waiting requests by name (`team_requests`), "Ask for a first team" (workers
+  without a team, `unassigned`) and "Change a worker's team" (the site's `team`, with its search); a worker with a
+  waiting request is not offered; the new lead from the site's `supervisors[]`, optional remarks up to 2,000, one
+  fingerprint, `team_request` sent once with its request ID. The approver decides it (Inbox, R8). Path table TR1-TR6.
+- **My team past 500 workers** (b112, R6, T33, T34): with the owner's paging (PR #359, `offset`, `next_offset`) "Show
+  next 500" reads the next page and adds it to the list and its search; an older server shows its first 500 and the
+  count, never "marked on the web desk".
 - **Away-day incidents** (`core` `Presence`, `app` `PresenceScreen.kt`; P173): each row and its page show the
   person's name (`employee_name`) and the site's label (`site_label`) when the server sends them, else the Employee
   ID and the site. A decision's reason needs five visible characters (spaces, zero-width and control characters do

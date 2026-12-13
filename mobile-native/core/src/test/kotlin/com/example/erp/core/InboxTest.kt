@@ -147,7 +147,7 @@ class ApprovalsTest {
 
     @Test
     fun w3_everyOtherKindIsShownAndOpensOnTheWeb() {
-        for (other in listOf(item(doctype = "Payment Entry", about = About.PAYMENT), item(doctype = "Leave Application", about = About.LEAVE), item("verify", Approvals.EXCEPTION), item("returned"), item(doctype = "Team Task", about = About.TASK))) {
+        for (other in listOf(item(doctype = "Payment Entry", about = About.PAYMENT), item(doctype = "Leave Application", about = About.LEAVE), item("verify", Approvals.EXCEPTION), item(doctype = "Team Task", about = About.TASK))) {
             assertFalse(other.doctype, Approvals.opensHere(other))
             // Walk R1: in plain words what it is, never the record's name.
             val why = Approvals.notHere(other, null)!!
@@ -157,8 +157,9 @@ class ApprovalsTest {
         assertEquals("The app cannot open an attendance exception yet. Open it on the web.", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
         assertEquals("The app cannot open this kind of approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
         // An entry returned before 1 Dec (the owner 4.7): its maker may still correct it, on the web; no record name.
-        assertEquals("Returned: correct it", Approvals.heading(item("returned")))
-        assertEquals("This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web.", Approvals.notHere(item("returned"), null))
+        assertEquals("Returned before 1 December", Approvals.heading(item("returned")))
+        assertEquals(Approvals.OLD_RETURNED, Approvals.notHere(item("returned"), null))
+        assertFalse(Approvals.OLD_RETURNED.contains("web"))
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
         assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))

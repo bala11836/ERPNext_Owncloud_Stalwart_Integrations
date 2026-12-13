@@ -164,6 +164,10 @@ import java.util.Locale
  * | T29 | any site, whatever its `face_on`         | face-only: T24-T26 apply everywhere (MD, 1 Dec)                       |
  * | T32 | the server's face check is not running   | `engine_off`: said plainly; nothing counted, nothing marked here      |
  * |     | (`engine_off`, `engine_failed`)          |                                                                       |
+ * | T33 | over 500 workers, a server with paging   | R6 (owner PR #359): `next_offset` a number: "Show next 500" reads the |
+ * |     | (`offset`, `next_offset`)                | page there and adds it (each worker once); null: the last page        |
+ * | T34 | over 500, an older server (no            | as before: the first 500 and the count, nothing more to read; a       |
+ * |     | `next_offset`); a damaged `next_offset`  | `next_offset` that is not a number past the offset: unreadable        |
  * | O23 | a PM's own check-out away from the site  | accepted: "Checked out. Waiting for HR to confirm (you were outside   |
  * |     | (`hr_confirmation_required`)             | the site)."; without a location: "No location was recorded."          |
  */
@@ -461,8 +465,8 @@ data class TeamWorker(
     val mayAskReregistration: Boolean? = null,
 )
 
-/** The answer of `team` for one site and shift. */
-data class TeamSheet(val workers: List<TeamWorker>, val total: Int, val truncated: Boolean, val attendanceDate: LocalDate?, val missing: Int)
+/** The answer of `team` for one site and shift. [nextOffset] (T33): where the next page starts; null: none, or an older server (T34). */
+data class TeamSheet(val workers: List<TeamWorker>, val total: Int, val truncated: Boolean, val attendanceDate: LocalDate?, val missing: Int, val nextOffset: Int? = null)
 
 /** One of `my_records`: an entry the person captured. */
 data class SentRecord(val name: String, val employee: String, val employeeName: String, val site: String, val shift: String?, val attendanceDate: LocalDate, val state: String, val reviewRemarks: String? = null)
@@ -788,8 +792,26 @@ object Attendance {
                 mayAskReregistration = if ("may_ask_reregistration" in it) it.yes("may_ask_reregistration") else null,
             )
         } ?: return null
-        // Natural order (walk R13): fake-staff2 before fake-staff10; the server sends text order.
-        return TeamSheet(workers.sortedWith { a, b -> natural(a.employeeName, b.employeeName).takeIf { it != 0 } ?: a.employee.compareTo(b.employee) }, answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null)
+        // T33, T34: a page past this one only where the server says where it starts (null or absent: none).
+        val next = if (answer["next_offset"] == null) null else answer.number("next_offset")?.takeIf { it % 1.0 == 0.0 && it > (answer.number("offset") ?: 0.0) }?.toInt() ?: return null
+        return TeamSheet(byName(workers), answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null, next)
+    }
+
+    // Natural order (walk R13): fake-staff2 before fake-staff10; the server sends text order.
+    private fun byName(workers: List<TeamWorker>) = workers.sortedWith { a, b -> natural(a.employeeName, b.employeeName).takeIf { it != 0 } ?: a.employee.compareTo(b.employee) }
+
+    /** T33: `team`'s arguments; [offset] only past the first page (an older server takes it and ignores it). */
+    fun teamArgs(site: String, shift: String, offset: Int = 0): Map<String, String?> =
+        mapOf("site" to site, "shift" to shift) + (if (offset > 0) mapOf("offset" to offset.toString()) else emptyMap())
+
+    /**
+     * T33: the next page added to what is shown, each worker once; the counts and where the page after starts are the
+     * newest page's. A page of another day (the shift moved on between the two reads) is not added: [shown] stays.
+     */
+    fun morePages(shown: TeamSheet, next: TeamSheet): TeamSheet {
+        if (next.attendanceDate != shown.attendanceDate) return shown
+        val have = shown.workers.mapTo(HashSet()) { it.employee }
+        return next.copy(workers = byName(shown.workers + next.workers.filter { it.employee !in have }))
     }
 
     /** `my_records`. */

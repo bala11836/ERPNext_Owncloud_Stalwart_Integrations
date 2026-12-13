@@ -1078,7 +1078,7 @@ class ServerInboxTest {
         shown("Attendance to verify")
         tapSignal(signal("returned", back, "needs" to "decide", "about" to "attendance"))
         waitFor(Approvals.RETURNED_HEADING)
-        shown("correct it on the web")
+        shown("HR closes these old entries")
         shown("Open it on the web")
         phoneBack()
         tapSignal(signal("reminder", null, "count" to "3", "oldest_hours" to "8"))

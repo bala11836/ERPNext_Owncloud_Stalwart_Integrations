@@ -136,8 +136,13 @@ class ServerApprovalsTest {
             "columns" to listOf(mapOf("field" to "item_name", "label" to "Item Name", "type" to "Data"), mapOf("field" to "rate", "label" to "Rate", "type" to "Currency"),
                 mapOf("field" to "amount", "label" to "Amount", "type" to "Currency")),
             "rows" to listOf(mapOf("item_name" to "Cement 50 kg", "rate" to "1500.50", "amount" to "150050.00"))))).toString(),
-        "attachments" to org.json.JSONArray(attachments.map { (file, bytes) -> mapOf("name" to file, "file_name" to file, "file_url" to "/private/files/$file", "size" to bytes.size, "private" to true) }).toString(),
+        "attachments" to org.json.JSONArray(attachments.map { (file, bytes) -> mapOf("name" to file, "file_name" to file, "file_url" to "/private/files/$file", "size" to bytes.size, "private" to true) } +
+            listOfNotNull(bigFile?.let { mapOf("name" to "plan.pdf", "file_name" to "plan.pdf", "file_url" to "/private/files/plan.pdf", "size" to it, "private" to true) })).toString(),
     )
+
+    /** Set: one more attachment, "plan.pdf", of this size (not fetched in these tests). */
+    @Volatile
+    private var bigFile: Int? = null
 
     /** Set: `approval_document`'s answer for every document. */
     @Volatile
@@ -442,6 +447,59 @@ class ServerApprovalsTest {
         tap("Show the whole document")
         waitFor(ApprovalDocument.TOO_LARGE)
         absent("Try again")
+    }
+
+    /** The document page alone, as an approval opens it; [metered]: the phone is on mobile data. */
+    private fun showDocument(metered: Boolean = false) {
+        InboxIds.clear()
+        val server = ServerApprovals(reader, writer, Tracer(), fetcher)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                DocumentPage(server, "Payment Entry", "DOC-payment", "Payment to approve", { what, done -> signed += what; done(true, null) }, onBack = {}, metered = { metered })
+            }
+        }
+    }
+
+    /** R11, D7 (DF19, Opus recheck): a large attachment on mobile data is asked about first; Cancel fetches nothing. */
+    @Test
+    fun r11_aLargeAttachmentOnMobileDataIsAskedAboutFirst() {
+        bigFile = 21_000_000
+        showDocument(metered = true)
+        tap("Open plan.pdf · 21.0 MB")
+        waitFor(com.example.erp.core.DriveFiles.dataQuestion(21_000_000))
+        tap("Cancel")
+        compose.waitForIdle()
+        absent(com.example.erp.core.DriveFiles.dataQuestion(21_000_000))
+        assertTrue(fetched.isEmpty())
+        // A small one is not asked about, even on mobile data.
+        tap("Open bill.png · " + com.example.erp.core.DriveFiles.size(png.size.toLong()))
+        waitFor("Close")
+        assertEquals(1, fetched.size)
+    }
+
+    /** R15, SD13 (Opus recheck): reopened while the outbox keeps its signed corrected copy: said so, no form, no Try again. */
+    @Test
+    fun r15_aCorrectedCopyTheOutboxKeepsIsSaidWithoutAForm() {
+        docstatus = 2
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(ApprovalDocument.AMEND, mapOf("doctype" to "Payment Entry", "name" to "DOC-payment", "version" to version, "reason" to "wrong rate", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            showDocument()
+            waitFor("Now: Cancelled")
+            shown(ApprovalDocument.KEPT)
+            absent("Make a corrected copy with your fingerprint")
+            absent("Try again")
+            // The outbox finished it while the page is open: read again, the kept line gone, nothing stale.
+            val before = read.count { it.method == ApprovalDocument.READ }
+            box.forget()
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(ApprovalDocument.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
+        } finally {
+            box.forget()
+            Session.lock()
+        }
     }
 
     /** R11, D6: a document the person may not read, or that cannot be read, is said, with Try again where it helps. */

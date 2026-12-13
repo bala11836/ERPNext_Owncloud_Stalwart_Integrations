@@ -107,6 +107,9 @@ class ApprovalDocumentTest {
         assertTrue(ApprovalDocument.moneyMissing(noCurrency))
         assertFalse(ApprovalDocument.amendable(noCurrency))
         assertEquals("2.50", ApprovalDocument.amountLine(read("currency" to null, "money" to false, "amount" to "2.50")))
+        // A currency of only hidden characters is a missing one.
+        assertEquals(ApprovalDocument.CURRENCY_MISSING, ApprovalDocument.amountLine(read("currency" to "\u200B")))
+        assertEquals("1.00 (currency not sent)", read("fields" to listOf(field("x", "X", "Currency", "1.00") + ("currency" to "\u202E"))).lines.single().value)
     }
 
     @Test
@@ -240,5 +243,6 @@ class ApprovalDocumentTest {
         assertFalse(ApprovalDocument.said(result(Outcome.NOT_SIGNED_IN, "x"), null, null).keepId)
         val kept = ApprovalDocument.said(SaveResult(Outcome.NO_CONNECTION, "Kept; it sends by itself.", Trace("t", "a", 0L, emptyList()), kept = true), null, null)
         assertTrue(kept.kept)
+        assertEquals(ApprovalDocument.KEPT, kept.sentence)
     }
 }

@@ -97,6 +97,9 @@ object ApprovalDocument {
     const val MORE_LINES = "This table has more lines than the company system sends to the phone at once (up to 500). Only those are shown."
     const val AMOUNT_MISSING = "The company system did not send this document's amount to you. Ask your admin to let your role read the amount."
     const val REASON_SHORT = "Write why, in at least 5 characters."
+
+    /** D10, SD6: a signed corrected copy the outbox keeps and sends by itself. */
+    const val KEPT = "Corrected copy saved on the phone. It will send by itself."
     const val CURRENCY_MISSING = "Currency not sent: the company system did not send the currency of this amount to you."
     const val TOO_LARGE = "This document is too large for the phone to read at once. Ask the sender to split it, or ask your admin."
     const val FILE_TOO_BIG = "This file is larger than 25 MB, so it does not open on the phone."
@@ -159,7 +162,7 @@ object ApprovalDocument {
         if (answer["doctype"] != doctype || answer["name"] != name) throw Damaged()
         val amount = answer.string("amount")?.let { if (DECIMAL.matches(it)) BigDecimal(it) else throw Damaged() }
         val lines = list(answer["fields"]).mapNotNull { f ->
-            line(f.must("label"), f.string("type"), f["value"], if (f.containsKey("currency")) Code(f.string("currency")) else null, yes(f["truncated"]))
+            line(f.must("label"), f.string("type"), f["value"], if (f.containsKey("currency")) Code(code(f.string("currency"))) else null, yes(f["truncated"]))
         }
         val tables = list(answer["tables"]).map { t ->
             val columns = list(t["columns"]).map { c -> Column(c.must("field"), c.must("label"), c.string("type")) }
@@ -173,12 +176,15 @@ object ApprovalDocument {
         WholeDocument(
             doctype, name, answer.string("title")?.let(Inbox::short), answer.string("state")?.let(Inbox::short),
             whole(answer["docstatus"])?.toInt()?.takeIf { it in 0..2 } ?: throw Damaged(), answer.must("version"),
-            amount, answer.string("currency"), yes(answer["money"]), answer.string("amended_from")?.let(Inbox::short),
+            amount, code(answer.string("currency")), yes(answer["money"]), answer.string("amended_from")?.let(Inbox::short),
             lines, tables, files(answer["attachments"]) ?: throw Damaged(),
         )
     } catch (e: Damaged) {
         null
     }
+
+    /** D3b, D4: a currency that is only hidden characters is a missing one, never an empty code. */
+    private fun code(text: String?): String? = text?.let(Inbox::short)?.ifEmpty { null }
 
     private class Column(val field: String, val label: String, val type: String?)
 
@@ -188,7 +194,7 @@ object ApprovalDocument {
     private fun row(map: Map<*, *>, columns: List<Column>, index: Int, currencies: Map<*, *>?, cut: Set<Pair<Int, String>>): DocRow {
         val named = ROW_NAMES.firstOrNull { text(map[it]) != null }
         val lines = columns.filter { it.field != named }.mapNotNull { c ->
-            line(c.label, c.type, map[c.field], currencies?.let { Code(it.string(c.field)) }, (index to c.field) in cut)
+            line(c.label, c.type, map[c.field], currencies?.let { Code(code(it.string(c.field))) }, (index to c.field) in cut)
         }
         return DocRow(named?.let { text(map[it]) }?.let { if ((index to named) in cut) "$it $SHORTENED" else it } ?: "Line ${index + 1}", lines)
     }
@@ -310,7 +316,7 @@ object ApprovalDocument {
 
     /** D10: the answer to an amendment, for the person. [amended]: an `already_amended` refusal's new draft. */
     fun said(result: SaveResult, code: String?, amended: String?): Said = when {
-        result.kept -> Said(result.sentence, false, keepId = true, kept = true)
+        result.kept -> Said(KEPT, false, keepId = true, kept = true)
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY ->
             result.fields.takeIf { it["code"] == "done" }?.get("name")
                 ?.let { Said("Done: the corrected copy ${Inbox.short(it)} is made as a draft. The sender checks it and sends it for approval again.", true) }

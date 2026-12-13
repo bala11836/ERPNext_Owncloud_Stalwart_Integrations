@@ -39,7 +39,6 @@ import com.example.erp.core.DriveView
 import com.example.erp.core.Inbox
 import com.example.erp.core.Jmap
 import com.example.erp.core.Said
-import com.example.erp.core.SignedDecision
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +108,8 @@ internal fun DocumentPage(
     DisposableEffect(Unit) { onDispose { here.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!sending) onBack() }
     val held = heldDecision(setOf(ApprovalDocument.AMEND), name)
-    WhenHeldEnds(held) { again++ }
+    // Once the outbox finished it, the page is read again and nothing said before stays (as ExceptionsScreen).
+    WhenHeldEnds(held) { said = null; again++ }
     var askingFile by remember { mutableStateOf<DocFile?>(null) }
     BackHandler(onBack = back)
     LaunchedEffect(again) {
@@ -194,7 +194,7 @@ internal fun DocumentPage(
             TopBar(onBack = back)
             Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Text("The whole document, as the company system shows it to you. Reference: ${Inbox.short(name)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-            said?.let { (amendment, words) ->
+            said?.takeIf { !(held && it.second.kept) }?.let { (amendment, words) ->
                 if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
                 if (words.keepId && !words.kept && !sending) MainButton("Try again", { said = null; amend(amendment, "Try again: make a corrected copy of ${Inbox.short(amendment.name)}. Reason: ${Inbox.short(amendment.reason)}") })
             }
@@ -231,7 +231,7 @@ internal fun DocumentPage(
                     fileNote?.let { Notice(StatusKind.WARN, it) }
                     // D9: a cancelled document gets a corrected copy, with a reason and the fingerprint.
                     // SD6: an amendment kept with its signature sends by itself (up to 24 h, same ID and header): said, no form again.
-                    if (held) Notice(StatusKind.WAIT, SignedDecision.KEPT)
+                    if (held) Notice(StatusKind.WAIT, ApprovalDocument.KEPT)
                     val waiting = said?.second?.keepId == true || held
                     if (ApprovalDocument.amendable(doc) && said?.second?.done != true && !waiting) {
                         Text("Make a corrected copy", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = Look.Ink)

@@ -190,7 +190,7 @@ object OtherApprovals {
         return OtherItem(
             map.must("doctype"), map.must("name"), map.text("path"), About.of(code), code, map.must("title"), map.text("state"), map.must("version"),
             person(map["sent_by"]), map.text("since")?.let { Attendance.time(it) ?: throw Damaged() },
-            map.text("amount")?.let(Money::parse), map.text("currency"), map["money"]?.let { map.yes("money") },
+            map.text("amount")?.let(Money::parse), map.text("currency")?.let(Inbox::short)?.ifEmpty { null }, map["money"]?.let { map.yes("money") },
             actions, map.yes("own"), others, map.text("mark")?.also { if (!MARK.matches(it)) throw Damaged() },
         )
     }
@@ -228,7 +228,7 @@ object OtherApprovals {
     /** P6, R13: a money document by the server's word (`money`) or the app's own fail-closed list. */
     fun isMoney(item: OtherItem): Boolean = item.money == true || item.doctype in WITH_AMOUNT || (item.about in MONEY && item.doctype != NO_AMOUNT)
 
-    /** P6b: a money document's amount came without its currency (the server leaves it out when the person may not read it). */
+    /** P6b: a money document's amount came without its currency (or one that is only hidden characters, read as none) (the server leaves it out when the person may not read it). */
     fun currencyMissing(item: OtherItem): Boolean = item.amount != null && item.currency == null && isMoney(item)
 
     /** P6. */

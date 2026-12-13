@@ -28,6 +28,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -587,6 +588,71 @@ class OutboxStoreTest {
         }
         // A leave item never goes with the send-only token (no late signature kind for leave).
         store().waiting.single().let { assertFalse(BackgroundSend.may(it, it.user)) }
+    }
+
+    private val dec2 = LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 2))
+
+    /** Opus recheck (MD 9 Dec): an app stopped mid-send: at the next start the sealed request goes by itself, same ID. */
+    @Test
+    fun c51_anAppStoppedMidSendSendsTheSameRequestByItself() {
+        store().keepClock(-3)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        val first = ServerHr(Server(), dying, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
+        assertThrows(AssertionError::class.java) { first.ask(dec2, "req-0000000000000013", "EMP-A") }
+        assertTrue("sealed before it left", sealed!!.contains("req-0000000000000013"))
+        assertTrue(store().waiting.isEmpty())
+        // The next start: no tap, no screen.
+        val again = ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 + 60_000 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
+        assertTrue(again.adoptUnsent())
+        assertNull("the sealed copy goes", sealed)
+        val kept = store().waiting.single()
+        assertTrue("it may have arrived: asked first", kept.tried)
+        assertEquals(T0, kept.madeAt)
+        assertEquals(7 * Outbox.ONE_DAY_MS, kept.limitMs)
+        val payload = org.json.JSONObject(kept.args["payload"]!!)
+        assertEquals("req-0000000000000013", payload.getString("request_id"))
+        assertEquals(Outbox.lateFields(T0, java.time.ZoneId.systemDefault(), -3)["made_at"], payload.getString("made_at"))
+        val back = Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9", "status" to "Open")))
+        flush(store(), back)
+        assertEquals(listOf(Requests.STATUS, MyHr.APPLY), back.calls.map { it.first })
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** Opus recheck: `in_progress` is kept and asked again by itself, as the outbox does; asked again: the sealed copy goes. */
+    @Test
+    fun c51_inProgressIsKeptAndTheSealedCopyGoes() {
+        store().keepClock(0)
+        var sealed: String? = null
+        val busy = Server(MyHr.APPLY to Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true))
+        val hr = ServerHr(Server(), busy, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, "req-0000000000000014", "EMP-A"))
+        assertNull(sealed)
+        assertEquals(1, store().waiting.size)
+        sealed = "left over"
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, "req-0000000000000014", "EMP-A"))
+        assertNull("kept already: the sealed copy goes too", sealed)
+    }
+
+    /** Opus recheck: a request that could not be sealed first (locked, storage full) is never sent. */
+    @Test
+    fun c51_notSealedIsNotSent() {
+        store().keepClock(0)
+        val server = Server(MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9")))
+        val hr = ServerHr(Server(), server, Tracer(), store(), clock = { T0 }, saveDraft = { false })
+        assertEquals(LeaveAnswer(false, ServerHr.NOT_SEALED), hr.ask(dec2, "req-0000000000000015", "EMP-A"))
+        assertEquals(0, server.count(MyHr.APPLY))
+    }
+
+    /** Opus recheck: Frappe's own 404 and 409 (`exc_type`) are final for a kept leave request. */
+    @Test
+    fun c51_frappesOwn404And409AreFinal() {
+        for ((n, status) in listOf(16 to 404, 17 to 409)) {
+            store().keepClock(0)
+            ServerHr(Server(), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 }).ask(dec2, "req-00000000000000$n", "EMP-A")
+            flush(store(), Server(Requests.STATUS to notReceived, MyHr.APPLY to Reply.Answer(status, "Leave Application LA-1 not found", frappe = true)))
+            assertTrue("$status", store().waiting.isEmpty())
+        }
     }
 
     /** b97: the late document says exactly what the late copy sends, as the owner's `signed_content` reads it. */

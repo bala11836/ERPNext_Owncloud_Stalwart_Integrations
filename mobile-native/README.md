@@ -560,7 +560,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer is kept in the outbox as a late save (`made_at`, `clock_offset_s` inside `payload`;
   core Outbox C51, C52) and sent by itself, done once; without a server time it is Try again under the same ID. Each
   refusal code has plain words (the work-from-home ones too); Frappe HR's own refusals are shown in its words. A kept
-  request is cleared only by a code the server named or a refusal in Frappe's own frame (a 403 or 417 with `exc_type`
+  request is cleared only by a code the server named or a refusal in Frappe's own frame (a 403, 404, 409 or 417 with `exc_type`
   or `_server_messages`); a gateway's page, a proxy's refusal or a code-less conflict keeps it. Approved leave: "Approved leave can
   only be cancelled by your leave approver or HR." `leave_apply` off: "Leave requests in the app are switched off by
   your company. Ask HR." (R2). No sentence points to the web. Not yet tried against the test site (P237 not merged).

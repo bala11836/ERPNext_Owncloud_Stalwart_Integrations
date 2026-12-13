@@ -473,8 +473,8 @@ object Outbox {
         // b90 (Opus): `save_capture` refuses most rules with a plain message and no code (a 417 or a 403 from
         // `service.capture`): final, told in the server's words, never tried again.
         // Leave (C51, C52): Frappe HR's own refusals (balance, overlap, blocked days) carry no code: final, in its words.
-        // b110 (Opus): only a refusal in Frappe's own frame ([framed]: a 403 or 417 with `exc_type` or
-        // `_server_messages`); a gateway's page, a proxy's 400/408/413 or a code-less 409 keeps the item.
+        // b110 (Opus): only a refusal in Frappe's own frame ([framed]: a 403, 404, 409 or 417 with `exc_type` or
+        // `_server_messages`); a gateway's page, a proxy's 400/408/413 or a code-less 409 outside that frame keeps the item.
         if (code == null) return framed && (method == Attendance.SAVE_CAPTURE || method == MyHr.APPLY || method == MyHr.CANCEL)
         if (code in PASSING) return false
         // SD6: a decision refused with a code the server named is refused for good (the server rolled it back).

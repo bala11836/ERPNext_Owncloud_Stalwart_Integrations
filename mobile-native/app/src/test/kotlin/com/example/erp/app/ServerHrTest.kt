@@ -372,6 +372,16 @@ class ServerHrTest {
 
     @Test @Config(qualifiers = "w1100dp-h800dp") fun asksForLeaveOnATablet() = asksForLeaveOnce(Palettes.LIGHT)
 
+    /** A newer server without the leave calls: Frappe's "Failed to get method" is told as the off sentence, never raw. */
+    @Test
+    fun aServerWithoutTheCallSaysLeaveIsOff() {
+        replies[LeaveSend.APPLY] = Reply.Answer(417, "Failed to get method for command erpnext_drive_integrations.custom_hr.api.leave_apply with No module", frappe = true)
+        show(settings = applyOn)
+        fillAndSend()
+        shown(LEAVE_OFF)
+        absent("Failed to get method")
+    }
+
     @Test
     fun workFromHomeRefusalHasPlainWords() {
         replies[LeaveSend.APPLY] = Reply.Answer(417, "Not for supervisors.", mapOf("code" to "wfh_not_for_supervisors"), frappe = true)

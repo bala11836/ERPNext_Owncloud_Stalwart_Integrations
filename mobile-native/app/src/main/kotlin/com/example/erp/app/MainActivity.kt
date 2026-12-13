@@ -199,7 +199,8 @@ class MainActivity : FragmentActivity() {
     private fun sendWaiting(wait: Boolean = false) {
         if (!Session.isOpen) return
         val made = account.signInNumber
-        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }
+        // b110: a leave request sealed before an app stop joins the outbox first (MD 9 Dec: sent by itself).
+        work { serverHr.adoptUnsent(); outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }
     }
 
     /**

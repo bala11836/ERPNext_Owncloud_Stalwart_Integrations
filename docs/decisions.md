@@ -9356,12 +9356,18 @@ check themselves in keep their existing workflows.
   - People: `admin_users` (read), `admin_role_set` (one role, add or remove) and `admin_user_enable` (off or on;
     off ends the person's sessions here). Roles only from a new owner-only setting `phone_admin_roles` (Phone App
     Settings; default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User, HR
-    Manager; System Manager only if the owner adds it; Administrator, Guest, All and Desk User never). Never one's own
-    account, never Administrator or Guest, never the last enabled admin (`last_admin`). An account whose role profile
-    undoes the change is refused (`role_profile`), not reported done.
+    Manager; System Manager only if the owner adds it; Administrator, Guest, All and Desk User never; disabled roles
+    never; desk users only). Never one's own account, never Administrator or Guest, an owner's account only by the
+    owner; names matched as stored, in any case. Never the last admin (`last_admin`), counted as `person_block` does
+    (another enabled admin with an enrolled phone key) and read with locks, so two admins switching each other off at
+    once are taken in turn; Administrator stays the fallback on the server. An account whose role profile undoes the
+    change is refused (`role_profile`), not reported done. Switching an account off ends its sessions here but not
+    its sign-in service account (mail and files still work); `person_block` cuts a person off completely.
   - Settings: `admin_settings` (read every documented key of seven pages: app, face, signup, approvals, exceptions,
     crash, notifications) and `admin_setting_set` (one key). The page's own `validate` decides, as on the Desk; a
-    security key is refused `owner_only` first for anyone but the owner. Tables and integration pages stay on the Desk.
+    security key is refused `owner_only` first, by name, for anyone but the owner; on the phone also who reviews and
+    when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`) until the owner decides otherwise.
+    Tables and integration pages stay on the Desk.
   - Site setup: `save_site` and `create_shifts` take the key phone's path when called from it; the computer's path is
     unchanged. `setup_options` is a read and works the same.
   - Every change: the admin (System Manager) on the key phone, after the day's check-in, signed by the phone key

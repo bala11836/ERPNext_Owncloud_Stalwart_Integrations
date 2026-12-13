@@ -16,7 +16,8 @@ signature over the request, `X-Signed-Decision`), the admin, a reason (5 to 1,00
   path is unchanged (`api.py`).
 
 Refusals: `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `role_not_allowed`,
-`role_profile`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, and those of every approval
+`role_profile`, `not_desk_user`, `signin_service_error` (the last-admin check could not read the sign-in service),
+`page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, and those of every approval
 (`no_check_in`, `away_today`, `key_suspended`, `signature_*`).
 """
 import frappe
@@ -83,8 +84,8 @@ def users(search=None):
     actor = require_admin()
     filters = {'user_type': 'System User', 'name': ['not in', list(PROTECTED_USERS)]}
     or_filters = None
-    text = str(search or '').strip()[:100]
-    if text:
+    text = str(search or '').strip()[:100].replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    if text:  # the person's text is matched literally: % and _ are no wildcards
         or_filters = {'name': ['like', f'%{text}%'], 'full_name': ['like', f'%{text}%']}
     rows = frappe.get_all('User', filters=filters, or_filters=or_filters, fields=['name', 'full_name', 'enabled'],
                           order_by='full_name asc', limit=LIST_CAP)
@@ -102,21 +103,38 @@ def users(search=None):
             'assignable': [r for r in allowed_roles() if r in existing]}
 
 
+def _same(a, b):
+    return str(a or '').casefold() == str(b or '').casefold()
+
+
 def _target(user, actor):
-    user = str(user or '').strip()
-    if user in PROTECTED_USERS:
+    """The account as stored (the database matches names in any case, so `HR@X` is `hr@x`); every check below runs
+    on the stored name, compared in any case."""
+    from erpnext_drive_integrations.custom_hr import access
+    sent = str(user or '').strip()
+    if any(_same(sent, p) for p in PROTECTED_USERS):
         _refuse(_('This account is never changed from the phone.'), 'not_allowed', frappe.PermissionError)
-    if not user or not frappe.db.exists('User', user):
+    user = sent and frappe.db.get_value('User', {'name': sent}, 'name')
+    if not user:
         _refuse(_('There is no such person.'), 'not_found', frappe.DoesNotExistError)
-    if user == actor:
+    if any(_same(user, p) for p in PROTECTED_USERS):
+        _refuse(_('This account is never changed from the phone.'), 'not_allowed', frappe.PermissionError)
+    if _same(user, actor):
         _refuse(_('Another admin changes your own account.'), 'own_request')
+    # OWNER-AGENT: the owner's own accounts (site config `custom_hr_owners`) are changed only by the owner.
+    owners = frappe.conf.get(access.OWNERS_KEY) or []
+    if any(isinstance(e, dict) and _same(e.get('user'), user) for e in owners if isinstance(owners, (list, tuple))) \
+            and not access.is_owner(actor):
+        _refuse(_('This is the owner\'s account: only the owner changes it.'), 'owner_only', frappe.PermissionError)
     return user
 
 
 def _another_admin(target):
-    """Whether an enabled admin other than `target` (and the user Administrator) is left."""
-    names = frappe.get_all('Has Role', filters={'role': 'System Manager', 'parenttype': 'User'}, pluck='parent')
-    return any(frappe.db.get_value('User', n, 'enabled') for n in set(names) - {target, 'Administrator'})
+    """Whether another enabled admin with an enrolled phone key is left, as `person_block` counts (the user
+    Administrator never counts; it stays the fallback on the server). Read with locks, so two admins switching each
+    other off at the same moment are taken one after the other and the second is refused."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    return admin_tools._other_enrolled_admin(target, lock=True)
 
 
 def set_role(user, role, action, reason):
@@ -129,13 +147,16 @@ def set_role(user, role, action, reason):
     role = str(role or '').strip()
     if action not in ('add', 'remove'):
         _refuse(_('Say add or remove.'), 'action_invalid')
-    if role not in allowed_roles() or not frappe.db.exists('Role', role):
+    if role not in allowed_roles() or not frappe.db.exists('Role', role) or frappe.db.get_value('Role', role, 'disabled'):
         _refuse(_('This role cannot be given or taken on the phone.'), 'role_not_allowed', frappe.PermissionError)
     doc = frappe.get_doc('User', user)
+    if doc.get('user_type') != 'System User':
+        # OWNER-AGENT: allow website (portal) users here if their roles should be changed on the phone too.
+        _refuse(_('Roles are changed on the phone for desk users only.'), 'not_desk_user')
     held = {r.role for r in doc.get('roles') or []}
     if (role in held) == (action == 'add'):
         return {'code': 'nothing_to_do', 'user': user, 'role': role, 'action': action, 'roles': sorted(held)}
-    if action == 'remove' and role == 'System Manager' and doc.enabled and not _another_admin(user):
+    if action == 'remove' and role == 'System Manager' and not _another_admin(user):
         _refuse(_('This is the last admin. Taking the role would leave nobody to manage the system.'), 'last_admin')
     if action == 'add':
         doc.append('roles', {'role': role})
@@ -154,7 +175,8 @@ def set_role(user, role, action, reason):
 def set_enabled(user, enabled, reason):
     """Switch an account off (`enabled` 0) or on (1). Off also ends every session of the person here, with their app
     tokens. Answers `code` (`done` or `nothing_to_do`), `user`, `enabled`.
-    OWNER-AGENT: the sign-in service's account is not switched off here (use `person_block` for a lost phone)."""
+    The sign-in service's account is not switched off: mail and files still work there; `person_block` cuts the
+    person off completely. OWNER-AGENT: switch it off at the sign-in service here too, if wanted."""
     presence.guard('approve')
     actor = require_admin()
     user = _target(user, actor)
@@ -196,7 +218,7 @@ def pages():
     notices += [(k, k.replace('_', ' ').capitalize(), getattr(timing, k), f'{low} to {high}')
                 for k, (low, high) in notice_rules.LIMITS.items()]
     notices += [(k, k.replace('_', ' ').capitalize(), d, f'{low} to {high}') for k, (d, low, high) in mail_rules.LIMITS.items()]
-    return {
+    found = {
         'app': (app_settings.DOCTYPE, [(s.key, s.label, s.default, s.range_text()) for s in app_settings.SETTINGS],
                 app_settings.OWNER_ONLY),
         'face': (face_settings.DOCTYPE, [(s.key, s.label, s.default, f'{s.low} to {s.high}')
@@ -212,6 +234,16 @@ def pages():
                                                  for s in crash_rules.SETTINGS], ()),
         'notifications': ('Notification Service Settings', notices, ()),
     }
+    # Who reviews and when, changed from the phone by the owner only until the owner decides otherwise (on the Desk
+    # the admin still changes them). OWNER-AGENT: drop a key here to let the admin change it on the phone.
+    for name, keys in PHONE_OWNER_ONLY.items():
+        doctype, items, owner_only = found[name]
+        found[name] = (doctype, items, tuple(owner_only) + keys)
+    return found
+
+
+PHONE_OWNER_ONLY = {'exceptions': ('no_location_review_count', 'reminder_days'),
+                    'approvals': ('away_check_in_approver',)}
 
 
 def _plain(value):
@@ -268,9 +300,8 @@ def change_setting(page, key, value, reason):
     doc.set(key, value)
     try:
         doc.save()
-    except frappe.PermissionError as error:
-        _refuse(str(error) or _('Not allowed.'), 'owner_only' if 'owner' in str(error) else 'not_allowed',
-                frappe.PermissionError)
+    except frappe.PermissionError as error:  # owner-only keys were refused above, by name
+        _refuse(str(error) or _('Not allowed.'), 'not_allowed', frappe.PermissionError)
     except frappe.ValidationError as error:
         _refuse(str(error), 'setting_invalid')
     after = _plain(doc.get(key))

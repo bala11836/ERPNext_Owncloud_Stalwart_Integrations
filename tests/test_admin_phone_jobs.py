@@ -16,7 +16,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402  (the fake site; imported as a module so its tests run once, there)
 
-from erpnext_drive_integrations.custom_hr import access, admin_phone, app_settings, face_settings, presence  # noqa: E402
+from erpnext_drive_integrations.custom_hr import (  # noqa: E402
+    access, admin_phone, app_settings, face_settings, presence, signin_service)
 
 fake = gates.fake
 Bag = gates.Bag
@@ -25,8 +26,8 @@ REASON = 'new project manager for the site'
 
 
 class UserDoc:
-    def __init__(self, name, roles, enabled=1, profile=False):
-        self.name, self.enabled, self.profile = name, enabled, profile
+    def __init__(self, name, roles, enabled=1, profile=False, user_type='System User'):
+        self.name, self.enabled, self.profile, self.user_type = name, enabled, profile, user_type
         self.roles = [Bag(role=r) for r in roles]
         self.saved = 0
 
@@ -68,6 +69,9 @@ class Jobs(gates.Site):
                       PERSON: UserDoc(PERSON, ['Employee', 'Field Supervisor'])}
         self.allowed = list(app_settings.BY_KEY['phone_admin_roles'].default)
         self.owner = False
+        self.enrolled = {ADMIN, ADMIN2}
+        self.disabled_roles = set()
+        self.sql = []
         self.page = SettingsDoc({'lock_misses': 5, 'remind_hours': 2})
         patches = [
             mock.patch.object(fake, 'get_doc', side_effect=self.get_doc),
@@ -82,6 +86,8 @@ class Jobs(gates.Site):
             mock.patch.object(app_settings, 'value', side_effect=lambda key: {'phone_admin_roles': self.allowed}[key]),
             mock.patch.object(access, 'is_owner', side_effect=lambda user=None: self.owner),
             mock.patch.object(presence, 'end_all_sessions', side_effect=self.ended.append),
+            mock.patch.object(fake.db, 'sql', create=True, side_effect=self.run_sql),
+            mock.patch.object(signin_service, 'phone_public_key', side_effect=self.key),
         ]
         for patch in patches:
             patch.start()
@@ -90,14 +96,32 @@ class Jobs(gates.Site):
     def get_doc(self, *args, **_):
         if isinstance(args[0], dict):
             return types.SimpleNamespace(insert=lambda **_: self.records.append(args[0]))
-        return self.users[args[1]]
+        return self.users[self.stored(args[1])]
+
+    def stored(self, name):
+        # The database matches names in any case.
+        return next((u for u in self.users if u.casefold() == str(name).casefold()), None)
 
     def get_value(self, doctype, filters, field=None, **_):
         if doctype == 'Employee':
             return fake.db.employees.get(filters.get('user_id')) if isinstance(filters, dict) else None
+        if doctype == 'User' and isinstance(filters, dict):
+            return self.stored(filters['name'])
         if doctype == 'User':
-            return self.users[filters].enabled if filters in self.users else None
+            found = self.stored(filters)
+            return self.users[found].enabled if found else None
+        if doctype == 'Role':
+            return 1 if filters in self.disabled_roles else 0
         return None
+
+    def run_sql(self, query, values=None, pluck=False, **_):
+        self.sql.append(query)
+        return [u for u, d in self.users.items() if values[0] in {r.role for r in d.roles}]
+
+    def key(self, user):
+        if user not in self.enrolled:
+            raise signin_service.Unavailable('The sign-in service gives no single phone key for this person.')
+        return {'spki': 'x'}
 
     def get_all(self, doctype, filters=None, fields=None, pluck=None, **_):
         if doctype == 'Has Role' and pluck:
@@ -192,13 +216,48 @@ class Jobs(gates.Site):
         self.allowed.append('System Manager')  # the owner allowed it on the phone
         self.as_admin()
         self.assertEqual(admin_phone.set_role(ADMIN2, 'System Manager', 'remove', REASON)['code'], 'done')
+        self.assertIn('FOR UPDATE', self.sql[-1], 'the admins are read with locks')
         self.users[ADMIN2].roles.append(Bag(role='System Manager'))
-        self.users[ADMIN].enabled = 0  # the caller no longer counts as the other admin
-        self.users[ADMIN].roles = [Bag(role='System Manager')]
-        with mock.patch.object(admin_phone, 'require_admin', return_value=ADMIN):
-            self.assertEqual(self.code(admin_phone.set_role, ADMIN2, 'System Manager', 'remove', REASON), 'last_admin')
-            self.assertEqual(self.code(admin_phone.set_enabled, ADMIN2, 0, REASON), 'last_admin')
+        self.enrolled = {ADMIN2}  # as person_block: only an admin with an enrolled phone key counts
+        self.assertEqual(self.code(admin_phone.set_role, ADMIN2, 'System Manager', 'remove', REASON), 'last_admin')
+        self.assertEqual(self.code(admin_phone.set_enabled, ADMIN2, 0, REASON), 'last_admin')
+        self.assertEqual(self.code(admin_phone.set_enabled, 'BOSS@X', 0, REASON), 'last_admin', 'in any case')
         self.assertEqual(self.users[ADMIN2].enabled, 1)
+        with mock.patch.object(signin_service, 'phone_public_key', side_effect=signin_service.Unavailable('down')):
+            self.assertEqual(self.code(admin_phone.set_enabled, ADMIN2, 0, REASON), 'signin_service_error')
+
+    def test_a_name_in_another_case_is_the_same_account(self):
+        self.as_admin()
+        for user in ('HR@X', ' Hr@x '):
+            self.assertEqual(self.code(admin_phone.set_enabled, user, 0, REASON), 'own_request', user)
+        for user in ('administrator', 'GUEST'):
+            self.assertEqual(self.code(admin_phone.set_role, user, 'HR User', 'add', REASON), 'not_allowed', user)
+        answer = admin_phone.set_enabled('PM@X', 0, REASON)
+        self.assertEqual((answer['user'], self.ended), (PERSON, [PERSON]), 'the stored name is used')
+
+    def test_the_owners_account_is_changed_by_the_owner_only(self):
+        fake.conf.custom_hr_owners = [{'user': 'Boss@X', 'sub': 's-1'}]
+        self.as_admin()
+        self.assertEqual(self.code(admin_phone.set_enabled, ADMIN2, 0, REASON), 'owner_only')
+        self.assertEqual(self.code(admin_phone.set_role, 'boss@x', 'HR User', 'add', REASON), 'owner_only')
+        self.owner = True
+        self.assertEqual(admin_phone.set_role(ADMIN2, 'HR User', 'add', REASON)['code'], 'done')
+
+    def test_disabled_roles_and_website_users_are_refused(self):
+        self.as_admin()
+        self.disabled_roles.add('HR User')
+        self.assertEqual(self.code(admin_phone.set_role, PERSON, 'HR User', 'add', REASON), 'role_not_allowed')
+        self.users[PERSON].user_type = 'Website User'
+        self.assertEqual(self.code(admin_phone.set_role, PERSON, 'Field Attendance Approver', 'add', REASON),
+                         'not_desk_user')
+        self.assertEqual(self.roles(PERSON), ['Employee', 'Field Supervisor'])
+
+    def test_the_search_is_literal(self):
+        self.as_admin()
+        with mock.patch.object(fake, 'get_all', side_effect=lambda doctype, **kw: self.searched.append(kw) or []):
+            self.searched = []
+            admin_phone.users('a%b_c')
+        self.assertEqual(self.searched[0]['or_filters']['name'], ['like', '%a\\%b\\_c%'])
 
     def test_a_role_profile_that_undoes_the_change_is_refused(self):
         self.users[PERSON].profile = ['Employee', 'Field Supervisor']
@@ -242,7 +301,7 @@ class Jobs(gates.Site):
         self.assertEqual(self.page['modules'], 'cockpit\ntasks')
         self.page.error = fake.ValidationError('Hours between reminders must lie between 1 and 24.')
         self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 99, REASON), 'setting_invalid')
-        self.page.error = fake.PermissionError('Not permitted')
+        self.page.error = fake.PermissionError('only the owner can change it')  # never read from the text
         self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 4, REASON), 'not_allowed')
         self.assertEqual(len(self.records), 2)
 
@@ -252,6 +311,10 @@ class Jobs(gates.Site):
         self.assertEqual(self.code(admin_phone.change_setting, 'app', 'phone_admin_roles', 'System Manager', REASON),
                          'owner_only')
         self.assertEqual(self.code(admin_phone.change_setting, 'face', 'match_line', 0.5, REASON), 'owner_only')
+        # Who reviews and when: the owner's on the phone until the owner decides otherwise.
+        for page, key in (('exceptions', 'no_location_review_count'), ('exceptions', 'reminder_days'),
+                          ('approvals', 'away_check_in_approver')):
+            self.assertEqual(self.code(admin_phone.change_setting, page, key, 3, REASON), 'owner_only', key)
         self.assertEqual(self.code(admin_phone.change_setting, 'app', 'module_rules', 'x', REASON), 'setting_unknown')
         self.assertEqual(self.code(admin_phone.change_setting, 'cockpit', 'cards', 'x', REASON), 'page_unknown')
         self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', {'x': 1}, REASON), 'setting_invalid')

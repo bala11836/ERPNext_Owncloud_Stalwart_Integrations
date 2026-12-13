@@ -2779,7 +2779,7 @@ change also: `reason_needed`, `no_check_in`, `away_today`, `key_suspended` and t
 
 #### `admin_users` (GET)
 
-Takes `search` (optional; matches the user or the name). Answers `items` (each `user`, `full_name`, `enabled`, `roles`
+Takes `search` (optional; matches the user or the name literally: `%` and `_` are no wildcards). Answers `items` (each `user`, `full_name`, `enabled`, `roles`
 without Frappe's own, `admin` (holds System Manager), `own` (the caller)), `count`, `limit` (500) and `assignable`:
 the roles `admin_role_set` may give or take (the owner's setting `phone_admin_roles`, those that exist). Desk users
 only, without Administrator and Guest; disabled accounts included. Refusals: `not_allowed`, `phone_only`.
@@ -2788,17 +2788,22 @@ only, without Administrator and Guest; disabled accounts included. Refusals: `no
 
 Takes `user`, `role`, `action` (`add` or `remove`), `reason`, `request_id`. Answers `code` (`done`, or `nothing_to_do`
 when the person already had it or did not), `user`, `role`, `action`, `roles` (the person's roles now). Never one's
-own account (`own_request`), never Administrator or Guest (`not_allowed`); only a role on `assignable`
-(`role_not_allowed`; Administrator, Guest, All and Desk User never, whatever the list says); never the role System
-Manager from the last enabled admin (`last_admin`). An account whose role profile sets its roles is refused
-`role_profile` (change the profile on a computer). Refusals also: `not_found`, `action_invalid`.
+own account (`own_request`), never Administrator or Guest (`not_allowed`), an owner's account only by the owner
+(`owner_only`); desk users only (`not_desk_user`); only an enabled role on `assignable` (`role_not_allowed`;
+Administrator, Guest, All and Desk User never, whatever the list says); never the role System Manager from the last
+admin (`last_admin`: as for `person_block`, only another enabled admin with an enrolled phone key counts; the user
+Administrator never counts and stays the fallback on the server). The name is matched as the database stores it, in
+any case (`HR@X` is `hr@x`). An account whose role profile sets its roles is refused `role_profile` (change the
+profile on a computer). Refusals also: `not_found`, `action_invalid`, `signin_service_error` (the last-admin check
+could not read the sign-in service).
 
 #### `admin_user_enable` (POST)
 
 Takes `user`, `enabled` (`0` off, `1` on), `reason`, `request_id`. Answers `code` (`done` or `nothing_to_do`), `user`,
-`enabled`. Off also ends every session of the person here at once, with their app tokens (as a block does); the
-sign-in service's account is not touched (use `person_block` for a lost phone). Never one's own account, Administrator
-or Guest; never the last enabled admin (`last_admin`). Refusals also: `not_found`, `action_invalid`.
+`enabled`. Off also ends every session of the person here at once, with their app tokens. **It does not switch off
+the person's account at the sign-in service: their mail and files still work there.** `person_block` cuts a person
+off completely. Never one's own account, Administrator or Guest, an owner's account only by the owner; never the last
+admin (`last_admin`, as above). Refusals also: `not_found`, `action_invalid`, `owner_only`, `signin_service_error`.
 
 #### `admin_settings` (GET)
 
@@ -2814,7 +2819,9 @@ Exception Settings), `crash` (App Crash Settings), `notifications` (Notification
 
 Takes `page`, `key`, `value` (a number, text, or a list for a list setting; empty means the default), `reason`,
 `request_id`. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
-(`owner_only`) is refused `owner_only` for anyone but the owner. Answers `code` `done`, `page`, `key`, `value` (as now
+(`owner_only`) is refused `owner_only` for anyone but the owner, by its name before the page is saved. On the phone
+the owner alone also changes who reviews and when: `exceptions` `no_location_review_count` and `reminder_days`, and
+`approvals` `away_check_in_approver` (marked `owner_only`; the admin still changes them on the Desk). Answers `code` `done`, `page`, `key`, `value` (as now
 stored). A change to `app` or `face` makes a new settings version, as on the Desk. Refusals also: `page_unknown`,
 `setting_unknown` (not a documented key of that page), `setting_invalid` (the page's own sentence), `not_allowed`.
 

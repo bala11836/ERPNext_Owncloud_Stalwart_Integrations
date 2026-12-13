@@ -115,13 +115,19 @@ def request_trace(user=None, phone=None, limit=None, device=None):
         presence.refuse(str(refused), refused.code, frappe.ValidationError)
 
 
-def _other_enrolled_admin(target):
+def _other_enrolled_admin(target, lock=False):
     """Whether a second admin, not the person being blocked, holds an enrolled phone key (the caller counts: they
-    are on their key phone). A sign-in service that cannot be read refuses, so nobody is locked out by a guess."""
+    are on their key phone). A sign-in service that cannot be read refuses, so nobody is locked out by a guess.
+    `lock` (the admin's account changes from the phone, need 8 on #225): the admins' role rows and accounts are read
+    with locks, so two such changes at the same moment run one after the other and the second sees the first."""
     from erpnext_drive_integrations.custom_hr import access, signin_service
-    names = frappe.get_all('Has Role', filters={'role': access.ADMIN_ROLE, 'parenttype': 'User'}, pluck='parent')
-    for user in sorted({n for n in names if n not in (target, 'Administrator')}):
-        if not frappe.db.get_value('User', user, 'enabled'):
+    if lock:
+        names = frappe.db.sql("SELECT parent FROM `tabHas Role` WHERE role=%s AND parenttype='User' FOR UPDATE",
+                              (access.ADMIN_ROLE,), pluck=True)
+    else:
+        names = frappe.get_all('Has Role', filters={'role': access.ADMIN_ROLE, 'parenttype': 'User'}, pluck='parent')
+    for user in sorted({n for n in names if str(n).casefold() not in (str(target).casefold(), 'administrator')}):
+        if not frappe.db.get_value('User', user, 'enabled', for_update=lock):
             continue
         try:
             signin_service.phone_public_key(user)

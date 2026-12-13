@@ -208,9 +208,12 @@ the day's check-in, the fingerprint (the phone key signs the request), a reason 
 
 **Logic.** Only roles on the owner's list `phone_admin_roles` (Phone App Settings, owner only; System Manager only if
 the owner adds it; Frappe's own roles never) are given or taken. Nobody changes their own account; Administrator and
-Guest are never changed; the last enabled admin keeps the role and the account (`last_admin`). Switching an account
-off ends its sessions here at once; for a lost phone use *block* above. A setting is changed through its page's own
-checks, as on the Desk; a security setting by the owner only (`owner_only`). Tables (modules by role, Cockpit
+Guest are never changed, the owner's accounts only by the owner; the last admin with an enrolled phone key keeps the
+role and the account (`last_admin`; Administrator stays the fallback on the server). Names are matched in any case.
+Switching an account off ends its sessions here at once but **not** at the sign-in service: the person's mail and
+files still work. To cut a person off completely use *block* above. A setting is changed through its page's own
+checks, as on the Desk; a security setting by the owner only (`owner_only`), and on the phone also who reviews and
+when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`). Tables (modules by role, Cockpit
 figures) and the integration pages stay on the Desk.
 
 **Code.** `custom_hr/admin_phone.py` (`users`, `set_role`, `set_enabled`, `settings`, `change_setting`,

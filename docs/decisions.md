@@ -9044,3 +9044,71 @@ check themselves in keep their existing workflows.
   `customize.sh`; `erpnext_drive_integrations/www/place_holder.html`; tests `test_thinclient_sway.py`,
   `test_thinclient_web.py`, `test_desk_web_app.py`; guides `docs/guides/thin-clients.md` (section 7),
   `thin-client-web.md`, `desk-portal.md`; the module README; register THINCLIENT-10. AI-assisted by Claude Code.
+
+### Thin client: the Universal Client, one image for every company, enrolled at first start (P235, 13 December 2026)
+
+- **Decided (owner, 13 December 2026):** one thin-client image for every company, built now as part of the single
+  update ("not after. along with it"; "1 and 2 ok"), named **Universal Client** ("no, lets call it Universal Client").
+  The image carries no company. At its first start a PC asks for its company's server address and an enrolment code
+  (or reads a QR code); the system and its updates are signed by us, the same for every company; the settings by the
+  company's own key, learned at enrolment; branding is neutral until enrolment; a PC belongs to one company (moving
+  means erasing it, P233); existing sticks move over by update without being asked.
+- **The trust design (built here):**
+  - **The code proves the key, the key proves the bundle.** The enrolment code is the fingerprint of the company's
+    settings keyring (the key in use and its P222 spare): `SHA-256("universal-client enrolment v1\n" + keyring)`,
+    its first 115 bits as 23 Crockford base32 characters, and one check character (odd weights, so any single wrong
+    character is caught before anything is fetched); 24 characters, shown as six groups of four. The company's bundle
+    (`enrol.json`: settings address, keyring, private-network server, update address, name, logo's SHA-256) is signed
+    with that key. A PC accepts it only when its keyring has the code's fingerprint and gpgv accepts its signature with
+    that keyring. A wrong server, a server that is not the company's, a tampered bundle and another company's bundle
+    are refused; nothing in the bundle is trusted on its own. 115 bits keep a second keyring with the same fingerprint
+    out of reach; fewer characters would be quicker to type but weaker.
+  - **The code is not a secret**: it names the key to trust; joining still needs an administrator's approval.
+  - **Kept as the rest of the saved state:** in the vault (TPM seal, P224; hardware fingerprint without a TPM), checked
+    again at every start; on a stick made before the vault, on TC_DATA; on a weak PC (P227), in memory only, so it
+    enrols again at every start, as it is approved at every start. To read it before the settings, the vault now
+    opens at the very start (`thinclient-enrol.service`, before the settings and the kiosk), through
+    thinclient-tailnet's own step, so its rules (seal, weak PC, a trial giving way) stay in one place. The kiosk waits
+    for the vault as it waits for the settings.
+  - **The trust split:** the system and updates against our keys in the image; the settings against the company's key
+    from the enrolment (`/etc/thinclient/settings-keyring.gpg`, written at start, in memory). The bundle's
+    private-network server and update address stand in only while the signed settings leave them empty.
+  - **Migration:** the new version's first start reads the other slot (the company-built system it updated from), and
+    takes its settings address, key and built-in logo only when that slot passes `tc-verify-slot` (`verified`, our
+    signed list). The old system is not changed. "Written by the update from what it already trusts": the old system's
+    own update code cannot write it, so the new system reads what the old one trusted.
+  - **Alternatives set aside:** a code that names only the server (whoever answers there would choose the key); our
+    signature on every company's bundle (every enrolment would wait for us, and the company's settings key already
+    exists); a short PIN checked by the server (it proves nothing about the bundle to the PC); the bundle kept on
+    TC_DATA without the vault (anyone who can write the stick could swap the company's key).
+- **Where the company's side lives (recommendation, built):** in the signing tool the company already runs
+  (`sign_settings.py`), not the ERP admin panel. It holds the company's key and profile, publishes beside the
+  settings, and needs no new server or screen. It writes and signs the bundle, checks the signature with the keyring,
+  prints the code and writes the sheet (`enrolment.txt`, `enrol-qr.svg`). The settings server serves `enrol.json` and
+  its signature on the route the settings already have (no proxy change). An ERP admin page that shows the code and the
+  QR code can follow (P234 brings an ERP approval path), reading the published bundle.
+- **The image:** the profile's `universal: true` refuses every company value (Desk, hosts, printers, settings address
+  and key, private network, update address, logo), writes the settings' own defaults so the browser is locked down
+  before enrolment, names the boot entry "Universal Client", and marks `build.json` (`universal`). An image built for
+  one company (`universal: false`) stays possible and never enrols.
+- **Choosing a tool, the QR reader and writer:** zxing-cpp (Debian 13's `zxing-cpp-tools` 2.3.0; upstream
+  `zxing-cpp/zxing-cpp`) is the default, ZBar the alternative. Checked 13 December 2026:
+
+  | | Already covered? | Licence (file read) | Commercial use | Single sign-on | Maintained | Platform | Advisories (OSV, Debian 13) | Fits | Size |
+  |:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|
+  | **zxing-cpp** (chosen) | no | Apache-2.0 | yes, notice kept | n/a (a library) | releases v3.2.0, v3.2.1, v3.2.2 (24 Nov to 10 Dec 2026); 4+ contributors | C++, in Debian 13 | none | reads a frame file (`ZXingReader`) and writes the sheet's QR code (`ZXingWriter`): one tool for both ends | 1.6 MB, no new libraries |
+  | ZBar | no | LGPL-2.1 | yes | n/a | 0.23.95 (11 Oct 2026); one main maintainer | C, in Debian 13 | 5 Debian entries (CVE-2023-40889, -40890 and three of 2026) | reads the camera itself, but `zbar-tools` pulls in ImageMagick | small library, ImageMagick large |
+
+  The camera itself is Chromium's (`getUserMedia` on the enrolment page, allowed by policy for that page only), so no
+  video code is added. Not checked: zxing-cpp on real USB cameras and real sheets (tried with a generated QR code in the
+  virtual PC). `qrencode` and `segno` (writers only) were looked at and not taken: no release in the last three months.
+- **Known limits:** a weak PC enrols at every start; a slot not verified (a stick written before P221 that never
+  fetched its list) does not migrate and asks to enrol once; the boot menu says "Universal Client", not the company's
+  name; the QR camera path is untested on real cameras.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcenrol.py`, `rootfs/usr/local/sbin/thinclient-enrol`,
+  `thinclient-enrol.service`, `thinclient-enrol-page.service`, `thinclient-settings`, `thinclient-wifi`,
+  `tcsettings.py` (the enrolment page and the camera in the kiosk policy), `pages/start.html`, `thinclient.py`
+  (`universal`), `customize.sh`, `sign_settings.py`; `integrations/headscale/settings-nginx.conf`; tests
+  `tests/test_thinclient_enrol.py`; guide `docs/guides/thin-clients.md` (section 8); SOP
+  `docs/sop/thin-client-enrolment.md`; the module README ("The Universal Client"), `branding/README.md`. AI-assisted by
+  Claude Code.

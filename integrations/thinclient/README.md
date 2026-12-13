@@ -114,7 +114,8 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
 | File | What it is |
 |---|---|
 | `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
-| `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. |
+| `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. Since P235 also the company's enrolment bundle (`enrol.json`, `enrol.json.sig`), the enrolment code, `enrolment.txt` and, with zxing-cpp's `ZXingWriter`, `enrol-qr.svg`; `--show-enrolment` prints the code without signing. |
+| `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the enrolment page on 127.0.0.1:8768 (server address and code, typed or read from a QR code by a USB camera). See "The Universal Client". |
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
 | `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, kernel-module trim, initramfs, package list. |
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
@@ -160,6 +161,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 
 | Setting | Default | Range and meaning |
 |---|---|---|
+| `universal` | `false` | P235 (owner, 13 December 2026): `true` builds the **Universal Client**, one image for every company. The image then carries no company: the profile may not set `desk_url`, `allowed_hosts`, `printers`, `default_printer`, `update_url`, `settings.*`, `tailnet.login_server`, `tailnet.signin_*` or `start_screen.logo_file`; the browser starts locked down with the settings' own defaults; `brand_name` becomes `Universal Client` unless set; each device enrols at its first start (see "The Universal Client"). Our own update keys (`update_keyring_b64`, `update_spare_keyring_b64`) stay. `false`: an image for one company, as before; it never enrols. |
 | `desk_url` | `https://desk.example.com/` | The page the browser opens. `https://` only, no user name or password. |
 | `brand_name` | `Unformat` | The name on the boot menu and the PC's boot list (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Built in: a change needs a new image, and a Windows or Linux PC's boot entry is renamed when its installer is run again. |
 | `allowed_hosts` | `[]` = the Desk's domain and its subdomains | 0 to 50 host names (`*.` allowed) the browser may open; everything else is blocked. Add the sign-in, mail, Drive and chat hosts if they are on another domain. |
@@ -524,6 +526,47 @@ SMB share or the office network.
   `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`,
   so the Desk saves the Web app's downloads within seconds while the Web window is in front.
 
+## The Universal Client (P235, owner, 13 December 2026)
+
+One image for every company: built with `"universal": true`, it holds our system and our update keys and nothing of
+any company. Each device learns its company once, at its first start:
+
+1. **The company's side.** Where the company signs its settings, `sign_settings.py` also writes `enrol.json` (the
+   settings address, the public keyring that signs the settings with its spare, the private network's server, the
+   update address, the name and the logo's SHA-256), signs it with the same key (`enrol.json.sig`, checked with the
+   keyring before it is published) and prints the **enrolment code**. Both are published next to `settings.json`; the
+   settings server serves them (`/thinclient/settings/enrol.json`). `enrolment.txt` and `enrol-qr.svg` are the sheet
+   for the person setting up a PC; they are not served.
+2. **The code** is 24 characters, shown as six groups of four: 23 from the SHA-256 of the company's settings keyring
+   (Crockford base32, 115 bits) and a check character. It is not a secret. It proves which key the device is to
+   trust; the key's signature proves the rest of the bundle. A typing mistake is caught by the check character before
+   anything is fetched; a code of another company, a tampered bundle and a bundle signed by another key are refused.
+3. **The device.** `thinclient-enrol start` runs at every start before the settings. It opens the vault
+   (thinclient-tailnet's own step), reads the enrolment kept there and checks it again (code and signature), then
+   writes the settings address and the company's key into the running system and the company's logo as the start
+   screen's built-in one. Without an enrolment the start page opens the enrolment page (`thinclient-enrol serve`,
+   127.0.0.1:8768): the server address and the code, typed, or read from a QR code by a USB camera (Chromium shows the
+   camera; `ZXingReader` reads each frame). Once enrolled the settings follow at once, then the private network asks
+   for an administrator's approval, as before.
+4. **One company per device:** a device that holds an enrolment refuses another (`enrolled`); moving it to another
+   company means erasing it (P233) and enrolling again. A new vault (a stick moved to another PC, a changed Secure Boot
+   state) is empty, so that device enrols again too. Enrolling removes the earlier company's last settings copy from
+   TC_DATA.
+5. **Migration:** a device built for one company that updates to the Universal Client takes its company from the
+   system it updated from (the other slot), once, at the first start of the new version: the settings address, the
+   key and the built-in logo, only when that system passes the same signed-list check every start makes
+   (`tc-verify-slot`: `verified`). It is never asked to enrol.
+6. **Where the enrolment is kept:** where the node's state is kept: in the vault (sealed to the PC); on a stick made
+   before the vault, on TC_DATA; on a weak PC (P227), which keeps no vault, in memory only, so it enrols again at
+   every start (it is approved at every start too).
+7. **The trust split:** the system and its updates are checked against our keys built into the image, the same for
+   every company; the settings against the company's key from the enrolment. The enrolment's private-network server
+   and update address stand in only while the signed settings leave them empty.
+
+The enrolment page's refusals (`tcenrol.REFUSALS`): `code-format`, `code-typo`, `server`, `unreachable`, `not-found`,
+`too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`. The guide lists each
+with what the person sees, and the SOP "Enrolling a company's thin clients" the steps.
+
 ## Build, try and roll out
 
 The steps, roles and what to do when a PC does not start are in the SOP,
@@ -562,6 +605,11 @@ ignored.
   or in what the defaults and the example render. The other `tests/test_thinclient_*.py` cover the stick, the Windows
   desktop option, Wi-Fi, downloads and the private-network node; `tests/test_thinclient_install.py` the stick's
   TC_INSTALL drive, its refresh after an update, the install mode and the desktop menu's settings (P218).
+- `tests/test_thinclient_enrol.py` (P235): the code and its check character, the server address and the QR code,
+  the bundle's checks, a typing mistake refused without a fetch, another company's code, a tampered bundle and a
+  forged signature refused, a bundle changed where it is kept not used, settings signed by another company's key
+  refused once enrolled, migration from a company-built system (and not from one that fails the slot check), the
+  Universal image rendering no company, and the signing tool's bundle and code.
 - `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements

@@ -66,6 +66,7 @@ private companion.
 | B10 | Diskless thin clients: build, try and roll out an image; roll back; a PC that will not start (P166) | operator, owner go | security fix, profile change, monthly | designed | [thin-client image](thin-client-image.md) (draft) | yes |
 | B11 | The "thin client only" group: adding and removing a person (P193) | admin, owner decides | owner names a person; thin client on their desk | designed | [thin-client-only group](thin-client-only-group.md) | yes |
 | B12 | Turning an old PC into a thin client: back up, erase one internal disk (quick or full) and install the thin client from the stick's menu; the TPM 1.2 note; what to do on failure (P233) | operator; admin approves | an old PC given to the thin client | built, not released | [old PC into a thin client](thin-client-erase-and-install.md) | no |
+| B13 | Enrolling a company's thin clients: the enrolment code and sheet, a Universal Client's first start (P235) | admin, IT or the person at the PC | once per company; every new PC | designed | [thin-client enrolment](thin-client-enrolment.md) (draft) | yes |
 
 ### C. Attendance and HR
 

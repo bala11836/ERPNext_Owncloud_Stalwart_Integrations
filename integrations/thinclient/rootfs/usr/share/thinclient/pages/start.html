@@ -100,6 +100,7 @@ function sign(name) {
   });
 }
 const WIFI_PAGE = 'http://127.0.0.1:8766/';
+const ENROL_PAGE = 'http://127.0.0.1:8768/';   // P235: a Universal Client without a company (thinclient-enrol)
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 async function go() {
@@ -110,6 +111,7 @@ async function go() {
   const started = Date.now();
   for (;;) {
     if (await sign('wifi-needed.js')) { location.replace(WIFI_PAGE); return; }
+    if (await sign('enrol-needed.js')) { location.replace(ENROL_PAGE); return; }
     if (next && await reachable(next)) { location.replace(next); return; }
     if (next && Date.now() - started > 8000) say(savedWifi ? 'Connecting to ' + savedWifi : 'Waiting for the network', true);
     await wait(2000);

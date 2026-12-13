@@ -11,7 +11,8 @@ import java.time.LocalDateTime
  * attendance exception and the supervisor marks the worker again. Both decisions go only online (Outbox C21, C22), on
  * the key phone (`presence.guard('verify')`), one fingerprint and one request ID each. Since S10 (P217, O10, O11) the
  * photo is streamed by `face_queue_photo` to the project manager, shown in memory only, and must be opened before an
- * approval (Q9 to Q11); an older server's row keeps "Open the photo on the web" (Q7). Plain rules, free of Android.
+ * approval (Q9 to Q11); every row's photo is streamed that way, an older row's too (Q7; R19, MD 13 Dec: no web pointer).
+ * Plain rules, free of Android.
  *
  * Path table (one test per row in FaceQueueTest, named by its number):
  *
@@ -34,14 +35,13 @@ import java.time.LocalDateTime
  * | Q6  | refusals                                            | every code of the calls its sentence; the key phone's guard |
  * |     |                                                     | as Presence; an unknown code: the server's readable words   |
  * | Q8  | the admin's `face_approve_on_phone` (B69)           | no (default): no approve button, [APPROVE_OFF], Reject;     |
- * |     |                                                     | yes: the button where Q3 allows it, under "The photo is not |
- * |     |                                                     | shown in the app. Check it on a computer before you approve"|
+ * |     |                                                     | yes: the button where Q3 allows it, once the photo was seen |
  * |     |                                                     | yes, a face match but `can_approve` false: "Another approver|
  * |     |                                                     | decides this one." and Reject                               |
  * |     |                                                     | the server's `approve_off` (403, the switch went off): its  |
  * |     |                                                     | sentence, never sent again, the settings read again         |
- * | Q7  | the photo, an older server (rows with `photo`, no   | never fetched, never on the phone: "Open the photo on the   |
- * |     | `has_photo`)                                        | web" where the row has one; approving as Q8                 |
+ * | Q7  | a row with `photo` and no `has_photo` (R19)          | streamed as Q9 like every row; never a file address, never  |
+ * |     |                                                     | a web pointer; approving after it was seen (Q10)            |
  * | Q9  | S10 (P217, rows with `has_photo`): "See photo"      | only with the switch on, a waiting photo the person did not |
  * |     |                                                     | take and that has one; `face_queue_photo` (GET, `name`), the|
  * |     |                                                     | picture in memory only (never a file, never an alert), gone |
@@ -74,8 +74,6 @@ data class QueuedCapture(
     val note: String?,
     /** S10 (SD11): the row's `version` (S10 sends it), else its `revision` or `modified`, as read; sent back as `version` so a late resend is compared. */
     val version: String? = null,
-    /** Q9 (S10, P217): the server sent `has_photo`, so the photo is opened with `face_queue_photo` and must be before approving. */
-    val photoStreamed: Boolean = false,
 )
 
 /**
@@ -104,12 +102,10 @@ object FaceQueue {
 
     /**
      * Q8: "Yes, it is <name>" on the phone only with the admin's `face_approve_on_phone` (B69, default no; the MD, 9 Dec).
-     * Off: [APPROVE_OFF] and Reject only. On: the button, only where the server allows it ([resolveArgs]); while the
-     * photo cannot be shown here (NP-9) [CHECK_PHOTO_FIRST] stands above it.
+     * Off: [APPROVE_OFF] and Reject only. On: the button, only where the server allows it ([resolveArgs]), enabled once
+     * the photo was seen ([approveReady]).
      */
     fun approveShown(capture: QueuedCapture, me: String?, onPhone: Boolean): Boolean = onPhone && resolveArgs(capture, me, "") != null
-
-    const val CHECK_PHOTO_FIRST = "The photo is not shown in the app. Check it on a computer before you approve."
 
     /** Q8: the switch on and a face match, but the server says this person may not approve it (`can_approve` false). */
     const val ANOTHER_DECIDES = "Another approver decides this one."
@@ -118,10 +114,8 @@ object FaceQueue {
     fun anotherDecides(capture: QueuedCapture, onPhone: Boolean): Boolean = onPhone && capture.suggested != null && !capture.canApprove
     /** Q8: the server refused an approval because the switch is off (`approve_off`, 403). */
     const val APPROVE_OFF_CODE = "approve_off"
-    const val APPROVE_OFF = "Approving faces on the phone is switched off. You can still reject, or approve on the computer if allowed."
+    const val APPROVE_OFF = "Your company's admin has switched off approving face photos. You can reject this photo; the supervisor then marks the worker again."
 
-
-    const val OPEN_ON_WEB = "Open the photo on the web"
     const val NO_MATCH = "No face match. You can only reject this photo."
     const val REJECTED = "Rejected. The supervisor is asked to mark the worker again, and HR is told."
     const val OWN = "You took this photo, so another approver decides it."
@@ -155,14 +149,13 @@ object FaceQueue {
             capturedAt = r.text("captured_at")?.let { Attendance.time(it) ?: return null },
             capturedOffline = yesNo(r["captured_offline"]) ?: return null,
             accuracyM = r["accuracy_m"]?.let { v -> (v as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 } ?: return null },
-            // Q9: S10 says `has_photo` (the photo is streamed); an older server sends the file's address (Q7).
+            // Q9: S10 says `has_photo`; an older row names the file (Q7): either way the photo is streamed (R19).
             hasPhoto = if (r.containsKey("has_photo")) yesNo(r["has_photo"]) ?: return null else r.text("photo") != null,
             suggested = r.text("suggested_employee"),
             suggestedName = r.text("suggested_employee_name"),
             canApprove = yesNo(r["can_approve"]) ?: return null,
             note = r.text("note"),
             version = r.text("version") ?: (r["revision"] as? Number)?.toLong()?.toString() ?: r.text("revision") ?: r.text("modified"),
-            photoStreamed = r.containsKey("has_photo"),
         )
     }
 
@@ -175,14 +168,14 @@ object FaceQueue {
         return mapOf("name" to capture.name, "employee" to employee, "request_id" to requestId).withVersion(capture)
     }
 
-    /** Q9: "See photo" is offered: the switch on, a streamed photo that is there, one the person may decide. */
-    fun photoOffered(capture: QueuedCapture, me: String?, onPhone: Boolean): Boolean = onPhone && capture.photoStreamed && capture.hasPhoto && open(capture, me)
+    /** Q9: "See photo" is offered: the switch on, a photo that is there, one the person may decide. */
+    fun photoOffered(capture: QueuedCapture, me: String?, onPhone: Boolean): Boolean = onPhone && capture.hasPhoto && open(capture, me)
 
     /** Q9: `face_queue_photo`'s argument. */
     fun photoArgs(capture: QueuedCapture): Map<String, String?> = mapOf("name" to capture.name)
 
-    /** Q10: the approve button may be pressed: an older server's row as before (Q8), an S10 row once its photo was opened here. */
-    fun approveReady(capture: QueuedCapture, photoSeen: Boolean): Boolean = !capture.photoStreamed || (capture.hasPhoto && photoSeen)
+    /** Q10: the approve button may be pressed once its photo was opened here (every row, R19). */
+    fun approveReady(capture: QueuedCapture, photoSeen: Boolean): Boolean = capture.hasPhoto && photoSeen
 
     const val SEE_PHOTO = "See photo"
     const val PHOTO_FIRST = "Open the photo first, then approve."

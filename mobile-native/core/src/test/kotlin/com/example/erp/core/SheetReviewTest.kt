@@ -250,4 +250,12 @@ class SheetReviewTest {
         assertEquals(emptyList<SheetReview.Row>(), SheetReview.clean(allWarned, emptyList()))
         assertEquals(2, SheetReview.oneByOne(allWarned, emptyList()).size)
     }
+
+    /** S15 (R14): a full answer may not be the whole sheet: said in plain words, never a web pointer. */
+    @Test
+    fun s15_aFullAnswerSaysMoreMayWait() {
+        assertTrue(SheetReview.mayHaveMore(SheetReview.rows(List(SheetReview.MOST) { row("E$it") })!!))
+        assertFalse(SheetReview.mayHaveMore(SheetReview.rows(List(SheetReview.MOST - 1) { row("E$it") })!!))
+        assertFalse(Regex("web|computer").containsMatchIn(SheetReview.MORE_WAIT))
+    }
 }

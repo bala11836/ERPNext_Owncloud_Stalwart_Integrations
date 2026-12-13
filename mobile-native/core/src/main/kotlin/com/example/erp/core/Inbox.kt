@@ -140,6 +140,9 @@ object Inbox {
     /** I never decide what I sent myself, and what was rejected is mine to read, not to decide. */
     fun canDecide(item: Item): Boolean = !item.sentByMe && item.rejection == null && !amountUnreadable(item) && !workersMissing(item)
 
+    /** R14: what an attendance sheet without its workers says (never a web pointer): read it again. */
+    const val WORKERS_NOT_READ = "The workers of this sheet are not all read yet, so nothing can be decided. Read it again."
+
     /** An attendance sheet without its workers: there is nothing to look at, so nothing is decided as a whole. */
     fun workersMissing(item: Item): Boolean = item.entries.isEmpty() && (item.kind == ItemKind.ATTENDANCE_VERIFY || item.kind == ItemKind.ATTENDANCE_APPROVE)
 
@@ -251,12 +254,12 @@ object Inbox {
  * |:----|:-----------------------------------------------------------|:--------------------------------------------------------------------|
  * | W1  | `waiting` answers its items                                | one row each, oldest first; a damaged row makes the list unreadable, never shorter |
  * | W2  | an attendance entry, `approval` or `verify`                | it opens on the phone ([Approvals.opensHere])                       |
- * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, and the web                                          |
+ * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, in plain words; it stays in the list; never the web (MD, 13 Dec) |
  * | W4  | an alert's mark                                            | the row with that mark; none: "already decided, or no longer waits" |
  * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Exception`: the Attendance exceptions tool (AD3); `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
  * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
  * | B2  | `verify` and the server's `can_verify`                     | Verify, Flag (no Return)                                            |
- * | B3  | neither                                                    | no button: "You cannot decide this one here"                        |
+ * | B3  | neither                                                    | no button: [Approvals.NOTHING_FOR_YOU] and "Read it again" (R10, no web pointer) |
  * | B4  | the entry came without a readable `revision`               | no button, only "Read it again": a decision names the version seen  |
  * | B5  | any decision                                               | offered only after "I have looked at everything above" (a rejection is final) |
  * | L1  | the entry's lines                                          | marked, machine, in, out, recorded, remarks; nothing else           |
@@ -387,8 +390,8 @@ object Approvals {
     /** A waiting list this long is not promised whole (the web's Inbox is cut at this many), so nothing is claimed about what else waits. */
     const val WAITING_LIMIT = 50
 
-    /** The owner, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
-    const val RETURNED_HEADING = "Returned: correct it"
+    /** R9: an entry returned before 1 Dec (old test data, the owner's 4.7); HR closes it, nothing is asked of the person. */
+    const val RETURNED_HEADING = "Returned before 1 December"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
     private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
@@ -497,7 +500,7 @@ object Approvals {
      */
     fun signedHere(item: WaitingItem): Boolean = when {
         item.reason == HR_REASON -> opensHere(item) && item.hr?.canConfirm == true
-        else -> opensHere(item) || OtherApprovals.opensHere(item)
+        else -> opensHere(item) || OtherApprovals.opensHere(item) || TeamDecisions.isTeam(item)
     }
 
     /** W4: the row an alert's mark stands for. */
@@ -511,6 +514,7 @@ object Approvals {
         if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
         if (item.doctype == NUMBER_CHECK) return if (numberTool) "Number check to confirm" else "Number check"
         if (item.doctype == ZONE) return if (zonesTool) "Site zone to decide" else "Site zone"
+        if (TeamDecisions.isTeam(item)) return TeamDecisions.HEADING
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
@@ -525,16 +529,24 @@ object Approvals {
 
     /** W3, B3: why it cannot be decided here; null when it can. */
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
-        item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
+        // R9 (MD, 13 Dec: no web pointer): old test data; HR closes it (server need: the owner's one-off cleanup).
+        item.reason == RETURNED -> RETURNED_OLD
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
         item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
         item.doctype == ZONE -> "A site zone is decided under More, Site zones."
-        !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
+        !opensHere(item) -> "${what(item).replaceFirstChar { it.uppercase() }} cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
-        item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."
-        page != null && choices(item, page).isEmpty() -> "You cannot decide this one here. Open it on the web if you think you should."
+        // R10 (MD, 13 Dec: no web pointer): the server gives this person no decision on it now; it is read again.
+        item.reason == HR_REASON && item.hr?.found == false -> NOTHING_FOR_YOU
+        page != null && choices(item, page).isEmpty() -> NOTHING_FOR_YOU
         else -> null
     }
+
+    /** R9: an entry returned before 1 December (old rules): nothing is asked of the person; HR closes it. */
+    const val RETURNED_OLD = "This entry was returned before 1 December, under the old rules. Nothing more is needed from you: HR closes such old entries."
+
+    /** R10: listed as waiting, read again, and the server gives this person no decision on it now. */
+    const val NOTHING_FOR_YOU = TeamDecisions.NOTHING_FOR_YOU
 
     /** W3 (walk R1): what a row the phone does not open is, in plain words; never its record name. */
     private fun what(item: WaitingItem): String = when {

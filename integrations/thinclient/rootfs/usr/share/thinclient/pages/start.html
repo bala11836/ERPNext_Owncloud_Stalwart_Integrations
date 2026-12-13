@@ -54,7 +54,8 @@
 </div>
 <script>
 'use strict';
-const cfg = Object.assign({desk: '', style: 'flip', grid: 60, seconds: 4, repeat: 'alternate'}, window.TC || {});
+const cfg = Object.assign({desk: '', style: 'flip', grid: 60, seconds: 4, repeat: 'alternate', offer_wait: 20},
+  window.TC || {});
 const logoFile = window.TC_LOGO || 'default-logo.svg';
 const savedWifi = (window.TC_WIFI || {}).saved || '';   // a saved Wi-Fi network being joined (thinclient-wifi)
 const next = decodeURIComponent((location.hash.match(/^#next=(.*)$/) || [])[1] || '');
@@ -118,6 +119,9 @@ function sign(name) {
 }
 const WIFI_PAGE = 'http://127.0.0.1:8766/';
 const ENROL_PAGE = 'http://127.0.0.1:8769/';   // P235: a Universal Client without a company (thinclient-enrol)
+// P236 (single update, 13 December 2026): Work without the ERP's answer on Personal; thinclient-profile-ctl notes it and
+// shows the choice after all if the answer offers Personal before anyone signs in.
+const WORK_LATE = 'http://127.0.0.1:8768/choose?profile=work&late=1';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 async function go() {
@@ -131,13 +135,27 @@ async function go() {
     if (await sign('enrol-needed.js')) { location.replace(ENROL_PAGE); return; }
     if (next && await reachable(next)) {
       // P236: Work or Personal, when the company offers Personal on this computer now (thinclient-profile-ctl's sign);
-      // otherwise straight on to the Desk, as before.
+      // otherwise straight on to the Desk, as before. The ERP's answer is waited for (personal-checked.js), at most
+      // offer_wait seconds, so a slow answer does not send everyone to Work.
+      const answered = await offerAnswer();
       if (await sign('personal-offered.js')) { choose(); return; }
-      location.replace(next); return;
+      location.replace(answered ? next : WORK_LATE); return;
     }
     if (next && Date.now() - started > 8000) say(savedWifi ? 'Connecting to ' + savedWifi : 'Waiting for the network', true);
     await wait(2000);
   }
+}
+
+// P236: wait for the ERP's answer on Personal (yes or no), showing "Getting your options" meanwhile. True when it is in.
+async function offerAnswer() {
+  const limit = Math.max(0, Math.min(60, Number(cfg.offer_wait) || 0)) * 1000, until = Date.now() + limit;
+  if (await sign('personal-checked.js')) return true;
+  say('Getting your options', true);
+  while (Date.now() < until) {
+    await wait(1000);
+    if (await sign('personal-checked.js')) return true;
+  }
+  return false;
 }
 
 // P236: the two choices. Both go through the thin client's helper (/choose), which notes the choice and opens the Desk;

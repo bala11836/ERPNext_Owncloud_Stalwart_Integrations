@@ -64,8 +64,9 @@ class Settings(unittest.TestCase):
     def test_defaults_ranges_and_left_out_of_the_signed_file(self):
         s = tcsettings.check({'desk_url': DESK})
         self.assertEqual(s['personal'], {'memory_max_mb': 1500, 'session_mb': 1024, 'ports': [80, 443],
-                                         'extension_sources': []})
-        for bad in ({'memory_max_mb': 399}, {'memory_max_mb': 4001}, {'session_mb': 255}, {'session_mb': 4097},
+                                         'extension_sources': [], 'offer_wait_seconds': 20})
+        for bad in ({'offer_wait_seconds': -1}, {'offer_wait_seconds': 61}, {'offer_wait_seconds': True},
+                    {'memory_max_mb': 399}, {'memory_max_mb': 4001}, {'session_mb': 255}, {'session_mb': 4097},
                     {'ports': []}, {'ports': [443, 443]}, {'ports': [70000]}, {'extension_sources': ['http://x.example']},
                     {'extension_sources': ['https://x.example/*'] * 11}, {'colour': 'red'}):
             with self.assertRaises(tcsettings.SettingsError, msg=bad):
@@ -92,6 +93,16 @@ class Settings(unittest.TestCase):
         self.assertIn('http://127.0.0.1:8768/choose', tcsettings.chromium_policy(s)['URLAllowlist'])
         self.assertNotIn('http://127.0.0.1:8768', tcsettings.chromium_policy(s)['URLAllowlist'])
 
+    def test_the_start_page_learns_how_long_to_wait_for_the_offer(self):
+        # single update (13 December 2026): a machine value, 20 s by default, 0 to 60
+        for given, want in (({}, 20), ({'personal': {'offer_wait_seconds': 0}}, 0),
+                            ({'personal': {'offer_wait_seconds': 60}}, 60)):
+            config = tcsettings.files(tcsettings.check(dict({'desk_url': DESK}, **given)))[
+                tcsettings.PAGES_DIR.lstrip('/') + '/config.js'][0]
+            self.assertEqual(json.loads(config[len('window.TC = '):].rstrip().rstrip(';'))['offer_wait'], want)
+        self.assertEqual(tc.settings_file(tc.check_profile({'personal': {'offer_wait_seconds': 30}}), 3)['personal'],
+                         {'offer_wait_seconds': 30})
+
 
 # ---------- the start page ----------
 
@@ -100,7 +111,7 @@ class StartPage(unittest.TestCase):
 
     def test_the_choice_shows_only_when_offered(self):
         self.assertIn("if (await sign('personal-offered.js')) { choose(); return; }", self.PAGE)
-        self.assertIn("location.replace(next); return;", self.PAGE)          # otherwise straight on, as before
+        self.assertIn("location.replace(answered ? next : WORK_LATE); return;", self.PAGE)   # otherwise on to Work
         self.assertIn('href="http://127.0.0.1:8768/choose?profile=work"', self.PAGE)
         self.assertIn('href="http://127.0.0.1:8768/choose?profile=personal"', self.PAGE)
         self.assertEqual(self.PAGE.count('Your time here is recorded under your name.'), 1)
@@ -109,6 +120,20 @@ class StartPage(unittest.TestCase):
         # an offer that ends while the choice is on screen: straight on to the Desk
         self.assertIn("setInterval(async () => { if (!(await sign('personal-offered.js'))) location.replace(next); }, 5000);",
                       self.PAGE)
+
+    def test_the_page_waits_for_the_offer_answer_then_goes_on(self):
+        # single update (13 December 2026): a late answer must not send everyone to Work. The page waits for
+        # thinclient-profile-ctl's "answer is in" sign at most offer_wait seconds, says so, and otherwise goes to Work
+        # through the helper with late=1, so a later offer still brings the choice.
+        go = self.PAGE[self.PAGE.index('async function go()'):self.PAGE.index('// P236: wait for the ERP')]
+        self.assertLess(go.index('await offerAnswer()'), go.index("sign('personal-offered.js')"))
+        wait = self.PAGE[self.PAGE.index('async function offerAnswer()'):self.PAGE.index('// P236: the two choices.')]
+        self.assertIn("sign('personal-checked.js')", wait)
+        self.assertIn("say('Getting your options', true);", wait)
+        self.assertIn('Number(cfg.offer_wait)', wait)
+        self.assertIn("offer_wait: 20", self.PAGE)
+        self.assertIn("const WORK_LATE = 'http://127.0.0.1:8768/choose?profile=work&late=1';", self.PAGE)
+        self.assertEqual(ctl_mod.CHECKED_NAME, 'personal-checked.js')   # the sign thinclient-profile-ctl writes
 
     def test_the_personal_notice_page(self):
         page = (RFS / 'usr/share/thinclient/personal/start.html').read_text(encoding='utf-8')
@@ -245,13 +270,23 @@ class ErpCalls(unittest.TestCase):
 
     def test_get_offer_says_no_unless_the_erp_says_yes(self):
         ok = lambda r, timeout: self.Answer({'message': {'personal': True, 'until': 99}})   # noqa: E731
-        self.assertEqual(tcsession.get_offer(ORIGIN, 'tc-1', 'UTC', opener=ok), {'personal': True, 'until': 99})
+        self.assertEqual(tcsession.get_offer(ORIGIN, 'tc-1', 'UTC', opener=ok),
+                         {'personal': True, 'until': 99, 'answered': True})
         odd = lambda r, timeout: self.Answer({'message': {'personal': 'yes', 'until': True}})   # noqa: E731
-        self.assertEqual(tcsession.get_offer(ORIGIN, 'tc-1', 'UTC', opener=odd), {'personal': False, 'until': None})
+        self.assertEqual(tcsession.get_offer(ORIGIN, 'tc-1', 'UTC', opener=odd),
+                         {'personal': False, 'until': None, 'answered': True})
 
         def down(request, timeout):
             raise OSError('down')
-        self.assertFalse(tcsession.get_offer(ORIGIN, 'tc-1', 'UTC', opener=down)['personal'])
+        self.assertEqual(tcsession.get_offer(ORIGIN, 'tc-1', 'UTC', opener=down),
+                         {'personal': False, 'until': None, 'answered': False})   # the start page keeps waiting
+
+        def missing(request, timeout):     # an ERP without the call answers too: no waiting at every start
+            import urllib.error
+            raise urllib.error.HTTPError(request.full_url, 404, 'Not Found', {}, None)
+        self.assertEqual(tcsession.get_offer(ORIGIN, 'tc-1', 'UTC', opener=missing),
+                         {'personal': False, 'until': None, 'answered': True})
+        self.assertTrue(tcsession.get_offer('', 'tc-1', 'UTC')['answered'])
 
     def test_device_name_and_time_zone(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -397,6 +432,67 @@ class Choice(CtlCase):
         self.offer = {'personal': False, 'until': None}         # the hours began since the last minute's answer
         self.ctl.kiosk_start()
         self.assertFalse(sign.exists())
+
+    def test_the_answer_sign_follows_each_kiosk_start(self):
+        checked = Path(self.ctl.checked_sign)
+        self.assertTrue(checked.exists())                     # answered at setUp
+        self.offer = {'personal': True, 'until': None, 'answered': False}
+        self.ctl.kiosk_start()                                # a new start page: it waits for a new answer
+        self.assertFalse(checked.exists())
+        self.assertFalse(self.ctl.answered)
+        self.offer = {'personal': True, 'until': None, 'answered': True}
+        self.ctl.refresh_offer()
+        self.assertTrue(checked.exists())
+        self.assertIn('TC_PERSONAL_CHECKED', checked.read_text(encoding='utf-8'))
+
+    def late_start(self):
+        """A kiosk start whose offer answer does not come in time: the page goes on to Work with late=1."""
+        self.offer = {'personal': False, 'until': None, 'answered': False}
+        self.ctl.kiosk_start()
+        self.system.calls.clear()
+        self.assertEqual(self.ctl.choose('work', late=True)['chosen'], 'work')
+        self.assertTrue(self.ctl.late)
+
+    def restarts(self):
+        return [c for c in self.system.calls if c[0] == 'restart-kiosk']
+
+    def test_a_late_offer_brings_the_choice_while_nobody_has_signed_in(self):
+        self.late_start()
+        self.offer = {'personal': False, 'until': None, 'answered': False}
+        self.ctl.refresh_offer()                              # still no answer: nothing happens
+        self.assertEqual(self.restarts(), [])
+        self.offer = {'personal': True, 'until': None, 'answered': True}
+        self.ctl.refresh_offer()
+        self.assertEqual(self.restarts(), [('restart-kiosk', 0)])   # the start page comes back with the choice
+        self.assertFalse(self.ctl.late)
+        self.ctl.refresh_offer()                              # once only
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_late_answer_without_personal_changes_nothing(self):
+        self.late_start()
+        self.offer = {'personal': False, 'until': None, 'answered': True}
+        self.ctl.refresh_offer()
+        self.assertEqual(self.restarts(), [])
+        self.assertFalse(self.ctl.late)
+
+    def test_a_late_offer_never_interrupts_a_work_session(self):
+        self.late_start()
+        self.ctl.begin(SID, TICKET, 'work', 'ana@example.com')   # signed in to Work meanwhile
+        self.offer = {'personal': True, 'until': None, 'answered': True}
+        self.ctl.refresh_offer()
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(self.ctl.status()['current']['profile'], 'work')
+
+    def test_an_answer_just_before_the_late_choice_still_brings_it(self):
+        self.offer = {'personal': True, 'until': None, 'answered': True}
+        self.ctl.kiosk_start()                                # answered (offered) just as the page gave up
+        self.system.calls.clear()
+        self.ctl.choose('work', late=True)
+        self.assertFalse(self.ctl.late)
+        self.assertEqual(self.restarts(), [('restart-kiosk', 2)])
+        self.system.calls.clear()
+        self.ctl.choose('work')                               # a plain choice of Work: no restart
+        self.assertEqual(self.restarts(), [])
 
     def test_an_offer_that_ran_out_counts_as_none(self):
         self.offer = {'personal': True, 'until': self.clock.now + 60}
@@ -791,6 +887,21 @@ class Helper(CtlCase):
                                   host='evil.example.com')[0], 403)
         self.peer = 990
         self.assertEqual(self.ask('GET', '/choose?profile=work', origin=None, token=None)[0], 403)
+
+    def test_work_after_waiting_for_the_offer(self):
+        self.offer = {'personal': False, 'until': None, 'answered': False}
+        self.ctl.kiosk_start()
+        status, _, headers = self.ask('GET', '/choose?profile=work&late=1', origin=None, token=None)
+        self.assertEqual((status, headers['Location']), (303, 'https://desk.example.com/?thinclient=1'))
+        self.assertTrue(self.ctl.late)
+        # thinclient-profile-ctl not running: the Desk still opens (never stuck on the way to Work)
+        desk = Path(self.tmp.name) / 'desk-url'
+        desk.write_text('https://desk.example.com/\n')
+        helper_mod.DESK_URL_FILE = str(desk)
+        self.handler.profile = Down()
+        status, _, headers = self.ask('GET', '/choose?profile=work&late=1', origin=None, token=None)
+        self.assertEqual((status, headers['Location']), (303, 'https://desk.example.com/?thinclient=1'))
+        self.assertEqual(self.ask('GET', '/choose?profile=work', origin=None, token=None)[0], 503)
 
     def test_the_session_calls(self):
         st = json.loads(self.ask('GET', '/session/status')[1])

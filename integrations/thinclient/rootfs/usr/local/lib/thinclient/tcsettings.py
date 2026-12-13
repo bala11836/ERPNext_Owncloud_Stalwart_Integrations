@@ -105,6 +105,9 @@ DEFAULTS = {
         # Addresses an extension may be installed from besides the Chrome Web Store (Chromium's ExtensionInstallSources
         # patterns, https only): [] = the Web Store only.
         'extension_sources': [],
+        # How long the start page waits for the ERP's answer on Personal before it goes on to Work (seconds; 0: no
+        # wait). A later answer still shows the choice while nobody has signed in (single update, 13 December 2026).
+        'offer_wait_seconds': 20,
     },
 }
 LIMITS = {
@@ -116,7 +119,7 @@ LIMITS = {
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
     'web.ports': (1, 10), 'web.port': (1, 65535),
     'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
-    'personal.extension_sources': (0, 10),
+    'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal')
 MENU_DEFAULTS = ('thinclient', 'other')
@@ -465,7 +468,7 @@ EXTENSION_SOURCE = re.compile(r'^https://(\*\.)?[a-z0-9.-]{1,200}(/[A-Za-z0-9._~
 def personal_errors(s):
     """P236: the personal profile's machine settings."""
     errors, p = [], s['personal']
-    for key in ('memory_max_mb', 'session_mb'):
+    for key in ('memory_max_mb', 'session_mb', 'offer_wait_seconds'):
         _int(errors, 'personal.' + key, p[key])
     ports = p['ports']
     low, high = LIMITS['personal.ports']
@@ -723,7 +726,8 @@ def files(s, build=None):
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
             {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
-             'seconds': s['start_screen']['seconds'], 'repeat': s['start_screen']['repeat']})
+             'seconds': s['start_screen']['seconds'], 'repeat': s['start_screen']['repeat'],
+             'offer_wait': s['personal']['offer_wait_seconds']})
             + ';\n', 'kiosk'),
         # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).

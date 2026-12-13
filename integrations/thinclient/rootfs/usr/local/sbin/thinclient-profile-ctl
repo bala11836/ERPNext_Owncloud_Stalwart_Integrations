@@ -5,7 +5,11 @@ The start screen offers Work (the Desk, as before) and, when the company offers 
 sealed Chromium for the person's own use. This service owns:
 
 - the offer: every minute it asks the company's ERP whether Personal is offered on this thin client now (the company's
-  switch, the site, the hours), and tells the start page (a small sign file next to it);
+  switch, the site, the hours), and tells the start page (a small sign file next to it). At every kiosk start it asks
+  again and keeps asking every few seconds until the ERP answers; a second sign tells the start page the answer is in,
+  so the page waits for it (personal.offer_wait_seconds) instead of going straight to Work. When the page gave up
+  waiting and the answer then offers Personal before anyone has signed in to Work, the start screen comes back with
+  the choice (single update, 13 December 2026);
 - the choice the start page made (Work or Personal), until the Desk has used it;
 - the session log, for both profiles (tcsession): the Desk hands over a ticket the ERP signed for the signed-in person,
   and from then on this service writes the session's start, a beat every five minutes, and its end with the reason
@@ -68,6 +72,8 @@ KIOSK_USER = 'kiosk'
 ROOT_ONLY = {'kiosk-start', 'stop'}
 TICK_SECONDS = 5
 OFFER_SECONDS = 60
+OFFER_RETRY_SECONDS = 5        # until the ERP has answered since the kiosk started (the start page may be waiting)
+CHECKED_NAME = 'personal-checked.js'   # the start page's sign that the ERP's answer is in (yes or no)
 IDLE_DEFAULT, IDLE_RANGE = 10, (2, 60)       # the ERP's idle_minutes, kept within its range here too
 SEAT_SECONDS_MAX = 600
 RESTART_AFTER_SIGNOUT = 8      # seconds: the Desk's sign-out request goes first, then the start screen comes back
@@ -190,6 +196,8 @@ class Ctl:
         self.lock = threading.RLock()
         self.chosen = 'work'
         self.offered = {'personal': False, 'until': None}
+        self.answered = False       # the ERP answered the offer since the kiosk started
+        self.late = False           # the start page went on to Work before that answer (it waited long enough)
         self.next_send, self.send_failures = 0, 0
         self.seat_idle, self.last_input = False, clock()
         self.personal = None        # {'sid', 'ends_at', 'end_reason', 'warn', 'idle', 'warned', 'sandbox'}
@@ -201,23 +209,42 @@ class Ctl:
 
     def refresh_offer(self):
         offer = self.get_offer()
+        restart = False
         with self.lock:
-            self.offered = offer
+            self.offered = {'personal': offer['personal'], 'until': offer.get('until')}
             self._write_sign(offer['personal'])
+            if offer.get('answered', True):
+                self.answered = True
+                self._write_sign(True, self.checked_sign)
+                # The start page went on to Work before this answer: if Personal is offered and nobody has signed in
+                # to Work yet (the Desk's sign-in is on screen), the start screen comes back with the choice. A Work
+                # session that has begun is never interrupted.
+                if self.late and self.offered_now() and not self.personal and self.log_.current()[0] is None:
+                    log('the offer came after the start page went on: the choice is shown')
+                    restart = True
+                self.late = False
+        if restart:
+            self.system.restart_kiosk()
         return offer
 
-    def _write_sign(self, on):
-        """The start page's sign: the file is there while Personal is offered (a page opened from a file can only
-        load a script to learn something)."""
+    @property
+    def checked_sign(self):
+        return os.path.join(os.path.dirname(self.offer_sign), CHECKED_NAME)
+
+    def _write_sign(self, on, path=None):
+        """A start page sign: the file is there while it holds (a page opened from a file can only load a script to
+        learn something). The offer sign by default; the "answer is in" sign with its path."""
+        path = path or self.offer_sign
+        text = 'window.TC_PERSONAL = true;\n' if path == self.offer_sign else 'window.TC_PERSONAL_CHECKED = true;\n'
         try:
             if on:
-                os.makedirs(os.path.dirname(self.offer_sign), exist_ok=True)
-                with open(self.offer_sign + '.new', 'w', encoding='utf-8') as handle:
-                    handle.write('window.TC_PERSONAL = true;\n')
-                os.chmod(self.offer_sign + '.new', 0o644)
-                os.replace(self.offer_sign + '.new', self.offer_sign)
-            elif os.path.exists(self.offer_sign):
-                os.unlink(self.offer_sign)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path + '.new', 'w', encoding='utf-8') as handle:
+                    handle.write(text)
+                os.chmod(path + '.new', 0o644)
+                os.replace(path + '.new', path)
+            elif os.path.exists(path):
+                os.unlink(path)
         except OSError as exc:
             log(f'the start page sign: {exc.__class__.__name__}')
 
@@ -243,12 +270,23 @@ class Ctl:
         return {'ends_at': ends_at, 'warning': left is not None and left <= self.personal['warn'], 'left': left,
                 'reason': self.personal['end_reason']}
 
-    def choose(self, profile):
+    def choose(self, profile, late=False):
+        """The start page's choice. late: it waited for the ERP's answer on Personal and went on to Work without it;
+        when the answer comes and offers Personal before anyone signs in, the choice is shown after all."""
         if profile not in tcsession.PROFILES:
             raise CtlError('bad-request', 'profile must be work or personal', 400)
+        restart = False
         with self.lock:
             self.chosen = 'personal' if profile == 'personal' and self.offered_now() else 'work'
-            return {'chosen': self.chosen, 'next': tcsettings.desk_start_url(self._desk_url())}
+            if late and self.chosen == 'work':
+                if not self.answered:
+                    self.late = True
+                elif self.offered_now():        # the answer came just after the page gave up
+                    restart = True
+            answer = {'chosen': self.chosen, 'next': tcsettings.desk_start_url(self._desk_url())}
+        if restart:
+            self.system.restart_kiosk(delay=2)
+        return answer
 
     def _desk_url(self):
         try:
@@ -280,6 +318,7 @@ class Ctl:
             self.log_.begin(sid, ticket, 'work', user)
             self.next_id = tcsession.new_id()
             self.chosen = 'work'
+            self.late = False                       # signed in to Work: a late offer never interrupts it
             self.next_send = 0
         self.spawn(self.send)
         return {'session_id': sid, 'profile': 'work'}
@@ -436,6 +475,8 @@ class Ctl:
             self.log_.end_all('restart')
             self.chosen = 'work'
             self.next_id = tcsession.new_id()
+            self.answered, self.late = False, False   # this start page waits for a new answer
+            self._write_sign(False, self.checked_sign)
         self.spawn(self.refresh_offer)
         return {}
 
@@ -520,7 +561,7 @@ class Ctl:
         if verb == 'status':
             return self.status()
         if verb == 'choose':
-            return self.choose(args.get('profile'))
+            return self.choose(args.get('profile'), args.get('late') is True)
         if verb == 'begin':
             return self.begin(args.get('session_id'), args.get('ticket'), args.get('profile'), args.get('user', ''))
         if verb == 'end':
@@ -572,6 +613,7 @@ def serve(ctl, system):
     except FileNotFoundError:
         pass
     ctl.wipe(None, restart=False)       # nothing of a personal session from before this start
+    ctl._write_sign(False, ctl.checked_sign)   # no answer yet for this start
     ctl.log_.left_open()                # sessions open when the power went: "unknown", at their last beat
 
     class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -584,7 +626,7 @@ def serve(ctl, system):
         last_offer = 0
         while True:
             try:
-                if time.time() - last_offer >= OFFER_SECONDS:
+                if time.time() - last_offer >= (OFFER_SECONDS if ctl.answered else OFFER_RETRY_SECONDS):
                     last_offer = time.time()
                     ctl.refresh_offer()
                 ctl.tick()

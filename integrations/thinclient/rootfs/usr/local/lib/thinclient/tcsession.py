@@ -214,21 +214,27 @@ def post_event(origin, event, timeout=10, opener=None):
 
 
 def get_offer(origin, device, zone, timeout=8, opener=None):
-    """Whether the company offers Personal on this thin client now (before anyone signs in). {'personal', 'until'};
-    no answer: Personal is not offered (it never starts without the company's word)."""
+    """Whether the company offers Personal on this thin client now (before anyone signs in). {'personal', 'until',
+    'answered'}; Personal is offered only on the ERP's word. 'answered' (single update, 13 December 2026): the ERP
+    answered, yes or no (an HTTP error, such as an ERP without this call, is an answer too); False only when it could
+    not be reached, so the start page knows whether to wait for it."""
     if not origin:
-        return {'personal': False, 'until': None}
+        return {'personal': False, 'until': None, 'answered': True}
     from urllib.parse import urlencode
     url = origin + API + 'offer?' + urlencode({'device': device, 'tz': zone})
     request = urllib.request.Request(url, headers={'Accept': 'application/json'})
     try:
         with (opener or urllib.request.urlopen)(request, timeout=timeout) as answer:
             data = json.loads(answer.read(4096).decode('utf-8') or '{}')
-    except (OSError, ValueError):
-        return {'personal': False, 'until': None}
+    except urllib.error.HTTPError:
+        return {'personal': False, 'until': None, 'answered': True}
+    except ValueError:
+        return {'personal': False, 'until': None, 'answered': True}
+    except OSError:
+        return {'personal': False, 'until': None, 'answered': False}
     message = data.get('message') if isinstance(data, dict) else None
     if not isinstance(message, dict):
-        return {'personal': False, 'until': None}
+        return {'personal': False, 'until': None, 'answered': True}
     until = message.get('until')
-    return {'personal': message.get('personal') is True,
+    return {'personal': message.get('personal') is True, 'answered': True,
             'until': until if isinstance(until, int) and not isinstance(until, bool) else None}

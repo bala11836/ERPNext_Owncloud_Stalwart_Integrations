@@ -8836,6 +8836,9 @@ check themselves in keep their existing workflows.
   medium still there (an office desktop, or the stick left in) systemd restarts it, and the kernel does if systemd
   refuses or has not restarted the PC within 90 seconds. Replaces: `systemctl reboot` alone. Install, Remove and a
   stopped "Erase this PC" (P233), which end with the same request to take the stick out, restart the same way.
+  The screens of "Make a new stick" and "Erase this PC" now say what comes first at the new stick's or disk's first
+  start: a Universal Client its enrolment page, then its approval code; an image built for one company its approval
+  code (they said "approval code" for both; single update, 13 December 2026).
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick`, `thinclient-install`,
   `tcsdboot.py` (`tc-m0-makestick`), `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`, `build_stick.sh`
   (`i386-pc/boot.img`), the units that stay off in install mode, `thinclient-support-report`; guide
@@ -9189,6 +9192,13 @@ check themselves in keep their existing workflows.
     now and time per person per day and week; only System Manager and the named roles may read it.
   - **Never logged:** the sites visited, page titles, searches, downloads or anything typed. Both start screens say
     "Your time here is recorded under your name."; Personal adds "Nothing is saved".
+  - **A slow offer answer** (single update, 13 December 2026; a defect in the agreed design: the start page looked
+    for the offer once, when the Desk first answered, so a slow ERP answer sent everyone to Work): the start page now
+    waits for the ERP's answer, showing "Getting your options", at most `personal.offer_wait_seconds` (a machine setting,
+    20 s by default, 0 to 60). Without it, it goes on to Work and the thin client keeps asking every five seconds; an
+    offer that arrives before anyone signs in to Work brings the start screen back with the choice, and a Work session
+    that has begun is never interrupted. An HTTP error from the ERP counts as an answer ("not offered"), so an ERP
+    without the call never makes the start page wait. Replaces: one look at the offer sign.
   - **After an approval** (found in the single update's test, 13 December 2026): the approval page (P207) opens the
     Desk itself, so a stick just approved went to Work without the choice. When Personal is offered, the kiosk is
     now restarted once after the approval so the start page offers the choice; without the offer nothing changes.

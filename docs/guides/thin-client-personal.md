@@ -56,6 +56,12 @@ start screen says under each button: "Your time here is recorded under your name
    A stick that has just been approved by an administrator (its approval page opens the Desk itself) is sent back to the
    start screen once when Personal is offered, so the choice is shown there too (`thinclient-tailnet`; found in the
    single update's test, 13 December 2026).
+   **A slow answer** (single update, 13 December 2026): once the Desk answers, the start screen waits for the ERP's
+   answer on Personal, showing "Getting your options", at most `personal.offer_wait_seconds` (20 s by default). Without
+   an answer by then it goes on to the Desk's sign-in (Work), and the thin client keeps asking every five seconds. When
+   the answer then offers Personal and nobody has signed in to Work yet, the start screen comes back with the choice.
+   A Work session that has begun is never interrupted. An ERP without the offer call (an HTTP error) counts as an
+   answer: "not offered", so such a site never waits.
 2. If it is, the start screen shows **Work** and **Personal**, each with its notice.
 3. Either way the person signs in to the Desk with their company account. The Desk asks the ERP for a **ticket** for
    this session and hands it to the thin client; the thin client logs the start.
@@ -158,7 +164,12 @@ Machine settings in the signed thin-client settings (operator):
 | `personal.session_mb` | 1024 | 256 to 4096 |
 | `personal.ports` | `[80, 443]` | 1 to 10 different ports |
 | `personal.extension_sources` | `[]` | at most 10 `https://` patterns |
+| `personal.offer_wait_seconds` | 20 | 0 to 60: how long the start page waits for the ERP's answer on Personal (0: no wait; a later offer still brings the choice before sign-in) |
 
+- The start page's signs, written by `thinclient-profile-ctl` next to the page: `personal-offered.js` (Personal is
+  offered now) and `personal-checked.js` (the ERP's answer is in since this kiosk start, yes or no). `tcsession.get_offer`
+  returns `answered` (False only when the ERP could not be reached). The page goes on to Work without the answer through
+  the helper's `/choose?profile=work&late=1`; the helper opens the Desk even when `thinclient-profile-ctl` is down.
 - `thinclient-profile-ctl` (root): the offer, the choice, the session log, the personal session, its planned end and
   warning (`tcpersonal.plan`: the ERP's `ends_at`, `end_reason` and `warn_seconds`, kept within 30 to 600 seconds),
   and its wipe.

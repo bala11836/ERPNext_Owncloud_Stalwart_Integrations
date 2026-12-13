@@ -30,7 +30,9 @@ A request is answered only when all of these hold:
 P236 (Work and Personal; thinclient-profile-ctl):
     GET  /choose?profile=work|personal   the start page's buttons (a page opened from a file: no Origin, no token; the
                                       Host and the kiosk user are checked): the choice is noted, then a redirect to the
-                                      Desk
+                                      Desk. &late=1 (profile=work): the start page waited for the ERP's answer on
+                                      Personal and went on without it; the Desk opens even if thinclient-profile-ctl
+                                      is not running
     GET  /session/status              {available, device, tz, chosen, offered, current, next_id}
     POST /session/begin               {"session_id", "ticket", "profile", "user"}: the ERP's ticket for the session
     POST /session/end                 {"reason": "sign-out"}: the Desk's sign-out ends the Work session
@@ -45,11 +47,13 @@ from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True
+import tcsettings  # noqa: E402
 import tcweb  # noqa: E402
 import tcwindow  # noqa: E402
 from tcweb import CtlError  # noqa: E402
 
 ORIGIN_FILE = os.environ.get('THINCLIENT_DESK_ORIGIN_FILE', '/etc/thinclient/desk-origin')
+DESK_URL_FILE = os.environ.get('THINCLIENT_DESK_URL_FILE', '/etc/thinclient/desk-url')
 PROC_TCP = os.environ.get('THINCLIENT_PROC_TCP', '/proc/net/tcp')
 PORT = int(os.environ.get('THINCLIENT_WEB_PORT', str(tcweb.PORT)))
 TOKEN_HEADER = 'X-Thinclient-Web-Token'
@@ -59,6 +63,13 @@ PROFILE_SOCK = os.environ.get('THINCLIENT_PROFILE_SOCK', os.path.join(tcweb.RUN,
 def desk_origin():
     try:
         return open(ORIGIN_FILE, encoding='utf-8').read().strip()
+    except OSError:
+        return ''
+
+
+def read_desk_url():
+    try:
+        return open(DESK_URL_FILE, encoding='utf-8').read().strip()
     except OSError:
         return ''
 
@@ -221,7 +232,13 @@ class Handler(BaseHTTPRequestHandler):
             profile = (parse_qs(split.query).get('profile') or [''])[0]
             if profile not in ('work', 'personal'):
                 raise CtlError('bad-request', 'profile must be work or personal', 400)
-            answer, _ = self.profile.call('choose', {'profile': profile})
+            late = profile == 'work' and (parse_qs(split.query).get('late') or [''])[0] == '1'
+            try:
+                answer, _ = self.profile.call('choose', dict({'profile': profile}, **({'late': True} if late else {})))
+            except CtlError as exc:
+                if not (late and exc.code == 'not-running'):
+                    raise
+                answer = {'next': tcsettings.desk_start_url(read_desk_url())}   # never stuck on the way to Work
             target = answer.get('next') or ''
             if not target.startswith('https://'):
                 raise CtlError('not-available', 'no Desk address yet', 409)

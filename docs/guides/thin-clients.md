@@ -346,7 +346,14 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
       removes the entries that pointed at the erased partitions (Windows Boot Manager on that disk). On a BIOS start
       nothing is needed: the BIOS starts the disk from its first sector.
     - **The stick is taken out before the restart:** the screen waits for the stick to be gone. The thin client finds
-      its partitions by their names (`TC_A`, `TC_EFI`, ...), which the disk and the stick share.
+      its partitions by their names (`TC_A`, `TC_EFI`, ...), which the disk and the stick share. It then restarts the
+      PC through the kernel (`/proc/sysrq-trigger`: sync, read-only, restart): `systemctl reboot` cannot once the stick
+      is out, because systemd reads its restart units from the stick's system image (found on a virtual PC: input/output
+      errors, and the PC hung).
+    - **The start-up image drives a PC's own disk** (found on a virtual PC: live-boot saw no medium on an IDE disk):
+      besides the stick's USB, `ahci` and `nvme` drivers it now carries `ata_piix`, `ata_generic` and the common
+      IDE/SATA controller drivers of old office PCs (a SATA disk in IDE or legacy mode), eMMC (`mmc_block`, `sdhci`)
+      and virtio (`STICK_MODULES` in `thinclient.py`).
     - **Noted:** each run adds a line to `make-stick.log` on the stick's TC_DATA ("erase and install (quick|full):
       version -> disk model, size, serial: written" or "failed" and why), which the stick's support report sends.
     - **Limits:** with a thin-client stick plugged into a PC set up this way, the stick's start may use the PC's

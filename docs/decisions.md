@@ -8858,7 +8858,11 @@ check themselves in keep their existing workflows.
     and the read-back; nothing of the stick's identity or saved state;
   - on a UEFI start adds a firmware boot entry for the disk (`\EFI\BOOT\BOOTX64.EFI`, shim), first in the boot order,
     and removes the entries of the erased partitions; asks for the stick to be taken out before the restart;
-  - notes each run in the stick's `make-stick.log` (sent by its support report).
+  - notes each run in the stick's `make-stick.log` (sent by its support report);
+  - restarts the PC through the kernel once the stick is out (`/proc/sysrq-trigger`), since `systemctl reboot` reads
+    units from the stick's system image and failed with input/output errors on a virtual PC.
+  The start-up image carries the drivers of a PC's own disk (`ata_piix`, `ata_generic`, common IDE/SATA controllers,
+  eMMC, virtio; `STICK_MODULES`): an old PC's disk in IDE mode was not found by live-boot without them.
   `thinclient-stick install` adds TC_INSTALL only to a removable or USB disk (`fixed_disk`), so nothing at a start
   rewrites an installed disk's first sector or GPT (the P221 fix's rule, #347).
 - **Why the stick's whole layout, TC_INSTALL included:** the disk is then a stick in every respect the thin client
@@ -8881,7 +8885,8 @@ check themselves in keep their existing workflows.
   with its hardware IDs, which is weaker than a TPM 2.0 seal (SOP note). The installed disk's own serial is not one of
   those IDs.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-erase-install`, `thinclient-install`
-  (`tc_mode=erase`), `thinclient-stick` (`fixed_disk`), `tcsdboot.py` (`tc-m3-erase`), `templates/stick-grub.cfg`, the
+  (`tc_mode=erase`), `thinclient-stick` (`fixed_disk`), `tcsdboot.py` (`tc-m3-erase`), `templates/stick-grub.cfg`,
+  `thinclient.py` (`STICK_MODULES`), `rootfs/etc/initramfs-tools/conf.d/thinclient`, the
   units that stay off in the tool modes, `customize.sh`; guide `docs/guides/thin-clients.md`, SOP
   `docs/sop/thin-client-erase-and-install.md`, the module README; tests `tests/test_thinclient_erase.py`. AI-assisted
   by Claude Code.

@@ -179,7 +179,14 @@ WIFI_PACKAGES = ['iwd', 'wireless-regdb']
 # and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
 STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',
                  'ohci_hcd', 'ohci_pci', 'uhci_hcd', 'ahci', 'nvme', 'ext4', 'vfat', 'nls_cp437', 'nls_ascii',
-                 'crc32c_generic']
+                 'crc32c_generic'] + [
+    # P233: a PC's own disk, erased and written with the stick's layout, starts the system from it. Old office PCs
+    # run their disk on an IDE or a SATA controller in IDE (legacy) mode, which ahci does not drive (found on a
+    # virtual PC, 13 December 2026: live-boot found no medium on the PC's own IDE disk); cheap PCs have eMMC; virtual
+    # PCs have virtio. A module the kernel does not have is skipped by update-initramfs.
+    'ata_piix', 'ata_generic', 'pata_acpi', 'pata_amd', 'pata_atiixp', 'pata_jmicron', 'pata_via', 'sata_nv',
+    'sata_sil', 'sata_sis', 'sata_via', 'sata_promise', 'mmc_block', 'sdhci_pci', 'sdhci_acpi', 'virtio_blk',
+    'virtio_scsi']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}

@@ -544,7 +544,8 @@ def main():
             'restart the PC. ')
         subprocess.run(['systemctl', 'reboot'])
         return code
-    if which == 'erase':   # P233: its own program, which asks for the stick to be taken out once the disk is written
+    if which == 'erase':   # P233: its own program; once the disk is written it waits for the stick to be taken out and
+        # restarts the PC itself (through the kernel: systemd cannot without the stick). Here only when it stopped.
         code = subprocess.run([ERASE_INSTALL]).returncode
         say()
         say('Done.' if code == 0 else 'Not done (see above).')

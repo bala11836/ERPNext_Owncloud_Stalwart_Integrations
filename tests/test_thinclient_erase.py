@@ -237,6 +237,7 @@ class Run(unittest.TestCase):
                 (self.mod, 'full_erase', lambda d, dev: self.done.append(('full', d))),
                 (self.mod, 'firmware_entry', lambda d, n, u: self.done.append(('entry', d, n, sorted(u))) or 'entry'),
                 (self.mod, 'wait_for_stick_out', lambda d: self.done.append(('out', d)) or True),
+                (self.mod, 'restart_now', lambda: self.done.append(('restart',))),
                 (self.mod, 'say', lambda text='': None), (self.mod.subprocess, 'run', mock.Mock())):
             patch = mock.patch.object(target, name, value)
             patch.start()
@@ -262,7 +263,7 @@ class Run(unittest.TestCase):
         with self.answers('1', '', 'ERASE'):
             self.assertEqual(self.mod.main(), 0)
         kinds = [d[0] for d in self.done]
-        self.assertEqual(kinds, ['quick', 'write', 'entry', 'note', 'out'])
+        self.assertEqual(kinds, ['quick', 'write', 'entry', 'note', 'out', 'restart'])
         self.assertEqual(self.done[1], ('write', '/dev/sda'))
         self.assertEqual(self.done[2][2], 'Unformat')
         self.assertEqual(len(self.done[2][3]), 2, 'the erased partitions, so their boot entries go')
@@ -420,6 +421,21 @@ class FirmwareEntry(unittest.TestCase):
 
 
 class StickOut(unittest.TestCase):
+    def test_the_restart_goes_through_the_kernel_not_systemd(self):
+        # Found on a virtual PC (13 December 2026): with the stick out, systemctl reboot failed with I/O errors (its
+        # units are on the stick's system image) and the PC hung.
+        mod = load()
+        keys = []
+        with mock.patch.object(mod, 'sysrq', keys.append), mock.patch.object(mod.time, 'sleep'):
+            mod.restart_now()
+        self.assertEqual(keys, ['s', 'u', 'b'])
+        path = Path(tempfile.mkdtemp()) / 'sysrq-trigger'
+        with mock.patch.object(mod, 'SYSRQ', str(path)):
+            mod.sysrq('s')
+        self.assertEqual(path.read_text(encoding='ascii'), 's')
+        text = (SBIN / 'thinclient-erase-install').read_text(encoding='utf-8')
+        self.assertNotIn("'systemctl', 'reboot'", text)
+
     def test_the_restart_waits_until_the_stick_is_out(self):
         mod = load()
         stick = Path(tempfile.mkdtemp()) / 'sdb'
@@ -489,6 +505,16 @@ class Wiring(unittest.TestCase):
         text = (SBIN / 'thinclient-erase-install').read_text(encoding='utf-8')
         self.assertIn('ms.write_stick(', text)
         self.assertNotIn("'mkfs.", text, 'no second writer')
+
+
+class InstalledDiskStarts(unittest.TestCase):
+    def test_the_start_up_image_drives_an_old_pcs_own_disk(self):
+        # Found on a virtual PC (13 December 2026): an erased PC's IDE disk was not seen by live-boot ("Unable to find a
+        # medium containing a live file system"): the start-up image had only the stick's drivers (USB, ahci, nvme).
+        sys.path.insert(0, str(MODULE))
+        import thinclient
+        for name in ('ata_piix', 'ata_generic', 'ahci', 'nvme', 'mmc_block', 'sdhci_pci', 'usb_storage', 'ext4'):
+            self.assertIn(name, thinclient.STICK_MODULES, name)
 
 
 class InstalledDiskAtAStart(unittest.TestCase):

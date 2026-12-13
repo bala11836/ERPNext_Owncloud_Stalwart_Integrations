@@ -27,7 +27,8 @@ The screen:
   6. on a PC started the UEFI way, adds a firmware boot entry for the disk, first in the boot order, and removes the
      entries that pointed at the erased partitions;
   7. asks for the stick to be taken out before the PC restarts: the disk and the stick share their partition names,
-     and the thin client finds its partitions by name.
+     and the thin client finds its partitions by name; then restarts the PC through the kernel (systemd's own restart
+     needs the stick's system image, which is gone by then).
 Each run is noted in make-stick.log on the stick's TC_DATA (sent by the support report at its next normal start).
 
 Written with AI assistance (Claude Code).
@@ -53,6 +54,7 @@ PROGRESS_SECONDS = 5                  # a full erase shows its progress this oft
 LOADER = r'\EFI\BOOT\BOOTX64.EFI'     # shim, as on the stick; it starts systemd-boot beside it (P223)
 NOT_DISKS = ('/dev/loop', '/dev/zram', '/dev/sr', '/dev/ram', '/dev/fd')
 QUICK, FULL = 'quick', 'full'
+SYSRQ = os.environ.get('THINCLIENT_SYSRQ', '/proc/sysrq-trigger')
 
 
 def _load_make_stick():
@@ -468,6 +470,21 @@ def wait_for_stick_out(disk, tries=60):
     return False
 
 
+def sysrq(key):
+    with open(SYSRQ, 'w', encoding='ascii') as handle:
+        handle.write(key)
+
+
+def restart_now():
+    """Restart with the stick out. systemd cannot any more (found on a virtual PC, 13 December 2026: its reboot
+    target and units are read from the stick's system image, which is gone, so "systemctl reboot" fails with
+    input/output errors and the PC hangs); the kernel can. The PC's disk was synced and unmounted when it was written;
+    sync (s) and read-only (u) only make sure. /proc/sysrq-trigger works whatever kernel.sysrq says."""
+    for key, pause in (('s', 1), ('u', 1), ('b', 0)):
+        sysrq(key)
+        time.sleep(pause)
+
+
 def target_text(dev):
     serial = (dev.get('serial') or '').strip()
     return f"{(dev.get('model') or 'disk').strip()} {int(dev.get('size') or 0) / 1e9:.1f} GB" + (
@@ -477,7 +494,6 @@ def target_text(dev):
 def main():
     say('\033[2J\033[H' + 'Erase this PC and install the thin client only')
     say('=' * 60)
-    subprocess.run(['systemctl', '--version'], capture_output=True)   # in memory before the stick is taken out
     try:
         with ms.source() as src:
             if src['kind'] != 'stick':
@@ -537,6 +553,8 @@ def main():
             if not wait_for_stick_out(src['disk']):
                 say('The stick was not taken out.')
                 return 2
+            say('Restarting...')
+            restart_now()
             return 0
     except Refused as exc:
         say(f'Stopped: {exc}')

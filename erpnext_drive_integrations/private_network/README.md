@@ -29,6 +29,18 @@ Development is assisted by AI agents (Claude Code).
   that change something also call the presence guard of an HR approval (the key phone, a check-in today), and refuse the built-in `Administrator`
   account in a web request (`_settings_for_a_change`), which the guard would skip as system work.
 - `desk.py`: the Desk menu entry, only for administrators on sites with the settings.
+- `thinclient_approval.py` (no Frappe; unit-tested) and `waiting.py`: thin clients waiting for the admin's approval
+  (P234; owner, 13 December 2026: "lets just keep this to admin only ... user spells out over phone to confirm").
+  `announce` (open to anyone, POST `code`, `machine_key`, `name`; 300 per address per hour, at most 50 entries, kept
+  in the cache) is the waiting thin client's message, once a minute; it approves nothing. `waiting_list` (GET, the
+  admin) gives the entries still waiting: name, code, when it asked, the address it asked from. `approve` (POST
+  `entry`, `last6`) approves only when `last6` is the end of the entry's code (letters without case), and `refuse`
+  (POST `entry`) turns it down; both refuse the built-in `Administrator`, then call the presence guard, then ask the
+  approval service next to Headscale (`integrations/headscale/thinclient_approval.py`). The ERP holds no Headscale
+  key: only the service's address and its secret. Every approval, refusal and refused attempt goes to the Activity
+  Log. Guide `docs/guides/thin-clients.md`, section 4; SOP `docs/sop/thin-client-approval.md`.
+- `../www/thinclient-approvals.html`, `../www/thinclient_approvals.py`, `../public/private_network/waiting.js`: the
+  page "Thin clients waiting" (`/thinclient-approvals`), in the Desk menu for the admin on sites with the service.
 - `../www/private-network.html`, `../www/private_network.py`: the page (`/private-network`).
   `../public/private_network/`: its script and style.
 
@@ -65,6 +77,22 @@ Site settings (`site_config.json`, written by the deployment profile), never in 
 | `key_hours` | 1 | 1 to 24 (the page may ask for any value in the range) | admin, per key |
 | `thinclient_expiry_days` | 30 | 1 to 365 | owner |
 
+**Thin clients waiting (P234)** has its own block, independent of `cloud_private_network`:
+
+```json
+"cloud_thinclient_approval": {
+  "url": "http://100.64.0.5:8087",
+  "token": "<the ERP's secret for the approval service, from the password manager>"
+}
+```
+
+| Setting | Default | Range | Who changes it |
+|---|---|---|---|
+| (whole block) | absent: no page; the calls answer `not_available` | `enabled: false` turns it off | operator |
+| `url` | none (required) | https on any name; http only on a private or tailnet address | operator |
+| `token` | none (required) | 32 to 200 characters of `A-Z a-z 0-9 . _ ~ -` (secret; never shown, logged or returned) | operator |
+| `thinclient_waiting_minutes` (Phone App Settings) | 30 | 5 to 120 | admin |
+
 The API key: `headscale apikeys create --expiration 90d` on the control server, kept in the password manager and the
 deployment profile; rotate it before it expires (`docs/sop/private-network-devices.md`).
 
@@ -73,6 +101,8 @@ deployment profile; rotate it before it expires (`docs/sop/private-network-devic
 `tests/test_private_network.py`: the settings and their ranges, who may act, codes and confirmations, the REST calls
 against a fake control server, and the page's calls on a fake site with the real module (the API key and the
 one-time key never reach a record).
+`tests/test_thinclient_approval.py`: the approval service, the rules, and `announce`, `waiting_list`, `approve`
+and `refuse` on a fake site (the admin, the typed match, the expiry, the listing, the log).
 
 ## Reuse
 

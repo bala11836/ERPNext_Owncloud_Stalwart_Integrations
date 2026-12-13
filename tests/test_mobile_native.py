@@ -351,7 +351,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('saver.save(id, ', exceptions_screen)
         self.assertIn('sign("${what.button}: ', exceptions_screen)
         # Teams (A3, b112): only with the server's part, never a stand-in; no screenshot; every request signed.
-        self.assertIn('if (tool == Tool.TEAMS) {\n        state.teams?.let { TeamsScreen(it, decide, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.TEAMS) {\n        state.teams?.let { TeamsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         teams_screen = (KOTLIN / 'TeamsScreen.kt').read_text(encoding='utf-8')
         self.assertIn('KeepOffScreenshots()', teams_screen)
         self.assertIn('sign("Ask for a team: ', teams_screen)
@@ -1924,6 +1924,8 @@ class MobileNativeTests(unittest.TestCase):
             ('Attendance.SAVE_CAPTURE', 'null'),
             # C12 (b38): a team mark taken without signal, sent later by its capture ID only.
             ('FACE + "face_sync"', 'null'),
+            # C57 (A3, b112): a team request without an answer, kept under its request ID (MD 9 Dec: no human retry).
+            ('TeamRequests.REQUEST', 'null'),
         ])
         # A late save carries when it was made, and only from the outbox (never on a send made now).
         tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')

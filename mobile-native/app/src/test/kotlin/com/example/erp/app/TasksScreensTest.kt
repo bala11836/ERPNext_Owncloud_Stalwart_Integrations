@@ -957,16 +957,15 @@ class TasksScreensTest {
     }
 
     /**
-     * R7 (core R91, R92): a task that needs a file is finished with a file chosen on the phone: a file too big is said and
-     * not sent; a PDF goes as its data URL, signed "with a file"; the server's refusal of a file that is no picture is
-     * said in plain words, never "on the web".
+     * R7 (core R91, R92): a task that needs a file is finished with a picture chosen on the phone: a file too big, or one
+     * that is no picture, is said and never signed or sent; the picture goes as its data URL. Never "on the web".
      */
     @Test
     fun aTaskThatNeedsAFileIsFinishedWithAChosenFile() {
         val task = oneTask.copy(title = "Photograph the shuttering", needsProof = com.example.erp.core.Proof.FILE, can = setOf(TaskAction.DONE))
-        val pdf = com.example.erp.core.Tasks.fileUrl("application/pdf", "%PDF-1.4 made up".toByteArray())
-        val picks = ArrayDeque(listOf(null, ChosenFile("big.pdf", null, com.example.erp.core.Tasks.FILE_TOO_BIG), ChosenFile("report.pdf", pdf)))
-        actAnswers += TaskResult.Refused(com.example.erp.core.Refusal(com.example.erp.core.RefusalCode.BAD_VALUE, com.example.erp.core.Tasks.FILE_NOT_TAKEN))
+        val png = com.example.erp.core.Tasks.fileUrl("image/png", "made up".toByteArray())
+        val picks = ArrayDeque(listOf(null, ChosenFile("big.jpg", null, com.example.erp.core.Tasks.FILE_TOO_BIG),
+            ChosenFile("report.pdf", null, com.example.erp.core.Tasks.FILE_NOT_TAKEN), ChosenFile("site.png", png)))
         direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null), file = { done -> done(picks.removeFirst()) })
         tap("Photograph the shuttering")
         absent("on the web")
@@ -978,14 +977,37 @@ class TasksScreensTest {
         tap("Choose a file")
         shown(com.example.erp.core.Tasks.FILE_TOO_BIG)
         tap("Choose a file")
-        shown(fileChosen("report.pdf"))
+        shown(com.example.erp.core.Tasks.FILE_NOT_TAKEN)
+        assertTrue("a refused file is never signed", signed.isEmpty())
+        tap("Choose a file")
+        shown(fileChosen("site.png"))
         assertTrue("48 dp", reach(compose.onNode(hasText("Choose another file") and hasClickAction())).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
         tap("Mark as done with your fingerprint")
-        assertEquals(listOf("Mark as done with a file: Photograph the shuttering"), signed)
+        assertEquals(listOf("Mark as done with a photo: Photograph the shuttering"), signed)
         val input = acts.single()[3] as com.example.erp.core.TaskInput
-        assertEquals(pdf, input.photo)
+        assertEquals(png, input.photo)
         assertTrue(input.hasFile)
-        shown(com.example.erp.core.Tasks.FILE_NOT_TAKEN)
+    }
+
+    /**
+     * R7 (Opus review): the picker offers only the pictures today's server takes; a file is read at most one byte past
+     * the limit (a bigger one is said, never cut and sent); a file that is no picture is refused before any fingerprint.
+     */
+    @Test
+    fun theChosenFileIsAPictureReadWithinTheCap() {
+        assertEquals(listOf("image/jpeg", "image/png", "image/webp"), PICKED_TYPES.toList())
+        val bytes = ByteArray(1000) { 1 }
+        assertEquals(10, upTo(java.io.ByteArrayInputStream(bytes), 10).size)
+        assertEquals(1000, upTo(java.io.ByteArrayInputStream(bytes), 5000).size)
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val big = java.io.File(app.cacheDir, "big.jpg").apply { writeBytes(ByteArray(com.example.erp.core.Tasks.FILE_MAX_BYTES + 10)) }
+        assertEquals(com.example.erp.core.Tasks.FILE_TOO_BIG, chosenFile(app, android.net.Uri.fromFile(big)).problem)
+        val text = java.io.File(app.cacheDir, "notes.txt").apply { writeText("made up") }
+        val read = chosenFile(app, android.net.Uri.fromFile(text))
+        assertEquals(com.example.erp.core.Tasks.FILE_NOT_TAKEN, read.problem)
+        assertEquals(null, read.dataUrl)
+        big.delete()
+        text.delete()
     }
 
     /** 2.63b: the finished tasks, a page at a time; one opened from there goes back to them; a failure says why. */

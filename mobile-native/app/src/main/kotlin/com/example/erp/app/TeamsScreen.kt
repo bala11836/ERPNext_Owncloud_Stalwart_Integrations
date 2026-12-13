@@ -31,6 +31,7 @@ import com.example.erp.core.HrRead
 import com.example.erp.core.LooseWorker
 import com.example.erp.core.Outcome
 import com.example.erp.core.Part
+import com.example.erp.core.Pending
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Requests
@@ -56,7 +57,16 @@ class TeamWho(val employee: String, val name: String, val change: Boolean, val l
  * Teams (A3, core `TeamRequests`) against the server: [reader] for the reads (GET), [writer] for `team_request` through
  * the one [Saver] with its trace and request ID. Blocks: off the main thread. Nothing is kept.
  */
-class ServerTeams(private val reader: Transport, writer: Transport, tracer: Tracer) {
+class ServerTeams(
+    private val reader: Transport, writer: Transport, tracer: Tracer,
+    /** TR7 (outbox C57): keeps a request whose answer was lost, to send by itself; false: not kept. */
+    private val keep: (Pending) -> Boolean = { false },
+    /** The outbox's signed-in person (its items are theirs only); null: nothing is kept. */
+    private val me: () -> String? = { null },
+    /** TR7: the ID of a request with this key already kept in the outbox; null: none. */
+    private val keptId: (String) -> String? = { null },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -95,6 +105,15 @@ class ServerTeams(private val reader: Transport, writer: Transport, tracer: Trac
         if (got == null) return Part.Missing(why ?: Why.UNREADABLE)
         val sheet = Attendance.teamSheet(got.mapValues { (k, v) -> if (k == "workers") ServerAttendance.nested(v) else v }) ?: return Part.Missing(Why.UNREADABLE)
         return Part.Shown(sheet.workers.map { TeamWho(it.employee, it.employeeName, true, it.supervisor, it.teamRequestPending) })
+    }
+
+    /** TR7: whether a request with [key] waits in the outbox already (it is sent by itself, never twice). */
+    fun waitsKept(key: String): Boolean = keptId(key) != null
+
+    /** TR7: the request kept in the outbox under its own ID, with exactly what was sent; false when it could not be. */
+    fun keepLost(id: String, args: Map<String, String?>, what: String, employee: String, key: String): Boolean {
+        val who = me() ?: return false
+        return keep(Pending(id, TeamRequests.REQUEST, args, what, "team|$employee", key, who, clock(), tried = true))
     }
 
     /** TR5: one request under [id] (also the tracking number), and the refusal's `code` when the server gave one. */
@@ -248,7 +267,50 @@ private fun AskPage(server: ServerTeams, sign: (String, (Boolean, String?) -> Un
     val back = { if (!(onWay || TeamRequestIds.sending)) (if (done) onDone() else onBack()) }
     val leads = TeamRequests.leads(site, who.lead)
 
-    fun send(key: String, args: Map<String, String?>, leadName: String) {
+    // One request (its key and exactly what goes, with its request ID): sent, and kept by the outbox when no answer came.
+    fun go(key: String, sent: Map<String, String?>, id: String) {
+        onWay = true
+        scope.launch {
+            try {
+                // TR7: kept already (an earlier try): the outbox sends it by itself, never a second time from here.
+                if (withContext(Dispatchers.IO) { server.waitsKept(key) }) {
+                    kept = null
+                    done = true
+                    answer = StatusKind.WAIT to TeamRequests.KEPT
+                    return@launch
+                }
+                val (result, code) = withContext(Dispatchers.IO) { server.ask(id, sent) }
+                when {
+                    result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> {
+                        TeamRequestIds.forget(key)
+                        kept = null
+                        done = true
+                        answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else TeamRequests.ASKED)
+                    }
+                    result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED || code == "in_progress" -> {
+                        // TR7 (MD 9 Dec: automatic, no human retry): kept and sent by itself under the same request ID.
+                        if (withContext(Dispatchers.IO) { server.keepLost(id, sent, "Team request: ${who.name}", who.employee, key) }) {
+                            kept = null
+                            done = true
+                            answer = StatusKind.WAIT to TeamRequests.KEPT
+                        } else {
+                            kept = key to sent
+                            answer = StatusKind.NONE to (Requests.sentence(code) ?: result.sentence)
+                        }
+                    }
+                    else -> {
+                        TeamRequestIds.forget(key)
+                        kept = null
+                        answer = StatusKind.BAD to (TeamRequests.refusal(code) ?: result.sentence)
+                    }
+                }
+            } finally {
+                onWay = false
+            }
+        }
+    }
+
+    fun send(key: String, leadName: String) {
         if (asking || onWay || TeamRequestIds.sending) return
         asking = true
         sign("Ask for a team: ${who.name}, lead $leadName") { signed, trouble ->
@@ -260,32 +322,12 @@ private fun AskPage(server: ServerTeams, sign: (String, (Boolean, String?) -> Un
             }
             // The request ID only now (signed); the payload carries it too.
             val id = TeamRequestIds.of(key)
-            val sent = TeamRequests.args(site.name, lead, who.employee, remarks, id) ?: return@sign
-            onWay = true
-            scope.launch {
-                try {
-                    val (result, code) = withContext(Dispatchers.IO) { server.ask(id, sent) }
-                    when {
-                        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> {
-                            TeamRequestIds.forget(key)
-                            kept = null
-                            done = true
-                            answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else TeamRequests.ASKED)
-                        }
-                        result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED || code == "in_progress" -> {
-                            kept = key to args
-                            answer = StatusKind.NONE to (Requests.sentence(code) ?: result.sentence)
-                        }
-                        else -> {
-                            TeamRequestIds.forget(key)
-                            kept = null
-                            answer = StatusKind.BAD to (TeamRequests.refusal(code) ?: result.sentence)
-                        }
-                    }
-                } finally {
-                    onWay = false
-                }
+            val sent = TeamRequests.args(site.name, lead, who.employee, remarks, id)
+            if (sent == null) {
+                answer = StatusKind.WARN to (TeamRequests.problem(lead, remarks) ?: TeamRequests.NO_LEAD)
+                return@sign
             }
+            go(key, sent, id)
         }
     }
 
@@ -297,7 +339,8 @@ private fun AskPage(server: ServerTeams, sign: (String, (Boolean, String?) -> Un
         when {
             onWay || TeamRequestIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to Teams", back)
-            again != null -> MainButton("Try again with your fingerprint", { send(again.first, again.second, lead?.let { site.supervisors[it] } ?: "") })
+            // TR7: only where the outbox could not keep it; the same request again, already signed for.
+            again != null -> MainButton("Try again", { go(again.first, again.second, TeamRequestIds.of(again.first)) })
             leads.isEmpty() -> Notice(StatusKind.INFO, "This site has no other lead to choose.")
             else -> {
                 SectionHeader("The new team's lead")
@@ -307,7 +350,7 @@ private fun AskPage(server: ServerTeams, sign: (String, (Boolean, String?) -> Un
                     val chosen = lead
                     val problem = TeamRequests.problem(chosen, remarks)
                     if (problem != null || chosen == null) answer = StatusKind.WARN to (problem ?: TeamRequests.NO_LEAD)
-                    else TeamRequests.args(site.name, chosen, who.employee, remarks, "")?.let { send(TeamRequests.key(site.name, chosen, who.employee, remarks), it, site.supervisors[chosen] ?: "") }
+                    else send(TeamRequests.key(site.name, chosen, who.employee, remarks), site.supervisors[chosen] ?: "")
                 })
             }
         }

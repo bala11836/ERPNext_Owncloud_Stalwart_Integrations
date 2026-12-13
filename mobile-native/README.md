@@ -512,10 +512,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   no face check, in memory only, a screen no screenshot shows), sent as `act`'s `photo` with the same request ID; without
   signal the step is kept in the outbox and its photo in its own sealed file (`ProofPhotos.kt`, at most 40 or 80 MB),
   sent by itself with the same bytes (R90, PP1-PP5); the photo taken is shown on the step's page. b112 (R7, R91, R92):
-  beside "Take a photo", "Choose a file" opens the system's file picker (PDF and pictures; no storage permission), the
-  file read into memory (at most about 3 MB, else said) and sent as the same `photo` data URL, signed "with a file";
-  today's server takes pictures only and refuses another file as `bad_value`, said as "The company system takes only
-  pictures (JPEG, PNG or WebP) as proof for now". No task says "finish it on the web" any more. "Finished tasks" (in the Team
+  beside "Take a photo", "Choose a file" opens the system's file picker (JPEG, PNG and WebP while the server takes no
+  PDF; no storage permission), the file read into memory (at most about 3 MB, else said) and sent as the same `photo`
+  data URL; a file that is no picture is refused on the phone before the fingerprint, and a kept proof refused later
+  as `bad_value` is told the same: "The company system takes only pictures (JPEG, PNG or WebP) as proof for now". No
+  task says "finish it on the web" any more. "Finished tasks" (in the Team
   view "Finished in your team") lists `finished`, newest first, 50 at a time with "Show more"; a task opened from it
   goes back to it (R88, R89). Test builds without a server keep
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
@@ -709,7 +710,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   only with the server's part. A site's waiting requests by name (`team_requests`), "Ask for a first team" (workers
   without a team, `unassigned`) and "Change a worker's team" (the site's `team`, with its search); a worker with a
   waiting request is not offered; the new lead from the site's `supervisors[]`, optional remarks up to 2,000, one
-  fingerprint, `team_request` sent once with its request ID. The approver decides it (Inbox, R8). Path table TR1-TR6.
+  fingerprint (the plain question: not a signed decision), `team_request` sent once with its request ID; a lost answer
+  or no signal is kept in the outbox (C57) and sent by itself under the same ID ("Request saved on the phone. It will
+  send by itself."). The approver decides it (Inbox, R8). Path table TR1-TR7.
 - **My team past 500 workers** (b112, R6, T33, T34): with the owner's paging (PR #359, `offset`, `next_offset`) "Show
   next 500" reads the next page and adds it to the list and its search; an older server shows its first 500 and the
   count, never "marked on the web desk".

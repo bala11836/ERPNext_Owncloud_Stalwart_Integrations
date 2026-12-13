@@ -607,6 +607,36 @@ class ExceptionsScreenTest {
         }
     }
 
+    /** X16 (R18, Opus review): a recorded day whose answer was lost is kept with its one signature, never signed again. */
+    @Test
+    fun x16_aLostRecordedDayIsKeptAndNotSignedAgain() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            recordDay = true
+            answers += Reply.NoConnection("timeout", sent = true, kept = true)
+            show(open = "FAX-1")
+            tap(Exceptions.RECORD_DAY_BUTTON)
+            tap("Present")
+            compose.onAllNodes(hasSetTextAction())[0].performTextInput("Worked the day")
+            compose.waitForIdle()
+            tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
+            waitSent(1)
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            assertEquals(Exceptions.RECORD_DAY, sent[0].method)
+            assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
+            compose.waitForIdle()
+            assertEquals(1, signed.size)
+            absent("Try again")
+            absent("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
+            assertEquals("never sent again from the page", 1, sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /** Cleanup 3.64 c: the page's own "Try again" button after a lost answer goes once a held review of this exception ends. */
     @Test
     fun sd13_aHeldReviewThatEndsClearsThePagesOwnTryAgain() {

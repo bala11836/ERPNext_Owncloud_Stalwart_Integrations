@@ -122,10 +122,10 @@ import java.time.temporal.ChronoUnit
  * |     | a `completed_on` that is not a day)                       |                                                       |
  * | R90 | `done` with a photo as proof                              | `photo` sent as taken; the same photo on Try again is |
  * |     |                                                           | the same request, another photo is another request    |
- * | R91 | `done` with a chosen file (R7: the system's file picker)  | sent as a data URL in `photo`, at most [FILE_MAX_BYTES];|
- * |     |                                                           | a bigger or empty file is not sent ([chosenProblem])  |
- * | R92 | a file that is not a picture refused (`bad_value`: the    | [FILE_NOT_TAKEN]: only pictures are taken as proof    |
- * |     | server takes JPEG, PNG and WebP only today)               | now; never "on the web"                               |
+ * | R91 | `done` with a chosen file (R7: the system's file picker,  | sent as a data URL in `photo`, at most [FILE_MAX_BYTES];|
+ * |     | JPEG, PNG and WebP only while the server takes no PDF)    | a bigger or empty file is not sent ([chosenProblem])  |
+ * | R92 | a file that is not a picture: refused on the phone before | [FILE_NOT_TAKEN]: only pictures are taken as proof    |
+ * |     | the fingerprint; a late `bad_value` of a kept proof too   | now; never "on the web"                               |
  *
  * The lists, the clock, the offered actions and the server's refusal codes have their own tests in `TasksTest`.
  * Restart, damaged records and two people at once are the server's (revision check, `changed`); a phone holds no

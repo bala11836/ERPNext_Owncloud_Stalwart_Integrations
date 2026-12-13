@@ -9,8 +9,9 @@ import java.time.LocalDateTime
  * many workers by hand, or a person who checked in without a location. The admin and the HR Head see all, a project
  * manager and an HR Exec their sites' ones (`attendance_exceptions`, GET); one opens with `attendance_exception_detail`
  * (GET) and is reviewed with `attendance_exception_review` (POST, signed on the phone): a cause, what was done, kept
- * open ("Under review") or closed for good. Who may review is the server's `can_review` only. Linking HR's attendance
- * record stays on a computer (plan NP-12). Nothing here is kept on the phone.
+ * open ("Under review") or closed for good. Who may review is the server's `can_review` only. HR records or links the
+ * worked day on the phone (`attendance_exception_record_day`, R18, batch S-D) where the admin allows it. Nothing here
+ * is kept on the phone but a signed decision whose answer was lost (SD6, sent again with its first signature).
  *
  * Path table (one test per row in ExceptionsTest, named by its number):
  *

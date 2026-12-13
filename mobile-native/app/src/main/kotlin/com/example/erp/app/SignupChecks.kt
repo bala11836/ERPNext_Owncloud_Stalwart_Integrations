@@ -472,7 +472,7 @@ private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck:
  * the main thread, never larger than the screen needs.
  */
 @Composable
-internal fun Photo(dataUrl: String, description: String = "The person's photo") {
+internal fun Photo(dataUrl: String, description: String = "The person's photo", notShown: String = PHOTO_NOT_SHOWN) {
     var loaded by remember(dataUrl) { mutableStateOf(false) }
     var bitmap by remember(dataUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(dataUrl) {
@@ -482,7 +482,7 @@ internal fun Photo(dataUrl: String, description: String = "The person's photo") 
     val shown = bitmap
     when {
         shown != null -> Image(shown.asImageBitmap(), contentDescription = description, modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
-        loaded -> Notice(StatusKind.NONE, PHOTO_NOT_SHOWN)
+        loaded -> Notice(StatusKind.NONE, notShown)
     }
 }
 

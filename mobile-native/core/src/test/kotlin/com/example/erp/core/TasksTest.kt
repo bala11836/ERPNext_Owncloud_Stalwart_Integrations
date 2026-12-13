@@ -567,6 +567,9 @@ class TasksAnswerTest {
         assertEquals(other, Tasks.fileRefused(other, pdf))
         val saved = TaskResult.Saved(null, "Done.")
         assertEquals(saved, Tasks.fileRefused(saved, pdf))
+        // Opus review: a kept proof refused late by the outbox gets the same words (the data URL, or its sealed file's name).
+        assertEquals(Tasks.FILE_NOT_TAKEN, Outbox.refusalWords(Tasks.ACT, "bad_value", "x", proof = true))
+        assertEquals(RefusalCode.BAD_VALUE.sentence, Outbox.refusalWords(Tasks.ACT, "bad_value", "x"))
     }
 
     @Test

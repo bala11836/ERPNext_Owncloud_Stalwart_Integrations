@@ -342,8 +342,10 @@ class OutboxTest {
     @Test
     fun c_queue_ownWorkThatTheServerTakesLate() {
         val queue = Outbox.ROUTES.filter { it.sendClass == SendClass.QUEUE }.map { it.row }
-        assertEquals((1..12).map { "C$it" }, queue)
-        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7", "C10", "C12"), Outbox.ROUTES.filter { it.wired }.map { it.row })
+        assertEquals((1..12).map { "C$it" } + "C57", queue)
+        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7", "C10", "C12", "C57"), Outbox.ROUTES.filter { it.wired }.map { it.row })
+        // A3, TR7: a team request without an answer is kept and sent by itself.
+        assertTrue(Outbox.keeps(TeamRequests.REQUEST))
         // b90: My team's online mark, kept after a lost answer or a pause.
         assertTrue(Outbox.keeps(Attendance.SAVE_CAPTURE))
         assertTrue(Outbox.keeps(Attendance.CHECK_IN))

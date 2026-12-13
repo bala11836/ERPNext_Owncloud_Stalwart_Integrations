@@ -46,10 +46,17 @@ class TeamsScreenTest {
     private val sent = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
     private val answers = ConcurrentLinkedQueue<Reply>()
     private val signed = CopyOnWriteArrayList<String>()
+    private val decided = CopyOnWriteArrayList<String>()
+    private val teamReads = CopyOnWriteArrayList<Map<String, String?>>()
+    /** TR7: what the outbox was given to keep. */
+    private val keptItems = CopyOnWriteArrayList<com.example.erp.core.Pending>()
+    private val server by lazy { ServerTeams(reader, writer, Tracer(), keep = { keptItems += it; true }, me = { "hr@example.com" }) }
 
     private val reader = Transport { method, args, _ ->
         when (method) {
-            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "hr@example.com", "sites" to """[{"name": "S1", "label": "Site A", "shifts": [], "assets": [],
+            ServerAttendance.TEAM -> Reply.Answer(200, fields = mapOf("workers" to """[{"employee": "EMP-5", "employee_name": "Worker Five", "state": "Not recorded",
+                "supervisor": "lead-a@example.com", "team_request_pending": false}]""", "total" to "1", "truncated" to "false", "missing" to "1")).also { teamReads += args }
+            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "hr@example.com", "sites" to """[{"name": "S1", "label": "Site A", "shifts": [{"name": "SH-1", "label": "Day"}], "shift_now": "SH-1", "assets": [],
                 "may_request_team": true, "supervisors": [{"user": "lead-a@example.com", "label": "Lead A"}, {"user": "lead-b@example.com", "label": "Lead B"}]}]"""))
             TeamRequests.REQUESTS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FTR-1", "kind": "Change", "employee": "EMP-9", "employee_name": "Worker Nine",
                 "current_supervisor_name": "Lead A", "new_supervisor_name": "Lead B", "state": "Pending", "requested_at": "2026-12-12 09:30:00"}]"""))
@@ -67,7 +74,7 @@ class TeamsScreenTest {
     fun forget() = TeamRequestIds.clear()
 
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
-        ErpTheme(palette) { TeamsScreen(ServerTeams(reader, writer, Tracer()), { what, done -> signed += what; done(true, null) }, onLeave = {}) }
+        ErpTheme(palette) { TeamsScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}) }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(30_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -126,6 +133,67 @@ class TeamsScreenTest {
         tap("Ask with your fingerprint")
         shown(TeamRequests.refusal("other_department")!!)
     }
+
+    /** A3: a change of team lists the site's team (with its search) and names the lead now; the new lead is another one. */
+    @Test
+    fun aChangeOfTeamNamesTheLeadNowAndOffersAnother() {
+        show()
+        tap("Change a worker's team")
+        shown("Worker Five")
+        assertEquals("SH-1", teamReads.last()["shift"])
+        tap("Worker Five")
+        shown("Lead now: Lead A")
+        assertEquals("the lead now is not offered", 0, compose.onAllNodes(hasText("Lead A") and hasClickAction()).fetchSemanticsNodes().size)
+        tap("Lead B")
+        tap("Ask with your fingerprint")
+        compose.waitUntil(30_000) { sent.isNotEmpty() }
+        assertEquals("EMP-5", org.json.JSONObject(sent.single().second["payload"]!!).getString("employee"))
+    }
+
+    /** TR7 (MD 9 Dec): a lost answer is kept in the outbox under the same request ID and sent by itself; no Try again. */
+    @Test
+    fun aLostAnswerIsKeptUnderTheSameRequestId() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        show()
+        tap("Ask for a first team")
+        tap("Worker One")
+        tap("Lead B")
+        tap("Ask with your fingerprint")
+        shown(TeamRequests.KEPT)
+        val item = keptItems.single()
+        val (method, args) = sent.single()
+        assertEquals(TeamRequests.REQUEST, item.method)
+        assertEquals("exactly what was sent", args, item.args)
+        assertEquals("the request ID is the item's", item.id, org.json.JSONObject(args["payload"]!!).getString("request_id"))
+        assertEquals(TeamRequests.REQUEST, method)
+        assertEquals(0, compose.onAllNodesWithText("Try again", substring = true).fetchSemanticsNodes().size)
+        assertEquals(1, signed.size)
+        assertTrue(com.example.erp.core.Outbox.keeps(TeamRequests.REQUEST))
+    }
+
+    /** Opus review: Teams uses the plain fingerprint question (`sign`), never the decisions' (`decide`): no signature is armed. */
+    @Test
+    fun theFrameAsksThePlainQuestionNotADecision() {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                val state = FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, teams = server)
+                AppFrame(state, { what, done -> signed += what; done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    decide = { what, done -> decided += what; done(true, null) })
+            }
+        }
+        compose.onNode(hasText("More") and androidx.compose.ui.test.isSelectable()).performClick()
+        compose.waitForIdle()
+        tap("Teams")
+        tap("Ask for a first team")
+        tap("Worker One")
+        tap("Lead B")
+        tap("Ask with your fingerprint")
+        compose.waitUntil(30_000) { sent.isNotEmpty() }
+        assertEquals(listOf("Ask for a team: Worker One, lead Lead B"), signed)
+        assertTrue("never the decisions' question", decided.isEmpty())
+    }
+
+    private val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
 
     @Test
     fun outdoorLook() {

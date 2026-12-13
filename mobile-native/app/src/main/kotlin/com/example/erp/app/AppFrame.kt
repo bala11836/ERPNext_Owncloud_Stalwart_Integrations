@@ -919,7 +919,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.TEAMS) {
-        state.teams?.let { TeamsScreen(it, decide, onLeave = { onTool(null) }) }
+        state.teams?.let { TeamsScreen(it, sign, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.EXCEPTIONS) {

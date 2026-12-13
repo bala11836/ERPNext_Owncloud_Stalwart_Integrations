@@ -572,6 +572,8 @@ internal fun noMatch(search: String) = "No worker matches \"${search.trim()}\"."
 /** R6 (T33): "Show next 500" of a site's team, and what the search says while more pages are left. */
 internal const val SHOW_NEXT = "Show next 500"
 internal const val LOOK_FURTHER = "Not all workers are shown yet: tap \"$SHOW_NEXT\" to look further."
+/** R6: the same without a connection (the button needs one): no pointer to a button that is not there. */
+internal const val NOT_ALL_SHOWN = "Not all workers are shown yet; the rest can be read with a connection."
 
 /** R6 (T33, T34): how many of the site's workers the list holds; an older server sends only its first 500. */
 internal fun shownOf(sheet: TeamSheet) = "Showing ${sheet.workers.size} of ${sheet.total} workers."
@@ -657,11 +659,17 @@ private fun TeamList(
                     LaunchedEffect(search) { if (search.isNotEmpty()) found.bringIntoView() }
                     Column(Modifier.bringIntoViewRequester(found), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(search, onSearch, Modifier.fillMaxWidth(), label = { Text("Find a worker by name or ID") }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
+                        // R6: while pages are left, nothing is said of the whole team; the button is named only where it shows.
+                        val more = sheet.nextOffset != null
+                        val canMore = more && onMore != null && facts.online
                         if (rows.isEmpty()) Text(
                             when {
-                                sheet.workers.isEmpty() -> "Nobody is on your team for this shift."
-                                search.isNotBlank() && sheet.nextOffset != null -> noMatch(search) + " " + LOOK_FURTHER
+                                sheet.workers.isEmpty() && !more -> "Nobody is on your team for this shift."
+                                search.isNotBlank() && canMore -> noMatch(search) + " " + LOOK_FURTHER
+                                search.isNotBlank() && more -> noMatch(search) + " " + NOT_ALL_SHOWN
                                 search.isNotBlank() -> noMatch(search)
+                                canMore -> "Everyone shown here is marked. $LOOK_FURTHER"
+                                more -> "Everyone shown here is marked. $NOT_ALL_SHOWN"
                                 else -> "Everyone is marked."
                             },
                             style = MaterialTheme.typography.bodyLarge, color = Look.Muted,

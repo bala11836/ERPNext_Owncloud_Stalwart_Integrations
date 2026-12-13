@@ -441,8 +441,14 @@ internal fun rememberFilePicker(scope: kotlinx.coroutines.CoroutineScope): (done
         waiting = null
         if (uri == null) done(null) else scope.launch { done(withContext(Dispatchers.IO) { chosenFile(context, uri) }) }
     }
-    return { done -> if (waiting == null) { waiting = done; pick.launch(arrayOf("application/pdf", "image/*")) } }
+    return { done -> if (waiting == null) { waiting = done; pick.launch(PICKED_TYPES) } }
 }
+
+/**
+ * R91: what the picker offers: the pictures today's server takes as proof.
+ * OWNER-AGENT: add "application/pdf" once `act` takes a PDF as proof (plan "web-only gaps" 5.7).
+ */
+internal val PICKED_TYPES = arrayOf("image/jpeg", "image/png", "image/webp")
 
 /** R91: the picked file, at most [Tasks.FILE_MAX_BYTES] read (a bigger one is said, never cut); its name as the phone shows it. */
 internal fun chosenFile(context: Context, uri: Uri): ChosenFile {
@@ -460,11 +466,13 @@ internal fun chosenFile(context: Context, uri: Uri): ChosenFile {
         null
     } ?: return ChosenFile(name, null, Tasks.FILE_EMPTY)
     Tasks.chosenProblem(bytes.size.toLong())?.let { return ChosenFile(name, null, it) }
-    return ChosenFile(name, Tasks.fileUrl(resolver.getType(uri), bytes))
+    // R92: refused here, before any fingerprint, when it is not a picture the server takes.
+    val url = Tasks.fileUrl(resolver.getType(uri), bytes)
+    return if (Tasks.picture(url)) ChosenFile(name, url) else ChosenFile(name, null, Tasks.FILE_NOT_TAKEN)
 }
 
 /** At most [most] bytes of [input] (InputStream.readNBytes is Android 13 and later only). */
-private fun upTo(input: java.io.InputStream, most: Int): ByteArray {
+internal fun upTo(input: java.io.InputStream, most: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()
     val part = ByteArray(64 * 1024)
     while (out.size() < most) {

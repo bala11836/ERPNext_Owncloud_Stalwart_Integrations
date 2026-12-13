@@ -22,6 +22,8 @@ import java.time.LocalDateTime
  * |     |                      | 2,000), request_id; one ID per worker, lead and remarks    |                                                  |
  * | TR6 | answers              | saved: it waits for approval; each refusal code its words  | an unknown code: the request ID's or the         |
  * |     |                      |                                                            | server's sentence                                |
+ * | TR7 | no answer            | a lost answer, a server failure or no signal: kept in the  | the outbox cannot keep it: the screen's Try      |
+ * |     |                      | outbox (C57) under the same request ID, sent by itself     | again sends the same request                     |
  */
 
 /** TR2: a worker without a team (`unassigned`). */
@@ -42,6 +44,8 @@ object TeamRequests {
     const val ASKED = "Asked. It waits for approval; the approver decides it in their Inbox."
     const val REMARKS_TOO_LONG = "Remarks can be at most 2,000 characters."
     const val NO_LEAD = "Choose the new team's lead."
+    /** TR6 (MD 9 Dec, automatic, no human retry): a lost answer or no signal: kept on the phone and sent by itself. */
+    const val KEPT = "Request saved on the phone. It will send by itself."
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
     private fun Map<*, *>.yes(key: String): Boolean = when (val v = this[key]) {

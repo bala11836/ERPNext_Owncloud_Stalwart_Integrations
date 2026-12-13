@@ -387,7 +387,7 @@ object Approvals {
     /** A waiting list this long is not promised whole (the web's Inbox is cut at this many), so nothing is claimed about what else waits. */
     const val WAITING_LIMIT = 50
 
-    /** The owner, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
+    /** The owner, 4.7 (2 Dec): an entry returned before 1 Dec (old test data); R9: HR closes these, nothing for its maker to do. */
     const val RETURNED_HEADING = "Returned before 1 December"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)

@@ -530,6 +530,8 @@ fun TasksScreen(
 /** 2.63a, R7: said on "Mark as done" of a task that needs a file. */
 internal const val PHOTO_NEEDED = "Finishing this task needs a photo or a file of the work. It is sent with this step."
 internal const val PHOTO_TAKEN = "Photo taken. It is sent with this step."
+/** R7: a chosen picture too large to show here is still sent (the server makes it smaller). */
+internal const val PROOF_NOT_SHOWN = "This picture is too large to show here. It is still sent with this step."
 internal fun fileChosen(name: String) = "Chosen: $name. It is sent with this step."
 private const val FINISHED_MINE = "Finished tasks"
 private const val FINISHED_TEAM = "Finished in your team"
@@ -713,7 +715,7 @@ private fun ActionPage(
                         val chosenName = fileName
                         // Should-fix 2 (second review of a2b1354a): the picture itself, so the person sees what is sent; a
                         // file that is no picture by its name.
-                        if (taken != null && Tasks.picture(taken)) Photo(taken, "The proof of the work")
+                        if (taken != null && Tasks.picture(taken)) Photo(taken, "The proof of the work", PROOF_NOT_SHOWN)
                         when {
                             taken == null -> Text(PHOTO_NEEDED, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                             chosenName != null -> Status(StatusKind.OK, fileChosen(chosenName))

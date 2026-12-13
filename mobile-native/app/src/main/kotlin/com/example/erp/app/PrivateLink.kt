@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.content.Context
 import android.util.Base64
+import androidx.core.content.edit
 import com.example.erp.core.PrivateNetwork
 import com.example.erp.core.Reply
 import java.io.File
@@ -124,7 +125,7 @@ object PrivateLink {
     /** At every start answer and resume, before anything is sent: the rule as the company system says it now. */
     fun keep(context: Context, hold: Boolean) {
         kept = hold
-        prefs(context).edit().putBoolean(HOLD, hold).apply()
+        prefs(context).edit { putBoolean(HOLD, hold) }
     }
 
     /** At a process start (the open app, the background send): the kept rule. */
@@ -358,7 +359,7 @@ object PrivateLink {
         }
         line = null
         kept = false
-        prefs(context).edit().remove(HOLD).apply()
+        prefs(context).edit { remove(HOLD) }
         asks = false
         set(PrivateNetwork.Status.OFF)
         forgetState(context)

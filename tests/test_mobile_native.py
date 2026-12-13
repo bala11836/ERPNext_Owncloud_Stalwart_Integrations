@@ -1184,7 +1184,9 @@ class MobileNativeTests(unittest.TestCase):
         decisions = (KOTLIN / 'Decisions.kt').read_text(encoding='utf-8')
         question = decisions.split('internal fun askDecision(')[1].split('\n}\n')[0]
         self.assertIn('decisions.arm(outcome.value, what)', question)
-        self.assertIn('outcome is KeyOutcome.Gone && !opened -> close = lockQuestion(answer)', question)
+        # b109: without an enrolled app key a decision stops at the phone; the lock's question is never opened.
+        self.assertIn('outcome is KeyOutcome.Gone && !opened -> answer(LockResult.Trouble(NO_KEY_DECISION))', question)
+        self.assertNotIn('lockQuestion', question)
         self.assertIn('notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing }', signing)
         self.assertIn('if (asking) FingerprintQuestion.close = close', signing)
         self.assertIn('FingerprintQuestion.left(asking)', page)

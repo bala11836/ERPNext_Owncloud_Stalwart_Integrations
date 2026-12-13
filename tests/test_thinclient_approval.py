@@ -488,6 +488,7 @@ class ErpCalls(unittest.TestCase):
         row = self.frappe.logs[-1]
         self.assertEqual(len(self.frappe.logs), before + 1)
         self.assertEqual((row['status'], row['user']), ('Failed', 'admin@example.com'))
+        self.assertEqual(row['operation'], '', "Activity Log's operation takes only Login, Logout or nothing")
         self.assertTrue(row['subject'].startswith(f'Thin client approval: {code}: '), row['subject'])
         self.assertIn(row, self.frappe.committed, 'a refused attempt is kept')
         return row

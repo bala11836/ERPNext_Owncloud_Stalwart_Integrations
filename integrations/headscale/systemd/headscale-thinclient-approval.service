@@ -5,7 +5,7 @@
 # credential files, and the drop-in allow.conf with IPAddressAllow= (the ERP's address and Headscale's), then
 # `systemctl enable --now headscale-thinclient-approval.service`.
 [Unit]
-Description=Headscale: approve waiting thin clients for the ERP (one operation, tag:thinclient only)
+Description=Headscale: approve or turn down waiting thin clients for the ERP (tag:thinclient only)
 After=network-online.target docker.service
 Wants=network-online.target
 

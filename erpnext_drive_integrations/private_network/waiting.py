@@ -107,7 +107,7 @@ def _drop(entry_id):
 def _log(result, name, ok, detail=None):
     frappe.get_doc({'doctype': 'Activity Log', 'subject': rules.log_subject(result, name),
                     'status': 'Success' if ok else 'Failed', 'user': frappe.session.user,
-                    'operation': 'Edit', 'content': json.dumps(detail or {}, sort_keys=True)[:2000]}
+                    'operation': '', 'content': json.dumps(detail or {}, sort_keys=True)[:2000]}
                    ).insert(ignore_permissions=True)
 
 

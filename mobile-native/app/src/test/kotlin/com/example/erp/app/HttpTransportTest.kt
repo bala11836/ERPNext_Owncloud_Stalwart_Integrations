@@ -1173,4 +1173,22 @@ class HttpTransportTest {
         /** Deep enough to overflow the reader, with a single-quoted '"' that JsonDepth reads as an open string. */
         val HIDDEN_DEEP = "{'x':'\"','y':" + "[".repeat(200_000)
     }
+
+    /** R11 (D6b, Opus 13 Dec): the whole document has its own 8 MB cap; past it "too large", never a damaged answer. */
+    @Test
+    fun theWholeDocumentHasItsOwnCapAndSaysTooLarge() {
+        val method = com.example.erp.core.ApprovalDocument.READ
+        fun body(bytes: Int) = """{"message": {"doctype": "Purchase Order", "pad": "${"x".repeat(bytes)}"}}"""
+        // Past the usual 1 MB but within 8 MB: read whole.
+        val within = Pretend(200, body(3 * 1_048_576)).use { HttpTransport(it.base).callAs(null, method, emptyMap(), java.util.UUID.randomUUID().toString(), read = true) as Reply.Answer }
+        assertEquals(200, within.status)
+        assertEquals("Purchase Order", within.fields["doctype"])
+        // Past 8 MB: the transport's own code.
+        val past = Pretend(200, body(com.example.erp.core.ApprovalDocument.ANSWER_BYTES)).use { HttpTransport(it.base).callAs(null, method, emptyMap(), java.util.UUID.randomUUID().toString(), read = true) as Reply.Answer }
+        assertEquals(413, past.status)
+        assertEquals(com.example.erp.core.ApprovalDocument.TOO_LARGE_CODE, past.fields["code"])
+        // Every other call keeps its 1 MB cap: a larger answer is not read as one.
+        val other = Pretend(200, body(3 * 1_048_576)).use { HttpTransport(it.base).callAs(null, com.example.erp.core.OtherApprovals.ONE, emptyMap(), java.util.UUID.randomUUID().toString(), read = true) as Reply.Answer }
+        assertEquals(502, other.status)
+    }
 }

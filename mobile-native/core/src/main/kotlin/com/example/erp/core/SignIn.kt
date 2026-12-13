@@ -354,6 +354,9 @@ object SignIn {
         // 13 Dec 2026, b110 (additive): e31936f9f325, the owner's P237 with P145 (not merged yet): `leave_apply`,
         // `leave_cancel`, `my_leave`, `my_attendance` with `month`, `team` with `offset` (core LeaveSend, Outbox C51, C52).
         "e31936f9f325",
+        // 13 Dec 2026, b111 (additive): b584ec7f6d4e, P238 on the owner's main 88445c35 (not merged): every approval's
+        // amount and `money`, `approval_document`, `approval_amend`; with S5's `seq` and S8's zones.
+        "b584ec7f6d4e",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

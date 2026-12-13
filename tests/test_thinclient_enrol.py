@@ -138,8 +138,29 @@ class Bundle(unittest.TestCase):
 
     def test_the_kiosk_may_open_the_enrolment_page_and_only_it_gets_the_camera(self):
         policy = tcsettings.chromium_policy(tcsettings.check({}))
-        self.assertIn('http://127.0.0.1:8768', policy['URLAllowlist'])
-        self.assertEqual(policy['VideoCaptureAllowedUrls'], ['http://127.0.0.1:8768'])
+        self.assertIn('http://127.0.0.1:8769', policy['URLAllowlist'])
+        self.assertEqual(policy['VideoCaptureAllowedUrls'], ['http://127.0.0.1:8769'])
+
+    def test_the_enrolment_page_has_its_own_port(self):
+        # Found when P235 and P236 were merged into the single update (13 December 2026): the page was on 8768, the
+        # Web app helper's port (P219, always running): the two raced for it, and allowing the page's origin opened
+        # the helper's whole origin and the camera to it, which P236 keeps to /choose only.
+        import re
+        import tcweb
+        text = (SBIN / 'thinclient-enrol').read_text(encoding='utf-8')
+        enrol = int(re.search(r"THINCLIENT_ENROL_PORT', '(\d+)'", text).group(1))
+        wifi = int(re.search(r"THINCLIENT_WIFI_PORT', '(\d+)'", (SBIN / 'thinclient-wifi').read_text(encoding='utf-8')).group(1))
+        approval = int(re.search(r'APPROVAL_PORT = (\d+)', (SBIN / 'thinclient-tailnet').read_text(encoding='utf-8')).group(1))
+        ports = {'enrol': enrol, 'web helper': tcweb.PORT, 'wifi': wifi, 'approval': approval}
+        self.assertEqual(len(set(ports.values())), len(ports), ports)
+        page = f'http://127.0.0.1:{enrol}'
+        self.assertEqual(tcsettings.ENROL_PAGE, page)
+        start = (MODULE / 'rootfs/usr/share/thinclient/pages/start.html').read_text(encoding='utf-8')
+        self.assertIn(f"const ENROL_PAGE = '{page}/';", start)
+        self.assertIn(f"return '{page}/'", (SBIN / 'thinclient-wifi').read_text(encoding='utf-8'))
+        policy = tcsettings.chromium_policy(tcsettings.check({}))
+        self.assertNotIn(f'http://127.0.0.1:{tcweb.PORT}', policy['URLAllowlist'])
+        self.assertNotIn(f'http://127.0.0.1:{tcweb.PORT}', policy['VideoCaptureAllowedUrls'])
 
 
 class Image(unittest.TestCase):
@@ -186,7 +207,7 @@ class Image(unittest.TestCase):
         with tempfile.TemporaryDirectory() as run:
             wifi = load_script('thinclient-wifi', {'THINCLIENT_RUN': run})
             open(os.path.join(run, 'enrol-needed'), 'w').close()
-            self.assertEqual(wifi.desk_url(), 'http://127.0.0.1:8768/')
+            self.assertEqual(wifi.desk_url(), 'http://127.0.0.1:8769/')
 
     def test_the_settings_service_waits_quietly_for_the_enrolment(self):
         # Before: with no settings address it stopped and systemd started it again every 30 seconds.

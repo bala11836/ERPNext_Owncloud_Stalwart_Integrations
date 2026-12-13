@@ -5,7 +5,7 @@
                             there and write what the settings service needs (the settings address and the company's
                             key; tcenrol.install). A device updated from a company-built system takes its company from
                             that system (migration). Otherwise the enrolment page is needed (/run/thinclient/enrol-needed).
-  thinclient-enrol serve    the enrolment page on 127.0.0.1:8768 while it is needed: the company's server address and
+  thinclient-enrol serve    the enrolment page on 127.0.0.1:8769 while it is needed: the company's server address and
                             enrolment code, typed or read from a QR code by a USB camera
   thinclient-enrol status   one line: enrolled or not, the company's name and code (nothing secret)
 
@@ -41,7 +41,7 @@ PAGES = os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages')
 READER = os.environ.get('THINCLIENT_QR_READER', '/usr/bin/ZXingReader')
 # Test images only: the files of an old system that name its settings (a test image keeps its own beside them).
 MIGRATE_FILES = os.environ.get('THINCLIENT_MIGRATE_FILES', '')
-PORT = int(os.environ.get('THINCLIENT_ENROL_PORT', '8768'))
+PORT = int(os.environ.get('THINCLIENT_ENROL_PORT', '8769'))   # its own port: 8768 is the Web app's helper (P219)
 FLAG = os.path.join(RUN, 'enrol-needed')
 MARKER = 'enrol-needed.js'        # the start page's sign (as thinclient-wifi's wifi-needed.js)
 HINT = 'enrol-hint.json'          # on TC_DATA: the last server typed, to fill the field in again (not trusted)

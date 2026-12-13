@@ -126,7 +126,7 @@ SHA256 = re.compile(r'^[0-9a-f]{64}$')
 PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings and the logo in force
 START_PAGE = 'file://' + PAGES_DIR + '/start.html'
 TAILNET_RESERVED_PORTS = {41641}
-ENROL_PAGE = 'http://127.0.0.1:8768'          # P235: the enrolment page (thinclient-enrol serve)
+ENROL_PAGE = 'http://127.0.0.1:8769'          # P235: the enrolment page (thinclient-enrol serve; 8768 is P219's helper)
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')

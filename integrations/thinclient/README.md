@@ -115,7 +115,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
 |---|---|
 | `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
 | `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. Since P235 also the company's enrolment bundle (`enrol.json`, `enrol.json.sig`), the enrolment code, `enrolment.txt` and, with zxing-cpp's `ZXingWriter`, `enrol-qr.svg`; `--show-enrolment` prints the code without signing. |
-| `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the enrolment page on 127.0.0.1:8768 (server address and code, typed or read from a QR code by a USB camera). See "The Universal Client". |
+| `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the enrolment page on 127.0.0.1:8769 (server address and code, typed or read from a QR code by a USB camera). See "The Universal Client". |
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
 | `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, kernel-module trim, initramfs, package list. |
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
@@ -550,7 +550,7 @@ any company. Each device learns its company once, at its first start:
    (thinclient-tailnet's own step), reads the enrolment kept there and checks it again (code and signature), then
    writes the settings address and the company's key into the running system and the company's logo as the start
    screen's built-in one. Without an enrolment the start page opens the enrolment page (`thinclient-enrol serve`,
-   127.0.0.1:8768): the server address and the code, typed, or read from a QR code by a USB camera (Chromium shows the
+   127.0.0.1:8769): the server address and the code, typed, or read from a QR code by a USB camera (Chromium shows the
    camera; `ZXingReader` reads each frame). Once enrolled the settings follow at once, then the private network asks
    for an administrator's approval, as before.
 4. **One company per device:** a device that holds an enrolment refuses another (`enrolled`); moving it to another

@@ -1,0 +1,61 @@
+# The personal profile's browser (P236): a full Chromium (tabs, address bar, windows, extensions, the person's own
+# Google sign-in) as the user tcpersonal, started and stopped by thinclient-profile-ctl only (never enabled). Its
+# sandbox sees:
+#   - its home folder in the session's memory (profile, extensions, cache, downloads), wiped at the end;
+#   - its own policy folder in place of the kiosk's (made per session from the ERP's settings);
+#   - its own Wayland socket only, with a security context (no screen capture, no fake input, no background
+#     clipboard; tcwayland), never sway's main socket or IPC socket;
+#   - no other home, no other user's runtime, no printers, no settings, support or stick files, no kiosk policy.
+# The firewall rule for tcpersonal (thinclient-profile-ctl) lets it reach the internet only, through the DNS filter;
+# IPAddressDeny below is a second layer.
+[Unit]
+Description=Thin client personal profile browser (sandboxed)
+ConditionPathExists=/run/thinclient-personal/session/env
+# Not Requires= on thinclient-profile-ctl: stopping that service would stop this one first, and the session would be
+# logged as an End Personal instead of "restart" (seen in the virtual PC, 13 December 2026). The root service wipes
+# everything of a personal session at every start of its own, so it never runs without it for long.
+Requires=thinclient-personal-dns.service
+After=thinclient-profile-ctl.service thinclient-personal-dns.service
+
+[Service]
+User=tcpersonal
+Group=tcpersonal
+EnvironmentFile=/run/thinclient-personal/session/env
+Environment=HOME=/home/tcpersonal XDG_RUNTIME_DIR=/home/tcpersonal/.run WAYLAND_DISPLAY=/home/tcpersonal/.wayland/wayland-personal
+Environment=XDG_CONFIG_HOME=/home/tcpersonal/.config XDG_CACHE_HOME=/home/tcpersonal/.cache XDG_DATA_HOME=/home/tcpersonal/.local
+ExecStart=/usr/local/bin/thinclient-personal-browser
+KillMode=control-group
+TimeoutStopSec=5
+Restart=no
+# MemoryMax comes from the signed settings (thinclient-personal.service.d/memory.conf, personal.memory_max_mb).
+MemoryMax=1500M
+MemorySwapMax=0
+
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# No RestrictNamespaces= or PrivateUsers=: Chromium's own sandbox needs user namespaces.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+BindPaths=/run/thinclient-personal/session/home:/home/tcpersonal
+BindPaths=/run/thinclient-personal/session/run:/home/tcpersonal/.run
+BindReadOnlyPaths=/run/thinclient-personal/session/wayland:/home/tcpersonal/.wayland
+BindReadOnlyPaths=/run/thinclient-personal/session/policy:/etc/chromium/policies/managed
+InaccessiblePaths=-/run/thinclient -/run/thinclient-sway -/run/user -/run/cups -/run/dbus -/run/thinclient-data -/run/thinclient-vault -/run/thinclient-web
+InaccessiblePaths=-/var/lib/thinclient -/media -/mnt -/etc/thinclient -/etc/thinclient-web -/etc/chromium/native-messaging-hosts
+# systemd-resolved's own socket: names go the plain way (resolv.conf, port 53), which the firewall sends to the filter
+InaccessiblePaths=-/run/systemd/resolve/io.systemd.Resolve -/run/systemd/resolve/io.systemd.Resolve.Monitor
+IPAddressDeny=link-local multicast 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 fc00::/7

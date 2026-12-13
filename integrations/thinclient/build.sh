@@ -45,6 +45,8 @@ cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
 python3 "$here/thinclient.py" render --profile "$profile" --out "$work/render" --version "$version"
+# P236: the personal profile's block list (adult, gambling, malware), from the pinned release, each file checked.
+python3 "$here/blocklist.py" build --dest "$work/render/rootfs/usr/share/thinclient/personal/blocklist"
 # shellcheck disable=SC1091
 . "$work/render/build.env"
 

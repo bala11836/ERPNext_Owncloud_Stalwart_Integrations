@@ -37,9 +37,11 @@ JOB = 'erpnext_drive_integrations.private_network.phone.remove_nodes_job'
 MIN_SECONDS = 60  # a key shorter than this is useless: the sign-in ends first (`sign_in_ending`)
 # OWNER-AGENT: 3c (#225), TO SETTLE BEFORE SWITCHING ON - who mints the key. Built here as the ERP calling Headscale
 # with the admin API key of the Devices page (P196, `cloud_private_network.api_key`): Headscale 0.29 has no scoped
-# keys, so whoever holds the ERP's site config controls the whole private network. P234 (#354) keeps that key off the
-# ERP for thin-client approvals, with a narrow service on the control server's host. If the owner wants the same for
-# phones, replace `_client(config).join_key(...)` and `remove_nodes_job`'s calls with that service (mint a
+# keys, so whoever holds the ERP's site config controls the whole private network. P234 (merged, #354) rejected that
+# for thin clients and keeps the key off the ERP in a narrow service on the control server's host
+# (integrations/headscale/thinclient_approval.py); it also notes the Devices page's key is not set up on production.
+# So phones need either the owner's explicit acceptance of the admin key on the ERP, or (P234's precedent) two more
+# narrow calls in such a service. For the service: replace `_client(config).join_key(...)` and `remove_nodes_job`'s calls with that service (mint a
 # single-use, short-lived `tag:phone` key; delete a phone node by key id), and keep the rest of this module.
 # OWNER-AGENT: 3c/3d (#225) - the join key makes an ephemeral node, as the app expects (pn/pn.go: the node is kept
 # across locks on the phone and the control server removes it after `node.ephemeral.inactivity_timeout`, 30 min, of

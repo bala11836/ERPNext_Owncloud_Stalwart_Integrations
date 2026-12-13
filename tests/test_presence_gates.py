@@ -847,6 +847,8 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/work_from_home.py': {'before_submit_leave': 'approve'},
         # P196: an administrator admits a thin-client stick; the other changes of that page call the guard the same way
         'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
+        # P234: the admin's page of waiting thin clients, after the admin check and the site's setup
+        'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (

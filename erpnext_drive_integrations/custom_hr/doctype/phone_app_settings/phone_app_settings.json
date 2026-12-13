@@ -75,7 +75,9 @@
   "private_network",
   "private_network_roles",
   "private_network_key_minutes",
-  "private_network_joins_per_day"
+  "private_network_joins_per_day",
+  "section_thinclients",
+  "thinclient_waiting_minutes"
  ],
  "fields": [
   {
@@ -580,6 +582,18 @@
    "fieldtype": "Int",
    "default": "6",
    "description": "Default 6; allowed 1 to 48. A phone asks again only when the control server removed its node; more is refused (too_many_joins)."
+  },
+  {
+   "fieldname": "section_thinclients",
+   "fieldtype": "Section Break",
+   "label": "Thin clients waiting for approval (P234)"
+  },
+  {
+   "fieldname": "thinclient_waiting_minutes",
+   "fieldtype": "Int",
+   "default": "30",
+   "label": "Minutes a waiting thin client stays on the admin's page",
+   "description": "Default 30; allowed 5 to 120. From its first message; after it the entry has expired (entry_expired) and the person restarts the thin client for a new code (P234)."
   }
  ],
  "permissions": [

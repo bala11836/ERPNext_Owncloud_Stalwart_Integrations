@@ -1,0 +1,81 @@
+{
+  "_comment": "P236: the personal profile's block list (adult, gambling, malware), from StevenBlack/hosts at one pinned release; only its sources whose licence allows commercial use (the non-commercial mvps.org and someonewhocares.org, and yoyo.org without a licence, are left out). Refreshed with \"python3 blocklist.py pin --tag <release>\" in a pull request; every file is checked against its SHA-256 at the build.",
+  "repository": "https://github.com/StevenBlack/hosts",
+  "tag": "3.16.136",
+  "commit": "eb148e08206b672f572f5c3f5c1ea014e2987707",
+  "licence": "MIT (the repository); each source its own, below",
+  "files": [
+    {
+      "category": "malware",
+      "path": "data/StevenBlack/hosts",
+      "licence": "MIT",
+      "sha256": "9c1d914ea770a5fbe51deef675b7ed2f5d5a832c8901f914a7df358223c0ad42"
+    },
+    {
+      "category": "malware",
+      "path": "data/add.Risk/hosts",
+      "licence": "MIT",
+      "sha256": "baedee79b7a3b9e1825080f4daf42a7d9dc37eda03a4381b332b7ef807129b0e"
+    },
+    {
+      "category": "malware",
+      "path": "data/Badd-Boyz-Hosts/hosts",
+      "licence": "MIT",
+      "sha256": "0e8a05e0a2698b79f446abfe6299360d1af3be1fcd70c752d3f6952a26462359"
+    },
+    {
+      "category": "malware",
+      "path": "data/KADhosts/hosts",
+      "licence": "CC-BY-SA-4.0",
+      "sha256": "68369f5353e96cb136ec7683e3409b8c6b6643559bae3c8cf050b549d9341f08"
+    },
+    {
+      "category": "gambling",
+      "path": "extensions/gambling/bigdargon/hosts",
+      "licence": "MIT",
+      "sha256": "23daf0c353f1e7d224dfcde9feb01c45daeb1e6cd74d0115f740b1cb95994c3c"
+    },
+    {
+      "category": "gambling",
+      "path": "extensions/gambling/sinfonietta/hosts",
+      "licence": "MIT",
+      "sha256": "55748e7fe622eb7552191f8d50e16b8a96d5a6c54b987f8696de369ecd9c3af0"
+    },
+    {
+      "category": "adult",
+      "path": "extensions/porn/bigdargon/hosts",
+      "licence": "MIT",
+      "sha256": "a5da81145c41edc7783ac3057a57b892b43afca453504ac5a140747d52c2001b"
+    },
+    {
+      "category": "adult",
+      "path": "extensions/porn/brijrajparmar27/hosts",
+      "licence": "CC-BY-4.0",
+      "sha256": "cf62eb5440dd85799b410303fe50df6eaf75c499f5605756420707088d56ce9a"
+    },
+    {
+      "category": "adult",
+      "path": "extensions/porn/clefspeare13/hosts",
+      "licence": "MIT",
+      "sha256": "0af2d8d380778600b3865131eaf1d88f94479e96afabb0ff4d5537afb7923ca1"
+    },
+    {
+      "category": "adult",
+      "path": "extensions/porn/sinfonietta-snuff/hosts",
+      "licence": "MIT",
+      "sha256": "b3a520a880082714add887c81b57810e8668238c4fec689c1a79b7f2cf511de8"
+    },
+    {
+      "category": "adult",
+      "path": "extensions/porn/sinfonietta/hosts",
+      "licence": "MIT",
+      "sha256": "d017cacf564e80382c5bc659b7998f4bc07c32bfa0d0a1d084f99292529203a4"
+    },
+    {
+      "category": "adult",
+      "path": "extensions/porn/tiuxo/hosts",
+      "licence": "CC-BY-4.0",
+      "sha256": "2e30d7012de8560ced54c92963a1fc9e8b755c437d691d20fa268e810897399c"
+    }
+  ]
+}

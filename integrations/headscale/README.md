@@ -19,11 +19,27 @@ stands up the server and its policy.
   node without an expiry one of now + `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (Headscale gives a node joined with a key
   none). Install: copy the script to `/opt/headscale/`, the two units to `/etc/systemd/system/`, then
   `systemctl enable --now headscale-thinclient-expiry.timer`.
+- `duplicate_nodes.py` and `systemd/headscale-duplicate-nodes.*` (P227): every minute, reads Headscale's own
+  connection page (`/debug/batcher` on the metrics address `127.0.0.1:9090`, inside the container's network only,
+  reached with `nsenter`; never published) and raises a critical alert (`headscale-duplicate-node`) through the alert
+  sender when one node has held two or more connections for `HEADSCALE_DUPLICATE_MINUTES`: one identity in use on two
+  machines, a copied stick. It prints node ids and names only and changes nothing in Headscale; the administrator
+  removes the node (SOP "Thin client images and sticks", "A node connected from two machines"). Install: copy the
+  script to `/opt/headscale/`, the two units to `/etc/systemd/system/`, then
+  `systemctl enable --now headscale-duplicate-nodes.timer` (the alert sender must be installed first:
+  `docs/guides/admin-alerts.md`). It relies on the page's wording in Headscale v0.29.8: re-check at every upgrade
+  (register HEADSCALE-2).
+
+- `thinclient_approval.py` and `systemd/headscale-thinclient-approval.service`: the thin-client approval service
+  (P234): the ERP's only way to approve a waiting thin client, so the ERP never holds the Headscale key (below).
 
 - `settings.compose.yml` and `settings-nginx.conf`: a small read-only web server for the thin clients (P194). It serves
   only the signed settings file, its signature and the start-screen logo under `/thinclient/settings/`, and the
   sticks' signed updates under `/thinclient/updates/` (`latest.json`, its signature and per version the three system
-  files; owner, 9 December 2026). Folders: `SETTINGS_FOLDER` and `UPDATES_FOLDER`. The route sends both paths there when
+  files; owner, 9 December 2026), and for administrators each release's stick image under `/thinclient/sticks/<version>/`
+  and `/thinclient/sticks/latest/` (P225, owner, 12 December 2026: kept downloadable, with range requests so a broken
+  download continues; only on the private network, the public route does not send that path there). Folders:
+  `SETTINGS_FOLDER`, `UPDATES_FOLDER` and `STICKS_FOLDER`. The route sends both paths there when
   the profile names `settings_port`. It also **takes the thin clients' support reports** (owner, 10 December 2026):
   `PUT /thinclient/reports/<node name>/report.txt`, at most 256 KB, never served back, into `REPORTS_FOLDER` (the only
   writable folder; owned by nginx's uid 101, with `.incoming/` inside). The route sends that path there only when the
@@ -51,6 +67,7 @@ the sign-in service (authentik) client for the optional sign-in section.
 | `prefixes.v4` | config | `100.100.0.0/16` | a range inside 100.64.0.0/10 that the company's existing private network does not use |
 | `node.ephemeral.inactivity_timeout` | config | 30m | a removed phone's node is deleted after this idle time |
 | `HEADSCALE_THINCLIENT_EXPIRY_DAYS` | `/etc/headscale-thinclient.env`, read by `expire_thinclients.py` | 30 | 1 to 365 days; a thin-client node must join again with a fresh single-use key after this (owner, 7 December 2026) |
+| `HEADSCALE_DUPLICATE_MINUTES` | `/etc/headscale-thinclient.env`, read by `duplicate_nodes.py` | 5 | 2 to 60 minutes one node must hold two or more connections before the alert; shorter than 2 would alert on a PC whose network dropped and came back (P227) |
 
 ## Reuse
 
@@ -81,6 +98,57 @@ The profile never holds a credential: `render.py` refuses keys named like one. T
 root-only file copied into the data volume as `/var/lib/headscale/oidc-client-secret`. `group:admins` gets the
 profile's names; the repository's `policy.hujson` names nobody, and lets `group:admins` reach every node.
 
+## The thin-client approval service (P234)
+
+The admin approves a waiting thin client on the ERP's page "Thin clients waiting", after the person at the PC reads
+the code out over the phone (guide `docs/guides/thin-clients.md`, section 4; SOP `docs/sop/thin-client-approval.md`).
+Headscale 0.29.8 has no scoped API keys: every key may do everything. So the ERP gets no key; this service on the
+Headscale host holds one and does two things. Headscale 0.29.8 also cannot list waiting requests, so the list on the
+ERP's page comes from the thin clients themselves (each tells the ERP its code, name and machine key while it waits);
+this service only acts on a code the ERP sends.
+
+- `POST /approve` with exactly `{"code", "machine_key", "name"}` and `Authorization: Bearer <the ERP's token>`:
+  1. the name must be a thin client's (`<THINCLIENT_NAME_PREFIX>-` and six hex digits, `-weak` allowed), and the
+     day's count under `APPROVALS_PER_DAY_MAX`;
+  2. `POST /api/v1/auth/register` with the code, under `HEADSCALE_USER` (a user the policy gives no rights);
+  3. the registered device's machine key must start with `machine_key` (else it is deleted: `key_mismatch`), its name
+     must be `name`, and it may carry no tag but `tag:thinclient` (else undone: deleted, or expired if it had a tag:
+     `not_a_thin_client`);
+  4. `POST /api/v1/node/<id>/tags` with `["tag:thinclient"]` (a constant), then the expiry now +
+     `HEADSCALE_THINCLIENT_EXPIRY_DAYS`.
+  Answers: `200 {"ok": true, "node_id", "name", "until", "approved_today"}`, or `{"ok": false, "code"}` with
+  `bad_request` (400), `unauthorised` (401), `not_allowed_from` (403), `unknown_code` (404), `key_mismatch` and
+  `not_a_thin_client` (409), `daily_limit` (429), `headscale_unreachable` (502), or `headscale_refused` with
+  Headscale's own status. Should tagging fail after the register, the device stays under `HEADSCALE_USER`, which the
+  policy gives no rights: it reaches nothing until an administrator tags or deletes it.
+- `POST /reject` with exactly `{"code"}`: `POST /api/v1/auth/reject`, so the waiting request is turned down; it
+  registers nothing. A code Headscale no longer has: `unknown_code` (404).
+- `GET /healthz`: `{"ok": true}`. Nothing else is served.
+- It answers only addresses in `APPROVAL_ALLOW_FROM` (its own check) and systemd's IP firewall allows only what the
+  drop-in `allow.conf` lists (the ERP's addresses, Headscale's address, and, with Docker's published port, the
+  Headscale container's own addresses). One request at a time, a body of at most 1 KB, 10 seconds per request.
+- Its journal names the device number and name for each approval and the code of each refusal, never the code, key
+  or token. Install, rotate and remove: the SOP, sections C and D.
+
+| Setting | Where | Default | Allowed |
+|:--|:--|:--|:--|
+| `APPROVAL_BIND` | `/etc/headscale-thinclient-approval.env`, required | none | one local address; never `0.0.0.0` |
+| `APPROVAL_PORT` | same | 8087 | 1024 to 65535 |
+| `APPROVAL_ALLOW_FROM` | same, required | none | the ERP's addresses, comma-separated |
+| `HEADSCALE_URL` | same | none | `https://...`, or `http://` on a loopback, private or 100.64.0.0/10 address |
+| `HEADSCALE_USER` | same | `thinclient-approvals` | a Headscale user name |
+| `THINCLIENT_NAME_PREFIX` | same | `thinclient` | lower-case letters, digits and `-` |
+| `APPROVALS_PER_DAY_MAX` | same | 100 | 1 to 100 (the ERP's own `thinclient_approvals_per_day` is usually lower) |
+| `HEADSCALE_THINCLIENT_EXPIRY_DAYS` | `/etc/headscale-thinclient.env` (shared with the expiry job) | 30 | 1 to 365 |
+| `headscale-api-key`, `erp-token-sha256` | root-only files in `/etc/headscale-thinclient-approval/`, passed with `LoadCredential=` | none | a Headscale API key; the SHA-256 (hex) of the ERP's token |
+
+**Tried on the test VM, 13 December 2026** (Headscale `v0.29.8`, Tailscale `v1.104.4` stand-ins in userspace
+containers, the test ERP): the service under the unit, the ERP's backend reaching it and nothing else; the results
+of the admin's page are in the pull request of P234 (stand-in thin clients announced, refused, approved with the typed
+match, a wrong match and another machine key refused) and the typed code (`approve-thinclient.sh`) approved one. All
+removed afterwards, with the temporary key expired. Found: Docker's published port reaches the container's own
+address, which the firewall drop-in must allow.
+
 ## Backup, probe and drift check (P201)
 
 `render.py` writes `rendered-from.json` with the repository commit next to the rendered files; the drift check reads
@@ -103,6 +171,10 @@ digest, that the one published port is bound to a required single address, that 
 the policy denies by default and lets phones reach only the servers' web port, and that a build VM (`tag:buildvm`) is reached only by a developer PC (`tag:builddev`) on
 SSH, and reaches nothing itself (owner, 8 December 2026). The behaviour of the running server
 (health, a node joining, the policy applied) is tried on the test VM, not by this test.
+
+`python3 -m unittest tests.test_thinclient_approval` checks the approval service (only `tag:thinclient`, the
+checks after the register, the refusal, the secret, the addresses, the daily cap, the settings and the unit's
+hardening), the ERP's page calls, and `approve-thinclient.sh` with a fake `docker` (P234).
 
 **Tried on the test VM, 6 December 2026** (image `v0.29.8`, Tailscale clients `v1.104.4` in userspace containers):
 `configtest` and `policy check` pass; the health address answers on the one bound address and not on the loopback; a

@@ -230,14 +230,20 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
 
 **Before it is switched on (the owner's answers, marked `OWNER-AGENT` in the code).**
 1. **3c, who makes the keys (to settle first):** built as the ERP with the Devices page's Headscale API key, which
-   controls the whole private network; the direction of P234 is a narrow service on the control server's host instead.
+   controls the whole private network. P234 (merged, #354) rejected exactly that for thin clients ("a stolen ERP site
+   config would then control the whole private network") and notes the Devices page's key is not set up on
+   production; it keeps the key on the control server's host in the narrow approval service
+   (`integrations/headscale/thinclient_approval.py`: its own secret, the ERP's addresses only, a daily ceiling, its own
+   Headscale user without rights). So switching phones on needs either two more narrow calls in such a service (mint a
+   single-use, short-lived `tag:phone` key; delete a phone node by key id) or the owner's explicit acceptance of the
+   admin key on the ERP.
 2. 3c/3d: ephemeral phone nodes, and the daily limit against them: each rejoin after 30 silent minutes uses one of the
    day's keys; whether nodes are also removed on the server at a plain sign-out.
 3. 3a the control server's version; 3b the own relay on and the public relay list empty in `config.yaml.template`;
    3e the certificate pins the app carries; 3f when the public address closes; 3g the background-running page; PN-4
    the PC tether; B71 the switch.
 
-**Setup checklist.** 1. Settle who makes the keys (above). 2. Own relay on, public relay list empty, on the control
+**Setup checklist.** 1. Settle who makes the keys (above; P234's service is the precedent). 2. Own relay on, public relay list empty, on the control
 server. 3. The Devices page's settings and the phones' values in the site config; deploy. 4. On the test site, one key
 phone: switch on, check the phone joins, appears in Devices with its person, and is removed by the kill switch.
 5. Switch on in production with the owner's go.

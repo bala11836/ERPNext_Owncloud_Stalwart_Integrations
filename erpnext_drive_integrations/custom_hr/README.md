@@ -917,6 +917,7 @@ list.
 | `private_network_roles` | empty | roles that exist | P2xx: roles whose key phones may join; empty: every person with the app on their key phone. Not in `settings`. |
 | `private_network_key_minutes` (owner) | 10 | 1 to 60 | P2xx: minutes a phone's single-use join key stays valid. Not in `settings`. |
 | `private_network_joins_per_day` | 6 | 1 to 48 | P2xx: join keys a person may get in a day; more is refused `too_many_joins`. Not in `settings`. |
+| `thinclient_waiting_minutes` | 30 | 5 to 120 | P234 (owner, 13 December 2026): how long a waiting thin client stays on the admin's page "Thin clients waiting", from its first message; after it the entry has expired (`entry_expired`), and the person restarts the thin client for a new code. The admin. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

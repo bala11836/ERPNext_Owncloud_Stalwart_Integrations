@@ -1,0 +1,21 @@
+{
+  "doctype": "DocType",
+  "name": "Thin Client Restricted Hours",
+  "module": "Cloud Integrations",
+  "istable": 1,
+  "custom": 0,
+  "editable_grid": 1,
+  "field_order": ["applies_to", "value", "days", "from_time", "to_time"],
+  "fields": [
+    {"fieldname": "applies_to", "fieldtype": "Select", "label": "Applies to", "options": "Company\nSite",
+     "reqd": 1, "in_list_view": 1},
+    {"fieldname": "value", "fieldtype": "Data", "label": "Company or site", "reqd": 1, "in_list_view": 1,
+     "length": 140, "description": "A company name, or a site name as in Thin clients."},
+    {"fieldname": "days", "fieldtype": "Data", "label": "Days", "in_list_view": 1,
+     "description": "Empty: every day. Or a comma list: Mon, Tue, Wed, Thu, Fri, Sat, Sun (the day the window starts)."},
+    {"fieldname": "from_time", "fieldtype": "Time", "label": "From", "reqd": 1, "in_list_view": 1},
+    {"fieldname": "to_time", "fieldtype": "Time", "label": "To", "reqd": 1, "in_list_view": 1,
+     "description": "To before From: the window runs overnight. The thin client's own local time."}
+  ],
+  "permissions": []
+}

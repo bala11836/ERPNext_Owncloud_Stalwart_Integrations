@@ -431,7 +431,8 @@ object Outbox {
             !lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)
             else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
         }
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + result.sentence, ok = false)) else Settled.Keep(stop = false, soon = false)
+        // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)

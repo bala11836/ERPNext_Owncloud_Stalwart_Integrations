@@ -191,6 +191,12 @@ class CheckInKey(
     val cue: (done: (CueAnswer) -> Unit) -> Unit,
     val sign: (signed: String, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
     /**
+     * b107: whether this phone holds the person's sign-in key (the This phone row's `SignupStore.enrolled`), read at the
+     * tap. False: the own check-in and check-out are refused before the place, the camera or a fingerprint, with or
+     * without signal, and nothing is kept: the server takes them only from the phone that holds the key (P172).
+     */
+    val held: () -> Boolean,
+    /**
      * b97: the one fingerprint of a save kept to send later ([KeyQuestions.late]): the late document signed under its
      * kind, or, where the key cannot sign, the plain question ([LateAnswer.Confirmed]). Null: the plain question only.
      */
@@ -208,6 +214,10 @@ internal fun keyTrouble(outcome: KeyOutcome<*>): String = when (outcome) {
 internal const val NOT_SIGNED = "Not signed. Nothing was sent."
 internal const val NO_KEY = "This phone holds no sign-in key for you, so the check-in cannot be signed. Nothing was sent. Ask your admin for a new key."
 internal const val NO_SELFIE = "No selfie was taken. Nothing was sent."
+
+/** b107: said at the tap on a phone without the person's sign-in key; nothing was taken, signed or kept. */
+internal const val NO_KEY_HERE_IN = "This phone does not hold your sign-in key, so it cannot check you in. Nothing was kept. Ask your admin for a new key."
+internal const val NO_KEY_HERE_OUT = "This phone does not hold your sign-in key, so it cannot check you out. Nothing was kept. Ask your admin for a new key."
 
 /** The fingerprint question of the signed check-in (O35). */
 internal const val SIGN_CHECK_IN = "Sign your check-in"
@@ -778,7 +788,16 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         } else if (sameClock(box, offset)) keep(emptyMap())
     }
 
+    /** b107: a phone without the person's sign-in key ([CheckInKey.held]) refuses at once with [words]; nothing else runs. */
+    fun noKeyHere(words: String): Boolean {
+        if (actions.key?.held?.invoke() != false) return false
+        refusal = null
+        trouble = words
+        return true
+    }
+
     fun checkIn(target: CheckInSite, at: PlaceRead) {
+        if (noKeyHere(NO_KEY_HERE_IN)) return
         if (tooOld(at)) return
         // Without signal: kept on the phone, only signed and only with the outbox (a stand-in keeps nothing).
         if (!facts.online) {
@@ -821,6 +840,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     }
 
     fun checkOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead) {
+        if (noKeyHere(NO_KEY_HERE_OUT)) return
         if (tooOld(at)) return
         if (!facts.online) {
             actions.outbox?.takeIf { actions.key != null }?.let { offlineCheckOut(target, entry, at, it, actions.key) }

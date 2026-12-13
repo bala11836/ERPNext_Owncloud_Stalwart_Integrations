@@ -393,8 +393,8 @@ def verified_start(part, pieces):
             if offset + length > have or hashlib.sha256(handle.read(length)).hexdigest() != digest:
                 break
             count += 1
-    keep = pieces[count][0] if count < len(pieces) else have
-    if keep != have:
+    keep = pieces[count][0] if count < len(pieces) else sum(length for _, length, _ in pieces)
+    if keep != have:   # also a part longer than the image: what is past its end goes
         with open(part, 'r+b') as handle:
             handle.truncate(keep)
     return count

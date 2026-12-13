@@ -379,6 +379,16 @@ class Update(unittest.TestCase):
         self.assertEqual(self.run_update(conf), 0)
         self.assert_came_up()
 
+    def test_a_start_longer_than_the_image_is_cut_to_its_size(self):
+        conf, server = self.publish(cut={'/v2/filesystem.squashfs': 150_000})
+        self.assertEqual(self.run_update(conf), 5)
+        part = self.parts['TC_B'] / 'live/filesystem.squashfs.part'
+        part.write_bytes(self.new_image + b'x' * 100)   # the whole image and more
+        server.sent.clear()
+        self.assertEqual(self.run_update(conf), 0)
+        self.assert_came_up()
+        self.assertNotIn('/v2/filesystem.squashfs', server.sent)   # nothing fetched again
+
     def test_without_an_index_in_the_list_the_full_files_are_fetched_as_before(self):
         conf, server = self.publish(chunks=False)
         self.assertEqual(self.run_update(conf), 0)

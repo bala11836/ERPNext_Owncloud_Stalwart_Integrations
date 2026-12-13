@@ -11,7 +11,7 @@
 # instead of VERSION/stick.img (a copy changed for a test). The PC writes to a copy; --keep-image keeps that copy as
 # stick-after.img in the test's folder (the slot marks, the vault), for a next test to start from. --linger: how long
 # the PC keeps running after the kiosk started (default 15 s; the slot is marked good a minute after the kiosk).
-# --image may also be a stick.img.xz (P237): it is unpacked onto the virtual stick as it streams and checked against
+# --image may also be a stick.img.xz (P239): it is unpacked onto the virtual stick as it streams and checked against
 # the stick.img.sha256 beside it (stick_xz.py write), as a stick written from the download.
 # --pc-ids (P227): give the PC a product UUID and a board serial, as a real PC has. Without it a virtual PC shows
 # no IDs of its own (only the CPU's and the network card's), so a PC without TPM 2.0 counts as a weak PC.
@@ -49,7 +49,7 @@ docker run --rm --privileged --device /dev/kvm -e VERSION="$version" -e SB="$sb"
 apt-get -q update >/dev/null 2>&1
 apt-get -q install -y --no-install-recommends qemu-system-x86 ovmf python3 >/dev/null
 case "$STICK" in
-  *.xz) python3 /module/stick_xz.py write "$STICK" /run/stick.img --yes > $R/written.txt; cat $R/written.txt ;;   # P237
+  *.xz) python3 /module/stick_xz.py write "$STICK" /run/stick.img --yes > $R/written.txt; cat $R/written.txt ;;   # P239
   *) cp "$STICK" /run/stick.img ;;
 esac
 if [ "$BIOS" = 1 ]; then

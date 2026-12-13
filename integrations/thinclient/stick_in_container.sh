@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
     --authkey-file) key=$(readlink -f "$2"); rest+=(--authkey-file /key); shift 2 ;;
     --signed-list) list=$(readlink -f "$2"); rest+=(--signed-list /list); shift 2 ;;
     --pmbr-active) rest+=(--pmbr-active); shift ;;
-    --xz) rest+=(--xz); shift ;;   # P237: also stick.img.xz (always with --signed-list)
+    --xz) rest+=(--xz); shift ;;   # P239: also stick.img.xz (always with --signed-list)
     *) die "unknown argument $1" ;;
   esac
 done

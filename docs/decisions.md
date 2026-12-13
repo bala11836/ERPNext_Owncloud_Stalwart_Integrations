@@ -9141,7 +9141,7 @@ check themselves in keep their existing workflows.
 - **Alternatives:** a download manager on the thin client (more to carry); keeping partials on TC_DATA (does not fit on
   a stick); a public download (a stick image is ours to hand out, not the internet's).
 - **Limits:** the download address is the settings server's private-network address, so the administrator's computer
-  must be on the private network; the stick image is about 6.7 GB. *Replaced in part by P237 (13 December 2026): the
+  must be on the private network; the stick image is about 6.7 GB. *Replaced in part by P239 (13 December 2026): the
   store serves the image compressed, `stick.img.xz` (about 1.5 GB), with `stick.img.xz.sha256` beside
   `stick.img.sha256` and `version.txt`; see that entry.*
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`download`, `update`),
@@ -9350,7 +9350,7 @@ check themselves in keep their existing workflows.
   `blocklist-lock.json`, `tcsettings.py`, `tcwindow.py`, `thinclient-web-helper`, `sway/config`); tests
   `test_thinclient_personal.py`, `test_thinclient_sessions.py`; `docs/open-source.json`. AI-assisted by Claude Code.
 
-### Thin client: the stick image is shipped compressed (P237, 13 December 2026)
+### Thin client: the stick image is shipped compressed (P239, 13 December 2026)
 
 - **Owner (13 December 2026):** on the 6.7 GB stick image download: "stop the download and do it now / should've done
   it long ago".
@@ -9366,7 +9366,7 @@ check themselves in keep their existing workflows.
     one line, the version.
   - **The stick store serves the `.xz`** (P225's `/thinclient/sticks/<version>/` and `latest/`, private network only,
     range requests so a broken download continues): `stick.img.xz`, `stick.img.xz.sha256`, `stick.img.sha256`,
-    `version.txt`; `stick.img` is still served where a version's folder has one (versions published before P237).
+    `version.txt`; `stick.img` is still served where a version's folder has one (versions published before P239).
     The release step publishes and backs up the `.xz`, not the raw image.
   - **Writing a stick takes the `.xz` directly:** balenaEtcher and Rufus on Windows (both accept xz); on Linux
     `stick_xz.py write`, which checks the download, refuses a disk that is not removable (USB), mounted, read-only or

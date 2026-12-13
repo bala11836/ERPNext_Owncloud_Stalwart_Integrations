@@ -214,13 +214,13 @@ class RenderTest(unittest.TestCase):
         # P225 (owner, 12 December 2026): each release's stick image, its checksum and version, and a latest link,
         # with range requests (a download continued after a break); the public route never sends that path there.
         conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
-        # P237: the compressed image and its checksum first; the raw image is still served where a folder has it
+        # P239: the compressed image and its checksum first; the raw image is still served where a folder has it
         self.assertIn(r'location ~ "^/thinclient/sticks/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stick\.img\.xz|stick\.img\.xz\.sha256|stick\.img|stick\.img\.sha256|version\.txt)$" {',
                       conf)
         block = conf.split("^/thinclient/sticks/")[1].split("\n    }\n")[0]
         self.assertIn("root /srv/thinclient-sticks;", block)
         self.assertIn("gzip off;", block)
-        self.assertIn("max_ranges 1;", block)   # P237: a broken .xz download continues as before
+        self.assertIn("max_ranges 1;", block)   # P239: a broken .xz download continues as before
         self.assertNotIn("proxy_pass", conf)
         compose = yaml.safe_load((MODULE / "settings.compose.yml").read_text(encoding="utf-8"))["services"]["settings"]
         self.assertIn("${STICKS_FOLDER:-./thinclient-sticks}:/srv/thinclient-sticks:ro", compose["volumes"])

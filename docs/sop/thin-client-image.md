@@ -2,7 +2,7 @@
 
 **Status:** in use for the trial (P166: the stick and the desktop option are built and tried in a virtual PC; no real
 office PC runs them yet; network boot was retired on 7 December 2026) · **Owner of this SOP:** operator ·
-**Last reviewed:** 13 December 2026 (P237: the stick image is downloaded compressed and written with Rufus, balenaEtcher or
+**Last reviewed:** 13 December 2026 (P239: the stick image is downloaded compressed and written with Rufus, balenaEtcher or
 `stick_xz.py`)
 
 ## Purpose
@@ -107,7 +107,7 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      "project sites has flaky internet. make the download resumable"). With every thin-client release the stick image
      is built again from the released version, with the signed list just published (`stick_in_container.sh
      --signed-list`, so a new stick's first slot starts "verified"), and kept in two places:
-     - **compressed** (P237; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"):
+     - **compressed** (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"):
        the release stick is 6.7 GB raw but about 1.5 GB of data, so the build (a stick made with `--signed-list`, or
        with `--xz`) also writes `stick.img.xz` (`stick_xz.py compress`: multi-threaded xz in 64 MiB blocks, at most a
        quarter of the host's memory) and keeps it only when it unpacks to the image's own checksum. The raw
@@ -115,7 +115,7 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      - on the host, in the folder `thinclient-sticks/<version>/` next to `thinclient-updates/`: `stick.img.xz`,
        `stick.img.xz.sha256` (one line, `<sha256>  stick.img.xz`: checks the download), `stick.img.sha256` (one line,
        `<sha256>  stick.img`: checks the image it unpacks to and a written stick) and `version.txt` (one line, the
-       version, as before). Versions published before P237 keep their raw `stick.img`. Then the link `thinclient-sticks/latest`
+       version, as before). Versions published before P239 keep their raw `stick.img`. Then the link `thinclient-sticks/latest`
        is moved to that folder (`ln -sfn <version> latest.new && mv -T latest.new latest`, inside the folder, so it
        switches at once). Older versions stay; remove one from the host only when its disk passes 80 percent, never
        from the backup bucket.
@@ -154,10 +154,10 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    rewritten stick shows it from the first second. Check on the virtual PC's first screen that the logo is the
    deployment's, not ours.
 
-### Download a stick image (P225) and write a stick (P237)
+### Download a stick image (P225) and write a stick (P239)
 
 An administrator on the private network downloads the current release's stick image from the settings server; the
-address is in the private companion. Since P237 (owner, 13 December 2026: "stop the download and do it now / should've
+address is in the private companion. Since P239 (owner, 13 December 2026: "stop the download and do it now / should've
 done it long ago") the download is the compressed `stick.img.xz`, about 1.5 GB instead of 6.7 GB. It continues after a
 break: run the same command again and it fetches only the rest. There is no need to unpack it: Rufus and balenaEtcher
 write the `.xz` directly.
@@ -181,7 +181,7 @@ write the `.xz` directly.
       sha256sum -c stick.img.xz.sha256
 
 - An older version: replace `latest` with the version (`version.txt` names it; the folder names are the versions).
-  Versions published before P237 have only the raw `stick.img` (download it as `stick.img` with the same commands,
+  Versions published before P239 have only the raw `stick.img` (download it as `stick.img` with the same commands,
   check it against `stick.img.sha256`, and write it the same way).
 - Name the file after its version (for example `thinclient-stick-<version>.img.xz`) before writing sticks with it.
   Never copy a stick that has been used to make another: it carries that PC's identity and saved state.
@@ -203,7 +203,7 @@ write the `.xz` directly.
 - **Every way:** a release stick checks its own system against the signed list at its first start; the boot screen or
   the support report says "verified". A stick that says otherwise is written again.
 - **Without a download:** a running thin client makes a new stick from its own good version ("Make a new stick",
-  P226; below). It writes from its own files, not from the image, so P237 does not change it.
+  P226; below). It writes from its own files, not from the image, so P239 does not change it.
 
 ### A USB stick that joins the private network (P194)
 

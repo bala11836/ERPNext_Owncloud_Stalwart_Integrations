@@ -1,4 +1,4 @@
-"""P237 (owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): the release stick
+"""P239 (owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): the release stick
 image ships compressed. stick.img.xz is kept only when it unpacks to the image's checksum; a download is checked
 against stick.img.xz.sha256 and, unpacked, against stick.img.sha256; writing it onto a stick streams the unpacking and
 reads the stick back."""

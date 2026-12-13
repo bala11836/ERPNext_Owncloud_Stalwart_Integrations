@@ -236,7 +236,7 @@ pulling it stops the thin client. The state file (grubenv) says which slot is go
 sets a trial with two tries, and the loader falls back to the good slot when the trial slot did not report success
 (systemd-boot by its own boot counting, grub on BIOS PCs by the state file's tries).
 
-**Shipped compressed (P237, owner, 13 December 2026: "stop the download and do it now / should've done it long ago").**
+**Shipped compressed (P239, owner, 13 December 2026: "stop the download and do it now / should've done it long ago").**
 `stick.img` is 6.7 GB but about 1.5 GB of data. A release stick (`--signed-list`), or any stick with `--xz`, is also
 written as `stick.img.xz` by `stick_xz.py compress` (xz preset 6, multi-threaded, 64 MiB blocks, at most a quarter of
 the memory), kept only when it unpacks to `stick.img.sha256`, with `stick.img.xz.sha256` for the download. Write it

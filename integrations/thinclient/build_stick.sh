@@ -5,7 +5,7 @@
 #   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 2560] [--wifi-name NAME] [--authkey-file FILE]
 #                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active] [--xz]
 #
-# --xz (P237; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): also write
+# --xz (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): also write
 # stick.img.xz and stick.img.xz.sha256 (stick_xz.py: multi-threaded xz, checked by unpacking it again against
 # stick.img.sha256). The raw image is 6.7 GB but about 1.5 GB of data, so the .xz is the download; Rufus and
 # balenaEtcher write it directly. A release stick (--signed-list) is always compressed.
@@ -97,7 +97,7 @@ sdlib="$here/rootfs/usr/local/lib/thinclient/tcsdboot.py"
 pcgrub=/usr/lib/grub/i386-pc   # P221: GRUB's BIOS loader and modules
 for f in "$pcgrub/boot.img" "$pcgrub/diskboot.img" "$pcgrub/kernel.img"; do [ -e "$f" ] || die "$f is missing (apt install grub-pc-bin)"; done
 command -v grub-mkimage >/dev/null || die "grub-mkimage is missing (apt install grub-common)"
-[ -n "$signed_list" ] && xz=1   # P237: a release stick is always shipped compressed
+[ -n "$signed_list" ] && xz=1   # P239: a release stick is always shipped compressed
 if [ -n "$xz" ]; then command -v xz >/dev/null || die "xz is missing (apt install xz-utils)"; fi
 if [ -n "$signed_list" ]; then
   for f in latest.json latest.json.sig; do [ -s "$signed_list/$f" ] || die "--signed-list: $signed_list/$f is missing"; done
@@ -270,6 +270,6 @@ mcopy -s -i "$work/p6.img" "$work/install/"* ::/
 put 6
 
 ( cd "$src" && sha256sum stick.img > stick.img.sha256 )
-# P237: the download, compressed; stick_xz.py keeps it only when it unpacks to the image just written.
+# P239: the download, compressed; stick_xz.py keeps it only when it unpacks to the image just written.
 if [ -n "$xz" ]; then python3 "$here/stick_xz.py" compress "$src" || die "stick.img.xz was not made"; fi
 echo "== stick image $(du -h "$img" | cut -f1) at $img (slot A = $version; TC_INSTALL ${install_mb} MB, bundle ${bundle_mb} MB; BIOS loader ${core_sectors} sectors; slot A $([ -n "$signed_list" ] && echo "with its signed list" || echo "without a signed list: unverified until its first good start online"))"

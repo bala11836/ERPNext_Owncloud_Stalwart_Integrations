@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The stick image, compressed (P237; owner, 13 December 2026: "stop the download and do it now / should've done it
+"""The stick image, compressed (P239; owner, 13 December 2026: "stop the download and do it now / should've done it
 long ago").
 
 stick.img is a raw 6.7 GB disk image, but only about 1.5 GB of it is data: the rest is zeros (the empty second slot and

@@ -501,27 +501,16 @@ def save_site(payload,reason=None,request_id=None):
     way (guards: `pm_also_marks`)."""
     from erpnext_drive_integrations.custom_hr import admin_phone
     if admin_phone.on_phone():
-        return request_log.once('save_site',request_id,lambda:admin_phone.site_change('save_site',reason,lambda:_save_site(payload)),
+        return request_log.once('save_site',request_id,lambda:admin_phone.site_change('save_site',reason,lambda:_save_site(payload,phone=True)),
             content=dict(payload=payload,reason=reason))
     require_manager()
     return _save_site(payload)
 
 
-def _save_site(payload):
-    p=data(payload)
-    doc=frappe.get_doc('Field Site',p['name']) if p.get('name') else frappe.new_doc('Field Site')
-    for f in ('site_name','company','project','day_shift','night_shift','latitude','longitude','radius_m','maximum_accuracy_m'):
-        doc.set(f,p.get(f))
-    # Only when sent: a client that does not know the setting must not switch it off by saving the site.
-    # P172: `self_photo_optional` is gone (photo self check-in everywhere); a client that still sends it is ignored.
-    if 'engineer_verification' in p:doc.engineer_verification=cint(p.get('engineer_verification'))
-    if 'team_photo_required' in p:doc.team_photo_required=cint(p.get('team_photo_required'))
-    if 'poor_gps_site' in p:doc.poor_gps_site=cint(p.get('poor_gps_site'))  # owner, 2 December 2026
-    doc.enabled=1;doc.set('members',[]);doc.set('assets',[])
-    for row in p.get('members',[]):doc.append('members',dict(user=row['user'],team_role=row['team_role'],enabled=1,verifier=row.get('verifier'),department=row.get('department')))
-    for asset in p.get('assets',[]):doc.append('assets',dict(asset=asset))
-    doc.save(ignore_permissions=True)
-    return {'name':doc.name}
+def _save_site(payload,phone=False):
+    """Make or change a site (admin_phone.write_site: the version check, `enabled` kept)."""
+    from erpnext_drive_integrations.custom_hr import admin_phone
+    return admin_phone.write_site(data(payload),phone)
 
 
 @frappe.whitelist()
@@ -865,16 +854,17 @@ def admin_settings(page=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def admin_setting_set(page, key, value=None, reason=None, request_id=None):
+def admin_setting_set(page, key, value=None, reason=None, request_id=None, before=None):
     """The admin changes one setting (`page`, `key`, `value`; empty means the default), with a `reason`, through the
-    page's own checks. Answers `code` `done`, `page`, `key`, `value`. On the admin's key phone; a security setting by
-    the owner only. Refusals: not_allowed, reason_needed, page_unknown, setting_unknown, owner_only, setting_invalid,
-    phone_only, no_check_in, away_today, key_suspended."""
+    page's own checks; `before` (the value as read, as text) when sent must still be the stored one. Answers `code`
+    `done`, `page`, `key`, `value`. On the admin's key phone; a security setting by the owner only. Refusals:
+    not_allowed, reason_needed, page_unknown, setting_unknown, owner_only, setting_invalid, stale_decision, phone_only,
+    no_check_in, away_today, key_suspended."""
     from erpnext_drive_integrations.custom_hr import admin_phone
     require_user()
     return request_log.once('admin_setting_set', request_id,
-                            lambda: admin_phone.change_setting(page, key, value, reason),
-                            content=dict(page=page, key=key, value=value, reason=reason))
+                            lambda: admin_phone.change_setting(page, key, value, reason, before),
+                            content=dict(page=page, key=key, value=value, reason=reason, before=before))
 
 
 # Approve on the phone, started on a computer (P183): see phone_requests.py.

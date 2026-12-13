@@ -17,7 +17,7 @@ signature over the request, `X-Signed-Decision`), the admin, a reason (5 to 1,00
 
 Refusals: `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `role_not_allowed`,
 `role_profile`, `not_desk_user`, `signin_service_error` (the last-admin check could not read the sign-in service),
-`page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, and those of every approval
+`page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, `stale_decision`, and those of every approval
 (`no_check_in`, `away_today`, `key_suspended`, `signature_*`).
 """
 import frappe
@@ -276,9 +276,25 @@ def settings(page=None):
     return {'pages': out, 'owner': owner}
 
 
-def change_setting(page, key, value, reason):
-    """Change one key of one page, through the page's own checks. Answers `code` `done`, `page`, `key`, `value` (as
-    now stored)."""
+def as_text(value):
+    """A stored value as the phone shows it and sends it back as `before`: nothing empty, a list one item per line, a
+    yes/no 1 or 0, a whole number without decimals."""
+    value = _plain(value)
+    if value is None:
+        return ''
+    if isinstance(value, list):
+        return '\n'.join('' if v is None else str(v) for v in value)
+    if isinstance(value, bool):
+        return '1' if value else '0'
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        return str(int(value))
+    return str(value).strip()
+
+
+def change_setting(page, key, value, reason, before=None):
+    """Change one key of one page, through the page's own checks. `before`: the value the phone read (as text); when
+    sent and the stored value differs, `stale_decision` (Opus review of #362, 3: a kept change resent later never
+    overwrites a newer one). Answers `code` `done`, `page`, `key`, `value` (as now stored)."""
     from erpnext_drive_integrations.custom_hr import access
     presence.guard('approve')
     actor = require_admin()
@@ -295,6 +311,11 @@ def change_setting(page, key, value, reason):
         value = '\n'.join(str(v) for v in value)
     elif value is not None and not isinstance(value, (str, int, float)):
         _refuse(_('This value cannot be read.'), 'setting_invalid')
+    if before is not None:
+        stored = (frappe.db.get_singles_dict(doctype, cast=False) or {}).get(key)
+        if as_text(stored) != str(before).strip():
+            _refuse(_('This setting was changed since you opened it. Open it again and change it again.'),
+                    'stale_decision')
     doc = frappe.get_single(doctype)
     before = _plain(doc.get(key))
     doc.set(key, value)
@@ -310,6 +331,44 @@ def change_setting(page, key, value, reason):
 
 
 # ---------- site setup (need 10) ----------
+
+def _flag(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def write_site(p, phone=False):
+    """Make or change a site from `save_site`'s payload `p` (the phone's and the computer's path). A change carries the
+    site's `modified` as it was read (always from the key phone; from a computer when sent): the members and assets
+    are replaced whole, so a change made since is never overwritten (`stale_decision`; Opus review of #362, 1). A
+    member row keeps its `enabled` (default on), and the site its own `enabled` unless sent (review 2). Settings a
+    client does not send are left alone (P172: `self_photo_optional` is gone and ignored; `poor_gps_site`, owner,
+    2 December 2026)."""
+    doc = frappe.get_doc('Field Site', p['name']) if p.get('name') else frappe.new_doc('Field Site')
+    if p.get('name') and (phone or 'modified' in p) and not presence.same_value(p.get('modified'), doc.get('modified'), moment=True):
+        _refuse(_('This site was changed since you opened it. Open it again and save again.'), 'stale_decision')
+    for f in ('site_name', 'company', 'project', 'day_shift', 'night_shift', 'latitude', 'longitude', 'radius_m',
+              'maximum_accuracy_m'):
+        doc.set(f, p.get(f))
+    for f in ('engineer_verification', 'team_photo_required', 'poor_gps_site'):
+        if f in p:
+            doc.set(f, _flag(p.get(f)))
+    if 'enabled' in p:
+        doc.set('enabled', _flag(p.get('enabled')))
+    elif doc.is_new():
+        doc.set('enabled', 1)
+    doc.set('members', [])
+    doc.set('assets', [])
+    for row in p.get('members', []):
+        doc.append('members', dict(user=row['user'], team_role=row['team_role'], enabled=_flag(row.get('enabled', 1)),
+                                   verifier=row.get('verifier'), department=row.get('department')))
+    for asset in p.get('assets', []):
+        doc.append('assets', dict(asset=asset))
+    doc.save(ignore_permissions=True)
+    return {'name': doc.name}
+
 
 def site_change(what, reason, work):
     """`save_site` or `create_shifts` from the key phone: the approval rules, then the call's own work, recorded."""

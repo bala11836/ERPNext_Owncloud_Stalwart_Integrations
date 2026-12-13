@@ -344,6 +344,60 @@ class Jobs(gates.Site):
             self.assertLess(body.index('if admin_phone.on_phone():'), body.index('require_manager()'), name)
             self.assertIn(f"request_log.once('{name}',request_id,lambda:admin_phone.site_change('{name}',reason,", body)
 
+    # ---------- review of #362: nothing newer is overwritten ----------
+    def test_a_setting_changed_since_it_was_read_is_refused(self):
+        self.as_admin()
+        self.assertEqual(admin_phone.change_setting('app', 'remind_hours', 3, REASON, '2')['code'], 'done')
+        self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 4, REASON, '2'), 'stale_decision')
+        self.assertEqual((self.page.saved, self.page['remind_hours']), (1, 3))
+        self.assertEqual(admin_phone.change_setting('app', 'remind_hours', 4, REASON, ' 3 ')['code'], 'done')
+        self.assertEqual(admin_phone.change_setting('app', 'remind_hours', 5, REASON)['code'], 'done', 'an older app sends none')
+        self.assertEqual([admin_phone.as_text(v) for v in (None, ['a', 'b'], True, 3.0, 0.5, ' x ')],
+                         ['', 'a\nb', '1', '3', '0.5', 'x'])
+
+    def test_save_site_keeps_what_it_is_not_sent_and_refuses_an_old_read(self):
+
+        class SiteDoc(Bag):
+            def set(self, key, value):
+                self[key] = value
+
+            def append(self, key, row):
+                self.setdefault(key, []).append(row)
+
+            def is_new(self):
+                return not self.get('name')
+
+            def save(self, **_):
+                self['saved'] = (self.get('saved') or 0) + 1
+
+        site = SiteDoc(name='SITE-1', modified='2026-12-13 10:00:00.000001', enabled=0, members=[], assets=[])
+        made = SiteDoc()
+        with mock.patch.object(fake, 'get_doc', side_effect=lambda doctype, name: site), \
+                mock.patch.object(fake, 'new_doc', create=True, side_effect=lambda doctype: made):
+            payload = {'name': 'SITE-1', 'site_name': 'A', 'modified': '2026-12-13 10:00:00.000001',
+                       'members': [{'user': PERSON, 'team_role': 'Supervisor', 'enabled': 0, 'verifier': ADMIN, 'department': 'Civil'},
+                                   {'user': ADMIN2, 'team_role': 'Approver'}], 'assets': ['AST-1']}
+            self.assertEqual(admin_phone.write_site(dict(payload), phone=True), {'name': 'SITE-1'})
+            self.assertEqual(site['enabled'], 0, 'a switched-off site stays off')
+            self.assertEqual([(m['user'], m['enabled'], m['verifier'], m['department']) for m in site['members']],
+                             [(PERSON, 0, ADMIN, 'Civil'), (ADMIN2, 1, None, None)])
+            self.assertEqual(site['assets'], [{'asset': 'AST-1'}])
+            site['modified'] = '2026-12-13 11:00:00'
+            fake.local.response = {}
+            with self.assertRaises(Exception):
+                admin_phone.write_site(dict(payload), phone=True)
+            self.assertEqual(fake.local.response.get('code'), 'stale_decision')
+            fake.local.response = {}
+            with self.assertRaises(Exception):
+                admin_phone.write_site({k: v for k, v in payload.items() if k != 'modified'}, phone=True)
+            self.assertEqual(fake.local.response.get('code'), 'stale_decision', 'the phone always sends what it read')
+            self.assertEqual(site['saved'], 1)
+            # A computer that sends no `modified` keeps its old path; `enabled` sent switches the site.
+            admin_phone.write_site({k: v for k, v in payload.items() if k != 'modified'} | {'enabled': 1})
+            self.assertEqual((site['enabled'], site['saved']), (1, 2))
+            admin_phone.write_site({'site_name': 'B', 'members': [{'user': PERSON, 'team_role': 'Supervisor'}]}, phone=True)
+            self.assertEqual((made['enabled'], made['members'][0]['enabled']), (1, 1), 'a new site is on')
+
 
 if __name__ == '__main__':
     unittest.main()

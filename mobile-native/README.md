@@ -321,7 +321,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer once with OK. A phone that does not hold the person's sign-in key (This phone's "Sign-in key" row) refuses the
   own check-in and check-out at the tap, with or without signal, before any step, camera or fingerprint, and keeps
   nothing (b107); a check-in kept earlier and refused `phone_only` when sent is told "Not accepted: ... Nothing was
-  recorded." and cleared. Only the signed-in person's items are shown or sent; the sign-out question lists them before
+  recorded." and cleared (a check-out in its own words, b109). The sign-in key signs a document (check-in, walk, late
+  save, decision) only when it is the one the sign-up names as this person's enrolled key; any other key record on the
+  phone signs nothing, and a key the sign-up gives up (a new key asked for, or refused by the sign-in service) is
+  deleted with its record (b109). Only the signed-in person's items are shown or sent; the sign-out question lists them before
   they are erased; a key erase, another person and `no_access` erase them too. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
   the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
@@ -1326,7 +1329,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1248), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1862, one of them skipped) and a
+runs the rules module's unit tests (1248), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1873, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -1,5 +1,5 @@
 from frappe.model.document import Document
 
 
-class ThinClientPersonalRule(Document):
+class ThinClientRestrictedHours(Document):
     pass

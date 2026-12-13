@@ -1,7 +1,7 @@
 """P236 (owner, 13 December 2026): the thin clients' Work and Personal profiles, the server's side.
 
-Who may open Personal, where and when (the admin's settings: the company switch, rules per company, site, role and
-person, time windows), the session log for both profiles (ticket, events from the thin client, resends, the stale and
+Who may open Personal, where and when (the role "Personal profile on thin clients", given to everyone by default; the
+switch per site; restricted hours per company or site; short sessions during them), the session log for both profiles (ticket, events from the thin client, resends, the stale and
 retention jobs), the admin page's reads and the Desk page's half of the agreement with the thin client's helper.
 Frappe is faked; the module's own code is imported for real. Written with AI assistance (Claude).
 """
@@ -39,6 +39,8 @@ def _match(doc, filters):
             op, value = want
             if op == '<' and not (have is not None and have < value):
                 return False
+            if op == '>' and not (have is not None and have > value):
+                return False
         elif have != want:
             return False
     return True
@@ -49,7 +51,11 @@ class Store:
         self.rows = {}
 
     def get_all(self, doctype, filters=None, fields=None, limit=None, order_by=None, limit_start=0,
-                limit_page_length=None):
+                limit_page_length=None, pluck=None):
+        if doctype == 'User':
+            return list(FRAPPE.users)
+        if doctype == 'Has Role':
+            return [user for user, roles in FRAPPE.roles.items() if filters['role'] in roles]
         assert doctype == 'Thin Client Session'
         out = [dict(d) for d in self.rows.values() if _match(d, filters)]
         if order_by == 'started_at desc':
@@ -67,6 +73,9 @@ def make_frappe():
     frappe.store = store
     frappe.roles = {}
     frappe.single = {}
+    frappe.users = []
+    frappe.existing_roles = set()
+    frappe.inserted = []
     frappe.whitelist = lambda **kw: (lambda f: f)
     frappe.session = types.SimpleNamespace(user='Guest')
     frappe.local = types.SimpleNamespace(response={}, flags=types.SimpleNamespace())
@@ -83,14 +92,29 @@ def make_frappe():
     class Doc(dict):
         def insert(self, ignore_permissions=False):
             assert ignore_permissions
+            if self['doctype'] == 'Role':
+                frappe.existing_roles.add(self['role_name'])
+                frappe.inserted.append(dict(self))
+                return self
             assert self['name'] not in store.rows, 'a duplicate row'
             store.rows[self['name']] = {k: v for k, v in self.items() if k != 'doctype'}
             return self
+
+        def db_insert(self):
+            assert self['doctype'] == 'Has Role' and self['parenttype'] == 'User'
+            frappe.roles.setdefault(self['parent'], []).append(self['role'])
     frappe.get_doc = lambda data: Doc(data)
+    frappe.clear_cache = lambda **kw: None
 
     def set_value(doctype, name, values, update_modified=True):
         store.rows[name].update(values)
-    frappe.db = types.SimpleNamespace(set_value=set_value, exists=lambda doctype, name: True)
+    def exists(doctype, name):
+        return name in frappe.existing_roles if doctype == 'Role' else True
+
+    def set_single_value(doctype, field, value):
+        frappe.single[field] = value
+    frappe.db = types.SimpleNamespace(set_value=set_value, exists=exists, set_single_value=set_single_value,
+                                      get_single_value=lambda doctype, field: frappe.single.get(field))
     frappe.delete_doc = lambda doctype, name, **kw: store.rows.pop(name)
     utils = types.ModuleType('frappe.utils')
     utils.get_fullname = lambda user: {'ann@example.com': 'Ann Example'}.get(user, user)
@@ -104,7 +128,7 @@ def make_frappe():
 
 
 FRAPPE = make_frappe()
-from erpnext_drive_integrations.thinclient_sessions import api, rules  # noqa: E402
+from erpnext_drive_integrations.thinclient_sessions import api, rules, setup  # noqa: E402
 
 SID = 'a' * 32
 SID2 = 'b' * 32
@@ -116,15 +140,24 @@ def at(text, tz=UTC):
     return datetime.datetime.strptime(text, '%Y-%m-%d %H:%M').replace(tzinfo=tz)
 
 
+DEVICE = 'thinclient-a1b2c3'
+ROLE = rules.ROLE
+PEOPLE = (ROLE, 'Employee')
+
+
 def settings(**values):
-    devices = values.pop('devices', [{'device': 'thinclient-a1b2c3', 'site': 'Head office', 'company': 'Co A'}])
-    personal_rules = values.pop('rules', [])
-    return rules.clean(values, devices, personal_rules)
+    devices = values.pop('devices', [{'device': DEVICE, 'site': 'Head office', 'company': 'Co A'}])
+    sites = values.pop('sites', [])
+    restricted = values.pop('restricted', [])
+    return rules.clean(values, devices, sites, restricted)
 
 
-def rule(level, value, personal='', days='', start='', end=''):
-    return {'applies_to': level, 'value': value, 'personal': personal, 'days': days, 'from_time': start,
-            'to_time': end}
+def hours(level, value, start, end, days=''):
+    return {'applies_to': level, 'value': value, 'days': days, 'from_time': start, 'to_time': end}
+
+
+def unix(text, tz=UTC):
+    return int(at(text, tz).timestamp())
 
 
 # ---------- the settings ----------
@@ -132,54 +165,68 @@ def rule(level, value, personal='', days='', start='', end=''):
 class Settings(unittest.TestCase):
     def test_defaults_in_one_place(self):
         self.assertEqual({k: v[:3] for k, v in rules.SETTINGS.items()},
-                         {'idle_minutes': (10, 2, 60), 'retention_days': (90, 30, 365)})
+                         {'idle_minutes': (10, 2, 60), 'retention_days': (90, 30, 365), 'short_minutes': (5, 1, 30),
+                          'short_per_day': (3, 1, 20), 'short_gap_minutes': (30, 0, 240)})
+        self.assertEqual({k: v[0] for k, v in rules.SWITCHES.items()}, {'short_sessions': True})
         s = rules.clean({})
-        self.assertFalse(s['personal_enabled'])          # off by default
-        self.assertIsNone(s['window'])                    # no time restriction by default
+        self.assertTrue(s['short_sessions'])              # short sessions on by default
+        self.assertEqual((s['sites'], s['restricted']), ({}, {}))   # every site on; no restricted hours
         self.assertEqual((s['idle_minutes'], s['retention_days']), (10, 90))
+        self.assertEqual((s['short_minutes'], s['short_per_day'], s['short_gap_minutes']), (5, 3, 30))
         self.assertEqual(s['extensions_allowed'], [])     # every extension
         self.assertEqual(s['log_reader_roles'], [])
+        self.assertTrue(rules.SITE_PERSONAL_DEFAULT)
+        self.assertEqual(rules.ROLE, 'Personal profile on thin clients')
 
     def test_out_of_range_values_fall_back(self):
-        s = rules.clean({'idle_minutes': 1, 'retention_days': '400', 'personal_from': '25:00', 'personal_to': '1'})
-        self.assertEqual((s['idle_minutes'], s['retention_days'], s['window']), (10, 90, None))
-        s = rules.clean({'idle_minutes': '60', 'retention_days': 30})
-        self.assertEqual((s['idle_minutes'], s['retention_days']), (60, 30))
+        s = rules.clean({'idle_minutes': 1, 'retention_days': '400', 'short_minutes': 31, 'short_per_day': 0,
+                         'short_gap_minutes': 241, 'short_sessions': 'maybe'})
+        self.assertEqual((s['idle_minutes'], s['retention_days'], s['short_minutes'], s['short_per_day'],
+                          s['short_gap_minutes'], s['short_sessions']), (10, 90, 5, 3, 30, True))
+        s = rules.clean({'idle_minutes': '60', 'retention_days': 30, 'short_minutes': 30, 'short_per_day': 20,
+                         'short_gap_minutes': 0, 'short_sessions': 0})
+        self.assertEqual((s['idle_minutes'], s['retention_days'], s['short_minutes'], s['short_per_day'],
+                          s['short_gap_minutes'], s['short_sessions']), (60, 30, 30, 20, 0, False))
+        s = rules.clean({}, [], [{'site': 'X', 'personal': 0}], [hours('Site', 'X', '25:00', '1')])
+        self.assertEqual((s['sites'], s['restricted']), ({'x': False}, {}))     # a bad row is left out
 
-    def code(self, values=None, devices=(), personal_rules=(), **kw):
+    def code(self, values=None, devices=(), sites=(), restricted=(), **kw):
         with self.assertRaises(rules.SettingError) as caught:
-            rules.check(values or {}, devices, personal_rules, **kw)
+            rules.check(values or {}, devices, sites, restricted, **kw)
         return caught.exception.code
 
+    def test_every_range(self):
+        for key, (_default, low, high, _what) in rules.SETTINGS.items():
+            rules.check({key: low})
+            rules.check({key: high})
+            self.assertEqual(self.code({key: low - 1}), 'tc_setting_out_of_range', key)
+            self.assertEqual(self.code({key: high + 1}), 'tc_setting_out_of_range', key)
+            self.assertEqual(self.code({key: 'soon'}), 'tc_setting_not_a_number', key)
+        rules.check({'short_sessions': 0})
+        rules.check({'short_sessions': True})
+        self.assertEqual(self.code({'short_sessions': 2}), 'tc_setting_out_of_range')
+
     def test_every_refusal_code(self):
-        rules.check({'idle_minutes': 2, 'retention_days': 365, 'personal_from': '22:00', 'personal_to': '06:00',
-                     'personal_days': 'mon, Fri'})
-        self.assertEqual(self.code({'idle_minutes': 61}), 'tc_setting_out_of_range')
-        self.assertEqual(self.code({'idle_minutes': 1}), 'tc_setting_out_of_range')
-        self.assertEqual(self.code({'retention_days': 29}), 'tc_setting_out_of_range')
-        self.assertEqual(self.code({'retention_days': 366}), 'tc_setting_out_of_range')
-        self.assertEqual(self.code({'idle_minutes': 'soon'}), 'tc_setting_not_a_number')
+        rules.check({}, sites=[{'site': 'Branch', 'personal': 0}],
+                    restricted=[hours('Site', 'Branch', '22:00', '06:00', 'mon, Fri'),
+                                hours('Site', 'Branch', '12:00', '13:00'), hours('Company', 'Co A', '9:00', '17:00')])
         self.assertEqual(self.code({'retention_days': 2.5}), 'tc_setting_not_a_number')
-        self.assertEqual(self.code({'personal_from': '09:00'}), 'tc_bad_time')            # to missing
-        self.assertEqual(self.code({'personal_from': '09:00', 'personal_to': '09:00'}), 'tc_bad_time')
-        self.assertEqual(self.code({'personal_from': '24:00', 'personal_to': '09:00'}), 'tc_bad_time')
-        self.assertEqual(self.code({'personal_days': 'Mon'}), 'tc_bad_time')               # days without times
-        self.assertEqual(self.code({'personal_days': 'Monday', 'personal_from': '9:00', 'personal_to': '17:00'}),
-                         'tc_bad_days')
+        self.assertEqual(self.code(restricted=[hours('Site', 'X', '09:00', '')]), 'tc_bad_time')     # to missing
+        self.assertEqual(self.code(restricted=[hours('Site', 'X', '09:00', '09:00')]), 'tc_bad_time')
+        self.assertEqual(self.code(restricted=[hours('Site', 'X', '24:00', '09:00')]), 'tc_bad_time')
+        self.assertEqual(self.code(restricted=[hours('Site', 'X', '9:00', '17:00', 'Monday')]), 'tc_bad_days')
+        self.assertEqual(self.code(restricted=[hours('Role', 'Staff', '9:00', '17:00')]), 'tc_bad_level')
+        self.assertEqual(self.code(restricted=[hours('Site', '', '9:00', '17:00')]), 'tc_bad_level')
+        self.assertEqual(self.code(sites=[{'site': 'A'}, {'site': 'a', 'personal': 0}]), 'tc_duplicate_site')
+        self.assertEqual(self.code(sites=[{'site': ''}]), 'tc_bad_site')
+        self.assertEqual(self.code(sites=[{'site': 'A', 'personal': 'yes'}]), 'tc_bad_site')
         self.assertEqual(self.code({'extensions_allowed': 'not-an-id'}), 'tc_bad_extension_id')
         self.assertEqual(self.code({'extensions_allowed': EXT, 'extensions_blocked': EXT}), 'tc_bad_extension_id')
         self.assertEqual(self.code({'extensions_blocked': '\n'.join([EXT] * 201)}), 'tc_bad_extension_id')
         self.assertEqual(self.code({'log_reader_roles': 'Nobody'}, role_exists=lambda r: False), 'tc_bad_role')
-        self.assertEqual(self.code(personal_rules=[rule('Role', 'Ghost', 'Allowed')], role_exists=lambda r: False),
-                         'tc_bad_role')
-        self.assertEqual(self.code(personal_rules=[rule('Person', 'ghost@example.com', 'Allowed')],
-                                   user_exists=lambda u: False), 'tc_bad_user')
         self.assertEqual(self.code(devices=[{'device': 'Bad Name', 'site': 'x'}]), 'tc_bad_device')
         self.assertEqual(self.code(devices=[{'device': 'thinclient-1', 'site': ''}]), 'tc_bad_device')
         self.assertEqual(self.code(devices=[{'device': 'thinclient-1', 'site': 'a'}] * 2), 'tc_bad_device')
-        self.assertEqual(self.code(personal_rules=[rule('Site', 'Head office', 'Allowed'),
-                                                   rule('Site', 'head office', 'Not allowed')]), 'tc_duplicate_rule')
-        self.assertEqual(self.code(personal_rules=[rule('Role', 'Staff', '', 'Mon', '09:00', '')]), 'tc_bad_time')
 
     def test_every_refusal_code_is_in_the_readme(self):
         readme = (ROOT / 'erpnext_drive_integrations/thinclient_sessions/README.md').read_text(encoding='utf-8')
@@ -187,8 +234,9 @@ class Settings(unittest.TestCase):
             (ROOT / 'erpnext_drive_integrations/thinclient_sessions/api.py').read_text(encoding='utf-8')
         for code in sorted(set(re.findall(r"'(tc_[a-z_]+)'", source))):
             self.assertIn(code, readme, code)
-        for key in rules.SETTINGS:
+        for key in (*rules.SETTINGS, *rules.SWITCHES):
             self.assertIn(key, readme)
+        self.assertIn(rules.ROLE, readme)
 
     def test_the_screen_matches_the_defaults_logs_changes_and_is_for_the_admin(self):
         folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype'
@@ -196,137 +244,184 @@ class Settings(unittest.TestCase):
         self.assertEqual((screen['issingle'], screen['track_changes']), (1, 1))
         self.assertEqual([p['role'] for p in screen['permissions']], ['System Manager'])
         fields = {f['fieldname']: f for f in screen['fields']}
-        self.assertEqual(fields['personal_enabled']['default'], '0')
         for key, (default, low, high, _what) in rules.SETTINGS.items():
             self.assertEqual(fields[key]['default'], str(default))
             self.assertIn(f'{low} to {high}', fields[key]['description'])
+        for key, (default, _what) in rules.SWITCHES.items():
+            self.assertEqual(fields[key]['default'], '1' if default else '0')
+        self.assertEqual((fields['role_backfill_done']['read_only'], fields['role_backfill_done']['hidden']), (1, 1))
         self.assertEqual(set(screen['field_order']), set(fields))
+        self.assertNotIn('personal_enabled', fields)                    # no main switch: the role and the sites
+        site = json.loads((folder / 'thin_client_site/thin_client_site.json').read_text())
+        self.assertEqual({f['fieldname']: f.get('default') for f in site['fields']}, {'site': None, 'personal': '1'})
+        rows = json.loads((folder / 'thin_client_restricted_hours/thin_client_restricted_hours.json').read_text())
+        self.assertEqual([f for f in rows['fields'] if f['fieldname'] == 'applies_to'][0]['options'], 'Company\nSite')
+        self.assertFalse((folder / 'thin_client_personal_rule').exists())
         session = json.loads((folder / 'thin_client_session/thin_client_session.json').read_text())
         self.assertEqual(session['permissions'], [{'role': 'System Manager', 'read': 1, 'report': 1, 'export': 1}])
         names = {f['fieldname'] for f in session['fields']}
         # who, where, which profile and when; nothing about what was done
         self.assertEqual(names, {'session_id', 'user', 'full_name', 'profile', 'device', 'site', 'status',
                                  'started_at', 'last_seen', 'ended_at', 'duration_seconds', 'end_reason',
-                                 'closed_by_server'})
+                                 'closed_by_server', 'short', 'planned_end'})
         reasons = [f for f in session['fields'] if f['fieldname'] == 'end_reason'][0]['options'].split('\n')
         self.assertEqual(reasons, [''] + list(rules.END_REASONS))
+        self.assertEqual(rules.END_REASONS, ('sign-out', 'idle', 'restart', 'short-session', 'restricted-hours',
+                                             'unknown'))
+        self.assertEqual(rules.END_REASON_NAMES['short-session'], 'short session ended')
+        self.assertEqual(rules.END_REASON_NAMES['restricted-hours'], 'restricted hours')
 
 
 # ---------- who, where and when ----------
 
 class Offer(unittest.TestCase):
-    DEVICE = 'thinclient-a1b2c3'
+    def test_on_by_default(self):
+        self.assertEqual(rules.offer(settings(), DEVICE, at('2026-12-14 10:00')), {'personal': True, 'until': None})
+        self.assertTrue(rules.offer(settings(), 'thinclient-unlisted', at('2026-12-14 10:00'))['personal'])
 
-    def test_off_by_default(self):
-        self.assertEqual(rules.offer(settings(), self.DEVICE, at('2026-12-14 10:00')),
-                         {'personal': False, 'until': None})
+    def test_the_site_switch(self):
+        s = settings(sites=[{'site': 'head office', 'personal': 0}])
+        self.assertEqual(rules.offer(s, DEVICE, at('2026-12-14 10:00')), {'personal': False, 'until': None})
+        self.assertTrue(rules.offer(s, 'thinclient-unlisted', at('2026-12-14 10:00'))['personal'])
+        s = settings(sites=[{'site': 'Head office', 'personal': 1}])
+        self.assertTrue(rules.offer(s, DEVICE, at('2026-12-14 10:00'))['personal'])
 
-    def test_the_company_switch_then_the_site_wins(self):
-        on = settings(personal_enabled=1)
-        self.assertEqual(rules.offer(on, self.DEVICE, at('2026-12-14 10:00')), {'personal': True, 'until': None})
-        s = settings(personal_enabled=1, rules=[rule('Company', 'Co A', 'Not allowed')])
-        self.assertFalse(rules.offer(s, self.DEVICE, at('2026-12-14 10:00'))['personal'])
-        s = settings(personal_enabled=0, rules=[rule('Company', 'Co A', 'Not allowed'),
-                                                rule('Site', 'Head office', 'Allowed')])
-        self.assertTrue(rules.offer(s, self.DEVICE, at('2026-12-14 10:00'))['personal'])
-        # a thin client with no site follows the general switch
-        self.assertFalse(rules.offer(s, 'thinclient-other', at('2026-12-14 10:00'))['personal'])
+    def test_restricted_hours_hide_personal_unless_short_sessions(self):
+        s = settings(short_sessions=0, restricted=[hours('Site', 'Head office', '09:00', '17:00', 'Mon,Tue,Wed,Thu,Fri')])
+        self.assertFalse(rules.offer(s, DEVICE, at('2026-12-14 10:00'))['personal'])
+        self.assertEqual(rules.offer(s, DEVICE, at('2026-12-14 18:00')),
+                         {'personal': True, 'until': unix('2026-12-15 09:00')})
+        self.assertEqual(rules.offer(s, DEVICE, at('2026-12-13 10:00'))['personal'], True)     # a Sunday
+        on = settings(restricted=[hours('Site', 'Head office', '09:00', '17:00')])
+        self.assertEqual(rules.offer(on, DEVICE, at('2026-12-14 10:00')), {'personal': True, 'until': None})
 
-    def test_outside_the_window_it_is_hidden(self):
-        s = settings(personal_enabled=1, personal_days='Mon,Tue,Wed,Thu,Fri', personal_from='12:00',
-                     personal_to='14:00')
-        self.assertEqual(rules.offer(s, self.DEVICE, at('2026-12-14 12:30')),
-                         {'personal': True, 'until': int(at('2026-12-14 14:00').timestamp())})
-        self.assertFalse(rules.offer(s, self.DEVICE, at('2026-12-14 14:00'))['personal'])
-        self.assertFalse(rules.offer(s, self.DEVICE, at('2026-12-13 12:30'))['personal'])   # a Sunday
-        # the site's window wins over the general one
-        s = settings(personal_enabled=1, personal_from='12:00', personal_to='14:00',
-                     rules=[rule('Site', 'Head office', '', '', '18:00', '20:00')])
-        self.assertFalse(rules.offer(s, self.DEVICE, at('2026-12-14 12:30'))['personal'])
-        self.assertTrue(rules.offer(s, self.DEVICE, at('2026-12-14 19:00'))['personal'])
+    def test_several_windows_and_days_and_the_site_over_the_company(self):
+        s = settings(short_sessions=0, restricted=[
+            hours('Company', 'Co A', '09:00', '18:00'),
+            hours('Site', 'Head office', '09:00', '12:00', 'Mon,Tue'), hours('Site', 'Head office', '14:00', '16:00')])
+        offered = lambda when: rules.offer(s, DEVICE, at(when))['personal']    # noqa: E731
+        self.assertFalse(offered('2026-12-14 10:00'))            # Monday morning, the site's first window
+        self.assertTrue(offered('2026-12-16 10:00'))             # Wednesday: not one of its days
+        self.assertTrue(offered('2026-12-14 13:00'))             # between the site's windows (not the company's)
+        self.assertFalse(offered('2026-12-16 15:00'))            # the second window, every day
+        other = settings(short_sessions=0, devices=[{'device': DEVICE, 'site': 'Branch', 'company': 'Co A'}],
+                         restricted=[hours('Company', 'Co A', '09:00', '18:00')])
+        self.assertFalse(rules.offer(other, DEVICE, at('2026-12-14 13:00'))['personal'])    # the company's
+
+    def test_an_overnight_window(self):
+        s = settings(short_sessions=0, restricted=[hours('Site', 'Head office', '22:00', '06:00', 'Fri')])
+        for when, offered in (('2026-12-18 21:59', True), ('2026-12-18 22:00', False), ('2026-12-19 05:59', False),
+                              ('2026-12-19 06:00', True), ('2026-12-19 23:00', True), ('2026-12-14 02:00', True)):
+            self.assertEqual(rules.offer(s, DEVICE, at(when))['personal'], offered, when)
 
     def test_the_thin_clients_own_time_zone(self):
-        s = settings(personal_enabled=1, personal_from='09:00', personal_to='10:00')
+        s = settings(short_sessions=0, restricted=[hours('Site', 'Head office', '09:00', '10:00')])
         moment = at('2026-12-14 04:00')                           # 09:30 in India
-        self.assertFalse(rules.offer(s, self.DEVICE, moment)['personal'])
-        self.assertTrue(rules.offer(s, self.DEVICE, moment.astimezone(IST))['personal'])
+        self.assertTrue(rules.offer(s, DEVICE, moment)['personal'])
+        self.assertFalse(rules.offer(s, DEVICE, moment.astimezone(IST))['personal'])
 
 
 class Decide(unittest.TestCase):
-    DEVICE = 'thinclient-a1b2c3'
-
-    def decide(self, s, roles=('Employee',), when='2026-12-14 10:00', user='ann@example.com'):
-        return rules.decide(s, self.DEVICE, user, roles, at(when))
-
-    def refused(self, s, **kw):
+    def refused(self, s, roles=PEOPLE, when='2026-12-14 10:00', shorts=()):
         with self.assertRaises(rules.Refused) as caught:
-            self.decide(s, **kw)
+            rules.decide(s, DEVICE, 'ann@example.com', roles, at(when), shorts)
         return caught.exception.code
 
-    def test_the_default_allows_everyone_once_the_switch_is_on(self):
-        self.assertIsNone(self.decide(settings(personal_enabled=1)))
-        self.assertEqual(self.refused(settings()), 'tc_personal_off')
+    def test_the_role_is_needed(self):
+        self.assertEqual(rules.decide(settings(), DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:00')),
+                         {'short': False})
+        self.assertEqual(self.refused(settings(), roles=('Employee',)), 'tc_personal_not_for_you')
 
-    def test_a_blocked_person_is_refused(self):
-        s = settings(personal_enabled=1, rules=[rule('Person', 'Ann@Example.com', 'Not allowed')])
-        self.assertEqual(self.refused(s), 'tc_personal_not_for_you')
-        self.assertIsNone(self.decide(s, user='bob@example.com'))
+    def test_the_site_switch(self):
+        self.assertEqual(self.refused(settings(sites=[{'site': 'Head office', 'personal': 0}])), 'tc_personal_off')
 
-    def test_a_blocked_role_and_the_person_wins_over_the_role(self):
-        s = settings(personal_enabled=1, rules=[rule('Role', 'Accounts', 'Not allowed')])
-        self.assertEqual(self.refused(s, roles=('Employee', 'Accounts')), 'tc_personal_not_for_you')
-        s = settings(personal_enabled=1, rules=[rule('Role', 'Accounts', 'Not allowed'),
-                                                rule('Person', 'ann@example.com', 'Allowed')])
-        self.assertIsNone(self.decide(s, roles=('Accounts',)))
-        # and the other way round: a person blocked although their role is allowed
-        s = settings(personal_enabled=1, rules=[rule('Role', 'Accounts', 'Allowed'),
-                                                rule('Person', 'ann@example.com', 'Not allowed')])
-        self.assertEqual(self.refused(s, roles=('Accounts',)), 'tc_personal_not_for_you')
+    def test_restricted_hours(self):
+        s = settings(short_sessions=0, restricted=[hours('Company', 'Co A', '09:00', '17:00')])
+        self.assertEqual(self.refused(s), 'tc_personal_outside_hours')
+        self.assertEqual(rules.decide(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 17:00')),
+                         {'short': False})
 
-    def test_the_most_specific_window_wins(self):
-        s = settings(personal_enabled=1, personal_from='12:00', personal_to='13:00',
-                     rules=[rule('Role', 'Staff', '', '', '17:00', '19:00'),
-                            rule('Person', 'ann@example.com', '', '', '07:00', '08:00')])
-        self.assertEqual(self.refused(s, roles=('Staff',), when='2026-12-14 12:30'), 'tc_personal_outside_hours')
-        self.assertEqual(self.decide(s, roles=('Staff',), when='2026-12-14 07:30'),
-                         int(at('2026-12-14 08:00').timestamp()))
-        self.assertEqual(self.decide(s, roles=('Staff',), user='bob@example.com', when='2026-12-14 18:00'),
-                         int(at('2026-12-14 19:00').timestamp()))
-        self.assertEqual(self.decide(s, roles=('Other',), user='bob@example.com', when='2026-12-14 12:30'),
-                         int(at('2026-12-14 13:00').timestamp()))
+    def test_a_short_session_then_the_gap_then_the_daily_limit(self):
+        s = settings(restricted=[hours('Site', 'Head office', '09:00', '17:00')])
+        self.assertEqual(rules.decide(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:00')), {'short': True})
+        first = {'started': unix('2026-12-14 10:00'), 'ended': unix('2026-12-14 10:05'), 'status': 'ended'}
+        self.assertEqual(self.refused(s, when='2026-12-14 10:34', shorts=[first]), 'tc_short_gap')
+        with self.assertRaises(rules.Refused) as caught:
+            rules.decide(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:34'), [first])
+        self.assertIn('10:35', caught.exception.message)
+        self.assertEqual(rules.decide(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:35'), [first]),
+                         {'short': True})
+        going = {'started': unix('2026-12-14 10:40'), 'ended': None, 'status': 'open'}
+        self.assertEqual(self.refused(s, when='2026-12-14 10:42', shorts=[first, going]), 'tc_short_gap')
+        three = [first, {'started': unix('2026-12-14 11:00'), 'ended': unix('2026-12-14 11:05'), 'status': 'ended'},
+                 {'started': unix('2026-12-14 12:00'), 'ended': unix('2026-12-14 12:05'), 'status': 'ended'}]
+        self.assertEqual(self.refused(s, when='2026-12-14 16:00', shorts=three), 'tc_short_limit')
+        # the next day the count starts again (yesterday's sessions are not counted)
+        s_all = settings(restricted=[hours('Site', 'Head office', '00:00', '23:59')])
+        self.assertEqual(rules.decide(s_all, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-15 10:00'), three),
+                         {'short': True})
+        # no gap set: one after the other
+        s0 = settings(short_gap_minutes=0, restricted=[hours('Site', 'Head office', '09:00', '17:00')])
+        self.assertEqual(rules.decide(s0, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:05'), [first]),
+                         {'short': True})
 
-    def test_several_roles_with_windows_open_when_any_is_open(self):
-        s = settings(personal_enabled=1, rules=[rule('Role', 'A', '', '', '09:00', '11:00'),
-                                                rule('Role', 'B', '', '', '10:00', '12:00')])
-        self.assertEqual(self.decide(s, roles=('A', 'B'), when='2026-12-14 10:30'),
-                         int(at('2026-12-14 12:00').timestamp()))
-        self.assertEqual(self.refused(s, roles=('A', 'B'), when='2026-12-14 12:30'), 'tc_personal_outside_hours')
+    def test_the_daily_limit_counts_the_thin_clients_own_day(self):
+        s = settings(short_per_day=1, short_gap_minutes=0, restricted=[hours('Site', 'Head office', '00:00', '23:59')])
+        one = [{'started': unix('2026-12-14 17:00'), 'ended': unix('2026-12-14 17:05'), 'status': 'ended'}]
+        now = at('2026-12-14 19:00')                  # 00:30 on the 15th in India; the session was at 22:30 the day before
+        self.assertEqual(self.refused(s, when='2026-12-14 19:00', shorts=one), 'tc_short_limit')      # a UTC thin client
+        self.assertEqual(rules.decide(s, DEVICE, 'ann@example.com', PEOPLE, now.astimezone(IST), one), {'short': True})
 
-    def test_an_overnight_window(self):
-        s = settings(personal_enabled=1, personal_days='Mon', personal_from='22:00', personal_to='06:00')
-        # Monday 23:00: open until Tuesday 06:00
-        self.assertEqual(self.decide(s, when='2026-12-14 23:00'), int(at('2026-12-15 06:00').timestamp()))
-        # Tuesday 05:59: still Monday's window
-        self.assertEqual(self.decide(s, when='2026-12-15 05:59'), int(at('2026-12-15 06:00').timestamp()))
-        # Tuesday 06:00, Tuesday 23:00 (not a start day), Monday 05:00 (Sunday's window is not set)
-        for when in ('2026-12-15 06:00', '2026-12-15 23:00', '2026-12-14 05:00', '2026-12-14 21:59'):
-            self.assertEqual(self.refused(s, when=when), 'tc_personal_outside_hours', when)
 
-    def test_the_policy_for_a_running_session(self):
-        s = settings(personal_enabled=1, idle_minutes=5, extensions_blocked=EXT, personal_from='09:00',
-                     personal_to='17:00')
-        p = rules.policy(s, self.DEVICE, 'ann@example.com', ['Employee'], at('2026-12-14 16:55'))
-        self.assertEqual(p, {'allowed': True, 'idle_minutes': 5, 'ends_at': int(at('2026-12-14 17:00').timestamp()),
-                             'extensions_allowed': [], 'extensions_blocked': [EXT]})
-        # past the window's end: ends now; blocked meanwhile: not allowed
-        p = rules.policy(s, self.DEVICE, 'ann@example.com', ['Employee'], at('2026-12-14 17:01'))
-        self.assertEqual((p['allowed'], p['ends_at']), (False, int(at('2026-12-14 17:01').timestamp())))
-        s = settings(personal_enabled=1, rules=[rule('Person', 'ann@example.com', 'Not allowed')])
-        p = rules.policy(s, self.DEVICE, 'ann@example.com', [], at('2026-12-14 12:00'))
+class Policy(unittest.TestCase):
+    def test_a_normal_session_ends_when_restricted_hours_begin(self):
+        s = settings(restricted=[hours('Site', 'Head office', '12:00', '13:00'), hours('Site', 'Head office', '18:00',
+                                                                                     '08:00')])
+        p = rules.policy(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:00'),
+                         {'started': unix('2026-12-14 10:00')})
+        self.assertEqual(set(p), {'allowed', 'idle_minutes', 'ends_at', 'end_reason', 'warn_seconds',
+                                  'extensions_allowed', 'extensions_blocked'})
+        self.assertEqual((p['allowed'], p['ends_at'], p['end_reason'], p['warn_seconds']),
+                         (True, unix('2026-12-14 12:00'), 'restricted-hours', 300))
+        p = rules.policy(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 14:00'), {})
+        self.assertEqual(p['ends_at'], unix('2026-12-14 18:00'))
+        p = rules.policy(settings(), DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 14:00'), {})
+        self.assertEqual((p['ends_at'], p['end_reason'], p['warn_seconds']), (None, None, 0))   # no restricted hours
+
+    def test_a_session_found_inside_restricted_hours_gets_its_warning_and_a_stable_end(self):
+        s = settings(restricted=[hours('Site', 'Head office', '09:00', '17:00')])
+        row = {'profile': 'Personal', 'started': unix('2026-12-14 08:00')}
+        now = at('2026-12-14 10:00')
+        planned = rules.planned_end(s, DEVICE, now, row)
+        self.assertEqual(planned, unix('2026-12-14 10:05'))
+        row['planned_end'] = planned
+        self.assertIsNone(rules.planned_end(s, DEVICE, at('2026-12-14 10:03'), row))   # set once
+        p = rules.policy(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:03'), row)
+        self.assertEqual((p['ends_at'], p['end_reason'], p['warn_seconds']), (planned, 'restricted-hours', 300))
+        self.assertIsNone(rules.planned_end(settings(), DEVICE, now, {'profile': 'Personal'}))
+
+    def test_a_short_session(self):
+        s = settings(restricted=[hours('Site', 'Head office', '09:00', '17:00')])
+        p = rules.policy(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:02'),
+                         {'short': True, 'started': unix('2026-12-14 10:00')})
+        self.assertEqual((p['allowed'], p['ends_at'], p['end_reason'], p['warn_seconds']),
+                         (True, unix('2026-12-14 10:05'), 'short-session', 60))
+        # a short session keeps its own end when restricted hours end meanwhile
+        p = rules.policy(s, DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 17:01'),
+                         {'short': True, 'started': unix('2026-12-14 16:58')})
+        self.assertEqual(p['ends_at'], unix('2026-12-14 17:03'))
+
+    def test_the_role_removed_or_the_site_off_while_it_runs(self):
+        p = rules.policy(settings(), DEVICE, 'ann@example.com', ('Employee',), at('2026-12-14 10:00'), {})
+        self.assertEqual((p['allowed'], p['ends_at']), (False, None))
+        p = rules.policy(settings(sites=[{'site': 'Head office', 'personal': 0}]), DEVICE, 'ann@example.com', PEOPLE,
+                         at('2026-12-14 10:00'), {})
         self.assertEqual((p['allowed'], p['ends_at']), (False, None))
 
+    def test_the_extension_lists(self):
+        p = rules.policy(settings(extensions_blocked=EXT), DEVICE, 'ann@example.com', PEOPLE, at('2026-12-14 10:00'))
+        self.assertEqual((p['extensions_allowed'], p['extensions_blocked'], p['idle_minutes']), ([], [EXT], 10))
 
-# ---------- the ticket ----------
 
 class Ticket(unittest.TestCase):
     KEY = rules.ticket_key('one key')
@@ -348,15 +443,15 @@ class Ticket(unittest.TestCase):
 
 # ---------- the calls, end to end on a small Frappe ----------
 
-class Calls(unittest.TestCase):
+class CallsBase(unittest.TestCase):
     T0 = int(at('2026-12-14 10:00').timestamp())
 
     def setUp(self):
         FRAPPE.store.rows.clear()
-        FRAPPE.single = {'personal_enabled': 1, 'devices': [{'device': 'thinclient-a1b2c3', 'site': 'Head office',
-                                                             'company': 'Co A'}], 'personal_rules': []}
-        FRAPPE.roles = {'ann@example.com': ['Employee'], 'boss@example.com': ['System Manager'],
-                        'reader@example.com': ['HR Manager']}
+        FRAPPE.single = {'devices': [{'device': 'thinclient-a1b2c3', 'site': 'Head office', 'company': 'Co A'}],
+                         'sites': [], 'restricted_hours': []}
+        FRAPPE.roles = {'ann@example.com': ['Employee', ROLE], 'boss@example.com': ['System Manager', ROLE],
+                        'reader@example.com': ['HR Manager', ROLE]}
         FRAPPE.local.response = {}
         FRAPPE.session.user = 'ann@example.com'
         self.now = self.T0
@@ -374,6 +469,9 @@ class Calls(unittest.TestCase):
 
     def row(self, sid=SID):
         return api._load(sid)
+
+
+class Calls(CallsBase):
 
     def test_offer_says_only_yes_or_no_and_until_when(self):
         self.assertEqual(set(api.offer('thinclient-a1b2c3', 'UTC')), {'personal', 'until'})
@@ -399,25 +497,140 @@ class Calls(unittest.TestCase):
             sid = f'{n:032x}'
             answer = self.ticket('personal', sid)
             self.assertTrue(answer['ok'], answer)
+            self.assertEqual((answer['short'], answer['policy']['allowed']), (False, True))
             got = self.event(answer['ticket'], 'start', self.now)
             self.assertEqual(got['policy']['idle_minutes'], 10)
             self.assertTrue(got['policy']['allowed'])
             self.event(answer['ticket'], 'end', self.now + 60, reason)
             row = self.row(sid)
             self.assertEqual((row['profile'], row['reason'], row['duration']), ('Personal', reason, 60))
-        bad = self.event(answer['ticket'], 'end', self.now, 'crashed')
+        bad = self.event(answer['ticket'], 'end', self.now, 'time-window')
         self.assertEqual(bad['error'], 'tc_bad_request')
 
-    def test_personal_refused_by_the_rules_writes_nothing(self):
-        FRAPPE.single['personal_rules'] = [rule('Person', 'ann@example.com', 'Not allowed')]
+    def test_without_the_role_or_at_a_site_switched_off_nothing_is_written(self):
+        FRAPPE.roles['ann@example.com'] = ['Employee']
         answer = self.ticket('personal')
         self.assertEqual((answer['ok'], answer['error']), (False, 'tc_personal_not_for_you'))
         self.assertEqual(FRAPPE.local.response['http_status_code'], 403)
         self.assertEqual(FRAPPE.store.rows, {})
-        FRAPPE.single['personal_enabled'] = 0
-        FRAPPE.single['personal_rules'] = []
+        FRAPPE.roles['ann@example.com'] = ['Employee', ROLE]
+        FRAPPE.single['sites'] = [{'site': 'Head office', 'personal': 0}]
         self.assertEqual(self.ticket('personal')['error'], 'tc_personal_off')
+        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None})
         self.assertTrue(self.ticket('work')['ok'])          # Work is never refused by Personal's rules
+
+    def test_removing_the_role_ends_a_running_session_at_its_next_beat(self):
+        answer = self.ticket('personal')
+        self.assertTrue(self.event(answer['ticket'], 'start', self.now)['policy']['allowed'])
+        FRAPPE.roles['ann@example.com'] = ['Employee']
+        self.now += 300
+        got = self.event(answer['ticket'], 'beat', self.now)['policy']
+        self.assertEqual((got['allowed'], got['ends_at']), (False, None))
+
+    def test_restricted_hours_and_short_sessions_end_to_end(self):
+        FRAPPE.single.update(restricted_hours=[hours('Site', 'Head office', '09:00', '17:00')], short_sessions=0)
+        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None})
+        self.assertEqual(self.ticket('personal')['error'], 'tc_personal_outside_hours')
+        FRAPPE.single['short_sessions'] = 1
+        self.assertTrue(api.offer('thinclient-a1b2c3', 'UTC')['personal'])
+        first = self.ticket('personal', f'{1:032x}')
+        self.assertEqual((first['short'], first['policy']['ends_at'], first['policy']['end_reason'],
+                          first['policy']['warn_seconds']), (True, self.now + 300, 'short-session', 60))
+        self.assertTrue(self.row(f'{1:032x}')['short'])
+        self.assertEqual(rules.read_ticket(api._key(), first['ticket'])['h'], 1)
+        self.event(first['ticket'], 'start', self.now)
+        self.assertEqual(self.ticket('personal', f'{2:032x}')['error'], 'tc_short_gap')      # one still open
+        self.now += 300
+        self.event(first['ticket'], 'end', self.now, 'short-session')
+        self.now += 29 * 60
+        self.assertEqual(self.ticket('personal', f'{2:032x}')['error'], 'tc_short_gap')
+        for n in (2, 3):
+            self.now += 60
+            answer = self.ticket('personal', f'{n:032x}')
+            self.assertTrue(answer['short'], answer)
+            self.now += 300
+            self.event(answer['ticket'], 'end', self.now, 'short-session')
+            self.now += 30 * 60
+        self.assertEqual(self.ticket('personal', f'{4:032x}')['error'], 'tc_short_limit')
+        self.assertTrue(self.ticket('work', f'{5:032x}')['ok'])           # Work is not limited
+        # a short row lost on the server is written again as a short one
+        FRAPPE.store.rows.pop(f'{1:032x}')
+        self.event(first['ticket'], 'end', self.T0 + 300, 'short-session')
+        self.assertTrue(self.row(f'{1:032x}')['short'])
+
+    def test_a_session_crossing_into_restricted_hours(self):
+        FRAPPE.single['restricted_hours'] = [hours('Site', 'Head office', '12:00', '13:00')]
+        answer = self.ticket('personal')                                       # 10:00
+        got = self.event(answer['ticket'], 'start', self.now)['policy']
+        self.assertEqual((got['ends_at'], got['end_reason'], got['warn_seconds']),
+                         (unix('2026-12-14 12:00'), 'restricted-hours', 300))
+        # the admin adds restricted hours that are already on: five minutes from now, kept across beats
+        FRAPPE.single['restricted_hours'] = [hours('Site', 'Head office', '09:00', '13:00')]
+        self.now += 600
+        got = self.event(answer['ticket'], 'beat', self.now)['policy']
+        self.assertEqual((got['ends_at'], got['warn_seconds']), (self.now + 300, 300))
+        planned = got['ends_at']
+        self.now += 120
+        self.assertEqual(self.event(answer['ticket'], 'beat', self.now)['policy']['ends_at'], planned)
+        self.event(answer['ticket'], 'end', planned, 'restricted-hours')
+        self.assertEqual(self.row()['reason'], 'restricted-hours')
+
+
+class Role(unittest.TestCase):
+    def setUp(self):
+        FRAPPE.single = {}
+        FRAPPE.roles = {'old@example.com': ['Employee'], 'has@example.com': [ROLE], 'Administrator': ['System Manager']}
+        FRAPPE.users = ['Guest', 'Administrator', 'old@example.com', 'has@example.com', 'web@example.com']
+        FRAPPE.existing_roles = set()
+        FRAPPE.inserted = []
+
+    def test_everyone_gets_it_once_at_the_first_migrate(self):
+        self.assertEqual(setup.install(), 2)
+        self.assertEqual(FRAPPE.inserted, [{'doctype': 'Role', 'role_name': ROLE, 'desk_access': 0}])
+        for user in ('old@example.com', 'has@example.com', 'web@example.com'):
+            self.assertEqual(FRAPPE.roles[user].count(ROLE), 1, user)
+        self.assertNotIn('Guest', FRAPPE.roles)
+        self.assertNotIn(ROLE, FRAPPE.roles['Administrator'])
+        self.assertEqual(FRAPPE.single['role_backfill_done'], 1)
+        # the admin takes it from someone; the next migrate does not give it back
+        FRAPPE.roles['old@example.com'].remove(ROLE)
+        FRAPPE.users.append('later@example.com')
+        self.assertEqual(setup.install(), 0)
+        self.assertNotIn(ROLE, FRAPPE.roles['old@example.com'])
+
+    def test_a_new_person_gets_it_when_created(self):
+        class User(dict):
+            name = 'new@example.com'
+
+            def append(self, field, row):
+                self.setdefault(field, []).append(row)
+        doc = User(email='new@example.com', roles=[{'role': 'Employee'}])
+        setup.give_role(doc)                    # before the first migrate the role does not exist: nothing
+        self.assertEqual(doc['roles'], [{'role': 'Employee'}])
+        setup.ensure_role()
+        setup.give_role(doc)
+        setup.give_role(doc)
+        self.assertEqual(doc['roles'], [{'role': 'Employee'}, {'role': ROLE}])
+        guest = User(roles=[])
+        guest.name = 'Guest'
+        setup.give_role(guest)
+        self.assertEqual(guest['roles'], [])
+
+    def test_the_hooks(self):
+        from erpnext_drive_integrations.thinclient_sessions import hooks
+        self.assertEqual(hooks.doc_events, {'User': {'before_insert':
+                                                     'erpnext_drive_integrations.thinclient_sessions.setup.give_role'}})
+        self.assertIn('erpnext_drive_integrations.thinclient_sessions.setup.install', hooks.after_migrate)
+
+    def test_removing_it_hides_personal(self):
+        s = settings()
+        self.assertTrue(rules.decide(s, DEVICE, 'x@example.com', [ROLE], at('2026-12-14 10:00')) == {'short': False})
+        with self.assertRaises(rules.Refused):
+            rules.decide(s, DEVICE, 'x@example.com', ['Employee'], at('2026-12-14 10:00'))
+
+
+class CallsMore(CallsBase):
+
 
     def test_a_guest_or_a_bad_request_gets_no_ticket(self):
         self.assertEqual(self.ticket(user='Guest')['error'], 'tc_not_signed_in')
@@ -516,7 +729,8 @@ class Calls(unittest.TestCase):
         self.assertEqual([(s['session_id'], s['user'], s['site']) for s in got],
                          [(SID2, 'ann@example.com', 'Head office')])
         self.assertEqual(set(got[0]), {'session_id', 'user', 'full_name', 'profile', 'device', 'site', 'started',
-                                       'last_seen', 'ended', 'duration', 'reason', 'status'})
+                                       'last_seen', 'ended', 'duration', 'reason', 'reason_name', 'short',
+                                       'status'})
 
     def test_totals_per_person_per_day_and_week(self):
         monday = int(at('2026-12-14 00:00').timestamp())

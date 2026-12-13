@@ -5,7 +5,8 @@
 A thin client offers two profiles at its start screen: **Work** (the Desk, as always) and **Personal**, a separate
 browser for the person's own use that reaches only the internet and is wiped at sign-out, at idle and at restart.
 Either way the person signs in with their company account first, only so the company knows who used its connection
-and when. This module is the server's side: who may open Personal, where and when (the admin's settings), and one
+and when. This module is the server's side: who may open Personal, where and when (the admin's settings; the final
+design, owner, 13 December 2026: "ya go"), and one
 session log for both profiles, with a page for the admin. The thin client's side (the start screen, the Personal
 browser, its firewall and wipe, the events it sends) is in `integrations/thinclient/`. Development is assisted by AI
 agents (Claude Code).
@@ -20,10 +21,12 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
   retention). No Frappe; unit-tested.
 - `api.py`: the calls (below) and the two jobs.
 - `desk.py`: the Desk menu entry "Thin client sessions", only for the log's readers.
-- `hooks.py`: the daily retention job and the hourly job for sessions no longer heard from.
+- `setup.py`: the role "Personal profile on thin clients": given to each new user (User `before_insert`) and, once, to
+  everyone at the first migrate (`install`).
+- `hooks.py`: the role's two hooks, the daily retention job and the hourly job for sessions no longer heard from.
 - Doctypes (in `cloud_integrations/doctype/`): **Thin Client Profile Settings** (single, System Manager; Frappe's
-  version history records who changed what and when), its tables **Thin Client Personal Rule** and **Thin Client
-  Device**, and **Thin Client Session** (read only; written by the calls).
+  version history records who changed what and when), its tables **Thin Client Site**, **Thin Client Device** and
+  **Thin Client Restricted Hours**, and **Thin Client Session** (read only; written by the calls).
 - `../www/thin-client-sessions.html`, `../www/thin_client_sessions.py`, `../public/thin_client_sessions/sessions.js`: the
   admin page `/thin-client-sessions`.
 - `../www/place_holder.html` (block "P236") and `place_holder.py`: the Desk page's half on a thin client.
@@ -40,55 +43,81 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
 Everything is in the admin screen below; there are no site_config keys. The feature can be switched off with
 `cloud_features.thinclient_sessions: false`.
 
+## Who may use Personal: the role
+
+**Personal profile on thin clients** (no Desk access, so a website user stays one). Everyone has it by default:
+
+- a new user gets it as they are created (`before_insert` puts it in their own roles, so it is saved with them);
+- everyone who existed before the feature gets it once, at the first migrate after installing (`setup.install`, all
+  users except Guest and Administrator, disabled ones too so a re-enabled person has it as everyone else does). The
+  settings then remember `role_backfill_done`, so a later migrate never gives it back to someone the admin took it
+  from;
+- the admin removes it from a person (their user's roles) to keep them out of Personal: their next ticket is refused
+  (`tc_personal_not_for_you`) and a running session ends at its next beat (`allowed: false`).
+
 ## Settings (Thin Client Profile Settings; System Manager)
+
+All defaults are in `rules.py` (`SETTINGS`, `SWITCHES`, `SITE_PERSONAL_DEFAULT`); a save is checked against them and
+Frappe's version history records who changed what and when.
 
 | Setting | Default | Allowed | What it does |
 |:--|:--|:--|:--|
-| `personal_enabled` | off | on or off | The company switch: Personal is offered on thin clients. A Company or Site rule wins over it. |
-| `personal_days`, `personal_from`, `personal_to` | no restriction | days: empty or a comma list of Mon..Sun; from and to both empty or both times, not equal; to before from runs overnight | When Personal is open, everywhere (a more specific rule's window wins). The thin client's own local time. |
 | `idle_minutes` | 10 | 2 to 60 | No key or mouse input in Personal for this long ends it and wipes it. |
-| `personal_rules` (table) | none | Applies to Company, Site, Role or Person; a value; Personal empty, Allowed or Not allowed; a window as above; one rule per level and value | See "Who, where, when". |
-| `devices` (table) | none | a thin client's name (`thinclient-…`, as the Devices page shows it), a site of 1 to 80 characters, a company (optional); each thin client once | Which site and company each thin client is at. |
+| `sites` (table: site, Offer Personal here) | none (every site on) | a site name of 1 to 80 characters, each once; on or off | Turn Personal off at a site (a weak connection, for example). |
+| `devices` (table) | none | a thin client's name (`thinclient-…`, as the Devices page shows it), a site of 1 to 80 characters, a company (optional); each thin client once | Which site and company each thin client is at. A thin client not listed has no site (on) and no company. |
+| `restricted_hours` (table: applies to, value, days, from, to) | none | Company or Site; a name; days empty (every day) or a comma list of Mon..Sun (the day a window starts); from and to both times, not equal; to before from runs overnight; several rows per company or site | During these hours Personal is not offered, except short sessions. A thin client follows its site's rows when its site has any, else its company's (the most specific wins). The thin client's own local time. |
+| `short_sessions` | on | on or off | Allow short personal sessions during restricted hours. |
+| `short_minutes` | 5 | 1 to 30 | How long a short session lasts; the thin client warns one minute before its end, then wipes it ("short-session"). |
+| `short_per_day` | 3 | 1 to 20 | Short sessions a person may open a day (the thin client's own day, on any thin client). |
+| `short_gap_minutes` | 30 | 0 to 240 | The least time from the end of one short session (or now, while one is open) to the start of the next. |
 | `extensions_allowed` | empty (every extension) | at most 200 extension IDs (32 letters a to p) | Only these extensions in Personal. |
 | `extensions_blocked` | empty | at most 200 extension IDs; none also in the allowed list | Never these extensions in Personal. |
 | `retention_days` | 90 | 30 to 365 | Session rows that started earlier are deleted every day. |
 | `log_reader_roles` | empty | existing role names, one per line | Who may read the session log, besides System Manager. |
+| `role_backfill_done` | off (hidden, read only) | set by the migrate | The role was given to existing users once. |
 
-A stored value out of range falls back to its default; a rule or thin-client row that does not pass the checks is left
-out. Refusals when saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc_bad_days`,
-`tc_bad_extension_id`, `tc_bad_role`, `tc_bad_user`, `tc_bad_device`, `tc_duplicate_rule`.
+A stored value out of range falls back to its default; a row that does not pass the checks is left out. Refusals when
+saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc_bad_days`, `tc_bad_level`,
+`tc_bad_site`, `tc_duplicate_site`, `tc_bad_extension_id`, `tc_bad_role`, `tc_bad_device`.
 
 ## Who, where, when
 
-- **Offered at a thin client** (its start screen, before anyone signs in): the Site rule's Personal if set, else the
-  Company rule's, else `personal_enabled`; and the window of the Site rule if it has one, else the Company rule's, else
-  the general one. A thin client not in `devices` has no site or company.
-- **For a person** (after the company sign-in): the switch above must be on (`tc_personal_off`). A Person rule's
-  Personal wins; without one, any of the person's roles with "Not allowed" refuses (`tc_personal_not_for_you`);
-  otherwise allowed (the default). The window: the Person rule's, else those of the person's roles (open when any is
-  open; it ends at the latest end), else the site's, the company's, the general one (`tc_personal_outside_hours`).
-- **A running Personal session** learns at its start and at every beat (5 minutes) its idle time, when its window
-  closes (`ends_at`), the extension lists and whether the person may still use it (`allowed`). The thin client warns
-  five minutes before `ends_at` and then wipes the session ("time-window"); `allowed: false` ends it at once.
+- **Offered at a thin client** (its start screen, before anyone signs in, `offer`): when its site is on, and either no
+  restricted hours are on now or short sessions are allowed. `until`: when the offer next goes away (the start of the
+  next restricted hours, when short sessions are off), else none.
+- **For a person** (after the company sign-in, `ticket`), in this order: the site off (`tc_personal_off`); the role
+  missing (`tc_personal_not_for_you`); outside restricted hours: a normal session. During restricted hours: short
+  sessions off (`tc_personal_outside_hours`); the person's short sessions today reach `short_per_day`
+  (`tc_short_limit`); the last one ended (or is still open) less than `short_gap_minutes` ago (`tc_short_gap`, with the
+  time the next may start); otherwise a **short** session (the row's `short` is set, and the ticket carries it).
+- **A running Personal session** learns at its ticket, its start and every beat (5 minutes) its `policy`:
+  - the role removed or the site switched off: `allowed: false`, `ends_at: null`; the thin client ends it now;
+  - a short session: `ends_at` = its start + `short_minutes`, `end_reason` `short-session`, `warn_seconds` 60;
+  - a normal session: `ends_at` = when restricted hours next begin (searched 8 days ahead; `null` when none),
+    `end_reason` `restricted-hours`, `warn_seconds` 300: the thin client warns five minutes before and wipes it at
+    their start. **Restricted hours already on** (the admin added them while it ran): the server stores, once, the
+    row's `planned_end` = then + 5 minutes, and every later answer gives that same end, so the five-minute warning
+    still comes and beats do not push the end later.
 
 ## Calls (`erpnext_drive_integrations.thinclient_sessions.api`)
 
 | Call | Who | Answer |
 |:--|:--|:--|
 | `offer` GET `device`, `tz` | anyone (the thin client, before sign-in) | `{personal, until}` and nothing else |
-| `ticket` POST `profile` (`work`, `personal`), `session_id` (32 hex), `device`, `tz` | the person signed in (the Desk page on a thin client) | `{ok, ticket, user, full_name, profile}`; the session's row is written now; any other open session on that thin client is closed as `unknown` |
-| `event` POST `ticket`, `kind` (`start`, `beat`, `end`), `at` (unix seconds), `reason` (for `end`: `sign-out`, `idle`, `restart`, `time-window`, `unknown`) | the thin client, with the ticket | `{ok, policy}`: `{}` for Work; for Personal `{allowed, idle_minutes, ends_at, extensions_allowed, extensions_blocked}` |
+| `ticket` POST `profile` (`work`, `personal`), `session_id` (32 hex), `device`, `tz` | the person signed in (the Desk page on a thin client) | `{ok, ticket, user, full_name, profile}`, and for Personal also `short` and `policy`; the session's row is written now; any other open session on that thin client is closed as `unknown` |
+| `event` POST `ticket`, `kind` (`start`, `beat`, `end`), `at` (unix seconds), `reason` (for `end`: `sign-out`, `idle`, `restart`, `short-session`, `restricted-hours`, `unknown`) | the thin client, with the ticket | `{ok, policy}`: `{}` for Work; for Personal `{allowed, idle_minutes, ends_at, end_reason, warn_seconds, extensions_allowed, extensions_blocked}` |
 | `live` GET | readers | open Personal sessions heard from in the last 15 minutes |
 | `totals` GET `period` (`day`, `week`) | readers | seconds per person, Work and Personal, today or this week (Monday first, the site's time zone) |
-| `sessions` GET `limit` (1 to 500), `offset`, `user` | readers | the latest sessions |
+| `sessions` GET `limit` (1 to 500), `offset`, `user` | readers | the latest sessions; each with `reason` and `reason_name` ("sign-out", "idle", "restart", "short session ended", "restricted hours", "unknown") and `short` |
 
 Refusals: `tc_not_signed_in` (403), `tc_bad_request` (400), `tc_session_taken` (409, the session id is another
-person's), `tc_personal_off`, `tc_personal_not_for_you`, `tc_personal_outside_hours` (403), `tc_bad_ticket` (403, not
+person's), `tc_personal_off`, `tc_personal_not_for_you`, `tc_personal_outside_hours`, `tc_short_limit`,
+`tc_short_gap` (403), `tc_bad_ticket` (403, not
 signed by this site, or not for this session), `tc_not_allowed` (the reads, for anyone but System Manager and the
 roles named).
 
-**The ticket** is `v1.<contents>.<signature>`: the session id, the person, the profile, the thin client, its time zone
-and when it was issued, signed (HMAC-SHA256) with a key derived from the site's own encryption key, used for nothing
+**The ticket** is `v1.<contents>.<signature>`: the session id, the person, the profile, the thin client, its time zone,
+when it was issued and whether it is a short session, signed (HMAC-SHA256) with a key derived from the site's own encryption key, used for nothing
 else. Only this server can make or check one; the thin client keeps it for the session's events.
 
 **Every event may come more than once** (the thin client keeps it until it gets an answer, also across a lost network
@@ -104,11 +133,14 @@ held back. A row missing (deleted) is written again from the ticket.
 
 ## Tests
 
-`tests/test_thinclient_sessions.py`: the settings, their defaults, every refusal code; who, where and when (the default
-allows, a blocked person, the person over the role, the site over the company over the general switch, windows,
-overnight windows, the thin client's time zone); the ticket (a changed or foreign one refused); Work and Personal
-sessions logged, every end reason, resends without duplicates, a cut connection, the stale and retention jobs, the live
-view, totals per day and week, readers only; the Desk page's calls in order (run with node).
+`tests/test_thinclient_sessions.py`: the settings, their defaults and ranges, every refusal code; the role (given at
+creation and once at the migrate, never given back after removal; removing it refuses Personal and ends a running
+session at its next beat); the site switch; restricted hours (several windows and days, the site over the company,
+overnight, the thin client's time zone); short sessions (their end and warning, the gap, the daily limit on the thin
+client's own day); a session crossing into restricted hours (its end at their start, the five-minute warning, a stable
+end when they were added while it ran); the ticket (a changed or foreign one refused); Work and Personal sessions
+logged, every end reason, resends without duplicates, a cut connection, the stale and retention jobs, the live view,
+totals per day and week, readers only; the Desk page's calls in order (run with node).
 
 ## Reuse
 

@@ -346,8 +346,6 @@ class MainActivity : FragmentActivity() {
     private fun followPrivateNetwork() {
         val settings = SettingsInUse.now
         val on = settings.privateNetwork
-        // PN20: the hold rule kept first, before anything else is sent (a background send reads it too).
-        PrivateLink.keep(applicationContext, on && !settings.privateNetworkFallback)
         if (!on && PrivateLink.line == null) return
         val host = java.net.URI(account.config.server).host ?: return
         val made = account.signInNumber

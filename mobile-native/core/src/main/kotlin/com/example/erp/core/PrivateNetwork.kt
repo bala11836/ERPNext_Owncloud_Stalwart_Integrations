@@ -89,11 +89,13 @@ object PrivateNetwork {
     fun publicAlways(method: String): Boolean = method in setOf(SignIn.AUTHORISE, SignIn.TOKEN, SignIn.REVOKE, SignIn.BOOTSTRAP, JOIN_CALL)
 
     /**
-     * PN19-PN21: whether a call of [method] to the server is held because the node does not carry it. [method] null: a
-     * page of the sign-in (not an `/api/method/` call), never held.
+     * PN19-PN21: whether a call of [method] to the server is held because the node does not carry it. [method] null: an
+     * address outside `/api/method/` (a page, a file): held too; the sign-in's own pages are exempt by their caller.
+     * OWNER-AGENT: this is enforced on the phone only; for the switch-on, the server or its gateway should also refuse
+     * every call but the sign-in's from phones that must use the private network (#225 3f, rule 4).
      */
     fun held(on: Boolean, fallback: Boolean, signedIn: Boolean, joined: Boolean, method: String?): Boolean =
-        on && !fallback && signedIn && !joined && method != null && !publicAlways(method)
+        on && !fallback && signedIn && !joined && (method == null || !publicAlways(method))
 
     /** PN22: the four states of This phone's row. */
     enum class Status(val words: String) { OFF("Off"), JOINING("Joining"), ON("On"), NOT_JOINED("Not joined") }

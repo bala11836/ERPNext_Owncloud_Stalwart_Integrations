@@ -122,7 +122,7 @@ object PrivateLink {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** At every start answer and resume, before anything is sent: the rule as the company system says it now. */
+    /** Only at the company system's start answer (Account), before anything is sent: the rule as it says it now. */
     fun keep(context: Context, hold: Boolean) {
         kept = hold
         prefs(context).edit { putBoolean(HOLD, hold) }
@@ -165,7 +165,8 @@ object PrivateLink {
 
     /**
      * PN19-PN21: a connection to [uri] that must not go out: the node does not carry the server, the fallback is no and
-     * the call is not one of the sign-in, start or join calls. [HttpTransport] then answers "no connection", so unsent
+     * the call is not one of the sign-in, start or join calls. Every other address of the server is held too (a page or
+     * file outside `/api/method/`); the sign-in's own pages are exempt by their caller ([HttpTransport.hop]), not here. [HttpTransport] then answers "no connection", so unsent
      * work stays and is sent by itself once joined.
      */
     fun holds(uri: URI): Boolean {
@@ -219,7 +220,9 @@ object PrivateLink {
     }
 
     /** The chain as verified for [host]; throws [CertificateException] when it does not verify. */
-    private fun verified(chain: Array<X509Certificate>, host: String): List<X509Certificate> = trust.checkServerTrusted(chain, "RSA", host)
+    private fun verified(chain: Array<X509Certificate>, host: String): List<X509Certificate> =
+        // authType "RSA" is not used to check a server chain (Conscrypt ignores it).
+        trust.checkServerTrusted(chain, "RSA", host)
 
     /** The proxy for a connection to [host], only while the node carries that name; null: open it as before. */
     fun proxyFor(host: String?): Proxy? {

@@ -159,7 +159,7 @@ class PrivateNetworkTest {
         for (m in listOf(SignIn.AUTHORISE, SignIn.TOKEN, SignIn.REVOKE, SignIn.BOOTSTRAP, PrivateNetwork.JOIN_CALL)) {
             assertFalse(m, PrivateNetwork.held(on = true, fallback = false, signedIn = true, joined = false, method = m))
         }
-        assertFalse("a sign-in page", PrivateNetwork.held(on = true, fallback = false, signedIn = true, joined = false, method = null))
+        assertTrue("a page or file outside /api/method/ (the sign-in's pages are exempt by their caller)", PrivateNetwork.held(on = true, fallback = false, signedIn = true, joined = false, method = null))
     }
 
     @Test

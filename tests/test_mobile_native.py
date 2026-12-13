@@ -807,6 +807,17 @@ class MobileNativeTests(unittest.TestCase):
         link = kotlin['PrivateLink.kt']
         self.assertEqual(link.count('putBoolean('), 1)
         self.assertNotIn('putString(', link)
+        # b108 (Opus recheck): the hold rule is kept only from the company system's start answer, never from a resume's
+        # defaults; the pins are compared with the chain the phone verified, never with the certificates as sent.
+        self.assertNotIn('PrivateLink.keep(', kotlin['MainActivity.kt'])
+        account = kotlin['Account.kt']
+        self.assertEqual(account.count('PrivateLink.keep('), 1)
+        start = account.index('SettingsInUse.now = start.settings.settings')
+        self.assertLess(start, account.index('PrivateLink.keep('))
+        self.assertLess(account.index('PrivateLink.keep(') - start, 400)
+        self.assertIn('trust.checkServerTrusted(chain, "RSA", host)', link)
+        self.assertEqual(link.count('peerCertificates'), 1)
+        self.assertIn('verify(session.peerCertificates', link)
         signup = kotlin['SignUp.kt']
         self.assertEqual(sorted(set(re.findall(r'getSharedPreferences\((\w+),', signup))), ['FILE'])
         self.assertNotRegex(signup, r'put\w+\([^\n]*(invitation|token|link)')

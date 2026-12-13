@@ -100,10 +100,11 @@ open class HttpTransport(
      * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun open(uri: URI): HttpURLConnection {
+    internal fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
         val proxy = route(uri.host)
         // b108 (PN19-PN21): not joined and no fallback: held as "no connection", never a silent switch to the normal route.
-        if (proxy == null && held(uri)) throw PrivateLink.NotJoined()
+        // [signIn]: a step of the sign-in itself ([hop], [form]), which keeps the public address (#225 3f).
+        if (proxy == null && !signIn && held(uri)) throw PrivateLink.NotJoined()
         if (proxy == null) return uri.toURL().openConnection() as HttpURLConnection
         // b108 (PN17, PN18): through the node, the certificate must also match one of the company system's pins.
         return (uri.toURL().openConnection(proxy) as HttpURLConnection).also { (it as? javax.net.ssl.HttpsURLConnection)?.let(PrivateLink::pin) }
@@ -124,7 +125,7 @@ open class HttpTransport(
         }
         if (uri.rawUserInfo != null || listOfNotNull(root, signInRoot).none { it.scheme == uri.scheme && it.rawAuthority == uri.rawAuthority }) return null
         val connection = try {
-            open(uri)
+            open(uri, signIn = true)
         } catch (e: IOException) {
             return null
         } catch (e: IllegalArgumentException) {
@@ -677,7 +678,7 @@ open class HttpTransport(
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
         val connection = try {
-            open(at.resolve(path))
+            open(at.resolve(path), signIn = true)
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }

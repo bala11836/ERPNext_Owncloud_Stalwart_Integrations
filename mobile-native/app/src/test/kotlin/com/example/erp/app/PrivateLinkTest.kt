@@ -559,4 +559,44 @@ class PrivateLinkTest {
         val error = runCatching { HttpTransport(base, route = { null }, held = { true }).open(address) }.exceptionOrNull()
         assertTrue("$error", error is PrivateLink.NotJoined)
     }
+
+    /** Opus recheck 1: a cold start's resume, before any start answer, never overwrites the kept rule. */
+    @Test
+    fun aResumeBeforeTheStartAnswerKeepsTheRule() {
+        PrivateLink.server = loopback
+        PrivateLink.keep(app, true)
+        SettingsInUse.now = AppSettings.DEFAULTS // a cold start: the defaults, private_network no
+        follow(on = false, host = loopback) // what the resume and the unlock run
+        PrivateLink.load(app)
+        assertTrue(held(4443))
+    }
+
+    /** Opus recheck 2: the default check verifies the chain itself; a pinned certificate merely sent along is refused. */
+    @Test
+    fun theDefaultCheckNeverPinsTheCertificatesAsSent() {
+        fun load(id: Int) = app.resources.openRawResource(id).use { java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(it) } as java.security.cert.X509Certificate
+        val pinned = load(R.raw.chat_root_isrg_x1)
+        val leaf = load(R.raw.chat_root_isrg_x2)
+        val pin = java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(pinned.publicKey.encoded))
+        val session = java.lang.reflect.Proxy.newProxyInstance(javax.net.ssl.SSLSession::class.java.classLoader, arrayOf(javax.net.ssl.SSLSession::class.java)) { _, method, _ ->
+            if (method.name == "getPeerCertificates") arrayOf<java.security.cert.Certificate>(leaf, pinned) else null
+        } as javax.net.ssl.SSLSession
+        // With the certificates as sent, the pinned one is in the list and this would pass; verified, it never is.
+        assertFalse(PrivateLink.pinned(listOf(pin), { _, _ -> true }).verify(server, session))
+    }
+
+    /** Opus recheck 4: any other address of the server is held too; only the sign-in's own steps keep the public address. */
+    @Test
+    fun everyAddressOfTheServerIsHeldButTheSignInsOwnSteps() {
+        PrivateLink.server = server
+        settings(fallback = false)
+        val base = "https://" + server
+        val http = HttpTransport(base, route = { null })
+        for (path in listOf("/files/a.pdf", "/private/files/b.jpg", "/app/home", "/api/resource/Task")) {
+            val error = runCatching { http.open(java.net.URI(base + path)) }.exceptionOrNull()
+            assertTrue("$path: $error", error is PrivateLink.NotJoined)
+        }
+        assertTrue("the sign-in's own page", http.open(java.net.URI("$base/login"), signIn = true) is javax.net.ssl.HttpsURLConnection)
+        assertTrue("the start answer", http.open(java.net.URI("$base/api/method/${com.example.erp.core.SignIn.BOOTSTRAP}")) is javax.net.ssl.HttpsURLConnection)
+    }
 }

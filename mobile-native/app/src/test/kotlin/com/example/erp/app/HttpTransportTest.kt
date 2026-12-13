@@ -69,6 +69,16 @@ class HttpTransportTest {
 
     private fun address(scheme: String, rest: String) = "$scheme://$rest"
 
+    /** b110 (Opus): only a refusal in Frappe's own frame is marked; a gateway's page or bare JSON never is. */
+    @Test
+    fun aFrappeRefusalIsMarkedAndAGatewayPageIsNot() {
+        fun answer(status: Int, body: String) = Pretend(status, body).use { server -> HttpTransport(server.base).call("frappe.ping", emptyMap(), id) as Reply.Answer }
+        assertTrue(answer(417, """{"exc_type": "ValidationError", "exception": "No."}""").frappe)
+        assertFalse("a gateway's page", answer(404, "404 page not found").frappe)
+        assertTrue("Frappe's own 404", answer(404, """{"exc_type": "DoesNotExistError", "exception": "Not found."}""").frappe)
+        assertFalse("bare JSON", answer(409, """{"message": "Conflict"}""").frappe)
+    }
+
     /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
     @Test
     fun aRefusalsCodeIsReadFromItsHeaders() {

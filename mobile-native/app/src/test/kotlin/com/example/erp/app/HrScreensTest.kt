@@ -241,7 +241,7 @@ class HrScreensTest {
         tap("Sick Leave, 2 days")
         shown("Approved.")
         absent("Cancel this request")
-        shown("An approved leave is changed or cancelled by HR.")
+        shown("Approved leave can only be cancelled by your leave approver or HR.")
         back()
         tap("Casual Leave, 0.5 days")
         absent("Cancel this request")
@@ -450,7 +450,7 @@ class HrScreensTest {
         tap("Yes, cancel it with your fingerprint")
         shown("Cancelled.")
 
-        assertEquals(listOf("apply_leave", "apply_leave", "apply_leave", "cancel_leave", "cancel_leave"), sent.map { it.first })
+        assertEquals(listOf("leave_apply", "leave_apply", "leave_apply", "leave_cancel", "leave_cancel"), sent.map { it.first })
         val ids = sent.map { it.second }
         assertEquals("a retry is the same request", ids[0], ids[1])
         assertTrue("the next request is a new one", ids[2] != ids[0])
@@ -588,7 +588,8 @@ class HrScreensTest {
         show(settings = AppSettings.DEFAULTS.with(AppSettings.PAYSLIPS, false)!!)
         heading("HR")
         absent("Ask for leave")
-        shown("Leave is asked for on the web desk, not in this app.")
+        shown(LEAVE_OFF)
+        absent("web")
         absent("Payslips")
         // The rest stays.
         shown("4.5 days left of 12 days.")

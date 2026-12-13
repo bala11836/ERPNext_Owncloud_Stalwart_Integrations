@@ -123,7 +123,8 @@ class OutboxTest {
         assertEquals(9 * 60_000L, Outbox.lastCallInMs(mark, at))
         assertTrue("a refusal the app has words for clears it", Outbox.lasting(Attendance.SAVE_CAPTURE, "outside_fence"))
         assertFalse("an unknown code keeps it", Outbox.lasting(Attendance.SAVE_CAPTURE, "something_new"))
-        assertTrue("a plain refusal without a code (service.capture) is final", Outbox.lasting(Attendance.SAVE_CAPTURE, null))
+        assertTrue("a plain refusal without a code (service.capture) is final", Outbox.lasting(Attendance.SAVE_CAPTURE, null, framed = true))
+        assertFalse("b110 (Opus): a gateway's page or a proxy's code-less refusal keeps it", Outbox.lasting(Attendance.SAVE_CAPTURE, null))
         assertFalse("not for a check-in (a gateway's page)", Outbox.lasting(Attendance.CHECK_IN, null))
     }
 
@@ -342,8 +343,8 @@ class OutboxTest {
     @Test
     fun c_queue_ownWorkThatTheServerTakesLate() {
         val queue = Outbox.ROUTES.filter { it.sendClass == SendClass.QUEUE }.map { it.row }
-        assertEquals((1..12).map { "C$it" } + "C58", queue)
-        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7", "C10", "C12", "C58"), Outbox.ROUTES.filter { it.wired }.map { it.row })
+        assertEquals((1..12).map { "C$it" } + listOf("C51", "C52", "C58"), queue)
+        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7", "C10", "C12", "C51", "C52", "C58"), Outbox.ROUTES.filter { it.wired }.map { it.row })
         // A3, TR7: a team request without an answer is kept and sent by itself.
         assertTrue(Outbox.keeps(TeamRequests.REQUEST))
         // b90: My team's online mark, kept after a lost answer or a pause.
@@ -371,8 +372,10 @@ class OutboxTest {
     @Test
     fun c_ask_notKeptUntilTheMdSays() {
         val ask = Outbox.ROUTES.filter { it.sendClass == SendClass.ASK }
-        assertEquals(listOf("C51", "C52", "C53", "C54", "C55"), ask.map { it.row })
-        assertFalse(Outbox.keeps(MyHr.APPLY))
+        assertEquals(listOf("C53", "C54", "C55"), ask.map { it.row })
+        // P237 (13 Dec): the person's own leave request and its cancel are late saves with a request ID.
+        assertTrue(Outbox.keeps(MyHr.APPLY))
+        assertTrue(Outbox.keeps(MyHr.CANCEL))
         assertEquals("a manager's done on someone else's task", SendClass.ASK, Outbox.classOf(Tasks.ACT, "done", ownTask = false))
         assertFalse(Outbox.keeps(Tasks.ACT, "done", ownTask = false))
         for (step in listOf("start", "wait")) assertFalse("OB6: another person's task", Outbox.keeps(Tasks.ACT, step, ownTask = false))

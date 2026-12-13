@@ -121,8 +121,14 @@ class MainActivity : FragmentActivity() {
         ServerInbox(keptReader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }) { (account.door as? Door.In)?.person?.user }
     }
 
-    /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
-    private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
+    /** My HR (leave asked and cancelled online, R1) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
+    private val serverHr by lazy {
+        ServerHr(
+            keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays },
+            loadDraft = { Safe(this).get(ServerHr.DRAFT) },
+            saveDraft = { text -> if (text == null) true.also { Safe(this).remove(ServerHr.DRAFT) } else Safe(this).put(ServerHr.DRAFT, text) },
+        )
+    }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
     private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer, picture = account::picture) }
     // A3, TR7: a team request without an answer is kept in the outbox (C58) and sent by itself.
@@ -195,7 +201,8 @@ class MainActivity : FragmentActivity() {
     private fun sendWaiting(wait: Boolean = false) {
         if (!Session.isOpen) return
         val made = account.signInNumber
-        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }
+        // b110: a leave request sealed before an app stop joins the outbox first (MD 9 Dec: sent by itself).
+        work { serverHr.adoptUnsent(); outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }
     }
 
     /**

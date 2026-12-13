@@ -213,7 +213,7 @@ object AdminPhone {
         "not_desk_user" -> "Roles are changed only for staff accounts of the company system."
         "signin_service_error" -> "The login service could not be checked, so nothing was changed. Try again later."
         "page_unknown", "setting_unknown" -> "This setting is not known to the company system. Read the settings again."
-        "stale_decision" -> "It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again."
+        "stale_decision", "changed" -> "It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again."
         "pm_also_marks" -> "One person cannot be the project manager and also a supervisor, engineer or HR Exec of the site."
         "self_added" -> "You cannot add yourself to a site. Another admin must do it."
         "phone_only", "apple_pay_limit" -> "Do this on your key phone."
@@ -224,7 +224,7 @@ object AdminPhone {
     }
 
     /** After these what is on screen is out of date: only reading the list again helps. */
-    fun stale(code: String?): Boolean = code in setOf("not_found", "page_unknown", "setting_unknown", "stale_decision")
+    fun stale(code: String?): Boolean = code in setOf("not_found", "page_unknown", "setting_unknown", "stale_decision", "changed")
 
     // ---------- settings ----------
 

@@ -108,6 +108,10 @@ class AdminPhoneTest {
         assertTrue(AdminPhone.stale("not_found"))
         assertFalse(AdminPhone.stale("last_admin"))
         assertTrue("a site or setting changed since: read again", AdminPhone.stale("stale_decision"))
+        // Recheck of #362: Frappe's own "changed" reads the same; the owner's account is blocked by the owner only.
+        assertTrue(AdminPhone.stale("changed"))
+        assertEquals(AdminPhone.refusal("stale_decision"), AdminPhone.refusal("changed"))
+        assertEquals("This is the owner's account. Only the owner can block it.", AdminLists.blockRefusal("owner_only"))
     }
 
     @Test

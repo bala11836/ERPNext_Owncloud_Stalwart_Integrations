@@ -258,7 +258,10 @@ write the `.xz` directly.
     approval code**: approve it as in step 8 only when you know the PC is the one at its place and someone is at it.
     A Wi-Fi network is not saved either (it lives in the vault): give such a PC a cable where you can.
     Each start makes a new node: delete the PC's older `-weak` nodes that are offline (`headscale nodes list`, then
-    `headscale nodes delete -i <id>`). A vault such a PC had before is wiped at its next start.
+    `headscale nodes delete -i <id>`). A vault such a PC had before is wiped once the new version is marked good (not
+    while it is on trial, so a fallback to the old version needs no approval; P227 follow-up, 14 December 2026). The
+    support report's `hardware IDs found:` line names which IDs the PC has, by label: the missing ones are what makes
+    it weak.
     - **At set-up:** check whether the maker left the IDs empty (a `-weak` name at the first approval); record it
       with the device record. If the PC is to stay a thin client, prefer one with a TPM 2.0 or with real IDs: a
       weak PC needs an administrator at every start.

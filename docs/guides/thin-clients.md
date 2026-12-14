@@ -561,8 +561,20 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
     internal disk serial, wired card address; the CPU's identifier no longer counts, every PC of a model shares it)
     keeps no vault. Its node stays in memory, so **every start shows the approval code**, and a Wi-Fi network is not
     saved (a cable is the easier way for such a PC). Its node name ends in `-weak`; the support report says
-    `vault lock: none kept`. A vault it had is wiped at its next start. Replaces "a weak PC still binds, flagged
-    `-weak`" (7 December 2026): its one or two IDs were too easy to fake.
+    `vault lock: none kept`. A vault it had is wiped once the new version is marked good (below). Replaces "a weak PC
+    still binds, flagged `-weak`" (7 December 2026): its one or two IDs were too easy to fake.
+  - **No wipe on a trial start** (P227 follow-up; owner, 14 December 2026). A weak PC's vault made by an older version
+    (which still counted the CPU) is not wiped while the new version is only on trial: the vault is neither opened nor
+    touched, and the trial runs as weak, its node in memory (so it shows the approval code). If the trial falls back,
+    the old version opens its vault as before and needs no approval. The wipe comes when the new version is marked
+    good (`thinclient-stick good` calls `thinclient-tailnet weak-wipe`), or at a start that is not a trial. A start
+    that cannot tell whether it is a trial (`thinclient-stick trial` exits 3) wipes nothing. Replaces "a vault it had
+    is wiped at its next start" (12 December 2026): a fallback then cost an approval too.
+  - **The IDs found are named, never their values** (P227 follow-up, 14 December 2026). Every start logs, and the
+    support report shows, one line such as `hardware IDs found: cpu, nic_mac (weak: fewer than two of product_uuid,
+    board_serial, disk_serial, nic_mac)`, or `(not weak: 3 of ...)`. Labels only: the report shows a line only when it
+    is made of labels, so a serial, UUID or card address never reaches it. It tells an administrator at once which ID
+    a weak PC is missing.
   - **The control server alerts on one node connected from two machines at once** (a copy whose IDs were faked, used
     while the original is on): `headscale-duplicate-nodes` reads Headscale's own connection page every minute and,
     when one node has held two or more connections for `HEADSCALE_DUPLICATE_MINUTES` (default 5, 2 to 60; the
@@ -743,6 +755,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py` (`--no-chunks`), `thinclient-stick` (`fetch_file`, `delta_download`) | Delta updates (P240): the piece index (`filesystem.squashfs.chunks`: pieces start at the compressor's frame marker, at least 64 KiB and at most 4 MiB long), written and signed with the release; the update keeps the running image's pieces, fetches the others as byte ranges, copies unchanged files, checks the whole image, and falls back to the full download (`ways` in `update-fetched.json`: `kept`, `delta`, `delta, then full`, `full`). `python3 tcchunks.py measure OLD NEW` says what an update between two images fetches |
 | `rootfs/usr/local/sbin/thinclient-install` (+ `thinclient-install.target`, `.service`) | The stick's install mode on a text screen (P218): lists the disks and what it would do, asks for the disk and the word INSTALL or REMOVE, runs the bundle's Linux scripts; the vault and private-network services carry `ConditionKernelCommandLine=!tc_mode=...` |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
+| `rootfs/usr/local/sbin/thinclient-tailnet` (`on_trial`, `cmd_weak_wipe`, `ids_line`, `note_ids`), `thinclient-stick` (`trial`, `trial_kind`, the end of `good`), `thinclient-support-report` (`hardware_ids`) | P227 follow-up (14 December 2026): a weak PC's old vault is kept untouched during a trial (`/run/thinclient/weak-vault-kept`) and wiped once the start is marked good; `thinclient-stick trial` exits 0 (a trial), 1 (not one) or 3 (cannot tell: nothing is wiped); the IDs found, by label, in the start log and `/run/thinclient/hardware-ids`; tests `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py` |
 | `integrations/headscale/duplicate_nodes.py` (+ `systemd/headscale-duplicate-nodes.*`) | On the control server, every minute: a critical alert when one node holds two or more connections for `HEADSCALE_DUPLICATE_MINUTES` (5, 2 to 60), naming the node; changes nothing (P227) |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` (+ `thinclient-vnc.service`) | The consent gate on the private-network address only: asks the person, logs, then joins the connection to wayvnc (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc` | wayvnc as the kiosk user on a private socket, started by the gate only after consent |

@@ -4,6 +4,24 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### P227 follow-up, 14 December 2026: a weak PC's vault is wiped only after the new version is marked good; the report names the IDs found
+
+- **Decision (owner, 14 December 2026, for the next image):** a weak PC's vault (made by an older version, which still
+  counted the CPU) is wiped only once the new version is marked good (`thinclient-stick good`), or at a start that is
+  not a trial. While the new version is on trial the vault is neither opened nor touched and the PC runs as weak, its
+  node in memory. A start that cannot tell whether it is a trial wipes nothing. The start log and the support report
+  name the hardware IDs found, by label only, for example `hardware IDs found: cpu, nic_mac (weak: fewer than two of
+  product_uuid, board_serial, disk_serial, nic_mac)`; values are never printed.
+- **Why:** P227 (12 December 2026) wiped such a vault at the first start of the new version, even on trial. If the
+  trial then fell back, the old version found no vault and needed an approval too: two approvals for one update that
+  did not stay. Naming the IDs found tells the administrator at once why a PC is weak, without exposing its IDs.
+- **Replaces:** "a vault such a PC already had is wiped" at its next start (P227, 12 December 2026).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`on_trial`, `cmd_weak_wipe`,
+  `ids_line`, `note_ids`), `thinclient-stick` (`trial`, `trial_kind`, `good`), `thinclient-support-report`
+  (`hardware_ids`); guide `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11); tests
+  `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py`.
+  AI-assisted by Claude Code.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

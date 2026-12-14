@@ -20,6 +20,8 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             "update" and "boot" do it themselves)
   thinclient-stick giveup   (thinclient-tailnet, P224) the vault does not open for a trial: give the trial up and
                             restart into the good start instead of making a new vault
+  thinclient-stick trial    (thinclient-tailnet, P227 follow-up) exit 0 when this start is a trial (a new version, or
+                            new boot files, not yet marked good), 1 when it is not, 3 when it cannot tell
 
 The stick's boot partition keeps grub's small state file (EFI/debian/grubenv): slot (good), trial (a slot just
 written), tries (starts left), version_a, version_b. Nothing secret is on the stick.
@@ -263,6 +265,11 @@ def good():
         seal_refresh()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tcseal.SealError) as exc:
         print(f'vault seal not brought up to date: {exc}', file=sys.stderr)
+    if os.path.exists(WEAK_KEPT):   # P227 follow-up: a weak PC kept its old vault for the trial; now it is good
+        try:
+            subprocess.run([TAILNET, 'weak-wipe'], timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:   # never stops the good mark; the next start wipes it
+            print(f'the weak PC\'s old vault not wiped yet: {exc}', file=sys.stderr)
     return 0
 
 
@@ -1542,6 +1549,9 @@ VAULT_FILE = 'vault.img'
 
 
 VAULT_OPEN = os.path.join(os.environ.get('THINCLIENT_RUN', '/run/thinclient'), 'vault-lock')   # thinclient-tailnet
+# P227 follow-up: thinclient-tailnet notes that a weak PC kept its old vault untouched because this start is a trial
+WEAK_KEPT = os.path.join(os.environ.get('THINCLIENT_RUN', '/run/thinclient'), 'weak-vault-kept')
+TAILNET = os.environ.get('THINCLIENT_TAILNET', '/usr/local/sbin/thinclient-tailnet')
 
 
 def vault_target():
@@ -1604,6 +1614,31 @@ def seal():
     return 0
 
 
+def trial_kind(state, slot):
+    """'slot' when this start is a new version on trial, 'boot' when it came from new boot files on trial, else ''."""
+    if state.get('trial') == slot:
+        return 'slot'
+    if cmdline_value('tc_boot') == 'next' and state.get('boot_trial'):
+        return 'boot'
+    return ''
+
+
+def trial():
+    """thinclient-stick trial (P227 follow-up, 14 December 2026, called by thinclient-tailnet): is this start a trial,
+    not yet marked good? Exit 0 when it is, 1 when it is not (or not started from a slot), 3 when the state cannot be
+    read. Changes nothing. A weak PC keeps its old vault untouched during a trial, so a fallback needs no approval."""
+    slot = my_slot()
+    if not slot:
+        return 1
+    try:
+        with mounted(state_label(), rw=False) as folder:
+            state = read_state(state_path(folder))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f'the start state could not be read: {exc}', file=sys.stderr)
+        return 3
+    return 0 if trial_kind(state, slot) else 1
+
+
 def giveup():
     """thinclient-stick giveup (P224, called by thinclient-tailnet): this start is a trial and the vault does not open
     for it. The trial is given up as a failed one (the version or boot files stay recorded, so they are not tried
@@ -1614,10 +1649,11 @@ def giveup():
         return 1
     with mounted(state_label()) as folder:
         state = read_state(state_path(folder))
-        if state.get('trial') == slot:
+        kind = trial_kind(state, slot)
+        if kind == 'slot':
             state.update(trial='', tries='0')
             what = f'version {state.get("version_" + slot.lower(), "?")} in slot {slot}'
-        elif cmdline_value('tc_boot') == 'next' and state.get('boot_trial'):
+        elif kind == 'boot':
             what = f'boot files {state["boot_trial"]}'
             state.update(boot_trial='', boot_tries='0')
         else:
@@ -2054,7 +2090,7 @@ def status():
 
 def main(argv):
     commands = {'good': good, 'update': update, 'status': status, 'install': install, 'menu': menu, 'boot': boot,
-                'seal': seal, 'giveup': giveup}
+                'seal': seal, 'giveup': giveup, 'trial': trial}
     if len(argv) == 2 and argv[1] in commands:
         return commands[argv[1]]()
     print(__doc__.split('\n\n')[0], file=sys.stderr)

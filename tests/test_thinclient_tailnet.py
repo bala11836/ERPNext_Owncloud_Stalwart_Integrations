@@ -452,6 +452,74 @@ class Vault(unittest.TestCase):
         self.assertFalse(any('luksFormat' in c for c in calls), 'and no new one is made')
         self.assertFalse((self.data / 'vault-salt').exists())
 
+    def weak_vault_on(self, stick_code):
+        """A weak PC's old fingerprint vault at a start where `thinclient-stick trial` answers stick_code."""
+        self.tpm.unlink()
+        (self.data / 'vault-salt').write_bytes(b's' * 32)
+        calls, base = self.fake(is_luks=True)
+
+        def run(args, **kwargs):
+            if os.path.basename(args[0]) == 'thinclient-stick':
+                calls.append(list(args))
+                return mock.Mock(returncode=stick_code, stdout=b'', stderr=b'')
+            return base(args, **kwargs)
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run), \
+                mock.patch.object(self.mod, 'data_mounted', return_value=True), \
+                mock.patch.object(self.mod, 'fingerprint', return_value=(b'w' * 32, ['cpu', 'nic_mac'])):
+            status = self.mod.open_vault()
+        return status, calls
+
+    def test_a_weak_pc_on_trial_keeps_its_old_vault_untouched(self):
+        # P227 follow-up (owner, 14 December 2026): no wipe while the new version is on trial, so a fallback to the
+        # old version (which still opens the vault) needs no approval
+        status, calls = self.weak_vault_on(0)
+        self.assertEqual(status, 'weak', 'the trial runs as weak, its node in memory')
+        self.assertIn([self.mod.STICK, 'trial'], calls)
+        self.assertFalse(any(c[0] == 'wipefs' for c in calls), 'nothing is wiped during a trial')
+        self.assertFalse(any(c[1:3] == ['open', '--key-file'] for c in calls), 'nor is the vault opened')
+        self.assertFalse(any('luksFormat' in c for c in calls))
+        self.assertTrue((self.data / 'vault-salt').exists(), 'the salt stays for the old version')
+        self.assertTrue((self.run / 'weak-vault-kept').exists())
+        self.mod.set_vault_status(status)
+        self.assertIsNone(self.mod.state_dir())
+
+    def test_a_weak_pc_that_cannot_tell_whether_it_is_on_trial_wipes_nothing(self):
+        status, calls = self.weak_vault_on(3)
+        self.assertEqual(status, 'weak')
+        self.assertFalse(any(c[0] == 'wipefs' for c in calls))
+        self.assertTrue((self.data / 'vault-salt').exists())
+
+    def test_a_weak_pc_not_on_trial_wipes_its_old_vault(self):
+        status, calls = self.weak_vault_on(1)
+        self.assertEqual(status, 'weak')
+        self.assertTrue(any(c[0] == 'wipefs' for c in calls))
+        self.assertFalse((self.data / 'vault-salt').exists())
+        self.assertFalse((self.run / 'weak-vault-kept').exists())
+
+    def test_the_old_vault_is_wiped_once_the_new_version_is_marked_good(self):
+        self.weak_vault_on(0)
+        self.mod.set_vault_status('weak')
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(list(args))
+            return mock.Mock(returncode=0, stdout=b'', stderr=b'')
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run), \
+                mock.patch.object(self.mod, 'data_mounted', return_value=True), \
+                mock.patch.object(self.mod, 'fingerprint', return_value=(b'w' * 32, ['cpu', 'nic_mac'])):
+            self.assertEqual(self.mod.main(['thinclient-tailnet', 'weak-wipe']), 0)
+        self.assertIn(['wipefs', '-a', str(self.part)], calls)
+        self.assertFalse((self.data / 'vault-salt').exists())
+        self.assertFalse((self.run / 'weak-vault-kept').exists())
+
+    def test_weak_wipe_does_nothing_without_the_trial_note(self):
+        (self.data / 'vault-salt').write_bytes(b's' * 32)
+        self.mod.set_vault_status('weak')
+        with mock.patch.object(self.mod.subprocess, 'run') as sub:
+            self.assertEqual(self.mod.cmd_weak_wipe(), 0)
+        sub.assert_not_called()
+        self.assertTrue((self.data / 'vault-salt').exists())
+
     def test_a_weak_pc_with_a_tpm_still_seals_to_the_tpm(self):
         # P227 concerns the fingerprint only: a TPM 2.0 seal does not depend on the PC's IDs
         calls, run = self.fake(is_luks=False)
@@ -589,6 +657,31 @@ class Fingerprint(unittest.TestCase):
             self.assertFalse(self.mod.weak_ids())
         (self.root / 'run' / 'weak-pc').write_text('', encoding='utf-8')
         self.assertTrue(self.mod.weak_suffix() == '-weak')
+
+    def test_the_ids_found_are_named_by_label_never_by_value(self):
+        # P227 follow-up (owner, 14 December 2026): the start log and the support report name the IDs found
+        try:
+            self.pc(uuid='00000000-0000-0000-0000-000000000000', board='Default string', disk='')
+        except OSError:
+            self.skipTest('symlinks or this path not allowed here')
+        line = self.mod.ids_line()
+        self.assertEqual(line, 'hardware IDs found: cpu, nic_mac (weak: fewer than two of product_uuid, board_serial, '
+                               'disk_serial, nic_mac)')
+        with mock.patch('builtins.print') as out:
+            self.mod.note_ids()
+        self.assertEqual(out.call_args.args[0], line)
+        self.assertEqual((self.root / 'run' / 'hardware-ids').read_text(encoding='utf-8').strip(), line)
+
+    def test_a_strong_pc_names_its_ids_and_no_values(self):
+        try:
+            self.pc()
+        except OSError:
+            self.skipTest('symlinks or this path not allowed here')
+        line = self.mod.ids_line()
+        self.assertEqual(line, 'hardware IDs found: product_uuid, board_serial, cpu, disk_serial, nic_mac '
+                               '(not weak: 4 of product_uuid, board_serial, disk_serial, nic_mac)')
+        for value in ('4c4c4544', 'cn7016345b00k1', '00:1a:2b', 's4ewnx0r', 'genuineintel'):
+            self.assertNotIn(value, line.lower())
 
     def test_the_key_depends_on_the_pc_and_the_salt(self):
         with mock.patch.object(self.mod, 'fingerprint', return_value=(b'a' * 32, ['cpu', 'nic_mac'])):

@@ -568,7 +568,14 @@ class TasksAnswerTest {
         val saved = TaskResult.Saved(null, "Done.")
         assertEquals(saved, Tasks.fileRefused(saved, pdf))
         // Opus review: a kept proof refused late by the outbox gets the same words (the data URL, or its sealed file's name).
-        assertEquals(Tasks.FILE_NOT_TAKEN, Outbox.refusalWords(Tasks.ACT, "bad_value", "x", proof = true))
+        assertEquals(Tasks.FILE_NOT_TAKEN, Outbox.refusalWords(Tasks.ACT, "bad_value", "x", notPicture = true))
+        // Follow-up (Opus): a kept picture refused as `bad_value` keeps the normal words, as fileRefused does.
+        val kept = { photo: String -> Pending("id", Tasks.ACT, mapOf("action" to "done", "photo" to photo), "Done: X", "task|T", "k", "u", 0) }
+        val refused = SaveResult(Outcome.REFUSED, "x", Trace("t", "a", 0, emptyList()))
+        val pictureWords = (Outbox.settle(kept("data:image/jpeg;base64,AQID"), refused, "bad_value") as Settled.Done).told.sentence
+        assertFalse(pictureWords.contains(Tasks.FILE_NOT_TAKEN))
+        val pdfWords = (Outbox.settle(kept(Tasks.fileUrl("application/pdf", byteArrayOf(1))), refused, "bad_value") as Settled.Done).told.sentence
+        assertTrue(pdfWords.endsWith(Tasks.FILE_NOT_TAKEN))
         assertEquals(RefusalCode.BAD_VALUE.sentence, Outbox.refusalWords(Tasks.ACT, "bad_value", "x"))
     }
 

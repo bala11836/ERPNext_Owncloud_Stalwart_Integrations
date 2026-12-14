@@ -171,6 +171,43 @@ class TeamsScreenTest {
         assertTrue(com.example.erp.core.Outbox.keeps(TeamRequests.REQUEST))
     }
 
+    /** TR7 follow-up: once the outbox keeps it, the outbox owns its ID; the same request asked again later gets a new ID. */
+    @Test
+    fun theSameRequestAskedAgainAfterTheKeptOneGetsANewId() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        show()
+        tap("Ask for a first team")
+        tap("Worker One")
+        tap("Lead B")
+        tap("Ask with your fingerprint")
+        shown(TeamRequests.KEPT)
+        // The outbox sent it (nothing waits any more); the same request is asked again from the start.
+        tap("Back to Teams")
+        tap("Ask for a first team")
+        tap("Worker One")
+        tap("Lead B")
+        tap("Ask with your fingerprint")
+        compose.waitUntil(30_000) { sent.size == 2 }
+        val ids = sent.map { org.json.JSONObject(it.second["payload"]!!).getString("request_id") }
+        assertEquals(keptItems.single().id, ids[0])
+        assertTrue("a new request ID, never told it was saved before", ids[0] != ids[1])
+        shown(TeamRequests.ASKED)
+    }
+
+    /** TR7 (Opus review): a request already kept in the outbox is never sent again from the page; it says so. */
+    @Test
+    fun aRequestAlreadyKeptIsNotSentAgain() {
+        val keptServer = ServerTeams(reader, writer, Tracer(), keep = { keptItems += it; true }, me = { "hr@example.com" }, keptId = { "x" })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { TeamsScreen(keptServer, { what, done -> signed += what; done(true, null) }, onLeave = {}) } }
+        tap("Ask for a first team")
+        tap("Worker One")
+        tap("Lead B")
+        tap("Ask with your fingerprint")
+        shown(TeamRequests.KEPT)
+        assertTrue("nothing sent", sent.isEmpty())
+        assertTrue("nothing kept twice", keptItems.isEmpty())
+    }
+
     /** Opus review: Teams uses the plain fingerprint question (`sign`), never the decisions' (`decide`): no signature is armed. */
     @Test
     fun theFrameAsksThePlainQuestionNotADecision() {

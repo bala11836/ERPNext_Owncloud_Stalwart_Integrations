@@ -185,7 +185,9 @@ def saved(write):
     except (frappe.TimestampMismatchError, frappe.PermissionError, frappe.ValidationError) as error:
         # Unchanged: a refusal that already named its code (work from home's `wfh_*`, P174), and anything that is not
         # a rule's final word (read-only mode 503, a locked document, a rate limit: the phone tries again later).
-        if frappe.local.response.get('code') or getattr(error, 'http_status_code', 417) not in (403, 417):
+        # DocumentLockedError is a 417 ValidationError too, yet passing: another save holds the document for now.
+        if (frappe.local.response.get('code') or getattr(error, 'http_status_code', 417) not in (403, 417)
+                or isinstance(error, frappe.DocumentLockedError)):
             raise
         frappe.clear_messages()  # the sentence once, with its code
         if isinstance(error, frappe.TimestampMismatchError):

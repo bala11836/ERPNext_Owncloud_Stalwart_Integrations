@@ -44,6 +44,10 @@ def fake_frappe():
     frappe.session = types.SimpleNamespace(user='person@x')
     frappe.ValidationError, frappe.PermissionError, frappe.TimestampMismatchError = Refused, Denied, Changed
     frappe.AuthenticationError = frappe.DoesNotExistError = Refused
+
+    class Locked(Refused):  # Frappe's DocumentLockedError: a 417 ValidationError subclass
+        http_status_code = 417
+    frappe.DocumentLockedError = Locked
     frappe.whitelist = lambda **kw: (lambda fn: fn)
     frappe.parse_json = json.loads
     frappe._dict = Row
@@ -352,6 +356,14 @@ class Site(unittest.TestCase):
             with self.assertRaises(Unavailable):
                 api.leave_apply(self.payload(request_id='leave-request-00000061'))
             self.assertNotEqual(frappe.local.response.get('code'), 'leave_refused')
+
+            def locked(doc, ignore_permissions=False):
+                raise frappe.DocumentLockedError('This document is locked by another save. Try again.')
+            Leave.insert = locked
+            frappe.local.response.clear()
+            with self.assertRaises(frappe.DocumentLockedError):
+                api.leave_apply(self.payload(request_id='leave-request-00000062'))
+            self.assertNotEqual(frappe.local.response.get('code'), 'leave_refused', 'a locked document is tried again')
         finally:
             Leave.insert = original
 

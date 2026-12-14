@@ -9468,3 +9468,35 @@ check themselves in keep their existing workflows.
   `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
   `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
   (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.
+
+### Spreadsheets: Alt+; selects the visible cells, paste and fill go only into visible rows (P253, 14 December 2026)
+
+- **Owner (14 December 2026):** "i need the same key combination like how microsoft works. Alt+;", "its a deal
+  breaker"; "yes, build it = build it fast". And: "when you succeed, share it on onlyoffice git".
+- **Why:** with an AutoFilter on, ONLYOFFICE's paste writes into the hidden rows too, so pasted figures land on rows
+  nobody sees (a payments list, for example). ONLYOFFICE has no "select visible cells only"; the requests on its forum
+  are open. Checked on our pinned 10.0.0 build 169 (14 December 2026, a separate copy of the pinned image with
+  made-up data): copy, Delete, Ctrl+D and the fill handle already skip rows hidden by a filter, and copy of a
+  selection of several areas copies only those areas; paste does not skip them, neither into one cell nor into a
+  selection of several areas (it repeats the block at every area).
+- **Decision:**
+  - **Our own ONLYOFFICE plugin "Visible cells"** (`integrations/onlyoffice/plugins/visiblecells`), started with
+    every spreadsheet. **Alt+;**, Excel's key, selects the visible cells of the selection (hidden rows and columns
+    left out, whole columns limited to the used rows). On such a selection, **Ctrl+V** pastes the clipboard's rows
+    into the visible rows one after another (one copied row goes into every visible row) and **Ctrl+D** copies the
+    first visible row into the others with relative references adjusted. Each is one undo step. Copy and Delete stay
+    ONLYOFFICE's own, which already act on the visible cells.
+  - **The cell menu** has the same three actions, with a small paste window, for use without the keyboard and where
+    the plugin cannot see the keys (installed from the marketplace, another origin).
+  - **Installed with the editor stack:** mounted read-only as `sdkjs-plugins/visiblecells` (mount
+    `editor_onlyoffice_3`); ONLYOFFICE lists the folder by itself, nothing of its own is changed. Register entry
+    OFFICE-9 lists the two undocumented things it relies on (making a selection of several areas; the editor's keys),
+    re-checked at every editor upgrade with the guide's checklist.
+  - **Offered upstream** to ONLYOFFICE's plugin marketplace as a general plugin (no names or hosts of ours).
+- **Alternatives:** a change in our start page `editor-wopi.ejs` (set aside: a plugin is the supported way to add
+  commands, can be offered upstream and switched off per person); a patch of ONLYOFFICE's paste code like OFFICE-8
+  (set aside: minified code, changes with every build); waiting for upstream (the owner called it a deal breaker).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/` (README), `deployment/stacks/editor-onlyoffice.compose.json`,
+  `deployment/stacks/mounts.json`, `tools/runtime_mounts.py`, `tools/prepare_runtime.py`; register OFFICE-9; tests
+  `tests/test_onlyoffice_visiblecells.py`, `tests/onlyoffice_visiblecells.test.js`; guide `docs/guides/visible-cells.md`
+  (linked from `docs/guides/office-editor.md`). AI-assisted by Claude Code.

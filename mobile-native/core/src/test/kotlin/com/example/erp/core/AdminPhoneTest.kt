@@ -90,11 +90,11 @@ class AdminPhoneTest {
     fun ap5TheAnswer() {
         assertEquals(true to "Given: HR User.", AdminPhone.peopleResult(PeopleStep(PeopleStep.Kind.GIVE, "HR User"), mapOf("code" to "done")))
         val off = AdminPhone.peopleResult(PeopleStep(PeopleStep.Kind.OFF), mapOf("code" to "done"))
-        assertTrue(off.first && "mail and files still work" in off.second)
+        assertTrue(off.first && "mail and files still work" in off.second && "Company system access is off" in off.second)
         assertTrue(AdminPhone.peopleResult(PeopleStep(PeopleStep.Kind.ON), mapOf("code" to "nothing_to_do")).first)
         assertFalse(AdminPhone.peopleResult(PeopleStep(PeopleStep.Kind.ON), mapOf("code" to "other")).first)
         assertFalse(AdminPhone.peopleResult(PeopleStep(PeopleStep.Kind.ON), emptyMap()).first)
-        assertTrue("block named in the off warning", "Block this person now" in AdminPhone.OFF_WARNING && "does NOT stop their mail and files" in AdminPhone.OFF_WARNING)
+        assertTrue("block named in the off warning", "Block this person now" in AdminPhone.OFF_WARNING && "does NOT stop their sign-in, mail and files" in AdminPhone.OFF_WARNING)
     }
 
     @Test
@@ -230,6 +230,9 @@ class AdminPhoneTest {
         assertEquals(AdminLists.BLOCK, PeopleStep.Kind.BLOCK.method)
         assertFalse(PeopleStep(PeopleStep.Kind.BLOCK) in AdminPhone.steps(person.copy(own = true), roles))
         assertTrue("the off words point to a button that is there", "on their page" in AdminPhone.OFF_WARNING)
+        // P242 (owner's review): switching off wipes the phone's faces and unsent work (DA-1); Block wipes nothing.
+        assertTrue("deletes the workers' faces and anything they had not sent yet" in AdminPhone.OFF_WARNING && "blocking deletes nothing" in AdminPhone.OFF_WARNING)
+        assertNull("the server's own sentence is shown", AdminPhone.refusal("account_rule"))
         assertTrue(AdminPhone.siteResult(mapOf("created_or_existing" to "[\"Day Shift\",\"Night Shift\"]")).first)
         assertFalse(AdminPhone.siteResult(emptyMap()).first)
     }

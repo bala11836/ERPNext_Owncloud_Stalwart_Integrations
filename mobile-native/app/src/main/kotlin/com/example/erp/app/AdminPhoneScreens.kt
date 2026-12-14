@@ -164,7 +164,8 @@ private fun line(person: AdminUser): String = listOfNotNull(
     "This is you".takeIf { person.own },
 ).joinToString(". ")
 
-private fun state(person: AdminUser) = if (person.enabled) StatusKind.OK to "Account on" else StatusKind.NONE to "Switched off"
+// P242 (owner, 14 December 2026): "ERP access off", in the app's plain words "company system access" (the words check forbids "ERP"); never the person's sign-in.
+private fun state(person: AdminUser) = if (person.enabled) StatusKind.OK to "Company system access on" else StatusKind.NONE to "Company system access off"
 
 /** Admin: People (A1). Search a person, give or take a role from the allowed list, switch the account off or on. */
 @Composable

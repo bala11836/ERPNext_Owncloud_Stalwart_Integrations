@@ -154,7 +154,7 @@ class AdminPhoneScreensTest {
         checkLayout("people")
         tap("Admin Me")
         shown("Another admin changes your own account.")
-        absent("Switch the account off")
+        absent("Turn off company system access")
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         compose.waitForIdle()
         tap("Engineer One")
@@ -169,16 +169,37 @@ class AdminPhoneScreensTest {
         assertTrue(signed.single().startsWith("Give the role HR User: Engineer One."))
         tap("Back to the list")
         tap("Engineer One")
-        tap("Switch the account off")
-        shown("does NOT stop their mail and files")
+        tap("Turn off company system access")
+        shown("does NOT stop their sign-in, mail and files")
         shown("Block this person now")
         checkLayout("switch off")
         type("Reason", "Left the company")
-        tap("Switch the account off with your fingerprint")
-        shown("Their mail and files still work.")
+        tap("Turn off company system access with your fingerprint")
+        shown("mail and files still work.")
         val off = writes().last()
         assertEquals(AdminPhone.USER_ENABLE, off.method)
         assertEquals("0", off.args["enabled"])
+    }
+
+    /** P242: a rule of the system (account_rule) is shown in the server's own sentence; owner_only says why. */
+    @Test
+    fun people_theSystemsRuleInItsOwnWords() {
+        answers += Reply.Answer(409, message = "Reassign this user's workers before disabling the supervisor or removing their supervisor role.", fields = mapOf("code" to "account_rule"))
+        answers += Reply.Answer(403, fields = mapOf("code" to "owner_only"))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Engineer One")
+        shown("Company system access on")
+        tap("Turn off company system access")
+        type("Reason", "Left the company")
+        tap("Turn off company system access with your fingerprint")
+        shown("Reassign this user's workers before disabling the supervisor")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitForIdle()
+        tap("Engineer One")
+        tap("Give the role HR User")
+        type("Reason", "New HR helper")
+        tap("Give the role HR User with your fingerprint")
+        shown("It touches the owner's account or rights only the owner gives.")
     }
 
     @Test
@@ -186,9 +207,9 @@ class AdminPhoneScreensTest {
         answers += Reply.Answer(409, fields = mapOf("code" to "last_admin"))
         compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
         tap("Engineer One")
-        tap("Switch the account off")
+        tap("Turn off company system access")
         type("Reason", "Left the company")
-        tap("Switch the account off with your fingerprint")
+        tap("Turn off company system access with your fingerprint")
         shown(AdminPhone.refusal("last_admin")!!)
     }
 

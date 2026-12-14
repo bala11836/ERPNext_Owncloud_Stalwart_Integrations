@@ -55,8 +55,8 @@ data class PeopleStep(val kind: Kind, val role: String? = null) {
         get() = when (kind) {
             Kind.GIVE -> "Give the role $role"
             Kind.TAKE -> "Take the role $role away"
-            Kind.OFF -> "Switch the account off"
-            Kind.ON -> "Switch the account on"
+            Kind.OFF -> "Turn off company system access"
+            Kind.ON -> "Turn on company system access"
             Kind.BLOCK -> "Block this person now"
         }
 }
@@ -116,8 +116,14 @@ object AdminPhone {
     /** AP1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ADMIN_CONTRACTS
 
-    const val OFF_WARNING = "Switching the account off signs them out of the company system and its app at once. " +
-        "It does NOT stop their mail and files: those still work. To cut them off completely, use \"Block this person now\" on their page instead."
+    // P242 (owner's review): switching off also makes their phone delete the workers' faces and their unsent work (DA-1);
+    // Block deletes nothing on the phone.
+    // P242 (owner, 14 December 2026): "Company system access off" turns off the company system only, not the person's sign-in;
+    // Block is the full cut-off.
+    const val OFF_WARNING = "Turning off company system access signs them out of the company system and its app at once. " +
+        "Their phone then deletes the workers' faces and anything they had not sent yet. " +
+        "It does NOT stop their sign-in, mail and files: those still work. For a full cut-off, use \"Block this person now\" on their page instead; " +
+        "blocking deletes nothing on their phone."
     const val OWNER_ONLY = "Only the owner can change this security setting."
     const val PROFILE_NOTE = "Roles from the list the owner allows can be given or taken here."
 
@@ -185,15 +191,15 @@ object AdminPhone {
         "done" -> true to when (step.kind) {
             PeopleStep.Kind.GIVE -> "Given: ${step.role}."
             PeopleStep.Kind.TAKE -> "Taken away: ${step.role}."
-            PeopleStep.Kind.OFF -> "Switched off. They are signed out of the company system. Their mail and files still work."
-            PeopleStep.Kind.ON -> "Switched on. They can sign in again."
+            PeopleStep.Kind.OFF -> "Company system access is off. They are signed out of the company system. Their sign-in, mail and files still work."
+            PeopleStep.Kind.ON -> "Company system access is on. They can use the company system again."
             PeopleStep.Kind.BLOCK -> "Blocked."
         }
         "nothing_to_do" -> true to when (step.kind) {
             PeopleStep.Kind.GIVE -> "They already had this role. Nothing was changed."
             PeopleStep.Kind.TAKE -> "They did not have this role. Nothing was changed."
-            PeopleStep.Kind.OFF -> "The account was already off. Nothing was changed."
-            PeopleStep.Kind.ON -> "The account was already on. Nothing was changed."
+            PeopleStep.Kind.OFF -> "Company system access was already off. Nothing was changed."
+            PeopleStep.Kind.ON -> "Company system access was already on. Nothing was changed."
             PeopleStep.Kind.BLOCK -> "Nothing was left to block."
         }
         else -> false to "The answer could not be read. Read the list again."
@@ -209,7 +215,10 @@ object AdminPhone {
         "role_not_allowed" -> "This role cannot be given or taken on the phone."
         "last_admin" -> "They are the last admin. Make someone else an admin first."
         "role_profile" -> "This account takes its roles from a role profile, so its roles cannot be changed one by one. Change the profile, or ask the owner."
-        "owner_only" -> "Only the owner can change this."
+        // P242: say why: the owner's accounts, and roles the admin may not give, are the owner's (the server's words).
+        "owner_only" -> "Only the owner can do this. It touches the owner's account or rights only the owner gives."
+        // P242: a rule of the system refused the account change; the server's own sentence says which (null: shown as sent).
+        "account_rule" -> null
         "not_desk_user" -> "Roles are changed only for staff accounts of the company system."
         "signin_service_error" -> "The login service could not be checked, so nothing was changed. Try again later."
         "page_unknown", "setting_unknown" -> "This setting is not known to the company system. Read the settings again."

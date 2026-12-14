@@ -317,7 +317,8 @@ class AutoRecoverTest {
     fun aRefusedFacePartIsNotAskedAgainAtEveryPass() {
         val shift = """[{"name": "DAY", "label": "Day", "start": "07:00", "end": "19:00", "attendance_date": "${now.toLocalDate()}"}]"""
         val people = CopyOnWriteArrayList<String>()
-        var withdrawn = 0
+        // Counted on the reading thread (just after the refused answer), read on the test's: an atomic, and waited for.
+        val withdrawn = java.util.concurrent.atomic.AtomicInteger()
         val reader = Transport { method, _, _ ->
             when (method.substringAfterLast('.')) {
                 "bootstrap" -> Reply.Answer(200, fields = mapOf(
@@ -333,10 +334,11 @@ class AutoRecoverTest {
                 } else Reply.Answer(404)
             }
         }
-        val server = ServerAttendance(reader, Transport { _, _, _ -> Reply.NoConnection("test") }, com.example.erp.core.Tracer(), withdrawFace = { withdrawn++ })
+        val server = ServerAttendance(reader, Transport { _, _, _ -> Reply.NoConnection("test") }, com.example.erp.core.Tracer(), withdrawFace = { withdrawn.incrementAndGet() })
         val faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED })
         compose.setContent { ErpTheme(Palettes.LIGHT) { ServerTeamScreen(server, { _, done -> done(true, null) }, onLeave = {}, faces = faces) } }
-        compose.waitUntil(WAIT_MS) { people.size == 1 }
+        // The withdrawal follows the refused answer on the reading thread: waited for, never assumed done with the read.
+        compose.waitUntil(WAIT_MS) { people.size == 1 && withdrawn.get() == 1 }
         repeat(3) {
             clock += 10_000
             Recover.arrived()
@@ -344,7 +346,7 @@ class AutoRecoverTest {
         }
         compose.waitForIdle()
         assertEquals("asked once", 1, people.size)
-        assertEquals("withdrawn once", 1, withdrawn)
+        assertEquals("withdrawn once", 1, withdrawn.get())
     }
 
     @Test

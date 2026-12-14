@@ -202,7 +202,10 @@ class ServerHr(
         }
     }
 
-    /** The leave request IDs being sent now, for the whole app: [adoptUnsent] never takes one of them. */
+    /**
+     * The leave request IDs being sent now, for the whole app: [adoptUnsent] never takes one of them. The object is also
+     * the one lock of [adoptUnsent] and [discardUnsent], so a check and its act are never split by the other.
+     */
     internal object InFlight {
         val ids: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     }
@@ -237,7 +240,9 @@ class ServerHr(
      * copy goes. Left sealed (Try again or Discard on HR's page) only while the outbox cannot take it: unreadable, no
      * sign-in, or no trusted clock offset. True when it was moved (or was in the outbox already).
      */
-    fun adoptUnsent(): Boolean {
+    fun adoptUnsent(): Boolean = synchronized(InFlight) { adoptLocked() }
+
+    private fun adoptLocked(): Boolean {
         val box = outbox ?: return false
         if (box.unreadable) return false
         val kept = sealed() ?: return false
@@ -264,10 +269,11 @@ class ServerHr(
      * Discard on HR's page: the unanswered request is forgotten on this phone (it may still have arrived), unless the
      * outbox took it meanwhile (its own thread): then false, nothing is forgotten, and it sends by itself.
      */
-    fun discardUnsent(requestId: String): Boolean {
+    fun discardUnsent(requestId: String): Boolean = synchronized(InFlight) {
+        // Under the one lock with [adoptUnsent] (MainActivity's background work): never discarded while it is moved.
         if (keptAlready(requestId)) return false
         saveDraft(null)
-        return true
+        true
     }
 
     private fun draftText(me: String, account: String?, form: LeaveForm, id: String, made: Long, offset: Long?) = JSONObject()

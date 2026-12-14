@@ -2383,7 +2383,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
+Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -2804,6 +2804,8 @@ Made against: 3.4.2.
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
   **Re-check** at upgrade. Grafana 13.3.2 and Loki 3.7.11 (P163, 2 December 2026): a start-up check with our config on
   the test VM (there is no test copy), then a dashboard check on production.
+  Grafana 13.3.3 (P254, 14 December 2026): the same start-up check, sign-up refused, then the dashboard check on
+  production.
 
 ## Traefik (Coolify's proxy)
 

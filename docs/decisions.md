@@ -4,6 +4,32 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Stalwart 1.2.4 and Grafana 13.3.3: security upgrades without waiting (P254, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "no waiting"):** the mail server moves from Stalwart 1.2.3 to `v1.2.4` and
+  Grafana from 13.3.2 to 13.3.3, both pinned by digest, test site first and production the same day.
+- **Why:** Stalwart GHSA-6rmc-9q5j-vxj3 and GHSA-xw2w-jwmw-v6g9 (high, unauthenticated: crafted inbound DMARC and
+  TLS reports exhaust memory or stall SMTP), fixed only in 1.2.4. Grafana CVE-2026-88965 (high, only with sign-up
+  on; ours is off) and CVE-2026-111006 (medium, only with plugin URLs preinstalled; ours are off), fixed in 13.3.3.
+- **Known and left open (not a release blocker: medium and low only):**
+  - Stalwart: GHSA-qwhw-69fg-jr4w, GHSA-whgm-9wf9-v2hh, GHSA-j8q8-7gp2-3fvx, GHSA-38gc-j5wg-226f (medium) and
+    GHSA-9p88-m4rm-chmq, GHSA-595p-p23g-vmww (low) affect 1.2.3 and 1.2.4 alike and are fixed only in 1.3.0
+    (released 14 December). 1.3.0 is a separate step: it removes the directory setting `trustedProvider`, which our
+    set-up sends, adds booking and poll permissions that must be checked against the User role (MAIL-6), and breaks
+    RSVP links in invitations already sent.
+  - Grafana: CVE-2026-89048 (medium, Jaeger data source, no fix yet in 13.2 and later) does not apply: we provision
+    only Prometheus and Loki.
+- **Checked:** release notes (Stalwart 1.2.4: a role-permission step for the Administrator role only, the same route
+  as P163; WebUI 2.2.0, branding, alert channels and the removed calendar templates are not used by us); licences
+  (Stalwart's AGPL-3.0-only text unchanged, its commercial alternative moved to SELv3, which we do not use; Grafana's
+  AGPL-3.0 unchanged); provenance of the Stalwart image (`gh attestation verify`: `ci.yml` at tag `v1.2.4`); same
+  image variant as before (the plain tags).
+- **Where:** `deployment/stacks/mail.compose.json`, `integrations/monitoring/observability/compose.yml`,
+  `deployment/upstream-watch.json`, `erpnext_drive_integrations/portal/components.json`; register MAIL-1, MAIL-6,
+  MONITORING-1. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`, `docs/guides/operations-monitoring-and-alerts.md`; no new manual
+  step: the permission step is the release's own.
+
 ### Drive files on the phone: a large file in parts (P244, #225 need 11, 13 December 2026)
 
 - **Decision (P244; the MD's need 11 on #225: everything works fully in the phone app; for the owner's review):** a file of
@@ -8253,7 +8279,8 @@ check themselves in keep their existing workflows.
   per use):**
   - every verify, approve and pay from the key phone's app carries `X-Signed-Decision`, kind `decision`, over the
     person, the call, the request ID, the body's SHA-256 and the time, used once within `decision_signature_seconds`
-    (120, owner only, 30 to 600); `decision_signature` = no only on a test site (O1); **the owner's answers (11
+    (120, owner only, 30 to 600); `decision_signature` = no only on a test site (O1; **replaced 14 December 2026** by the
+    owner's exception below, "Phone-key signatures off on production until the app that signs ships"); **the owner's answers (11
     December 2026 on #225):** O2, an Apple-exception sign-in's verify, approve or pay may go unsigned only while the
     owner's `apple_signin_approvals` is on, each recorded for the owner's daily summary as before (no setting of its
     own; `decision_apple_unsigned` is gone); O3, web pages on the phone stay refused (`decision_web_view_unsigned` =
@@ -9506,6 +9533,36 @@ check themselves in keep their existing workflows.
   `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
   `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
   (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.
+
+### Phone-key signatures off on production until the app that signs ships (P217, the owner's exception, 14 December 2026)
+
+- **Owner (14 December 2026):** asked "release the ERP side today with S10's signature check off until the app is
+  out?", answered "ok". Recorded in the private records as the owner's exception.
+- **Why:** the thin clients got P231 (the Web window below the Desk bar) on 13 December without its Desk side, which is
+  on main together with S10 (P217). S10 refuses every verify, approve and pay that does not carry the phone key's
+  signature, and the phone app that signs them is not released yet; releasing main as it was would stop every phone
+  approval.
+- **Decision (replaces O1, "`decision_signature` = no only on a test site", 10 December 2026, for the time of the
+  exception):**
+  - the owner may switch `decision_signature` to no on any site, production included; it stays an owner-only security
+    setting (an admin can neither switch it off nor back on), every change is a numbered settings version and in the
+    page's version history, and a no written around the page (a script, a database write) is not obeyed (held at the
+    newest version and alerted hourly as before);
+  - while it is no, the admin alert inbox shows a standing notice, "Phone-key signatures are switched off" (key
+    `decision-signature-off`, warning): raised at once when the owner saves no, kept by the hourly settings check, and
+    closed when it is yes again;
+  - while it is no, phone decisions are proven by the session only, as on production before S10: no weaker than
+    production before this release. The refusal `test_site_only` is retired;
+  - **correction:** the owner switches it back to yes in the release that ships the app that signs, and the
+    production allowance is removed then (O1 or a stricter rule comes back).
+- **Alternatives:** release the Desk side of P231 alone without S10 (a separate branch off the released revision: more
+  to test and a second line of code to carry); keep the Web sites out of the thin clients' settings until the app ships
+  (the thin clients' Web app would wait for days).
+- **Where:** `custom_hr/app_settings.py` (`validate`, `signature_notice`, `check_settings`), `custom_hr/presence.py`
+  (`signed_decisions_on`), `custom_hr/doctype/phone_app_settings/` (the field's description, the notice at save);
+  tests `tests/test_custom_hr_app_settings.py`, `tests/test_custom_hr_app_settings_site.py` (`SignatureException`),
+  `tests/test_presence_gates.py`; guide `docs/guides/device-and-presence.md`, `custom_hr/README.md`, `custom_hr/API.md`.
+  AI-assisted by Claude Code.
 
 ### Spreadsheets: Alt+; selects the visible cells, paste and fill go only into visible rows (P253, 14 December 2026)
 

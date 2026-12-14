@@ -756,7 +756,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   also the server's `photo_not_seen`); `limit_reached` and `no_photo` are said in plain words. R19 (b114, MD 13 Dec:
   no web pointer): every row's photo is streamed this way, an older row's (`photo` without `has_photo`) too.
   **Not yet:** Inbox rows that open it (NP-7), who registered the face (NP-8).
-- **Team requests** (b114, R8; `core` `TeamDecisions` T1 to T8, the page in `ServerInbox.kt`): a worker's first team or a
+- **Team requests** (b114, R8; `core` `TeamDecisions` T1 to T11, the page in `TeamDecisionPage.kt`): a worker's first team or a
   change of team, asked by the HR Exec, the HR Head or the admin, is decided in the app by whom the approval screen
   names. The server's `waiting` does not list them, so every reading of Inbox's list also reads `team_requests` and
   adds the rows with `can_decide` ("Team request to decide"); unreadable, the whole list is unreadable (never shorter).
@@ -1418,7 +1418,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1320), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1963, one of them skipped) and a
+runs the rules module's unit tests (1324), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1969, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

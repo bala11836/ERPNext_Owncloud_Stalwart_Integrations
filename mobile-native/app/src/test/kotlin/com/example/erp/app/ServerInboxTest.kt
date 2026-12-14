@@ -31,6 +31,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -194,12 +195,12 @@ class ServerInboxTest {
                 {"name": "FAE-10", "employee": "E10", "employee_name": "My Own Day", "site": "SITE-A", "state": "Submitted", "check_in_time": "2026-12-01 07:30:00",
                 "outside_fence": 1, "checkout_only": false, "can_confirm": false, "revision": 1}]"""))
             // R8: team requests (null: a server without the call, 404: none).
-            com.example.erp.core.TeamDecisions.LIST -> teamReply ?: Reply.Answer(404)
+            com.example.erp.core.TeamDecisions.LIST -> teamReply ?: Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
         }
     }
 
-    /** R8: `team_requests`' answer; null: 404. */
+    /** R8: `team_requests`' answer; null: none wait. */
     @Volatile
     private var teamReply: Reply? = null
 
@@ -367,6 +368,120 @@ class ServerInboxTest {
         assertEquals("Approve", sent[0].args["decision"])
         assertEquals("3", sent[0].args["version"])
         assertEquals("Approve team change: Worker Twelve, Site A, new team lead New Lead (Supervisor)", signed.last())
+    }
+
+    /** M1 (T9): only Frappe's own "no such call" means none; a bare 404 or a 403 is unreadable. */
+    @Test
+    fun t9_teamRequestsNoneOnlyForFrappesNoSuchCall() {
+        val server = ServerInbox(reader, writer, Tracer()) { null }
+        teamReply = Reply.Answer(417, "Failed to get method for command erpnext_drive_integrations.custom_hr.api.team_requests", frappe = true)
+        assertEquals(emptyList<Any>(), server.teamRequests())
+        teamReply = Reply.Answer(404, "Not found", frappe = true)
+        assertEquals(emptyList<Any>(), server.teamRequests())
+        teamReply = Reply.Answer(404)
+        assertNull("a bare 404", server.teamRequests())
+        teamReply = Reply.Answer(403, "Not permitted", frappe = true)
+        assertNull("a 403", server.teamRequests())
+    }
+
+    /** S4: "more may wait" only after a full answer read now; an unreadable or absent list resets it. */
+    @Test
+    fun s4_moreMayWaitIsResetWhenTheListIsNotReadFull() {
+        val server = ServerInbox(reader, writer, Tracer()) { null }
+        teamReply = Reply.Answer(200, fields = mapOf("value" to (1..com.example.erp.core.TeamDecisions.MOST).joinToString(",", "[", "]") {
+            """{"name": "FTR-$it", "employee": "EMP-$it", "employee_name": "Worker $it", "kind": "Setup", "machine_required": 0, "version": 1, "can_decide": false}"""
+        }))
+        assertEquals(com.example.erp.core.TeamDecisions.MOST, server.teamRequests()!!.size)
+        assertTrue(server.teamsMayHaveMore)
+        teamReply = Reply.Answer(404)
+        assertNull(server.teamRequests())
+        assertFalse("unreadable: reset", server.teamsMayHaveMore)
+        teamReply = Reply.Answer(200, fields = mapOf("value" to (1..com.example.erp.core.TeamDecisions.MOST).joinToString(",", "[", "]") {
+            """{"name": "FTR-$it", "employee": "EMP-$it", "employee_name": "Worker $it", "kind": "Setup", "machine_required": 0, "version": 1, "can_decide": false}"""
+        }))
+        server.teamRequests()
+        teamReply = Reply.Answer(404, "Not found", frappe = true)
+        assertEquals(emptyList<Any>(), server.teamRequests())
+        assertFalse("no such call: reset", server.teamsMayHaveMore)
+    }
+
+    /** T11 on the page: approve, `changed`, read again (the same version), approve, `changed` again: the worker's team moved. */
+    @Test
+    fun t11_changedTwiceOnTheSameVersionSaysTheTeamMoved() {
+        teamReply = teamRows(canDecide = true)
+        answers += Reply.Answer(417, "This request changed after you opened it.", mapOf("code" to "changed"))
+        answers += Reply.Answer(417, "This request changed after you opened it.", mapOf("code" to "changed"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("changed after you opened it")
+        absent(com.example.erp.core.TeamDecisions.TEAM_MOVED)
+        val reads = read.count { it.method == com.example.erp.core.TeamDecisions.LIST }
+        tap("Look at it again")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.TeamDecisions.LIST } > reads }
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(2)
+        waitFor(com.example.erp.core.TeamDecisions.TEAM_MOVED)
+        assertEquals("3", sent[1].args["version"])
+        tap("Read it again")
+        waitFor("I have looked at everything above")
+    }
+
+    /** R8: Approve and Reject only after "I have looked at everything above"; a lost answer is sent again with the same request ID. */
+    @Test
+    fun r8_buttonsAfterLooking_andARetryKeepsTheRequestId() {
+        teamReply = teamRows(canDecide = true)
+        answers += Reply.NoConnection("timeout", sent = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("I have looked at everything above")
+        absent("Approve with your fingerprint")
+        absent("Reject with your fingerprint")
+        tap("I have looked at everything above")
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor("Try again")
+        tap("Try again")
+        waitSent(2)
+        waitFor("Rejected. Nothing changes for the worker")
+        assertTrue(sent[0].args["request_id"] != null)
+        assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
+        assertEquals(sent[0].args, sent[1].args)
+    }
+
+    /** SD13 on the team page: the outbox still keeps its signed decision: said so, no buttons. */
+    @Test
+    fun r8_aKeptDecisionOnTheTeamPageOffersNoButtons() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
+        try {
+            assertTrue(box.keepDecision(com.example.erp.core.TeamDecisions.DECIDE, mapOf("name" to "FTR-1", "decision" to "Approve", "version" to "3", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            teamReply = teamRows(canDecide = true)
+            show()
+            goTo = Place.INBOX
+            compose.waitForIdle()
+            waitFor(com.example.erp.core.TeamDecisions.HEADING)
+            tap(com.example.erp.core.TeamDecisions.HEADING)
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            absent("with your fingerprint")
+            absent("I have looked at everything above")
+            assertEquals(0, sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
     }
 
     /** R8 (T4): read again on its page, the server gives no decision now: plain words and Read it again, never the web. */

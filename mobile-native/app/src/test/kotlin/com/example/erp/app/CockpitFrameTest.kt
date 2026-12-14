@@ -153,6 +153,8 @@ class CockpitFrameTest {
                 "given_by_me" to "[]",
             ))
             "people" -> Reply.Answer(200, fields = mapOf("ok" to "true", "people" to """[{"user": "$ME", "label": "Supervisor B", "department": "Civil"}]"""))
+            // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
+            "team_requests" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
         }
     }

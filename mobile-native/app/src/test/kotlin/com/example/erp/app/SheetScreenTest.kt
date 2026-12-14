@@ -81,6 +81,8 @@ class SheetScreenTest {
         when (method) {
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("sites" to sites))
             SheetReview.APPROVALS -> sheetReply ?: Reply.Answer(200, fields = mapOf("value" to sheet))
+            // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
+            com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
         }
     }

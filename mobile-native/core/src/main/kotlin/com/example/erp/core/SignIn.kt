@@ -349,12 +349,14 @@ object SignIn {
         // 12 Dec 2026, b100 (additive): 2fcbbe845df8, S10 (PR #328 at dec96694) joined onto the owner's main 7bb79a40: S5's
         // `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
         "2fcbbe845df8",
-        // 13 Dec 2026, b112 (additive): f5008d112f58, batch S-D (R17, R18: `attendance_exception_photo`,
+        // 14 Dec 2026: the renewed fingerprint of #364 (P243).
+        // 13 Dec 2026, b112 (additive): bf73e5977e28, batch S-D (R17, R18: `attendance_exception_photo`,
         // `attendance_exception_detail.can_record_day`, `attendance_exception_record_day`); S5's `seq` and S8's zones.
-        "f5008d112f58",
-        // 13 Dec 2026, b108 (additive): a046a5e4f967, the server's private-network join (`custom_hr.api.pn_join`, a signed
+        "bf73e5977e28",
+        // 14 Dec 2026: the renewed fingerprint of #360 (P241).
+        // 13 Dec 2026, b108 (additive): 11477f79132f, the server's private-network join (`custom_hr.api.pn_join`, a signed
         // decision; core PrivateNetwork.JOIN_CALL) on the owner's main: S5's `seq` and S8's zones (BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS).
-        "a046a5e4f967",
+        "11477f79132f",
         // 13 Dec 2026, b110 (additive): b0a2a89e096e, the owner's P237 with P145 (not merged yet): `leave_apply`,
         // `leave_cancel`, `my_leave`, `my_attendance` with `month`, `team` with `offset` (core LeaveSend, Outbox C51, C52).
         "b0a2a89e096e",

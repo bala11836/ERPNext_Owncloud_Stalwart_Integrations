@@ -22,6 +22,7 @@ Account: `rdavuluri44`.
 | 2026-11-26 | [opencv/opencv_zoo#313](https://github.com/opencv/opencv_zoo/issues/313#issuecomment-7193191907) | SFace 2021dec: which dataset trained the published weights | P95 | waiting | 2026-12-04: nothing new |
 | 2026-11-28 | [element-hq/sygnal#326](https://github.com/element-hq/sygnal/issues/326#issuecomment-7232356852) | Sygnal image: the built-in health check calls curl, which the image lacks; a Python check as workaround | P73 | waiting | 2026-12-04: nothing new |
 | 2026-12-02 | [goauthentik/authentik#20120](https://github.com/goauthentik/authentik/issues/20120#issuecomment-7343497975) | A large expression policy deadlocks the authorization flow too (measured); our workaround: keep expressions small | P173 | waiting | 2026-12-04: added to the list (found by the daily search once it worked again); thread open, nothing from the maintainers recorded here |
+| 2026-12-14 | [ONLYOFFICE/onlyoffice.github.io#788](https://github.com/ONLYOFFICE/onlyoffice.github.io/pull/788) | Our "Visible cells" spreadsheet plugin (Alt+; selects visible cells; paste and fill into visible rows only), offered to ONLYOFFICE's plugin marketplace; asks upstream about the undocumented multi-area selection and a plugin shortcut API | P253 | waiting | 2026-12-14: opened (owner: "when you succeed, share it on onlyoffice git"); AI assistance disclosed |
 
 ## Log
 
@@ -112,3 +113,7 @@ Next: When the image ships a check that works, remove our override (CHAT-6).
 ### goauthentik/authentik#20120: A large expression policy deadlocks the authorization flow too (measured); our workaround: keep expressions small
 
 - 2026-12-04: added to the list (found by the daily search once it worked again); thread open, nothing from the maintainers recorded here
+
+### ONLYOFFICE/onlyoffice.github.io#788: Our "Visible cells" spreadsheet plugin (Alt+; selects visible cells; paste and fill into visible rows only), offered to ONLYOFFICE's plugin marketplace; asks upstream about the undocumented multi-area selection and a plugin shortcut API
+
+- 2026-12-14: opened (owner: "when you succeed, share it on onlyoffice git"); AI assistance disclosed

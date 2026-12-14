@@ -284,8 +284,13 @@ class ServerMailScreenTest {
         shown("The last line of the long mail.")
         absent("Show the rest")
         assertEquals(1, files.count { "/b1/" in it })
-        assertTrue(DriveOpen.root(app).walkTopDown().none { it.isFile })
         checkLayout("a long mail")
+        // Its file stays in the private folder only while the mail is shown; closing the mail deletes it.
+        assertTrue(DriveOpen.root(app).walkTopDown().any { it.isFile })
+        reach(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back"))[0]).performClick()
+        compose.waitForIdle()
+        shown("Received (1 new)")
+        compose.waitUntil(WAIT_MS) { DriveOpen.root(app).walkTopDown().none { it.isFile } }
     }
 
     @Test

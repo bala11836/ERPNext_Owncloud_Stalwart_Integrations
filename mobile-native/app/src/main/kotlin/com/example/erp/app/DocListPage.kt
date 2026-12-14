@@ -178,7 +178,7 @@ private fun HrPerson(server: ServerHrPeople, chosen: ListRow, sign: (String, (Bo
     val now = (contact as? Part.Shown)?.value
     val open = job
     if (writes != null && now != null && !now.own && open != null) {
-        val fresh = { job = null; round++ }
+        val fresh: () -> Unit = { job = null; round++ }
         return HrJobPage(server, writes, sign, chosen, now, open, onBack = { job = null }, onFresh = fresh)
     }
     val may = writes != null && now != null && !now.own

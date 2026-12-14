@@ -85,6 +85,8 @@ class TasksActions(
     val clockOffsetS: () -> Long? = { null },
     /** The proof photo for finishing (2.63a): the in-app camera, [done] with the photo as a data URL, or null on Back. Null: no camera here. */
     val photo: ((done: (String?) -> Unit) -> Unit)? = null,
+    /** R7 (core R91): a file chosen with the system's file picker as the proof, [done] with it, or null on Back. Null: no picker here. */
+    val file: ((done: (ChosenFile?) -> Unit) -> Unit)? = null,
     /**
      * `finished` (2.63b, core R88): one page from [start], the team's ([team]) or one's own; [done] with the page, or
      * null with why and whether reading again may help. Null: no list of finished tasks here.
@@ -97,6 +99,9 @@ class TasksActions(
      */
     val signLate: ((what: String, save: TaskSave, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit)? = null,
 )
+
+/** R7 (core R91): a chosen proof file: its name as shown and the data URL sent, or why it cannot go ([problem]). In memory only. */
+class ChosenFile(val name: String, val dataUrl: String?, val problem: String? = null)
 
 /** b97: the task write a fingerprint is asked for, so its late document can be signed with it. */
 sealed interface TaskSave {
@@ -416,7 +421,7 @@ fun TasksScreen(
         // Without a connection an open action falls back to the task, which says that nothing can be changed now.
         step == TasksStep.ACTION && task != null && chosen != null && online && chosen in task.can -> ({
             BackHandler(onBack = toTask)
-            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, sending, actions.photo, onBack = toTask) { send(task, chosen, it) }
+            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, sending, actions.photo, actions.file, onBack = toTask) { send(task, chosen, it) }
         })
         // The page stays without a connection too; what was typed and its request ID are in the draft.
         step == TasksStep.ADD -> ({
@@ -447,7 +452,7 @@ fun TasksScreen(
                     OutlineButton("Back to the list", toList)
                 }
                 is Opened.Task -> TaskPage(
-                    opened.task, names + opened.task.names, now, online, onBack = backFromTask, photoInApp = actions.photo != null,
+                    opened.task, names + opened.task.names, now, online, onBack = backFromTask,
                     waiting = waiting.filter { it.doc == Outbox.taskDoc(opened.task.name) }.map { Outbox.waitingWords(it, ZoneId.systemDefault(), now, actions.clockOffsetS()) },
                 ) { trouble = null; action = it; step = TasksStep.ACTION }
             }
@@ -522,9 +527,12 @@ fun TasksScreen(
     }
 }
 
-/** 2.63a: said on "Mark as done" of a task that needs a file. */
-internal const val PHOTO_NEEDED = "Finishing this task needs a photo of the work. Take it here; it is sent with this step."
+/** 2.63a, R7: said on "Mark as done" of a task that needs a file. */
+internal const val PHOTO_NEEDED = "Finishing this task needs a photo or a file of the work. It is sent with this step."
 internal const val PHOTO_TAKEN = "Photo taken. It is sent with this step."
+/** R7: a chosen picture too large to show here is still sent (the server makes it smaller). */
+internal const val PROOF_NOT_SHOWN = "This picture is too large to show here. It is still sent with this step."
+internal fun fileChosen(name: String) = "Chosen: $name. It is sent with this step."
 private const val FINISHED_MINE = "Finished tasks"
 private const val FINISHED_TEAM = "Finished in your team"
 
@@ -619,7 +627,7 @@ internal fun Fact(label: String, value: String) {
 }
 
 @Composable
-private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateTime, online: Boolean, onBack: () -> Unit, photoInApp: Boolean, waiting: List<String> = emptyList(), onAction: (TaskAction) -> Unit) = TasksPage {
+private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateTime, online: Boolean, onBack: () -> Unit, waiting: List<String> = emptyList(), onAction: (TaskAction) -> Unit) = TasksPage {
     val today = now.toLocalDate()
     TopBar(onBack = onBack)
     val (tone, word) = Tasks.badge(task, today)
@@ -656,13 +664,11 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
         }
     }
     // The buttons are the server's list for this person now, in a fixed order; a task that needs a file is finished with
-    // a photo taken in the app (2.63a), and only where the app has its camera.
-    val webOnly = !photoInApp && TaskAction.DONE in task.can && task.needsProof == Proof.FILE
-    val can = TaskAction.entries.filter { it in task.can && !(it == TaskAction.DONE && webOnly) }
+    // a photo taken in the app (2.63a) or a file chosen on the phone (R7), on its step's page.
+    val can = TaskAction.entries.filter { it in task.can }
     when {
         !online -> Notice(StatusKind.NONE, "Needs a connection. Nothing can be changed now.")
         else -> {
-            if (webOnly) Notice(StatusKind.INFO, "Finishing this task needs a file or a photo. Adding one is not in the app yet; finish it on the web.")
             if (can.isEmpty()) Notice(StatusKind.INFO, "You can follow this task. Its person and the people who manage it change it.")
             val main = can.firstOrNull { it != TaskAction.CANCEL }
             for (each in can) {
@@ -679,12 +685,15 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
 @Composable
 private fun ActionPage(
     task: TeamTask, action: TaskAction, people: List<String>, names: Map<String, String>, today: LocalDate, trouble: String?, signs: Boolean, busy: Boolean, sending: Boolean,
-    takePhoto: ((done: (String?) -> Unit) -> Unit)?, onBack: () -> Unit, onSend: (TaskInput) -> Unit,
+    takePhoto: ((done: (String?) -> Unit) -> Unit)?, chooseFile: ((done: (ChosenFile?) -> Unit) -> Unit)?, onBack: () -> Unit, onSend: (TaskInput) -> Unit,
 ) {
-    // In memory only, like everything a person types; the proof photo too (never saveable state: it would be written out).
+    // In memory only, like everything a person types; the proof photo or file too (never saveable state: it would be written out).
     var text by remember(task.name, action) { mutableStateOf("") }
     var photo by remember(task.name, action) { mutableStateOf<String?>(null) }
-    val needsPhoto = action == TaskAction.DONE && task.needsProof == Proof.FILE && takePhoto != null
+    // R7: the chosen file's name (null for a photo taken here), and why the last chosen one cannot go.
+    var fileName by remember(task.name, action) { mutableStateOf<String?>(null) }
+    var fileProblem by remember(task.name, action) { mutableStateOf<String?>(null) }
+    val needsPhoto = action == TaskAction.DONE && task.needsProof == Proof.FILE
     var toUser by remember(task.name, action) { mutableStateOf<String?>(null) }
     var due by remember(task.name, action) { mutableStateOf(maxOf(task.dueDate ?: today, today)) }
     // The person who has it now is not a choice, so "nobody" is said of what is left, and then nothing can be signed.
@@ -703,12 +712,28 @@ private fun ActionPage(
                     ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, if (task.needsProof == Proof.NOTE) "What was done (needed)" else "What was done (optional)")
                     if (needsPhoto) {
                         val taken = photo
-                        if (taken != null) {
-                            // Should-fix 2 (second review of a2b1354a): the photo itself, so the person sees what is sent.
-                            Photo(taken, "The photo of the work")
-                            Status(StatusKind.OK, PHOTO_TAKEN)
-                        } else Text(PHOTO_NEEDED, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                        OutlineButton(if (photo == null) "Take a photo" else "Take it again", { if (!busy && !sending) takePhoto?.invoke { taken -> if (taken != null) photo = taken } })
+                        val chosenName = fileName
+                        // Should-fix 2 (second review of a2b1354a): the picture itself, so the person sees what is sent; a
+                        // file that is no picture by its name.
+                        if (taken != null && Tasks.picture(taken)) Photo(taken, "The proof of the work", PROOF_NOT_SHOWN)
+                        when {
+                            taken == null -> Text(PHOTO_NEEDED, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                            chosenName != null -> Status(StatusKind.OK, fileChosen(chosenName))
+                            else -> Status(StatusKind.OK, PHOTO_TAKEN)
+                        }
+                        fileProblem?.let { Notice(StatusKind.WARN, it) }
+                        if (takePhoto != null) OutlineButton(if (taken == null) "Take a photo" else "Take a new photo", {
+                            if (!busy && !sending) takePhoto { got -> if (got != null) { photo = got; fileName = null; fileProblem = null } }
+                        })
+                        if (chooseFile != null) OutlineButton(if (taken == null) "Choose a file" else "Choose another file", {
+                            if (!busy && !sending) chooseFile { got ->
+                                when {
+                                    got == null -> Unit
+                                    got.dataUrl != null -> { photo = got.dataUrl; fileName = got.name; fileProblem = null }
+                                    else -> fileProblem = got.problem
+                                }
+                            }
+                        })
                     }
                 }
                 TaskAction.ASSIGN -> {

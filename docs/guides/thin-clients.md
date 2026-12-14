@@ -989,6 +989,13 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 - **Every later start:** nothing to do. The PC reads its enrolment from its vault before its settings.
 - **A PC already in use (built for its company) that updates to the Universal Client:** nothing to do. At the first
   start of the new version it takes its company from the system it updated from, and it never shows the enrolment.
+  This includes a stick or desktop whose system has no signed list (the 12 December 2026 single-shot stick, a test
+  stick, a desktop installed from one): it is taken when this PC's own start would start that system (fix of
+  14 December 2026, below).
+- **A PC that shows the enrolment page after such an update anyway** (an earlier system that failed its check, or a
+  version from before the fix): type the company's **settings server** address and code from the sheet (not the
+  ERP's address). It stays the same private-network node, with its approval. Until then the new version is not
+  marked good, so if nobody enrols it the PC goes back to the version before after its two tries.
 - **Moving a PC to another company:** erase it (P233, "Erase this PC and install the thin client only", or a new stick)
   and enrol it again. A PC that belongs to a company refuses another enrolment.
 - **When it goes wrong:** the page names the reason (below); the SOP's table says what to do.
@@ -1031,8 +1038,26 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 - **Existing sticks and PCs move over by update** (owner, 13 December 2026). The new version's first start reads the
   other slot (the company-built system it updated from), takes its settings address, key and built-in logo, and keeps
   them as the enrolment, only when that system passes the signed-list check every start makes (`tc-verify-slot`:
-  `verified`). The old system is not changed. A slot that is not verified (a stick written before P221 that never
-  fetched its list) is not taken: such a PC asks to enrol once.
+  `verified`). The old system is not changed. ~~A slot that is not verified (a stick written before P221 that never
+  fetched its list) is not taken: such a PC asks to enrol once.~~ *Replaced 14 December 2026 (below).*
+- **Taken when this PC would start it** (fix, 14 December 2026, after the owner's two PCs on the 12 December
+  single-shot image showed the enrolment page). The earlier system is taken when the slot check gives the answer this
+  PC's own start accepts for a slot it starts (`0031-thinclient-verify`): on a release stick, or a desktop installed
+  from one, only `verified`; on any other stick or desktop also `unverified` (no signed list in that slot). Every
+  `refused` (a changed file, a list that is not ours, a stray system layer) stays refused everywhere. Why this is no
+  weaker: such a PC already starts that unverified system as its good slot, with its vault open, so whoever could
+  plant a company in it could already run anything there; the release stick's stricter rule is kept. The check's
+  answer is kept with the enrolment (`checked`) and shown by `thinclient-enrol status` and the support report.
+- **A trial without its company is not marked good** (fix, 14 December 2026). When the earlier system named a company
+  that was not taken, the new version shows the enrolment page and is not marked good while it does, so it goes back
+  to the version before after its two starts (GRUB's tries, systemd-boot's boot counting) instead of staying on the
+  page at every start. Enrolling there marks it good at once. A PC with no company to take (a new stick, a weak PC, an
+  update from one Universal Client to the next) is marked good as before. *Replaces* "marked good 90 seconds after
+  the kiosk starts" for that one case.
+- **The address must be the settings server's** (fix, 14 December 2026). The page does not follow a redirect, and an
+  address that redirects (an ERP behind its sign-in page) or answers with a web page is refused with
+  `not-settings-server`, which says to type the settings server's address. When the earlier system's company was not
+  taken, the page fills in that system's settings server.
 - **Branding:** neutral (ours) until enrolment; then the company's logo from the bundle as the start screen's built-in
   logo, and the logo the signed settings name once they arrive (as before).
 - **The QR code** is read by zxing-cpp (Debian 13's `zxing-cpp-tools`, Apache-2.0): Chromium shows the USB camera on
@@ -1062,6 +1087,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 | `server` | The server address is not a plain address. | Type only the address, such as `vpn.example.com`. |
 | `unreachable` | The server could not be reached. | Check the network (cable or Wi-Fi) and the address. |
 | `not-found` | This server has no enrolment for thin clients. | The address is wrong, or the company has not published `enrol.json` (SOP, step 1). |
+| `not-settings-server` | This address is not the company's settings server. | Type the settings server's address from the sheet (often the private-network server), not the ERP's, or scan the QR code. |
 | `too-large`, `bad-bundle` | The server sent an enrolment this device cannot read. | The company's administrator signs and publishes it again with the current tool. |
 | `code-mismatch` | The code does not belong to this server's company. | The code or the address is wrong (or the server is not the company's). |
 | `bad-signature` | The server's enrolment is not signed by the company's key. | Tell the company's administrator: the published bundle was changed or signed with another key. |

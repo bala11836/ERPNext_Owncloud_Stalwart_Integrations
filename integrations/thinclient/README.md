@@ -585,8 +585,12 @@ any company. Each device learns its company once, at its first start:
    TC_DATA.
 5. **Migration:** a device built for one company that updates to the Universal Client takes its company from the
    system it updated from (the other slot), once, at the first start of the new version: the settings address, the
-   key and the built-in logo, only when that system passes the same signed-list check every start makes
-   (`tc-verify-slot`: `verified`). It is never asked to enrol.
+   key and the built-in logo, when that system passes the check this device's own start makes before it starts a
+   slot (`tc-verify-slot`): `verified` on a release stick (or a desktop installed from one), `verified` or
+   `unverified` (no signed list) on any other stick or desktop; `refused` never (fix, 14 December 2026: the owner's
+   PCs on the 12 December single-shot image had no signed list and were asked to enrol). It is never asked to enrol.
+   When a company is found but not taken, the new version is not marked good while it shows the enrolment page, so
+   it goes back to the version before unless it is enrolled there (`thinclient-stick good`).
 6. **Where the enrolment is kept:** where the node's state is kept: in the vault (sealed to the PC); on a stick made
    before the vault, on TC_DATA; on a weak PC (P227), which keeps no vault, in memory only, so it enrols again at
    every start (it is approved at every start too).
@@ -595,7 +599,7 @@ any company. Each device learns its company once, at its first start:
    and update address stand in only while the signed settings leave them empty.
 
 The enrolment page's refusals (`tcenrol.REFUSALS`): `code-format`, `code-typo`, `server`, `unreachable`, `not-found`,
-`too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`. The guide lists each
+`not-settings-server` (the address redirects, for example to an ERP's sign-in page, or answers with a page), `too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`. The guide lists each
 with what the person sees, and the SOP "Enrolling a company's thin clients" the steps.
 
 ## Work and Personal (P236, owner, 13 December 2026)

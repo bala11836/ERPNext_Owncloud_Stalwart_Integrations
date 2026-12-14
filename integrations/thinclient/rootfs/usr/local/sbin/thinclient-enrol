@@ -25,6 +25,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcenrol  # noqa: E402
@@ -37,6 +38,7 @@ BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 TAILNET = os.environ.get('THINCLIENT_TAILNET', '/usr/local/sbin/thinclient-tailnet')
 VERIFY_SLOT = os.environ.get('THINCLIENT_VERIFY_SLOT', '/usr/local/lib/thinclient/tc-verify-slot')
+VERIFY_RESULT = os.environ.get('THINCLIENT_VERIFY_RESULT', '/run/thinclient-verify')   # this start's own image check
 PAGES = os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages')
 READER = os.environ.get('THINCLIENT_QR_READER', '/usr/bin/ZXingReader')
 # Test images only: the files of an old system that name its settings (a test image keeps its own beside them).
@@ -45,6 +47,14 @@ PORT = int(os.environ.get('THINCLIENT_ENROL_PORT', '8769'))   # its own port: 87
 FLAG = os.path.join(RUN, 'enrol-needed')
 MARKER = 'enrol-needed.js'        # the start page's sign (as thinclient-wifi's wifi-needed.js)
 HINT = 'enrol-hint.json'          # on TC_DATA: the last server typed, to fill the field in again (not trusted)
+EARLIER_HINT = 'enrol-hint-earlier.json'   # in RUN: the settings server the earlier system named (not trusted)
+NOT_MIGRATED = 'earlier-company-not-taken'   # in RUN: the earlier system named a company that was not taken; a trial
+                                             # then waits for the enrolment before it is marked good (thinclient-stick)
+# tc-verify-slot's exit codes that let the earlier system's company be taken (P235 fix, 14 December 2026): exactly the
+# ones this device's own start accepts for a slot it starts (0031-thinclient-verify). A release stick or a desktop
+# installed from one starts only a verified slot; any other device also starts a slot without a signed list
+# ("unverified", 10 or 11), so its company is taken from such a slot too. Every "refused" stays refused.
+TAKEN_CHECKS = {True: (0,), False: (0, 10, 11)}
 FETCH_TIMEOUT = 20
 SCAN_MAX = 3 * 1024 * 1024        # one camera frame as PNG or JPEG
 DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}
@@ -163,11 +173,33 @@ def other_slot():
         yield (folder, image) if os.path.isfile(image) else (None, None)
 
 
+def release_device():
+    """True when this start's own image check found the stick (or the desktop) marked a release stick (P221)."""
+    try:
+        with open(VERIFY_RESULT, encoding='utf-8') as handle:
+            return any(line.strip() == 'release=1' for line in handle)
+    except OSError:
+        return False
+
+
+def keep_earlier_hint(data):
+    """The earlier system's settings server, to fill in the enrolment page when its company is not taken. Only a hint:
+    the code the person types still has to match the key that server's bundle is signed with."""
+    try:
+        url = urlsplit(json.loads(data.decode('utf-8'))['settings_url'])
+        server = tcenrol.normalise_server(url.hostname + (f':{url.port}' if url.port else ''))
+        with open(os.path.join(RUN, EARLIER_HINT), 'w', encoding='utf-8') as handle:
+            json.dump({'server': server}, handle)
+    except (OSError, ValueError, KeyError, TypeError, tcenrol.EnrolError):
+        pass
+
+
 def migrate(base):
     """A device updated from a system built for its company: that system (the other slot) names the settings address
-    and key it trusted. Taken only when that system checks out against our signed list (tc-verify-slot, the check
-    every start makes), and kept as this device's enrolment. Returns True when it was."""
+    and key it trusted. Taken only when that system passes the check this device's own start makes before it starts a
+    slot (tc-verify-slot; TAKEN_CHECKS), and kept as this device's enrolment. Returns True when it was."""
     files = [p for p in MIGRATE_FILES.split(':') if p] or [tcenrol.SOURCE_FILE, tcenrol.KEYRING_FILE]
+    release = release_device()
     try:
         with other_slot() as (folder, image):
             if not folder:
@@ -176,16 +208,19 @@ def migrate(base):
                 found = tcenrol.from_old_system(system, *files[:2])
             if not found:
                 return False
-            check = run([VERIFY_SLOT, 'check', folder, image], timeout=900)
+            check = run([VERIFY_SLOT, 'check', folder, image] + (['release'] if release else []), timeout=900)
             result = check.stdout.decode(errors='replace').strip()
-            if check.returncode != 0:
+            if check.returncode not in TAKEN_CHECKS[release]:
                 log('the earlier system names a company, but it is not taken: ' + result)
+                keep_earlier_hint(found[0])
+                with open(os.path.join(RUN, NOT_MIGRATED), 'w', encoding='utf-8') as handle:
+                    handle.write(result + '\n')
                 return False
     except (OSError, subprocess.SubprocessError) as exc:
         log(f'the earlier system could not be read ({exc})')
         return False
     data, code, logo = found
-    tcenrol.store(base, data, None, code, '', 'migrated', logo, now())
+    tcenrol.store(base, data, None, code, '', 'migrated', logo, now(), checked=result)
     log(f'enrolment taken from the earlier system ({result}); code {code}')
     return True
 
@@ -231,7 +266,8 @@ def cmd_status():
     if not universal():
         print('built for one company')
     elif info:
-        print(f"enrolled: {info.get('name') or 'company'} ({info.get('source')}), code {info.get('code')}")
+        checked = f", earlier system {info['checked']}" if info.get('checked') else ''
+        print(f"enrolled: {info.get('name') or 'company'} ({info.get('source')}{checked}), code {info.get('code')}")
     else:
         print('not enrolled')
     return 0
@@ -239,11 +275,24 @@ def cmd_status():
 
 # ---------- the enrolment ----------
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is not followed: the bundle is served where the settings are, and a server that sends the PC
+    elsewhere (a sign-in page in front of an ERP, say) is not the company's settings server."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
 def fetch(url, limit):
     try:
-        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as answer:
+        with OPENER.open(url, timeout=FETCH_TIMEOUT) as answer:
             blob = answer.read(limit + 1)
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise tcenrol.EnrolError('not-settings-server', f'it sends the PC elsewhere, {exc.code}') from None
         raise tcenrol.EnrolError('not-found' if exc.code in (403, 404, 410) else 'unreachable', str(exc.code)) from None
     except (OSError, ValueError) as exc:
         raise tcenrol.EnrolError('unreachable', type(exc).__name__) from None
@@ -261,6 +310,8 @@ def enrol(server, code):
         raise tcenrol.EnrolError('enrolled')
     url = tcenrol.bundle_url(server)
     data = fetch(url, tcenrol.BUNDLE_MAX)
+    if not data.lstrip().startswith(b'{'):
+        raise tcenrol.EnrolError('not-settings-server', 'it answers with a page, not an enrolment')
     signature = fetch(url + '.sig', 64 * 1024)
     bundle = tcenrol.verify(data, signature, code, workdir())
     logo = None
@@ -305,11 +356,16 @@ def keep_hint(server):
 
 
 def hint():
-    got = read_json(os.path.join(DATA, HINT), {}) if mounted(DATA) else {}
-    try:
-        return tcenrol.normalise_server(got.get('server', '')) if isinstance(got, dict) else ''
-    except tcenrol.EnrolError:
-        return ''
+    """The server to fill in: the one this device last enrolled with, else the settings server the earlier system
+    named (its company was not taken), else none."""
+    for got in (read_json(os.path.join(DATA, HINT), {}) if mounted(DATA) else {},
+                read_json(os.path.join(RUN, EARLIER_HINT), {})):
+        try:
+            if isinstance(got, dict) and got.get('server'):
+                return tcenrol.normalise_server(got['server'])
+        except tcenrol.EnrolError:
+            pass
+    return ''
 
 
 def after_enrolment():
@@ -317,6 +373,8 @@ def after_enrolment():
     private network then asks for an administrator's approval (thinclient-tailnet)."""
     show_page(False)
     run(['systemctl', 'restart', 'thinclient-settings-watch.service'])
+    # A trial held back from the good mark while it had no company (thinclient-stick good) is marked good now.
+    run(['systemctl', 'start', '--no-block', 'thinclient-stick-good.service'])
 
 
 def scan(image):

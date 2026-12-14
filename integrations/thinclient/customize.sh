@@ -185,7 +185,7 @@ if [ "$TC_DROP_WIFI_FIRMWARE" = yes ]; then
 fi
 
 echo "== start-up image (live-boot)"
-# Its file times are the kernel package's own time, not the build's or the commit's (P238): mkinitramfs sets every
+# Its file times are the kernel package's own time, not the build's or the commit's (P240): mkinitramfs sets every
 # newer file time to SOURCE_DATE_EPOCH and sorts, so two builds with the same packages and files make the same
 # initrd.img, and a delta update copies it from the running slot instead of fetching 40 MB again.
 initrd_epoch=$(stat -c %Y "$root"/boot/vmlinuz-* | sort -n | tail -1)

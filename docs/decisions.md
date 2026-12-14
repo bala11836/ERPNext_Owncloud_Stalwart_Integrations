@@ -8367,7 +8367,8 @@ check themselves in keep their existing workflows.
     unallocated room after its last partition (`sgdisk -e`, then `sgdisk -n` with exact sectors); with no room it logs
     "install drive skipped" and goes on. Nothing here can change how a stick starts. Images before P218 ignore the new
     entry; a desktop does not fetch it.
-  - **The stick's install mode:** the stick's menu is hidden (a one-second wait; Shift or Esc shows it). It offers
+  - **The stick's install mode:** the stick's menu is hidden (a one-second wait; Shift or Esc shows it; since P249,
+    14 December 2026, Space too). It offers
     "Install on this PC" and "Remove from this PC" after the thin client, never as the default. They start the good
     slot's signed system with `tc_mode=install|remove` and `systemd.unit=thinclient-install.target`: only the basic
     system and `thinclient-install` run on the text screen; the vault, the private network, the support screen and
@@ -8397,9 +8398,11 @@ check themselves in keep their existing workflows.
     for Windows Boot Manager and other loaders (`shimx64.efi`, else `grubx64.efi`, else `systemd-bootx64.efi` in
     `\EFI\<name>\`), leaving out our own boot files, the fallback `\EFI\BOOT` copy and a stick's partitions. Debian's
     Microsoft-signed shim and grub stay the loader. The wait and the default line are new signed settings,
-    `boot_menu.seconds` (5, 1 to 30) and `boot_menu.default` (`thinclient` or `other`), written by the thin client into
+    ~~`boot_menu.seconds` (5, 1 to 30)~~ and `boot_menu.default` (`thinclient` or `other`), written by the thin client into
     its `grubenv`; while an update's trial is pending the thin client stays the default. Left out of the signed file at
-    their defaults, so older images still take the file.
+    their defaults, so older images still take the file. **Replaced on 14 December 2026 by P249** (the menu shown for 5
+    seconds at each start, tried in the virtual PC on 11 December 2026): `boot_menu.seconds` is 0 to 30 with 0, hidden
+    until Space is held, as its default; see "Space opens the menu on every PC" below.
   - **One download:** `desktop_in_container.sh` is removed; `build_stick.sh` runs `build_desktop.sh` itself and prints
     the bundle's fingerprint for the release record. `build_desktop.sh` stays as the internal step.
 - **Why:** one thing to build, publish, carry and keep current; any stick at hand sets up a PC, with or without a system
@@ -9468,3 +9471,65 @@ check themselves in keep their existing workflows.
   `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
   `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
   (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.
+
+### Thin client: Space opens the menu on every PC, the installed menu is hidden, no extra systemd-boot lines (P249, 14 December 2026)
+
+- **Owner (14 December 2026):** "yes", for the next update, to: Space opens the boot menu on every PC; the installed
+  (office desktop) menu hidden by default; systemd-boot's "EFI Default Loader" and "Reboot Into Firmware Interface"
+  lines removed while Windows stays listed.
+- **Replaces:** the installed menu shown for 5 seconds at each start (P218, entry of 10 December 2026, tried in the
+  virtual PC on 11 December 2026: `boot_menu.seconds` 5, 1 to 30), and on BIOS PCs Shift or Esc as the only keys.
+- **Decision:**
+  - **Space on every PC.** systemd-boot (UEFI) already showed its hidden menu on any key. GRUB (an old BIOS PC's stick,
+    a desktop that stayed on GRUB) shows its hidden menu only on Esc, F4 or Shift; any other key starts the line whose
+    hotkey it is. So GRUB's first line, the default, is now a submenu with Space as its hotkey that holds the whole
+    menu: started by the wait, GRUB gives it a wait of 0 and it starts its own first line, the thin client, with no
+    message; Space opens it; Shift and Esc still show the top menu, which has the same lines (its first opens the
+    submenu). A submenu sees only exported variables, so the menu exports what its lines read. `sleep --interruptible`
+    and `keystatus` were set aside: both see only Esc, F4 and the Shift, Ctrl and Alt keys.
+  - **The installed menu is hidden by default.** `boot_menu.seconds` is 0 to 30 and its default is 0; the build's
+    `--menu-seconds` too. At 0 systemd-boot waits 0 seconds and GRUB a hidden second (as the stick); 1 to 30 show the
+    menu as before. The default line stays the thin client.
+  - **Older images still take the signed file.** Images before P249 check `boot_menu.seconds` from 1 to 30, and one
+    value out of range refuses the whole file. The signing tool now leaves each `boot_menu` key out of the file while
+    it holds its default (only the non-default keys are written; older images fill the rest from their own
+    defaults), so 0 never reaches them and they keep their 5 seconds until they are updated. The desktop's `grubenv`
+    gets `menu_wait` (0 to 30, read by the new GRUB menu) and `menu_seconds` written as at least 1, for a GRUB menu
+    from before P249 still kept as a boot-file set's way back: it reads only `menu_seconds` and at 0 would start at
+    once with no key that shows it.
+  - **No "EFI Default Loader", no "Reboot Into Firmware Interface".** `loader.conf` says `auto-entries no` and
+    `auto-firmware no`. systemd-boot 257 (Debian 13) has no switch for its Windows line alone: `auto-entries` turns
+    Windows, the EFI shell and the fallback copy (`\EFI\BOOT\BOOTX64.EFI`, on a desktop Windows' own copy) on or off
+    together. So Windows is our own line, `tc-ow-windows` ("Windows", `efi /EFI/Microsoft/Boot/bootmgfw.efi`, the
+    Boot Manager systemd-boot's own line started, without BitLocker's reboot path, which was off). The thin client
+    writes it with the other systems' lines when the EFI partition holds Windows Boot Manager; the installers write
+    it from the bundle (`efi/esp-entries/`), so a PC shows it before the thin client's first start; systemd-boot
+    leaves out a line whose program is not there. With `boot_menu.default` `other` systemd-boot's default is `tc-o*`,
+    our other systems' lines, Windows first (it was `auto-windows`).
+- **Costs and limits:** a GRUB desktop now waits a hidden second at each start. On GRUB, Shift or Esc show a top menu
+  whose first line opens the submenu: one more Enter for the thin client from there. Windows' line is titled
+  "Windows", not the name in Windows' boot data that systemd-boot read. A desktop's menu shows its new defaults only
+  after its first start of a P249 version (the update's boot files and settings).
+- **Where:** `integrations/thinclient/templates/stick-grub.cfg`, `templates/desktop-grub.cfg`,
+  `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `rootfs/usr/local/sbin/thinclient-stick` (`menu_settings`,
+  `menu_state`, `sd_conf`), `rootfs/usr/local/lib/thinclient/tcsettings.py`, `thinclient.py`, `build_desktop.sh`,
+  `build_stick.sh`, `windows/install-thinclient.ps1`, `linux/install-thinclient.sh`; tests
+  `tests/test_thinclient_install.py`, `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_desktop.py`; guide
+  `docs/guides/thin-clients.md`, the module README, SOPs `docs/sop/thin-client-image.md` and
+  `docs/sop/thin-client-erase-and-install.md`. AI-assisted by Claude Code.
+
+### Thin client: two leftovers of the 14 December release, the stick build and `status` (P250, 14 December 2026)
+
+- **Owner (14 December 2026):** "yes", for the next update.
+- **Decision:**
+  - **A release stick carries exactly what the signed list names.** `build_stick.sh --signed-list` writes
+    `install.tar` and `boot.tar` again; it now compares them, and the three system files, with the list
+    (`stick_manifest.py --check`: the version, size and SHA-256 of each; the list must name `install.tar` and
+    `boot.tar`, and the piece index when it names one) and stops before anything is written to the stick when one
+    differs ("SIGNED LIST MISMATCH: ..."). The release of 14 December 2026 checked this with a separate script.
+  - **`thinclient-stick status` never stops with a traceback.** It stopped when TC_EFI could not be mounted read-only:
+    a partition mounted already (an update or a menu refresh writing to it at that moment) cannot be mounted a second
+    time with other read-only flags. A read-only look now uses the partition where it is mounted already, and a boot
+    state that still cannot be read is one line ("boot state: not read (TC_EFI: ...)") while the rest is printed.
+- **Where:** `integrations/thinclient/stick_manifest.py`, `build_stick.sh`, `rootfs/usr/local/sbin/thinclient-stick`
+  (`status`, `mounted`, `mount_point`); tests `tests/test_thinclient_install.py`. AI-assisted by Claude Code.

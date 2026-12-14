@@ -224,7 +224,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `start_screen.grid` | `60` | `flip`: how many lines, 4 to 120; `tiles`: tiles per side, 4 to 24 (in the file). |
 | `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |
 | `start_screen.repeat` | `alternate` | `alternate`: the start screen stays until the next page, and the lines go over the logo again, the other way each time (left to right, right to left, ...); `once`: the logo comes together once and stays (P207; in the file, left out at the default so older images still take it). |
-| `boot_menu.seconds` | `5` | 1 to 30 (P218, in the signed file): how long an office desktop's boot menu waits before it starts the default line. The thin client writes it into its TC_DATA's `grubenv` (`menu_seconds`) at the next start or as soon as the settings change; the menu reads it at the following start. Without it, the build's `--menu-seconds` (5). Left out of the signed file at its default, so older images still take the file; images built before P218 refuse a file that carries it, so set it only once every thin client runs a P218 image. |
+| `boot_menu.seconds` | `0` | 0 to 30 (P218, in the signed file; P249, 14 December 2026: 0 allowed and the default, replacing 5 and 1 to 30): how long an office desktop's boot menu waits before it starts the default line. 0: the menu stays hidden and holding Space (Shift or Esc too where GRUB is the menu) while the PC starts shows it. The thin client writes it into its TC_DATA's `grubenv` (`menu_wait`; `menu_seconds`, at least 1, for a GRUB menu from before P249) and into systemd-boot's `loader.conf` at the next start or as soon as the settings change; the menu reads it at the following start. Without it, the build's `--menu-seconds` (0). Each key is left out of the signed file at its default, so older images still take the file: images before P249 allow 1 to 30 and would refuse a file with 0, so they never get it and keep their own 5; images built before P218 refuse a file that carries the group, so set a non-default value only once every thin client runs a P218 image. |
 | `boot_menu.default` | `thinclient` | `thinclient` or `other` (P218, in the signed file): which line of an office desktop's menu starts when nobody chooses. `other` is the first other system the menu found (Windows when the PC has it). While an update's trial is pending the thin client stays the default, so the new version is tried. A stick has no visible menu and ignores both. |
 | `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk and the tiles show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (owner, 10 December 2026): the income tax, GST and e-way bill portals with their subdomains. Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval, by an over-the-air settings update. |
 | `web.idle_minutes` | `15` | 5 to 240: no key or mouse input in the Web window for this long ends the Web session: the Web browser stops, the Desk comes to the front and has `web.save_seconds` to save the downloads, then everything is wiped (in the file). |
@@ -268,7 +268,9 @@ state changes (`tcsdboot.py`); a stick keeps each slot's kernel on TC_EFI (`EFI/
 them on TC_DATA, which is FAT32 with the XBOOTLDR type. A stick or desktop on grub moves by an update, with grub kept as
 a menu line until systemd-boot has started the PC once; where systemd-boot does not start, grub goes back by itself
 (`sdboot` in the state file: `on`, `trial`, `failed`, `unsupported`). Every kernel line says which loader started it
-(`tc_loader=sdboot`, `grub-efi`, `grub-pc`). The hidden menu opens with Space (Shift on BIOS PCs). Register
+(`tc_loader=sdboot`, `grub-efi`, `grub-pc`). The hidden menu opens with Space on every PC (P249; Shift or Esc too
+where GRUB is the menu: GRUB's first line is a submenu on Space that holds the whole menu). systemd-boot's own lines
+are off (P249: no "EFI Default Loader", no "Reboot Into Firmware Interface"); Windows is our own line. Register
 THINCLIENT-13. `qemu_stick_test.sh` starts the stick
 in a virtual PC with Secure Boot on. Every image has Wi-Fi (`wifi`, on by default).
 
@@ -279,7 +281,7 @@ protection beyond that is the passkey on the person's phone and the stick's cust
 
 **Old BIOS PCs and the image check (P221, owner, 11 December 2026).** Every stick also carries GRUB's BIOS loader
 (partition 7 `TC_BIOS`, in the gap before partition 1), so a BIOS (MBR) PC with USB first in its boot order starts
-it too, with the same menu, slots and updates; its Shift menu adds "This PC's own system". Such a PC runs from the
+it too, with the same menu, slots and updates; its hidden menu (Space, Shift or Esc) adds "This PC's own system". Such a PC runs from the
 stick (no install onto MBR disks), without Secure Boot, and without a TPM 2.0 its vault is bound to its hardware IDs
 (the support report's `start:` and `vault lock:` lines). Every start checks the slot it starts: each slot keeps the
 signed list its update was checked against (`latest.json` and `latest.json.sig`); `build_stick.sh --signed-list DIR`
@@ -342,7 +344,7 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   each written beside the old file and renamed over it, shim last, the old ones kept in `prev/`; else only the menu
   moves on. A stick or desktop from before P222 has its first run move its menu into `current/` and put the loader in
   its place. New sticks have 2.5 GiB slots (`--slot-mb`, 1024 to 3072; the image must stay within 7300 MiB).
-- **Install mode:** the stick's menu is hidden; holding Space (P223; Shift or Esc on a BIOS PC) while the stick starts shows it, with
+- **Install mode:** the stick's menu is hidden; holding Space (P223; on a BIOS PC too since P249, where Shift or Esc also work) while the stick starts shows it, with
   "Erase this PC and install the thin client only" (P233, `tc_mode=erase`, see `thinclient-erase-install`), "Install on
   this PC", "Remove from this PC" and (P226) "Make a new stick" after the thin client (never the default;
   "Make a new stick" is also a line in an office desktop's menu, with `tc_mode=makestick`, see `thinclient-make-stick`). Both start the good slot's
@@ -377,8 +379,9 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   partition with an `\EFI` folder for Windows Boot Manager and for other systems' loaders (`shimx64.efi`, else
   `grubx64.efi`, else `systemd-bootx64.efi` in `\EFI\<name>\`) and adds a line for each, leaving out our own boot
   files, the firmware's fallback copy (`\EFI\BOOT`) and a stick's partitions. The wait and the default line are the
-  signed settings `boot_menu.seconds` and `boot_menu.default` (above). Debian's Microsoft-signed shim and grub stay the
-  loader (Secure Boot on); Limine and rEFInd were set aside because they are not Microsoft-signed.
+  signed settings `boot_menu.seconds` and `boot_menu.default` (above; since P249 the menu is hidden by default and
+  Space shows it). Debian's Microsoft-signed shim and grub stay the loader (Secure Boot on); Limine and rEFInd were set
+  aside because they are not Microsoft-signed.
 
 ## The private network and the support screen (P194, owner, 7 December 2026)
 
@@ -426,7 +429,7 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   writes the new system into the idle slot, replaces the boot files and the menu (now with the partition's ID), and
   makes the new version the trial; the vault, so the approval, the saved Wi-Fi and the settings are kept. A PC set up
   before the slots counts as slot A. Updates need room for two versions (about 1.5 GB of the default 2 GB). Setting:
-  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. **A Linux PC**
+  `--menu-seconds` (default 0, hidden until Space is held; 0 to 30; P249), how long the menu waits before the thin client starts. **A Linux PC**
   (owner, 7 December 2026): the bundle also carries `linux/install-thinclient.sh` and `linux/uninstall-thinclient.sh`
   (run as root from the bundle folder; `--dry-run` shows every step and changes nothing). They mirror the Windows
   scripts (the SHA256SUMS check and `--sums-sha256`, the staged record `/var/lib/thinclient/install.json`, the undo on

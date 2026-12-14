@@ -125,6 +125,12 @@ function Sd-Entry($slot, $uuid, $v, $title) {
   $t
 }
 function Write-Text($path, $text) { [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), [Text.Encoding]::ASCII) }
+# P249: systemd-boot's own lines are off (no "EFI Default Loader", no "Reboot Into Firmware Interface"), so Windows is
+# our own line on the EFI partition (\loader\entries\tc-ow-windows.conf). A bundle from before P249 has none.
+function Write-EspEntries($espRoot) {
+  Get-ChildItem (Join-Path $here 'efi\esp-entries') -Filter 'tc-*.conf' -File -ErrorAction SilentlyContinue |
+    ForEach-Object { Write-Text "$espRoot\loader\entries\$($_.Name)" ([IO.File]::ReadAllText($_.FullName)) }
+}
 # P223: TC_DATA as a basic data partition while we write to it ($to = $basicType), XBOOTLDR again after ($xbootldrType)
 function Set-TcDataType($r, $to) {
   $p = Get-Partition -DiskNumber $r.disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
@@ -389,6 +395,7 @@ if ($upgrade) {
       Write-Text "$d\loader\entries\$goodName" (Sd-Entry $good $uuid $boot["version_$($good.ToLower())"] '')
       Write-Text "$d\loader\entries\tc-z2-trial-$idle+2-0.conf" (Sd-Entry $idle $uuid $version "$bootName (new version)")
       Write-Text "$esp\loader\loader.conf" ([IO.File]::ReadAllText((Join-Path $here 'efi\loader.conf')))
+      Write-EspEntries "$esp"   # P249
       if ($moving) {
         New-Item -ItemType Directory -Force "$esp\EFI\thinclient\grub" | Out-Null
         Copy-Item "$esp\EFI\thinclient\grubx64.efi" "$esp\EFI\thinclient\grub\grubx64.efi" -Force
@@ -548,6 +555,7 @@ try {
     }
     New-Item -ItemType Directory -Force "$e\EFI\thinclient", "$e\EFI\debian", "$e\loader\entries" | Out-Null
     Write-Text "$e\loader\loader.conf" ([IO.File]::ReadAllText((Join-Path $here 'efi\loader.conf')))   # P223
+    Write-EspEntries "$e"   # P249
     Copy-Item (Join-Path $here 'efi\shimx64.efi'), (Join-Path $here 'efi\mmx64.efi'), (Join-Path $here 'efi\grubx64.efi') "$e\EFI\thinclient\"
     Write-Menu "$e\EFI\debian\grub.cfg" $uuid
     Save-EspRecord $e ([pscustomobject]@{ stage = 'done'; version = $version; partition_offset = $rec.partition_offset

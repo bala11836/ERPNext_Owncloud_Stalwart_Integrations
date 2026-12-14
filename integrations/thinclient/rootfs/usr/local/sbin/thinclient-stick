@@ -6,13 +6,15 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             minute after the kiosk is up)
   thinclient-stick update   fetch a newer system from the update address, check it, write it into the idle slot and
                             make it the next start's trial (grub falls back to the good slot after two failed tries)
-  thinclient-stick status   print the slot we are running and grub's state
+  thinclient-stick status   print the slot we are running and grub's state (P250: a boot state that cannot be read
+                            is reported as such, the rest is still printed)
   thinclient-stick install  (a stick) bring the TC_INSTALL drive up to the good slot's version (P218): its install
                             bundle (install.tar, kept in the slot with the update) and the slot's system files; on a
                             stick made before P218, first add TC_INSTALL as partition 6 when there is room after the
                             last partition (else it is logged and skipped: such a stick is rewritten once)
   thinclient-stick menu     (a desktop) write the boot menu's wait and default line from the signed settings
-                            (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218)
+                            (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218;
+                            P249: a wait of 0, the default, keeps the menu hidden until Space, Shift or Esc is held)
   thinclient-stick boot     (a stick or a desktop) take the good slot's boot files (shim, grub, the menu) when they
                             are newer: the menu is tried at the next starts and falls back by itself; shim and grub
                             only when this PC's firmware would start them (P222)
@@ -103,7 +105,8 @@ INSTALL_MAX = 64 * 1024 * 1024       # the install bundle without its system fil
 BASIC_DATA = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 MENU_CONF = os.environ.get('THINCLIENT_MENU_CONF', '/etc/thinclient/boot-menu.json')
-MENU_DEFAULTS = {'seconds': 5, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu']
+MENU_DEFAULTS = {'seconds': 0, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu'] (P249: 0, hidden)
+MENU_SECONDS = (0, 30)                                     # as tcsettings.LIMITS['menu_seconds']
 LIST_NAMES = ('latest.json', 'latest.json.sig')   # P221: the signed list kept in each slot
 RELEASE_MARK = 'release-stick'   # P221 (owner, 12 December 2026): a slot without a signed list is refused on such a stick
 PARTIAL = '.download.json'   # P225: in the idle slot, what a broken-off update was fetching (version and checksums)
@@ -164,6 +167,20 @@ def write_state(path, state):
         os.fsync(handle.fileno())
 
 
+def mount_point(device, mounts='/proc/self/mounts'):
+    """Where a partition is mounted already ('' when it is not): the first line of the mount table for its device."""
+    want = os.path.realpath(device)
+    try:
+        with open(mounts, encoding='utf-8', errors='replace') as handle:
+            for line in handle:
+                fields = line.split()
+                if len(fields) >= 2 and fields[0].startswith('/dev/') and os.path.realpath(fields[0]) == want:
+                    return fields[1].replace('\\040', ' ')
+    except OSError:
+        pass
+    return ''
+
+
 @contextlib.contextmanager
 def mounted(label, rw=True):
     if label == 'TC_DATA':
@@ -176,6 +193,14 @@ def mounted(label, rw=True):
         device = f'/dev/disk/by-label/{label}'
     if not os.path.exists(device):
         raise RuntimeError(f'the stick partition {label} is not there')
+    if not rw:
+        # P250: a partition that is mounted already (an update or a menu refresh writing to it at this moment) cannot be
+        # mounted a second time read-only (the kernel refuses another mount of it with other read-only flags): read it
+        # where it is. "thinclient-stick status" stopped with a traceback there.
+        where = mount_point(device)
+        if where:
+            yield where
+            return
     with tempfile.TemporaryDirectory() as folder:
         opts = ('rw' if rw else 'ro') + ',nosuid,nodev,noexec'
         subprocess.run(['mount', '-o', opts, device, folder], check=True, capture_output=True)
@@ -836,16 +861,27 @@ def menu_settings():
             conf = json.load(handle)
     except (OSError, ValueError):
         return dict(MENU_DEFAULTS)
+    if not isinstance(conf, dict):
+        return dict(MENU_DEFAULTS)
     seconds, default = conf.get('seconds'), conf.get('default')
-    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 1 <= seconds <= 30:
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not MENU_SECONDS[0] <= seconds <= MENU_SECONDS[1]:
         seconds = MENU_DEFAULTS['seconds']
     if default not in ('thinclient', 'other'):
         default = MENU_DEFAULTS['default']
     return {'seconds': seconds, 'default': default}
 
 
+def menu_state(wanted):
+    """grubenv's menu keys for the signed boot_menu. menu_wait (P249) is the wait the menu reads, 0 to 30 (0: hidden
+    until Space, Shift or Esc is held). menu_seconds stays for a menu from before P249 (still the menu of a boot-file
+    set kept as the way back): it reads only menu_seconds and would start at once at 0, with no key that shows it, so
+    it gets 1 second there."""
+    return {'menu_wait': str(wanted['seconds']), 'menu_seconds': str(max(1, wanted['seconds'])),
+            'menu_default': wanted['default']}
+
+
 def menu():
-    """Write menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
+    """Write menu_wait, menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
     if not desktop() or not my_slot():
         return 0
     wanted = menu_settings()
@@ -853,7 +889,7 @@ def menu():
         path = state_path(data)
         state = read_state(path)
         new = dict(state)
-        new.update(menu_seconds=str(wanted['seconds']), menu_default=wanted['default'])
+        new.update(menu_state(wanted))
         if new != state:
             new.setdefault('slot', my_slot())
             write_state(path, new)
@@ -1894,7 +1930,7 @@ def sd_conf(state, kind):
     wanted = menu_settings()
     default = tcsdboot.DEFAULT
     if wanted['default'] == 'other' and not state.get('trial') and not state.get('boot_trial'):
-        default = 'auto-windows'
+        default = tcsdboot.OTHER_DEFAULT   # P249: our own lines (Windows first); systemd-boot's own lines are off
     return tcsdboot.loader_conf(wanted['seconds'], default)
 
 
@@ -2022,6 +2058,14 @@ def sd_good():
         sd_sync()
 
 
+def why(error):
+    """One line for a failure: a mount's own message rather than the command line."""
+    if isinstance(error, subprocess.CalledProcessError):
+        text = error.stderr.decode('utf-8', 'replace') if isinstance(error.stderr, bytes) else (error.stderr or '')
+        return (text.strip().splitlines() or [f'exit {error.returncode}'])[-1]
+    return str(error) or type(error).__name__
+
+
 def fetched_line(slot):
     """P240: how the running slot's update was fetched (update-fetched.json), for the support report."""
     try:
@@ -2042,8 +2086,11 @@ def status():
     print('not started from a stick or a desktop slot' if not slot else
           f"running {'desktop' if desktop() else 'stick'} slot {slot}")
     if slot:
-        with mounted(state_label(), rw=False) as efi:
-            print(read_state(state_path(efi)))
+        try:
+            with mounted(state_label(), rw=False) as efi:
+                print(read_state(state_path(efi)))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:   # P250: never a traceback
+            print(f'boot state: not read ({state_label()}: {why(error)})')
         print(f"started by {loader_running() or 'a menu from before P223'}")
         check = verify_result()
         print('image check at start: ' + (f"{check.get('result', '')} ({check.get('seconds', '?')} s)" if check

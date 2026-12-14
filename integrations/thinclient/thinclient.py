@@ -133,10 +133,11 @@ DEFAULTS = {
         # again and again, the other way each time. 'alternate' (left to right, right to left, ...) or 'once'.
         'repeat': 'alternate',
     },
-    # P218: the office desktop's boot menu (in the signed file; see tcsettings): how long it waits (1 to 30 seconds)
-    # and which line starts when nobody chooses ('thinclient', or 'other': the first other system found).
+    # P218: the office desktop's boot menu (in the signed file; see tcsettings): how long it waits (0 to 30 seconds;
+    # P249: 0, the default, keeps it hidden until Space is held) and which line starts when nobody chooses
+    # ('thinclient', or 'other': the first other system found).
     'boot_menu': {
-        'seconds': 5,
+        'seconds': 0,
         'default': 'thinclient',
     },
     'boot': {
@@ -666,9 +667,15 @@ def leave_out_defaults(out):
     # The same for the support report's interval (10 December 2026): only when it is not the default.
     if out['support'].get('report_minutes') == tcsettings.DEFAULTS['support']['report_minutes']:
         out['support'] = {k: v for k, v in out['support'].items() if k != 'report_minutes'}
-    # The desktop's boot menu (P218, 10 December 2026): only when it is not the default.
-    if out.get('boot_menu') == tcsettings.DEFAULTS['boot_menu']:
-        del out['boot_menu']
+    # The desktop's boot menu (P218, 10 December 2026): only the keys that are not at their defaults, and no group at
+    # all while both hold them. P249 (14 December 2026): the wait's default is 0, which images from before P249 refuse
+    # (their range is 1 to 30, and a refused value refuses the whole file); left out, they keep their own default.
+    if 'boot_menu' in out:
+        menu = {k: v for k, v in out['boot_menu'].items() if v != tcsettings.DEFAULTS['boot_menu'][k]}
+        if menu:
+            out['boot_menu'] = menu
+        else:
+            del out['boot_menu']
     # The Web app (P219, 10 December 2026): only the keys that are not at their defaults, and no group at all while
     # every key holds its default (no sites: the Web app is off), so images built before it still take the file.
     if 'web' in out:

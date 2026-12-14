@@ -263,6 +263,8 @@ upgrade_setup() {
     sd_entry "$idle" "$uuid" "$version" "$(sed -n 's/^title //p' "$bundle/efi/entries/tc-z1-good-A.conf") (new version)" \
       > "$tc_mnt/loader/entries/tc-z2-trial-$idle+2-0.conf"
     cp "$bundle/efi/loader.conf" "$esp_mnt/loader/loader.conf"
+    # P249: Windows' line (systemd-boot's own lines are off); a bundle from before P249 has none
+    for f in "$bundle"/efi/esp-entries/tc-*.conf; do if [ -f "$f" ]; then cp "$f" "$esp_mnt/loader/entries/"; fi; done
     if [ "$moving" = yes ]; then
       mkdir -p "$esp_mnt/EFI/thinclient/grub"
       cp "$esp_mnt/EFI/thinclient/grubx64.efi" "$esp_mnt/EFI/thinclient/grub/grubx64.efi"
@@ -606,6 +608,8 @@ run cp "$bundle/efi/shimx64.efi" "$bundle/efi/mmx64.efi" "$bundle/efi/grubx64.ef
 run cp "$menu" "$esp_mnt/EFI/debian/grub.cfg"
 run mkdir -p "$esp_mnt/loader/entries"
 run cp "$bundle/efi/loader.conf" "$esp_mnt/loader/loader.conf"   # P223: systemd-boot's wait and default
+# P249: Windows' line (systemd-boot's own lines are off); a bundle from before P249 has none
+for f in "$bundle"/efi/esp-entries/tc-*.conf; do if [ -f "$f" ]; then run cp "$f" "$esp_mnt/loader/entries/"; fi; done
 if [ "$dry" = 1 ]; then say '[dry-run] the menu (grub.cfg) would be:'; sed 's/^/    /' "$menu"; fi
 rm -f "$menu"; menu=''
 run sync

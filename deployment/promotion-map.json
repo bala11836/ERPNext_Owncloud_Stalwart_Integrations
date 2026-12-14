@@ -57,6 +57,13 @@
       "restart": ["editor (it saves open documents first; up to five minutes)"]
     },
     {
+      "name": "Office editor plugins (P253)",
+      "paths": ["integrations/onlyoffice/plugins/**"],
+      "stacks": ["editor"],
+      "steps": ["render the editor stack: the plugin folder mount is refreshed in place (no editor restart; the editor lists the folder whenever a file is opened)", "people reopen their spreadsheets to load the new plugin version"],
+      "restart": []
+    },
+    {
       "name": "Mail",
       "paths": ["integrations/mail/**", "deployment/stacks/mail.compose.json", "tools/prepare_mail.py"],
       "stacks": ["mail"],

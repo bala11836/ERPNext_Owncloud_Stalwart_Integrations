@@ -231,13 +231,15 @@ def log(user, doctype, name, what, reason):
 def own(employee, user):
     """HR's own record under any account (`work_from_home.same_human`: the linked user, or a record matched by mail or
     mobile), so an unlinked or second record of HR's own is refused too."""
+    # OWNER-AGENT: should a mobile match alone count as one's own record?
     from erpnext_drive_integrations.custom_hr import work_from_home
     return bool(user and employee and work_from_home.same_human(user, employee))
 
 
 def not_own(employee, user):
     if own(employee, user):
-        stop(Invalid('This is your own record. Use My HR for your own.', 'own_record'), frappe.PermissionError)
+        stop(Invalid('This is your own record, or the record shares your mobile or mail. Another HR person can do this.',
+                     'own_record'), frappe.PermissionError)
 
 
 PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip covers them), so they are not changed '
@@ -247,6 +249,7 @@ PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip 
 def payroll_done(employee, first, last=None):
     """A submitted Salary Slip of the employee covers a day from [first] to [last] (money: fail closed)."""
     # OWNER-AGENT: may HR change days after payroll (and how is the pay put right)? Until the owner answers: refused.
+    # OWNER-AGENT: should a draft Salary Slip also block? Today only a submitted one does.
     return bool(frappe.db.exists('Salary Slip', {'employee': employee, 'docstatus': 1,
                                                  'start_date': ['<=', str(last or first)], 'end_date': ['>=', str(first)]}))
 

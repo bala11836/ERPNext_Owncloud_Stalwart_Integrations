@@ -1196,7 +1196,7 @@ Refusals (417 unless said otherwise), with `code`:
 | Code | Why |
 |---|---|
 | `not_allowed` (403) | not HR; or Frappe HR's permission refused the save (its sentence) |
-| `own_record` (403) | the employee is the HR person's own |
+| `own_record` (403) | the employee is the HR person's own, or the record shares their mobile or mail; another HR person can do it |
 | `not_found` (404) | no such employee (or not active), leave request or attendance day |
 | `field_managed` (403) | a field worker: attendance comes from the site's marking (Attendance exceptions) |
 | `attendance_exists` | the day has an attendance record already (`attendance_record`) |
@@ -2573,6 +2573,11 @@ names another document or field than the table says.
 | `onboarding.amendment.approve` | KYC Amendment | `modified` | `modified` (the Desk form sends it) |
 | `notifications.approvals.decide` | the named document | `modified` | `version` as the approvals list gives it |
 | `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
+| `custom_hr.hr_writes.leave_apply` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
+| `custom_hr.hr_writes.attendance_mark` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
+| `custom_hr.hr_writes.leave_cancel` | Leave Application | `modified` | `modified` (as the leave list gives it) |
+| `custom_hr.hr_writes.attendance_correct` | Attendance | `modified` | `modified` (as the attendance list gives it) |
+| `custom_hr.hr_writes.contact_save` | Employee | `modified` | `modified` (as `hr_employee_contact` gives it) |
 
 No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face
 lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay.

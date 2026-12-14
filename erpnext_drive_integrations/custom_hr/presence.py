@@ -516,8 +516,9 @@ def decides(doctype, name, field=None, protective=False):
     """The document this request decides, for the late-resend check (`stale_check`), set by the call before its guard.
     Kept apart from the guard's own document, which also routes a computer's request to the phone (P183). `field`: the
     document's field whose value the call's list hands out as `version` (fifth review, 4), else `revision` or
-    `modified`. `protective`: a call that only takes access away (an Undo) is never stale, so a late automatic resend
-    of it always goes through (fifth review, Q; the signature, its one use and the resend window still apply)."""
+    `modified`. `protective`: a call that only takes access away (an Undo), or a create that overwrites nothing (HR's
+    leave request and marked day, custom_hr/hr_writes.py), is never stale, so a late automatic resend of it always goes
+    through (fifth review, Q; the signature, its one use and the resend window still apply)."""
     _set_local(DECIDES_LOCAL, (doctype, name, field, protective))
 
 

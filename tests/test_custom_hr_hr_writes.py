@@ -376,6 +376,19 @@ class Calls(unittest.TestCase):
         self.site.docs[('Salary Slip', 'SS-1')].update(start_date='2026-11-01', end_date='2026-11-30')
         self.assertEqual(self.w.attendance_mark('EMP-1', '2026-12-14', 'Present', 'Came in')['status'], 'Present')
 
+    def test_a_correction_saved_with_another_status_is_refused(self):
+        self.site.put(doctype='Attendance', name='ATT-1', employee='EMP-1', attendance_date='2026-12-03', status='Present', docstatus=1)
+        self.site.turn_status = 'Half Day'
+        self.assertEqual(self.refused(self.w.attendance_correct, 'ATT-1', 'Absent', '2026-12-10 10:00:00', 'Was away'), 'status_changed')
+
+    def test_a_draft_slip_or_one_ending_the_day_before_does_not_block(self):
+        self.site.put(doctype='Salary Slip', name='SS-2', employee='EMP-1', docstatus=0, start_date='2026-12-01', end_date='2026-12-31')
+        self.site.put(doctype='Salary Slip', name='SS-3', employee='EMP-1', docstatus=1, start_date='2026-11-20', end_date='2026-12-19')
+        self.assertTrue(self.w.leave_apply('EMP-1', self.LEAVE, 'Asked at the office')['name'])  # the leave starts 20 Dec
+        self.assertEqual(self.refused(self.w.leave_apply, 'EMP-1',
+                                      '{"leave_type": "Casual Leave", "from_date": "2026-12-19", "to_date": "2026-12-19"}',
+                                      'Asked at the office'), 'payroll_done')
+
     def test_a_day_is_corrected_by_cancel_and_amend_only_when_unchanged(self):
         self.site.put(doctype='Attendance', name='ATT-1', employee='EMP-1', attendance_date='2026-12-03', status='Present', docstatus=1)
         self.assertEqual(self.refused(self.w.attendance_correct, 'ATT-1', 'Absent', '2026-12-09 10:00:00', 'Was away'), 'changed')

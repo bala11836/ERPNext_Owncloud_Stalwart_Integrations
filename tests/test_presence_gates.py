@@ -831,7 +831,7 @@ class WhereItIsChecked(unittest.TestCase):
     CALLS = {
         'custom_hr/service.py': {'submit_entry': 'submit', 'verify_entry': 'verify', 'hr_confirm': 'approve',
                                  'review_many': 'approve', 'review_entry': 'approve'},
-        'custom_hr/attendance_exception.py': {'review': 'approve', 'record_day': 'approve'},  # batch S-D (R18)
+        'custom_hr/attendance_exception.py': {'review': 'approve', 'record_day': 'approve'},  # P243 (R18)
         'custom_hr/face_service.py': {'confirm_registration': 'approve'},
         'custom_hr/face_queue.py': {'resolve': 'verify', 'reject': 'verify'},
         'custom_hr/teams.py': {'decide': 'approve'},

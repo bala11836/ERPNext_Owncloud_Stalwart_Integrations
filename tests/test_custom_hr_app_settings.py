@@ -154,7 +154,7 @@ class FaceApprovalAndSignOut(unittest.TestCase):
 
 
 class RecordDayOnPhone(unittest.TestCase):
-    # Batch S-D (R18): HR records an exception's worked day on the key phone only when the owner says yes (turning it
+    # P243 (R18): HR records an exception's worked day on the key phone only when the owner says yes (turning it
     # on reverses the owner's rule of 1 December 2026, so it is the owner's, not the admin's).
     def test_no_by_default_sent_to_the_phone_and_the_owners(self):
         setting = a.BY_KEY['exception_record_day_on_phone']

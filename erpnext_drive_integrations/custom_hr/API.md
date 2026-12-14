@@ -1105,12 +1105,12 @@ photograph itself through `entry_photo`); `null` for a supervisor review or a re
 `capture_details` for a rejected face capture: `state`, `shift`, `captured_at`, `captured_offline`, `decision`,
 `note`, `suggested_employee`, `remarks`, `source`, `phone_how`, `server_score`, `reason`, `has_photo` (the
 photograph itself through `attendance_exception_photo`, for a person whose `can_review` is true); `null`
-otherwise. And `can_record_day` (batch S-D): this person may call `attendance_exception_record_day` now. An unknown
+otherwise. And `can_record_day` (P243): this person may call `attendance_exception_record_day` now. An unknown
 name: 404, code `not_found`.
 
 ### `attendance_exception_photo` (GET)
 
-(Batch S-D, R17.) Takes `name` (the exception). Streams the photograph of the **rejected face capture** the exception
+(P243, R17.) Takes `name` (the exception). Streams the photograph of the **rejected face capture** the exception
 names, as `face_queue_photo` does (JPEG, PNG or WebP by its first bytes; inline, `Cache-Control: no-store, private`,
 `Pragma: no-cache`, `X-Content-Type-Options: nosniff`; never a file address or a signed link; the app keeps it in
 memory only). Only on the key phone (`phone_only`), for a person who may review this exception (its `can_review`: for
@@ -1124,11 +1124,11 @@ missing from the log if the server or Redis's cache stops before the queue is fl
 
 ### `attendance_exception_record_day` (POST)
 
-(Batch S-D, R18.) HR records the worked day of a rejection's exception from the key phone, while the admin setting
-`exception_record_day_on_phone` is `yes` (`no` by default, an owner-only setting; then `record_day_off` and HR
+(P243, R18.) HR records the worked day of a rejection's exception from the key phone, while the owner-only
+setting `exception_record_day_on_phone` is `yes` (`no` by default; then `record_day_off` and HR
 records the day in its own Attendance screen as before). A rejected **face capture's** exception is refused
 (`not_allowed`): its worker is only the server's suggestion and no field records that HR confirmed it (OWNER-AGENT). Takes `name`, `reason` (why the day is recorded after the rejection, at most 500
-characters), `revision` (the exception's revision the person opened), `request_id`, and either `status` (`Present` or
+characters), `revision` (the exception's revision the person opened; required, `version_needed`), `request_id`, and either `status` (`Present` or
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
 only to the site's HR Exec or the HR Head while the rejection's exception is open), or `attendance_record` to link
@@ -1148,6 +1148,8 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 | `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
+| `version_needed` | no `revision` sent |
+| `status_or_record` | both `status` and `attendance_record` sent: one or the other |
 | `already_linked` | the exception already has its attendance record |
 | `attendance_exists` | that employee and date already have an Attendance that is not cancelled; its name is beside the code as `attendance_record` and its state as `attendance_docstatus` (1 submitted: the app can offer to link it; 0 a draft: it is submitted in HR's Attendance screen first, then linked) |
 | `attendance_not_submitted` | the Attendance to link is a draft; only a submitted one is linked |
@@ -1168,7 +1170,7 @@ characters). A value that is not sent keeps what is there; an empty one clears i
 **A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
 for the employee and date of an open rejection exception), and links it here. This call creates no attendance. The
-record must be for the same employee and date as the rejected entry and not cancelled. (Since batch S-D, HR may also
+record must be for the same employee and date as the rejected entry and not cancelled. (Since P243, HR may also
 record it from the key phone, `attendance_exception_record_day`, while the owner allows it.) Without
 `state`, an `Open` exception moves to `Under review` and any other keeps its state.
 

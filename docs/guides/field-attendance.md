@@ -144,7 +144,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   photo is not a file in the ERP's file list: it is kept apart under a random name and deleted with the capture.
 - **A rejected day is not counted**; HR records a corrected day in HR's own screen while the exception is open
   (owner, 1 December 2026). From the key phone too, only while the owner's setting `exception_record_day_on_phone` is
-  yes (no by default; batch S-D). A rejected face capture's photo opens on the exception page for its reviewer while
+  yes (no by default; P243). A rejected face capture's photo opens on the exception page for its reviewer while
   the exception is open.
 - **The approval screen** (owner, 1 December 2026): team setup, team change, a project manager's away check-in, the
   supervisor review, and (2 December 2026) the no-location review; project manager, HR Head or either; never "none", never one's own, every change logged

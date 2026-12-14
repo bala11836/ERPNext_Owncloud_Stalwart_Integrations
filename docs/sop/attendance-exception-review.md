@@ -73,7 +73,7 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
      (employee, the same date, status, and the reason in its remarks), while the exception is still open; a project
      manager never records it. The project manager then links it on the exception (**Attendance recorded by HR**)
      and writes **Why it was recorded** (at most 500 characters). The system checks that it is the same employee and
-     date and not cancelled; it never creates attendance itself. **On the phone** (batch S-D, only while the owner's
+     date and not cancelled; it never creates attendance itself. **On the phone** (P243, only while the owner's
      setting `exception_record_day_on_phone` is yes; no by default): the HR Exec or HR Head may instead record the
      day (Present or Half Day) or link one already recorded on the exception page in the app, with the reason, on the
      key phone; it is linked at once and the project manager still reviews and closes.

@@ -19,7 +19,7 @@ service, P108, when it is on) and the admin's alert inbox carries it (P72). The 
 (daily) reminds them of an exception still open after the days the admin set. `listing`, `read` and `review` are
 the phone app's calls (custom_hr/api.py); the Desk form keeps the same rules through the doctype's controller
 (`desk_review`). A rejection's review may link the HR Attendance that HR recorded itself (`attendance_record`, with
-a `correction_reason`). Batch S-D (R17, R18): `capture_photo` streams a rejected face capture's photo to whoever may
+a `correction_reason`). P243 (R17, R18): `capture_photo` streams a rejected face capture's photo to whoever may
 review its open exception; `record_day` lets HR record (or link) that day's Attendance from the key phone, as the
 signed-in person under Frappe HR's own rules, only while the owner-only setting `exception_record_day_on_phone` is
 yes (no by default). Nothing else here creates attendance.
@@ -486,7 +486,7 @@ def review(name, cause=None, action_taken=None, state=None, revision=None, atten
             'reviewed_at': str(doc.reviewed_at), 'revision': doc.revision}
 
 
-# ---------- on the phone: a rejected capture's photo, HR's worked day (batch S-D, R17 and R18) ----------
+# ---------- on the phone: a rejected capture's photo, HR's worked day (P243, R17 and R18) ----------
 
 PHOTO_METHOD = 'attendance_exception_photo'
 RECORD_DAY = 'exception_record_day_on_phone'
@@ -556,7 +556,8 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     with `attendance_record`, one HR already recorded. Either is linked to the exception with the `reason` under the
     same rules as a review (`checked_correction`); the exception's state stays for the project manager's review. Written
     in the Activity Log. Refusals: record_day_off, not_allowed, changed, already_linked, status_unknown,
-    attendance_exists (with `attendance_record` and `attendance_docstatus` beside it), attendance_not_submitted, correction_reason_needed,
+    attendance_exists (with `attendance_record` and `attendance_docstatus` beside it), attendance_not_submitted,
+    version_needed, status_or_record, correction_reason_needed,
     correction_reason_too_long and the link's codes."""
     if not record_day_on():
         service.stop('Recording the worked day on the phone is switched off. Record it in HR\'s Attendance screen.',
@@ -571,7 +572,9 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     doc.attendance_record = frappe.db.get_value(DOCTYPE, name, 'attendance_record', for_update=True)
     if not may_see(doc, user) or not _may_record(doc, user):
         service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
-    if revision not in (None, '') and str(revision).strip() != str(doc.revision):
+    if revision in (None, ''):   # a new call: no older app sends it without the revision
+        service.stop('Open the exception again before recording the day.', 'version_needed')
+    if str(revision).strip() != str(doc.revision):
         service.stop('This exception changed after you opened it. Refresh before saving.', 'changed',
                      frappe.TimestampMismatchError)
     if doc.get('attendance_record'):
@@ -581,6 +584,8 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
         service.stop('Say why the attendance was recorded after the rejection.', 'correction_reason_needed')
     if len(reason) > rules.CORRECTION_LIMIT:
         service.stop('Keep the correction reason under 500 characters.', 'correction_reason_too_long')
+    if status and str(attendance_record or '').strip():
+        service.stop('Either record the day or link a record, not both.', 'status_or_record')
     if not str(attendance_record or '').strip():
         if status not in DAY_STATUSES:
             service.stop('Choose Present or Half Day.', 'status_unknown')
@@ -610,13 +615,11 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True
     doc.save(ignore_permissions=True)
-    try:
-        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{DAY_ACTIVITY}: {doc.name}'[:140],
-                        'content': f'Attendance {record} linked by {user}: {reason}'[:2000], 'operation': '',
-                        'status': 'Success', 'user': user, 'reference_doctype': DOCTYPE,
-                        'reference_name': doc.name}).insert(ignore_permissions=True)
-    except Exception:  # noqa: BLE001 - the record never stops the link; the error log keeps that it failed
-        frappe.log_error(title=f'{DAY_ACTIVITY} not recorded')
+    # A signed act that changes pay: no Activity Log, no record (the whole request rolls back).
+    frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{DAY_ACTIVITY}: {doc.name}'[:140],
+                    'content': f'Attendance {record} linked by {user}: {reason}'[:2000], 'operation': '',
+                    'status': 'Success', 'user': user, 'reference_doctype': DOCTYPE,
+                    'reference_name': doc.name}).insert(ignore_permissions=True)
     return {'name': doc.name, 'attendance_record': record, 'correction_reason': reason, 'state': doc.state,
             'revision': doc.revision}
 

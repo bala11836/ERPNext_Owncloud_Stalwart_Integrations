@@ -4,7 +4,7 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind an owner switch (batch S-D, #225, 13 December 2026)
+### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind an owner switch (P243, batch S-D, #225, 13 December 2026)
 
 - **Decision (needs 4 and 5 of our post on #225; the phone app's gap list R17, R18):**
   - **The photo of a rejected face capture** whose attendance exception is open is streamed by a new GET call
@@ -15,7 +15,9 @@ discussion that led to a decision is not repeated here.
     `nosniff`, inline, never a file address; counted under the face queue's admin setting `queue_photo_per_hour`
     (Frappe counts this call apart); every view in the Access Log through Frappe's deferred insert (`make_access_log`
     as the viewer, in the request, as P232): a failure to queue it means no photo; a view can be missing if the server
-    or Redis's cache stops before the flush. A rejected entry's photo stays with `entry_photo`.
+    or Redis's cache stops before the flush. A rejected entry's photo stays with `entry_photo`. It has no
+    `face_approve_on_phone` gate: with that setting at no, a project manager does not see a waiting capture's photo
+    but does once it is rejected and has an exception; the reviewer is the same and every view is logged.
   - **HR records the worked day from the phone** with `attendance_exception_record_day`, a signed decision
     (`approve`, key phone, `revision`, `request_id`, reason, Activity Log): a new HR Attendance (Present or Half Day)
     inserted and submitted as the signed-in person, so Frappe HR's own permissions and Attendance rules and our
@@ -43,7 +45,7 @@ discussion that led to a decision is not repeated here.
   for the retention days; recording the day by HR's own Attendance rules as the signed-in person adds no new right,
   and the switch keeps the owner's 1 December decision in force until the owner changes it.
 - **Where:** [field attendance](guides/field-attendance.md) (exceptions); [device and presence](guides/device-and-presence.md)
-  (signed decisions); `erpnext_drive_integrations/custom_hr/attendance_exception.py` (`capture_photo`, `record_day`,
+  (signed decisions); the SOP [attendance exception review](sop/attendance-exception-review.md); `erpnext_drive_integrations/custom_hr/attendance_exception.py` (`capture_photo`, `record_day`,
   `may_record_day`), `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype, API.md and the
   module README; tests `tests/test_custom_hr_exception.py`, `tests/test_presence_gates.py`,
   `tests/test_custom_hr_app_settings.py`. AI-assisted by Claude Code.

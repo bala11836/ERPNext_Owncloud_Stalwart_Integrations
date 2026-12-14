@@ -880,7 +880,7 @@ class AttendanceAfterRejection(Base):
         self.assertLess(guard.index('allows_hr_attendance('), guard.index('frappe.throw('))
 
     def test_nothing_creates_attendance(self):
-        # Batch S-D: every call in the module that names Attendance (as an argument, or as a record's doctype) only
+        # P243: every call in the module that names Attendance (as an argument, or as a record's doctype) only
         # reads it, except one get_doc in `record_day`, behind the owner's switch, inserted and submitted as the
         # signed-in person (never past permissions).
         import ast
@@ -935,7 +935,7 @@ class AttendanceAfterRejection(Base):
 
 
 class RecordDay(Base):
-    """Batch S-D (R18): HR records the exception's worked day from the key phone, only while the admin switch is on, as
+    """P243 (R18): HR records the exception's worked day from the key phone, only while the admin switch is on, as
     the signed-in person; or links one already recorded. These fail if the switch is ignored, if a project manager or
     someone outside HR may do it, if a refused call leaves an Attendance or a link, or if no Activity Log is written."""
 
@@ -989,7 +989,7 @@ class RecordDay(Base):
         f.session.user = 'hrx@x'
 
     def record(self, status='Present', reason='The site log shows the worker on duty', **kw):
-        return self.m.exc.record_day(self.name, status, reason, kw.get('revision'), kw.get('attendance_record'))
+        return self.m.exc.record_day(self.name, status, reason, kw.get('revision', 1), kw.get('attendance_record'))
 
     def test_hr_records_the_day_and_it_is_linked(self):
         answer = self.record(revision=1)
@@ -1057,12 +1057,13 @@ class RecordDay(Base):
     def test_refusals_keep_nothing(self):
         cases = ((dict(status='Absent'), 'status_unknown'), (dict(reason='  '), 'correction_reason_needed'),
                  (dict(reason='x' * 501), 'correction_reason_too_long'), (dict(revision=7), 'changed'),
-                 (dict(status=None, attendance_record='ATT-9'), 'attendance_not_found'))
+                 (dict(status=None, attendance_record='ATT-9'), 'attendance_not_found'),
+                 (dict(revision=None), 'version_needed'), (dict(attendance_record='ATT-1'), 'status_or_record'))
         for kw, code in cases:
             self.assertEqual(self.code(lambda: self.record(**kw)), code, kw)
         self.assertEqual((self.made, self.exceptions[self.name].get('attendance_record')), ([], None))
         self.record()
-        self.assertEqual(self.code(self.record), 'already_linked', 'read again under the lock')
+        self.assertEqual(self.code(lambda: self.record(revision=2)), 'already_linked', 'read again under the lock')
         self.exceptions[self.name]['state'] = 'Closed'
         self.exceptions[self.name]['attendance_record'] = None
         self.assertEqual(self.code(self.record), 'not_allowed', 'a closed exception allows nothing more')
@@ -1077,7 +1078,7 @@ class RecordDay(Base):
 
 
 class CapturePhoto(Base):
-    """Batch S-D (R17): a rejected face capture's photo, for whoever may review its open exception, on the key phone;
+    """P243 (R17): a rejected face capture's photo, for whoever may review its open exception, on the key phone;
     never cached, every view in the Access Log; nothing once the exception is closed."""
 
     JPEG = b'\xff\xd8\xff\xe0' + b'jpeg'

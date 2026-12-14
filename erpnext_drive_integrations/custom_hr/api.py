@@ -353,7 +353,7 @@ def attendance_exception_review(name, cause=None, action_taken=None, state=None,
 @frappe.whitelist(methods=['GET'])
 @face_settings.limited('queue_photo_per_hour', methods=('GET',))
 def attendance_exception_photo(name):
-    """R17 (batch S-D): the rejected face capture's photo of an open exception, streamed to someone who may review it,
+    """R17 (P243): the rejected face capture's photo of an open exception, streamed to someone who may review it,
     on the key phone. Refusals: phone_only, not_allowed, no_photo, limit_reached."""
     return attendance_exception.capture_photo(name)
 
@@ -361,8 +361,8 @@ def attendance_exception_photo(name):
 @frappe.whitelist(methods=['POST'])
 def attendance_exception_record_day(name, status=None, reason=None, revision=None, attendance_record=None,
                                     request_id=None):
-    """R18 (batch S-D): HR records (or links) the exception's worked day from the key phone, while the admin setting
-    `exception_record_day_on_phone` is yes. Kept once per `request_id`."""
+    """R18 (P243): HR records (or links) the exception's worked day from the key phone, while the owner-only
+    setting `exception_record_day_on_phone` is yes. Kept once per `request_id`."""
     return request_log.once('attendance_exception_record_day', request_id,
                             lambda: attendance_exception.record_day(name, status, reason, revision, attendance_record),
                             content=dict(name=name, status=status, reason=reason, revision=revision,

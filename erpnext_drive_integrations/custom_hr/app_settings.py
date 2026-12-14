@@ -131,7 +131,7 @@ SETTINGS = (
     Setting('face_approve_on_phone', 'no', 'yes_no', 'The project manager may approve a face capture on the key phone',
             'while no, a face capture can only be rejected (approvals happen only on the key phone): the server '
             'refuses every approval from any device, a computer included (approve_off); a rejection always works'),
-    # Batch S-D (R18): HR records an exception's worked day from the key phone (attendance_exception.record_day).
+    # P243 (R18): HR records an exception's worked day from the key phone (attendance_exception.record_day).
     # OWNER-AGENT: off by default and the owner's (owner, 1 December 2026: HR records attendance in its own Attendance
     # screen; turning this on reverses that rule).
     Setting('exception_record_day_on_phone', 'no', 'yes_no', 'HR may record an exception\'s worked day on the key phone',

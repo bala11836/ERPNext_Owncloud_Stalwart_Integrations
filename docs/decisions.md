@@ -37,6 +37,9 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
   `team`), `custom_hr/API.md` ("The person's own leave", `my_attendance`, `team`), the custom_hr README,
   `docs/guides/phone-app.md`, register entry HRMS-8; tests in `tests/test_custom_hr_leave.py`; the contract
   fingerprint renewed. AI-assisted by Claude Code.
+- **Owner, 14 December 2026 (#359):** "Approvers on the computer screens: yes, people pick only their approvers on
+  record on the computer screens too; a separate item later, does not hold this PR." So the Desk's looser approver
+  choice above is temporary: the same rule comes to the computer screens as its own item.
 - **To check on the test ERP:** an Employee with no approver or HR role withdraws an Open request (`discard` with
   level-0 write only) and it shows `Cancelled`; Frappe HR v16's `on_discard` sets `Cancelled` (else the call answers
   `leave_refused`); a withdrawal racing the approver's submit is refused (the record is read locked); with no approver

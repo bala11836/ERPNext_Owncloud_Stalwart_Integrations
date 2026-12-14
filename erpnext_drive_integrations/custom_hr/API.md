@@ -2658,7 +2658,7 @@ app sign-in (as `send_token_issue`). A signature counts once: a resend after a l
 |---|---|
 | `key` | a single-use join key, tagged `tag:phone`, given once; the server keeps only its id (Activity Log `private-network: phone key <id>`) |
 | `control_url` | the control server's address for the node, `https://name[:port]`, no path |
-| `server_address` | this server's address on the private network, `100.x.y.z:port` inside 100.64.0.0/10; the app sends the server's own name there, so TLS still checks that name |
+| `server_address` | this server's address on the private network, `100.x.y.z:443` inside 100.64.0.0/10 (port 443 only); the app sends the server's own name there, so TLS still checks that name |
 | `expires_in` | seconds the key stays valid: `private_network_key_minutes` (owner, default 10, 1 to 60) times 60, never past the phone sign-in's own end |
 
 **Refusals** (the code beside the sentence; the app then works as before and tries again later):

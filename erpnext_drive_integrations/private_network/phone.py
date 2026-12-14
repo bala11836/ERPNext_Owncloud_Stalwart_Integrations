@@ -1,9 +1,10 @@
-"""Phones join the private network (P241, built ahead and off, waiting for the owner's decisions): the key phone's
-one-time join key, `custom_hr.api.pn_join`.
+"""Phones join the private network (P241, built ahead and merged off; the owner decides the switch-on date): the key
+phone's one-time join key, `custom_hr.api.pn_join`.
 
 The phone app carries its own node (a userspace node inside the app, no VPN). After the person signed in and unlocked
 the app, it asks once for a join key and joins the control server with it; later starts reuse the kept node and need
-no key. Built ahead of the owner's answers (#225, 3a to 3h and B71), so it is **off** until the owner switches it on:
+no key. Built ahead (#225, 3a to 3h and B71; the owner's answers of 14 December 2026 on #360: keys only from a narrow
+key service on the Headscale host, phones reach the ERP only), so it is **off** until the owner switches it on:
 the Phone App Settings switch `private_network` (B71, default no), the phones' values in the site config
 (`cloud_private_network.phones`, absent by default) and the narrow key service next to the control server (P234's
 approval service, `cloud_thinclient_approval`) must all be set. The join key is made only by that service
@@ -40,8 +41,8 @@ NEW = 'new'  # the record's id until the control server has made the key
 REMOVED = 'private-network: phone nodes removed'
 JOB = 'erpnext_drive_integrations.private_network.phone.remove_nodes_job'
 MIN_SECONDS = 60  # a key shorter than this is useless: the sign-in ends first (`sign_in_ending`)
-# OWNER-AGENT: 3c (#225), TO SETTLE BEFORE SWITCHING ON - who mints the key. Built (review of #360, blocking 2) so that
-# only the narrow service makes it, as P234 does for thin clients (integrations/headscale/thinclient_approval.py holds
+# 3c (#225), decided by the owner on 14 December 2026: only a narrow key service on the Headscale host mints the key,
+# never the ERP with the admin key. Built so that only that service makes it, as P234 does for thin clients (integrations/headscale/thinclient_approval.py holds
 # the control server's API key; the ERP holds only the service's token). The service's side of `/phone-key` (a
 # single-use, ephemeral `tag:phone` key for at most 60 minutes, its id in the answer) and `/phone-key-expire` is not
 # built yet: until it is, the service refuses and `pn_join` answers `control_unavailable`. Node removal

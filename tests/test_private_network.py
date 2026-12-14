@@ -95,7 +95,8 @@ class PhoneSettings(unittest.TestCase):
                        {'control_url': 'https://vpn.example.com:x'}, {'control_url': 'https://vpn.example.com:'},
                        {'server_address': '10.0.0.5:443'}, {'server_address': '100.100.0.1'},
                        {'server_address': '100.128.0.1:443'}, {'server_address': '100.100.0.1:0'},
-                       {'server_address': '100.100.0.1:70000'}, {'server_address': 'vpn:443'}):
+                       {'server_address': '100.100.0.1:70000'}, {'server_address': 'vpn:443'},
+                       {'server_address': '100.100.0.1:8443'}):  # P241: the ERP's 443 only, as the policy
             with self.assertRaises(rules.SettingsError, msg=change):
                 rules.phones(dict(PHONES, **change))
         with self.assertRaises(rules.SettingsError):

@@ -180,9 +180,10 @@ an administrator and check the list. 4. Put the key's renewal date in the operat
 
 ## 8. Phones join (P241; built ahead, off)
 
-**State:** a proposal, built ahead and off, waiting for the owner's decisions (#225: 3a to 3h, B71). Nothing changes
-for anyone until the owner decides and every item of the switch-on list below is done. Only the narrow key service on
-the control server's host makes a phone's key: without it configured phones never join, whatever else is set.
+**State:** decided by the owner on 14 December 2026 ("yes, go to all, as recommended"): built ahead and merged off;
+the owner decides the switch-on date. Nothing changes for anyone until then and until every item of the switch-on
+list below is done. Only the narrow key service on the control server's host makes a phone's key, never the ERP with
+the admin key: without the service configured phones never join, whatever else is set. Phones reach the ERP only.
 
 **Workflow.**
 1. The operator puts the phones' values in the ERP's site config (deployment profile), beside the Devices page's
@@ -206,7 +207,8 @@ the control server's host makes a phone's key: without it configured phones neve
 
 **Logic.**
 - Single-use, ephemeral, `tag:phone`, short-lived keys (6 December 2026, "Keys are single-use, expiring and tagged");
-  the policy lets `tag:phone` reach only `tag:server:443`. A key never lasts past the phone sign-in's own end.
+  the policy lets `tag:phone` reach only `tag:erp:443`, the ERP (owner, 14 December 2026), and
+  `phones.server_address` is held to port 443. A key never lasts past the phone sign-in's own end.
 - Only the key phone's own app sign-in, with the phone key's signature over the request, gets a key: a copied sign-in
   token alone gets none. A suspended key gets none.
 - The day's limit is an atomic per-person, per-day counter in the cache (every ask counts), so calls at once cannot
@@ -230,18 +232,16 @@ started from `send_token.end` (`NODES_GO`). Settings:
 | `private_network_key_minutes` | Phone App Settings | 10 | 1 to 60 | owner |
 | `private_network_joins_per_day` | Phone App Settings | 6 | 1 to 48 | admin |
 | `phones.control_url` | site config `cloud_private_network` | absent | a plain https address, port 1 to 65535 or none | operator |
-| `phones.server_address` | site config `cloud_private_network` | absent | `100.x.y.z:port` inside 100.64.0.0/10 | operator |
+| `phones.server_address` | site config `cloud_private_network` | absent | `100.x.y.z:443` inside 100.64.0.0/10 (the ERP; port 443 only) | operator |
 | the key service (`url`, `token`) | site config `cloud_thinclient_approval` (P234) | absent | https, or http on a private address; a token of 32+ characters | operator |
 
 Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_check_unavailable`, `key_suspended`,
 `private_network_not_allowed`, `sign_in_ending`, `too_many_joins`, `control_unavailable`, `send_only`
 (`custom_hr/API.md`, `pn_join`).
 
-**Switch-on list (all before the switch goes on; the owner's answers are marked `OWNER-AGENT` in the code).**
-1. **3c, who makes the keys (the owner decides; recommended: the narrow service).** This recommended answer is built
-   in code; if the owner chooses the ERP with the admin key instead, ERP-side key making must be added back. Built so
-   that only the narrow
-   service next to the control server makes a phone's key, as P234 does for thin clients
+**Switch-on list (all before the switch goes on; the open technical points are marked `OWNER-AGENT` in the code).**
+1. **3c, who makes the keys (owner, 14 December 2026: only a narrow key service on the Headscale host, never the ERP
+   with the admin key).** Built in code so that only the narrow service next to the control server makes a phone's key, as P234 does for thin clients
    (`integrations/headscale/thinclient_approval.py`: its own secret, the ERP's addresses only, a daily ceiling); the
    ERP never uses the control server's admin key for it. To build in that service: `POST /phone-key`
    (`{"tag": "tag:phone", "seconds": n, "ephemeral": true}`: a single-use key, only `tag:phone`, at most 60 minutes,
@@ -261,9 +261,9 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
 4. **The key in a log line (code built):** `headscale._call` errors carry only the HTTP status, the key service's
    errors only its code, and any error between making the key and returning it expires the key and drops it from the
    frame. On the test site, check that the service's error text never holds a key.
-5. **What a phone may reach (a security floor; the owner decides, recommended: only the ERP).** `policy.hujson` lets
-   `tag:phone` reach every `tag:server:443`; narrow it to the ERP's address, and hold `phones.server_address` to that
-   address and :443 (or keep the two in step).
+5. **What a phone may reach (owner, 14 December 2026: the ERP only; built).** `policy.hujson` lets `tag:phone` reach
+   only `tag:erp:443`, and `phones.server_address` is held to :443. At switch-on: give the ERP's node `tag:erp` (beside
+   its `tag:server`), no other node, and set `server_address` to that node's address.
 6. **3a, Headscale 0.29.8 field checks:** `preAuthKey.id` in the create answer and on nodes, the `preauthkey/expire`
    body, and that error text has no key.
 7. 3c/3d: ephemeral phone nodes and the daily limit (agreed: 10-minute single-use keys, 6 joins a day, with Headscale's
@@ -272,7 +272,7 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    certificate pins the app carries; 3f when the public address closes; 3g the background-running page; PN-4 the PC
    tether; B71 the switch.
 
-**Setup checklist.** 1. The owner's decisions and every item above. 2. Own relay on, public relay list empty, on the
+**Setup checklist.** 1. Every item above, and the owner's switch-on date. 2. Own relay on, public relay list empty, on the
 control server. 3. The key service's settings and the phones' values in the site config; deploy. 4. On the test site:
 Headscale's answers (item 6); two `pn_join` at once at the last allowed join (exactly one passes); who may write the
 key-id record; one key phone joins, appears in Devices with its person, and is removed on suspension, deactivation and

@@ -4,24 +4,24 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Proposal: phones join the private network with a single-use key; built ahead and off, waiting for the owner's decisions (P241, #225, 13 December 2026)
+### Phones join the private network with a single-use key from a narrow key service; built ahead, merged off (P241, #225, 14 December 2026)
 
-- **Proposal (the app's developer, MD's direction of 13 December 2026, on #225 3a to 3h and B71): built ahead and
-  off, waiting for the owner's decisions.** Not decided: it counts once the owner accepts it. The server side the
-  phone app's private-network node needs is built ahead, **off**, so that once the owner decides, his agent only
-  works through the switch-on list and switches it on. The key phone's app asks `pn_join` (custom_hr API) once after
-  sign-in and unlock; it answers a single-use, ephemeral join key tagged `tag:phone`, valid for
-  `private_network_key_minutes` (owner, default 10, 1 to 60) and never past the phone sign-in's end, with the control
-  server's address and this server's private address. Later starts reuse the node kept on the phone and need no key.
-- **Only the narrow key service makes a phone's key (review of #360, blocking 2).** The ERP never uses the control
-  server's admin key for it: `pn_join` asks P234's approval service next to the control server
-  (`cloud_thinclient_approval`, `thinclient_approval.Service.phone_key`). Without that service configured, `ready()`
-  is false and `pn_join` answers `private_network_off`, so the owner's switch plus a site config can never start
-  minting with the admin key. The service's two phone calls are not built yet (switch-on item 1); until then it
-  refuses and the phone is told `control_unavailable`. This builds the recommended answer to 3c in code; 3c stays
-  the owner's choice, and if the owner chooses the ERP with the admin key instead, ERP-side key making must be added
-  back. The Devices page's one-time key refuses `tag:phone` (a key made by hand would have no key-id record, so its
-  node would name nobody and never be removed).
+- **Decision (owner, 14 December 2026, on #360: "yes, go to all, as recommended"):** the server side the phone app's
+  private-network node needs is built ahead and merged **off**; the owner decides the switch-on date later. The key
+  phone's app asks `pn_join` (custom_hr API) once after sign-in and unlock; it answers a single-use, ephemeral join key
+  tagged `tag:phone`, valid for `private_network_key_minutes` (owner, default 10, 1 to 60) and never past the phone
+  sign-in's end, with the control server's address and this server's private address. Later starts reuse the node
+  kept on the phone and need no key. Built ahead from the app's developer's proposal (MD's direction of 13 December
+  2026, on #225 3a to 3h and B71).
+- **Who makes the keys (owner, 14 December 2026): only a narrow key service on the Headscale host, as P234 does for
+  thin clients; never the ERP with the full Headscale admin key.** Built: `pn_join` asks P234's approval service
+  (`cloud_thinclient_approval`, `thinclient_approval.Service.phone_key`); without that service configured, `ready()`
+  is false and `pn_join` answers `private_network_off`, so the switch plus a site config can never start minting with
+  the admin key. The service's two phone calls are not built yet (switch-on item 1); until then it refuses and the
+  phone is told `control_unavailable`. The Devices page's one-time key refuses `tag:phone` (a key made by hand would
+  have no key-id record, so its node would name nobody and never be removed).
+- **What phones reach (owner, 14 December 2026): the ERP only, no other server.** `policy.hujson` lets `tag:phone`
+  reach only `tag:erp:443` (only the ERP's node carries `tag:erp`), and `phones.server_address` is held to port 443.
 - **Off until all are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; sent in
   `bootstrap`'s `settings`, as yes only while phones can join), the phones' values in the site config,
   `cloud_private_network.phones` (`control_url`, `server_address`: server details, absent by default), and the key
@@ -43,16 +43,15 @@ discussion that led to a decision is not repeated here.
   delete that fails does not stop the others (the failed ones are logged). Not at the kill switch: it is pressed on
   the key phone, the only phone with a node. An admin removes a lost phone's node in Devices, and the leavers' SOP
   checks that no phone node names the person.
-- **Switch-on list (all before the switch goes on; the guide's section 8 has the details):** 1. who makes the keys
-  (3c; recommended and built on the ERP's side: the narrow service, its `/phone-key`, `/phone-key-expire` and removal
-  by key id still to build, and it caps or expires keys the ERP never acknowledged, such as one made when the ERP
+- **Switch-on list (all before the switch goes on; the guide's section 8 has the details):** 1. the narrow key
+  service's side (its `/phone-key`, `/phone-key-expire` and removal by key id still to build, and it caps or expires keys the ERP never acknowledged, such as one made when the ERP
   timed out; its address is the private network's (tunnel) address or https, so the join key and the service's token
   never cross a plain local network in clear);
   2. the key id to person record as a small system-only doctype outside the log clean-up (key id unique, user,
   created, the key's `createdAt`); 3. a daily sweep of `tag:phone` nodes without a live phone sign-in, with an alert,
   so removal never fails open; 4. never the key in a log line, and any error between making and returning it expires
-  it (built; checked on the test site); 5. phones reach only the ERP's 443 (`policy.hujson` and `server_address` in
-  step; the owner decides); 6. Headscale 0.29.8 field checks (`preAuthKey.id` in the answer and on nodes, the expire
+  it (built; checked on the test site); 5. phones reach only the ERP's 443 (built in `policy.hujson` and
+  `server_address`; at switch-on only the ERP's node gets `tag:erp`); 6. Headscale 0.29.8 field checks (`preAuthKey.id` in the answer and on nodes, the expire
   body, no key in error text); 7. the rest (3a, 3b, 3d, 3e, 3f, 3g, PN-4, B71), marked `OWNER-AGENT` in the code.
 - **Where:** guide [private network](guides/private-network.md), section 8 "Phones join"; SOPs
   `docs/sop/lost-phone-end-all-sessions.md` and `docs/sop/leaver-offboarding.md`; `custom_hr/API.md` (`pn_join`);

@@ -3357,7 +3357,7 @@ read from the trial server that day).
   `{node}`; `POST /api/v1/node/{id}/tags` with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`;
   `DELETE /api/v1/node/{id}`; `GET /api/v1/user`; `POST /api/v1/preauthkey` with `{user (id), reusable, ephemeral,
   expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P241,
-  built ahead and off, waiting for the owner's decisions) also rely on `node.preAuthKey.id` on every node (the person
+  built ahead and merged off; the owner decides the switch-on date) also rely on `node.preAuthKey.id` on every node (the person
   behind a phone node); their keys are made by the narrow key service next to Headscale (`preAuthKey.id` in its
   answer, `POST /api/v1/preauthkey/expire`), never by the ERP.
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's

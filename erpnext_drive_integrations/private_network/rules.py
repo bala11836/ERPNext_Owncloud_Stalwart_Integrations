@@ -96,14 +96,15 @@ def settings(raw, features=None):
 
 
 def server_address(value):
-    """`100.x.y.z:port` inside 100.64.0.0/10: where a joined phone sends the server's name (the app refuses
-    anything else)."""
-    match = re.fullmatch(r'([0-9.]{7,15}):([0-9]{1,5})', value) if isinstance(value, str) else None
+    """`100.x.y.z:443` inside 100.64.0.0/10: the ERP's address on the private network, where a joined phone sends the
+    server's name (the app refuses anything else). Port 443 only, as the policy lets phones reach the ERP only on 443
+    (`tag:erp:443`, P241; owner, 14 December 2026)."""
+    match = re.fullmatch(r'([0-9.]{7,15}):(443)', value) if isinstance(value, str) else None
     try:
         address = ipaddress.IPv4Address(match.group(1)) if match else None
     except ValueError:
         address = None
-    return bool(address and address in PHONE_RANGE and 1 <= int(match.group(2)) <= 65535)
+    return bool(address and address in PHONE_RANGE)
 
 
 def phones(raw):
@@ -129,8 +130,8 @@ def phones(raw):
             parts.netloc.endswith(':') or (port is not None and not 1 <= port <= 65535):
         raise SettingsError('cloud_private_network.phones.control_url must be a plain https address.')
     if not server_address(raw.get('server_address')):
-        raise SettingsError('cloud_private_network.phones.server_address must be 100.x.y.z:port, inside '
-                            '100.64.0.0/10.')
+        raise SettingsError('cloud_private_network.phones.server_address must be 100.x.y.z:443, inside '
+                            '100.64.0.0/10 (the ERP on the private network).')
     return {'control_url': f'https://{parts.hostname}' + (f':{port}' if port else ''),
             'server_address': raw['server_address']}
 

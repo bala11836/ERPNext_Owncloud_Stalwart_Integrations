@@ -29,7 +29,7 @@ Development is assisted by AI agents (Claude Code).
   that change something also call the presence guard of an HR approval (the key phone, a check-in today), and refuse the built-in `Administrator`
   account in a web request (`_settings_for_a_change`), which the guard would skip as system work.
 - `desk.py`: the Desk menu entry, only for administrators on sites with the settings.
-- `phone.py` (P241, built ahead and off, waiting for the owner's decisions): the key phone's single-use join key, made
+- `phone.py` (P241, built ahead and merged off; the owner decides the switch-on date): the key phone's single-use join key, made
   only by the narrow key service (`thinclient_approval.Service.phone_key`, never with the API key below), the call `custom_hr.api.pn_join`
   (signed by the phone key, as a decision); `people`, which names the person each phone node in the list was made for
   (`person` in `devices`); and the removal of a person's phone nodes at a suspension, a deactivation or a new phone key
@@ -83,7 +83,7 @@ Site settings (`site_config.json`, written by the deployment profile), never in 
 | `tags` | the four policy tags | 1 to 12 tags like `tag:thinclient` | owner |
 | `key_hours` | 1 | 1 to 24 (the page may ask for any value in the range) | admin, per key |
 | `thinclient_expiry_days` | 30 | 1 to 365 | owner |
-| `phones` | absent: phones do not join | `control_url` (a plain https address, the control server for the phone's node) and `server_address` (`100.x.y.z:port` inside 100.64.0.0/10, this server on the private network) | operator |
+| `phones` | absent: phones do not join | `control_url` (a plain https address, the control server for the phone's node) and `server_address` (`100.x.y.z:443` inside 100.64.0.0/10, this server on the private network; port 443 only) | operator |
 
 **Thin clients waiting (P234)** has its own block, independent of `cloud_private_network`:
 

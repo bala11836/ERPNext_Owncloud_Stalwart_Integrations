@@ -715,7 +715,7 @@ def send_token_revoke():
 
 @frappe.whitelist(methods=['POST'])
 def pn_join(request_id=None):
-    """P2xx: the key phone's single-use join key for the private network, as the signed-in person, signed by the phone
+    """P241: the key phone's single-use join key for the private network, as the signed-in person, signed by the phone
     key like a decision (`X-Signed-Decision` over this call, `request_id` and the exact body). Answers `key` (once;
     never kept), `control_url`, `server_address` (100.x.y.z:port) and `expires_in` (seconds). Off unless the owner
     switched it on (`private_network`, B71). Refusals: private_network_off, phone_only, the signature's codes,

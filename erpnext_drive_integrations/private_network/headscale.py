@@ -1,7 +1,7 @@
 """The ERP's calls to the private network's control server (Headscale v0.29, REST API /api/v1), with no Frappe.
 
 Every call sends the API key as a bearer token; the key is never put in an error, a log line or an answer. Errors
-carry the HTTP status and the control server's short message only.
+carry the HTTP status only (P241: never the control server's message, which may repeat what was sent).
 """
 import datetime
 import json
@@ -35,13 +35,8 @@ class Headscale:
             with self._open(request, timeout=TIMEOUT) as answer:
                 text = answer.read().decode('utf-8', 'replace')
         except urllib.error.HTTPError as error:
-            message = ''
-            try:
-                message = str(json.loads(error.read().decode('utf-8', 'replace')).get('message') or '')[:200]
-            except (ValueError, AttributeError):
-                pass
-            raise HeadscaleError(f'The control server answered {error.code}' + (f': {message}' if message else ''),
-                                 error.code) from None
+            # The status only: the control server's own message may repeat what was sent (a key), and errors are logged.
+            raise HeadscaleError(f'The control server answered {error.code}.', error.code) from None
         except (urllib.error.URLError, OSError, ValueError):
             raise HeadscaleError('The control server could not be reached.') from None
         try:
@@ -76,29 +71,13 @@ class Headscale:
                 return str(user.get('id'))
         raise HeadscaleError('The service user is not on the control server.')
 
-    def _preauth(self, tag, until, ephemeral=False):
-        """A single-use key for one device with one tag, valid until `until`: the control server's whole answer
-        (`key`, `id`, ...). Never kept here."""
-        answer = self._call('POST', 'preauthkey', {
-            'user': self.user_id(), 'reusable': False, 'ephemeral': ephemeral,
-            'expiration': until.strftime('%Y-%m-%dT%H:%M:%SZ'), 'aclTags': [tag]})
-        made = answer.get('preAuthKey') or {}
-        if not made.get('key'):
-            raise HeadscaleError('The control server did not return a key.')
-        return made
-
     def one_time_key(self, tag, hours):
         """A single-use key for one device with one tag; returned once, never kept here."""
         until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours)
-        return self._preauth(tag, until)['key'], until
-
-    def join_key(self, tag, seconds, ephemeral):
-        """A phone's single-use join key (P2xx): `key` (returned once, never kept here) and its `id` (kept, so the
-        device it makes can be traced to the person it was made for)."""
-        until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)
-        made = self._preauth(tag, until, ephemeral)
-        return {'key': made['key'], 'id': str(made.get('id') or '')}
-
-    def expire_key(self, key):
-        """Expire a single-use key now (one the ERP will not hand out)."""
-        self._call('POST', 'preauthkey/expire', {'user': self.user_id(), 'key': key})
+        answer = self._call('POST', 'preauthkey', {
+            'user': self.user_id(), 'reusable': False, 'ephemeral': False,
+            'expiration': until.strftime('%Y-%m-%dT%H:%M:%SZ'), 'aclTags': [tag]})
+        key = (answer.get('preAuthKey') or {}).get('key')
+        if not key:
+            raise HeadscaleError('The control server did not return a key.')
+        return key, until

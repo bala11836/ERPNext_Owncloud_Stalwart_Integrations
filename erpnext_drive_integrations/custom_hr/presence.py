@@ -456,7 +456,7 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     signed decisions are on in production only once every decision screen is native). Refusals: `signature_needed`,
     `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`.
 
-    `strict` (P2xx, `pn_join` only): the signature counts once, with no exception for a request whose answer is kept
+    `strict` (P241, `pn_join` only): the signature counts once, with no exception for a request whose answer is kept
     (the private network's join key is never kept for a repeat answer)."""
     if action not in rules.PHONE_ONLY_ACTIONS or _local(SIGNED_DECISION_LOCAL) or not signed_decisions_on():
         return
@@ -611,7 +611,7 @@ def keep_pay_mark():
 def once_only(signature, user, request_id, window, resend=0, strict=False):
     """A signature counts for one request: a second request with it is refused `signature_used`, unless the first one's
     answer is kept under its request ID (a resend after a lost answer, which `request_log.once` answers). `strict`:
-    no such exception (P2xx)."""
+    no such exception (P241)."""
     import hashlib
     from erpnext_drive_integrations.custom_hr import request_log
     key = 'p217:decision:' + hashlib.sha256(str(signature).encode()).hexdigest()

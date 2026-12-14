@@ -23,17 +23,18 @@ Development is assisted by AI agents (Claude Code).
 - `rules.py`: settings with defaults and ranges, who may act, codes and confirmations, the device rows (no Frappe;
   unit-tested).
 - `headscale.py`: the calls to Headscale's REST API (`/api/v1/node`, `auth/register`, `node/{id}/tags`,
-  `node/{id}/expire`, `DELETE node/{id}`, `user`, `preauthkey`, `preauthkey/expire`), with the API key as a bearer token; errors carry
+  `node/{id}/expire`, `DELETE node/{id}`, `user`, `preauthkey`), with the API key as a bearer token; errors carry
   the status only (no Frappe; unit-tested with a fake server). Register entry HEADSCALE-1.
 - `api.py`: the page's calls (`devices`, `approve`, `remove`, `expire`, `one_time_key`), checked on every call; the four
   that change something also call the presence guard of an HR approval (the key phone, a check-in today), and refuse the built-in `Administrator`
   account in a web request (`_settings_for_a_change`), which the guard would skip as system work.
 - `desk.py`: the Desk menu entry, only for administrators on sites with the settings.
-- `phone.py` (P2xx, built ahead, off): the key phone's single-use join key, the call `custom_hr.api.pn_join`
+- `phone.py` (P241, built ahead and off, waiting for the owner's decisions): the key phone's single-use join key, made
+  only by the narrow key service (`thinclient_approval.Service.phone_key`, never with the API key below), the call `custom_hr.api.pn_join`
   (signed by the phone key, as a decision); `people`, which names the person each phone node in the list was made for
-  (`person` in `devices`); and the removal of a person's phone nodes at a suspension, a deactivation, the kill switch
-  or a new phone key (from `send_token.end`). Off unless the Phone App Settings switch `private_network` is yes and
-  `phones` is set below (checked only there, so a wrong value never hides this page). Guide:
+  (`person` in `devices`); and the removal of a person's phone nodes at a suspension, a deactivation or a new phone key
+  (from `send_token.end`). Off unless the Phone App Settings switch `private_network` is yes, `phones` is set below
+  and the key service (`cloud_thinclient_approval`) is set (checked only there, so a wrong value never hides this page). Guide:
   `docs/guides/private-network.md`, section 8.
 - `thinclient_approval.py` (no Frappe; unit-tested) and `waiting.py`: thin clients waiting for the admin's approval
   (P234; owner, 13 December 2026: "lets just keep this to admin only ... user spells out over phone to confirm").

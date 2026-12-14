@@ -213,7 +213,7 @@ SETTINGS = (
             'Sign out when the sign-in service no longer knows the app',
             'yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the '
             'app applies it'),
-    # P2xx (#225 B71, 3c): phones join the private network (private_network/phone.py, `pn_join`). Built ahead of the
+    # P241 (#225 B71, 3c): phones join the private network (private_network/phone.py, `pn_join`). Built ahead of the
     # owner's answers, so off. The control server's address and this server's private address are server details,
     # in the site config (`cloud_private_network.phones`), not here.
     # OWNER-AGENT: B71 - confirm the switch is the owner's only (owner_only=True here) and the moment it goes on.
@@ -716,7 +716,7 @@ def for_phone(user):
     from erpnext_drive_integrations.custom_hr import face_settings
     settings = phone_values(values(), face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
     if settings.get('private_network') == 'yes':
-        # P2xx: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
+        # P241: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
         from erpnext_drive_integrations.private_network import phone
         if not phone.ready():
             settings['private_network'] = 'no'

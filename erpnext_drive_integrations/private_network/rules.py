@@ -16,7 +16,7 @@ DEFAULT_ROLE = 'System Manager'
 DEFAULT_USER = 'admin'                      # the Headscale user that owns tagged devices (the policy's tag owner)
 DEFAULT_TAGS = ('tag:thinclient', 'tag:phone', 'tag:server', 'tag:admin')
 APPROVE_TAG = 'tag:thinclient'              # an approved stick is always a thin client
-PHONE_TAG = 'tag:phone'                     # a phone's join key (P2xx) always carries this tag (policy.hujson)
+PHONE_TAG = 'tag:phone'                     # a phone's join key (P241) always carries this tag (policy.hujson)
 PHONE_RANGE = ipaddress.ip_network('100.64.0.0/10')  # the private network's addresses, as the phone app checks them
 KEY_HOURS = (1, 24, 1)                      # one-time key lifetime: minimum, maximum, default
 EXPIRY_DAYS = (1, 365, 30)                  # a thin client's time on the network before it needs approval again
@@ -107,7 +107,7 @@ def server_address(value):
 
 
 def phones(raw):
-    """The phones' join values (P2xx) from `cloud_private_network.phones`, or None: phones do not join on this site.
+    """The phones' join values (P241) from `cloud_private_network.phones`, or None: phones do not join on this site.
 
     {"control_url": "https://vpn.example.com", "server_address": "100.100.0.1:443"}
 
@@ -136,7 +136,7 @@ def phones(raw):
 
 
 def may_join(user_roles, allowed_roles):
-    """Whether a person may join from their key phone (P2xx): every person when the setting names no role."""
+    """Whether a person may join from their key phone (P241): every person when the setting names no role."""
     return not allowed_roles or bool(set(allowed_roles) & set(user_roles or ()))
 
 
@@ -197,7 +197,7 @@ def device(node):
         'expiry': str(node.get('expiry') or ''),
         'weak_fingerprint': name.endswith(WEAK_SUFFIX),
         # The single-use key the device joined with: its id only, never the key. A phone's id leads to the person
-        # it was made for (phone.people, P2xx).
+        # it was made for (phone.people, P241).
         'key_id': str((node.get('preAuthKey') if isinstance(node.get('preAuthKey'), dict) else {}).get('id') or ''),
     }
 

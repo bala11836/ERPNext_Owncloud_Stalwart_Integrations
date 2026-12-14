@@ -79,7 +79,7 @@ def devices():
     except headscale.HeadscaleError as error:
         _fail(error)
     rows = rules.devices(nodes)
-    # P2xx: a phone node names the person its join key was made for (empty for any other device).
+    # P241: a phone node names the person its join key was made for (empty for any other device).
     from erpnext_drive_integrations.private_network import phone
     who = phone.people([row['key_id'] for row in rows if rules.PHONE_TAG in row['tags']])
     for row in rows:

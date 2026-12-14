@@ -375,7 +375,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `same_network_check_minutes` | whole number | 15 to 30 | `15` |
 | `signout_on_unauthorized_client` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
-| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P2xx, B71, owner only: yes only where phones can join, then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
+| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only where phones can join, then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
@@ -2640,13 +2640,13 @@ an away-today incident, the admin's `person_block` (`sessions_ended`), the kill 
 Takes nothing. Under the send-only token, ends that token; from a signed-in session (any device of the person), ends
 every live one of the person. **Answers** `ended` (how many).
 
-### `pn_join` (POST): the key phone joins the private network (P2xx; built ahead, off)
+### `pn_join` (POST): the key phone joins the private network (P241; built ahead, off)
 
 The app carries its own private-network node (a userspace node, no VPN). Signed in and unlocked, with `private_network`
-(B71) yes in `bootstrap`'s `settings` (yes only where phones can join: the switch on and the phones' values set), it
+(B71) yes in `bootstrap`'s `settings` (yes only where phones can join: the switch on, the phones' values and the narrow key service set), it
 asks once for a join key, joins, and keeps the node sealed on the phone; later starts need no key. It asks again only
 when the kept node was removed (the control server deletes a silent phone node after 30 minutes; the server removes a
-person's phone nodes at a suspension, a deactivation, the kill switch or a new phone key) or after a wipe.
+person's phone nodes at a suspension, a deactivation or a new phone key) or after a wipe.
 
 **Takes** `request_id`, and is **signed by the phone key like a decision** (P217): the header `X-Signed-Decision` over
 the method `erpnext_drive_integrations.custom_hr.api.pn_join`, the `request_id` and the SHA-256 of the exact body,

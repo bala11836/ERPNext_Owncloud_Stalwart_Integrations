@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.DocLists
 import com.example.erp.core.HrWrites
@@ -176,13 +177,14 @@ class HrWritesScreenTest {
         openPerson()
         tap("Change contact details")
         shown("The mobile number, bank and pay are not changed here.")
-        type("Address now", " B")
+        reach(compose.onNode(hasSetTextAction() and hasText("Address now", substring = true))).performTextReplacement("Street 2")
+        compose.waitForIdle()
         type("Your reason", "Moved house")
         tap("Save with your fingerprint")
         shown("Contact details saved.")
         val save = writes().single()
         assertEquals(HrWrites.CONTACT_SAVE, save.method)
-        assertEquals("""{"current_address":"Street 1 B"}""", save.args["values"])
+        assertEquals("""{"current_address":"Street 2"}""", save.args["values"])
         assertEquals("2026-12-10 10:00:00", save.args["modified"])
     }
 

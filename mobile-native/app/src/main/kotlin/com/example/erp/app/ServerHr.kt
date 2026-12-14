@@ -300,7 +300,8 @@ class ServerHr(
         val shape = Pending(id, method, emptyMap(), what, doc, key, "", made)
         return when {
             result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> LeaveAnswer(true, done)
-            result.outcome == Outcome.NO_CONNECTION || (result.outcome == Outcome.SERVER_FAILED && !result.unsafe) ->
+            // No answer, a busy or paused server (503), or asked to slow down (429): kept and sent again by itself.
+            result.outcome == Outcome.NO_CONNECTION || (result.outcome == Outcome.SERVER_FAILED && !result.unsafe) || result.slowDown ->
                 keep(shape, late, result.paused) ?: LeaveAnswer(false, result.sentence, lost = true)
             // Still being done on the server under this ID: kept and asked again by itself (as Outbox.settle does).
             code == "in_progress" -> keep(shape, late, false) ?: LeaveAnswer(false, LeaveSend.refusal(code) ?: result.sentence, lost = true)

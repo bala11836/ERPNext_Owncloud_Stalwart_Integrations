@@ -59,6 +59,9 @@ REFUSALS = {
     'server': 'The server address is not a plain address such as vpn.example.com.',
     'unreachable': 'The server could not be reached. Check the network and the address.',
     'not-found': 'This server has no enrolment for thin clients.',
+    'not-settings-server': 'This address is not the company\'s settings server. Type the settings server\'s address '
+                           'from your administrator\'s sheet (often the private-network server, such as '
+                           'vpn.example.com), or hold the sheet\'s QR code in front of the camera.',
     'too-large': 'The server sent more than an enrolment holds.',
     'bad-bundle': 'The server sent an enrolment this device cannot read.',
     'code-mismatch': 'The code does not belong to this server\'s company. Check the code and the address.',
@@ -66,6 +69,8 @@ REFUSALS = {
     'bad-logo': 'The company\'s logo does not match its enrolment. It was not used.',
     'enrolled': 'This device already belongs to a company. To move it, erase it first.',
     'no-place': 'This device has nowhere to keep its enrolment.',
+    # P248: checked before the server is asked; the page names the cable, the Wi-Fi page or the adapter without a driver
+    'no-network': 'No network. Connect a network cable, or choose a Wi-Fi network.',
 }
 
 
@@ -280,9 +285,10 @@ def _write(path, blob, mode=0o600):
     os.replace(tmp, path)
 
 
-def store(base, data, signature, code, server, source, logo=None, when=''):
+def store(base, data, signature, code, server, source, logo=None, when='', checked=''):
     """Keep the bundle in base/enrolment (the vault): the bundle's own bytes, its signature, the logo and the code.
-    Anything kept there before is replaced (a device holds one company)."""
+    Anything kept there before is replaced (a device holds one company). checked: for a migration, what the slot check
+    said of the earlier system ("verified VERSION" or "unverified REASON"), kept for the support report."""
     folder = os.path.join(base, FOLDER)
     os.makedirs(folder, mode=0o700, exist_ok=True)
     for name in os.listdir(folder):
@@ -294,6 +300,8 @@ def store(base, data, signature, code, server, source, logo=None, when=''):
     if logo is not None and bundle['logo']:
         _write(os.path.join(folder, bundle['logo']), logo)
     info = {'code': group(normalise_code(code)), 'server': server, 'source': source, 'at': when}
+    if checked:
+        info['checked'] = checked
     _write(os.path.join(folder, INFO_NAME), (json.dumps(info, indent=1) + '\n').encode('utf-8'))
     return folder
 
@@ -343,7 +351,8 @@ def install(bundle, info, root='/', logo=None):
     put(SOURCE_FILE, (json.dumps({'url': bundle['settings_url']}, indent=2) + '\n').encode('utf-8'))
     put(KEYRING_FILE, keyring_of(bundle))
     public = {'name': bundle['name'], 'server': info.get('server', ''), 'code': info.get('code', ''),
-              'source': info.get('source', ''), 'login_server': bundle['login_server'],
+              'source': info.get('source', ''), 'checked': info.get('checked', ''),
+              'login_server': bundle['login_server'],
               'update_url': bundle['update_url']}
     put(RUNTIME_INFO, (json.dumps(public, indent=2) + '\n').encode('utf-8'))
     if logo is not None and logo_ok(logo, bundle):

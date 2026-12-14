@@ -73,8 +73,11 @@ DEFAULTS = {
     # P218 (owner, 10 December 2026): the office desktop's boot menu, which lists every system the PC has. How long it
     # waits, and which line starts when nobody chooses: 'thinclient', or 'other' (the first other system found, Windows
     # when there is one). Written into the desktop's TC_DATA/grubenv, where the menu reads it at the next start.
+    # P249 (owner, 14 December 2026: yes; replaces P218's 5 seconds): 0, the menu stays hidden and holding Space (or
+    # Shift or Esc) while the PC starts shows it. A value of 0 never reaches images from before P249 (their range is 1
+    # to 30 and they would refuse the whole file): the signing tool leaves a key at its default out of the file.
     'boot_menu': {
-        'seconds': 5,                # 1 to 30
+        'seconds': 0,                # 0 (hidden until Space is held) to 30
         'default': 'thinclient',     # 'thinclient' or 'other'
     },
     # P219 (owner, 10 December 2026): the "Web" app, a second, sandboxed browser for a short list of outside sites
@@ -109,19 +112,41 @@ DEFAULTS = {
         # wait). A later answer still shows the choice while nobody has signed in (single update, 13 December 2026).
         'offer_wait_seconds': 20,
     },
+    # P247 (owner, 14 December 2026): touchpads behave as on Windows. sway's libinput defaults were never set, so on a
+    # laptop a tap did not click and two-finger scrolling went the other way. Mice are never touched (only sway's
+    # "input type:touchpad"); the touchpad is always ignored while typing (dwt), and a two-finger tap is a right click.
+    # Left out of the signed file while they hold their defaults, so images built before P247 still take the file.
+    'touchpad': {
+        'tap': True,                 # a tap clicks (true) or only a press of the pad does (false)
+        'scroll': 'natural',         # 'natural': the page follows the fingers, as on Windows; 'traditional': reversed
+    },
+    # P251 (owner, 14 December 2026: "let the thinclient switchoff the monitor and also power down if the wait is
+    # longer"). Minutes with no key, mouse or touchpad input. The monitor goes off (DPMS) on the sign-in page and in a
+    # session alike, and any input brings it back with the session as it was. The PC powers off only at the sign-in
+    # page, with nobody signed in and no update being written, after a notice in the last minute. 0 = never. Applied
+    # without restarting the kiosk (thinclient-power reads its file at every round). Left out of the signed file while
+    # they hold their defaults, so images built before P251 still take the file.
+    'power': {
+        'screen_off_minutes': 10,
+        'poweroff_minutes': 60,
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
     'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
-    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (1, 30),
+    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (0, 30),
     'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
     'web.ports': (1, 10), 'web.port': (1, 65535),
     'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
+    'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
 }
-GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal')
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power')
+TOUCHPAD_SCROLL = ('natural', 'traditional')
+TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
+POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -130,6 +155,13 @@ PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings an
 START_PAGE = 'file://' + PAGES_DIR + '/start.html'
 TAILNET_RESERVED_PORTS = {41641}
 ENROL_PAGE = 'http://127.0.0.1:8769'          # P235: the enrolment page (thinclient-enrol serve; 8768 is P219's helper)
+# The first run after the start of the two timers whose interval the settings set in a drop-in. Their units in the
+# image say the same (a test compares them). A drop-in must state it again: an empty "OnUnitActiveSec=" clears every
+# trigger of the timer, OnBootSec= too (systemd.timer). Without it the support report never ran on a Universal Client
+# (14 December 2026), whose image carries the drop-in from the first second: the timer was left with only
+# "an hour after the last run", and there was no last run.
+REPORT_FIRST_SECONDS = 240     # thinclient-support-report.timer: the Wi-Fi, the vault and the node are up by then
+PRINTERS_FIRST_SECONDS = 90    # thinclient-printers.timer
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
@@ -367,6 +399,9 @@ def check(raw, ignored=None):
         errors.append('boot_menu.default: "thinclient" or "other"')
     errors.extend(web_errors(s))
     errors.extend(personal_errors(s))
+    errors.extend(touchpad_errors(s))
+    for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
+        _int(errors, 'power.' + key, s['power'][key])
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -482,6 +517,16 @@ def personal_errors(s):
             not isinstance(x, str) or not EXTENSION_SOURCE.match(x) for x in sources):
         errors.append(f'personal.extension_sources: at most {high} https:// address patterns (Chromium\'s '
                       'ExtensionInstallSources)')
+    return errors
+
+
+def touchpad_errors(s):
+    """P247: the touchpad's settings."""
+    errors, t = [], s['touchpad']
+    if not isinstance(t['tap'], bool):
+        errors.append('touchpad.tap must be true or false')
+    if t['scroll'] not in TOUCHPAD_SCROLL:
+        errors.append('touchpad.scroll: "natural" or "traditional"')
     return errors
 
 
@@ -684,6 +729,18 @@ def personal_settings(s):
     return dict(s['personal'])
 
 
+def touchpad_commands(s):
+    """P247: the sway commands that set every touchpad as the settings say, and only touchpads ("type:touchpad";
+    mice and other pointers keep libinput's defaults). Sent by tctouchpad at every sway start and when the settings
+    change."""
+    t = s['touchpad']
+    on = {True: 'enabled', False: 'disabled'}
+    return ['input type:touchpad tap ' + on[t['tap']],
+            'input type:touchpad tap_button_map lrm',      # one finger: left, two: right, three: middle (Windows)
+            'input type:touchpad natural_scroll ' + on[t['scroll'] == 'natural'],
+            'input type:touchpad dwt enabled']             # ignored while typing
+
+
 def printers_conf(s):
     lines = ['# name|uri|description|location (from the signed settings; P166, P194)']
     for p in s['printers']:
@@ -716,13 +773,15 @@ def files(s, build=None):
         'etc/thinclient/kiosk.env': (kiosk_env(s), 'kiosk'),
         'etc/thinclient/printers.conf': (printers_conf(s), 'printers'),
         'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
-            (f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n", 'printers'),
+            (f"[Timer]\nOnUnitInactiveSec=\nOnBootSec={PRINTERS_FIRST_SECONDS}s\n"
+             f"OnUnitInactiveSec={s['printer_retry_seconds']}s\n", 'printers'),
         'etc/thinclient/tailnet.json': (json.dumps(
             {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port', 'signin_address',
                                           'signin_hosts')}, indent=2) + '\n', 'tailnet'),
         'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
         'etc/systemd/system/thinclient-support-report.timer.d/interval.conf':
-            (f"[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec={max(s['support']['report_minutes'], 1)}min\n", 'report'),
+            (f"[Timer]\nOnUnitActiveSec=\nOnBootSec={REPORT_FIRST_SECONDS}s\n"
+             f"OnUnitActiveSec={max(s['support']['report_minutes'], 1)}min\n", 'report'),
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
             {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
@@ -748,9 +807,13 @@ def files(s, build=None):
             {'hosts': web_hosts(s), 'tiles': WEB_TILES}) + '\n', 'web'),
         # P236: the personal profile reads these at its next start (a running one keeps its settings).
         'etc/thinclient-personal/personal.json': (json.dumps(personal_settings(s), indent=2) + '\n', 'personal'),
+        # P247: the touchpad, set in the running sway at once (tctouchpad) and at every sway start.
+        TOUCHPAD_FILE.lstrip('/'): (json.dumps(s['touchpad'], indent=2) + '\n', 'touchpad'),
         'etc/thinclient-personal/company-hosts': ('\n'.join(company_hosts(s)) + '\n', 'personal'),
         'etc/systemd/system/thinclient-personal.service.d/memory.conf':
             (f"[Service]\nMemoryMax={s['personal']['memory_max_mb']}M\nMemorySwapMax=0\n", 'personal'),
+        # P251: the monitor's and the PC's idle times. thinclient-power reads the file at every round: nothing restarts.
+        POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

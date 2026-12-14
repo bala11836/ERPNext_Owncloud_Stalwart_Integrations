@@ -31,9 +31,38 @@ workspace desk output *
 # consoles on the XF86Switch_VT keys only; sway/input/keyboard.c).
 input type:keyboard xkb_options srvrkeys:none
 
+# Touchpads (P247; owner, 14 December 2026): as on Windows, a tap clicks, two fingers scroll the "natural" way and the
+# touchpad is ignored while typing. tctouchpad sends "input type:touchpad ..." from the signed settings (touchpad.tap,
+# touchpad.scroll; defaults in tcsettings) at every start, and thinclient-settings runs it again when they change.
+# Mice are never set here (no type:pointer): they keep libinput's defaults.
+exec /usr/local/lib/thinclient/tctouchpad
+
 # Idle: no key or mouse anywhere for 30 seconds tells thinclient-web-ctl, which counts the Web app's idle time
-# (web.idle_minutes) from the last input, and thinclient-profile-ctl, which counts the personal profile's (P236).
-exec swayidle timeout 30 '/usr/local/sbin/thinclient-web-ctl seat idle 30; /usr/local/sbin/thinclient-profile-ctl seat idle 30' resume '/usr/local/sbin/thinclient-web-ctl seat active; /usr/local/sbin/thinclient-profile-ctl seat active'
+# (web.idle_minutes) from the last input, and thinclient-profile-ctl, which counts the personal profile's (P236) and
+# tells thinclient-power (P251: the monitor off after power.screen_off_minutes, the PC off at the sign-in page after
+# power.poweroff_minutes). The first input after that turns every output on again at once (thinclient-power may have
+# turned them off), then tells both services.
+exec swayidle timeout 30 '/usr/local/sbin/thinclient-web-ctl seat idle 30; /usr/local/sbin/thinclient-profile-ctl seat idle 30' resume 'swaymsg "output * power on"; /usr/local/sbin/thinclient-web-ctl seat active; /usr/local/sbin/thinclient-profile-ctl seat active'
+
+# P251 (owner, 14 December 2026): the power-off notice, hidden until thinclient-power shows it above the sign-in page in
+# the last minute before the PC powers off ("bar power mode overlay": over the page, taking no room and no input).
+bar {
+  id power
+  mode invisible
+  hidden_state hide
+  modifier none
+  position top
+  workspace_buttons no
+  binding_mode_indicator no
+  tray_output none
+  font pango:DejaVu Sans Bold 16
+  status_command /usr/local/lib/thinclient/tcpower-bar
+  colors {
+    background #b3261e
+    statusline #ffffff
+    separator #b3261e
+  }
+}
 
 # P236 (owner, 13 December 2026): the personal profile has its own workspace, "personal", and this bar, hidden until
 # thinclient-profile-ctl shows it with the personal session ("bar personal mode dock") and hides it at the end. It

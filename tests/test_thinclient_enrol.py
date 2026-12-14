@@ -247,7 +247,8 @@ class Device(unittest.TestCase):
             handle.write('open\n')
         patches = [mock.patch.object(self.svc, 'mounted', lambda folder: folder == self.vault),
                    mock.patch.object(self.svc, 'open_vault', lambda: None),
-                   mock.patch.object(self.svc, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, b'', b''))]
+                   mock.patch.object(self.svc, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, b'', b'')),
+                   mock.patch.object(self.svc, 'has_network', lambda: True)]   # P248: the PC has a network
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -347,6 +348,148 @@ class Device(unittest.TestCase):
                 mock.patch.object(self.svc, 'run', side_effect=AssertionError('no slot check needed')):
             self.assertFalse(self.svc.migrate(self.vault))
 
+    # ---- P235 fix (14 December 2026): a slot without a signed list, a desktop, the enrolment page's address ----
+
+    def old_system(self, url='https://vpn.example.com/thinclient/settings/settings.json'):
+        old = os.path.join(self.tmp, 'old-system')
+        os.makedirs(os.path.join(old, 'etc/thinclient'), exist_ok=True)
+        Path(old, tcenrol.SOURCE_FILE).write_text(json.dumps({'url': url}))
+        Path(old, tcenrol.KEYRING_FILE).write_bytes(KEYRING)
+
+        @contextlib.contextmanager
+        def mount(device, options=''):
+            yield old
+        return mount
+
+    def image_check(self, release):
+        with open(os.path.join(self.run, 'thinclient-verify'), 'w') as handle:
+            handle.write(f'slot=B\nresult=verified 20261214-new\nseconds=4\nrelease={1 if release else 0}\n')
+        self.svc.VERIFY_RESULT = os.path.join(self.run, 'thinclient-verify')
+
+    def unverified_slot(self):
+        """A slot as a stick written without a signed list keeps it (the 12 December single-shot stick): its files
+        and version, no latest.json."""
+        folder = os.path.join(self.tmp, 'slot-a')
+        os.makedirs(os.path.join(folder, 'live'))
+        for name in ('vmlinuz', 'initrd.img', 'version'):
+            Path(folder, name).write_text('x\n')
+        image = os.path.join(folder, 'live', 'filesystem.squashfs')
+        Path(image).write_bytes(b's' * 100)
+
+        @contextlib.contextmanager
+        def slot():
+            yield folder, image
+        return slot
+
+    @unittest.skipUnless(shutil.which('sh') and os.name != 'nt', 'needs a POSIX sh for tc-verify-slot')
+    def test_an_unverified_earlier_system_is_taken_where_this_device_starts_unverified_slots(self):
+        """The owner's stick and desktop of 14 December 2026: the earlier system has no signed list. The real
+        tc-verify-slot answers "unverified" (10), which this device's own start accepts, so the company is taken."""
+        self.image_check(release=False)
+        keyring = Path(self.tmp, 'update-keyring.gpg')
+        keyring.write_bytes(b'key')
+        self.svc.VERIFY_SLOT = str(MODULE / 'rootfs/usr/local/lib/thinclient/tc-verify-slot')
+        real_run = lambda args, **kw: subprocess.run(args, capture_output=True, **kw)  # noqa: E731
+        with mock.patch.dict(os.environ, {'TC_VERIFY_KEYRINGS': str(keyring)}), \
+                mock.patch.object(self.svc, 'other_slot', self.unverified_slot()), \
+                mock.patch.object(self.svc, 'mount', self.old_system()), mock.patch.object(self.svc, 'run', real_run):
+            self.svc.cmd_start()
+        self.assertFalse(os.path.exists(os.path.join(self.run, 'enrol-needed')), 'never asked to enrol')
+        info = json.loads(Path(self.vault, 'enrolment', 'enrolment.json').read_text())
+        self.assertEqual(info['source'], 'migrated')
+        self.assertEqual(info['checked'], 'unverified no signed list in this slot', 'kept for the support report')
+        self.assertEqual(Path(self.root, tcenrol.KEYRING_FILE).read_bytes(), KEYRING)
+        with mock.patch('builtins.print') as shown:
+            self.svc.cmd_status()
+        self.assertIn('earlier system unverified no signed list', shown.call_args[0][0])
+
+    def test_a_release_device_takes_only_a_verified_earlier_system(self):
+        self.image_check(release=True)
+        asked = []
+
+        def run(args, **kw):
+            asked.append(args)
+            return subprocess.CompletedProcess(args, 5, b'refused no signed list in this slot, and this stick needs one\n',
+                                               b'')
+        with mock.patch.object(self.svc, 'other_slot', self.unverified_slot()), \
+                mock.patch.object(self.svc, 'mount', self.old_system()), mock.patch.object(self.svc, 'run', run):
+            self.svc.cmd_start()
+        self.assertEqual(asked[0][-1], 'release', 'checked as its own start checks a slot on a release stick')
+        self.assertTrue(os.path.exists(os.path.join(self.run, 'enrol-needed')))
+        self.assertFalse(os.path.exists(os.path.join(self.vault, 'enrolment')))
+        self.assertEqual(self.svc.hint(), 'vpn.example.com', "the page fills in the earlier system's settings server")
+        self.assertTrue(os.path.exists(os.path.join(self.run, 'earlier-company-not-taken')),
+                        'the sign that holds a trial back from the good mark (thinclient-stick good)')
+
+    def test_enrolling_asks_for_the_good_mark_again(self):
+        asked = []
+        with mock.patch.object(self.svc, 'run', lambda args, **kw: asked.append(args)):
+            self.svc.after_enrolment()
+        self.assertIn(['systemctl', 'start', '--no-block', 'thinclient-stick-good.service'], asked)
+
+    def test_every_refusal_stays_refused_on_any_device(self):
+        for release in (False, True):
+            self.image_check(release)
+            for code in (2, 3, 4, 5, 6):
+                refused = subprocess.CompletedProcess([], code, b'refused something\n', b'')
+                with mock.patch.object(self.svc, 'other_slot', self.unverified_slot()), \
+                        mock.patch.object(self.svc, 'mount', self.old_system()), \
+                        mock.patch.object(self.svc, 'run', return_value=refused):
+                    self.assertFalse(self.svc.migrate(self.vault), (release, code))
+                shutil.rmtree(os.path.join(self.tmp, 'slot-a'))
+        self.assertFalse(os.path.exists(os.path.join(self.vault, 'enrolment')))
+
+    def test_without_the_start_checks_note_the_device_is_not_a_release_stick(self):
+        self.svc.VERIFY_RESULT = os.path.join(self.run, 'missing')
+        self.assertFalse(self.svc.release_device())
+        self.image_check(release=True)
+        self.assertTrue(self.svc.release_device())
+
+    def test_a_desktop_reads_the_other_slot_folder_on_its_own_data_partition(self):
+        data = os.path.join(self.tmp, 'data')
+        os.makedirs(os.path.join(data, 'live'))
+        Path(data, 'live', 'filesystem.squashfs').write_bytes(b's')
+        Path(self.tmp, 'cmdline').write_text('boot=live toram tc_route=desktop tc_slot=B tc_data=ABCD-1234\n')
+        with mock.patch.object(self.svc, 'mounted', lambda folder: folder in (self.vault, data)):
+            with self.svc.other_slot() as (folder, image):
+                self.assertEqual((folder, image), (os.path.join(data, 'live'),
+                                                   os.path.join(data, 'live', 'filesystem.squashfs')))
+            Path(self.tmp, 'cmdline').write_text('boot=live tc_route=desktop tc_slot=A tc_data=ABCD-1234\n')
+            with self.svc.other_slot() as (folder, image):
+                self.assertEqual((folder, image), (None, None), 'slot B (live-b) holds nothing yet')
+
+    def test_an_address_that_sends_the_pc_elsewhere_is_not_the_settings_server(self):
+        """The ERP's address answers enrol.json with a redirect to its sign-in page (14 December 2026)."""
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        class Gate(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header('Location', '/sign-in?next=' + self.path)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+        server = HTTPServer(('127.0.0.1', 0), Gate)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.fetch(f'http://127.0.0.1:{server.server_port}/thinclient/settings/enrol.json', 1024)
+        self.assertEqual(caught.exception.code, 'not-settings-server')
+        self.assertIn('settings server', str(caught.exception))
+
+    def test_a_page_in_place_of_the_enrolment_is_not_the_settings_server(self):
+        code = tcenrol.code_for(KEYRING)
+        with mock.patch.object(self.svc, 'fetch', return_value=b'<!doctype html><title>Sign in</title>') as fetch, \
+                self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.enrol('erp.example.com', code)
+        self.assertEqual(caught.exception.code, 'not-settings-server')
+        self.assertEqual(fetch.call_count, 1, 'nothing more is fetched')
+
 
 @unittest.skipUnless(HAVE_GPG, 'needs gpg and gpgv')
 class Signed(unittest.TestCase):
@@ -422,6 +565,7 @@ class Signed(unittest.TestCase):
                   'https://vpn.example.com/thinclient/settings/enrol.json.sig': sig}
         with mock.patch.object(svc, 'mounted', lambda folder: folder == vault), \
                 mock.patch.object(svc, 'open_vault', lambda: None), \
+                mock.patch.object(svc, 'has_network', lambda: True), \
                 mock.patch.object(svc, 'fetch', lambda url, limit: served[url]):
             svc.enrol('vpn.example.com', tcenrol.code_for(self.key_a))
             with self.assertRaises(tcenrol.EnrolError) as caught:   # one company per device
@@ -476,6 +620,118 @@ class Signed(unittest.TestCase):
             self.assertEqual(sign_settings.main(['--profile', path, '--key', 'company B settings (test)',
                                                  '--out', out_b]), 3)
         self.assertFalse(Path(out_b, 'enrol.json').exists())
+
+
+class NoNetwork(unittest.TestCase):
+    """P248 (owner, 14 December 2026): an old PC whose USB Wi-Fi had no driver showed "The server could not be reached.
+    Check the network and the address. (URLError)". The page now checks for a network before it asks the server, says
+    "No network" plainly, offers the Wi-Fi page when there is a card to use, and names an adapter without a driver."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.build = os.path.join(self.tmp, 'build.json')
+        Path(self.build).write_text('{"universal": true, "wifi": true}', encoding='utf-8')
+        os.makedirs(os.path.join(self.tmp, 'run'))
+        self.svc = load_script('thinclient-enrol', {
+            'THINCLIENT_ROOT': self.tmp, 'THINCLIENT_RUN': os.path.join(self.tmp, 'run'),
+            'THINCLIENT_VAULT': os.path.join(self.tmp, 'vault'), 'THINCLIENT_DATA': os.path.join(self.tmp, 'data'),
+            'THINCLIENT_BUILD_INFO': self.build})
+        self.net = self.svc.tcnet
+
+    def state(self, online=False, wifi=(), usb=(), pci=False):
+        with mock.patch.object(self.net, 'default_route', return_value=online), \
+                mock.patch.object(self.net, 'wifi_devices', return_value=list(wifi)), \
+                mock.patch.object(self.net, 'usb_wifi_without_driver', return_value=list(usb)), \
+                mock.patch.object(self.net, 'pci_wifi_without_driver', return_value=pci):
+            return self.svc.network()
+
+    def test_online_says_nothing(self):
+        self.assertEqual(self.state(online=True), {'online': True, 'state': 'online', 'text': '', 'wifi_page': ''})
+
+    def test_a_wifi_card_gets_the_wifi_page(self):
+        got = self.state(wifi=['wlan0'])
+        self.assertEqual(got['text'], 'No network. Connect a network cable, or choose a Wi-Fi network.')
+        self.assertEqual(got['wifi_page'], 'http://127.0.0.1:8766/')
+
+    def test_an_image_without_wifi_offers_no_wifi_page(self):
+        Path(self.build).write_text('{"universal": true, "wifi": false}', encoding='utf-8')
+        got = self.state(wifi=['wlan0'])
+        self.assertEqual((got['state'], got['wifi_page']), ('wifi-off', ''))
+        self.assertIn('built without Wi-Fi', got['text'])
+
+    def test_an_adapter_without_a_driver_is_named_with_its_usb_id(self):
+        got = self.state(usb=[('0bda:1a2b', 'driver-cd')])
+        self.assertEqual(got['wifi_page'], '')
+        self.assertIn('No network. Connect a network cable.', got['text'])
+        self.assertIn('A USB Wi-Fi adapter was found but has no working driver: 0bda:1a2b', got['text'])
+        self.assertIn('no driver in this system', self.state(pci=True)['text'])
+
+    def test_no_wifi_card_says_so(self):
+        got = self.state()
+        self.assertEqual(got['text'], 'No network. Connect a network cable. This PC has no Wi-Fi card.')
+        self.assertEqual(got['wifi_page'], '')
+
+    def test_the_server_is_not_asked_without_a_network(self):
+        code = tcenrol.code_for(KEYRING)
+        with mock.patch.object(self.svc, 'has_network', return_value=False), \
+                mock.patch.object(self.svc, 'mounted', return_value=False), \
+                mock.patch.object(self.svc, 'fetch') as fetch, self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.enrol('vpn.example.com', code)
+        self.assertEqual(caught.exception.code, 'no-network')
+        self.assertNotIn('could not be reached', str(caught.exception))
+        fetch.assert_not_called()
+
+    def test_with_a_network_a_server_that_does_not_answer_is_still_unreachable(self):
+        import urllib.error
+        code = tcenrol.code_for(KEYRING)
+        with mock.patch.object(self.svc, 'has_network', return_value=True), \
+                mock.patch.object(self.svc, 'mounted', return_value=False), \
+                mock.patch('urllib.request.OpenerDirector.open', side_effect=urllib.error.URLError('down')), \
+                self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.enrol('vpn.example.com', code)
+        self.assertEqual(caught.exception.code, 'unreachable')
+        self.assertIn('URLError', str(caught.exception))
+
+    def test_the_page_asks_for_the_network_and_shows_the_wifi_button(self):
+        self.assertIn("fetch('/network')", self.svc.PAGE)
+        self.assertIn('Choose a Wi-Fi network', self.svc.PAGE)
+        self.assertIn("if(!(await net())){say('');return}", self.svc.PAGE)
+        # the virtual PC (14 December 2026) showed the button without a Wi-Fi card: a display rule on the button beat
+        # its hidden attribute; the rule now applies only while it is not hidden
+        self.assertIn('#net a:not([hidden]){display:inline-block', self.svc.PAGE)
+        self.assertNotIn('#net a{display', self.svc.PAGE)
+
+    def test_the_page_answers_no_network_with_what_to_do(self):
+        import http.client
+        import threading
+        server = self.svc.ThreadingHTTPServer(('127.0.0.1', 0), self.svc.Page)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        own = f'127.0.0.1:{port}'
+
+        def ask(method, path, body=None):
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            conn.request(method, path, body, {'Host': own, 'Content-Type': 'application/json'})
+            answer = conn.getresponse()
+            data = json.loads(answer.read() or b'{}')
+            conn.close()
+            return answer.status, data
+        body = json.dumps({'server': 'vpn.example.com', 'code': tcenrol.code_for(KEYRING)}).encode()
+        with mock.patch.object(self.svc, 'PORT', port), \
+                mock.patch.object(self.svc, 'has_network', return_value=False), \
+                mock.patch.object(self.svc, 'mounted', return_value=False), \
+                mock.patch.object(self.net, 'wifi_devices', return_value=['wlan0']), \
+                mock.patch.object(self.svc, 'fetch') as fetch:
+            status, data = ask('GET', '/network')
+            self.assertEqual((status, data['online'], data['wifi_page']), (200, False, 'http://127.0.0.1:8766/'))
+            status, data = ask('POST', '/enrol', body)
+        self.assertEqual((status, data['refusal']), (400, 'no-network'))
+        self.assertEqual(data['error'], 'No network. Connect a network cable, or choose a Wi-Fi network.')
+        self.assertEqual(data['network']['wifi_page'], 'http://127.0.0.1:8766/')
+        self.assertNotIn('URLError', json.dumps(data))
+        fetch.assert_not_called()
 
 
 if __name__ == '__main__':

@@ -84,13 +84,18 @@ class Config(unittest.TestCase):
         # P231 (owner, 12 December 2026): the Web window opens below the Desk bar, without "← Desk" or "Close". P236
         # adds one bar, the personal profile's, hidden until a personal session shows it.
         lines = config_lines()
+        # P251 adds the power-off notice's bar, hidden too until thinclient-power shows it.
         bars = [line for line in lines if line.split()[0] == 'bar' or line.startswith('bar ')]
-        self.assertEqual(bars, ['bar {'], lines)
-        block = lines[lines.index('bar {'):]
-        block = block[:block.index('}') + 1] if '}' in block else block
-        for line in ('id personal', 'mode invisible', 'hidden_state hide', 'modifier none', 'workspace_buttons no',
-                     'status_command /usr/local/lib/thinclient/tcpersonal-bar'):
-            self.assertIn(line, block)
+        self.assertEqual(bars, ['bar {', 'bar {'], lines)
+        blocks = {}
+        for start in [i for i, line in enumerate(lines) if line == 'bar {']:
+            block = lines[start:]
+            blocks[block[1]] = block[:block.index('colors {')]
+        self.assertEqual(sorted(blocks), ['id personal', 'id power'])
+        for bar, command in (('id personal', 'tcpersonal-bar'), ('id power', 'tcpower-bar')):
+            for line in ('mode invisible', 'hidden_state hide', 'modifier none', 'workspace_buttons no',
+                         'status_command /usr/local/lib/thinclient/' + command):
+                self.assertIn(line, blocks[bar])
         self.assertEqual([line for line in lines if line.startswith('workspace ')], ['workspace desk output *'])
         self.assertIn('default_floating_border none', lines)
         self.assertFalse((RFS / 'usr/local/sbin/thinclient-web-bar').exists())
@@ -101,8 +106,9 @@ class Config(unittest.TestCase):
         self.assertEqual(len(idle), 1)
         self.assertIn("'/usr/local/sbin/thinclient-web-ctl seat idle 30; /usr/local/sbin/thinclient-profile-ctl seat "
                       "idle 30'", idle[0])
-        self.assertIn("resume '/usr/local/sbin/thinclient-web-ctl seat active; /usr/local/sbin/thinclient-profile-ctl "
-                      "seat active'", idle[0])
+        # P251: the first input turns the outputs on before anything else (thinclient-power may have turned them off)
+        self.assertIn("resume 'swaymsg \"output * power on\"; /usr/local/sbin/thinclient-web-ctl seat active; "
+                      "/usr/local/sbin/thinclient-profile-ctl seat active'", idle[0])
 
 
 class KioskUnit(unittest.TestCase):

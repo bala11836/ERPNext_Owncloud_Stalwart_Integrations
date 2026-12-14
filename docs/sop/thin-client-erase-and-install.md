@@ -40,7 +40,7 @@ wrong").
 
 1. Plug the stick into the PC and start it from the stick (an old BIOS PC: USB first in the BIOS setup's boot order,
    see "An old BIOS PC" in the [thin-client image SOP](thin-client-image.md)).
-2. Hold **Space** while the stick starts (**Shift** or Esc on an old BIOS PC) and choose
+2. Hold **Space** while the stick starts (every PC since P249; on an old BIOS PC **Shift** or Esc work too) and choose
    **"Erase this PC and install the thin client only"**.
 3. The screen shows the stick's version and its image check ("verified" is expected; "unverified" means the PC starts
    unchecked until its first update online: carry on only if no current stick is at hand).

@@ -66,6 +66,45 @@ discussion that led to a decision is not repeated here.
   (`NoNetwork`), `tests/test_thinclient_report.py`; guide `docs/guides/thin-clients.md` (section 4 and section 8), SOP
   `docs/sop/thin-client-enrolment.md` (step 4, "When it goes wrong"). AI-assisted by Claude Code.
 
+### P227 follow-up, 14 December 2026: a stick's own serial counts on a stick PC short of IDs (changes P227 (b) for stick PCs with fewer than two IDs; owner, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "ok, build this in the image coming up"):** on a PC started from a stick that
+  has fewer than two of the IDs that tell it apart (product UUID, board serial, internal disk serial, wired card
+  address), the USB serial number (iSerial) of the stick it started from counts as one, labelled `stick_serial`, with
+  the same placeholder rules (all zeros or a generic text do not count). It is added only when the PC would otherwise
+  be weak, so the fingerprint and vault of a PC that is not weak are unchanged. Not on desktops (installed on the
+  PC's own disk) and not on PCs with a TPM 2.0 (the seal does not use the IDs).
+- **Why:** such a PC was weak: no vault and an approval at every start. With the stick's serial its vault opens only in
+  that PC with that stick; a copy written to another stick has another serial and asks for approval.
+- **Moving over:** a PC that was weak (no vault) makes a vault bound to the new set at its next start. A vault an older
+  version bound without the serial does not open with the new set: during the trial it is kept untouched and the node
+  stays in memory (giving the trial up would stop the new version from ever taking), it is wiped once the new version
+  is marked good, and the next start binds a new vault (one approval).
+- **Changes:** P227 (b) (12 December 2026) for stick PCs with fewer than two IDs; desktops and PCs with a TPM 2.0 are
+  as before.
+- **Where:** `thinclient-tailnet` (`STICK_ID`, `stick_serial`, `fingerprint`, `weak_ids`, `open_vault`); guide
+  `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11), module README; tests
+  `tests/test_thinclient_tailnet.py` (a white-box PC with placeholder SMBIOS, no internal disk, an onboard card and a
+  stick with a serial). AI-assisted by Claude Code.
+
+### P227 follow-up, 14 December 2026: a weak PC's vault is wiped only after the new version is marked good; the report names the IDs found
+
+- **Decision (owner, 14 December 2026, for the next image):** a weak PC's vault (made by an older version, which still
+  counted the CPU) is wiped only once the new version is marked good (`thinclient-stick good`), or at a start that is
+  not a trial. While the new version is on trial the vault is neither opened nor touched and the PC runs as weak, its
+  node in memory. A start that cannot tell whether it is a trial wipes nothing. The start log and the support report
+  name the hardware IDs found, by label only, for example `hardware IDs found: cpu, nic_mac (weak: fewer than two of
+  product_uuid, board_serial, disk_serial, nic_mac)`; values are never printed.
+- **Why:** P227 (12 December 2026) wiped such a vault at the first start of the new version, even on trial. If the
+  trial then fell back, the old version found no vault and needed an approval too: two approvals for one update that
+  did not stay. Naming the IDs found tells the administrator at once why a PC is weak, without exposing its IDs.
+- **Replaces:** "a vault such a PC already had is wiped" at its next start (P227, 12 December 2026).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`on_trial`, `cmd_weak_wipe`,
+  `ids_line`, `note_ids`), `thinclient-stick` (`trial`, `trial_kind`, `good`), `thinclient-support-report`
+  (`hardware_ids`); guide `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11); tests
+  `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py`.
+  AI-assisted by Claude Code.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

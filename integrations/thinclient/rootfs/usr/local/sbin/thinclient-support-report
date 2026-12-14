@@ -221,6 +221,20 @@ def vault_lock():
     return text
 
 
+IDS_LINE = re.compile(r'^hardware IDs found: [a-z_, ]+ \((not )?weak:[a-z0-9_, ]+\)$')
+
+
+def hardware_ids():
+    """P227 follow-up (14 December 2026): the hardware IDs this PC has, by label only, as thinclient-tailnet noted
+    them at this start. A line that is not made of labels alone is not shown, so a value can never reach the report."""
+    try:
+        with open(os.path.join(RUN, 'hardware-ids'), encoding='utf-8') as handle:
+            line = handle.read().strip()
+    except OSError:
+        return 'hardware IDs found: not noted at this start (no private network set up, or a system from before the P227 follow-up)'
+    return line if IDS_LINE.match(line) else 'hardware IDs found: not shown (the note is not in the expected form)'
+
+
 def report(name):
     parts = [f'node: {name or "(not joined)"}', 'time: ' + time.strftime('%Y-%m-%dT%H:%M:%S%z')]
     try:
@@ -234,6 +248,7 @@ def report(name):
     parts.append('vault lock: ' + vault_lock())
     if os.path.exists('/usr/local/sbin/thinclient-enrol'):   # P235: the Universal Client's company (nothing secret)
         parts.append('enrolment: ' + run(['/usr/local/sbin/thinclient-enrol', 'status']).strip())
+    parts.append(hardware_ids())
     note = os.path.join(DATA, NOTE)
     parts.append('\n== Wi-Fi start note (wifi-start.log, the last starts) ==')
     try:

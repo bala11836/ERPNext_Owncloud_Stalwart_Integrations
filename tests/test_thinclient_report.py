@@ -53,6 +53,21 @@ class Report(unittest.TestCase):
         fake_time.sleep = lambda s: (self.slept.append(s), self.clock.__setitem__(0, self.clock[0] + s))
         self.mod.time = fake_time
 
+    def test_the_report_names_the_hardware_ids_found_by_label_only(self):
+        # P227 follow-up (owner, 14 December 2026)
+        with tempfile.TemporaryDirectory() as run:
+            line = ('hardware IDs found: cpu, nic_mac (weak: fewer than two of product_uuid, board_serial, '
+                    'disk_serial, nic_mac)')
+            self.mod.RUN = run
+            self.assertIn('hardware IDs found: not noted at this start', self.mod.report('x').decode('utf-8'))
+            Path(run, 'hardware-ids').write_text(line + '\n', encoding='utf-8')
+            self.assertIn(line, self.mod.report('x').decode('utf-8'))
+            Path(run, 'hardware-ids').write_text('hardware IDs found: nic_mac=00:1a:2b:3c:4d:5e (weak: x)\n',
+                                                 encoding='utf-8')
+            text = self.mod.report('x').decode('utf-8')
+            self.assertNotIn('00:1a', text, 'a value never reaches the report')
+            self.assertIn('hardware IDs found: not shown', text)
+
     def test_the_report_carries_the_wifi_note_and_our_services_only(self):
         text = self.mod.report('thinclient-66d704').decode('utf-8')
         self.assertIn('node: thinclient-66d704', text)

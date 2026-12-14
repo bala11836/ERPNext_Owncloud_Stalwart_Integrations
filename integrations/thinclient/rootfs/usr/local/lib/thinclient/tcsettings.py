@@ -73,8 +73,11 @@ DEFAULTS = {
     # P218 (owner, 10 December 2026): the office desktop's boot menu, which lists every system the PC has. How long it
     # waits, and which line starts when nobody chooses: 'thinclient', or 'other' (the first other system found, Windows
     # when there is one). Written into the desktop's TC_DATA/grubenv, where the menu reads it at the next start.
+    # P249 (owner, 14 December 2026: yes; replaces P218's 5 seconds): 0, the menu stays hidden and holding Space (or
+    # Shift or Esc) while the PC starts shows it. A value of 0 never reaches images from before P249 (their range is 1
+    # to 30 and they would refuse the whole file): the signing tool leaves a key at its default out of the file.
     'boot_menu': {
-        'seconds': 5,                # 1 to 30
+        'seconds': 0,                # 0 (hidden until Space is held) to 30
         'default': 'thinclient',     # 'thinclient' or 'other'
     },
     # P219 (owner, 10 December 2026): the "Web" app, a second, sandboxed browser for a short list of outside sites
@@ -122,7 +125,7 @@ LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
     'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
-    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (1, 30),
+    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (0, 30),
     'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
     'web.ports': (1, 10), 'web.port': (1, 65535),

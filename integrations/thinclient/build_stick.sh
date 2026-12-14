@@ -29,7 +29,10 @@
 # stick with dd), stick.img.sha256 and install.tar (the install bundle without its system files, published with the
 # update so sticks in use refresh their TC_INSTALL; stick_manifest.py lists it). The stick image is the one download
 # (P218, owner 10 December 2026): the install bundle for Windows and Linux PCs is on it, not handed out separately.
-# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (1 to 30, default 5).
+# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (0 to 30; P249: 0, the default,
+# keeps the menu hidden until Space, Shift or Esc is held).
+# With --signed-list (P250), the build stops when the install bundle (install.tar) or the boot set (boot.tar) it has
+# just written, or a system file, is not the file the signed list names (stick_manifest.py --check).
 # --install-mb: TC_INSTALL's size; default the bundle's size plus a quarter and 64 MB, so a somewhat larger version
 # still fits when an update refreshes it (256 to 4096).
 # --slot-mb (P222, owner 11 December 2026): each slot's size, 2560 by default (1536 before: a slot holds the system and
@@ -66,7 +69,7 @@
 # by its own boot counting on UEFI PCs, P223; GRUB by grubenv's tries on BIOS PCs).
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=2560 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active='' xz=''
+out='' version='' slot_mb=2560 wifi='' authkey='' seconds=0 install_mb='' signed_list='' pmbr_active='' xz=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -198,6 +201,12 @@ boot_files="shimx64.efi mmx64.efi grubx64.efi menu.cfg loader.cfg desktop-loader
 # shellcheck disable=SC2086
 ( cd "$work/boot" && LC_ALL=C sha256sum $boot_files > SHA256SUMS &&
   tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@315532800 -cf "$src/boot.tar" SHA256SUMS $boot_files )
+# P250 (owner, 14 December 2026): a release stick carries exactly what the update's signed list names, install.tar
+# and boot.tar (written again just above) included; the build stops here otherwise.
+if [ -n "$signed_list" ]; then
+  python3 "$here/stick_manifest.py" --out "$out" --version "$version" --check "$signed_list" ||
+    die "--signed-list: this build's files are not the files the signed list names (see above)"
+fi
 
 # 1: EFI system partition. shim looks for grubx64.efi beside itself: systemd-boot since P223, which reads loader/.
 # GRUB's BIOS loader reads grub.cfg from EFI/debian.

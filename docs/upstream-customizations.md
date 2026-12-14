@@ -3079,7 +3079,11 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   wildcard `$dev/EFI/*` in `for` loops, `probe --label`, `regexp --set`, `menuentry --id` with extra arguments reaching
   the entry as `$2` and `$3`, `chainloader` of another vendor's shim or grub with Secure Boot on (the shim's protocol
   checks it), and `load_env` reading our `menu_seconds` and `menu_default` from `TC_DATA/grubenv` (written by
-  `thinclient-stick menu`).
+  `thinclient-stick menu`; since P249 `menu_wait` too). P249 (owner, 14 December 2026): the hidden menu opens on Space,
+  which relies on GRUB 2.12's hidden wait (`timeout_style=hidden`) starting the line whose `--hotkey` a key is (here a
+  `submenu --hotkey " "`), on a submenu started by the wait getting a wait of 0 (it starts its own first line), on a
+  submenu seeing only exported variables, and on `function` bodies defining menu lines. The stick's BIOS menu
+  (`templates/stick-grub.cfg`, GRUB's `grub-pc-bin`) relies on the same.
 - **How:** `integrations/thinclient/templates/desktop-grub.cfg`; `rootfs/usr/local/sbin/thinclient-stick` (`menu`).
 - **Upgrade:** **re-check** at every move of `debian.snapshot`, on the desktop's virtual PC with Secure Boot on and a
   second system on the disk: the menu lists it and starts it. **Silent** if a wildcard or `regexp` stops working (the
@@ -3266,7 +3270,10 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `options`, `efi`) and `loader/loader.conf` (`timeout`, `default` with a glob, `editor no`, `auto-entries`,
   `auto-firmware`, `console-mode`); its order (entries with no tries left last, then by name, highest first) and its
   default (the first entry matching the glob); its boot counting by file name (`+LEFT-DONE`, renamed at each start
-  before the kernel runs); "auto-windows" for `\EFI\Microsoft\Boot\bootmgfw.efi` on the same EFI partition; the
+  before the kernel runs); ~~"auto-windows" for `\EFI\Microsoft\Boot\bootmgfw.efi` on the same EFI partition~~
+  (P249, 14 December 2026: `auto-entries no` and `auto-firmware no`, because `auto-entries` also adds "EFI Default
+  Loader"; Windows is our own `efi` entry `tc-ow-windows`, and systemd-boot leaves out an entry whose program is not
+  there); the
   XBOOTLDR partition (type `bc13c2ff-59e6-4262-a352-b275fd6f7172`, FAT, same disk) for a desktop's entries and kernels;
   the `.sdmagic` section and the `LoaderInfo` string to tell systemd-boot from grub; a key press at start showing a
   hidden menu (`timeout 0`). We do not run `bootctl` or `systemd-bless-boot`: `thinclient-stick` writes and renames the

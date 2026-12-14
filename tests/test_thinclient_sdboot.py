@@ -98,7 +98,15 @@ class Menu(unittest.TestCase):
         self.assertIn('\ndefault tc-z*\n', conf)
         self.assertIn('\neditor no\n', conf, 'nobody changes the command line at the PC')
         self.assertIn('\ntimeout 7\n', SD.loader_conf(7))
-        self.assertIn('\ndefault auto-windows\n', SD.loader_conf(5, 'auto-windows'))
+        self.assertIn('\ndefault tc-o*\n', SD.loader_conf(5, SD.OTHER_DEFAULT))
+
+    def test_systemd_boots_own_lines_are_off(self):
+        # P249 (owner, 14 December 2026): no "EFI Default Loader", no "Reboot Into Firmware Interface". systemd-boot
+        # 257 has one switch for its Windows, EFI shell and fallback-copy lines together (auto-entries): all off.
+        for conf in (SD.loader_conf(0), SD.loader_conf(9, SD.OTHER_DEFAULT)):
+            self.assertIn('\nauto-entries no\n', conf)
+            self.assertIn('\nauto-firmware no\n', conf)
+            self.assertNotIn(' yes', conf.replace('editor no', ''))
 
     def test_the_versions_own_command_line_loses_what_a_start_adds(self):
         line = 'BOOT_IMAGE=/vmlinuz boot=live toram tc_slot=A tc_boot=next tc_loader=grub-efi panic=10 quiet splash'
@@ -109,15 +117,34 @@ class Menu(unittest.TestCase):
         self.assertFalse(SD.is_sdboot(GRUB))
         self.assertFalse(SD.is_sdboot(b''))
 
-    def test_other_systems_on_the_efi_partition_get_a_line_windows_is_systemd_boots_own(self):
+    def test_other_systems_on_the_efi_partition_get_a_line_windows_too(self):
         esp = Path(tempfile.mkdtemp())
         for folder, loader in (('Microsoft/Boot', 'bootmgfw.efi'), ('ubuntu', 'shimx64.efi'), ('fedora', 'grubx64.efi'),
-                               ('thinclient', 'shimx64.efi'), ('empty', 'readme.txt')):
+                               ('thinclient', 'shimx64.efi'), ('empty', 'readme.txt'), ('BOOT', 'BOOTX64.EFI')):
             (esp / 'EFI' / folder).mkdir(parents=True)
             (esp / 'EFI' / folder / loader).write_bytes(b'x')
         others = SD.other_entries(str(esp))
-        self.assertEqual(sorted(others), ['tc-o-fedora', 'tc-o-ubuntu'])
+        self.assertEqual(sorted(others), ['tc-o-fedora', 'tc-o-ubuntu', 'tc-ow-windows'], 'never the fallback copy')
         self.assertIn('efi /EFI/ubuntu/shimx64.efi', others['tc-o-ubuntu'][1])
+        # P249: Windows is our own line now (systemd-boot's own lines are off), the Boot Manager it started before
+        self.assertEqual(others['tc-ow-windows'][1],
+                         '# thinclient-sdboot\ntitle Windows\nefi /EFI/Microsoft/Boot/bootmgfw.efi\n')
+
+    def test_windows_is_found_whatever_the_letter_case_and_only_when_it_is_there(self):
+        esp = Path(tempfile.mkdtemp())
+        self.assertEqual(SD.other_entries(str(esp)), {})
+        (esp / 'efi' / 'MICROSOFT' / 'boot').mkdir(parents=True)
+        self.assertNotIn(SD.WINDOWS_ID, SD.other_entries(str(esp)), 'the folder without the Boot Manager')
+        (esp / 'efi' / 'MICROSOFT' / 'boot' / 'BOOTMGFW.EFI').write_bytes(b'x')
+        self.assertIn(SD.WINDOWS_ID, SD.other_entries(str(esp)))
+
+    def test_with_the_other_system_as_default_windows_is_picked_first(self):
+        # systemd-boot sorts lines without a sort key by name, highest first; "default tc-o*" picks the first match
+        names = ['tc-z1-good-A', 'tc-o-ubuntu', 'tc-o-fedora', SD.WINDOWS_ID, 'tc-m0-makestick']
+        order = sorted(names, key=lambda n: [-ord(c) for c in n])
+        self.assertEqual(order[0], 'tc-z1-good-A', 'the thin client stays first in the list')
+        self.assertEqual(next(n for n in order if re.fullmatch(SD.OTHER_DEFAULT.replace('*', '.*'), n)), SD.WINDOWS_ID)
+        self.assertLess(order.index('tc-o-fedora'), order.index('tc-m0-makestick'))
 
 
 class Counting(unittest.TestCase):
@@ -166,6 +193,10 @@ class Counting(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(out / 'loader/entries')),
                          ['tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-A.conf'])
         self.assertIn('timeout 0', (out / 'loader/loader.conf').read_text(encoding='utf-8'))
+        self.assertEqual(SD.main(['tcsdboot.py', 'desktop', str(out / 'd0'), 'v9', 'Unformat', str(line)]), 0)
+        self.assertIn('\ntimeout 0\n', (out / 'd0/loader/loader.conf').read_text(encoding='utf-8'), 'P249: hidden')
+        self.assertEqual((out / 'd0/esp-entries/tc-ow-windows.conf').read_text(encoding='utf-8'), SD.windows_entry())
+        self.assertFalse((out / 'loader/esp-entries').exists() or (out / 'esp-entries').exists(), 'a stick has none')
         os.environ['TC_MENU_SECONDS'] = '9'
         self.addCleanup(os.environ.pop, 'TC_MENU_SECONDS', None)
         self.assertEqual(SD.main(['tcsdboot.py', 'desktop', str(out / 'd'), 'v9', 'Unformat', str(line)]), 0)

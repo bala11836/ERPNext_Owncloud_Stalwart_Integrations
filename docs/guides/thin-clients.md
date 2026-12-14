@@ -68,16 +68,16 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 - **A PC that does not start:** the table in the SOP, by what the screen shows.
 - **Setting a PC up** (P218): plug any current stick into the running PC and run the installer from its TC_INSTALL
   drive (Windows: `install.cmd`; Linux: `linux/install-thinclient.sh`), or start the PC from the stick, hold Space
-  (Shift on an old BIOS PC; P223), and choose "Install on this PC" (a blank disk, or unallocated space next to an EFI partition). The new PC shows a
+  (every PC since P249; Shift or Esc also work on an old BIOS PC), and choose "Install on this PC" (a blank disk, or unallocated space next to an EFI partition). The new PC shows a
   code; an administrator approves it. The installed PC's menu lists every system it has.
 - **A new stick from a thin client** (P226): when the downloaded image is lost or a stick is needed in a hurry, an
-  administrator starts any thin client's stick holding Space (Shift on an old BIOS PC), or chooses the office
-  desktop's own menu line, and picks "Make a new stick". The screen shows the version and its image check, asks to
+  administrator starts any thin client's stick holding Space, or holds Space while an office desktop starts (its menu
+  is hidden too since P249) and picks "Make a new stick". The screen shows the version and its image check, asks to
   plug in a USB stick of 8 GB or more, lists the disks with the reason any is refused, and writes the chosen stick
   after ERASE is typed. At its first start the new stick shows its own approval code; a Universal Client shows its
   enrolment page first (SOP "Make a new stick").
 - **An old PC turned into a thin client only** (P233, owner 13 December 2026): an operator backs up what the PC's last
-  user still needs, starts the PC from a stick holding Space (Shift on an old BIOS PC) and picks "Erase this PC and
+  user still needs, starts the PC from a stick holding Space (on every PC since P249) and picks "Erase this PC and
   install the thin client only". The screen lists the PC's internal disks only (model, size, partition table, the
   systems and partitions on each), asks for the disk, quick or full erase and ERASE typed; it erases that disk and
   writes the thin client onto it; on a UEFI PC it puts the disk's boot entry first. The stick is taken out before the
@@ -318,7 +318,7 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
     well, the stick writes it and the slot's system onto TC_INSTALL, its `install.cmd` and `SHA256SUMS` last, after
     every file was checked. A stick made before P218 adds TC_INSTALL as partition 6 when there is room after its last
     partition (moving only the GPT's backup header), else logs it and goes on (such a stick is written again once).
-  - **The stick's install mode:** "Install on this PC" and "Remove from this PC" in the stick's hidden menu (Space; Shift on BIOS PCs), never
+  - **The stick's install mode:** "Install on this PC" and "Remove from this PC" in the stick's hidden menu (Space on every PC, P249; Shift or Esc too on BIOS PCs), never
     the default. They start the same signed system with only the install program running: no vault, no network, no
     private network. It works only on a blank disk (a new GPT, an EFI partition, TC_DATA) or on unallocated space next
     to an EFI partition, and never shrinks, resizes or moves a partition; a PC with no room or with BitLocker is sent to
@@ -476,8 +476,10 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
     (and the Linux installer's own line for the PC's Linux). Debian's Microsoft-signed shim and grub stay the loader, so
     Secure Boot stays on (since P223 shim starts systemd-boot instead of grub on these PCs; see "UEFI PCs start
     systemd-boot"); Limine and rEFInd were set aside because they are not Microsoft-signed. The wait and the
-    default line are signed settings (`boot_menu.seconds`, 5, 1 to 30; `boot_menu.default`, `thinclient` or `other`),
-    written into the desktop's boot state; while an update's trial is pending the thin client stays the default.
+    default line are signed settings (`boot_menu.seconds`, 0 to 30, default 0 since P249: hidden until Space is held;
+    `boot_menu.default`, `thinclient` or `other`), written into the desktop's boot state; while an update's trial is
+    pending the thin client stays the default. ~~The menu shown for 5 seconds at each start~~ (P218, 11 December 2026):
+    replaced on 14 December 2026 by P249's hidden menu (below).
 - **A desktop finds its own partition by its ID, never by its label** (owner, 10 December 2026, a Windows PC stopped with
   "file /live/vmlinuz not found"). A thin-client stick plugged into the PC has partitions labelled TC_DATA and TC_VAULT
   too; the menu and the system use only the desktop's own, named by its ID on the kernel command line (`tc_data=`).
@@ -541,7 +543,7 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   BIOS loader sits in the gap before the first partition (partition 7, `TC_BIOS`) and reads the same menu and boot
   state as the UEFI way, so there is still one stick image for every PC and updates, trials and the fall-back work
   the same. Such a PC runs from the stick (USB first in its BIOS setup); the stick is not installed onto an MBR disk.
-  The Shift menu has one more line there, "This PC's own system", which starts the PC's own disk. Before: the stick
+  The hidden menu (Space, Shift or Esc) has one more line there, "This PC's own system", which starts the PC's own disk. Before: the stick
   started only UEFI PCs.
   **BIOS PCs start without Secure Boot:** the PC does not check the stick's start files, so someone with the stick in
   hand could change them unnoticed. On a PC without a TPM 2.0 (most BIOS PCs) the stick's saved state is bound to the
@@ -650,10 +652,32 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
     `\loader\loader.conf` on the PC's EFI partition and its lines and slots on TC_DATA, which is FAT32 with systemd-boot's
     XBOOTLDR partition type (Windows mounts it only for as long as the installer writes to it).
   - **The menu:** a stick's stays hidden and the thin client starts at once; **hold Space** while the stick starts to
-    see it (before: Shift, which systemd-boot cannot see). Windows is listed by systemd-boot itself ("Windows Boot
-    Manager") when it is on the same EFI partition, and on a desktop every other system's loader there gets a line.
+    see it (before: Shift, which systemd-boot cannot see). Since P249 an office desktop's menu is hidden too (below).
+    Windows is listed when it is on the same EFI partition (since P249 as our own line, "Windows"; before, systemd-boot
+    listed it itself as "Windows Boot Manager"), and on a desktop every other system's loader there gets a line.
     A system on another disk is not listed (systemd-boot starts only from its own disk; GRUB listed those too); the
     PC's own boot menu (F12 or similar) still reaches it.
+- **Space opens the menu on every PC, and the installed menu is hidden** (P249; owner, 14 December 2026: yes, for the
+  next update). Replaces P218's installed menu shown for 5 seconds (11 December 2026).
+  - **One key everywhere:** hold **Space** while the PC starts, whether it starts from a stick or an office desktop,
+    through systemd-boot (UEFI) or GRUB (an old BIOS PC, or a desktop that stayed on GRUB). Shift and Esc still work
+    where GRUB is the menu. systemd-boot shows its hidden menu on any key; GRUB's hidden wait shows it only on Esc, F4
+    or Shift and otherwise starts the line whose hotkey the key is, so GRUB's first line, the default, is a submenu
+    on Space that holds the whole menu: started by the wait it starts the thin client at once, Space opens it, and
+    Shift or Esc show the top menu with the same lines (its first line opens the submenu).
+  - **The installed menu is hidden by default:** `boot_menu.seconds` is 0 to 30 and its default is 0. At 0
+    systemd-boot waits 0 seconds and GRUB a hidden second; the thin client stays the default line. 1 to 30 show the
+    menu for that long, as before. A wait of 0 never reaches images from before P249, which allowed 1 to 30 and
+    would refuse the whole signed file: the signing tool leaves a value at its default out of the file, so those
+    images keep their own 5 seconds until they are updated. A GRUB menu from before P249 (still kept as a boot-file
+    set's way back) reads only `menu_seconds`, which is written as at least 1; the new menu reads `menu_wait`.
+  - **No "EFI Default Loader" and no "Reboot Into Firmware Interface":** systemd-boot's own lines are off
+    (`auto-entries no`, `auto-firmware no`). systemd-boot 257 has no switch for its Windows line alone, so Windows is
+    our own line (`tc-ow-windows`, `\EFI\Microsoft\Boot\bootmgfw.efi`, title "Windows"), written by the thin client
+    when the EFI partition holds Windows Boot Manager and by the installers from the bundle (`efi/esp-entries/`);
+    systemd-boot leaves out a line whose program is not there. With `boot_menu.default` `other` systemd-boot's
+    default is `tc-o*`, our other systems' lines, Windows first. A stick never listed Windows (it is not on the
+    stick's EFI partition).
   - **A stick or desktop on GRUB moves by an update:** when an update's boot files carry systemd-boot and the PC still
     starts GRUB, the good mark of the start from those boot files writes systemd-boot's menu first, keeps the GRUB in
     use as one more line (`tc-z0-grub`, from `EFI/thinclient/grub/`), makes the first start through systemd-boot a
@@ -828,6 +852,8 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/lib/thinclient/tctouchpad`, `sway/config` (`exec`) | P247: the touchpad's tap and scroll direction from the signed settings, sent to sway at every start and when they change |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
 | `stick_xz.py`, `build_stick.sh` (`--xz`), `stick_in_container.sh`, `qemu_stick_test.sh` | P239: the release stick compressed (`compress`), a download checked (`verify`), a stick or a virtual stick written from the `.xz` and read back (`write`). Refusals: "does not match stick.img.xz.sha256: download it again", "unpacks to an image that does not match stick.img.sha256", "cut short", "not a removable (USB) disk", "in use (mounted)", "read-only", "too small", "not a whole disk", "not confirmed: nothing written", and after writing "what was read back does not match" |
+| `templates/stick-grub.cfg`, `templates/desktop-grub.cfg` (the submenu on Space), `tcsdboot.py` (`loader_conf`, `other_entries`, `windows_entry`), `thinclient-stick` (`menu_settings`, `menu_state`, `sd_conf`), `tcsettings.py` (`boot_menu.seconds` 0 to 30, default 0), `thinclient.py` (`leave_out_defaults`), `build_desktop.sh` (`efi/esp-entries/`), `windows/install-thinclient.ps1` (`Write-EspEntries`), `linux/install-thinclient.sh` | P249: Space opens the menu on every PC; the installed menu hidden by default (`menu_wait` in the desktop's `grubenv`, `menu_seconds` at least 1 for older menus); systemd-boot's own lines off and Windows our own line |
+| `stick_manifest.py` (`--check`, `differences`), `build_stick.sh` (`--signed-list`), `thinclient-stick` (`status`, `mount_point`, `mounted`) | P250: a release stick stops building when install.tar, boot.tar or a system file is not the file the signed list names ("SIGNED LIST MISMATCH: ..."); `status` reads a partition mounted already where it is and reports a boot state it cannot read ("boot state: not read (...)") instead of stopping |
 | `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`); P248: its "Wi-Fi adapters" section (`wifi_adapters`) |
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
@@ -841,7 +867,7 @@ changes them through the private profile and a new image; the owner decides on p
 `display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
 `update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
 `support.max_session_minutes` (60, 5 to 480), `support.report_minutes` (60, 0 to 1440; 0 = no report),
-`settings_interval_minutes` (5, 1 to 60), P218's `boot_menu.seconds` (5, 1 to 30) and `boot_menu.default`
+`settings_interval_minutes` (5, 1 to 60), P218's `boot_menu.seconds` (0 to 30, default 0 since P249) and `boot_menu.default`
 (`thinclient` or `other`), and P247's `touchpad.tap` (`true` or `false`) and `touchpad.scroll` (`natural` or
 `traditional`)) go into the signed file
 instead (`sign_settings.py`); a change needs a new signed file, not a new image (SOP, "The signed settings file").
@@ -868,7 +894,7 @@ Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/te
 `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,
 sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers), `tests/test_thinclient_report.py`
 (the support report), `tests/test_thinclient_touchpad.py` (P247: the touchpad), `tests/test_thinclient_start_screen.py` (the built-in logo), `tests/test_thinclient_install.py`
-(P218: TC_INSTALL, its refresh, the install mode, the menu settings), `tests/test_thinclient_stick_xz.py` (P239: the
+(P218: TC_INSTALL, its refresh, the install mode, the menu settings; P249: the hidden menus and Space; P250: the signed-list check and `status`), `tests/test_thinclient_sdboot.py` (P223, P249: systemd-boot's lines), `tests/test_thinclient_stick_xz.py` (P239: the
 compressed stick image).
 
 **Refusals of the stick's install mode** (each changes nothing): "This stick has no TC_INSTALL partition" (write it

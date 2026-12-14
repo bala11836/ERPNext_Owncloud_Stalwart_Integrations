@@ -120,9 +120,26 @@ class TheStickMenu(unittest.TestCase):
     def test_hidden_with_the_thin_client_first_and_two_more_lines(self):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
-        names = re.findall(r'^menuentry "([^"]+)"', self.cfg, re.M)
+        names = re.findall(r'^ *menuentry "([^"]+)"', self.cfg, re.M)
         self.assertEqual(names, ['@NAME@', 'Erase this PC and install the thin client only', 'Install on this PC',
-                                 'Remove from this PC', 'Make a new stick'], 'install is never the default')
+                                 'Remove from this PC', 'Make a new stick', "This PC's own system"],
+                         'install is never the default')
+
+    def test_space_shift_and_esc_show_the_menu(self):
+        # P249 (owner, 14 December 2026): GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line
+        # whose hotkey a key is. The first (default) line is a submenu on Space holding the whole menu; started by the
+        # wait it starts its own first line, the thin client.
+        top = [line for line in self.cfg.splitlines() if line and not line.startswith((' ', '#'))]
+        lines = [line for line in top if line.startswith(('menuentry', 'submenu', 'tc_'))]
+        self.assertEqual(lines, ['submenu "@NAME@" --hotkey " " {', 'tc_tools'], 'the submenu is line 0, the default')
+        body = self.cfg[self.cfg.index('submenu "@NAME@"'):]
+        body = body[:body.index('\n}\n')]
+        self.assertEqual(re.findall(r'^  (\S+)', body, re.M), ['#', 'set', 'tc_thinclient', 'tc_tools'])
+        self.assertIn('set timeout_style=hidden', body, 'started by the wait: no "Booting" line')
+        self.assertIn('export slot pick tc_bootset', self.cfg, 'a submenu sees only exported variables')
+        thin = self.cfg[self.cfg.index('function tc_thinclient {'):self.cfg.index('function tc_tools {')]
+        self.assertIn('search --no-floppy --label --set=root TC_$pick', thin, 'its own root inside the submenu too')
+        self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "@NAME@"'))
 
     def test_the_install_lines_start_the_good_slot_in_install_mode_without_a_slot_of_their_own(self):
         for mode in ('install', 'remove', 'makestick', 'erase'):
@@ -879,14 +896,33 @@ class DesktopMenuSettings(unittest.TestCase):
         with self.conf({'seconds': 12, 'default': 'other'}):
             self.mod.menu()
         state = self.mod.read_state(str(self.state))
-        self.assertEqual((state['menu_seconds'], state['menu_default'], state['version_a']), ('12', 'other', 'v1'))
+        self.assertEqual((state['menu_wait'], state['menu_seconds'], state['menu_default'], state['version_a']),
+                         ('12', '12', 'other', 'v1'))
         self.assertEqual(self.state.stat().st_size, 1024)
 
     def test_bad_or_missing_values_give_the_defaults(self):
-        with self.conf({'seconds': 99, 'default': 'reboot'}):
+        for bad in ({'seconds': 99, 'default': 'reboot'}, {'seconds': -1}, {'seconds': True}, ['x']):
+            with self.conf(bad):
+                self.mod.menu()
+            state = self.mod.read_state(str(self.state))
+            self.assertEqual((state['menu_wait'], state['menu_seconds'], state['menu_default']), ('0', '1', 'thinclient'))
+
+    def test_hidden_menu_and_a_menu_from_before_p249(self):
+        # P249: 0 keeps the menu hidden (menu_wait). A menu from before P249 reads only menu_seconds and would start at
+        # once at 0 with no key that shows it: it gets 1 second.
+        with self.conf({'seconds': 0, 'default': 'thinclient'}):
             self.mod.menu()
+            self.assertEqual(self.mod.menu_settings(), {'seconds': 0, 'default': 'thinclient'})
         state = self.mod.read_state(str(self.state))
-        self.assertEqual((state['menu_seconds'], state['menu_default']), ('5', 'thinclient'))
+        self.assertEqual((state['menu_wait'], state['menu_seconds']), ('0', '1'))
+
+    def test_systemd_boots_default_for_the_other_system_is_our_own_line(self):
+        with self.conf({'seconds': 0, 'default': 'other'}):
+            conf = self.mod.sd_conf({'slot': 'A'}, 'desktop')
+            self.assertIn('\ndefault tc-o*\n', conf)
+            self.assertIn('\ntimeout 0\n', conf)
+            self.assertIn('\ndefault tc-z*\n', self.mod.sd_conf({'slot': 'A', 'trial': 'B'}, 'desktop'))
+        self.assertIn('\nauto-entries no\n', self.mod.sd_conf({'slot': 'A'}, 'stick'))
 
     def test_a_stick_has_no_such_menu(self):
         stick = load('thinclient-stick', 'boot=live tc_slot=A\n')
@@ -896,12 +932,16 @@ class DesktopMenuSettings(unittest.TestCase):
 
 class BootMenuSetting(unittest.TestCase):
     def test_default_range_and_file(self):
-        self.assertEqual(tcsettings.DEFAULTS['boot_menu'], {'seconds': 5, 'default': 'thinclient'})
+        self.assertEqual(tcsettings.DEFAULTS['boot_menu'], {'seconds': 0, 'default': 'thinclient'}, 'P249: hidden')
         self.assertEqual(tc.DEFAULTS['boot_menu'], tcsettings.DEFAULTS['boot_menu'])
+        stick = load('thinclient-stick', 'boot=live tc_slot=A\n')
+        self.assertEqual(stick.MENU_DEFAULTS, tcsettings.DEFAULTS['boot_menu'])
+        self.assertEqual(stick.MENU_SECONDS, tcsettings.LIMITS['menu_seconds'])
         s = tcsettings.check({'boot_menu': {'seconds': 30, 'default': 'other'}})
         self.assertEqual(json.loads(tcsettings.files(s)['etc/thinclient/boot-menu.json'][0]),
                          {'seconds': 30, 'default': 'other'})
-        for bad in ({'seconds': 0}, {'seconds': 31}, {'seconds': True}, {'default': 'windows'}, {'wait': 3}):
+        self.assertEqual(tcsettings.check({'boot_menu': {'seconds': 0}})['boot_menu']['seconds'], 0)
+        for bad in ({'seconds': -1}, {'seconds': 31}, {'seconds': True}, {'default': 'windows'}, {'wait': 3}):
             with self.assertRaises(tcsettings.SettingsError, msg=bad):
                 tcsettings.check({'boot_menu': bad})
 
@@ -913,12 +953,25 @@ class BootMenuSetting(unittest.TestCase):
         out = tc.leave_out_defaults(tcsettings.check({}))
         self.assertNotIn('boot_menu', out)
         out = tc.leave_out_defaults(tcsettings.check({'boot_menu': {'seconds': 8}}))
-        self.assertEqual(out['boot_menu'], {'seconds': 8, 'default': 'thinclient'})
+        self.assertEqual(out['boot_menu'], {'seconds': 8})
         example = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
         s = tc.check_profile(example | {'boot_menu': {'default': 'other'}})
-        self.assertEqual(tc.operational(s)['boot_menu'], {'seconds': 5, 'default': 'other'})
+        self.assertEqual(tc.operational(s)['boot_menu'], {'seconds': 0, 'default': 'other'})
         with self.assertRaises(tc.ProfileError):
             tc.check_profile(example | {'boot_menu': {'seconds': 45}})
+
+    def test_a_wait_of_0_never_reaches_an_image_from_before_p249(self):
+        # Images before P249 check boot_menu.seconds from 1 to 30, and a value they refuse refuses the whole signed
+        # file. The default (0) is left out of the file, so they keep their own default (5) and take the file.
+        out = tc.leave_out_defaults(tcsettings.check({'boot_menu': {'seconds': 0, 'default': 'other'}}))
+        self.assertEqual(out['boot_menu'], {'default': 'other'})
+        old_limits = dict(tcsettings.LIMITS, menu_seconds=(1, 30))
+        old_defaults = json.loads(json.dumps(tcsettings.DEFAULTS))
+        old_defaults['boot_menu']['seconds'] = 5
+        with mock.patch.object(tcsettings, 'LIMITS', old_limits), mock.patch.object(tcsettings, 'DEFAULTS', old_defaults):
+            self.assertEqual(tcsettings.check(out)['boot_menu'], {'seconds': 5, 'default': 'other'})
+            with self.assertRaises(tcsettings.SettingsError):
+                tcsettings.check({'boot_menu': {'seconds': 0}})
 
 
 if __name__ == '__main__':
@@ -982,3 +1035,145 @@ class LinuxInstallerIgnoresTheSticksOwnTcData(unittest.TestCase):
         out = self.run_with({'/dev/sdb4': ('sdb', ['TC_EFI', 'TC_DATA', 'TC_INSTALL']),
                              '/dev/sda4': ('sda', ['EFI', 'TC_DATA'])})
         self.assertEqual(out.splitlines(), ['/dev/sda4', 'rc=0'])
+
+
+class DesktopMenuHidden(unittest.TestCase):
+    """P249 (owner, 14 December 2026: yes): the installed menu is hidden at a wait of 0 (the default); Space, Shift or
+    Esc show it. Hidden, GRUB's first line is a submenu on Space holding the whole menu; shown, the menu is as before."""
+
+    def setUp(self):
+        self.cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
+
+    def test_hidden_at_0_with_a_submenu_on_space(self):
+        self.assertIn('if [ "$timeout" = 0 ]; then set tchidden=1; set timeout_style=hidden; set timeout=1; fi', self.cfg)
+        tail = self.cfg[self.cfg.rindex('\nif [ -n "$tchidden" ]; then'):]
+        self.assertIn('submenu "@NAME@" --hotkey " " --id thinclient {', tail)
+        sub = tail[tail.index('submenu'):tail.index('\n  }\n')]
+        self.assertEqual(re.findall(r'^    (\S+)', sub, re.M), ['#', 'set', 'tc_thinclient', 'tc_others'])
+        self.assertIn('else\n  tc_thinclient\nfi\ntc_others\n', tail, 'shown: the thin client first, as before')
+        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default', self.cfg,
+                      'a submenu sees only exported variables')
+        self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))
+
+    def test_the_other_system_stays_the_default_when_chosen(self):
+        others = self.cfg[self.cfg.index('function tc_others {'):]
+        self.assertIn('if [ -n "$tcother" -a -z "$trial" ]; then set default=tc-other; fi', others)
+
+
+class StatusNeverStops(unittest.TestCase):
+    """P250: "thinclient-stick status" stopped with a traceback when TC_EFI could not be mounted read-only (it is
+    mounted already while an update or a menu refresh writes to it; the kernel refuses a second, read-only mount)."""
+
+    def setUp(self):
+        self.mod = load('thinclient-stick', 'boot=live tc_slot=A tc_loader=sdboot\n')
+        self.efi = Path(tempfile.mkdtemp())
+        (self.efi / 'EFI' / 'debian').mkdir(parents=True)
+        self.mod.write_state(str(self.efi / 'EFI' / 'debian' / 'grubenv'), {'slot': 'A', 'trial': '', 'sdboot': 'on'})
+        self.dev = self.efi / 'dev-tc-efi'
+        self.dev.write_bytes(b'')
+        label = mock.patch.object(self.mod.os.path, 'exists', lambda p: True if p.startswith('/dev/disk/by-label/')
+                                  else os.path.lexists(p))
+        label.start()
+        self.addCleanup(label.stop)
+        for name, value in (('verify_result', lambda: {}), ('fetched_line', lambda slot: 'no note')):
+            patch = mock.patch.object(self.mod, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def status(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = self.mod.status()
+        return code, out.getvalue()
+
+    def test_a_failed_read_only_mount_is_reported_not_raised(self):
+        refused = subprocess.CalledProcessError(32, ['mount'], b'', b'mount: /tmp/x: /dev/sdb1 already mounted or busy.\n')
+        with mock.patch.object(self.mod, 'mount_point', return_value=''), \
+                mock.patch.object(self.mod.subprocess, 'run', side_effect=refused):
+            code, text = self.status()
+        self.assertEqual(code, 0)
+        self.assertIn('boot state: not read (TC_EFI: mount: /tmp/x: /dev/sdb1 already mounted or busy.)', text)
+        self.assertIn('started by sdboot', text, 'the rest is still printed')
+
+    def test_a_partition_mounted_already_is_read_where_it_is(self):
+        with mock.patch.object(self.mod, 'mount_point', return_value=str(self.efi)), \
+                mock.patch.object(self.mod.subprocess, 'run', side_effect=AssertionError('no second mount')):
+            code, text = self.status()
+        self.assertEqual(code, 0)
+        self.assertIn("'sdboot': 'on'", text)
+
+    def test_the_mount_table_is_read_by_device(self):
+        table = self.efi / 'mounts'
+        table.write_text('proc /proc proc rw 0 0\n/dev/sdz1 /run/x\\040y vfat rw 0 0\n', encoding='utf-8')
+        self.assertEqual(self.mod.mount_point('/dev/sdz1', str(table)), '/run/x y')
+        self.assertEqual(self.mod.mount_point('/dev/sdz2', str(table)), '')
+        self.assertEqual(self.mod.mount_point('/dev/sdz1', str(self.efi / 'none')), '')
+
+    def test_a_writable_mount_is_never_borrowed(self):
+        with mock.patch.object(self.mod, 'mount_point', side_effect=AssertionError('only for a read-only look')), \
+                mock.patch.object(self.mod.subprocess, 'run') as run:
+            with self.mod.mounted('TC_EFI') as folder:
+                self.assertTrue(folder)
+        self.assertIn('rw,nosuid,nodev,noexec', run.call_args_list[0].args[0])
+
+
+class StickMatchesItsSignedList(unittest.TestCase):
+    """P250: build_stick.sh --signed-list stops when the install.tar or boot.tar it has just written (or a system file)
+    is not the file the update's signed list names (the 14 December 2026 release checked this with its own script)."""
+
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp())
+        self.version = 'v7'
+        folder = self.out / self.version
+        folder.mkdir()
+        for name in stick_manifest.FILES + ('install.tar', 'boot.tar'):
+            (folder / name).write_bytes(name.encode() * 3)
+        self.lists = self.out / 'list'
+        self.lists.mkdir()
+        self.listed = stick_manifest.manifest(self.out, self.version)
+        self.write_list()
+
+    def write_list(self):
+        (self.lists / 'latest.json').write_text(json.dumps(self.listed), encoding='utf-8')
+
+    def check(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = stick_manifest.main(['--out', str(self.out), '--version', self.version, '--check', str(self.lists)])
+        return code, err.getvalue()
+
+    def test_the_same_files_pass(self):
+        self.assertEqual(self.check(), (0, ''))
+        self.assertFalse((self.out / 'latest.json').exists(), 'a check writes nothing')
+
+    def test_another_install_bundle_stops_the_build(self):
+        (self.out / self.version / 'install.tar').write_bytes(b'rewritten with other bytes')
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn('SIGNED LIST MISMATCH: install.tar is not the file the list names', err)
+
+    def test_a_list_without_the_install_bundle_or_the_boot_set_stops_the_build(self):
+        for key in ('install', 'boot'):
+            self.listed = stick_manifest.manifest(self.out, self.version)
+            del self.listed[key]
+            self.write_list()
+            code, err = self.check()
+            self.assertEqual(code, 1, key)
+            self.assertIn(f'(under "{key}")', err)
+
+    def test_a_list_for_another_version_or_another_system_file_stops_the_build(self):
+        self.listed['version'] = 'v6'
+        self.listed['files']['vmlinuz']['sha256'] = '0' * 64
+        self.write_list()
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("the list is for 'v6', not 'v7'", err)
+        self.assertIn('vmlinuz is not the file the list names', err)
+
+    def test_build_stick_runs_the_check_after_writing_both_tars(self):
+        text = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        call = 'python3 "$here/stick_manifest.py" --out "$out" --version "$version" --check "$signed_list" ||'
+        self.assertIn(call, text)
+        self.assertLess(text.index('-cf "$src/install.tar"'), text.index(call))
+        self.assertLess(text.index('-cf "$src/boot.tar"'), text.index(call))
+        self.assertLess(text.index(call), text.index('mkslot 2 TC_A'), 'before anything is written to the stick')

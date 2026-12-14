@@ -117,7 +117,9 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    - **The stick image of the release** (P225; owner, 12 December 2026: keep each release's stick image downloadable,
      "project sites has flaky internet. make the download resumable"). With every thin-client release the stick image
      is built again from the released version, with the signed list just published (`stick_in_container.sh
-     --signed-list`, so a new stick's first slot starts "verified"), and kept in two places:
+     --signed-list`, so a new stick's first slot starts "verified"; since P250 the build stops with "SIGNED LIST
+     MISMATCH: ..." when install.tar, boot.tar or a system file is not the file the list names: then build the stick
+     from the released version's own folder, never sign a new list to make it pass), and kept in two places:
      - **compressed** (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"):
        the release stick is 6.7 GB raw but about 1.5 GB of data, so the build (a stick made with `--signed-list`, or
        with `--xz`) also writes `stick.img.xz` (`stick_xz.py compress`: multi-threaded xz in 64 MiB blocks, at most a
@@ -258,7 +260,15 @@ write the `.xz` directly.
     approval code**: approve it as in step 8 only when you know the PC is the one at its place and someone is at it.
     A Wi-Fi network is not saved either (it lives in the vault): give such a PC a cable where you can.
     Each start makes a new node: delete the PC's older `-weak` nodes that are offline (`headscale nodes list`, then
-    `headscale nodes delete -i <id>`). A vault such a PC had before is wiped at its next start.
+    `headscale nodes delete -i <id>`). A vault such a PC had before is wiped once the new version is marked good (not
+    while it is on trial, so a fallback to the old version needs no approval; P227 follow-up, 14 December 2026). The
+    support report's `hardware IDs found:` line names which IDs the PC has, by label: the missing ones are what makes
+    it weak.
+    - **Started from a stick** (P227 follow-up, owner, 14 December 2026): when the PC has fewer than two of those IDs,
+      the stick's own USB serial number counts as one (`stick_serial` in that line). Such a PC is not weak: it keeps
+      its vault and is approved once, like any PC, but only with that stick: a copy on another stick asks for
+      approval. A stick whose serial is empty or generic does not help; use another stick model. A PC that moves to
+      this rule from an older version asks for one approval, at the start after the new version is marked good.
     - **At set-up:** check whether the maker left the IDs empty (a `-weak` name at the first approval); record it
       with the device record. If the PC is to stay a thin client, prefer one with a TPM 2.0 or with real IDs: a
       weak PC needs an administrator at every start.
@@ -327,7 +337,7 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
    PC" below.
 3. **A PC with no system, or with unallocated space** (a new PC, a spare disk): start the PC from the stick and **hold
    Space** (or press it repeatedly) as it starts; the stick's menu shows (P223: systemd-boot's menu; on an old BIOS PC
-   GRUB's, with Shift or Esc). Choose **"Install on this PC"** (never the default: the
+   GRUB's, which also opens on Space since P249, and on Shift or Esc). Choose **"Install on this PC"** (never the default: the
    thin client is). A text screen lists the PC's disks and what it would do on each:
    - a **blank disk**: a new GPT, an EFI partition (512 MB) and `TC_DATA` (4 GB; 2 GB when that is all the room, with
      a note); the rest stays unallocated;
@@ -344,7 +354,7 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
 4. Then as for any new PC: the approval code on the screen, `approve-thinclient.sh 'CODE'`, the device record. Nothing
    of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
 5. **A PC that already has the thin client** (owner, 11 December 2026), set up from a stick, inside Windows or inside
-   Linux: start from the stick, hold Space (Shift on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
+   Linux: start from the stick, hold Space (on every PC; Shift or Esc too on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
    pick the disk. The screen shows **"Installed: X · This stick: Y"** and **1 Upgrade, 2 Remove, 3 Cancel**:
    - **Upgrade** (type 1): the new system goes into the slot not in use and is checked, the boot files and the menu are
      replaced, the boot entry is put first, and the trial is written last. Restart: the new version starts; **no new
@@ -361,9 +371,11 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
      stopped part-way (only Remove).
    Delete the PC's node on the private network's server after a Remove.
 6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
-   Its wait and default line are the signed settings `boot_menu.seconds` (1 to 30, default 5) and `boot_menu.default`
-   (`thinclient` or `other`); change them in the private profile and sign the settings again (below). Set them only
-   once every thin client runs a P218 image (an older image refuses a file that carries them).
+   It is hidden (P249): **hold Space** while the PC starts to see it (Shift or Esc too on a desktop that starts GRUB).
+   Its wait and default line are the signed settings `boot_menu.seconds` (0 to 30, default 0: hidden) and
+   `boot_menu.default` (`thinclient` or `other`); change them in the private profile and sign the settings again
+   (below). Set them only once every thin client runs a P218 image (an older image refuses a file that carries them);
+   a 0 is never written into the file (it is the default), so images from before P249 keep their 5 seconds.
 
 **A stick without TC_INSTALL** (written before P218): after its first update to a P218 version it adds TC_INSTALL as
 partition 6 by itself when the stick has room after its last partition (a stick larger than the image). Without room,
@@ -384,7 +396,7 @@ administrator. It needs at least 4 GB of memory.
 
 1. In the PC's BIOS setup (often F10, F2 or Del at power-on), put USB first in the boot order, save.
 2. Plug in a current stick and start the PC. The thin client starts from the stick, as on any PC; the stick stays in.
-   The PC's own system is untouched: hold Shift while the stick starts and choose "This PC's own system", or take the
+   The PC's own system is untouched: hold Space (or Shift) while the stick starts and choose "This PC's own system", or take the
    stick out.
 3. The first start shows a code: approve it as for any new stick (step 8 of "A USB stick that joins the private
    network"). Record the PC with the device record, with "BIOS" in its notes.
@@ -406,8 +418,9 @@ When a stick is needed and the downloaded image is not at hand (lost, or no inte
 operator (IT or the administrator). It needs a running thin client (a stick or an office desktop) and an empty USB
 stick of 8 GB or more; everything on that stick is erased.
 
-1. A stick: start the PC from it and hold Space while it starts (Shift on an old BIOS PC), then choose
-   **"Make a new stick"**. An office desktop: choose **"Make a new stick"** in its start menu.
+1. A stick: start the PC from it and hold Space while it starts (on every PC since P249; Shift or Esc too on an old
+   BIOS PC), then choose **"Make a new stick"**. An office desktop: hold Space while it starts and choose **"Make a
+   new stick"** in its start menu (hidden by default since P249).
 2. The screen shows the version and its image check. "verified": the new stick starts checked too. "unverified":
    it starts unchecked until its first update online; carry on only if no current stick or download is at hand.
    "Stopped: the image check refused this slot": the stick is changed or damaged; do not use it, and tell the
@@ -447,7 +460,8 @@ partition. One partition is also the simplest to remove.
 
 **The bundle is on every stick** (P218, 10 December 2026; **replaces** the separate download, P195): the stick image
 from `stick_in_container.sh` carries it on its TC_INSTALL drive, which Windows shows as a drive (read-only). The
-menu's wait is `--menu-seconds N` there (default 5, 1 to 30) until the signed `boot_menu.seconds` says otherwise. It
+menu's wait is `--menu-seconds N` there (default 0, hidden until Space is held; 0 to 30; P249) until the signed
+`boot_menu.seconds` says otherwise. It
 holds **no key**: each desktop's first join is approved by an administrator.
 
 **On each desktop** (owner or IT, signed in to Windows as an administrator):

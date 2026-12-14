@@ -919,6 +919,49 @@ class Helper(CtlCase):
         self.handler.profile = Down()
         self.assertEqual(json.loads(self.ask('GET', '/session/status')[1]), {'available': False})
 
+    def test_the_desks_status_call_counts_as_signed_in(self):
+        # P251: only a signed-in person gets the Desk page, and it asks for the status at every load
+        self.assertFalse(self.ctl.presence()['signed_in'])
+        self.ask('GET', '/session/status')
+        self.assertTrue(self.ctl.presence()['signed_in'])
+        self.ask('POST', '/session/end', {'reason': 'sign-out'})      # its sign-out: the sign-in page follows
+        self.assertFalse(self.ctl.presence()['signed_in'])
+
+
+class Presence(CtlCase):
+    """P251: what thinclient-power asks before it powers the PC off."""
+
+    def test_idle_seconds_follow_the_seat(self):
+        self.assertEqual(self.ctl.presence(), {'signed_in': False, 'idle_seconds': 0})
+        self.ctl.seat(True, 30)
+        self.clock.now += 100
+        self.assertEqual(self.ctl.presence()['idle_seconds'], 130)
+        self.ctl.seat(False)
+        self.assertEqual(self.ctl.presence()['idle_seconds'], 0)
+
+    def test_a_session_or_the_desk_counts_as_signed_in(self):
+        self.ctl.begin(SID, TICKET, 'work', 'ana@example.com')
+        self.assertTrue(self.ctl.presence()['signed_in'])
+        self.ctl.end('sign-out')
+        self.assertFalse(self.ctl.presence()['signed_in'])
+        self.personal()
+        self.assertTrue(self.ctl.presence()['signed_in'])
+        self.ctl.kiosk_start()
+        self.assertFalse(self.ctl.presence()['signed_in'])
+        # the bar's own status calls (every two seconds) never count; the Desk's do, until the next kiosk start
+        self.ctl.dispatch(1000, {'verb': 'status'})
+        self.assertFalse(self.ctl.presence()['signed_in'])
+        self.ctl.dispatch(1000, {'verb': 'status', 'args': {'desk': True}})
+        self.assertTrue(self.ctl.dispatch(0, {'verb': 'presence'})['signed_in'])
+        self.ctl.kiosk_start()
+        self.assertFalse(self.ctl.presence()['signed_in'])
+
+    def test_sessions_left_open_count_until_the_next_kiosk_start(self):
+        # the service started again under a signed-in person: the PC never powers off under them
+        self.ctl.begin(SID, TICKET, 'work', 'ana@example.com')
+        source = Path(ctl_mod.__file__).read_text(encoding='utf-8')
+        self.assertIn('ctl.desk_seen = bool(ctl.log_.open)\n    ctl.log_.left_open()', source)
+
 
 # ---------- the bar, the windows and the files ----------
 

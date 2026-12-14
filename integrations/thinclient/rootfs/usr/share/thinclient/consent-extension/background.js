@@ -48,7 +48,7 @@ connect();
 // that itself leads to a refused page never makes a loop (the refused page then stays).
 let desk = '';
 let deskOrigin = '';   // P219: the only page that gets the Web app's token
-fetch(chrome.runtime.getURL('desk.json')).then((r) => r.json()).then((d) => {
+const deskReady = fetch(chrome.runtime.getURL('desk.json')).then((r) => r.json()).then((d) => {
   desk = (d && d.desk) || '';
   try { deskOrigin = desk ? new URL(desk).origin : ''; } catch (e) { deskOrigin = ''; }
 }).catch(() => {});
@@ -62,6 +62,30 @@ chrome.webNavigation.onErrorOccurred.addListener((e) => {
   backs.set(e.tabId, recent);
   chrome.tabs.update(e.tabId, {url: desk});
 });
+
+// P252 (owner, 14 December 2026): a sign-in left waiting longer than the sign-in gateway's cookie lives (5 minutes)
+// comes back to the gateway's return address with an empty 400, and Chromium shows "HTTP ERROR 400". The tab goes back
+// to the Desk instead, which starts the sign-in again; the sign-in service still has the passkey just used, so the
+// person lands in the Desk without a second prompt. Only a top-level load of that address that ended in 400, at most
+// three times a minute per tab (as above), so a sign-in that keeps failing stays on its page. The ERP's own restart
+// page (P252, register AUTHENTIK-20) does the same on any browser; this covers an ERP that does not carry it yet.
+const CALLBACK_PATH = '/outpost.goauthentik.io/callback';
+const restarts = new Map();
+chrome.webRequest.onCompleted.addListener((d) => {
+  if (d.frameId !== 0 || d.type !== 'main_frame' || d.statusCode !== 400 || d.tabId < 0) return;
+  let u;
+  try { u = new URL(d.url); } catch (e) { return; }
+  if (u.protocol !== 'https:' || u.pathname !== CALLBACK_PATH) return;
+  deskReady.then(() => {
+    if (!desk) return;
+    const now = Date.now();
+    const recent = (restarts.get(d.tabId) || []).filter((t) => now - t < 60000);
+    if (recent.length >= 3) return;
+    recent.push(now);
+    restarts.set(d.tabId, recent);
+    chrome.tabs.update(d.tabId, {url: desk}, () => void chrome.runtime.lastError);
+  });
+}, {urls: ['https://*/outpost.goauthentik.io/callback*'], types: ['main_frame']});
 
 // No second ordinary browser window (P194; owner, 11 December 2026: "block it"). On Chromium 156 Ctrl+N opens a
 // "normal" window whose tab no page opened (no openerTabId); the Desk's own windows are "popup" windows opened by its

@@ -9,6 +9,11 @@
                             enrolment code, typed or read from a QR code by a USB camera
   thinclient-enrol status   one line: enrolled or not, the company's name and code (nothing secret)
 
+Before it asks the company's server, the page checks that the PC has a network at all (P248; owner, 14 December 2026:
+an old PC whose USB Wi-Fi had no driver said "The server could not be reached" at enrolment). Without one it says so
+and offers the Wi-Fi page when there is a Wi-Fi card to use, or names the adapter that has no working driver; "could
+not be reached" is kept for a server that does not answer while the PC has a network.
+
 An image built for one company (its settings address built in; build.json without "universal") never enrols: start does
 nothing there. The enrolment is kept where the device keeps its saved state: in the vault (sealed to this PC, see
 thinclient-tailnet and tcseal); on a stick made before the vault, on its data partition; on a weak PC (P227), which
@@ -25,9 +30,12 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcenrol  # noqa: E402
+import tcnet  # noqa: E402   (P248: does the PC have a network, and which Wi-Fi adapters)
 
 ROOT = os.environ.get('THINCLIENT_ROOT', '/')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
@@ -37,6 +45,7 @@ BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 TAILNET = os.environ.get('THINCLIENT_TAILNET', '/usr/local/sbin/thinclient-tailnet')
 VERIFY_SLOT = os.environ.get('THINCLIENT_VERIFY_SLOT', '/usr/local/lib/thinclient/tc-verify-slot')
+VERIFY_RESULT = os.environ.get('THINCLIENT_VERIFY_RESULT', '/run/thinclient-verify')   # this start's own image check
 PAGES = os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages')
 READER = os.environ.get('THINCLIENT_QR_READER', '/usr/bin/ZXingReader')
 # Test images only: the files of an old system that name its settings (a test image keeps its own beside them).
@@ -45,6 +54,25 @@ PORT = int(os.environ.get('THINCLIENT_ENROL_PORT', '8769'))   # its own port: 87
 FLAG = os.path.join(RUN, 'enrol-needed')
 MARKER = 'enrol-needed.js'        # the start page's sign (as thinclient-wifi's wifi-needed.js)
 HINT = 'enrol-hint.json'          # on TC_DATA: the last server typed, to fill the field in again (not trusted)
+EARLIER_HINT = 'enrol-hint-earlier.json'   # in RUN: the settings server the earlier system named (not trusted)
+NOT_MIGRATED = 'earlier-company-not-taken'   # in RUN: the earlier system named a company that was not taken; a trial
+                                             # then waits for the enrolment before it is marked good (thinclient-stick)
+# tc-verify-slot's exit codes that let the earlier system's company be taken (P235 fix, 14 December 2026): exactly the
+# ones this device's own start accepts for a slot it starts (0031-thinclient-verify). A release stick or a desktop
+# installed from one starts only a verified slot; any other device also starts a slot without a signed list
+# ("unverified", 10 or 11), so its company is taken from such a slot too. Every "refused" stays refused.
+TAKEN_CHECKS = {True: (0,), False: (0, 10, 11)}
+WIFI_PAGE = 'http://127.0.0.1:8766/'   # thinclient-wifi's page, in every image built with Wi-Fi
+# P248: what the page says when the PC has no network, by what tcnet finds (wifi_state).
+NO_NETWORK = {
+    'wifi': 'No network. Connect a network cable, or choose a Wi-Fi network.',
+    'wifi-off': 'No network. Connect a network cable. This system is built without Wi-Fi.',
+    'usb-no-driver': 'No network. Connect a network cable. A USB Wi-Fi adapter was found but has no working driver: '
+                     '{ids}. Tell the administrator this number.',
+    'pci-no-driver': 'No network. Connect a network cable. This PC\'s Wi-Fi card has no driver in this system. Tell the '
+                     'administrator the PC\'s model.',
+    'no-wifi': 'No network. Connect a network cable. This PC has no Wi-Fi card.',
+}
 FETCH_TIMEOUT = 20
 SCAN_MAX = 3 * 1024 * 1024        # one camera frame as PNG or JPEG
 DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}
@@ -65,6 +93,11 @@ def read_json(path, default=None):
 
 def universal():
     return bool((read_json(BUILD, {}) or {}).get('universal'))
+
+
+def wifi_built():
+    """The image has the Wi-Fi page (build.json's wifi; on by default since 7 December 2026)."""
+    return bool((read_json(BUILD, {}) or {}).get('wifi'))
 
 
 def cmdline_value(key):
@@ -163,11 +196,33 @@ def other_slot():
         yield (folder, image) if os.path.isfile(image) else (None, None)
 
 
+def release_device():
+    """True when this start's own image check found the stick (or the desktop) marked a release stick (P221)."""
+    try:
+        with open(VERIFY_RESULT, encoding='utf-8') as handle:
+            return any(line.strip() == 'release=1' for line in handle)
+    except OSError:
+        return False
+
+
+def keep_earlier_hint(data):
+    """The earlier system's settings server, to fill in the enrolment page when its company is not taken. Only a hint:
+    the code the person types still has to match the key that server's bundle is signed with."""
+    try:
+        url = urlsplit(json.loads(data.decode('utf-8'))['settings_url'])
+        server = tcenrol.normalise_server(url.hostname + (f':{url.port}' if url.port else ''))
+        with open(os.path.join(RUN, EARLIER_HINT), 'w', encoding='utf-8') as handle:
+            json.dump({'server': server}, handle)
+    except (OSError, ValueError, KeyError, TypeError, tcenrol.EnrolError):
+        pass
+
+
 def migrate(base):
     """A device updated from a system built for its company: that system (the other slot) names the settings address
-    and key it trusted. Taken only when that system checks out against our signed list (tc-verify-slot, the check
-    every start makes), and kept as this device's enrolment. Returns True when it was."""
+    and key it trusted. Taken only when that system passes the check this device's own start makes before it starts a
+    slot (tc-verify-slot; TAKEN_CHECKS), and kept as this device's enrolment. Returns True when it was."""
     files = [p for p in MIGRATE_FILES.split(':') if p] or [tcenrol.SOURCE_FILE, tcenrol.KEYRING_FILE]
+    release = release_device()
     try:
         with other_slot() as (folder, image):
             if not folder:
@@ -176,16 +231,19 @@ def migrate(base):
                 found = tcenrol.from_old_system(system, *files[:2])
             if not found:
                 return False
-            check = run([VERIFY_SLOT, 'check', folder, image], timeout=900)
+            check = run([VERIFY_SLOT, 'check', folder, image] + (['release'] if release else []), timeout=900)
             result = check.stdout.decode(errors='replace').strip()
-            if check.returncode != 0:
+            if check.returncode not in TAKEN_CHECKS[release]:
                 log('the earlier system names a company, but it is not taken: ' + result)
+                keep_earlier_hint(found[0])
+                with open(os.path.join(RUN, NOT_MIGRATED), 'w', encoding='utf-8') as handle:
+                    handle.write(result + '\n')
                 return False
     except (OSError, subprocess.SubprocessError) as exc:
         log(f'the earlier system could not be read ({exc})')
         return False
     data, code, logo = found
-    tcenrol.store(base, data, None, code, '', 'migrated', logo, now())
+    tcenrol.store(base, data, None, code, '', 'migrated', logo, now(), checked=result)
     log(f'enrolment taken from the earlier system ({result}); code {code}')
     return True
 
@@ -231,19 +289,56 @@ def cmd_status():
     if not universal():
         print('built for one company')
     elif info:
-        print(f"enrolled: {info.get('name') or 'company'} ({info.get('source')}), code {info.get('code')}")
+        checked = f", earlier system {info['checked']}" if info.get('checked') else ''
+        print(f"enrolled: {info.get('name') or 'company'} ({info.get('source')}{checked}), code {info.get('code')}")
     else:
         print('not enrolled')
     return 0
 
 
+# ---------- the network (P248) ----------
+
+def has_network():
+    return tcnet.default_route()
+
+
+def network():
+    """{'online', 'state', 'text', 'wifi_page'}: whether the PC has a way out, and if not, what to do about it. The
+    Wi-Fi page is offered only when there is a Wi-Fi card it can use and the image has the page."""
+    if has_network():
+        return {'online': True, 'state': 'online', 'text': '', 'wifi_page': ''}
+    if tcnet.wifi_devices():
+        state = 'wifi' if wifi_built() else 'wifi-off'
+        return {'online': False, 'state': state, 'text': NO_NETWORK[state],
+                'wifi_page': WIFI_PAGE if state == 'wifi' else ''}
+    usb = tcnet.usb_wifi_without_driver()
+    if usb:
+        return {'online': False, 'state': 'usb-no-driver', 'wifi_page': '',
+                'text': NO_NETWORK['usb-no-driver'].format(ids=tcnet.usb_text(usb))}
+    state = 'pci-no-driver' if tcnet.pci_wifi_without_driver() else 'no-wifi'
+    return {'online': False, 'state': state, 'text': NO_NETWORK[state], 'wifi_page': ''}
+
+
 # ---------- the enrolment ----------
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is not followed: the bundle is served where the settings are, and a server that sends the PC
+    elsewhere (a sign-in page in front of an ERP, say) is not the company's settings server."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
 
 def fetch(url, limit):
     try:
-        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as answer:
+        with OPENER.open(url, timeout=FETCH_TIMEOUT) as answer:
             blob = answer.read(limit + 1)
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise tcenrol.EnrolError('not-settings-server', f'it sends the PC elsewhere, {exc.code}') from None
         raise tcenrol.EnrolError('not-found' if exc.code in (403, 404, 410) else 'unreachable', str(exc.code)) from None
     except (OSError, ValueError) as exc:
         raise tcenrol.EnrolError('unreachable', type(exc).__name__) from None
@@ -259,8 +354,12 @@ def enrol(server, code):
     base, where = state_base()
     if tcenrol.load(base, workdir()) is not None or tcenrol.runtime_info(ROOT):
         raise tcenrol.EnrolError('enrolled')
+    if not has_network():            # P248: no network is not "the server could not be reached"
+        raise tcenrol.EnrolError('no-network')
     url = tcenrol.bundle_url(server)
     data = fetch(url, tcenrol.BUNDLE_MAX)
+    if not data.lstrip().startswith(b'{'):
+        raise tcenrol.EnrolError('not-settings-server', 'it answers with a page, not an enrolment')
     signature = fetch(url + '.sig', 64 * 1024)
     bundle = tcenrol.verify(data, signature, code, workdir())
     logo = None
@@ -305,11 +404,16 @@ def keep_hint(server):
 
 
 def hint():
-    got = read_json(os.path.join(DATA, HINT), {}) if mounted(DATA) else {}
-    try:
-        return tcenrol.normalise_server(got.get('server', '')) if isinstance(got, dict) else ''
-    except tcenrol.EnrolError:
-        return ''
+    """The server to fill in: the one this device last enrolled with, else the settings server the earlier system
+    named (its company was not taken), else none."""
+    for got in (read_json(os.path.join(DATA, HINT), {}) if mounted(DATA) else {},
+                read_json(os.path.join(RUN, EARLIER_HINT), {})):
+        try:
+            if isinstance(got, dict) and got.get('server'):
+                return tcenrol.normalise_server(got['server'])
+        except tcenrol.EnrolError:
+            pass
+    return ''
 
 
 def after_enrolment():
@@ -317,6 +421,8 @@ def after_enrolment():
     private network then asks for an administrator's approval (thinclient-tailnet)."""
     show_page(False)
     run(['systemctl', 'restart', 'thinclient-settings-watch.service'])
+    # A trial held back from the good mark while it had no company (thinclient-stick good) is marked good now.
+    run(['systemctl', 'start', '--no-block', 'thinclient-stick-good.service'])
 
 
 def scan(image):
@@ -342,11 +448,14 @@ PAGE = '''<!doctype html><meta charset="utf-8"><title>Set up this Universal Clie
 <style>body{font:22px sans-serif;margin:6vh auto;max-width:34em;color:#222;background:#f3f4f6}
 img{height:72px}label{display:block;margin:1em 0 .3em}input{font:24px monospace;width:100%;padding:.4em;box-sizing:border-box}
 button{font:22px sans-serif;padding:.5em 1.4em;margin-top:1em}#m{min-height:2.5em;margin-top:1em}#m.err{color:#b42318}
+#net{background:#fff4e5;border:1px solid #f0b46c;border-radius:8px;padding:.6em .9em;margin:1em 0}
+#net a:not([hidden]){display:inline-block;margin-top:.5em;padding:.4em 1.2em;background:#1a56db;color:#fff;border-radius:6px;text-decoration:none}
 video{width:100%;max-height:30vh;background:#000;margin-top:1em}small{color:#555}</style>
 <img src="/logo.svg" alt="">
 <h1>Set up this Universal Client</h1>
 <p>Type your company's server address and enrolment code from your administrator's sheet, or hold the sheet's QR code
 in front of the camera.</p>
+<div id=net hidden><span id=nt></span><br><a id=wl href="http://127.0.0.1:8766/" hidden>Choose a Wi-Fi network</a></div>
 <form id=f><label>Company server address<input id=s autofocus autocomplete=off spellcheck=false placeholder="vpn.example.com"></label>
 <label>Enrolment code<input id=c autocomplete=off spellcheck=false placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>
 <button id=go>Set up</button></form>
@@ -356,10 +465,17 @@ approves it before it joins the company's network.</small></p>
 <script>
 const $=id=>document.getElementById(id),m=$('m');let busy=false,cam=null;
 function say(t,err){m.textContent=t;m.className=err?'err':''}
+// P248: no network is said plainly, with the Wi-Fi page when there is a card to use, before the server is asked.
+function shownet(n){$('net').hidden=n.online;$('nt').textContent=n.text||'';$('wl').hidden=!n.wifi_page;
+ if(n.wifi_page)$('wl').href=n.wifi_page;return n.online}
+async function net(){try{return shownet(await (await fetch('/network')).json())}catch(e){return true}}
+net();setInterval(net,5000);
 fetch('/hint').then(r=>r.json()).then(d=>{if(d.server&&!$('s').value){$('s').value=d.server;$('c').focus()}});
-async function send(server,code){if(busy)return;busy=true;$('go').disabled=true;say('Checking with the company\\'s server...');
- try{const r=await fetch('/enrol',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({server,code})});
-  const d=await r.json();if(!r.ok){say(d.error,true);return}
+async function send(server,code){if(busy)return;busy=true;$('go').disabled=true;
+ try{if(!(await net())){say('');return}
+  say('Checking with the company\\'s server...');
+  const r=await fetch('/enrol',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({server,code})});
+  const d=await r.json();if(!r.ok){if(d.network){shownet(d.network);say('')}else say(d.error,true);return}
   if(cam)cam.getTracks().forEach(t=>t.stop());$('v').hidden=true;$('f').hidden=true;
   say('This PC now belongs to '+(d.name||'your company')+'. Getting its settings...')}
  catch(e){say('This PC could not reach its own enrolment service. Restart it and try again.',true)}
@@ -377,69 +493,76 @@ camera();
 </script>'''
 
 
-def serve():
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-    class Page(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def _local(self):
-            own = f'127.0.0.1:{PORT}'
-            origin = self.headers.get('Origin')
-            return self.headers.get('Host') == own and (origin is None or origin == 'http://' + own)
-
-        def _send(self, code, body, kind='application/json'):
-            data = body if isinstance(body, bytes) else body.encode('utf-8')
-            self.send_response(code)
-            self.send_header('Content-Type', kind)
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Content-Length', str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def do_GET(self):
-            if not self._local():
-                return self._send(403, '{"error":"not allowed"}')
-            if self.path == '/':
-                return self._send(200, PAGE, 'text/html; charset=utf-8')
-            if self.path == '/logo.svg':
-                try:
-                    with open(os.path.join(PAGES, 'default-logo.svg'), 'rb') as handle:
-                        return self._send(200, handle.read(), 'image/svg+xml')
-                except OSError:
-                    return self._send(404, '{}')
-            if self.path == '/hint':
-                return self._send(200, json.dumps({'server': hint()}))
-            if self.path == '/status':
-                return self._send(200, json.dumps({'enrolled': bool(tcenrol.runtime_info(ROOT))}))
-            return self._send(404, '{"error":"unknown"}')
-
-        def do_POST(self):
-            if not self._local() or self.path not in ('/enrol', '/scan'):
-                return self._send(403, '{"error":"not allowed"}')
-            length = int(self.headers.get('Content-Length') or 0)
-            if length <= 0 or length > (SCAN_MAX if self.path == '/scan' else 4096):
-                return self._send(413, '{"error":"too large"}')
-            body = self.rfile.read(length)
-            if self.path == '/scan':
-                found = scan(body)
-                return self._send(200, json.dumps({'server': found[0], 'code': found[1]} if found else {}))
-            try:
-                asked = json.loads(body.decode('utf-8'))
-                bundle = enrol(str(asked.get('server', '')), str(asked.get('code', '')))
-            except tcenrol.EnrolError as exc:
-                log(f'refused: {exc.code}')
-                return self._send(400, json.dumps({'error': str(exc), 'refusal': exc.code}))
-            except (ValueError, AttributeError):
-                return self._send(400, json.dumps({'error': tcenrol.REFUSALS['code-format'], 'refusal': 'code-format'}))
-            self._send(200, json.dumps({'ok': True, 'name': bundle['name']}))
-            after_enrolment()
-            done.append(True)
-
+class Page(BaseHTTPRequestHandler):
+    """The enrolment page and its calls, on 127.0.0.1 only. done: set once a device is enrolled."""
     done = []
-    server = ThreadingHTTPServer(('127.0.0.1', PORT), Page)
+
+    def log_message(self, *args):
+        pass
+
+    def _local(self):
+        own = f'127.0.0.1:{PORT}'
+        origin = self.headers.get('Origin')
+        return self.headers.get('Host') == own and (origin is None or origin == 'http://' + own)
+
+    def _send(self, code, body, kind='application/json'):
+        data = body if isinstance(body, bytes) else body.encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', kind)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self._local():
+            return self._send(403, '{"error":"not allowed"}')
+        if self.path == '/':
+            return self._send(200, PAGE, 'text/html; charset=utf-8')
+        if self.path == '/logo.svg':
+            try:
+                with open(os.path.join(PAGES, 'default-logo.svg'), 'rb') as handle:
+                    return self._send(200, handle.read(), 'image/svg+xml')
+            except OSError:
+                return self._send(404, '{}')
+        if self.path == '/hint':
+            return self._send(200, json.dumps({'server': hint()}))
+        if self.path == '/status':
+            return self._send(200, json.dumps({'enrolled': bool(tcenrol.runtime_info(ROOT))}))
+        if self.path == '/network':
+            return self._send(200, json.dumps(network()))
+        return self._send(404, '{"error":"unknown"}')
+
+    def do_POST(self):
+        if not self._local() or self.path not in ('/enrol', '/scan'):
+            return self._send(403, '{"error":"not allowed"}')
+        length = int(self.headers.get('Content-Length') or 0)
+        if length <= 0 or length > (SCAN_MAX if self.path == '/scan' else 4096):
+            return self._send(413, '{"error":"too large"}')
+        body = self.rfile.read(length)
+        if self.path == '/scan':
+            found = scan(body)
+            return self._send(200, json.dumps({'server': found[0], 'code': found[1]} if found else {}))
+        try:
+            asked = json.loads(body.decode('utf-8'))
+            bundle = enrol(str(asked.get('server', '')), str(asked.get('code', '')))
+        except tcenrol.EnrolError as exc:
+            log(f'refused: {exc.code}')
+            if exc.code == 'no-network':
+                state = network()
+                return self._send(400, json.dumps({'error': state['text'] or str(exc), 'refusal': exc.code,
+                                                   'network': state}))
+            return self._send(400, json.dumps({'error': str(exc), 'refusal': exc.code}))
+        except (ValueError, AttributeError):
+            return self._send(400, json.dumps({'error': tcenrol.REFUSALS['code-format'], 'refusal': 'code-format'}))
+        self._send(200, json.dumps({'ok': True, 'name': bundle['name']}))
+        after_enrolment()
+        self.done.append(True)
+
+
+def serve():
     import threading
+    server = ThreadingHTTPServer(('127.0.0.1', PORT), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Listening first, then the sign: the start page opens this page only once it answers.
     os.makedirs(PAGES, exist_ok=True)
@@ -448,7 +571,7 @@ def serve():
         handle.write('// the enrolment page is needed (thinclient-enrol, P235)\n')
     os.replace(marker + '.tmp', marker)
     log('the enrolment page is ready')
-    while not done:
+    while not Page.done:
         time.sleep(1)
     time.sleep(30)   # the page keeps answering its last questions while the settings arrive
     server.shutdown()

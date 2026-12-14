@@ -23,8 +23,15 @@ systemd-boot sorts entries without a sort key by name, highest first, and puts e
 "+2-0" is its boot counting: each start of the entry renames it (+1-1, then +0-2); one with +0 left is never
 picked by default again. So a trial that does not start twice falls back to the good slot without anyone touching
 the PC, as GRUB's tries did. The default is the first entry whose name matches "tc-z*"; the menu stays hidden
-(timeout 0) on a stick and the thin client starts at once. Any key held while the stick starts shows the menu
-(Shift alone sends no key to the firmware: hold Space).
+(timeout 0) on a stick, and on an office desktop at its default wait of 0 seconds (P249), and the thin client starts
+at once. Any key held while the PC starts shows the menu (Shift alone sends no key to the firmware: hold Space).
+
+P249 (owner, 14 December 2026: yes): systemd-boot's own extra lines are off ("auto-entries no", "auto-firmware no"),
+so the menu no longer shows "EFI Default Loader" (the firmware's fallback copy, \\EFI\\BOOT\\BOOTX64.EFI: on an office
+desktop Windows' own copy) or "Reboot Into Firmware Interface". systemd-boot has no switch for its Windows line alone
+("auto-entries" turns off Windows, the EFI shell and the fallback copy together), so Windows is our own line instead
+(tc-ow-windows, the same Windows Boot Manager that systemd-boot's line started), written when the EFI partition holds
+\\EFI\\Microsoft\\Boot\\bootmgfw.efi. systemd-boot leaves out a line whose program is not there.
 
 Written with AI assistance (Claude).
 """
@@ -36,6 +43,10 @@ ENTRIES = 'loader/entries'
 LOADER_CONF = 'loader/loader.conf'
 MARK = '# thinclient-sdboot'           # the first line of each file we write: ours, and nothing else is touched
 DEFAULT = 'tc-z*'
+OTHER_DEFAULT = 'tc-o*'                # boot_menu.default "other": the first other system's line (Windows sorts first)
+WINDOWS_ID = 'tc-ow-windows'           # P249: Windows, our own line (systemd-boot's own lines are off)
+WINDOWS_LOADER = '/EFI/Microsoft/Boot/bootmgfw.efi'
+ESP_ENTRIES = 'esp-entries'            # main(): the lines that go on the PC's EFI partition (the bundle's efi/esp-entries/)
 NAME = re.compile(r'^tc-[a-z0-9]+(?:-[A-Za-z0-9]+)*$')
 COUNTED = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\+(?P<left>\d+)(?:-(?P<done>\d+))?\.conf$')
 PLAIN = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\.conf$')
@@ -138,11 +149,34 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None):
     return out
 
 
+def windows_entry():
+    """Windows Boot Manager on the PC's EFI partition, as our own line (P249)."""
+    return _efi_entry('Windows', WINDOWS_LOADER)
+
+
+def _found(base, parts):
+    """The path of base/parts... when it is there, letter case ignored (FAT ignores it; a test folder may not); else ''."""
+    path = base
+    for part in parts:
+        try:
+            names = os.listdir(path)
+        except OSError:
+            return ''
+        match = next((n for n in names if n.lower() == part.lower()), '')
+        if not match:
+            return ''
+        path = os.path.join(path, match)
+    return path
+
+
 def other_entries(esp):
-    """{entry id: (0, text)}: one line for each other system's loader in this EFI partition's \\EFI\\<name>\\ (shim,
-    else grub, else systemd-boot), as the desktop's GRUB menu offered them. Windows is found by systemd-boot itself
-    ("auto-windows"). Loaders on other disks or partitions are not offered (systemd-boot starts only from its own)."""
+    """{entry id: (0, text)}: Windows (P249: our own line, tc-ow-windows) and one line for each other system's loader in
+    this EFI partition's \\EFI\\<name>\\ (shim, else grub, else systemd-boot), as the desktop's GRUB menu offered them.
+    Loaders on other disks or partitions are not offered (systemd-boot starts only from its own)."""
     out = {}
+    windows = _found(esp, WINDOWS_LOADER.strip('/').split('/'))
+    if windows and os.path.isfile(windows):
+        out[WINDOWS_ID] = (0, windows_entry())
     root = os.path.join(esp, 'EFI')
     try:
         names = sorted(os.listdir(root))
@@ -160,11 +194,13 @@ def other_entries(esp):
 
 
 def loader_conf(seconds=0, default=DEFAULT):
-    """systemd-boot's settings: the wait (0: the menu stays hidden) and the default line. The editor is off, so the
-    command line cannot be changed at the PC (no root shell from the menu); the random seed is not used."""
+    """systemd-boot's settings: the wait (0: the menu stays hidden until a key is held) and the default line. The
+    editor is off, so the command line cannot be changed at the PC (no root shell from the menu); the random seed is
+    not used. P249: systemd-boot's own lines are off (no "EFI Default Loader", no "Reboot Into Firmware Interface");
+    Windows is our own line (other_entries)."""
     seconds = int(seconds)
     lines = [MARK, f'timeout {seconds if seconds > 0 else 0}', f'default {default}', 'editor no',
-             'auto-entries yes', 'auto-firmware yes', 'console-mode keep']
+             'auto-entries no', 'auto-firmware no', 'console-mode keep']
     return '\n'.join(lines) + '\n'
 
 
@@ -229,6 +265,9 @@ def main(argv):
 
       tcsdboot.py stick FOLDER VERSION NAME CMDLINE-FILE
       tcsdboot.py desktop FOLDER VERSION NAME CMDLINE-FILE   (with @DATA_UUID@ left for the installer)
+
+    A desktop's FOLDER also gets esp-entries/ (P249): Windows' line, for the PC's EFI partition (\\loader\\entries\\).
+    TC_MENU_SECONDS: the desktop's wait (default 0: hidden).
     """
     if len(argv) != 6 or argv[1] not in ('stick', 'desktop'):
         print(main.__doc__)
@@ -242,7 +281,10 @@ def main(argv):
         conf = loader_conf(0)
     else:
         entries = desktop_entries(state, {'A': cmdline}, name, '@DATA_UUID@', {'A': version})
-        conf = loader_conf(int(os.environ.get('TC_MENU_SECONDS', '5')))
+        conf = loader_conf(int(os.environ.get('TC_MENU_SECONDS', '0')))
+        os.makedirs(os.path.join(folder, ESP_ENTRIES), exist_ok=True)
+        with open(os.path.join(folder, ESP_ENTRIES, WINDOWS_ID + '.conf'), 'w', encoding='utf-8', newline='\n') as handle:
+            handle.write(windows_entry())
     os.makedirs(os.path.join(folder, ENTRIES), exist_ok=True)
     with open(os.path.join(folder, LOADER_CONF), 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(conf)

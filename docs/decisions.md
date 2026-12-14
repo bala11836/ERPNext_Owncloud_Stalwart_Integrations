@@ -28,6 +28,380 @@ discussion that led to a decision is not repeated here.
 - **Where:** `custom_hr/hr_writes.py`, `custom_hr/api.py`, `custom_hr/API.md` "HR's work for other people",
   `tests/test_custom_hr_hr_writes.py`; guide [phone app](guides/phone-app.md).
 
+### Thin clients: touchpads behave as on Windows, tap and scroll direction in the signed settings (P247, 14 December 2026)
+
+- **Decision:** P247 (owner, 14 December 2026: yes). Every thin client's touchpad clicks on a tap, scrolls the
+  "natural" way with two fingers (as on Windows), treats a two-finger tap as a right click and is ignored while
+  typing. Two admin settings in the signed settings file: `touchpad.tap` (`true` by default) and `touchpad.scroll`
+  (`natural` by default, or `traditional`). Ignoring the touchpad while typing and the two-finger right click are
+  fixed. Mice are never set.
+- **Why:** on the Lenovo, a tap did not click and scrolling felt reversed, because libinput's defaults (no tap to
+  click, traditional scrolling) were never set: sway leaves them as they are and our configuration set the keyboard
+  only.
+- **How:** sway's `input type:touchpad ...` commands, sent with `swaymsg` by a small tool (`tctouchpad`) at every sway
+  start and again by `thinclient-settings` as soon as a new signed file changes them, so a change takes effect without
+  restarting the kiosk (which would end the person's session). Defaults and checks are in `tcsettings.py`, used by the
+  build profile, the signing tool and the thin client alike. The group is left out of the signed file while it holds
+  its defaults; images with P222 leave an unknown group out, images older than P222 refuse a file that carries it.
+- **Where:** [thin clients](guides/thin-clients.md), section 4 "Touchpads behave as on Windows";
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['touchpad']`, `touchpad_errors`,
+  `touchpad_commands`), `rootfs/usr/local/lib/thinclient/tctouchpad`, `rootfs/usr/share/thinclient/sway/config`,
+  `rootfs/usr/local/sbin/thinclient-settings` (`RESTART['touchpad']`), the module README's settings table; tests
+  `tests/test_thinclient_touchpad.py`.
+
+### Thin clients: USB Wi-Fi adapters switched out of their "driver CD" mode, and "No network" said plainly at enrolment (P248, 14 December 2026)
+
+- **Decision:** P248 (owner, 14 December 2026: yes, for the next update).
+  - **Every image with Wi-Fi has `usb-modeswitch` and `usb-modeswitch-data`** (Debian 13's 2.6.1-4 and 20191128-7, in
+    `WIFI_PACKAGES`). Their udev rule switches a USB Wi-Fi adapter out of its "driver CD" mode (Realtek's `0bda:1a2b`)
+    with the standard eject; the adapter then comes back as its Wi-Fi self and its driver takes it.
+  - **The Wi-Fi page names a USB Wi-Fi adapter without a working driver** by its USB ID: "A USB Wi-Fi adapter was found
+    but has no working driver: 0bda:1a2b (still in its driver CD mode)". It counts as an adapter, so the page shows
+    instead of nothing. Found by `tcnet.py`: an adapter still at a driver CD ID of Debian's rule file, or an interface
+    that a Wi-Fi driver of this kernel is made for (`modules.alias`) but that no driver took. The start note
+    (`wifi-start.log`) and a new "Wi-Fi adapters" section of the support report name it too.
+  - **The enrolment page checks for a network before it asks the company's server.** Without one: "No network. Connect
+    a network cable, or choose a Wi-Fi network", with a "Choose a Wi-Fi network" button to the Wi-Fi page when the PC has
+    a Wi-Fi card it can use; with an adapter without a working driver, its USB ID; without a Wi-Fi card, "This PC has no
+    Wi-Fi card". New refusal `no-network`; `unreachable` ("The server could not be reached ... (URLError)") is kept for a
+    server that does not answer while the PC has a network.
+- **Why:** an old office PC (Core 2, BIOS) with a TP-Link Wi-Fi and Bluetooth dongle (Realtek 8821CU, `0bda:c820` on
+  Windows) showed no Wi-Fi page on the Universal Client, and the enrolment page said "The server could not be reached.
+  Check the network and the address. (URLError)". The image had the driver (`rtw88_8821cu`) and its firmware, but no
+  usb_modeswitch. The kernel's usb-storage ignores `0bda:1a2b` on purpose ("otherwise usb_modeswitch may fail to switch
+  the device into Wi-Fi mode"; in 6.12.121, the published image's kernel), so without usb_modeswitch such an adapter
+  stays a disk with no driver, no Wi-Fi card appears, and the pages had nothing to say. Debian 13's
+  usb-modeswitch-data has the rule for `0bda:1a2b` (read 14 December 2026; its file names a D-Link DWA-171 as the
+  target, which only affects usb_modeswitch's own success log). That the owner's dongle enumerates as `0bda:1a2b` on
+  Linux is likely but not yet seen on that PC: the support report's new section will show it.
+- **No extra kernel quirk:** none is needed. The kernel already lets go of the device (it ignores it), and
+  usb_modeswitch talks to it directly.
+- **Choosing a tool:** nothing we run switches the mode. usb-modeswitch is GPL-2.0-or-later (its dispatcher
+  BSD-2-Clause), in Debian main, small (with jimtcl for the dispatcher). Advisories (OSV `Debian:13`, the Debian
+  security tracker), 14 December 2026: none open for usb-modeswitch, usb-modeswitch-data or jimtcl. Alternative on
+  record: our own udev rule that overrides the kernel's usb-storage quirk and ejects the disk, set aside (it undoes the
+  kernel's own choice and needs our own list of IDs).
+- **Not covered:** an adapter for which this system has no driver at all cannot be told from any other USB device; the
+  page then says the PC has no Wi-Fi card, and the support report's USB lines are the way to find it.
+- **Follow-up, 14 December 2026 (the owner's real-dongle test of 20261214-701852f: the page said "No networks found"
+  until "Look again", the adapter came up about 12 s after the page's service started, and the padlock was an empty
+  box):** the Wi-Fi page scans again by itself on an empty list (4 times, 3 s apart) before "No networks found"; waits
+  up to 60 s for a USB adapter still being switched, a driver still starting or iwd not ready (`WAIT_REASONS`), before
+  it names the reason; the end of the start wait looks 5 s longer for an adapter re-appearing after its switch; and the
+  padlock is an inline SVG (DejaVu and Liberation have no U+1F512). Fixed timings in one place in `thinclient-wifi`, not
+  admin settings: they cover how long a card takes to come up, not an operational choice.
+- **Where:** `integrations/thinclient/thinclient.py` (`WIFI_PACKAGES`), `rootfs/usr/local/lib/thinclient/tcnet.py`,
+  `rootfs/usr/local/sbin/thinclient-wifi` (`usb-no-driver`, `adapters`), `thinclient-enrol` (`network`, `GET /network`,
+  `no-network`), `tcenrol.py` (`REFUSALS`), `thinclient-support-report` (`wifi_adapters`); register THINCLIENT-16; open
+  source list (USB_ModeSwitch); tests `tests/test_thinclient_wifi.py` (`UsbWifi`), `tests/test_thinclient_enrol.py`
+  (`NoNetwork`), `tests/test_thinclient_report.py`; guide `docs/guides/thin-clients.md` (section 4 and section 8), SOP
+  `docs/sop/thin-client-enrolment.md` (step 4, "When it goes wrong"). AI-assisted by Claude Code.
+
+### P227 follow-up, 14 December 2026: a stick's own serial counts on a stick PC short of IDs (changes P227 (b) for stick PCs with fewer than two IDs; owner, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "ok, build this in the image coming up"):** on a PC started from a stick that
+  has fewer than two of the IDs that tell it apart (product UUID, board serial, internal disk serial, wired card
+  address), the USB serial number (iSerial) of the stick it started from counts as one, labelled `stick_serial`, with
+  the same placeholder rules (all zeros or a generic text do not count). It is added only when the PC would otherwise
+  be weak, so the fingerprint and vault of a PC that is not weak are unchanged. Not on desktops (installed on the
+  PC's own disk) and not on PCs with a TPM 2.0 (the seal does not use the IDs).
+- **Why:** such a PC was weak: no vault and an approval at every start. With the stick's serial its vault opens only in
+  that PC with that stick; a copy written to another stick has another serial and asks for approval.
+- **Moving over:** a PC that was weak (no vault) makes a vault bound to the new set at its next start. A vault an older
+  version bound without the serial does not open with the new set: during the trial it is kept untouched and the node
+  stays in memory (giving the trial up would stop the new version from ever taking), it is wiped once the new version
+  is marked good, and the next start binds a new vault (one approval).
+- **Changes:** P227 (b) (12 December 2026) for stick PCs with fewer than two IDs; desktops and PCs with a TPM 2.0 are
+  as before.
+- **Where:** `thinclient-tailnet` (`STICK_ID`, `stick_serial`, `fingerprint`, `weak_ids`, `open_vault`); guide
+  `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11), module README; tests
+  `tests/test_thinclient_tailnet.py` (a white-box PC with placeholder SMBIOS, no internal disk, an onboard card and a
+  stick with a serial). AI-assisted by Claude Code.
+
+### P227 follow-up, 14 December 2026: a weak PC's vault is wiped only after the new version is marked good; the report names the IDs found
+
+- **Decision (owner, 14 December 2026, for the next image):** a weak PC's vault (made by an older version, which still
+  counted the CPU) is wiped only once the new version is marked good (`thinclient-stick good`), or at a start that is
+  not a trial. While the new version is on trial the vault is neither opened nor touched and the PC runs as weak, its
+  node in memory. A start that cannot tell whether it is a trial wipes nothing. The start log and the support report
+  name the hardware IDs found, by label only, for example `hardware IDs found: cpu, nic_mac (weak: fewer than two of
+  product_uuid, board_serial, disk_serial, nic_mac)`; values are never printed.
+- **Why:** P227 (12 December 2026) wiped such a vault at the first start of the new version, even on trial. If the
+  trial then fell back, the old version found no vault and needed an approval too: two approvals for one update that
+  did not stay. Naming the IDs found tells the administrator at once why a PC is weak, without exposing its IDs.
+- **Replaces:** "a vault such a PC already had is wiped" at its next start (P227, 12 December 2026).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`on_trial`, `cmd_weak_wipe`,
+  `ids_line`, `note_ids`), `thinclient-stick` (`trial`, `trial_kind`, `good`), `thinclient-support-report`
+  (`hardware_ids`); guide `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11); tests
+  `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py`.
+
+### Stalwart 1.2.4 and Grafana 13.3.3: security upgrades without waiting (P254, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "no waiting"):** the mail server moves from Stalwart 1.2.3 to `v1.2.4` and
+  Grafana from 13.3.2 to 13.3.3, both pinned by digest, test site first and production the same day.
+- **Why:** Stalwart GHSA-6rmc-9q5j-vxj3 and GHSA-xw2w-jwmw-v6g9 (high, unauthenticated: crafted inbound DMARC and
+  TLS reports exhaust memory or stall SMTP), fixed only in 1.2.4. Grafana CVE-2026-88965 (high, only with sign-up
+  on; ours is off) and CVE-2026-111006 (medium, only with plugin URLs preinstalled; ours are off), fixed in 13.3.3.
+- **Known and left open (not a release blocker: medium and low only):**
+  - Stalwart: GHSA-qwhw-69fg-jr4w, GHSA-whgm-9wf9-v2hh, GHSA-j8q8-7gp2-3fvx, GHSA-38gc-j5wg-226f (medium) and
+    GHSA-9p88-m4rm-chmq, GHSA-595p-p23g-vmww (low) affect 1.2.3 and 1.2.4 alike and are fixed only in 1.3.0
+    (released 14 December). 1.3.0 is a separate step: it removes the directory setting `trustedProvider`, which our
+    set-up sends, adds booking and poll permissions that must be checked against the User role (MAIL-6), and breaks
+    RSVP links in invitations already sent.
+  - Grafana: CVE-2026-89048 (medium, Jaeger data source, no fix yet in 13.2 and later) does not apply: we provision
+    only Prometheus and Loki.
+- **Checked:** release notes (Stalwart 1.2.4: a role-permission step for the Administrator role only, the same route
+  as P163; WebUI 2.2.0, branding, alert channels and the removed calendar templates are not used by us); licences
+  (Stalwart's AGPL-3.0-only text unchanged, its commercial alternative moved to SELv3, which we do not use; Grafana's
+  AGPL-3.0 unchanged); provenance of the Stalwart image (`gh attestation verify`: `ci.yml` at tag `v1.2.4`); same
+  image variant as before (the plain tags).
+- **Where:** `deployment/stacks/mail.compose.json`, `integrations/monitoring/observability/compose.yml`,
+  `deployment/upstream-watch.json`, `erpnext_drive_integrations/portal/components.json`; register MAIL-1, MAIL-6,
+  MONITORING-1. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`, `docs/guides/operations-monitoring-and-alerts.md`; no new manual
+  step: the permission step is the release's own.
+
+### Drive files on the phone: a large file in parts (P244, #225 need 11, 13 December 2026)
+
+- **Decision (P244; the MD's need 11 on #225: everything works fully in the phone app; for the owner's review):** a file of
+  a project's Drive space that is too large to fetch whole (`max_file_mb`), or any file over a weak signal, reaches
+  the phone in parts. The existing `file_links.api.fetch` takes two more arguments, `start` (a byte offset) and
+  `version` (the `version` of `details`), and then answers one part of `part_mb` (shorter at the end) with
+  `X-Part-Start`, `X-Part-SHA256`, `X-File-Size`, `X-File-Version` and `X-File-Checksum` (Drive's own checksums of
+  the whole file). Without `start` it answers the whole file as before. `details` also answers `part_bytes` and
+  `too_large_for_parts`.
+- **Kept as the whole-file download:** every part checks the person's own site folders again (the photo store's
+  rule), the feature switch and the sign-in; the answer is always a download with `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff`; Drive's address and token are in no answer. Drive is asked for exactly that
+  range of that version (`Range`, `If-Match`), so a file changed between parts is refused (`file_changed`) and the
+  app starts again; an answer from Drive that is not exactly the part is never passed on (DRIVE-7e).
+- **New settings (agent defaults, admin, in File Link Settings):** `part_file_mb` 1000 (1 to 10000; only one part
+  passes through the server at a time, so it may be above `max_file_mb`), `part_mb` 4 (1 to 32; about a minute at
+  0.5 Mbit/s), `parts_per_person_hour` 600 (10 to 10000; 2.4 GB a person an hour). Opening a file in parts (a part
+  at `start` 0, or the first part of a file version this hour) also counts against `fetches_per_person_hour`, as a
+  whole fetch does, so a small file in one part never goes around that limit; a resumed download does not count
+  again (second review, 13 December 2026).
+- **Access Log:** the first opening of a file version by a person in an hour, whole or in parts, is written in
+  Frappe's Access Log (deferred insert, as P232); a log that cannot be written fails the call, and the opening is
+  marked only after the row is written, so the next try writes it. Before this the
+  whole-file `fetch` wrote no Access Log.
+- **OWNER-AGENT (safest defaults built, the owner may change them):** the three numbers; one Access Log row per person,
+  file version and hour rather than one per part; a part argument on `fetch` rather than an HTTP `Range` header (an
+  argument is named in the call's contract and plain to test); a PDF preview of office files for the phone (R28) is
+  left for later and not built; `file_links/api.py` is not in the mobile contract's modules (as before), so the
+  fingerprint does not change.
+- **Alternatives:** a new call beside `fetch` (two calls with the same rules); Drive's own ranged download with the
+  app's token (project spaces are not the person's in Drive); a whole-file SHA-256 per part (the server would read
+  the whole file for every part).
+- **Where:** guide `docs/guides/files-and-links.md` ("A large file in parts", the rules, the settings);
+  `erpnext_drive_integrations/file_links/` (`api.fetch`, `inside.fetch_part`, `inside._opened`,
+  `inside_rules.part_args`, `part_end`, `drive_files.part`, `rules.SETTINGS`), File Link Settings, the module
+  README; `docs/upstream-customizations.md` DRIVE-7e; tests `tests/test_chat_files.py` (`InParts`,
+  `DriveAndChatAtTheWire`). AI-assisted by Claude Code.
+
+### Leave from the phone, and paging for one's own check-ins and the team sheet (P237 with P145, #225, 13 December 2026)
+
+Numbered P237 in this pull request; the owner renumbers it if taken.
+
+- **Decision (the developer's server needs 1 to 3 on #225, S-A; ready-made for the owner's agent):**
+  - **Leave:** three calls, `leave_apply`, `leave_cancel` and `my_leave`, on Frappe HR's own Leave Application as the
+    signed-in person (P145's choice: Frappe HR's document under the person's own permissions). They add only what the
+    standard document calls cannot give the phone: the employee is always the caller's own active Employee record,
+    another person's request is refused (`not_yours`) whatever roles the caller holds, a resend never makes two
+    (`request_log.once`, P157; no extra field on Leave Application; the request's content leaves out `made_at` and `clock_offset_s`, so the same request sent at once and again later as a late save is a repeat, not a mismatch), a request kept without signal is a late save
+    (`late_save.stamp`, as `self_correct`), and the admin's `leave_apply` setting is enforced on the server
+    (`leave_apply_off`). A leave approver sent must be one of the person's approvers on record (P174's
+    `approvers_on_record`, never the person; `leave_approver_invalid`); none sent, the Employee's own when it is on record, else none (Frappe HR decides). The request ID's
+    row names the leave it made (`request_log.once` takes the reference as a function of the answer). A name that does
+    not exist and another person's get the same `not_yours`. Withdrawing discards an Open draft (Frappe HR's own way; its `on_discard` sets `Cancelled`; writing `status`
+    would do nothing for an ordinary employee, it is at permission level 1), never deletes; with no approver sent,
+    Frappe HR's own default (the department's first approver when the Employee names none) when it is on record;
+    Frappe HR's own refusals answer `leave_refused` with its sentence and a permission refusal `not_allowed`; `modified` guards against
+    a change meanwhile (`leave_changed`).
+  - **Safest defaults where the owner decides (marked `OWNER-AGENT` in the code):** the person does not cancel an
+    approved or submitted leave (`leave_decided`; the leave approver or HR does, with Frappe HR's Cancel and the key
+    phone); the Desk stays looser on the leave approver (Frappe HR's own check only); asking and withdrawing need no key phone and are not among the send-only token's calls (the open app
+    sends them), as on the web, where a leave request is made on any signed-in device.
+  - **Paging:** `my_attendance` takes `month` (`YYYY-MM`, that month's check-ins, at most 500); `team` uses its
+    `offset` (500 workers a page, ordered by name, then Employee ID, so pages never overlap) and answers `offset` and
+    `next_offset`. Both additive: without the new argument the answer is as before.
+- **Why:** the MD's rule for the app (13 December 2026): nothing may need the web because of a missing call or a size
+  limit. Leave was the one daily HR job the app could not do; check-ins older than the newest 100 and workers past 500
+  could not be reached.
+- **Where:** `custom_hr/leave.py`, `custom_hr/api.py` (`leave_apply`, `leave_cancel`, `my_leave`, `my_attendance`,
+  `team`), `custom_hr/API.md` ("The person's own leave", `my_attendance`, `team`), the custom_hr README,
+  `docs/guides/phone-app.md`, register entry HRMS-8; tests in `tests/test_custom_hr_leave.py`; the contract
+  fingerprint renewed. AI-assisted by Claude Code.
+- **Owner, 14 December 2026 (#359):** "Approvers on the computer screens: yes, people pick only their approvers on
+  record on the computer screens too; a separate item later, does not hold this PR." So the Desk's looser approver
+  choice above is temporary: the same rule comes to the computer screens as its own item.
+- **To check on the test ERP:** an Employee with no approver or HR role withdraws an Open request (`discard` with
+  level-0 write only) and it shows `Cancelled`; Frappe HR v16's `on_discard` sets `Cancelled` (else the call answers
+  `leave_refused`); a withdrawal racing the approver's submit is refused (the record is read locked); with no approver
+  sent, a person whose approvers are on the department gets the department's first.
+
+### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind an owner switch (P243, batch S-D, #225, 13 December 2026)
+
+- **Decision (needs 4 and 5 of our post on #225; the phone app's gap list R17, R18):**
+  - **The photo of a rejected face capture** whose attendance exception is open is streamed by a new GET call
+    `attendance_exception_photo`, built exactly like `face_queue_photo` (S10) and the sign-up photo (P229, P232): on
+    the key phone only (`phone_only`), only to someone who may review that exception (`may_review`: for a rejection the
+    site's project manager, never the people it is about), only while the exception is not closed and the capture is
+    rejected (`not_allowed`), `no_photo` once the capture's copy is gone (the face queue's retention), `no-store`,
+    `nosniff`, inline, never a file address; counted under the face queue's admin setting `queue_photo_per_hour`
+    (Frappe counts this call apart); every view in the Access Log through Frappe's deferred insert (`make_access_log`
+    as the viewer, in the request, as P232): a failure to queue it means no photo; a view can be missing if the server
+    or Redis's cache stops before the flush. A rejected entry's photo stays with `entry_photo`. It has no
+    `face_approve_on_phone` gate: with that setting at no, a project manager does not see a waiting capture's photo
+    but does once it is rejected and has an exception; the reviewer is the same and every view is logged.
+  - **HR records the worked day from the phone** with `attendance_exception_record_day`, a signed decision
+    (`approve`, key phone, `revision`, `request_id`, reason, Activity Log): a new HR Attendance (Present or Half Day)
+    inserted and submitted as the signed-in person, so Frappe HR's own permissions and Attendance rules and our
+    `guards.validate_attendance` (the site's HR Exec or the HR Head while the rejection's exception is open, never a
+    project manager or the people it is about) decide; or a record HR already made, linked. The link follows the
+    review's rules (`checked_correction`), only a submitted Attendance; the exception's state stays for the project
+    manager's review. The exception is re-read under its lock and the employee is locked before the insert, with a
+    locking check for an Attendance of that day that is not cancelled (`attendance_exists`, with its name, so the app
+    can offer to link it), as the approval path does. `attendance_exception_detail` answers `can_record_day`.
+    A rejected face capture's exception is refused: its worker is only the server's suggestion, and no field records
+    that HR confirmed it (OWNER-AGENT: how a confirmed worker is recorded is the owner's).
+  - **Behind an owner-only switch, off:** the owner decided on 1 December 2026 that HR records the day in its own
+    Attendance screen and nothing in the exception code creates attendance. So the new call works only while the
+    owner-only setting `exception_record_day_on_phone` (Phone App Settings, yes or no, **no** by default) is yes; while no
+    it is refused `record_day_off` and everything is as before. OWNER-AGENT: turning it on, the statuses allowed
+    (Present, Half Day) and linking only submitted records are the owner's.
+  - **Not built: closing team entries still "Returned" from before 1 December** (need 6, R9). The entry has no
+    closed or expired state (Draft, Submitted, Returned, Approved, Pending Verification, Verified, Rejected), and the
+    owner's code keeps a returned entry correctable on purpose (`domain.may_correct`: "one returned before is still
+    corrected here, so nothing old breaks"). Setting them to Rejected would be a decision nobody made (and a
+    rejection opens an exception); deleting loses evidence. OWNER-AGENT: the owner chooses (a) leave them (the app
+    shows them as closed by HR), (b) a patch that sets them Rejected with a remark and no exception, or (c) a new
+    state.
+- **The owner's answer (14 December 2026, "yes, go to all, as recommended"):** the switch is merged **off**
+  (`exception_record_day_on_phone` no by default, owner-only); the 1 December rule stands until the owner switches it
+  on. A rejected face capture's exception stays refused (`not_allowed`) until the owner decides how "worker confirmed
+  by HR" is recorded. Number P243.
+- **Why:** everything in the phone app (MD's rule); the photo is the evidence a reviewer needs and is already kept
+  for the retention days; recording the day by HR's own Attendance rules as the signed-in person adds no new right,
+  and the switch keeps the owner's 1 December decision in force until the owner changes it.
+- **Where:** [field attendance](guides/field-attendance.md) (exceptions); [device and presence](guides/device-and-presence.md)
+  (signed decisions); the SOP [attendance exception review](sop/attendance-exception-review.md); `erpnext_drive_integrations/custom_hr/attendance_exception.py` (`capture_photo`, `record_day`,
+  `may_record_day`), `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype, API.md and the
+  module README; tests `tests/test_custom_hr_exception.py`, `tests/test_presence_gates.py`,
+  `tests/test_custom_hr_app_settings.py`. AI-assisted by Claude Code.
+
+### Phones join the private network with a single-use key from a narrow key service; built ahead, merged off (P241, #225, 14 December 2026)
+
+- **Decision (owner, 14 December 2026, on #360: "yes, go to all, as recommended"):** the server side the phone app's
+  private-network node needs is built ahead and merged **off**; the owner decides the switch-on date later. The key
+  phone's app asks `pn_join` (custom_hr API) once after sign-in and unlock; it answers a single-use, ephemeral join key
+  tagged `tag:phone`, valid for `private_network_key_minutes` (owner, default 10, 1 to 60) and never past the phone
+  sign-in's end, with the control server's address and this server's private address. Later starts reuse the node
+  kept on the phone and need no key. Built ahead from the app's developer's proposal (MD's direction of 13 December
+  2026, on #225 3a to 3h and B71).
+- **Who makes the keys (owner, 14 December 2026): only a narrow key service on the Headscale host, as P234 does for
+  thin clients; never the ERP with the full Headscale admin key.** Built: `pn_join` asks P234's approval service
+  (`cloud_thinclient_approval`, `thinclient_approval.Service.phone_key`); without that service configured, `ready()`
+  is false and `pn_join` answers `private_network_off`, so the switch plus a site config can never start minting with
+  the admin key. The service's two phone calls are not built yet (switch-on item 1); until then it refuses and the
+  phone is told `control_unavailable`. The Devices page's one-time key refuses `tag:phone` (a key made by hand would
+  have no key-id record, so its node would name nobody and never be removed).
+- **What phones reach (owner, 14 December 2026): the ERP only, no other server.** `policy.hujson` lets `tag:phone`
+  reach only `tag:erp:443` (only the ERP's node carries `tag:erp`), and `phones.server_address` is held to port 443.
+- **Off until all are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; sent in
+  `bootstrap`'s `settings`, as yes only while phones can join), the phones' values in the site config,
+  `cloud_private_network.phones` (`control_url`, `server_address`: server details, absent by default), and the key
+  service. A wrong `phones` value only switches phones off; the Devices page keeps working.
+- **Who:** only the key phone's own app sign-in (`phone_only`), with the phone key's signature over the request as for
+  a decision (P217: a stolen sign-in token alone gets no key), a readable enrolled key, a key not suspended, and a
+  person with one of `private_network_roles` when it names roles (admin, default empty: every person with the app on
+  their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48), counted
+  in an atomic per-person, per-day counter in the cache (every ask counts, so calls at once cannot pass the limit
+  together), and recorded before the key is made (no record, no key). A key returned without its id is expired and
+  refused, and so is a key after any other error before it is returned. The signature counts strictly once
+  (`strict`, a narrow addition to P217's check): a join key is never kept for a repeat answer.
+- **What is kept:** the key is returned once and never stored or logged (a log line names only a status code); its id
+  goes into the Activity Log with the person (`private-network: phone key <id>`), so the Devices list (P196) names
+  the person each phone node belongs to.
+- **Removal (3d, built):** a job deletes a person's phone nodes when all their sessions end (a key suspension, an
+  away-today incident, the admin's block), when the user is disabled or the Employee leaves, and at a new phone key;
+  it runs wherever the Devices page's settings are valid, so nodes go also after phones were switched off, and a
+  delete that fails does not stop the others (the failed ones are logged). Not at the kill switch: it is pressed on
+  the key phone, the only phone with a node. An admin removes a lost phone's node in Devices, and the leavers' SOP
+  checks that no phone node names the person.
+- **Switch-on list (all before the switch goes on; the guide's section 8 has the details):** 1. the narrow key
+  service's side (its `/phone-key`, `/phone-key-expire` and removal by key id still to build, and it caps or expires keys the ERP never acknowledged, such as one made when the ERP
+  timed out; its address is the private network's (tunnel) address or https, so the join key and the service's token
+  never cross a plain local network in clear);
+  2. the key id to person record as a small system-only doctype outside the log clean-up (key id unique, user,
+  created, the key's `createdAt`); 3. a daily sweep of `tag:phone` nodes without a live phone sign-in, with an alert,
+  so removal never fails open; 4. never the key in a log line, and any error between making and returning it expires
+  it (built; checked on the test site); 5. phones reach only the ERP's 443 (built in `policy.hujson` and
+  `server_address`; at switch-on only the ERP's node gets `tag:erp`); 6. Headscale 0.29.8 field checks (`preAuthKey.id` in the answer and on nodes, the expire
+  body, no key in error text); 7. the rest (3a, 3b, 3d, 3e, 3f, 3g, PN-4, B71), marked `OWNER-AGENT` in the code.
+- **Where:** guide [private network](guides/private-network.md), section 8 "Phones join"; SOPs
+  `docs/sop/lost-phone-end-all-sessions.md` and `docs/sop/leaver-offboarding.md`; `custom_hr/API.md` (`pn_join`);
+  `erpnext_drive_integrations/private_network/` (README, `phone.py`); settings in `custom_hr/app_settings.py`;
+  tests `tests/test_private_network.py`, `tests/test_send_token.py`. AI-assisted by Claude Code.
+
+### The admin's jobs from the key phone: people and roles, settings, site setup (P242, needs 8, 9, 10 on #225, 13 and 14 December 2026)
+
+- **Why:** every admin job must be possible from the admin's phone too (MD, 8 December 2026); the app's admin
+  screens had only a "do it on a computer" note for people, settings and sites.
+- **Decision:**
+  - People: `admin_users` (read), `admin_role_set` (one role, add or remove) and `admin_user_enable` (off or on;
+    off ends the person's sessions here). Roles only from a new owner-only setting `phone_admin_roles` (Phone App
+    Settings; default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User;
+    HR Manager and System Manager only if the owner adds them; Administrator, Guest, All and Desk User never; disabled roles
+    never; desk users only). Never one's own account, never Administrator or Guest, an owner's account only by the
+    owner; names matched as stored, in any case. Never the last admin (`last_admin`), counted as `person_block` does
+    (another enabled admin with an enrolled phone key) and read with locks, so two admins switching each other off at
+    once are taken in turn; Administrator stays the fallback on the server. An account whose role profile undoes the
+    change is refused (`role_profile`), not reported done. Switching an account off ends its sessions here but not
+    its sign-in service account (mail and files still work); `person_block` cuts a person off completely.
+  - Settings: `admin_settings` (read every documented key of seven pages: app, face, signup, approvals, exceptions,
+    crash, notifications) and `admin_setting_set` (one key). The page's own `validate` decides, as on the Desk; a
+    security key is refused `owner_only` first, by name, for anyone but the owner; on the phone also who reviews and
+    when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`) until the owner decides otherwise.
+    Tables and integration pages stay on the Desk.
+  - Site setup: `save_site` and `create_shifts` take the key phone's path when called from it. `setup_options` is a
+    read and works the same. A change from the phone carries the site's `modified` as read (refused `stale_decision`
+    when it changed since, also when another save lands at the same moment). **The computer's path changed too**
+    (both write through `admin_phone.write_site`): it checks `modified` when sent, no longer forces the site back on
+    (the site keeps its `enabled` unless sent), honours each member's `enabled`, and reads a yes/no as `true`/`1`/
+    `"yes"` or `false`/`0`/`"no"` (anything else `action_invalid`). Harmless in practice: the web page only creates
+    sites.
+  - Settings changes carry `before` (the value as read), compared under a row lock; a change made since is
+    `stale_decision`. The three reviewer keys owner-only on the phone (`PHONE_OWNER_ONLY`) are a phone-only rule: the
+    admin still changes them on the Desk.
+  - Switching an account back on that holds a role outside `phone_admin_roles` (System Manager, at least) is the
+    owner's only (`owner_only`, owner's review of P242). Account saves refused by a rule answer `account_rule` with the
+    system's sentence; a save or lock at the same moment `stale_decision`. Switching off makes the person's phone wipe
+    its faces and unsent work (DA-1, `account_disabled`); `person_block` wipes nothing.
+  - After every account save the roles outside the list are counted again: a role profile that filled in System
+    Manager (or another role the admin may not give) is refused `owner_only` and rolled back. `account_rule` carries
+    the system's sentence without HTML.
+  - Every change: the admin (System Manager) on the key phone, after the day's check-in, signed by the phone key
+    (`presence.guard('approve')`), a reason, once per request ID and one Activity Log row (`admin-phone: ...`), as
+    `person_block` and the receivers (MD-2). Contract fingerprint renewed; additive, no minimum raised.
+- **The owner's answers (14 December 2026, "yes, go to all, as recommended"):**
+  - An admin may block an owner's account (`person_block` as before), and every owner gets an immediate notice: an
+    ERP notification (a push to the phone, no names) and a mail (`admin_tools._tell_owners_blocked`, through
+    `app_settings.tell_owners`). When no owner could be told, a critical admin alert and "owners not told" in the
+    Activity Log row. Also in the guide's block section and the SOP `docs/sop/block-a-person-now.md`.
+  - "Switch off" turns off ERP access only, not the person's sign-in: the app calls it "ERP access off" and points to
+    Block for a full cut-off.
+  - The HR Head (HR Manager) does not manage people from the phone (`admin_phone.MAY` stays System Manager), and HR
+    Manager is not in the default of `phone_admin_roles`.
+  - `apple_pay_limit` and `face_approve_on_phone` become owner-only settings, as a separate item later; not here.
+- **Still to confirm on the test site:** `access.is_owner()` reads the sign-in registry by the cookie session, so on
+  the app's token it may answer false (the owner cannot change owner-only keys from the phone; it fails closed).
+- **Where:** guide `docs/guides/device-and-presence.md` (the admin's phone: people, settings and site setup);
+  `custom_hr/admin_phone.py`, `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype,
+  `custom_hr/contract.py`, API.md, the module README; tests `tests/test_admin_phone_jobs.py`,
+  `tests/test_presence_gates.py`, `tests/test_admin_phone_tools.py`; SOP `docs/sop/block-a-person-now.md`.
+  AI-assisted by Claude Code.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key
@@ -8392,7 +8766,8 @@ check themselves in keep their existing workflows.
     unallocated room after its last partition (`sgdisk -e`, then `sgdisk -n` with exact sectors); with no room it logs
     "install drive skipped" and goes on. Nothing here can change how a stick starts. Images before P218 ignore the new
     entry; a desktop does not fetch it.
-  - **The stick's install mode:** the stick's menu is hidden (a one-second wait; Shift or Esc shows it). It offers
+  - **The stick's install mode:** the stick's menu is hidden (a one-second wait; Shift or Esc shows it; since P249,
+    14 December 2026, Space too). It offers
     "Install on this PC" and "Remove from this PC" after the thin client, never as the default. They start the good
     slot's signed system with `tc_mode=install|remove` and `systemd.unit=thinclient-install.target`: only the basic
     system and `thinclient-install` run on the text screen; the vault, the private network, the support screen and
@@ -8422,9 +8797,11 @@ check themselves in keep their existing workflows.
     for Windows Boot Manager and other loaders (`shimx64.efi`, else `grubx64.efi`, else `systemd-bootx64.efi` in
     `\EFI\<name>\`), leaving out our own boot files, the fallback `\EFI\BOOT` copy and a stick's partitions. Debian's
     Microsoft-signed shim and grub stay the loader. The wait and the default line are new signed settings,
-    `boot_menu.seconds` (5, 1 to 30) and `boot_menu.default` (`thinclient` or `other`), written by the thin client into
+    ~~`boot_menu.seconds` (5, 1 to 30)~~ and `boot_menu.default` (`thinclient` or `other`), written by the thin client into
     its `grubenv`; while an update's trial is pending the thin client stays the default. Left out of the signed file at
-    their defaults, so older images still take the file.
+    their defaults, so older images still take the file. **Replaced on 14 December 2026 by P249** (the menu shown for 5
+    seconds at each start, tried in the virtual PC on 11 December 2026): `boot_menu.seconds` is 0 to 30 with 0, hidden
+    until Space is held, as its default; see "Space opens the menu on every PC" below.
   - **One download:** `desktop_in_container.sh` is removed; `build_stick.sh` runs `build_desktop.sh` itself and prints
     the bundle's fingerprint for the release record. `build_desktop.sh` stays as the internal step.
 - **Why:** one thing to build, publish, carry and keep current; any stick at hand sets up a PC, with or without a system
@@ -9361,8 +9738,9 @@ check themselves in keep their existing workflows.
   The camera itself is Chromium's (`getUserMedia` on the enrolment page, allowed by policy for that page only), so no
   video code is added. Not checked: zxing-cpp on real USB cameras and real sheets (tried with a generated QR code in the
   virtual PC). `qrencode` and `segno` (writers only) were looked at and not taken: no release in the last three months.
-- **Known limits:** a weak PC enrols at every start; a slot not verified (a stick written before P221 that never
-  fetched its list) does not migrate and asks to enrol once; the boot menu says "Universal Client", not the company's
+- **Known limits:** a weak PC enrols at every start; ~~a slot not verified (a stick written before P221 that never
+  fetched its list) does not migrate and asks to enrol once~~ (replaced 14 December 2026: "Universal Client: migration
+  from a system without a signed list", below); the boot menu says "Universal Client", not the company's
   name; the QR camera path is untested on real cameras.
 - **The enrolment page's port (single update, 13 December 2026):** 127.0.0.1:8769, its own. It was first on 8768,
   the Web app helper's port (P219), which always runs: the two raced for the port, and allowing the page's origin
@@ -9493,6 +9871,133 @@ check themselves in keep their existing workflows.
   `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
   `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
   (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.
+
+### Universal Client: migration from a system without a signed list, and the enrolment page's address (P235, 14 December 2026)
+
+- **Why (14 December 2026):** the owner's two thin clients ran the 12 December single-shot image (real settings, no
+  signed list in its slot). After the update to the Universal Client (20261213-88445c3, then 20261214-701852f) the
+  desktop showed "Set up this Universal Client" instead of taking its company. Root cause: migration took the earlier
+  system only when `tc-verify-slot` answered `verified`; a slot without a signed list answers `unverified` (exit 10),
+  so the company was not taken. Reproduced on the test VM with the real single-shot stick's slot A and main's code (the
+  page shown, as a stick and as a desktop) and with this fix (migrated, the same settings server and key). Two more
+  faults made it worse: the new version was marked good 90 seconds after the kiosk started, on the enrolment page, so
+  the PC would not go back to the version before; and the ERP's address typed on the page was followed through its
+  redirect to the sign-in page and refused as "an enrolment this device cannot read (not JSON)".
+- **Decision (proposed in the pull request; the owner decides):**
+  - **The earlier system is taken when this PC's own start would start it:** `verified` on a release stick or a desktop
+    installed from one; `verified` or `unverified` on any other stick or desktop; `refused` never. *Replaces* "only
+    `verified`" (13 December 2026). Not weaker: such a PC already starts that unverified system as its good slot, with
+    its vault open. The answer is kept with the enrolment (`checked`) and shown in `thinclient-enrol status` and the
+    support report, which now also carries the enrolment services' log.
+  - **A trial whose earlier system's company was not taken is not marked good while the enrolment page is shown**; it
+    goes back to the version before after its two starts, unless someone enrols it, which marks it good at once. A PC
+    with no company to take (new stick, weak PC, Universal to Universal) is marked good as before.
+  - **The page fetches the bundle without following redirects**; a redirect or a web page in its place is refused as
+    `not-settings-server`, with a plain text that names the settings server. When the earlier system's company was not
+    taken, the page fills in that system's settings server.
+- **Alternatives set aside:** a built-in list of known images without a signed list (their SHA-256): narrower, but
+  only for images we list, and a release for every image we forget; a signed list published for the single-shot
+  version so that slot could fetch it (it was never a published release, and its list would have to be made now);
+  following the redirect and guessing the settings host from the ERP's (no reliable mapping).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-enrol` (`migrate`, `release_device`,
+  `TAKEN_CHECKS`, `fetch`, `hint`, `after_enrolment`), `rootfs/usr/local/lib/thinclient/tcenrol.py` (`REFUSALS`,
+  `store`, `install`), `rootfs/usr/local/sbin/thinclient-stick` (`good`), `thinclient-support-report`; tests
+  `tests/test_thinclient_enrol.py`, `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` (section 8),
+  SOP `docs/sop/thin-client-enrolment.md` (C, "When it goes wrong"); the module README. AI-assisted by Claude Code.
+
+### Thin client: Space opens the menu on every PC, the installed menu is hidden, no extra systemd-boot lines (P249, 14 December 2026)
+
+- **Owner (14 December 2026):** "yes", for the next update, to: Space opens the boot menu on every PC; the installed
+  (office desktop) menu hidden by default; systemd-boot's "EFI Default Loader" and "Reboot Into Firmware Interface"
+  lines removed while Windows stays listed.
+- **Replaces:** the installed menu shown for 5 seconds at each start (P218, entry of 10 December 2026, tried in the
+  virtual PC on 11 December 2026: `boot_menu.seconds` 5, 1 to 30), and on BIOS PCs Shift or Esc as the only keys.
+- **Decision:**
+  - **Space on every PC.** systemd-boot (UEFI) already showed its hidden menu on any key. GRUB (an old BIOS PC's stick,
+    a desktop that stayed on GRUB) shows its hidden menu only on Esc, F4 or Shift; any other key starts the line whose
+    hotkey it is. So GRUB's first line, the default, is now a submenu with Space as its hotkey that holds the whole
+    menu: started by the wait, GRUB gives it a wait of 0 and it starts its own first line, the thin client, with no
+    message; Space opens it; Shift and Esc still show the top menu, which has the same lines (its first opens the
+    submenu). A submenu sees only exported variables, so the menu exports what its lines read. `sleep --interruptible`
+    and `keystatus` were set aside: both see only Esc, F4 and the Shift, Ctrl and Alt keys.
+  - **The installed menu is hidden by default.** `boot_menu.seconds` is 0 to 30 and its default is 0; the build's
+    `--menu-seconds` too. At 0 systemd-boot waits 0 seconds and GRUB a hidden second (as the stick); 1 to 30 show the
+    menu as before. The default line stays the thin client.
+  - **Older images still take the signed file.** Images before P249 check `boot_menu.seconds` from 1 to 30, and one
+    value out of range refuses the whole file. The signing tool now leaves each `boot_menu` key out of the file while
+    it holds its default (only the non-default keys are written; older images fill the rest from their own
+    defaults), so 0 never reaches them and they keep their 5 seconds until they are updated. The desktop's `grubenv`
+    gets `menu_wait` (0 to 30, read by the new GRUB menu) and `menu_seconds` written as at least 1, for a GRUB menu
+    from before P249 still kept as a boot-file set's way back: it reads only `menu_seconds` and at 0 would start at
+    once with no key that shows it.
+  - **No "EFI Default Loader", no "Reboot Into Firmware Interface".** `loader.conf` says `auto-entries no` and
+    `auto-firmware no`. systemd-boot 257 (Debian 13) has no switch for its Windows line alone: `auto-entries` turns
+    Windows, the EFI shell and the fallback copy (`\EFI\BOOT\BOOTX64.EFI`, on a desktop Windows' own copy) on or off
+    together. So Windows is our own line, `tc-ow-windows` ("Windows", `efi /EFI/Microsoft/Boot/bootmgfw.efi`, the
+    Boot Manager systemd-boot's own line started, without BitLocker's reboot path, which was off). The thin client
+    writes it with the other systems' lines when the EFI partition holds Windows Boot Manager; the installers write
+    it from the bundle (`efi/esp-entries/`), so a PC shows it before the thin client's first start; systemd-boot
+    leaves out a line whose program is not there. With `boot_menu.default` `other` systemd-boot's default is `tc-o*`,
+    our other systems' lines, Windows first (it was `auto-windows`).
+- **Costs and limits:** a GRUB desktop now waits a hidden second at each start. On GRUB, Shift or Esc show a top menu
+  whose first line opens the submenu: one more Enter for the thin client from there. Windows' line is titled
+  "Windows", not the name in Windows' boot data that systemd-boot read. A desktop's menu shows its new defaults only
+  after its first start of a P249 version (the update's boot files and settings).
+- **Where:** `integrations/thinclient/templates/stick-grub.cfg`, `templates/desktop-grub.cfg`,
+  `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `rootfs/usr/local/sbin/thinclient-stick` (`menu_settings`,
+  `menu_state`, `sd_conf`), `rootfs/usr/local/lib/thinclient/tcsettings.py`, `thinclient.py`, `build_desktop.sh`,
+  `build_stick.sh`, `windows/install-thinclient.ps1`, `linux/install-thinclient.sh`; tests
+  `tests/test_thinclient_install.py`, `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_desktop.py`; guide
+  `docs/guides/thin-clients.md`, the module README, SOPs `docs/sop/thin-client-image.md` and
+  `docs/sop/thin-client-erase-and-install.md`. AI-assisted by Claude Code.
+
+### Thin client: two leftovers of the 14 December release, the stick build and `status` (P250, 14 December 2026)
+
+- **Owner (14 December 2026):** "yes", for the next update.
+- **Decision:**
+  - **A release stick carries exactly what the signed list names.** `build_stick.sh --signed-list` writes
+    `install.tar` and `boot.tar` again; it now compares them, and the three system files, with the list
+    (`stick_manifest.py --check`: the version, size and SHA-256 of each; the list must name `install.tar` and
+    `boot.tar`, and the piece index when it names one) and stops before anything is written to the stick when one
+    differs ("SIGNED LIST MISMATCH: ..."). The release of 14 December 2026 checked this with a separate script.
+  - **`thinclient-stick status` never stops with a traceback.** It stopped when TC_EFI could not be mounted read-only:
+    a partition mounted already (an update or a menu refresh writing to it at that moment) cannot be mounted a second
+    time with other read-only flags. A read-only look now uses the partition where it is mounted already, and a boot
+    state that still cannot be read is one line ("boot state: not read (TC_EFI: ...)") while the rest is printed.
+- **Where:** `integrations/thinclient/stick_manifest.py`, `build_stick.sh`, `rootfs/usr/local/sbin/thinclient-stick`
+  (`status`, `mounted`, `mount_point`); tests `tests/test_thinclient_install.py`; guide `docs/guides/thin-clients.md`
+  (the code table), SOP `docs/sop/thin-client-image.md` (the release's stick image). AI-assisted by Claude Code.
+
+### Thin client: the monitor goes off, and the PC powers off at the sign-in page, when nobody uses it — P251 (owner, 14 December 2026)
+
+- **Owner (14 December 2026):** "let the thinclient switchoff the monitor and also power down if the wait is longer";
+  for the next image.
+- **Decision:**
+  - **Two signed settings** (`tcsettings.DEFAULTS['power']`, the one place for the defaults; ranges checked by
+    `tcsettings.check`, the build profile check and `sign_settings.py`): `power.screen_off_minutes`, default 10, 0 to
+    120, and `power.poweroff_minutes`, default 60, 0 to 1440; 0 = never. Minutes with no key, mouse or touchpad input.
+    Both stay out of the signed file at their defaults, so images built before P251 take the file; images since P222
+    leave out a group they do not know.
+  - **Monitor off on the sign-in page and in a session alike** (DPMS, sway's `output * power off`). Any input turns it on
+    at once (swayidle's resume hook runs `swaymsg "output * power on"` first) and the page or session carries on.
+  - **Power-off at the sign-in page only** (`systemctl poweroff`): never while a Work or Personal session is open in
+    the session log (P236), never after the Desk reported in until its sign-out or the next kiosk start (a signed-in
+    Desk whose session ticket failed still counts), never while an update, an install or a new stick is being written.
+    The last 60 seconds show "This PC turns off in 60 s — move the mouse to keep it on" over the page; input cancels
+    it. When anything is in doubt (the session service does not answer), the PC stays on.
+  - **Live:** a new signed file applies within seconds; the kiosk is not restarted.
+- **Why this way:** the idle time already reaches `thinclient-profile-ctl` through swayidle (P219, P236), and that
+  service already knows who is signed in, so one small root service (`thinclient-power`) asks it and acts; no second
+  idle counter and no logind idle action (which could not tell the sign-in page from a session, and needs a restart of
+  logind to change).
+- **Alternatives:** logind's `IdleAction=poweroff` with swayidle's idle hint (set aside: no sign-in check, no notice,
+  no live change); a separate swayidle per setting restarted on each change (set aside: the root service applies a
+  change without restarting anything in the kiosk).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`,
+  `tcpower-bar`, `tcsettings.py`, `thinclient-profile-ctl` (`presence`), `thinclient-web-helper`, the sway configuration,
+  `thinclient-power.service`, `customize.sh`, `thinclient.py`; tests `tests/test_thinclient_power.py`,
+  `tests/test_thinclient_personal.py`, `tests/test_thinclient_sway.py`; guide `docs/guides/thin-clients.md` (section 9).
+  AI-assisted by Claude Code.
 
 ### Phone-key signatures off on production until the app that signs ships (P217, the owner's exception, 14 December 2026)
 

@@ -2,6 +2,8 @@
 """Write the signed list of files a stick fetches for an update (P166).
 
   stick_manifest.py --out DIR --version VERSION [--gpg-key KEYID]
+  stick_manifest.py --out DIR --version VERSION --check LISTDIR
+
 
 Reads DIR/VERSION/{vmlinuz,initrd.img,filesystem.squashfs} (build.sh's output) and writes DIR/latest.json (version,
 size and SHA-256 of each file) and, with --gpg-key, the detached signature DIR/latest.json.sig made by that key.
@@ -16,6 +18,12 @@ it with --no-chunks); a stick or desktop from P240 on then fetches only the piec
 lacks, as byte ranges of the full image. Images before P240 ignore "chunks" and fetch the full files, as before.
 Publish DIR/latest.json, DIR/latest.json.sig and DIR/VERSION/ at the stick's update address (update_url). The
 private key never enters this repository; the matching public keyring is the profile's update_keyring_b64.
+
+--check LISTDIR (P250, owner 14 December 2026): compare DIR/VERSION's files with a signed list already made
+(LISTDIR/latest.json) and fail when one differs: the version, each of the three system files, install.tar and boot.tar
+(each must be named by the list), and the piece index when the list names it. build_stick.sh --signed-list runs it
+after it has written install.tar and boot.tar again, so a release stick never carries an install bundle or boot set
+the update's list does not name (the release of 14 December 2026 checked this with a separate script).
 """
 import argparse
 import hashlib
@@ -55,6 +63,53 @@ def manifest(folder, version):
     return out
 
 
+def differences(listed, folder, version):
+    """What in FOLDER/VERSION differs from a signed list (its JSON): a list of lines, empty when everything matches."""
+    out = []
+    if listed.get('version') != version:
+        out.append(f"the list is for {listed.get('version')!r}, not {version!r}")
+    base = Path(folder) / version
+    wanted = [(name, (listed.get('files') or {}).get(name)) for name in FILES]
+    for key, name in (('install', INSTALL), ('boot', BOOT), ('chunks', tcchunks.INDEX_NAME)):
+        entry = listed.get(key)
+        if entry is None and key == 'chunks':
+            continue   # a list without the piece index: updates fetch the full image (P240)
+        if not isinstance(entry, dict) or entry.get('name') != name:
+            out.append(f'the list does not name {name} (under "{key}")')
+            continue
+        wanted.append((name, entry))
+    for name, entry in wanted:
+        if not isinstance(entry, dict):
+            out.append(f'the list does not name {name}')
+            continue
+        path = base / name
+        if not path.is_file():
+            out.append(f'{name} is missing from {base}')
+            continue
+        got = described(path)
+        if (got['size'], got['sha256']) != (entry.get('size'), entry.get('sha256')):
+            out.append(f'{name} is not the file the list names (sha256 {got["sha256"][:16]}..., the list '
+                       f'{str(entry.get("sha256"))[:16]}...)')
+    return out
+
+
+def check(folder, version, list_dir):
+    """P250: 0 when FOLDER/VERSION matches LIST_DIR/latest.json, else 1 (each difference printed)."""
+    try:
+        listed = json.loads((Path(list_dir) / 'latest.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        print(f'signed list not read: {error}', file=sys.stderr)
+        return 1
+    problems = differences(listed if isinstance(listed, dict) else {}, folder, version)
+    for line in problems:
+        print(f'SIGNED LIST MISMATCH: {line}', file=sys.stderr)
+    if problems:
+        return 1
+    names = list(FILES) + [INSTALL, BOOT] + ([tcchunks.INDEX_NAME] if listed.get('chunks') else [])
+    print('signed list: ' + ', '.join(names) + ' match')
+    return 0
+
+
 def index_matches(index, image):
     """True when the piece index is readable and is for the image described (size and SHA-256): an index left from
     another build of the same version is never signed."""
@@ -86,8 +141,11 @@ def main(argv=None):
     ap.add_argument('--version', required=True)
     ap.add_argument('--gpg-key')
     ap.add_argument('--no-chunks', action='store_true', help='do not write the piece index (P240): full updates only')
+    ap.add_argument('--check', metavar='LISTDIR', help='compare the build with this signed list; write nothing (P250)')
     a = ap.parse_args(argv)
     out = Path(a.out)
+    if a.check:
+        return check(out, a.version, a.check)
     if not a.no_chunks and not write_index(out, a.version):
         print('no piece index: the system image is not compressed with zstd or xz; updates fetch the full image')
     target = out / 'latest.json'

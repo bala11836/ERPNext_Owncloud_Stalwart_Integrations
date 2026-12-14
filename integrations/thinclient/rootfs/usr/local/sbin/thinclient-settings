@@ -44,7 +44,11 @@ RESTART = {                # what each group of changed files needs
     'web': [['systemctl', 'daemon-reload']],
     # P236: the personal profile reads its files at its next start (a running one is never restarted under the person).
     'personal': [['systemctl', 'daemon-reload']],
+    # P247: the touchpad is set in the running sway at once ("input type:touchpad ..."), never by a kiosk restart.
+    'touchpad': [['/usr/local/lib/thinclient/tctouchpad']],
     'update': [],
+    # P251: thinclient-power reads its file at every round, so a new monitor or power-off time applies within seconds.
+    'power': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
 }
 

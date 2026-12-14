@@ -11,7 +11,7 @@ Two things are ruled here:
 The numbers are settings in `rules.py` (`fetches_per_person_hour`, `chat_files_per_person_day`, `chat_upload_mb`,
 `chat_refused_types`, and for a file fetched in parts `part_file_mb`, `part_mb`, `parts_per_person_hour`).
 
-**A large file in parts** (#225 need 11, 13 December 2026): `fetch` with `start` and `version` answers one part
+**A large file in parts** (P244, #225 need 11, 13 December 2026): `fetch` with `start` and `version` answers one part
 (`part_args`, `part_end`), so the phone fetches a big file over a weak signal and goes on where it stopped.
 """
 import re
@@ -50,6 +50,7 @@ MESSAGES = {
     'not_an_image': 'Only a picture has a preview.',
     'not_found': 'This file was not found.',
     'part_invalid': 'Name the part to fetch: where it starts in the file, and the file\'s version.',
+    'log_unavailable': 'The file cannot be opened now. Try again in a few minutes.',
 }
 
 

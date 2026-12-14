@@ -4,9 +4,9 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Drive files on the phone: a large file in parts (#225 need 11, 13 December 2026)
+### Drive files on the phone: a large file in parts (P244, #225 need 11, 13 December 2026)
 
-- **Decision (the MD's need 11 on #225: everything works fully in the phone app; for the owner's review):** a file of
+- **Decision (P244; the MD's need 11 on #225: everything works fully in the phone app; for the owner's review):** a file of
   a project's Drive space that is too large to fetch whole (`max_file_mb`), or any file over a weak signal, reaches
   the phone in parts. The existing `file_links.api.fetch` takes two more arguments, `start` (a byte offset) and
   `version` (the `version` of `details`), and then answers one part of `part_mb` (shorter at the end) with

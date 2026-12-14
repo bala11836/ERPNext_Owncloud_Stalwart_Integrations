@@ -2166,7 +2166,7 @@ re-checked on the test site from main before that release, and again for the fin
 - **Workaround to retire:** no. If oCIS offers a way to lock one version of a file for a keeping period, use it
   for the sent version (P182).
 
-### DRIVE-7e One part of one version of a Drive file, for the phone (#225 need 11)
+### DRIVE-7e One part of one version of a Drive file, for the phone (P244, #225 need 11)
 
 - **What and why:** a large file of a project's space reaches the phone in parts over a weak signal (`file_links`
   `fetch` with `start` and `version`). `drive_files.part` reads `/dav/spaces/<space id>/<path>` with WebDAV `GET`,

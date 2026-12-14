@@ -118,7 +118,7 @@ the person may open (`places`), lists a folder (the photo store's `files`), read
 and fetches it (`fetch`). Only the folders of the person's own sites open. A person's own files and the spaces
 they are a member of are read by the app at Drive itself, with its own token.
 
-**Built (server side): a large file in parts (#225 need 11, 13 December 2026).** A file too large to fetch whole
+**Built (server side): a large file in parts (P244, #225 need 11, 13 December 2026).** A file too large to fetch whole
 (`max_file_mb`), or any file over a weak signal, comes to the phone in parts:
 1. The app reads `details`: the file's `size`, `version` and the length of one part (`part_bytes`).
 2. It calls `fetch` with `start` = 0 and `version`, then with `start` at the end of what it holds, until the file is
@@ -128,7 +128,9 @@ they are a member of are read by the app at Drive itself, with its own token.
 4. Each part checks the person's site folders again, and Drive hands over exactly that range of that version. A
    file changed in between is refused (`file_changed`): the app starts again. A file above `part_file_mb` is
    refused (`file_too_large`). Parts are counted per person and hour (`parts_per_person_hour`); opening a file in parts also counts as
-   one file opened (`fetches_per_person_hour`), a resumed download does not.
+   one file opened (`fetches_per_person_hour`), a resumed download does not. A very large file can take more than
+   an hour: with `part_mb` 1, a 1000 MB file needs 1000 parts, above the default 600 an hour; the app waits and
+   goes on in the next hour.
 5. The first opening of a file version by a person in an hour, whole or in parts, is written in the Access Log.
 A PDF preview of office files is not built (OWNER-AGENT: later).
 
@@ -280,7 +282,8 @@ calls (answered as `{ok: false, code, message}`): `not_available`, `rate_limited
 `mail_failed`, `file_changed`, `file_gone`, `file_too_large`, `drive_unavailable`. A project's space and files in
 chat, besides the signed-in ones: `room_invalid`, `room_unknown`, `not_a_member`, `no_chat_name`,
 `chat_unavailable`, `file_needed`, `file_empty`, `name_invalid`, `type_refused`, `not_an_image`, `not_found`,
-`part_invalid` and `file_changed` (`fetch` in parts); and
+`part_invalid` and `file_changed` (`fetch` in parts), `log_unavailable` (`fetch`: the Access Log could not be
+written; the app tries again); and
 `chat_file` answers `link_ended`, `link_revoked`, `file_changed`, `file_gone`, `file_too_large` and
 `drive_unavailable` as `{ok: false, code, message}`, so the refusal stays on the download record. Mail and ERP
 records, besides those of the signed-in calls: `recipients_needed`, `too_many_recipients`, `too_many_files`,

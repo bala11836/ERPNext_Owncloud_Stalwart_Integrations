@@ -55,7 +55,7 @@ PAGE = 30                 # links or record rows answered at a time
 # chat_files_per_person_day: files one person sends into chat rooms in a day (chosen from Drive or uploaded).
 # chat_upload_mb: the largest file uploaded into chat through the business system. 25 MB is what Frappe accepts in
 #   one request unless the site's own `max_file_size` is raised, and holds a 60-second 720p clip (P106).
-# part_file_mb / part_mb / parts_per_person_hour (#225 need 11, 13 December 2026): a large file of a project's
+# part_file_mb / part_mb / parts_per_person_hour (P244, #225 need 11, 13 December 2026): a large file of a project's
 #   Drive space reaches the phone in parts over a weak signal (`fetch` with `start`). Only one part passes through
 #   this server at a time, so the cap is above `max_file_mb`; 4 MB comes through in about a minute at 0.5 Mbit/s;
 #   600 parts an hour is 2.4 GB for one person and stops a scraper. Opening a file in parts (its first part, or the

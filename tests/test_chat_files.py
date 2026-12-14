@@ -359,7 +359,7 @@ class ProjectSpace(Site):
 
 
 class InParts(Site):
-    """A large file of a project's Drive space, fetched in parts (#225 need 11): every part checks the person's
+    """A large file of a project's Drive space, fetched in parts (P244, #225 need 11): every part checks the person's
     folders and the version, and the parts add up to the file."""
 
     BIG = 'North Yard/survey.mp4'
@@ -467,8 +467,7 @@ class InParts(Site):
         log = sys.modules['frappe.core.doctype.access_log.access_log']
         with mock.patch.object(log, 'make_access_log', side_effect=RuntimeError('the log is down')):
             for call in (lambda: self.part(0), lambda: api.fetch(project='PROJ-1', path=PLAN)):
-                with self.assertRaises(RuntimeError):
-                    call()
+                self.assertEqual(base.code_of(call)[0], 'log_unavailable', 'a code the app retries on')
         self.assertEqual((self.sent, base.ACCESS), ([], []), 'nothing handed over without its log')
         self.part(0)
         api.fetch(project='PROJ-1', path=PLAN)

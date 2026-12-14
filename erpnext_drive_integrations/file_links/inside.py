@@ -172,9 +172,13 @@ def _opened(user, project, found):
     if frappe.cache.get_value(key):
         return
     from frappe.core.doctype.access_log.access_log import make_access_log
-    make_access_log(doctype='Project', document=project, method='file_links.fetch',
-                    file_type=found['path'].rsplit('.', 1)[-1][:10] if '.' in found['path'] else '',
-                    page=found['path'])
+    try:
+        make_access_log(doctype='Project', document=project, method='file_links.fetch',
+                        file_type=found['path'].rsplit('.', 1)[-1][:10] if '.' in found['path'] else '',
+                        page=found['path'])
+    except Exception:  # noqa: BLE001 - nothing is handed over without its row; a code tells the app to try again
+        frappe.log_error(title='File links: the Access Log could not be written')
+        refuse('log_unavailable')
     frappe.cache.set_value(key, 1, expires_in_sec=HOUR + 60)
 
 

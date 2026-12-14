@@ -94,7 +94,7 @@ points U4 to U7:
 | `chat_upload` (POST, multipart) | `room`, `name` (the file's name), the file in the part `file`, optional `always_latest`, `request_id` | as `chat_link`. The file is kept in the room's folder in Drive first. Once per request ID; the same ID with another file is refused (`request_id_mismatch`). |
 | `chat_file` (GET) | `link`, optional `preview=1` | the file, as `fetch` answers it; with `preview=1` a 256-pixel picture made by Drive (pictures only, shown inline). |
 
-- **A large file in parts** (#225 need 11, 13 December 2026). A file larger than `max_file_mb` (or any file, over a
+- **A large file in parts** (P244, #225 need 11, 13 December 2026). A file larger than `max_file_mb` (or any file, over a
   weak signal) reaches the phone in parts: the app reads `details`, then calls `fetch` with `start` = 0, 1 part,
   2 parts ... and `version`, checks each part's `X-Part-SHA256`, keeps the parts in its encrypted cache and, after
   a lost signal, goes on from the first byte it does not hold. Every part checks the person's folders again (a
@@ -151,7 +151,8 @@ of wrong codes are saved with it.
   `file`), `file_empty`, `name_invalid`, `type_refused` (an ending of `chat_refused_types`), `not_an_image` (a
   preview of something that is no picture), `not_found` (no such file sent in chat), `part_invalid` (`fetch` with a
   `start` that is no whole number inside the file, or without a `version`), `file_changed` (`fetch` in parts: the
-  file changed since `version`), and as ordinary answers of
+  file changed since `version`), `log_unavailable` (`fetch`: the Access Log could not be written; nothing is handed
+  over, the app tries again), and as ordinary answers of
   `chat_file`: `link_ended`, `link_revoked`, `file_changed`, `file_gone`, `file_too_large`, `drive_unavailable`.
 - Open calls: `not_available`, `rate_limited`, `link_not_found` (the same for every wrong secret), `link_ended`,
   `link_revoked`, `link_locked`, `download_limit`, `code_needed`, `code_expired`, `wrong_code` (with

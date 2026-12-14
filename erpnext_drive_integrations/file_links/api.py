@@ -100,16 +100,21 @@ def fetch(project=None, path=None, start=None, version=None):
     bytes `start` to the end of the part (`part_bytes` long, shorter at the file's end), with `X-Part-Start`,
     `X-Part-SHA256` (the part's), `X-File-Size`, `X-File-Version` and `X-File-Checksum` (Drive's own checksums of the
     whole file, for example `SHA1:... MD5:... ADLER32:...`); the next part starts at `start` + `Content-Length`.
-    Refusals: those of `details`, rate_limited, file_too_large; with `start`: part_invalid, file_changed."""
+    Refusals: those of `details`, rate_limited, file_too_large, log_unavailable; with `start`: part_invalid,
+    file_changed."""
     if start is None:
         return _send(inside.fetch(project, path))
     answer = inside.fetch_part(project, path, start, version)
-    response = _send(answer, 'X-Part-SHA256')
-    headers = getattr(response, 'headers', None)
-    if headers is not None:
-        for name, value in (('X-Part-Start', answer['start']), ('X-File-Size', answer['total']),
-                            ('X-File-Version', answer['version']), ('X-File-Checksum', answer['checksum'])):
-            headers[name] = str(value)
+    try:
+        response = _send(answer, 'X-Part-SHA256')
+        headers = getattr(response, 'headers', None)
+        if headers is not None:
+            for name, value in (('X-Part-Start', answer['start']), ('X-File-Size', answer['total']),
+                                ('X-File-Version', answer['version']), ('X-File-Checksum', answer['checksum'])):
+                headers[name] = str(value)
+    except BaseException:
+        answer['file'].close()   # no answer will close the temporary file
+        raise
     return response
 
 

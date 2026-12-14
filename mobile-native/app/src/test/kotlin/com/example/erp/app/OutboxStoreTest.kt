@@ -701,6 +701,33 @@ class OutboxStoreTest {
         assertNull(sealed)
     }
 
+    /** Fourth recheck: Discard and the outbox's adoption share one lock: an adoption waits and then finds nothing. */
+    @Test
+    fun c51_adoptionWaitsForADiscardOnItsWay() {
+        store().keepClock(0)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000025", "EMP-A") }
+        var adopted: Boolean? = null
+        var adopter: Thread? = null
+        var waitedForDiscard = false
+        val other = hrWith({ sealed }, { sealed = it })
+        val hr = hrWith({ sealed }, { text ->
+            if (text == null) {
+                // Discard is between its check and its act: the outbox's thread tries to adopt now.
+                adopter = Thread { adopted = other.adoptUnsent() }.also { it.start() }
+                adopter!!.join(300)
+                waitedForDiscard = adopter!!.isAlive
+            }
+            sealed = text
+        })
+        assertTrue(hr.discardUnsent("req-0000000000000025"))
+        adopter!!.join(5_000)
+        assertTrue("the adoption waited for the discard", waitedForDiscard)
+        assertEquals("then found nothing to move", false, adopted)
+        assertTrue(store().waiting.isEmpty())
+    }
+
     /** Second recheck: another account's sealed request is never adopted; one sealed on an untrusted clock neither. */
     @Test
     fun c51_otherAccountOrUntrustedClockIsNotAdopted() {

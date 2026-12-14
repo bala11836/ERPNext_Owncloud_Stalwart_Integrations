@@ -194,6 +194,20 @@ class TeamsScreenTest {
         shown(TeamRequests.ASKED)
     }
 
+    /** TR7 (Opus review): a request already kept in the outbox is never sent again from the page; it says so. */
+    @Test
+    fun aRequestAlreadyKeptIsNotSentAgain() {
+        val keptServer = ServerTeams(reader, writer, Tracer(), keep = { keptItems += it; true }, me = { "hr@example.com" }, keptId = { "x" })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { TeamsScreen(keptServer, { what, done -> signed += what; done(true, null) }, onLeave = {}) } }
+        tap("Ask for a first team")
+        tap("Worker One")
+        tap("Lead B")
+        tap("Ask with your fingerprint")
+        shown(TeamRequests.KEPT)
+        assertTrue("nothing sent", sent.isEmpty())
+        assertTrue("nothing kept twice", keptItems.isEmpty())
+    }
+
     /** Opus review: Teams uses the plain fingerprint question (`sign`), never the decisions' (`decide`): no signature is armed. */
     @Test
     fun theFrameAsksThePlainQuestionNotADecision() {

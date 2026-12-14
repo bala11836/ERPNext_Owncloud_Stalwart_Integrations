@@ -19,6 +19,10 @@ discussion that led to a decision is not repeated here.
   (`guards.validate_attendance`, owner, 1 December 2026); a rejected field day only through
   `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
   (`field_managed`).
+- **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
+  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
+  resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
 - **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
   bank, pay, salary, roles, user, status; Leave Allocation; work from home on a leave HR makes. No money edits.
 - **Where:** `custom_hr/hr_writes.py`, `custom_hr/api.py`, `custom_hr/API.md` "HR's work for other people",

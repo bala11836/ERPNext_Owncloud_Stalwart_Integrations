@@ -14,6 +14,9 @@ decide again, exactly as on the Desk. What these calls add:
   and its approvals (`guards.validate_attendance`; a rejected day only through the exception's `record_day`, behind
   the owner's switch). These calls refuse a field worker first, in words (`field_managed`), and the guard still
   decides at the save;
+- **payroll done, fail closed** (money): a day a submitted Salary Slip covers is never marked, corrected, asked for or
+  cancelled here (`payroll_done`) until the owner says otherwise;
+- **what was saved is what was asked**: a day Frappe HR saved with another status is refused (`status_changed`);
 - **safe fields only** on the Employee: CONTACT_FIELDS. Never bank, pay, salary, role, user, status or the mobile
   number (`cell_number` and the personal mail match a phone sign-up to its employee; OWNER-AGENT).
 
@@ -181,8 +184,7 @@ def other_employee(employee, user):
         EMPLOYEE, employee, ['name', 'company', 'status', 'user_id'], as_dict=True)
     if not row or row.get('status') != 'Active':
         stop(Invalid('This employee is not found or not active.', 'not_found'), frappe.DoesNotExistError)
-    if row.get('user_id') and row.get('user_id') == user:
-        stop(Invalid('This is your own record. Use My HR for your own.', 'own_record'), frappe.PermissionError)
+    not_own(row.get('name'), user)
     return row.get('name'), row.get('company')
 
 
@@ -226,9 +228,42 @@ def log(user, doctype, name, what, reason):
                     'reference_name': name}).insert(ignore_permissions=True)
 
 
+def own(employee, user):
+    """HR's own record under any account (`work_from_home.same_human`: the linked user, or a record matched by mail or
+    mobile), so an unlinked or second record of HR's own is refused too."""
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    return bool(user and employee and work_from_home.same_human(user, employee))
+
+
 def not_own(employee, user):
-    if user and frappe.db.get_value(EMPLOYEE, employee, 'user_id') == user:
+    if own(employee, user):
         stop(Invalid('This is your own record. Use My HR for your own.', 'own_record'), frappe.PermissionError)
+
+
+PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip covers them), so they are not changed '
+                       'here. Ask the owner.', 'payroll_done')
+
+
+def payroll_done(employee, first, last=None):
+    """A submitted Salary Slip of the employee covers a day from [first] to [last] (money: fail closed)."""
+    # OWNER-AGENT: may HR change days after payroll (and how is the pay put right)? Until the owner answers: refused.
+    return bool(frappe.db.exists('Salary Slip', {'employee': employee, 'docstatus': 1,
+                                                 'start_date': ['<=', str(last or first)], 'end_date': ['>=', str(first)]}))
+
+
+def not_paid(employee, first, last=None):
+    if payroll_done(employee, first, last):
+        stop(PAYROLL_DONE)
+
+
+def kept_status(doc, asked):
+    """The status Frappe HR saved; refused (`status_changed`, the whole request rolls back) when it is not the one HR
+    asked for (HRMS may turn a day into On Leave or Half Day)."""
+    doc.reload()
+    if doc.get('status') != asked:
+        stop(Invalid(f'The company system saved this day as {doc.get("status")}, not {asked}, so nothing was changed. '
+                     'Read the person again.', 'status_changed'))
+    return doc.get('status')
 
 
 def parsed(value):
@@ -238,16 +273,22 @@ def parsed(value):
         stop(Invalid('The request cannot be read. Update the app.'))
 
 
-# Each write is a signed decision (P217): the key phone, the fingerprint, a late resend judged against the document
-# (`presence.decides`), guarded first (tests/test_presence_gates.py).
+# Each write is a signed decision (P217): the key phone, the fingerprint, guarded first (tests/test_presence_gates.py).
+# A late resend (past `decision_signature_seconds`, within `decision_resend_hours`) of a change is judged against the
+# document's `modified` the phone sent (`presence.decides` without a field: `stale_check` compares `modified`). A
+# create overwrites no document: it is named `protective` so its late resend passes; `request_log.once` answers a
+# repeat with the first answer, and Frappe HR's own rules (overlap, a day recorded already) decide again at the insert.
+# OWNER-AGENT: confirm a create may be resent late on this rule.
 
 def leave_apply(employee, payload, reason):
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
     user = require_hr()
     employee, company = other_employee(employee, user)
     values = checked(leave_fields, parsed(payload))
     why = checked(reason_of, reason)
+    not_paid(employee, values['from_date'], values['to_date'])
     from erpnext_drive_integrations.custom_hr import work_from_home
     on_record = work_from_home.approvers_on_record(employee)
     sent = values.get('leave_approver')
@@ -255,10 +296,10 @@ def leave_apply(employee, payload, reason):
         stop(Invalid('This leave approver is not the employee\'s on record. Leave it out to use theirs.',
                      'leave_approver_invalid'))
     if not sent:
-        own = frappe.db.get_value(EMPLOYEE, employee, 'leave_approver')
+        theirs = frappe.db.get_value(EMPLOYEE, employee, 'leave_approver')
         values.pop('leave_approver', None)
-        if own in on_record:
-            values['leave_approver'] = own
+        if theirs in on_record:
+            values['leave_approver'] = theirs
     doc = frappe.get_doc(dict(values, doctype=LEAVE, employee=employee, company=company, status=OPEN))
     saved(doc.insert)  # as HR: Frappe HR's permissions and rules (balance, overlap, blocked days) decide
     log(user, LEAVE, doc.name, 'leave asked for', why)
@@ -268,7 +309,7 @@ def leave_apply(employee, payload, reason):
 
 def leave_cancel(name, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
-    presence.decides(LEAVE, name, 'modified')
+    presence.decides(LEAVE, name)
     presence.guard('approve')
     user = require_hr()
     if not (isinstance(name, str) and name and frappe.db.exists(LEAVE, name)):
@@ -280,6 +321,7 @@ def leave_cancel(name, modified, reason):
     step = checked(leave_step, doc.get('docstatus'), doc.get('status'))
     if step != 'already':
         unchanged(modified, doc.get('modified'))
+        not_paid(doc.get('employee'), doc.get('from_date'), doc.get('to_date'))
         saved(doc.discard if step == 'withdraw' else doc.cancel)
         doc.reload()
         log(user, LEAVE, doc.name, 'leave withdrawn' if step == 'withdraw' else 'leave cancelled', why)
@@ -289,6 +331,7 @@ def leave_cancel(name, modified, reason):
 
 def attendance_mark(employee, attendance_date, status, reason):
     from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
     user = require_hr()
     employee, company = other_employee(employee, user)
@@ -297,6 +340,7 @@ def attendance_mark(employee, attendance_date, status, reason):
     why = checked(reason_of, reason)
     if field_managed(employee):
         stop(FIELD_MANAGED, frappe.PermissionError)
+    not_paid(employee, when)
     from erpnext_drive_integrations.custom_hr import service
     service.lock_employee(employee)  # two HR people at once wait here
     existing = frappe.db.get_value(ATTENDANCE, {'employee': employee, 'attendance_date': when, 'docstatus': ['<', 2]},
@@ -308,13 +352,14 @@ def attendance_mark(employee, attendance_date, status, reason):
                           'company': company})
     saved(doc.insert)  # as HR: Frappe HR's permissions and guards.validate_attendance decide
     saved(doc.submit)
-    log(user, ATTENDANCE, doc.name, f'day marked {status}', why)
-    return {'name': doc.name, 'status': doc.status, 'attendance_date': when, 'docstatus': doc.docstatus}
+    kept = kept_status(doc, status)
+    log(user, ATTENDANCE, doc.name, f'day marked {kept}', why)
+    return {'name': doc.name, 'status': kept, 'attendance_date': when, 'docstatus': doc.get('docstatus')}
 
 
 def attendance_correct(name, status, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
-    presence.decides(ATTENDANCE, name, 'modified')
+    presence.decides(ATTENDANCE, name)
     presence.guard('approve')
     user = require_hr()
     if not (isinstance(name, str) and name and frappe.db.exists(ATTENDANCE, name)):
@@ -329,6 +374,7 @@ def attendance_correct(name, status, modified, reason):
     if old.get('custom_field_entry') or field_managed(old.employee):
         stop(FIELD_MANAGED, frappe.PermissionError)
     unchanged(modified, old.get('modified'))
+    not_paid(old.employee, old.get('attendance_date'))
     if old.status == status:
         stop(Invalid('This day already has this status.', 'nothing_to_do'))
     saved(old.cancel)  # Frappe's own correction: cancel, then the amended copy
@@ -336,8 +382,9 @@ def attendance_correct(name, status, modified, reason):
     new.amended_from, new.status = old.name, status
     saved(new.insert)
     saved(new.submit)
-    log(user, ATTENDANCE, new.name, f'day corrected {old.status} to {status}', why)
-    return {'name': new.name, 'amended_from': old.name, 'status': status, 'docstatus': new.docstatus}
+    kept = kept_status(new, status)
+    log(user, ATTENDANCE, new.name, f'day corrected {old.status} to {kept}', why)
+    return {'name': new.name, 'amended_from': old.name, 'status': kept, 'docstatus': new.get('docstatus')}
 
 
 def contact(employee):
@@ -349,12 +396,12 @@ def contact(employee):
     doc.check_permission('read')
     return dict({f: doc.get(f) or '' for f in CONTACT_FIELDS}, employee=doc.name,
                 employee_name=doc.get('employee_name'), modified=str(doc.get('modified')),
-                own=bool(doc.get('user_id') and doc.get('user_id') == user))
+                own=own(doc.name, user))
 
 
 def contact_save(employee, modified, values, reason):
     from erpnext_drive_integrations.custom_hr import presence
-    presence.decides(EMPLOYEE, employee, 'modified')
+    presence.decides(EMPLOYEE, employee)
     presence.guard('approve')
     user = require_hr()
     employee, _company = other_employee(employee, user)

@@ -1140,11 +1140,13 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 ## HR's work for other people (HR on the key phone, P2xx; R29, 14 December 2026)
 
 For HR (HR Manager, HR User: `hr` of `bootstrap`). Every call runs as the signed-in HR person: Frappe HR's own
-permissions and rules decide again, as on the Desk. Never on one's own record (`own_record`; one's own leave is the
+permissions and rules decide again, as on the Desk. Never on one's own record under any account (`own_record`, matched by the linked user, mail or mobile; one's own leave is the
 person's own path). Every write is a **signed decision** (P217: the key phone, `X-Signed-Decision`, the refusals of
 "Refusals of every verify, approve and pay"), takes a `reason` (5 to 1,000 characters, written with the act in the
 Activity Log) and a `request_id` (kept once, `request_status` answers it). A change of an existing document sends the
-`modified` it showed; another one is refused `changed` (`TimestampMismatchError`). Code: `custom_hr/hr_writes.py`.
+`modified` it showed; another one is refused `changed` (`TimestampMismatchError`). A late resend of a change (past
+`decision_signature_seconds`) is judged against that `modified` (`stale_decision`); a create (`hr_leave_apply`,
+`hr_attendance_mark`) overwrites nothing and is answered once by its request ID. Code: `custom_hr/hr_writes.py`.
 
 **Field workers stay with the site's marking** (owner, 1 December 2026): an employee with a team on a site or
 `custom_field_attendance_required` gets no attendance from these calls (`field_managed`, 403); a rejected field day is
@@ -1207,6 +1209,8 @@ Refusals (417 unless said otherwise), with `code`:
 | `field_not_allowed`, `too_long` | a field outside the five; a value over its length |
 | `reason_needed`, `reason_too_long` | the reason under 5 or over 1,000 characters |
 | `refused` | Frappe HR's own rule refused the save (overlap, balance, blocked days, ...), its sentence kept |
+| `payroll_done` | a submitted Salary Slip of the employee covers the day (or a day of the leave): not changed here until the owner decides |
+| `status_changed` | Frappe HR saved the day with another status than asked (for example On Leave): nothing is changed |
 | `hr_invalid` | the request cannot be read |
 
 ## Face attendance

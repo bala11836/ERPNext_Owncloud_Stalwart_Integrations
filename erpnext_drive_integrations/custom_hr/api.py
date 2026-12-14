@@ -857,7 +857,8 @@ def presence_incident_decide(name, decision, reason, version=None, request_id=No
 def hr_leave_apply(employee, payload, reason=None, request_id=None):
     """HR asks for leave for an employee: a new Open Leave Application, decided by their leave approver. Refusals:
     not_allowed, own_record, not_found, leave_type_needed, leave_dates_needed, leave_dates_invalid,
-    leave_approver_invalid, reason_needed, reason_too_long, refused (Frappe HR's own sentence), the signature's."""
+    leave_approver_invalid, reason_needed, reason_too_long, payroll_done, refused (Frappe HR's own sentence), the
+    signature's."""
     return request_log.once('hr_leave_apply', request_id, lambda: hr_writes.leave_apply(employee, payload, reason),
                             content=dict(employee=employee, payload=payload, reason=reason))
 
@@ -866,7 +867,7 @@ def hr_leave_apply(employee, payload, reason=None, request_id=None):
 def hr_leave_cancel(name, modified=None, reason=None, request_id=None):
     """HR withdraws an Open leave request or cancels a submitted one (Frappe's Cancel permission decides). Answers
     `already` true when it was cancelled already. Refusals: not_found, own_record, changed, leave_decided, not_allowed,
-    reason_needed, refused."""
+    reason_needed, payroll_done, refused."""
     return request_log.once('hr_leave_cancel', request_id, lambda: hr_writes.leave_cancel(name, modified, reason),
                             name, reference_doctype=hr_writes.LEAVE,
                             content=dict(name=name, modified=modified, reason=reason))
@@ -875,7 +876,8 @@ def hr_leave_cancel(name, modified=None, reason=None, request_id=None):
 @frappe.whitelist(methods=['POST'])
 def hr_attendance_mark(employee, attendance_date, status, reason=None, request_id=None):
     """HR marks an office employee's day (a submitted Attendance). Refusals: field_managed, attendance_exists (with
-    `attendance_record`), day_invalid, status_unknown, own_record, not_found, reason_needed, refused."""
+    `attendance_record`), day_invalid, status_unknown, own_record, not_found, reason_needed, payroll_done,
+    status_changed, refused."""
     return request_log.once('hr_attendance_mark', request_id,
                             lambda: hr_writes.attendance_mark(employee, attendance_date, status, reason),
                             content=dict(employee=employee, attendance_date=attendance_date, status=status,
@@ -885,7 +887,8 @@ def hr_attendance_mark(employee, attendance_date, status, reason=None, request_i
 @frappe.whitelist(methods=['POST'])
 def hr_attendance_correct(name, status, modified=None, reason=None, request_id=None):
     """HR corrects a submitted day: cancelled and amended with the new status. Refusals: field_managed,
-    not_submitted, nothing_to_do, changed, status_unknown, own_record, not_found, reason_needed, refused."""
+    not_submitted, nothing_to_do, changed, status_unknown, own_record, not_found, reason_needed, payroll_done,
+    status_changed, refused."""
     return request_log.once('hr_attendance_correct', request_id,
                             lambda: hr_writes.attendance_correct(name, status, modified, reason),
                             name, reference_doctype=hr_writes.ATTENDANCE,

@@ -172,6 +172,110 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
   `leave_refused`); a withdrawal racing the approver's submit is refused (the record is read locked); with no approver
   sent, a person whose approvers are on the department gets the department's first.
 
+### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind an owner switch (P243, batch S-D, #225, 13 December 2026)
+
+- **Decision (needs 4 and 5 of our post on #225; the phone app's gap list R17, R18):**
+  - **The photo of a rejected face capture** whose attendance exception is open is streamed by a new GET call
+    `attendance_exception_photo`, built exactly like `face_queue_photo` (S10) and the sign-up photo (P229, P232): on
+    the key phone only (`phone_only`), only to someone who may review that exception (`may_review`: for a rejection the
+    site's project manager, never the people it is about), only while the exception is not closed and the capture is
+    rejected (`not_allowed`), `no_photo` once the capture's copy is gone (the face queue's retention), `no-store`,
+    `nosniff`, inline, never a file address; counted under the face queue's admin setting `queue_photo_per_hour`
+    (Frappe counts this call apart); every view in the Access Log through Frappe's deferred insert (`make_access_log`
+    as the viewer, in the request, as P232): a failure to queue it means no photo; a view can be missing if the server
+    or Redis's cache stops before the flush. A rejected entry's photo stays with `entry_photo`. It has no
+    `face_approve_on_phone` gate: with that setting at no, a project manager does not see a waiting capture's photo
+    but does once it is rejected and has an exception; the reviewer is the same and every view is logged.
+  - **HR records the worked day from the phone** with `attendance_exception_record_day`, a signed decision
+    (`approve`, key phone, `revision`, `request_id`, reason, Activity Log): a new HR Attendance (Present or Half Day)
+    inserted and submitted as the signed-in person, so Frappe HR's own permissions and Attendance rules and our
+    `guards.validate_attendance` (the site's HR Exec or the HR Head while the rejection's exception is open, never a
+    project manager or the people it is about) decide; or a record HR already made, linked. The link follows the
+    review's rules (`checked_correction`), only a submitted Attendance; the exception's state stays for the project
+    manager's review. The exception is re-read under its lock and the employee is locked before the insert, with a
+    locking check for an Attendance of that day that is not cancelled (`attendance_exists`, with its name, so the app
+    can offer to link it), as the approval path does. `attendance_exception_detail` answers `can_record_day`.
+    A rejected face capture's exception is refused: its worker is only the server's suggestion, and no field records
+    that HR confirmed it (OWNER-AGENT: how a confirmed worker is recorded is the owner's).
+  - **Behind an owner-only switch, off:** the owner decided on 1 December 2026 that HR records the day in its own
+    Attendance screen and nothing in the exception code creates attendance. So the new call works only while the
+    owner-only setting `exception_record_day_on_phone` (Phone App Settings, yes or no, **no** by default) is yes; while no
+    it is refused `record_day_off` and everything is as before. OWNER-AGENT: turning it on, the statuses allowed
+    (Present, Half Day) and linking only submitted records are the owner's.
+  - **Not built: closing team entries still "Returned" from before 1 December** (need 6, R9). The entry has no
+    closed or expired state (Draft, Submitted, Returned, Approved, Pending Verification, Verified, Rejected), and the
+    owner's code keeps a returned entry correctable on purpose (`domain.may_correct`: "one returned before is still
+    corrected here, so nothing old breaks"). Setting them to Rejected would be a decision nobody made (and a
+    rejection opens an exception); deleting loses evidence. OWNER-AGENT: the owner chooses (a) leave them (the app
+    shows them as closed by HR), (b) a patch that sets them Rejected with a remark and no exception, or (c) a new
+    state.
+- **The owner's answer (14 December 2026, "yes, go to all, as recommended"):** the switch is merged **off**
+  (`exception_record_day_on_phone` no by default, owner-only); the 1 December rule stands until the owner switches it
+  on. A rejected face capture's exception stays refused (`not_allowed`) until the owner decides how "worker confirmed
+  by HR" is recorded. Number P243.
+- **Why:** everything in the phone app (MD's rule); the photo is the evidence a reviewer needs and is already kept
+  for the retention days; recording the day by HR's own Attendance rules as the signed-in person adds no new right,
+  and the switch keeps the owner's 1 December decision in force until the owner changes it.
+- **Where:** [field attendance](guides/field-attendance.md) (exceptions); [device and presence](guides/device-and-presence.md)
+  (signed decisions); the SOP [attendance exception review](sop/attendance-exception-review.md); `erpnext_drive_integrations/custom_hr/attendance_exception.py` (`capture_photo`, `record_day`,
+  `may_record_day`), `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype, API.md and the
+  module README; tests `tests/test_custom_hr_exception.py`, `tests/test_presence_gates.py`,
+  `tests/test_custom_hr_app_settings.py`. AI-assisted by Claude Code.
+
+### Phones join the private network with a single-use key from a narrow key service; built ahead, merged off (P241, #225, 14 December 2026)
+
+- **Decision (owner, 14 December 2026, on #360: "yes, go to all, as recommended"):** the server side the phone app's
+  private-network node needs is built ahead and merged **off**; the owner decides the switch-on date later. The key
+  phone's app asks `pn_join` (custom_hr API) once after sign-in and unlock; it answers a single-use, ephemeral join key
+  tagged `tag:phone`, valid for `private_network_key_minutes` (owner, default 10, 1 to 60) and never past the phone
+  sign-in's end, with the control server's address and this server's private address. Later starts reuse the node
+  kept on the phone and need no key. Built ahead from the app's developer's proposal (MD's direction of 13 December
+  2026, on #225 3a to 3h and B71).
+- **Who makes the keys (owner, 14 December 2026): only a narrow key service on the Headscale host, as P234 does for
+  thin clients; never the ERP with the full Headscale admin key.** Built: `pn_join` asks P234's approval service
+  (`cloud_thinclient_approval`, `thinclient_approval.Service.phone_key`); without that service configured, `ready()`
+  is false and `pn_join` answers `private_network_off`, so the switch plus a site config can never start minting with
+  the admin key. The service's two phone calls are not built yet (switch-on item 1); until then it refuses and the
+  phone is told `control_unavailable`. The Devices page's one-time key refuses `tag:phone` (a key made by hand would
+  have no key-id record, so its node would name nobody and never be removed).
+- **What phones reach (owner, 14 December 2026): the ERP only, no other server.** `policy.hujson` lets `tag:phone`
+  reach only `tag:erp:443` (only the ERP's node carries `tag:erp`), and `phones.server_address` is held to port 443.
+- **Off until all are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; sent in
+  `bootstrap`'s `settings`, as yes only while phones can join), the phones' values in the site config,
+  `cloud_private_network.phones` (`control_url`, `server_address`: server details, absent by default), and the key
+  service. A wrong `phones` value only switches phones off; the Devices page keeps working.
+- **Who:** only the key phone's own app sign-in (`phone_only`), with the phone key's signature over the request as for
+  a decision (P217: a stolen sign-in token alone gets no key), a readable enrolled key, a key not suspended, and a
+  person with one of `private_network_roles` when it names roles (admin, default empty: every person with the app on
+  their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48), counted
+  in an atomic per-person, per-day counter in the cache (every ask counts, so calls at once cannot pass the limit
+  together), and recorded before the key is made (no record, no key). A key returned without its id is expired and
+  refused, and so is a key after any other error before it is returned. The signature counts strictly once
+  (`strict`, a narrow addition to P217's check): a join key is never kept for a repeat answer.
+- **What is kept:** the key is returned once and never stored or logged (a log line names only a status code); its id
+  goes into the Activity Log with the person (`private-network: phone key <id>`), so the Devices list (P196) names
+  the person each phone node belongs to.
+- **Removal (3d, built):** a job deletes a person's phone nodes when all their sessions end (a key suspension, an
+  away-today incident, the admin's block), when the user is disabled or the Employee leaves, and at a new phone key;
+  it runs wherever the Devices page's settings are valid, so nodes go also after phones were switched off, and a
+  delete that fails does not stop the others (the failed ones are logged). Not at the kill switch: it is pressed on
+  the key phone, the only phone with a node. An admin removes a lost phone's node in Devices, and the leavers' SOP
+  checks that no phone node names the person.
+- **Switch-on list (all before the switch goes on; the guide's section 8 has the details):** 1. the narrow key
+  service's side (its `/phone-key`, `/phone-key-expire` and removal by key id still to build, and it caps or expires keys the ERP never acknowledged, such as one made when the ERP
+  timed out; its address is the private network's (tunnel) address or https, so the join key and the service's token
+  never cross a plain local network in clear);
+  2. the key id to person record as a small system-only doctype outside the log clean-up (key id unique, user,
+  created, the key's `createdAt`); 3. a daily sweep of `tag:phone` nodes without a live phone sign-in, with an alert,
+  so removal never fails open; 4. never the key in a log line, and any error between making and returning it expires
+  it (built; checked on the test site); 5. phones reach only the ERP's 443 (built in `policy.hujson` and
+  `server_address`; at switch-on only the ERP's node gets `tag:erp`); 6. Headscale 0.29.8 field checks (`preAuthKey.id` in the answer and on nodes, the expire
+  body, no key in error text); 7. the rest (3a, 3b, 3d, 3e, 3f, 3g, PN-4, B71), marked `OWNER-AGENT` in the code.
+- **Where:** guide [private network](guides/private-network.md), section 8 "Phones join"; SOPs
+  `docs/sop/lost-phone-end-all-sessions.md` and `docs/sop/leaver-offboarding.md`; `custom_hr/API.md` (`pn_join`);
+  `erpnext_drive_integrations/private_network/` (README, `phone.py`); settings in `custom_hr/app_settings.py`;
+  tests `tests/test_private_network.py`, `tests/test_send_token.py`. AI-assisted by Claude Code.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

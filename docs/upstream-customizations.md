@@ -1140,10 +1140,15 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **What:** `Attendance.validate` lets HRMS leave attendance through and blocks other
   direct edits; cancelling attendance with evidence is blocked; we create and
   submit Attendance ourselves; Employee hooks.
-- **How:** `custom_hr/guards.py`, `custom_hr/service.py`, `custom_hr/hooks.py`.
-- **Upgrade:** **re-check** a leave approval on test. **Loud** if HRMS changes how leave
-  creates attendance.
-- **Tests:** `tests/test_custom_hr.py`, `custom_hr/integration_tests.py` (live site).
+- **How:** `custom_hr/guards.py`, `custom_hr/service.py`, `custom_hr/hooks.py`; and
+  `custom_hr/attendance_exception.py` (`record_day`, P243): HR's worked day of a rejection's exception, a
+  new Attendance (Present or Half Day) inserted and submitted as the signed-in person, behind the owner-only
+  switch `exception_record_day_on_phone`.
+- **Upgrade:** **re-check** a leave approval on test, and (switch on, test site only) a Present and a Half Day
+  recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
+  applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.
+- **Tests:** `tests/test_custom_hr.py`, `tests/test_custom_hr_exception.py`, `custom_hr/integration_tests.py`
+  (live site).
 
 ### HRMS-4 "Request response" button on Job Offer
 
@@ -3452,11 +3457,15 @@ read from the trial server that day).
   `ipAddresses`, `online`, `lastSeen`, `expiry`); `POST /api/v1/auth/register` with `{user, authId}` answering
   `{node}`; `POST /api/v1/node/{id}/tags` with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`;
   `DELETE /api/v1/node/{id}`; `GET /api/v1/user`; `POST /api/v1/preauthkey` with `{user (id), reusable, ephemeral,
-  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`.
+  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P241,
+  built ahead and merged off; the owner decides the switch-on date) also rely on `node.preAuthKey.id` on every node (the person
+  behind a phone node); their keys are made by the narrow key service next to Headscale (`preAuthKey.id` in its
+  answer, `POST /api/v1/preauthkey/expire`), never by the ERP.
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
   code: `hskey-authreq-` plus the code without spaces), `api.py`.
 - **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,
-  remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
+  remove, make a key (and, once phones join, a phone's join key with its id and its node's `preAuthKey.id`); and read
+  the release notes for changes to these paths and fields (Headscale has changed its
   register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
 - **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
 ### HEADSCALE-2 The duplicate-connection alert reads Headscale's debug page (P227)

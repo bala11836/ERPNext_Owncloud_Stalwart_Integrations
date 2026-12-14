@@ -353,6 +353,25 @@ def attendance_exception_review(name, cause=None, action_taken=None, state=None,
                                          correction_reason=correction_reason))
 
 
+@frappe.whitelist(methods=['GET'])
+@face_settings.limited('queue_photo_per_hour', methods=('GET',))
+def attendance_exception_photo(name):
+    """R17 (P243): the rejected face capture's photo of an open exception, streamed to someone who may review it,
+    on the key phone. Refusals: phone_only, not_allowed, no_photo, limit_reached."""
+    return attendance_exception.capture_photo(name)
+
+
+@frappe.whitelist(methods=['POST'])
+def attendance_exception_record_day(name, status=None, reason=None, revision=None, attendance_record=None,
+                                    request_id=None):
+    """R18 (P243): HR records (or links) the exception's worked day from the key phone, while the owner-only
+    setting `exception_record_day_on_phone` is yes. Kept once per `request_id`."""
+    return request_log.once('attendance_exception_record_day', request_id,
+                            lambda: attendance_exception.record_day(name, status, reason, revision, attendance_record),
+                            content=dict(name=name, status=status, reason=reason, revision=revision,
+                                         attendance_record=attendance_record))
+
+
 @frappe.whitelist(methods=['POST'])
 def self_check_in(payload):
     """Kept once per `request_id` (P157): a resend answers the full first answer with `repeated: true`. With a
@@ -752,6 +771,19 @@ def send_token_revoke():
     from erpnext_drive_integrations.custom_hr import send_token
     require_user()
     return send_token.revoke()
+
+
+@frappe.whitelist(methods=['POST'])
+def pn_join(request_id=None):
+    """P241: the key phone's single-use join key for the private network, as the signed-in person, signed by the phone
+    key like a decision (`X-Signed-Decision` over this call, `request_id` and the exact body). Answers `key` (once;
+    never kept), `control_url`, `server_address` (100.x.y.z:port) and `expires_in` (seconds). Off unless the owner
+    switched it on (`private_network`, B71). Refusals: private_network_off, phone_only, the signature's codes,
+    key_check_unavailable, key_suspended, private_network_not_allowed, too_many_joins, sign_in_ending,
+    control_unavailable, send_only."""
+    from erpnext_drive_integrations.private_network import phone
+    require_user()
+    return phone.join()
 
 
 # The kill switch (P183; owner, 4 December 2026): see kill_switch.py and docs/guides/phone-approvals.md.

@@ -210,6 +210,24 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   gets its own name only once its signed checksum matches. A run tries five times in a row; then the update service
   exits 5 and systemd continues 15 minutes later. Another version or other checksums clear the idle slot first, as
   before; a server that ignores the range makes the file start over; more bytes than the signed size are refused.
+- **Updates fetch only what changed** (P240; owner, 13 December 2026: "yes", to "Should I build delta updates as a
+  new item, with full downloads kept as the fall-back?"; before: every update fetched the whole system again, about
+  700 MB, even when little had changed, which takes hours at the 512 kbit/s limit). The release also publishes a list
+  of the system image's pieces (`filesystem.squashfs.chunks`), and the signed list names it under `chunks` with its
+  size and SHA-256. A thin client from P240 on cuts its running image the same way, keeps every piece the new image
+  shares with it, and fetches only the others, as byte ranges of the full image already published. The kernel, the
+  start-up image and the two bundles are copied from the running slot when they did not change. The whole new image is
+  then checked against its signed SHA-256, exactly as after a full download; signature, slots, trial start and fall-back
+  are unchanged. Anything that stops the delta way (no list of pieces, one that does not match, a piece that arrives
+  changed, a server that does not answer byte ranges) hands over to the full download, which continues from the checked
+  start already written, so nothing is fetched twice. A break is continued the delta way at the next try; the same
+  rate limit and timeouts apply. Measured on the real releases: the update of 12 to 13 December 2026 (Chromium
+  156.0.8078.129 to .149, two packages added, our own changes) fetches 134 MB of the 646 MB image, plus the 40 MB
+  start-up image and 7 MB of bundles: about 180 MB instead of 704 MB. From 14 December 2026 the start-up image is
+  made with the kernel package's file time, so it is the same while its packages are, and is copied too (a one-package
+  update measured 19 MB instead of 59 MB). Each slot keeps how it was fetched
+  (`update-fetched.json`), and `thinclient-stick status`, so the support report, shows it: "fetched N MB of M MB".
+  Thin clients from before P240 ignore the new entry and fetch the full files from the same paths as before.
 - **Every release's stick image can be downloaded again** (P225; owner, 12 December 2026, on keeping each release's
   stick image on the production update server and in the TrueNAS backups; before: the only copies were the build
   folders on the test VM and the owner's own download). With every thin-client release the stick image is built again
@@ -217,6 +235,17 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   a `latest` link to the newest) and in the protected backup bucket. The settings server serves it at
   `/thinclient/sticks/` only on the private network; the download continues after a break (SOP "Download a stick
   image"). Older versions stay. Copying a used stick is not a way to make a new one: it carries that PC's identity.
+- **The stick image is downloaded compressed** (P239; owner, 13 December 2026: "stop the download and do it now /
+  should've done it long ago"; before: the raw 6.7 GB `stick.img`, of which about 1.5 GB is data). The release build
+  also writes `stick.img.xz` (`stick_xz.py compress`: xz preset 6, multi-threaded, 64 MiB blocks, at most a quarter of
+  the host's memory) and keeps it only when it unpacks to `stick.img.sha256`; every stick made with `--signed-list`
+  is compressed, any other with `--xz`. The store serves `stick.img.xz`, `stick.img.xz.sha256` (the download),
+  `stick.img.sha256` (the unpacked image and a written stick) and `version.txt` (unchanged, one line); a version
+  published before P239 keeps its raw `stick.img`. The layout stays full size on purpose (a stick never repartitions
+  itself, #347). balenaEtcher and Rufus write the `.xz` directly; on Linux `stick_xz.py write` streams it onto the
+  stick and reads the stick back (SOP "Download a stick image and write a stick"). Thin clients never fetch from the
+  store, so sticks and desktops in use are not affected; "Make a new stick" writes from the thin client's own files
+  and is unchanged.
 - **Office desktops update themselves too** (owner, 10 December 2026: "capability for admin to push live upgrades for
   windows efi image too"; before: a desktop was updated only by running a new bundle). A desktop's partition holds two
   slots, `\live` and `\live-b`, with the stick's boot state and fall-back rule, and takes the same published update.
@@ -711,6 +740,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
 | `build_desktop.sh`, `templates/desktop-grub.cfg`, `windows/`, `linux/` | An office desktop without a stick: the bundle (built by `build_stick.sh` onto the stick's TC_INSTALL since P218), the menu that finds every system, and the Windows and Linux install and uninstall scripts (P195; SOP "Office desktop without a stick", and its part "A Linux PC": TC_DATA only in unallocated space, never a shrink; `--from-stick` and `--record` for the stick's install mode) |
 | `build_stick.sh`, `stick_in_container.sh`, `stick_manifest.py`, `templates/stick-grub.cfg` | The stick image, the one download (P218): partition 6 TC_INSTALL with the bundle, `install.tar` for the update list, the hidden menu with "Install on this PC" and "Remove from this PC" |
+| `rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py` (`--no-chunks`), `thinclient-stick` (`fetch_file`, `delta_download`) | Delta updates (P240): the piece index (`filesystem.squashfs.chunks`: pieces start at the compressor's frame marker, at least 64 KiB and at most 4 MiB long), written and signed with the release; the update keeps the running image's pieces, fetches the others as byte ranges, copies unchanged files, checks the whole image, and falls back to the full download (`ways` in `update-fetched.json`: `kept`, `delta`, `delta, then full`, `full`). `python3 tcchunks.py measure OLD NEW` says what an update between two images fetches |
 | `rootfs/usr/local/sbin/thinclient-install` (+ `thinclient-install.target`, `.service`) | The stick's install mode on a text screen (P218): lists the disks and what it would do, asks for the disk and the word INSTALL or REMOVE, runs the bundle's Linux scripts; the vault and private-network services carry `ConditionKernelCommandLine=!tc_mode=...` |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
 | `integrations/headscale/duplicate_nodes.py` (+ `systemd/headscale-duplicate-nodes.*`) | On the control server, every minute: a critical alert when one node holds two or more connections for `HEADSCALE_DUPLICATE_MINUTES` (5, 2 to 60), naming the node; changes nothing (P227) |
@@ -720,6 +750,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
+| `stick_xz.py`, `build_stick.sh` (`--xz`), `stick_in_container.sh`, `qemu_stick_test.sh` | P239: the release stick compressed (`compress`), a download checked (`verify`), a stick or a virtual stick written from the `.xz` and read back (`write`). Refusals: "does not match stick.img.xz.sha256: download it again", "unpacks to an image that does not match stick.img.sha256", "cut short", "not a removable (USB) disk", "in use (mounted)", "read-only", "too small", "not a whole disk", "not confirmed: nothing written", and after writing "what was read back does not match" |
 | `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
@@ -759,7 +790,8 @@ Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/te
 `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,
 sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers), `tests/test_thinclient_report.py`
 (the support report), `tests/test_thinclient_start_screen.py` (the built-in logo), `tests/test_thinclient_install.py`
-(P218: TC_INSTALL, its refresh, the install mode, the menu settings).
+(P218: TC_INSTALL, its refresh, the install mode, the menu settings), `tests/test_thinclient_stick_xz.py` (P239: the
+compressed stick image).
 
 **Refusals of the stick's install mode** (each changes nothing): "This stick has no TC_INSTALL partition" (write it
 again from a new image); "The stick's TC_INSTALL drive is incomplete" (it is being refreshed: start the stick, wait);

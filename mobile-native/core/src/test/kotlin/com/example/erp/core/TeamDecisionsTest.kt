@@ -99,6 +99,42 @@ class TeamDecisionsTest {
     }
 
     @Test
+    fun t9_onlyFrappesOwnNoSuchCallMeansNone() {
+        assertTrue(TeamDecisions.noCall(Reply.Answer(417, "Failed to get method for command x", frappe = true)))
+        assertTrue(TeamDecisions.noCall(Reply.Answer(404, "Not found", frappe = true)))
+        assertFalse("a bare 404", TeamDecisions.noCall(Reply.Answer(404)))
+        assertFalse("a 403", TeamDecisions.noCall(Reply.Answer(403, frappe = true)))
+        assertFalse("a 417 with a code", TeamDecisions.noCall(Reply.Answer(417, "Failed to get method", fields = mapOf("code" to "x"), frappe = true)))
+        assertFalse("another 417", TeamDecisions.noCall(Reply.Answer(417, "Something else", frappe = true)))
+    }
+
+    @Test
+    fun t10_aFullAnswerSaysMoreMayWait() {
+        assertTrue(TeamDecisions.mayHaveMore(List(TeamDecisions.MOST) { one() }))
+        assertFalse(TeamDecisions.mayHaveMore(List(TeamDecisions.MOST - 1) { one() }))
+        assertFalse(Regex("web|computer").containsMatchIn(TeamDecisions.MORE_WAIT))
+    }
+
+    @Test
+    fun t11_changedAgainOnTheSameVersionMeansTheTeamMoved() {
+        val first = TeamDecisions.said(true, result(Outcome.REFUSED), "changed")
+        assertTrue(first.lookAgain)
+        val again = TeamDecisions.said(true, result(Outcome.REFUSED), "changed", changedBefore = true)
+        assertEquals(TeamDecisions.TEAM_MOVED, again.sentence)
+        assertTrue(again.reread && !again.lookAgain)
+    }
+
+    @Test
+    fun s3_theTeamRulesAtTheDecisionInTheirOwnWords_thenReadAgain() {
+        val seen = HashSet<String>()
+        for (code in listOf("already_assigned", "no_team", "supervisor_needed", "no_department", "same_team")) {
+            val said = TeamDecisions.said(true, result(Outcome.REFUSED), code)
+            assertTrue(code, said.reread && !said.done && "server words" !in said.sentence && said.sentence.endsWith("Read it again."))
+            assertTrue(code, seen.add(said.sentence))
+        }
+    }
+
+    @Test
     fun t8_eachAnswerInPlainWords() {
         assertTrue(TeamDecisions.said(true, result(Outcome.SAVED), null).done)
         assertEquals("Rejected. Nothing changes for the worker; the person who asked is told.", TeamDecisions.said(false, result(Outcome.SAVED), null).sentence)

@@ -447,6 +447,8 @@ internal fun rememberFilePicker(scope: kotlinx.coroutines.CoroutineScope): (done
 /**
  * R91: what the picker offers: the pictures today's server takes as proof.
  * OWNER-AGENT: add "application/pdf" once `act` takes a PDF as proof (plan "web-only gaps" 5.7).
+ * With it, change core Outbox.proofNotPicture too: it holds that a proof in its sealed file is always a picture, which a
+ * kept PDF would no longer be (its late `bad_value` words).
  */
 internal val PICKED_TYPES = arrayOf("image/jpeg", "image/png", "image/webp")
 

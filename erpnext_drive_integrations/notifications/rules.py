@@ -308,15 +308,16 @@ AMOUNTS = {'Payment Entry': ('paid_amount', 'paid_from_account_currency'),
            'Stock Entry': ('total_amount', None),
            'Expense Claim': ('total_claimed_amount', 'currency'),
            'Employee Advance': ('advance_amount', 'currency'),
-           # LINES: `table.column` is the exact sum of the lines' column, in the company's currency (the type has no
-           # currency field; Material Request Item amounts are in the company's currency).
+           # `table.column`: the lines' column summed exactly, shown to the field's decimals, in the currency the
+           # column's options give (Material Request has no currency field; its lines' amounts are the company's).
            'Material Request': ('items.amount', None)}
 APPROVALS_LIMIT = 100   # items in one answer of `approvals`; `more` says when there are others
 AMOUNT_LINES = 100      # lines an admin may write in `approval_amounts`
 
 
 def lines_total(values, precision=2):
-    """The exact decimal sum of the lines' amounts as text ('1500.50'); an empty line counts as 0."""
+    """The lines' amounts summed exactly (Decimal, never floating point) and shown to the field's decimals, as the
+    Desk shows every amount ('1500.50'); an empty line counts as 0."""
     total = sum((Decimal(str(value)) for value in values if value not in (None, '')), Decimal(0))
     return amount_text(total, precision)
 
@@ -510,19 +511,24 @@ def own_person_may(old_state, new_state, first_state, transitions, states):
                for t in transitions_between(transitions, old_state, new_state))
 
 
-def moves_forward(state, action, transitions, states):
-    """Whether this workflow action takes a document towards its approval (P238: then a money document needs its
-    amount): a move into a submitted state, or into a state from which a submitted state can still be reached
-    without going back to the first state. Not forward: a transition marked "Sends for approval" or "Withdraws the
-    request", a send-back to the first state, a cancel, and a reject (a state from which no approval follows).
-    Read from the workflow's own states and transitions, never from their names."""
+def moves_forward(moves, transitions, states):
+    """Whether a workflow action takes a document towards its approval (P238: then a money document needs its
+    amount). `moves`: the person's own transitions for that action from the state the document is in (Frappe may
+    have several, for other roles or conditions; any forward one counts); `transitions`, `states`: the workflow's.
+    Forward: a move into a submitted state (whatever its marks), or into a state from which a submitted state can
+    still be reached without going back to the first state. Not forward: a transition marked "Sends for approval"
+    or "Withdraws the request", a send-back to the first state, a cancel, and a reject (a state from which no
+    approval follows). Read from the workflow's own states and transitions, never from their names."""
     states = states or []
     first = states[0].get('state') if states else None
-    move = next((t for t in transitions or [] if t.get('state') == state and t.get('action') == action), None)
-    if not move or _flag(move.get(SENDS)) or _flag(move.get(WITHDRAWS)):
-        return False
+    return any(_forward(move, first, transitions, states) for move in moves or ())
+
+
+def _forward(move, first, transitions, states):
     target = move.get('next_state')
-    if target == first or state_status(states, target) == '2':
+    if state_status(states, target) == '1':
+        return True
+    if _flag(move.get(SENDS)) or _flag(move.get(WITHDRAWS)) or target == first or state_status(states, target) == '2':
         return False
     seen, todo = set(), [target]
     while todo:

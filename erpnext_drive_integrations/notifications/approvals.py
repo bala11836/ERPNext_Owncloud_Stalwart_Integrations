@@ -142,18 +142,22 @@ def _actions(doc, user):
     """The workflow's actions this person may take now, in the workflow's order; none on their own document."""
     if _own(doc, user):
         return []
-    from frappe.model.workflow import get_transitions
-    try:
-        transitions = get_transitions(doc)
-    except frappe.ValidationError:
-        frappe.clear_messages()
-        return []
     actions = []
-    for transition in transitions or []:
+    for transition in _my_transitions(doc):
         action = transition.get('action')
         if action and action not in actions:
             actions.append(action)
     return actions
+
+
+def _my_transitions(doc):
+    """The workflow's transitions this person may take now, as Frappe gives them (by role and condition)."""
+    from frappe.model.workflow import get_transitions
+    try:
+        return list(get_transitions(doc) or [])
+    except frappe.ValidationError:
+        frappe.clear_messages()
+        return []
 
 
 def _may_read_field(doc, field):
@@ -200,10 +204,10 @@ def _amount(doc):
     from a single header field of `rules.AMOUNT_NAMES`, in the currency that field's own `options` names."""
     table = amount_table()
     if doc.doctype in table and table[doc.doctype] is None:
-        if doc.doctype not in rules.AMOUNTS and doc.doctype not in rules.PAY_DOCTYPES:
+        if doc.doctype in rules.NOT_MONEY:
             return None, None, False
-        # Never for a built-in money type or a paying type, whatever is stored (`rules.amounts` refuses such a line):
-        # its built-in field, else judged from its fields as a paying type.
+        # Any other "-" line (stored before the save check, or for a type that gained a Currency field since) is
+        # judged from the fields at every read; a built-in money type keeps its built-in field.
         table = {name: entry for name, entry in table.items() if name != doc.doctype}
         if doc.doctype in rules.AMOUNTS:
             table[doc.doctype] = rules.AMOUNTS[doc.doctype]
@@ -215,8 +219,9 @@ def _amount(doc):
             return None, None, money
         amount = rules.amount_text(doc.get(field), doc.precision(field))
         return amount, _field_currency(doc, doc.meta.get_field(field), strict=True), True
-    if field and '.' in field:   # the sum of the lines (Material Request), in the company's currency
-        return _lines_sum(doc, field), _company_currency(doc), True
+    if field and '.' in field:   # the sum of the lines (Material Request)
+        amount, currency = _lines_sum(doc, field)
+        return amount, currency, True
     if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None, bool(field)
     amount = rules.amount_text(doc.get(field), doc.precision(field))
@@ -238,17 +243,22 @@ def _field_types(meta):
 
 
 def _lines_sum(doc, field):
-    """A `table.column` amount (rules.LINES): the exact sum of the lines' column, or None when the person may not
-    read the table or the column (Frappe's perm levels, as the parent's access decides for its lines)."""
+    """A `table.column` amount: (the lines' column summed exactly and shown to the field's decimals, its currency),
+    or (None, None) when the person may not read the table or the column (Frappe's perm levels, as the parent's
+    access decides for its lines). The currency is the one the column's `options` give on the lines
+    (`_field_currency`, strict); none resolved: the company's; lines in two currencies: none (not decided)."""
     table, column = field.split('.', 1)
     table_field = doc.meta.get_field(table)
     if not table_field or not _may_read_field(doc, table):
-        return None
+        return None, None
     column_field = frappe.get_meta(table_field.get('options')).get_field(column)
     check = getattr(doc, 'has_permlevel_access_to', None)
     if not column_field or not (check and check(column, df=column_field)):
-        return None
-    return rules.lines_total([row.get(column) for row in doc.get(table) or []], doc.precision(column, table))
+        return None, None
+    rows = doc.get(table) or []
+    found = {_field_currency(row, column_field, parent=doc, strict=True) for row in rows} - {None}
+    currency = found.pop() if len(found) == 1 else None if found else _company_currency(doc)
+    return rules.lines_total([row.get(column) for row in rows], doc.precision(column, table)), currency
 
 
 def _title(doc):
@@ -371,14 +381,14 @@ def _too_late(code, doc):
     request_log.refuse(sentence, code, frappe.TimestampMismatchError)
 
 
-def _target(workflow, state, action):
-    """The state this action leads to from `state`, and that state's document status ('0', '1' or '2')."""
-    for transition in workflow.get('transitions') or []:
-        if transition.get('state') == state and transition.get('action') == action:
-            target = transition.get('next_state')
-            status = next((row.get('doc_status') for row in workflow.get('states') or []
-                           if row.get('state') == target), None)
-            return target, str(status) if status is not None else None
+def _target(workflow, moves):
+    """The state the person's action leads to (the first of their own transitions for it, as Frappe's
+    `apply_workflow` takes it), and that state's document status ('0', '1' or '2')."""
+    for transition in moves or ():
+        target = transition.get('next_state')
+        status = next((row.get('doc_status') for row in workflow.get('states') or []
+                       if row.get('state') == target), None)
+        return target, str(status) if status is not None else None
     return None, None
 
 
@@ -413,13 +423,14 @@ def decide(doctype, name, action, version, state=None):
         _refuse(_('You cannot approve your own document.'), 'own_document', frappe.PermissionError)
     if action not in _actions(doc, user):
         _refuse(_('You cannot take this action on this document now.'), 'not_allowed', frappe.PermissionError)
-    target, target_status = _target(workflow, state_now, action)
-    if rules.moves_forward(state_now, action, workflow.get('transitions'), workflow.get('states')):
+    moves = [t for t in _my_transitions(doc) if t.get('action') == action]
+    target, target_status = _target(workflow, moves)
+    if rules.moves_forward(moves, workflow.get('transitions'), workflow.get('states')):
         amount, currency, money = _amount(doc)
         if money and (amount is None or currency is None):
             # Also for an older app or another client: money is never approved without its amount and currency.
-            _refuse(_('The amount of this document cannot be read here, so it cannot be approved here. Open it on '
-                      'the computer.'), 'amount_missing', frappe.PermissionError)
+            _refuse(_("This document's amount cannot be read by you, so this step cannot be taken here."),
+                    'amount_missing', frappe.PermissionError)
     from frappe.model.workflow import apply_workflow
     try:
         done = apply_workflow(doc.as_dict(), action)

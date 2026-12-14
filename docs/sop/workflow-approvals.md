@@ -89,7 +89,8 @@ would let them approve their own.
     and in the document's project (the project's Users table; no project: the department alone); never anyone who
     approved or would approve it. Keep each person's department and each project's Users table current, and tick
     **Sends for approval** on every sending step: otherwise the makers' own role counts as an approving one and every
-    colleague is refused (`amend_approver`). Payments
+    colleague is refused (`amend_approver`). Keep a **Rejected** state a draft state (document status 0), never a
+    submitted one: a move into a submitted state counts as an approval, so the phone refuses it without the amount. Payments
     (Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry, Payment Request) cannot be listed until the owner decides.
 
 ## What is recorded, and where

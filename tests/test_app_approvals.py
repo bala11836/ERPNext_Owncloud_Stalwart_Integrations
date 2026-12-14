@@ -394,7 +394,7 @@ class Site:
     def get_transitions(self, doc):
         """As ERPNext: the transitions from the state the document is in, for the signed-in person's roles."""
         flow = WORKFLOWS[doc.doctype]
-        return [Row(action=t.action, next_state=t.next_state) for t in flow.transitions
+        return [Row({k: v for k, v in t.items() if k != 'who'}) for t in flow.transitions
                 if t.state == doc.workflow_state and fake.session.user in t.who]
 
     def apply_workflow(self, doc, action):
@@ -402,7 +402,8 @@ class Site:
         written by whoever acted, and a submission that waits in the queue for a queue_in_background type."""
         stored = self.docs[(doc['doctype'], doc['name'])]
         flow = WORKFLOWS[stored.doctype]
-        transition = next(t for t in flow.transitions if t.state == stored.workflow_state and t.action == action)
+        transition = next(t for t in flow.transitions if t.state == stored.workflow_state and t.action == action
+                          and fake.session.user in t.who)   # the person's own transition, as ERPNext takes it
         status = next(s.doc_status for s in flow.states if s.state == transition.next_state)
         approvals.guard_own_approval(Doc(stored, workflow_state=transition.next_state, docstatus=status,
                                          _before=Doc(stored)))
@@ -574,12 +575,30 @@ class Deciding(unittest.TestCase):
 
     def test_which_moves_go_forward(self):
         flow = WORKFLOWS['Purchase Order']
-        forward = {(t.state, t.action): rules.moves_forward(t.state, t.action, flow.transitions, flow.states)
+        forward = {(t.state, t.action): rules.moves_forward([t], flow.transitions, flow.states)
                    for t in flow.transitions}
         self.assertEqual(forward, {('Draft', 'Send'): False, ('Pending', 'Approve'): True,
                                    ('Pending', 'Reject'): False, ('Pending', 'Withdraw'): False,
                                    ('Checked', 'Approve'): True, ('Approved', 'Cancel'): False})
-        self.assertFalse(rules.moves_forward('Pending', 'Nothing', flow.transitions, flow.states))
+        self.assertFalse(rules.moves_forward([], flow.transitions, flow.states))
+        marked = Row(state='Draft', action='Submit', next_state='Approved', sends_for_approval=1)
+        self.assertTrue(rules.moves_forward([marked], flow.transitions, flow.states),
+                        'into a submitted state is forward whatever its marks')
+
+    def test_the_persons_own_transition_decides_when_two_share_an_action(self):
+        # Frappe allows two "Submit" from Draft for other roles: the employee's only sends, the manager's approves.
+        WORKFLOWS['Purchase Order'].transitions.extend([
+            Row(state='Draft', action='Submit', next_state='Pending', who={'emp@x'}, allowed='Employee',
+                sends_for_approval=1),
+            Row(state='Draft', action='Submit', next_state='Approved', who={'pm@x'}, allowed='Projects Manager')])
+        self.addCleanup(lambda: WORKFLOWS['Purchase Order'].transitions.__delitem__(slice(-2, None)))
+        site = Site()
+        site.docs[('Purchase Order', 'PO-1')]['workflow_state'] = 'Draft'
+        Doc.hidden = {'grand_total'}
+        self.addCleanup(setattr, Doc, 'hidden', set())
+        with self.assertRaises(fake.PermissionError):
+            decide(action='Submit', state='Draft')
+        self.assertEqual((code(), site.applied), ('amount_missing', []), "the manager's submit approves")
 
     def test_a_decision_on_what_the_person_saw_is_carried_out_once_under_a_lock(self):
         site = Site()
@@ -1540,8 +1559,10 @@ class MoneyDocuments(unittest.TestCase):
             Doc.hidden = {'grand_total'}
             self.assertEqual(shown('Petty Note'), (None, None, True), 'a hidden amount: the app blocks')
             Doc.hidden = set()
-            site.settings['approval_amounts'] = 'Leave Encashment: -\nTask: total_costing_amount'
-            self.assertEqual(shown('Leave Encashment'), (None, None, False), "the admin's line: no money")
+            site.settings['approval_amounts'] = 'Leave Encashment: -\nGate Pass: -\nTask: total_costing_amount'
+            self.assertEqual(shown('Leave Encashment'), (None, None, True),
+                             'a stored "-" line is judged at every read: it has amounts, so it is money')
+            self.assertEqual(shown('Gate Pass'), (None, None, False), 'no amounts anywhere: no money')
             self.assertEqual(shown('Task')[2], True, "the admin's line takes a type off the default list")
         finally:
             for doctype in new:
@@ -1558,17 +1579,18 @@ class MoneyDocuments(unittest.TestCase):
             with self.assertRaises(rules.RuleError, msg=money):
                 rules.amounts(f'{money}: -')
 
-    def test_a_material_request_shows_the_sum_of_its_lines(self):
+    def test_a_material_request_shows_its_lines_summed_exactly_to_the_fields_decimals(self):
         site = Site()
         MODULES['Material Request'], WORKFLOWS['Material Request'] = 'Buying', WORKFLOWS['Payment Entry']
-        line = types.SimpleNamespace(fields=[Row(fieldname='amount', fieldtype='Currency', permlevel=1)])
+        line = types.SimpleNamespace(fields=[Row(fieldname='amount', fieldtype='Currency', permlevel=1,
+                                                 options='Company:company:default_currency')])
         line.get_field = lambda name: next((f for f in line.fields if f.fieldname == name), None)
         fake.get_meta = lambda doctype: line
         try:
             site.docs[('Material Request', 'MR-1')] = Doc(
                 doctype='Material Request', name='MR-1', owner='acc@x', modified=T0, docstatus=0,
-                workflow_state='Pending', company='C1', items=[Row(amount='0.1'), Row(amount='0.2'), Row(amount=None),
-                                                               Row(amount='1200.456')])
+                workflow_state='Pending', company='C1',
+                items=[Doc(doctype='Material Request Item', amount=v) for v in ('0.1', '0.2', None, '1200.456')])
             site.readable.add(('pm@x', 'MR-1'))
             view = api.approval('Material Request', 'MR-1')
             self.assertEqual((view['amount'], view['currency'], view['money']), ('1200.76', 'INR', True),
@@ -1580,6 +1602,14 @@ class MoneyDocuments(unittest.TestCase):
             self.assertEqual(api.approval('Material Request', 'MR-1')['amount'], None, 'nor the table')
             Doc.hidden = set()
             self.assertEqual(rules.lines_total(['0.1', '0.2']), '0.30', 'no floating-point error')
+            line.fields[0]['options'] = 'currency'   # a line's own currency field: as its options name it
+            items = site.docs[('Material Request', 'MR-1')]['items']
+            for row in items:
+                row['currency'] = 'USD'
+            self.assertEqual(api.approval('Material Request', 'MR-1')['currency'], 'USD')
+            items[0]['currency'] = 'EUR'
+            view = api.approval('Material Request', 'MR-1')
+            self.assertEqual((view['currency'], view['money']), (None, True), 'two currencies: none, not decided')
         finally:
             del MODULES['Material Request'], WORKFLOWS['Material Request']
 

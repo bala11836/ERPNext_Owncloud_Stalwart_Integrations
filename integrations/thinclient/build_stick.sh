@@ -3,7 +3,12 @@
 # on a stick that boots any PC, with Secure Boot left on.
 #
 #   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 2560] [--wifi-name NAME] [--authkey-file FILE]
-#                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active]
+#                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active] [--xz]
+#
+# --xz (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): also write
+# stick.img.xz and stick.img.xz.sha256 (stick_xz.py: multi-threaded xz, checked by unpacking it again against
+# stick.img.sha256). The raw image is 6.7 GB but about 1.5 GB of data, so the .xz is the download; Rufus and
+# balenaEtcher write it directly. A release stick (--signed-list) is always compressed.
 #
 # --authkey-file (P194): a single-use key for the private network, put on the data partition (root-only). The PC
 # joins with it at its first start and removes it; the node's state is then kept there, so later starts re-join
@@ -61,7 +66,7 @@
 # by its own boot counting on UEFI PCs, P223; GRUB by grubenv's tries on BIOS PCs).
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=2560 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active=''
+out='' version='' slot_mb=2560 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active='' xz=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -73,6 +78,7 @@ while [ $# -gt 0 ]; do
     --install-mb) install_mb=$2; shift 2 ;;
     --signed-list) signed_list=$2; shift 2 ;;
     --pmbr-active) pmbr_active=1; shift ;;
+    --xz) xz=1; shift ;;
     *) die "unknown argument $1" ;;
   esac
 done
@@ -91,6 +97,8 @@ sdlib="$here/rootfs/usr/local/lib/thinclient/tcsdboot.py"
 pcgrub=/usr/lib/grub/i386-pc   # P221: GRUB's BIOS loader and modules
 for f in "$pcgrub/boot.img" "$pcgrub/diskboot.img" "$pcgrub/kernel.img"; do [ -e "$f" ] || die "$f is missing (apt install grub-pc-bin)"; done
 command -v grub-mkimage >/dev/null || die "grub-mkimage is missing (apt install grub-common)"
+[ -n "$signed_list" ] && xz=1   # P239: a release stick is always shipped compressed
+if [ -n "$xz" ]; then command -v xz >/dev/null || die "xz is missing (apt install xz-utils)"; fi
 if [ -n "$signed_list" ]; then
   for f in latest.json latest.json.sig; do [ -s "$signed_list/$f" ] || die "--signed-list: $signed_list/$f is missing"; done
   grep -q "\"version\": *\"$version\"" "$signed_list/latest.json" || die "--signed-list: the list is not for $version"
@@ -122,7 +130,7 @@ case "$slot_mb" in ''|*[!0-9]*) die "--slot-mb: a whole number from 1024 to 3072
 total=$((1 + efi_mb + 2 * slot_mb + data_mb + vault_mb + install_mb + 2))
 # An 8 GB stick holds about 7450 MiB; keep room for a stick that is a little smaller (P222).
 [ "$total" -le 7300 ] || die "the image needs $total MiB: more than an 8 GB stick holds (lower --slot-mb or --install-mb)"
-rm -f "$img"; truncate -s "${total}M" "$img"
+rm -f "$img" "$img.sha256" "$img.xz" "$img.xz.sha256" "$img.xz.part"; truncate -s "${total}M" "$img"
 sgdisk -o -n "1:1M:+${efi_mb}M" -t 1:ef00 -c 1:TC_EFI \
        -n "2:0:+${slot_mb}M" -t 2:8300 -c 2:TC_A \
        -n "3:0:+${slot_mb}M" -t 3:8300 -c 3:TC_B \
@@ -262,4 +270,6 @@ mcopy -s -i "$work/p6.img" "$work/install/"* ::/
 put 6
 
 ( cd "$src" && sha256sum stick.img > stick.img.sha256 )
+# P239: the download, compressed; stick_xz.py keeps it only when it unpacks to the image just written.
+if [ -n "$xz" ]; then python3 "$here/stick_xz.py" compress "$src" || die "stick.img.xz was not made"; fi
 echo "== stick image $(du -h "$img" | cut -f1) at $img (slot A = $version; TC_INSTALL ${install_mb} MB, bundle ${bundle_mb} MB; BIOS loader ${core_sectors} sectors; slot A $([ -n "$signed_list" ] && echo "with its signed list" || echo "without a signed list: unverified until its first good start online"))"

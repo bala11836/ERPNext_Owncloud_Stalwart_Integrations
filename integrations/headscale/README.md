@@ -38,13 +38,18 @@ stands up the server and its policy.
   sticks' signed updates under `/thinclient/updates/` (`latest.json`, its signature and per version the three system
   files; owner, 9 December 2026), and for administrators each release's stick image under `/thinclient/sticks/<version>/`
   and `/thinclient/sticks/latest/` (P225, owner, 12 December 2026: kept downloadable, with range requests so a broken
-  download continues; only on the private network, the public route does not send that path there). Folders:
+  download continues; only on the private network, the public route does not send that path there; since P239,
+  13 December 2026, compressed: `stick.img.xz` with `stick.img.xz.sha256` and `stick.img.sha256`, the raw `stick.img`
+  still served where a version's folder has it). Folders:
   `SETTINGS_FOLDER`, `UPDATES_FOLDER` and `STICKS_FOLDER`. The route sends both paths there when
   the profile names `settings_port`. It also **takes the thin clients' support reports** (owner, 10 December 2026):
   `PUT /thinclient/reports/<node name>/report.txt`, at most 256 KB, never served back, into `REPORTS_FOLDER` (the only
   writable folder; owned by nginx's uid 101, with `.incoming/` inside). The route sends that path there only when the
   profile also names `reports_from`, the sign-in gate's internal address, and admits it only from that address
-  (`ipAllowList`), so only an approved thin client, through the gate, can send one.
+  (`ipAllowList`), so only an approved thin client, through the gate, can send one. Since P240 (delta updates, owner,
+  13 December 2026) each version folder under `/thinclient/updates/` also serves `filesystem.squashfs.chunks`, the
+  system image's piece index that the signed list names; a thin client then fetches only the pieces it lacks, as byte
+  ranges of `filesystem.squashfs`, which nginx answers itself for static files.
 - `signin-gate.compose.yml` and `signin-gate-nginx.conf`: the sign-in gate (P193), a private-network node
   (`tag:signin-gate`, reachable only from thin clients) that passes sign-in connections unchanged to the proxy from
   one fixed internal address, so the sign-in service can tell a thin client's sign-in from any other

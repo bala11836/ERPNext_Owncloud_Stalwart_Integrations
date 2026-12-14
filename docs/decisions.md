@@ -9184,11 +9184,99 @@ check themselves in keep their existing workflows.
 - **Alternatives:** a download manager on the thin client (more to carry); keeping partials on TC_DATA (does not fit on
   a stick); a public download (a stick image is ours to hand out, not the internet's).
 - **Limits:** the download address is the settings server's private-network address, so the administrator's computer
-  must be on the private network; the stick image is about 6.7 GB.
+  must be on the private network; the stick image is about 6.7 GB. *Replaced in part by P239 (13 December 2026): the
+  store serves the image compressed, `stick.img.xz` (about 1.5 GB), with `stick.img.xz.sha256` beside
+  `stick.img.sha256` and `version.txt`; see that entry.*
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`download`, `update`),
   `rootfs/etc/systemd/system/thinclient-stick-update.service`, `integrations/headscale/settings-nginx.conf`,
   `settings.compose.yml`; tests `tests/test_thinclient_stick.py` (`Resume`); guide `docs/guides/thin-clients.md`, SOP
   `docs/sop/thin-client-image.md` (3.1 and "Download a stick image"). AI-assisted by Claude Code.
+
+### Thin client: delta updates, only the changed pieces of the system are fetched (P240, 13 December 2026)
+
+- **Owner (13 December 2026):** "yes", to "Should I build delta updates as a new item, with full downloads kept as the
+  fall-back?" Before: every update fetched the whole system again (`filesystem.squashfs` 646 MB, zstd level 19, 1 MiB
+  blocks, plus the 40 MB start-up image, the 12 MB kernel and the two bundles), even when little had changed; the
+  13 December update changed mostly Chromium, and at the 512 kbit/s limit a PC took hours.
+- **Decision:**
+  - **The image is cut into pieces at its compressed blocks.** Squashfs compresses each block of each file on its own,
+    so an unchanged file gives the same compressed bytes, only at another place. A piece starts where the compressor's
+    frame marker starts (zstd `28 b5 2f fd`; xz `fd 37 7a 58 5a 00`; read from the superblock), at least 64 KiB and at
+    most 4 MiB long. This is content-defined chunking with the block start as the cut point; Python's own search finds
+    the markers, so the thin client needs no new program (`lib/thinclient/tcchunks.py`, about 10 s for the whole
+    image on the test VM, most of it the SHA-256).
+  - **The release publishes the index, not a chunk store.** `stick_manifest.py` writes
+    `<version>/filesystem.squashfs.chunks` (one line per piece: length and SHA-256; the whole image's size and SHA-256
+    in the header) and names it in the signed list under `chunks` (name, size, SHA-256; no `version` key, because the
+    start-up check reads the list's last `version`). A thin client fetches the missing pieces as byte ranges of the full
+    image that is published anyway, so the server holds nothing twice, the full-file paths stay for older thin
+    clients, and nginx's immutable caching of the version folder covers the ranges.
+  - **The update.** `thinclient-stick update` cuts the running slot's image the same way, writes the new image in order
+    (pieces it has copied from the running image, the others fetched, each checked against its SHA-256 before it is
+    written, neighbouring missing pieces in one range), and checks the whole image against the signed SHA-256 before
+    it is used, as for a full download. The kernel, the start-up image and the bundles are copied from the running
+    slot when their SHA-256 matches the list. What is written is always a checked start of the new image, so a break
+    is continued at the next try (the start is re-checked piece by piece and cut back to the last good one), and a
+    fall-back continues from there too. Same rate limit (`update_max_kbps`) and timeouts as before.
+  - **Full download as the fall-back.** No index in the list, an index entry or index that does not match, the
+    running image unreadable, a piece that arrives changed, a server without byte ranges, or an assembled image that
+    does not match: the full download takes over from the checked start already written. A line that breaks off is
+    not a reason to fall back; the delta way continues at the next try.
+  - **Bytes for the support report.** The slot keeps `update-fetched.json` (version, full size, bytes fetched, bytes
+    copied from the running slot, and per file `kept`, `delta`, `delta, then full` or `full`); `thinclient-stick status`,
+    which the support report includes, prints "this slot's update: fetched N MB of M MB".
+- **Measured** (test VM, 13 December 2026, `tcchunks.py measure`, the real production images):
+
+  | Update | Image fetched | Pieces kept | Ranges |
+  |---|---|---|---|
+  | 20261212-a6cc331 to 20261213-88445c3 (Chromium 156.0.8078.129 to .149, `libzxing3` and `zxing-cpp-tools` added, our changes) | 134 MB of 646 MB (20.7%) | 1312 of 1668 | 16 |
+  | 20261210-9fc05e7 to 20261212-a6cc331 | 40 MB of 645 MB (6.2%) | 1573 of 1662 | 30 |
+  | 20261212-92a5eca to 20261212-a6cc331 (two builds of nearly the same code) | 1 MB of 645 MB (0.1%) | 1653 of 1662 | 2 |
+
+  For the 13 December update: the kernel was unchanged (copied), the start-up image (40 MB) and the bundles (7 MB)
+  changed, so about 180 MB instead of 704 MB. The same two images packed with `-no-fragments` (option c below):
+  132 MB of 667 MB, so a fragment-free layout saves 1.4 MB per update and costs 21 MB (3.2%) on every full download
+  and stick; the layout stays as it is.
+- **Tried in the virtual PC** (test VM, 13 December 2026, TEST-profile images built from this branch, the second with
+  one package more, `fonts-noto-color-emoji`): the update fetched 59 MB of 715 MB (image 11.9 MB of 657 MB in 5
+  ranges; start-up image 40 MB and bundles 6.6 MB in full; kernel copied) and came up `verified` and good on UEFI with
+  a TPM (systemd-boot) and on BIOS (grub). A piece changed in a signed index fell back to the full download and
+  finished; connections cut for 45 s during the piece fetch were continued the delta way. The start-up image differed
+  between two builds of the same commit, so it is fetched whole at every update for now (replaced 14 December 2026, see
+  the next point).
+- **The start-up image is the same for the same packages** (14 December 2026, the update round with P239, branch
+  `test/update-20261214`): mkinitramfs sets every file time newer than `SOURCE_DATE_EPOCH` to it, and the build's
+  epoch is the commit time (the build time when the source has no git history), so `initrd.img` changed at every
+  release even when nothing in it did, and every update fetched its 40 MB. On the test VM, the published 88445c3
+  system made its start-up image twice with the same epoch (the same bytes) and once with another (other bytes).
+  `customize.sh` now makes it with the kernel package's own file time, which changes only with the kernel; the start-up
+  image still changes when a file in it changes. Two TEST builds of the branch head made 25 minutes apart (the second
+  with `fonts-noto-color-emoji` more) now have the same `initrd.img` and `vmlinuz`; the image differs by 11.9 MB of
+  657 MB in 5 ranges, and only the two bundles (6.6 MB) change in full.
+  In the virtual PC (test VM, 14 December 2026) the update between them fetched 19 MB of 715 MB instead of 59 MB
+  (`vmlinuz` and `initrd.img` kept, the image the delta way, the bundles in full) and came up `verified` and good on
+  UEFI with a TPM and on BIOS (Penryn).
+- **The candidates** (checked 13 December 2026; "Choosing a tool"):
+
+  | | (a1) casync | (a2) desync | (b) zsync | (c) a reproducible layout only | (d) our own index (chosen) |
+  |---|---|---|---|---|---|
+  | Already covered | no | no | no | partly: builds are already reproducible (0.1% between two builds above) | uses only Python's standard library, already in the image |
+  | Licence | LGPL-2.1 | BSD-3-Clause | Artistic 2.0 beta4 | n/a | ours, AGPL-3.0-or-later |
+  | Maintained | no: last release v2, 26 July 2017, last commit 22 September 2025; removed from Debian testing 30 December 2025 and back 30 August 2026 ([tracker](https://tracker.debian.org/pkg/casync)) | yes: v1.2.1, 7 December 2026, several contributors ([GitHub](https://github.com/folbricht/desync)) | no: upstream 0.6.2 from 2010 in trixie; 0.8.0 newer upstream, not packaged ([tracker](https://tracker.debian.org/pkg/zsync)) | n/a | ours |
+  | In Debian 13 | 2+20201210-2 | no (1.1.5 in testing and unstable only, [tracker](https://tracker.debian.org/pkg/desync)) | 0.6.2-8 | n/a | nothing to add |
+  | Fits | a chunk store of many small files to serve and back up; its chunks are compressed again (no gain on squashfs) | a Go binary to carry and pin ourselves; chunk store as casync | a `.zsync` file and ranges of the full file, like ours; rolling checksums over the whole image on the thin client | not enough alone: something still has to find the unchanged blocks | the index beside the full file, ranges of the full file |
+
+  Not checked: casync's and desync's own numbers on our images (their buzhash chunking would find the same unchanged
+  blocks; the difference is what they add to carry, not what they save).
+- **Alternative on record:** desync (BSD-3-Clause, maintained), if our own index ever falls short; it would bring a
+  chunk store and a binary we would have to pin and copy ourselves until it reaches a Debian stable release.
+- **Limits:** the start-up image (40 MB, one zstd stream) is fetched whole when it changed; a gzip, lzo or lz4 image
+  gets no index (full downloads, as before); the delta way reads the running image once (about 650 MB from the stick)
+  before it fetches anything.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py`,
+  `rootfs/usr/local/sbin/thinclient-stick` (`fetch_file`, `delta_download`, `fetch_pieces`, `copy_unchanged`,
+  `fetched_line`), `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_delta.py`; guide
+  `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md` (3.1). AI-assisted by Claude Code.
 
 ### Thin client: the Web window opens below the Desk bar (P231, 12 December 2026)
 
@@ -9390,3 +9478,36 @@ check themselves in keep their existing workflows.
   `tcpersonal.py`, `thinclient-personal-dns`, `tcpersonal-bar`, the units, `start.html`, `blocklist.py`,
   `blocklist-lock.json`, `tcsettings.py`, `tcwindow.py`, `thinclient-web-helper`, `sway/config`); tests
   `test_thinclient_personal.py`, `test_thinclient_sessions.py`; `docs/open-source.json`. AI-assisted by Claude Code.
+
+### Thin client: the stick image is shipped compressed (P239, 13 December 2026)
+
+- **Owner (13 December 2026):** on the 6.7 GB stick image download: "stop the download and do it now / should've done
+  it long ago".
+- **Why:** `stick.img` is a raw 6.7 GB disk, but only about 1.5 GB of it is data; the rest is zeros (the empty second
+  slot of 2.5 GB and the partitions' free space). The full layout stays on purpose: since #347 a stick never
+  repartitions itself, so its slots must have their final size from the start.
+- **Decision:**
+  - **The release build also writes `stick.img.xz`** (`integrations/thinclient/stick_xz.py compress`, run by
+    `build_stick.sh` for every stick made with `--signed-list`, and for any stick with `--xz`): xz preset 6,
+    multi-threaded, 64 MiB blocks, at most a quarter of the host's memory (xz uses fewer threads on a small host). The
+    `.xz` is kept only when it unpacks to the image's own checksum. Two checksums: `stick.img.xz.sha256` for the
+    download, `stick.img.sha256` (as before) for the image it unpacks to and for a written stick. `version.txt` stays
+    one line, the version.
+  - **The stick store serves the `.xz`** (P225's `/thinclient/sticks/<version>/` and `latest/`, private network only,
+    range requests so a broken download continues): `stick.img.xz`, `stick.img.xz.sha256`, `stick.img.sha256`,
+    `version.txt`; `stick.img` is still served where a version's folder has one (versions published before P239).
+    The release step publishes and backs up the `.xz`, not the raw image.
+  - **Writing a stick takes the `.xz` directly:** balenaEtcher and Rufus on Windows (both accept xz); on Linux
+    `stick_xz.py write`, which checks the download, refuses a disk that is not removable (USB), mounted, read-only or
+    too small, asks for the disk's path to be typed, unpacks onto the stick as it streams and reads the stick back
+    against `stick.img.sha256`. `qemu_stick_test.sh --image <...>/stick.img.xz` starts a virtual stick written the
+    same way.
+  - **Unchanged:** thin clients never fetch from the stick store (they fetch `/thinclient/updates/`), so sticks and
+    desktops in use, including 20261213-88445c3, are not affected. "Make a new stick" (P226) writes from the running
+    thin client's own files, not from the image, so it needs no change.
+- **Alternatives:** zstd (faster to make; xz was chosen because both Rufus and balenaEtcher write it directly); a sparse download format such as bmap (needs its own tool on Windows); a smaller
+  image that grows at the first start (set aside: a stick never repartitions itself, #347).
+- **Where:** `integrations/thinclient/stick_xz.py`, `build_stick.sh` (`--xz`), `stick_in_container.sh` (xz-utils),
+  `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
+  `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
+  (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.

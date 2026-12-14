@@ -230,22 +230,14 @@ class MailLink(
     }
 
     /**
-     * J36 (R24): the whole text of [part] of an opened mail, from its own file: fetched as an attachment is, read, and
-     * its folder deleted at once (the mail's text is never kept on the phone).
+     * J36 (R24): the file of [part] of an opened mail, fetched as an attachment is into its own random folder under
+     * [root] and kept there only while the mail shows it (read a page at a time, never whole in memory; the caller
+     * deletes the folder on close, and every lock, start and wipe sweeps [root]).
      */
-    fun wholeText(session: MailSession, account: String, part: TextPart, root: java.io.File): MailResult<String> {
+    fun restFile(session: MailSession, account: String, part: TextPart, root: java.io.File): MailResult<java.io.File> {
         if (part.blobId.isEmpty()) return MailResult.Failed(MailTrouble.UNREADABLE)
-        if (part.size > Jmap.FILE_BYTES) return MailResult.Failed(MailTrouble.FILE_TOO_BIG)
-        val got = blob(session, account, Jmap.textFile(part), root)
-        if (got !is MailResult.Got) return got as MailResult.Failed
-        val bytes = try {
-            got.value.readBytes()
-        } catch (e: java.io.IOException) {
-            null // swept meanwhile (a lock)
-        } finally {
-            got.value.parentFile?.deleteRecursively()
-        }
-        return bytes?.let { MailResult.Got(Jmap.wholeText(part, it)) } ?: MailResult.Failed(MailTrouble.SIGNED_OUT)
+        if (part.size > Jmap.FILE_BYTES) return MailResult.Failed(MailTrouble.TEXT_TOO_BIG)
+        return blob(session, account, Jmap.textFile(part), root)
     }
 
     /** One file of the mail ([attachment]'s blob) into a new random folder under [root]; any failure deletes the folder. */

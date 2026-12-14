@@ -44,7 +44,9 @@ import java.util.Locale
  * |      |                                                               | checked (start, size, version, SHA-256), then the whole SHA1   |
  * | DF26 | no signal, `rate_limited`, `drive_unavailable`, 429, 5xx      | waits and goes on by itself from the first byte it lacks       |
  * | DF27 | `file_changed`, `part_invalid`                                | starts again from `details` by itself, at most RESTARTS times  |
- * | DF28 | `details` without `part_bytes` (an older server)              | the whole file at once, as before                              |
+ * | DF28 | `details` without `part_bytes` or without a `version`         | the whole file at once, as before                              |
+ * | DF29 | less free room on the phone than the file and one part        | STORAGE_FULL before anything is fetched, and if it fills up    |
+ * | DF30 | a restart brings a larger version, on mobile data             | GREW: nothing more fetched until the person says so again      |
  * | DF23 | a `mine` row with `inside` (a link put in chat)               | its own short group; never "Send the link"                     |
  * | DF21 | a certificate refused (`Reply.Unsafe`, `Fetched.Unsafe`)      | UNSAFE, or CLOCK_WRONG when only its dates failed; never DF4   |
  *
@@ -76,8 +78,11 @@ data class DriveDetails(
     /** Larger than the server's `part_file_mb`: refused in parts too. */
     val tooLargeForParts: Boolean = false,
 ) {
+    /** DF25: fetched in parts: the server gives a part length and a version to hold the parts to (DF28: else whole). */
+    val inParts: Boolean get() = partBytes != null && !version.isNullOrEmpty()
+
     /** DF5: nothing of it can be fetched. */
-    val refused: Boolean get() = if (partBytes != null) tooLargeForParts else tooLarge
+    val refused: Boolean get() = if (inParts) tooLargeForParts else tooLarge
 }
 
 /** A link for someone outside (`make`, `mine`): [address] only while it is open, and only for its maker. */
@@ -152,6 +157,8 @@ object DriveFiles {
     const val INSTALLABLE = "This is an app or a script. It is never opened or run from the phone."
     const val WAITING = "No connection. The file goes on by itself when the signal is back."
     const val KEEPS_CHANGING = "The file keeps changing in Drive. Try again later."
+    const val STORAGE_FULL = "This phone does not have room for this file. Free some space, then try again."
+    const val GREW = "The file changed in Drive and is larger now. Tap Try again to get the new version."
     const val NO_APP = "No app on this phone opens this kind of file."
     const val CANNOT_SHOW = "The app could not show this file. It may be damaged."
     const val PRIVATE_NOTE = "Private file: it opens only inside the app."

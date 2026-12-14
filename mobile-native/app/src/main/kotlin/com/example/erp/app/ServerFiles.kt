@@ -61,7 +61,10 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,7 +79,15 @@ fun interface FileFetch {
  * one request ID kept for Try again; [fetcher] for the file itself, into a random folder under [root]. Every function
  * blocks: call it off the main thread. Nothing read is kept beyond the screen that shows it.
  */
-class ServerFiles(private val reader: Transport, writer: Transport, tracer: Tracer, private val fetcher: FileFetch, private val root: File) {
+class ServerFiles(
+    private val reader: Transport,
+    writer: Transport,
+    tracer: Tracer,
+    private val fetcher: FileFetch,
+    private val root: File,
+    /** DF29: the free room where files are written (the phone's own count; a test sets it). */
+    private val room: (File) -> Long = { it.usableSpace },
+) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -92,14 +103,19 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
     /**
      * DF5, DF6, DF25 to DF28: the file, checked before anything shows it (whole: its length and the SHA-256 the server
      * sent; in parts: each part, then Drive's SHA1 of the whole); otherwise its folder is deleted at once. Never asked
-     * for a file `details` called too large. [progress] gets the bytes held and whether it waits for the signal (DF26).
-     * Suspends while it waits: leaving the page (its scope) ends it, and its folder goes.
+     * for a file `details` called too large, nor without room for it (DF29). [progress] gets the bytes held and whether
+     * it waits for the signal (DF26); [metered]: whether the phone is on mobile data now (DF30). Suspends while it waits:
+     * leaving the page (its scope) ends it before the next part, stops the part on its way, and its folder goes.
      */
-    suspend fun fetch(file: DriveDetails, progress: (Long, Boolean) -> Unit = { _, _ -> }): DriveGot<File> {
+    suspend fun fetch(file: DriveDetails, metered: () -> Boolean = { false }, progress: (Long, Boolean) -> Unit = { _, _ -> }): DriveGot<File> {
         if (file.refused) return DriveGot.No(DriveFiles.TOO_BIG, again = false)
         val folder = DriveOpen.folder(root)
         val result = try {
-            if (file.partBytes != null) inParts(file, folder, progress) else whole(file, folder) { progress(it, false) }
+            when {
+                !roomFor(file, folder, 0) -> DriveGot.No(DriveFiles.STORAGE_FULL, again = false)
+                file.inParts -> inParts(file, folder, metered, progress)
+                else -> whole(file, folder) { progress(it, false) }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             folder.deleteRecursively()
             throw e
@@ -134,7 +150,8 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
      * whole; after a lost signal or a busy Drive it waits and goes on by itself from the first byte it lacks; a file
      * changed meanwhile starts again from `details`.
      */
-    private suspend fun inParts(first: DriveDetails, folder: File, progress: (Long, Boolean) -> Unit): DriveGot<File> {
+    private suspend fun inParts(first: DriveDetails, folder: File, metered: () -> Boolean, progress: (Long, Boolean) -> Unit): DriveGot<File> {
+        val job = currentCoroutineContext()
         var file = first
         val whole = File(folder, DriveFiles.cleanName(file.name))
         // A clean name never starts with a dot, so the part never takes the file's own name.
@@ -143,6 +160,7 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
         var tries = 0
         var checksum: String? = null
         while (true) {
+            job.ensureActive() // Back or leaving Files: no further part is asked for
             if (!folder.isDirectory) return DriveGot.No(DriveFiles.LOST) // swept meanwhile (a lock, leaving Files)
             val start = whole.length()
             if (start == file.size) {
@@ -152,7 +170,11 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
             }
             piece.delete()
             var headers: DriveFiles.PartHeaders? = null
-            val got = fetcher.fetch(DriveFiles.FETCH, DriveFiles.partArgs(file, start), piece, DriveFiles.partLength(file, start), { progress(start + it, false) }) { header, _ ->
+            // The part on its way stops at its next progress once the page went (the transport ends it as lost).
+            val got = fetcher.fetch(DriveFiles.FETCH, DriveFiles.partArgs(file, start), piece, DriveFiles.partLength(file, start), {
+                if (!job.isActive) throw kotlinx.coroutines.CancellationException("left")
+                progress(start + it, false)
+            }) { header, _ ->
                 headers = DriveFiles.PartHeaders(header("X-Part-Start"), header("X-Part-SHA256"), header("X-File-Size"), header("X-File-Version"), header("X-File-Checksum"))
             }
             when (got) {
@@ -168,6 +190,9 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
                 Fetched.Damaged, Fetched.RangeRefused -> return DriveGot.No(DriveFiles.DAMAGED)
                 is Fetched.Lost -> {
                     if (got.reason == "cut short") return DriveGot.No(DriveFiles.DAMAGED)
+                    job.ensureActive()
+                    // A full phone fails a write like a lost connection: said plainly, never waited on.
+                    if (!roomFor(file, folder, start)) return DriveGot.No(DriveFiles.STORAGE_FULL, again = false)
                     progress(start, true)
                     delay(com.example.erp.core.Spread.SHARED.wait(DriveFiles.waitMs(++tries))) // spread, so phones on one tower do not ask together (b56)
                 }
@@ -181,18 +206,25 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
                         if (++restarts > DriveFiles.RESTARTS) return DriveGot.No(DriveFiles.KEEPS_CHANGING)
                         whole.delete()
                         checksum = null
+                        val before = file.size
                         when (val again = details(file.project, file.path)) {
                             is DriveGot.No -> return again
                             is DriveGot.Yes -> file = again.value
                         }
                         if (file.refused) return DriveGot.No(DriveFiles.TOO_BIG, again = false)
-                        if (file.partBytes == null) return whole(file, folder) { progress(it, false) }
+                        // DF30: a larger version on mobile data is asked about again (Try again reads it and asks).
+                        if (file.size > before && DriveFiles.askOnData(file.size, metered())) return DriveGot.No(DriveFiles.GREW)
+                        if (!roomFor(file, folder, 0)) return DriveGot.No(DriveFiles.STORAGE_FULL, again = false)
+                        if (!file.inParts) return whole(file, folder) { progress(it, false) }
                     }
                     DriveFiles.PartNext.STOP -> return DriveFiles.refused(got.status, got.code, null)
                 }
             }
         }
     }
+
+    /** DF29: room for the rest of [file] from [held] bytes, and one part more (the part is written before it is added). */
+    private fun roomFor(file: DriveDetails, folder: File, held: Long): Boolean = room(folder) >= file.size - held + (if (file.inParts) file.partBytes ?: 0 else 0)
 
     /** [piece] added to the end of [whole], then deleted; false when it could not be (the folder swept meanwhile). */
     private fun append(piece: File, whole: File): Boolean = try {
@@ -496,7 +528,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
             var kept: File? = null
             try {
                 val result = withContext(Dispatchers.IO) {
-                    server.fetch(details) { done, waiting ->
+                    server.fetch(details, metered) { done, waiting ->
                         val sizes = "${DriveFiles.size(done)} of ${DriveFiles.size(details.size)}."
                         getting = if (waiting) "${DriveFiles.WAITING} $sizes" else "Getting the file: $sizes"
                     }.also { if (it is DriveGot.Yes) kept = it.value }

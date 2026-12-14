@@ -975,8 +975,11 @@ class MobileNativeTests(unittest.TestCase):
         mail = (KOTLIN / 'MailLink.kt').read_text(encoding='utf-8')
         self.assertIn('Fetched.Whole -> if (!synchronized(MAIL_LOCK) { generation == mine && Session.isOpen }) MailResult.Failed(MailTrouble.SIGNED_OUT)', mail)
         self.assertIn('if (got is MailResult.Got && !Jmap.looksLike(Jmap.view(attachment), head(got.value))) {', mail)
-        # R24: the rest of a long mail is read from its text part's file and that file is deleted at once.
-        self.assertIn('got.value.parentFile?.deleteRecursively()\n        }\n        return bytes', mail)
+        # R24: the rest of a long mail is its text part's file in a private folder, read a page at a time, never whole
+        # in memory, and deleted when the mail goes (also every lock's sweep of the opened-files folder).
+        self.assertNotIn('readBytes', mail)
+        self.assertIn('DisposableEffect(rest) { onDispose { (rest as? MailResult.Got)?.value?.forEach { it.second.parentFile?.deleteRecursively() } } }', screen)
+        self.assertIn('if (DriveFiles.askOnData(Jmap.restBytes(mail.parts), metered())) restAsking = true else restAsked = true', screen)
         # Review 1: no screenshot while Mail is shown; review 3: a file that comes late never stays.
         self.assertIn('    KeepOffScreenshots()\n    val link = here.link', screen)
         self.assertIn('came?.parentFile?.deleteRecursively()', screen)

@@ -290,5 +290,13 @@ class DriveFilesTest {
         val file = DriveFiles.details(details)!!
         assertNull(file.partBytes)
         assertFalse(file.tooLargeForParts)
+        assertFalse(file.inParts)
+        // Parts only with a version to hold them to: without one, the whole-file rules decide.
+        assertTrue(DriveFiles.details(parts)!!.inParts)
+        for (none in listOf(parts + ("version" to ""), parts - "version")) {
+            val got = DriveFiles.details(none + ("too_large" to "true"))!!
+            assertFalse(got.inParts)
+            assertTrue(got.refused)
+        }
     }
 }

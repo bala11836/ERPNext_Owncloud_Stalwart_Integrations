@@ -539,13 +539,27 @@ class JmapTest {
         // The part's own file asked as an attachment of its size; HTML made plain text; the charset read.
         val part = TextPart("Ab", html = false, blobId = "b9", size = 1_234, charset = "ISO-8859-1")
         assertEquals(MailAttachment("b9", "text", "text/plain", 1_234), Jmap.textFile(part))
-        assertEquals("caf\u00e9", Jmap.wholeText(part, byteArrayOf(0x63, 0x61, 0x66, 0xE9.toByte())))
-        assertEquals("caf\u00e9", Jmap.wholeText(part.copy(charset = "no-such-set"), "caf\u00e9".toByteArray()))
-        assertEquals("Hello\nworld", Jmap.wholeText(part.copy(html = true, charset = null), "<p>Hello</p><script>x</script>world".toByteArray()))
+        assertEquals(Charsets.ISO_8859_1, Jmap.charset("ISO-8859-1"))
+        assertEquals(Charsets.UTF_8, Jmap.charset("no-such-set"))
+        assertEquals(Charsets.UTF_8, Jmap.charset(" "))
+        assertEquals(Charsets.UTF_8, Jmap.charset(null))
+        assertEquals("caf\u00e9", Jmap.htmlText(byteArrayOf(0x63, 0x61, 0x66, 0xE9.toByte()), "ISO-8859-1"))
+        assertEquals("Hello\nworld", Jmap.htmlText("<p>Hello</p><script>x</script>world".toByteArray(), null))
+        // What "Show the rest" downloads, for the mobile-data question; a part without a file adds nothing.
+        assertEquals(1_234L + 10, Jmap.restBytes(listOf(part, part.copy(blobId = "b10", size = 10), part.copy(blobId = "", size = 99))))
+        // Try again only where it can help.
+        assertTrue(Jmap.againHelps(MailTrouble.NO_CONNECTION))
+        assertFalse(Jmap.againHelps(MailTrouble.TEXT_TOO_BIG))
+        assertFalse(Jmap.againHelps(MailTrouble.UNREADABLE))
+        assertFalse(Regex("(?i)\\bweb\\b|computer").containsMatchIn(Jmap.HTML_CUT))
         // The opened mail names each text part's file.
         val mail = (Jmap.opened(openAnswer(openedMail), session) as MailResult.Got).value
         assertEquals("b1", mail.parts.single().blobId)
         assertTrue("charset" in Jmap.PART_FIELDS)
+        // A text attachment keeps its own charset, so it is read as written.
+        val csv = mapOf("partId" to "3", "blobId" to "b3", "type" to "text/csv", "name" to "bbs.csv", "size" to 40, "charset" to "windows-1252")
+        val withCsv = (Jmap.opened(openAnswer(openedMail + ("attachments" to listOf(csv))), session) as MailResult.Got).value
+        assertEquals("windows-1252", withCsv.attachments.single().charset)
         // Shown a page at a time, never a character cut in two.
         val long = "a".repeat(DriveFiles.PAGE_CHARS - 1) + "\uD83D\uDE00" + "b"
         assertEquals(DriveFiles.PAGE_CHARS - 1, DriveFiles.shownUpTo(long, 1))

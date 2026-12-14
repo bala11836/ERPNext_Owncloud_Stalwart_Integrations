@@ -73,8 +73,10 @@ import java.time.format.DateTimeParseException
  * |     |                                                                | name and size, "cannot show this kind yet"; never to        |      |
  * |     |                                                                | another app                                                 |      |
  * | J34 | an attachment larger than FILE_BYTES                           | not fetched: FILE_TOO_BIG (last guard)                      | j34  |
- * | J36 | a mail still cut after it was opened (R24)                     | "Show the rest": each text part's own file fetched whole    | j36  |
- * |     |                                                                | (its blob, its charset), shown PAGE_CHARS at a time         |      |
+ * | J36 | a mail still cut after it was opened (R24)                     | "Show the rest" (asked first on mobile data): each text     | j36  |
+ * |     |                                                                | part's own file kept in a private folder while shown, read  |      |
+ * |     |                                                                | PAGE_CHARS at a time in its charset; HTML from its first    |      |
+ * |     |                                                                | HTML_CAP bytes, then HTML_CUT                               |      |
  * | J35 | a fetched attachment whose first bytes are not its kind's      | deleted, never shown: CANNOT_SHOW (b74 review 5)            | j35  |
  * |     | (%PDF-, PNG, FF D8 FF, GIF8, RIFF....WEBP)                     |                                                             |      |
  */
@@ -114,6 +116,7 @@ enum class MailTrouble(val sentence: String) {
     FILE_TOO_BIG("This file is larger than the phone app may download (over 100 MB)."),
     FILE_NOT_SHOWN(DriveFiles.NOT_SHOWN),
     FILE_DAMAGED("The file arrived damaged. Try again."),
+    TEXT_TOO_BIG("The rest of this mail is larger than the phone app may download (over 100 MB)."),
     CANNOT_SHOW(DriveFiles.CANNOT_SHOW),
     NOT_SAFE(UNSAFE),
     CLOCK(CLOCK_WRONG),
@@ -163,8 +166,8 @@ data class MailWindow(val account: String, val state: String, val folders: List<
     override fun toString() = "MailWindow(${mails.size} mails)" // never the mail itself in a log
 }
 
-/** One attachment of an opened mail. Fetched only when tapped. */
-data class MailAttachment(val blobId: String, val name: String, val type: String, val size: Long) {
+/** One attachment of an opened mail. Fetched only when tapped. [charset]: a text file's own, when the mail names it. */
+data class MailAttachment(val blobId: String, val name: String, val type: String, val size: Long, val charset: String? = null) {
     override fun toString() = "MailAttachment($size bytes)" // never the name in a log
 }
 
@@ -495,7 +498,7 @@ object Jmap {
         }
         val attachments = list(mail["attachments"]).map { part ->
             val p = part as? Map<*, *> ?: throw Damaged()
-            MailAttachment(text(p["blobId"]), fileName(p["name"] as? String), text(p["type"]), whole(p["size"], 0)?.toLong() ?: throw Damaged())
+            MailAttachment(text(p["blobId"]), fileName(p["name"] as? String), text(p["type"]), whole(p["size"], 0)?.toLong() ?: throw Damaged(), p["charset"] as? String)
         }
         OpenedMail(text(mail["id"]), people(mail["from"]), people(mail["to"]), people(mail["cc"]), (mail["subject"] as? String).orEmpty(), time(mail["receivedAt"]), parts, cut, attachments)
     }
@@ -617,16 +620,27 @@ object Jmap {
     /** J36: a text part's own file, fetched like an attachment (its size the part's, decoded). */
     fun textFile(part: TextPart): MailAttachment = MailAttachment(part.blobId, "text", if (part.html) "text/html" else "text/plain", part.size)
 
-    /** J36: a text part's whole file as text, in its own charset (an unknown one read as UTF-8); HTML made plain text. */
-    fun wholeText(part: TextPart, bytes: ByteArray): String {
-        val charset = try {
-            part.charset?.let { java.nio.charset.Charset.forName(it.trim()) } ?: Charsets.UTF_8
-        } catch (e: IllegalArgumentException) {
-            Charsets.UTF_8 // an unknown or badly written charset name: the text is still shown, perhaps with odd letters
-        }
-        val text = String(bytes, charset)
-        return if (part.html) plainText(text) else text
+    /** J36: a text's charset by its name; none, unknown or badly written: UTF-8 (the text still shows, perhaps with odd letters). */
+    fun charset(name: String?): java.nio.charset.Charset = try {
+        name?.trim()?.takeIf { it.isNotEmpty() }?.let { java.nio.charset.Charset.forName(it) } ?: Charsets.UTF_8
+    } catch (e: IllegalArgumentException) {
+        Charsets.UTF_8
     }
+
+    /**
+     * J36: an HTML part is made plain text from at most its first [HTML_CAP] bytes (the whole HTML must be in memory to
+     * drop its tags); a longer one says [HTML_CUT] after them. A plain text part is read a page at a time from its file.
+     */
+    const val HTML_CAP = 2_000_000
+    const val HTML_CUT = "This mail's formatted text is longer than the phone shows as plain text. Its first 2 MB are shown above."
+
+    fun htmlText(bytes: ByteArray, charset: String?): String = plainText(String(bytes, charset(charset)))
+
+    /** J36: what "Show the rest" downloads: the parts' own files together (asked first on mobile data, DF19). */
+    fun restBytes(parts: List<TextPart>): Long = parts.filter { it.blobId.isNotEmpty() }.sumOf { it.size }
+
+    /** Whether Try again can help after [why]; never for a limit or an answer that cannot be read. */
+    fun againHelps(why: MailTrouble): Boolean = why in setOf(MailTrouble.NO_CONNECTION, MailTrouble.LATE, MailTrouble.FAILED, MailTrouble.FILE_DAMAGED)
 
     // ---- The kept copy (J18) ----
 

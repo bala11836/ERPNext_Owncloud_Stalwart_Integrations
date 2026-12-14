@@ -603,6 +603,10 @@ class ServerFilesTest {
 
     private fun digest(algorithm: String, b: ByteArray) = MessageDigest.getInstance(algorithm).digest(b).joinToString("") { "%02x".format(it) }
 
+    /** Drive gave no SHA1 of the whole (some files have none). */
+    @Volatile
+    private var noSha1 = false
+
     /** The whole file's SHA1 the server says (null: the right one). */
     @Volatile
     private var saidSha1: String? = null
@@ -620,7 +624,7 @@ class ServerFilesTest {
             }
             val headers = mapOf(
                 "X-Part-Start" to "$start", "X-Part-SHA256" to digest("SHA-256", slice), "X-File-Size" to "${data.size}", "X-File-Version" to version,
-                "X-File-Checksum" to "SHA1:" + (saidSha1 ?: digest("SHA-1", data)) + " MD5:" + digest("MD5", data),
+                "X-File-Checksum" to (if (noSha1) "" else "SHA1:" + (saidSha1 ?: digest("SHA-1", data)) + " ") + "MD5:" + digest("MD5", data),
             )
             seen({ headers[it] }, slice.size.toLong())
             part.writeBytes(slice)
@@ -635,10 +639,77 @@ class ServerFilesTest {
 
     private val waits = CopyOnWriteArrayList<Long>()
 
-    private fun inParts(): com.example.erp.core.DriveGot<File> {
+    private fun inParts(room: Long = Long.MAX_VALUE, onData: Boolean = false, fields: Map<String, String?> = partsFields()): com.example.erp.core.DriveGot<File> {
+        forgetServerFiles(compose.activity)
+        val server = ServerFiles(reader, writer, Tracer(), parts, root(), room = { room })
+        return kotlinx.coroutines.runBlocking { server.fetch(DriveFiles.details(fields)!!, { onData }) { done, waiting -> if (waiting) waits += done } }
+    }
+
+    @Test
+    fun df25LeavingWhileAPartComesAsksForNoMoreAndLeavesNoPiece() {
         forgetServerFiles(compose.activity)
         val server = ServerFiles(reader, writer, Tracer(), parts, root())
-        return kotlinx.coroutines.runBlocking { server.fetch(DriveFiles.details(partsFields())!!) { done, waiting -> if (waiting) waits += done } }
+        kotlinx.coroutines.runBlocking {
+            val job = launch { server.fetch(DriveFiles.details(partsFields())!!) }
+            before[1] = { job.cancel() } // Back while the second part comes
+            job.join()
+            assertTrue(job.isCancelled)
+        }
+        assertEquals(listOf("0", "4"), starts())
+        assertTrue("nothing stays, no .piece either", root().walkTopDown().none { it.isFile })
+    }
+
+    @Test
+    fun df25WithoutASha1TheChecksOfThePartsAreTheCheck() {
+        noSha1 = true
+        assertTrue(data.contentEquals((inParts() as com.example.erp.core.DriveGot.Yes).value.readBytes()))
+    }
+
+    @Test
+    fun df28WithoutAVersionTheWholeFileComesAsBefore() {
+        // The server's version can be empty (no etag from Drive): no parts, so the whole-file rules decide.
+        val got = inParts(fields = partsFields() + ("version" to ""))
+        assertEquals(DriveFiles.TOO_BIG, (got as com.example.erp.core.DriveGot.No).sentence) // `too_large` is true here
+        assertTrue(fetched.isEmpty())
+    }
+
+    @Test
+    fun df29NoRoomIsSaidBeforeAnythingIsFetched() {
+        assertEquals(DriveFiles.STORAGE_FULL, (inParts(room = data.size.toLong()) as com.example.erp.core.DriveGot.No).sentence) // the file, not one part more
+        assertTrue(fetched.isEmpty())
+        assertTrue(kept().isEmpty())
+    }
+
+    @Test
+    fun df30ALargerVersionOnMobileDataIsAskedAgain() {
+        script[1] = Fetched.Refused(417, "file_changed")
+        before[1] = {
+            data = ByteArray(25_000_000)
+            version = "\"e2\""
+            replies[DriveFiles.DETAILS] = Reply.Answer(200, fields = partsFields())
+        }
+        val got = inParts(onData = true) as com.example.erp.core.DriveGot.No
+        assertEquals(DriveFiles.GREW, got.sentence)
+        assertTrue(got.again)
+        assertEquals(listOf("0", "4"), starts())
+        assertTrue(kept().isEmpty())
+    }
+
+    @Test
+    fun df26OnTheScreenABusyServerWaitsAndTheFileStillOpens() {
+        data = "Line one\nLine two\n".toByteArray()
+        script[0] = Fetched.Refused(503, null)
+        replies[DriveFiles.DETAILS] = Reply.Answer(200, fields = partsFields() + mapOf("name" to "notes.txt", "type" to "text/plain"))
+        forgetServerFiles(compose.activity)
+        val server = ServerFiles(reader, writer, Tracer(), parts, root())
+        compose.setContent { ErpTheme(Palettes.LIGHT) { FilesScreen(server, onLeave = {}, maxSide = 2560, metered = { false }) } }
+        tap("Site A")
+        tap("bbs.xlsx")
+        tap("Open")
+        shown("Line two")
+        assertEquals("0", starts()[0])
+        assertEquals("0", starts()[1]) // the same part asked again by itself, no tap
+        absent("Try again")
     }
 
     private fun starts() = fetched.map { it["start"] }

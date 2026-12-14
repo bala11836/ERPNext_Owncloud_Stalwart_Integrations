@@ -81,6 +81,20 @@ class ServerMailScreenTest {
     private var longMail = false
     private val wholeText = "Please check the pour before 10 am.\n" + "More detail. ".repeat(6_000) + "\nThe last line of the long mail."
 
+    /** J36: the mail's only text is HTML, longer than the phone makes plain text (mostly empty tags, a short text). */
+    @Volatile
+    private var htmlMail = false
+    private val wholeHtml = "<p>Please check the pour before 10 am.</p>" + "<i></i>".repeat(Jmap.HTML_CAP / 7 + 10) + "<p>Never reached.</p>"
+    private fun textBytes() = if (htmlMail) wholeHtml.toByteArray() else wholeText.toByteArray()
+
+    /** The text part's size as the mail says it; null: its real size. */
+    @Volatile
+    private var declared: Int? = null
+
+    /** Whether the pretend phone is on mobile data. */
+    @Volatile
+    private var onData = false
+
     /** Set: an attachment waits until the test lets it go. */
     @Volatile
     private var fileGate: java.util.concurrent.CountDownLatch? = null
@@ -111,7 +125,7 @@ class ServerMailScreenTest {
         override fun mailFile(address: String, bearer: String, part: java.io.File, size: Long): Fetched {
             files += address
             if ("/b1/" in address) {
-                part.writeBytes(wholeText.toByteArray())
+                part.writeBytes(textBytes())
                 return if (part.length() == size) Fetched.Whole else Fetched.Damaged
             }
             // A PNG's first bytes, then made-up ones (no real picture: the viewer says it cannot show it).
@@ -139,7 +153,7 @@ class ServerMailScreenTest {
     private val openedMail get() = mapOf(
         "id" to "m1", "from" to listOf(mapOf("name" to "Site office", "email" to "site@example.com")), "to" to listOf(mapOf("name" to "Office", "email" to me)), "cc" to null,
         "subject" to "Pour checklist", "receivedAt" to "2026-12-08T09:00:00Z",
-        "textBody" to listOf(mapOf("partId" to "1", "blobId" to "b1", "type" to "text/plain", "name" to null, "size" to wholeText.toByteArray().size, "charset" to "utf-8")),
+        "textBody" to listOf(mapOf("partId" to "1", "blobId" to "b1", "type" to if (htmlMail) "text/html" else "text/plain", "name" to null, "size" to (declared ?: textBytes().size), "charset" to "utf-8")),
         "bodyValues" to mapOf("1" to mapOf("value" to "Please check the pour before 10 am.", "isTruncated" to longMail, "isEncodingProblem" to false)),
         "attachments" to listOf(
             mapOf("partId" to "2", "blobId" to "b2", "type" to "image/png", "name" to "drawing.png", "size" to 2_000),
@@ -176,7 +190,7 @@ class ServerMailScreenTest {
                 link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline).also { gateAsks += it } }, mailboxes = listOf(me), open = { browser += it; true },
                 hiddenIn = { hiddenIn },
             )
-            ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024)
+            ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024, metered = { onData })
         }
     }
 
@@ -272,6 +286,37 @@ class ServerMailScreenTest {
         assertEquals(1, files.count { "/b1/" in it })
         assertTrue(DriveOpen.root(app).walkTopDown().none { it.isFile })
         checkLayout("a long mail")
+    }
+
+    @Test
+    fun theRestOfALongMailIsAskedAboutFirstOnMobileData() {
+        longMail = true
+        onData = true
+        declared = 25_000_000 // the part says 25 MB: over the 20 MB of the question
+        signedIn()
+        show()
+        tap("Site office")
+        tap("Show the rest")
+        shown(com.example.erp.core.DriveFiles.dataQuestion(25_000_000))
+        tap("Cancel")
+        assertEquals("nothing fetched after Cancel", 0, files.count { "/b1/" in it })
+        tap("Show the rest")
+        tap("Open now")
+        compose.waitUntil(WAIT_MS) { files.count { "/b1/" in it } == 1 }
+    }
+
+    @Test
+    fun aLongHtmlMailShowsItsFirstPartAsTextAndSaysTheRestPlainly() {
+        longMail = true
+        htmlMail = true
+        signedIn()
+        show()
+        tap("Site office")
+        tap("Show the rest")
+        shown(Jmap.HTML_CUT)
+        absent("Never reached.")
+        absent("Show the rest")
+        assertTrue(DriveOpen.root(app).walkTopDown().any { it.isFile }) // kept while the mail is shown
     }
 
     @Test fun everyLookLight() = walk(Palettes.LIGHT)

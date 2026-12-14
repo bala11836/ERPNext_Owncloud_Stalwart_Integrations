@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -34,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.DriveFiles
-import com.example.erp.core.DriveView
 import com.example.erp.core.Format
 import com.example.erp.core.Jmap
 import com.example.erp.core.MailAttachment
@@ -47,6 +47,7 @@ import com.example.erp.core.MailWindow
 import com.example.erp.core.Mails
 import com.example.erp.core.OpenedMail
 import com.example.erp.core.Person
+import com.example.erp.core.TextPart
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
@@ -103,7 +104,7 @@ private fun folderName(role: String?, name: String) = if (role == "inbox") "Rece
  * files only while it is shown (`DriveOpen`: deleted on close, at lock, at every start and in every wipe).
  */
 @Composable
-fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOpened: () -> Unit, onLeave: () -> Unit, maxSide: Int) {
+fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOpened: () -> Unit, onLeave: () -> Unit, maxSide: Int, metered: () -> Boolean = rememberMetered()) {
     // Mail's own words, addresses and files: no screenshot, no picture in the recent apps (as HR's pay pages).
     KeepOffScreenshots()
     val link = here.link
@@ -218,7 +219,7 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
                         s, w, trouble, company, openId, chosenFolder, maxSide,
                         onLeave = onLeave, onAccount = { chosenAccount = it; chosenFolder = null; openId = null; window = null },
                         onFolder = { chosenFolder = it; openId = null }, onOpen = { openId = it }, onClose = { openId = null },
-                        onAgain = { tick++ }, onLink = { here.open(it) }, link = link,
+                        onAgain = { tick++ }, onLink = { here.open(it) }, link = link, metered = metered,
                     )
                 }
             }
@@ -275,6 +276,7 @@ private fun Reading(
     onAgain: () -> Unit,
     onLink: (String) -> Unit,
     link: MailLink,
+    metered: () -> Boolean,
 ) {
     val now = LocalDateTime.now()
     val folder = window?.folders?.firstOrNull { it.id == chosenFolder } ?: window?.let(Jmap::firstFolder)
@@ -310,13 +312,13 @@ private fun Reading(
             wide -> Row(Modifier.fillMaxSize()) {
                 list(Modifier.weight(0.4f).fillMaxSize(), onLeave)
                 Box(Modifier.weight(0.6f).fillMaxSize()) {
-                    if (opened != null) key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, null, onLink) }
+                    if (opened != null) key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, null, onLink, metered) }
                     else Page(null) { Text("Choose a mail on the left.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
                 }
             }
             opened != null -> {
                 BackHandler(onBack = onClose)
-                key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, onClose, onLink) }
+                key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, onClose, onLink, metered) }
             }
             else -> list(Modifier.fillMaxSize(), onLeave)
         }
@@ -346,18 +348,20 @@ private fun MailRow(mail: MailItem, company: Set<String>, now: LocalDateTime, se
 
 /** One mail, read when opened and never kept; its attachments fetched only on a tap. */
 @Composable
-private fun OneMail(link: MailLink, session: MailSession, account: String, id: String, company: Set<String>, now: LocalDateTime, maxSide: Int, onClose: (() -> Unit)?, onLink: (String) -> Unit) {
+private fun OneMail(link: MailLink, session: MailSession, account: String, id: String, company: Set<String>, now: LocalDateTime, maxSide: Int, onClose: (() -> Unit)?, onLink: (String) -> Unit, metered: () -> Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val metered = rememberMetered()
     var got by remember(id) { mutableStateOf<MailResult<OpenedMail>?>(null) }
-    // J36 (R24): the whole text, once "Show the rest" fetched it; never kept beyond this mail on screen.
-    var rest by remember(id) { mutableStateOf<MailResult<String>?>(null) }
+    // J36 (R24): each text part's own file, once "Show the rest" fetched them: in their private folders only while this
+    // mail is shown (read a page at a time, never whole in memory); deleted when it goes, and swept at every lock.
+    var rest by remember(id) { mutableStateOf<MailResult<List<Pair<TextPart, File>>>?>(null) }
+    DisposableEffect(rest) { onDispose { (rest as? MailResult.Got)?.value?.forEach { it.second.parentFile?.deleteRecursively() } } }
     var restAsked by remember(id) { mutableStateOf(false) }
+    var restAsking by remember(id) { mutableStateOf(false) }
     var restTry by remember(id) { mutableIntStateOf(0) }
     var asking by remember(id) { mutableStateOf<MailAttachment?>(null) }
     var again by remember(id) { mutableIntStateOf(0) }
-    var shown by remember(id) { mutableStateOf<Pair<File, DriveView>?>(null) }
+    var shown by remember(id) { mutableStateOf<Pair<File, MailAttachment>?>(null) }
     var fileNote by remember(id) { mutableStateOf<String?>(null) }
     var getting by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id, again) {
@@ -368,14 +372,19 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         val mail = (got as? MailResult.Got)?.value
         if (!restAsked || mail == null) return@LaunchedEffect
         rest = null
-        rest = withContext(Dispatchers.IO) {
-            val texts = mutableListOf<String>()
-            for (part in mail.parts) when (val one = link.wholeText(session, account, part, DriveOpen.root(context))) {
-                is MailResult.Got -> texts += one.value
-                is MailResult.Failed -> return@withContext one
-                MailResult.ReadAgain -> return@withContext one
+        val files = mutableListOf<Pair<TextPart, File>>()
+        try {
+            rest = withContext(Dispatchers.IO) {
+                for (part in mail.parts) when (val one = link.restFile(session, account, part, DriveOpen.root(context))) {
+                    is MailResult.Got -> files += part to one.value
+                    is MailResult.Failed -> return@withContext one
+                    MailResult.ReadAgain -> return@withContext one
+                }
+                MailResult.Got(files.toList())
             }
-            MailResult.Got(texts.joinToString("\n\n"))
+        } finally {
+            // Left meanwhile, or one part failed: nothing of it stays.
+            if (rest !is MailResult.Got) files.forEach { it.second.parentFile?.deleteRecursively() }
         }
     }
     val file = shown
@@ -389,7 +398,7 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = close)
             Title(file.first.name)
-            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(file.first, file.second, maxSide = maxSide) }
+            Box(Modifier.fillMaxWidth().weight(1f)) { InsideView(file.first, Jmap.view(file.second), maxSide = maxSide, charset = Jmap.charset(file.second.charset)) }
             OutlineButton("Close", close)
         }
         return
@@ -415,7 +424,7 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
             }
             getting = false
             when (result) {
-                is MailResult.Got -> shown = result.value to Jmap.view(attachment)
+                is MailResult.Got -> shown = result.value to attachment
                 is MailResult.Failed -> fileNote = result.why.sentence
                 MailResult.ReadAgain -> Unit
             }
@@ -442,14 +451,20 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
                     }
                     val copies = if (mail.cc.isEmpty()) "" else " · Copy: ${names(mail.cc)}"
                     Text("To: ${names(mail.to)}$copies · ${Format.dateTime(local(mail.receivedAt), now)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                    val whole = (rest as? MailResult.Got)?.value
-                    val text = whole ?: mail.parts.joinToString("\n\n") { it.text }
-                    // A long mail a page at a time (J36): the first page as opened, then "Show the rest".
-                    if (whole != null) TextPages(whole) { n -> DriveFiles.shownUpTo(whole, n + 1).let { end -> whole.substring(DriveFiles.shownUpTo(whole, n), end) to (end < whole.length) } }
-                    else Text(text.ifBlank { "This mail has no text." }, style = MaterialTheme.typography.bodyLarge)
-                    if (mail.cut && whole == null) when (val r = rest) {
-                        null -> if (restAsked) Status(StatusKind.WAIT, "Getting the rest of the mail.") else OutlineButton("Show the rest", { restAsked = true })
-                        is MailResult.Failed -> ActionMessage(StatusKind.BAD, r.why.sentence, "Try again", onAct = { rest = null; restTry++ })
+                    val files = (rest as? MailResult.Got)?.value
+                    // Links are taken from the text as opened (its first 64 KB).
+                    val text = mail.parts.joinToString("\n\n") { it.text }
+                    if (files != null) {
+                        // A long mail a page at a time (J36), part after part: the next part once this one has ended.
+                        var upTo by remember(files) { mutableIntStateOf(0) }
+                        for ((i, one) in files.withIndex()) if (i <= upTo) key(i) { RestPart(one.first, one.second) { if (upTo == i) upTo = i + 1 } }
+                    } else Text(text.ifBlank { "This mail has no text." }, style = MaterialTheme.typography.bodyLarge)
+                    if (mail.cut && files == null) when (val r = rest) {
+                        null -> if (restAsked) Status(StatusKind.WAIT, "Getting the rest of the mail.")
+                        else OutlineButton("Show the rest", { if (DriveFiles.askOnData(Jmap.restBytes(mail.parts), metered())) restAsking = true else restAsked = true })
+                        // Try again only where it can help; a limit or an unreadable answer is said plainly.
+                        is MailResult.Failed -> if (Jmap.againHelps(r.why)) ActionMessage(StatusKind.BAD, r.why.sentence, "Try again", onAct = { rest = null; restTry++ })
+                        else Notice(StatusKind.WARN, r.why.sentence)
                         else -> Unit
                     }
                     for (attachment in mail.attachments) {
@@ -467,6 +482,14 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
             }
         }
     }
+    if (restAsking) (got as? MailResult.Got)?.value?.let { mail ->
+        AlertDialog(
+            onDismissRequest = { restAsking = false },
+            text = { Text(DriveFiles.dataQuestion(Jmap.restBytes(mail.parts)), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+            confirmButton = { SmallAction("Open now", { restAsking = false; restAsked = true }) },
+            dismissButton = { SmallAction("Cancel", { restAsking = false }) },
+        )
+    }
     asking?.let { attachment ->
         AlertDialog(
             onDismissRequest = { asking = null },
@@ -475,4 +498,42 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
             dismissButton = { SmallAction("Cancel", { asking = null }) },
         )
     }
+}
+
+/**
+ * One text part of a long mail from its file (J36): plain text a page at a time in its charset; HTML made plain text
+ * from its first [Jmap.HTML_CAP] bytes, then [Jmap.HTML_CUT] when it was longer. [onEnd]: its last page is shown.
+ */
+@Composable
+private fun RestPart(part: TextPart, file: File, onEnd: () -> Unit) {
+    if (!part.html) return TextPages(file, Jmap.charset(part.charset), onEnd)
+    val html by produceState<Pair<String?, Boolean>?>(null, file) { value = withContext(Dispatchers.IO) { htmlOf(file, part.charset) } }
+    var ended by remember(file) { mutableStateOf(false) }
+    when (val h = html) {
+        null -> Status(StatusKind.WAIT, "Loading…")
+        else -> {
+            val text = h.first ?: return RefusalNotice(DriveFiles.CANNOT_SHOW)
+            TextPages(file, { ended = true; onEnd() }) { n ->
+                val end = DriveFiles.shownUpTo(text, n + 1)
+                text.substring(DriveFiles.shownUpTo(text, n), end) to (end < text.length)
+            }
+            if (ended && h.second) Notice(StatusKind.INFO, Jmap.HTML_CUT)
+        }
+    }
+}
+
+/** The plain text of an HTML part's first [Jmap.HTML_CAP] bytes and whether it was longer; null text: it cannot be read. */
+private fun htmlOf(file: File, charset: String?): Pair<String?, Boolean> = try {
+    file.inputStream().use { input ->
+        val bytes = ByteArray(minOf(file.length(), Jmap.HTML_CAP.toLong()).toInt())
+        var have = 0
+        while (have < bytes.size) {
+            val n = input.read(bytes, have, bytes.size - have)
+            if (n < 0) break
+            have += n
+        }
+        Jmap.htmlText(bytes.copyOf(have), charset) to (file.length() > Jmap.HTML_CAP)
+    }
+} catch (e: java.io.IOException) {
+    null to false
 }

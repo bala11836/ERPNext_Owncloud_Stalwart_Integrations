@@ -588,13 +588,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   only its text (name, address, validity) through the share sheet, never the file; My links (`mine`) lists them and
   withdraws an open one (`revoke`, asked once); links put in chat (`inside`) are listed apart and never sent on (DF23). Pictures are decoded as a scaled-down copy however large they are (R26), PDF pages capped likewise; plain text
   and CSV show inside the app as text, a page at a time (DF24). **A large file in parts** (b115, R27, the owner's
-  `fetch` with `start` and `version`; DF25-DF28): when `details` answers `part_bytes`, the file comes part after part
+  `fetch` with `start` and `version`; DF25-DF30): when `details` answers `part_bytes` and a `version`, the file comes part after part
   into its private folder, each part checked (its start, the file's size and version, its length and `X-Part-SHA256`)
   before it is added, then the whole against Drive's SHA1 from `X-File-Checksum` when Drive gives one; a lost signal,
   `rate_limited`, `drive_unavailable`, 429 or 5xx waits (2, 5, 15, then 30 s) and goes on by itself from the first byte
   it lacks while the page is open; `file_changed` or `part_invalid` starts again from `details` (at most 3 times);
-  `too_large_for_parts` is said before anything is fetched. An older server without `part_bytes` keeps the whole-file
-  fetch. Office files are not shown yet (an office preview waits for the owner, R28); no Drive sentence points to the
+  `too_large_for_parts` is said before anything is fetched, and so is a phone without room for the file and one part
+  more (also when it fills up on the way); Back or leaving Files stops the part on its way and asks for no more, and
+  nothing stays; a restart that brings a larger version on mobile data asks again. An older server without
+  `part_bytes`, or a file without a `version`, keeps the whole-file fetch. Office files are not shown yet (an office preview waits for the owner, R28); no Drive sentence points to the
   web or a computer. **Not yet:** the person's own Drive files (door B, waits for the owner),
   files in chat (`chat_link`, `chat_upload`, `chat_file`: the rules DF16, DF17 are in `core`, the screens wait for
   chat), mail links, ERP record attachments, a link's download record (`record`). Not yet tried against the test
@@ -615,7 +617,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   every mail account it lists is shown (shared mailboxes). One request per refresh (`Mailbox/get`, `Email/query`
   newest first without a total, `Email/get` by result reference, list fields only, always named); later refreshes ask
   `Email/changes` from the kept state, and when that cannot be told only the newest 100 are read again. A mail's text
-  only when opened (64 KB, then "Show the rest": each text part's own file in its charset, a page at a time, J36), never its HTML parts or pictures; attachments listed, fetched only on
+  only when opened (64 KB, then "Show the rest", asked first on mobile data: each text part's own file kept in a private folder while the mail is shown and read a page at a time in its charset, never whole in memory; an HTML-only part made plain text from its first 2 MB, J36), never its HTML parts or pictures; attachments listed, fetched only on
   a tap. An inline picture in the text is left out; an HTML-only mail is turned into plain text in `core` (no web
   view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to try again, then tell the admin; the mail
   types never print their contents in a log. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile

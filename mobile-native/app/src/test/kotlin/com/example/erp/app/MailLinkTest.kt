@@ -345,20 +345,29 @@ class MailLinkTest {
     }
 
     @Test
-    fun theRestOfALongMailComesFromItsTextPartsOwnFileAndIsNotKept() {
+    fun theRestOfALongMailIsItsTextPartsOwnFileInAPrivateFolderReadAPageAtATime() {
         val mail = link()
         signedIn(mail)
         val session = (mail.session(listOf(me)) as MailResult.Got).value
-        val whole = "Line one.\n" + "x".repeat(100_000)
-        val part = com.example.erp.core.TextPart(whole.take(10), html = false, blobId = "t1", size = whole.length.toLong(), charset = "utf-8")
-        net.file = { file, _ -> file.writeBytes(whole.toByteArray()); Fetched.Whole }
-        assertEquals(whole, (mail.wholeText(session, "a", part, DriveOpen.root(app)) as MailResult.Got).value)
+        // Larger than one page, in its own charset (Latin-1: one byte a letter, read as such page by page).
+        val whole = "Line one.\n" + "\u00e9".repeat(com.example.erp.core.DriveFiles.PAGE_CHARS + 10)
+        val part = com.example.erp.core.TextPart(whole.take(10), html = false, blobId = "t1", size = whole.toByteArray(Charsets.ISO_8859_1).size.toLong(), charset = "ISO-8859-1")
+        net.file = { file, _ -> file.writeBytes(whole.toByteArray(Charsets.ISO_8859_1)); Fetched.Whole }
+        val file = (mail.restFile(session, "a", part, DriveOpen.root(app)) as MailResult.Got).value
         assertTrue(net.files.single().first.contains("/t1/"))
-        assertTrue("never kept on the phone", DriveOpen.root(app).walkTopDown().none { it.isFile })
-        net.file = { file, _ -> file.writeBytes(ByteArray(3)); Fetched.Lost("SocketException") }
-        assertEquals(MailTrouble.NO_CONNECTION, (mail.wholeText(session, "a", part, DriveOpen.root(app)) as MailResult.Failed).why)
-        assertEquals(MailTrouble.FILE_TOO_BIG, (mail.wholeText(session, "a", part.copy(size = Jmap.FILE_BYTES + 1), DriveOpen.root(app)) as MailResult.Failed).why)
+        val first = textPage(file, 0, Jmap.charset(part.charset))!!
+        val second = textPage(file, 1, Jmap.charset(part.charset))!!
+        assertTrue(first.second)
+        assertFalse(second.second)
+        assertEquals(whole, first.first + second.first)
+        // Deleted with its folder when the mail goes; every lock and wipe sweeps the root as well.
+        file.parentFile!!.deleteRecursively()
         assertTrue(DriveOpen.root(app).walkTopDown().none { it.isFile })
+        net.file = { f, _ -> f.writeBytes(ByteArray(3)); Fetched.Lost("SocketException") }
+        assertEquals(MailTrouble.NO_CONNECTION, (mail.restFile(session, "a", part, DriveOpen.root(app)) as MailResult.Failed).why)
+        assertTrue("a failed part leaves nothing", DriveOpen.root(app).walkTopDown().none { it.isFile })
+        assertEquals(MailTrouble.TEXT_TOO_BIG, (mail.restFile(session, "a", part.copy(size = Jmap.FILE_BYTES + 1), DriveOpen.root(app)) as MailResult.Failed).why)
+        assertEquals(MailTrouble.UNREADABLE, (mail.restFile(session, "a", part.copy(blobId = ""), DriveOpen.root(app)) as MailResult.Failed).why)
     }
 
     @Test

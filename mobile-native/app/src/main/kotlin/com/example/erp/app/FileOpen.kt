@@ -80,18 +80,18 @@ object DriveOpen {
 
 /** A picture, a PDF or text, inside the app (DF9, DF24): nothing leaves the app; the caller deletes the file when this closes. */
 @Composable
-internal fun InsideView(file: File, view: DriveView, maxSide: Int) = when (view) {
+internal fun InsideView(file: File, view: DriveView, maxSide: Int, charset: java.nio.charset.Charset = Charsets.UTF_8) = when (view) {
     DriveView.PDF -> PdfPages(file)
-    DriveView.TEXT -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { TextPages(file) }
+    DriveView.TEXT -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { TextPages(file, charset) }
     else -> Picture(file, maxSide)
 }
 
 /**
  * Text shown a page at a time ([DriveFiles.PAGE_CHARS]), "Show the rest" for the next: [page] gives page n (from 0)
- * and whether more follows; null: it could not be read.
+ * and whether more follows; null: it could not be read. [onEnd] runs once the last page is shown.
  */
 @Composable
-internal fun TextPages(key: Any, page: suspend (Int) -> Pair<String, Boolean>?) {
+internal fun TextPages(key: Any, onEnd: () -> Unit = {}, page: suspend (Int) -> Pair<String, Boolean>?) {
     var shown by remember(key) { mutableStateOf("") }
     var pages by remember(key) { mutableIntStateOf(0) }
     var more by remember(key) { mutableStateOf(true) }
@@ -102,6 +102,7 @@ internal fun TextPages(key: Any, page: suspend (Int) -> Pair<String, Boolean>?) 
         if (got == null) failed = true else {
             shown += got.first
             more = got.second
+            if (!more) onEnd()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -114,13 +115,14 @@ internal fun TextPages(key: Any, page: suspend (Int) -> Pair<String, Boolean>?) 
     }
 }
 
-/** A text file a page at a time (DF24): read from the file each time, never whole in memory; UTF-8. */
+/** A text file a page at a time (DF24, J36): read from the file each time in [charset], never whole in memory. */
 @Composable
-private fun TextPages(file: File) = TextPages(file) { n -> withContext(Dispatchers.IO) { textPage(file, n) } }
+internal fun TextPages(file: File, charset: java.nio.charset.Charset, onEnd: () -> Unit = {}) =
+    TextPages(file, onEnd) { n -> withContext(Dispatchers.IO) { textPage(file, n, charset) } }
 
-/** Page [n] of [file] and whether more follows; null when it cannot be read (deleted meanwhile). */
-internal fun textPage(file: File, n: Int): Pair<String, Boolean>? = try {
-    file.bufferedReader(Charsets.UTF_8).use { reader ->
+/** Page [n] of [file] in [charset] and whether more follows; null when it cannot be read (deleted meanwhile). */
+internal fun textPage(file: File, n: Int, charset: java.nio.charset.Charset = Charsets.UTF_8): Pair<String, Boolean>? = try {
+    file.bufferedReader(charset).use { reader ->
         var skip = n.toLong() * DriveFiles.PAGE_CHARS
         while (skip > 0) {
             val gone = reader.skip(skip)

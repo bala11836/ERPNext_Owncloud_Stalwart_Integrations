@@ -368,6 +368,11 @@ object SignIn {
         // phone, `admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`, `admin_setting_set`, `save_site` and
         // `create_shifts` with `reason` and `request_id` (core AdminPhone.ADMIN_CONTRACTS); S5's `seq` and S8's zones.
         "fa6ff30a58d0",
+        // 14 Dec 2026, b118: the owner's main after each merge of our server PRs (merge order #365, #359, #364, #360, #362),
+        // each carrying all merged before it, with S5's `seq` and S8's zones: 3d64c8d6d057 after #364 (P243, exceptions and
+        // the record day; with #359's leave), 29d3a1b6e527 after #360 (P241, the private-network join), 215c6c8cbc7d after
+        // #362 (P242, the admin's jobs; AdminPhone.ADMIN_CONTRACTS), the owner's main today. #361 (P238) is not merged.
+        "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -190,6 +190,8 @@ class ZonesTest {
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(Zones.ZONE_CONTRACTS))
         // b111: P238 (approval_document, approval_amend) on the owner's main carries the zones.
         assertTrue(Zones.zonesServer("b584ec7f6d4e") && "b584ec7f6d4e" in Zones.ZONE_CONTRACTS)
+        // b118 (14 Dec 2026): the owner's main after #364, #360 and #362 carries the zones (known, so the list decides).
+        for (main in listOf("3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d")) assertTrue(main, Zones.zonesServer(main) && main in Zones.ZONE_CONTRACTS && main in SignIn.KNOWN_CONTRACTS)
     }
 
     @Test

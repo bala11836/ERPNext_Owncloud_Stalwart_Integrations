@@ -402,8 +402,8 @@ class Site:
         written by whoever acted, and a submission that waits in the queue for a queue_in_background type."""
         stored = self.docs[(doc['doctype'], doc['name'])]
         flow = WORKFLOWS[stored.doctype]
-        transition = next(t for t in flow.transitions if t.state == stored.workflow_state and t.action == action
-                          and fake.session.user in t.who)   # the person's own transition, as ERPNext takes it
+        transition = [t for t in flow.transitions if t.state == stored.workflow_state and t.action == action
+                      and fake.session.user in t.who][-1]   # the person's own, the last match, as ERPNext takes it
         status = next(s.doc_status for s in flow.states if s.state == transition.next_state)
         approvals.guard_own_approval(Doc(stored, workflow_state=transition.next_state, docstatus=status,
                                          _before=Doc(stored)))
@@ -584,6 +584,17 @@ class Deciding(unittest.TestCase):
         marked = Row(state='Draft', action='Submit', next_state='Approved', sends_for_approval=1)
         self.assertTrue(rules.moves_forward([marked], flow.transitions, flow.states),
                         'into a submitted state is forward whatever its marks')
+
+    def test_two_own_transitions_for_one_action_the_last_is_taken_as_frappe_does(self):
+        WORKFLOWS['Purchase Order'].transitions.extend([
+            Row(state='Pending', action='Approve', next_state='Approved', who={'pm@x'}, allowed='Projects Manager'),
+            Row(state='Pending', action='Approve', next_state='Checked', who={'pm@x'}, allowed='Projects Manager')])
+        self.addCleanup(lambda: WORKFLOWS['Purchase Order'].transitions.__delitem__(slice(-2, None)))
+        Site()
+        QUEUED.add('Purchase Order')   # a submit would wait in the queue: only the target's status tells
+        answer = decide()
+        self.assertEqual((answer['code'], answer['state']), ('done', 'Checked'),
+                         'the last match (a draft state), not the first (a submitted one) that would say queued')
 
     def test_the_persons_own_transition_decides_when_two_share_an_action(self):
         # Frappe allows two "Submit" from Draft for other roles: the employee's only sends, the manager's approves.
@@ -1610,6 +1621,16 @@ class MoneyDocuments(unittest.TestCase):
             items[0]['currency'] = 'EUR'
             view = api.approval('Material Request', 'MR-1')
             self.assertEqual((view['currency'], view['money']), (None, True), 'two currencies: none, not decided')
+            for row in items:
+                row['currency'] = 'USD'
+            Doc.hidden = {'currency'}
+            view = api.approval('Material Request', 'MR-1')
+            self.assertEqual((view['currency'], view['money']), (None, True), 'a line currency hidden: none')
+            Doc.hidden = set()
+            items[1]['currency'] = None
+            self.assertEqual(api.approval('Material Request', 'MR-1')['currency'], None, 'one empty, others USD: none')
+            site.docs[('Material Request', 'MR-1')]['items'] = []
+            self.assertEqual(api.approval('Material Request', 'MR-1')['currency'], 'INR', "no lines: the company's")
         finally:
             del MODULES['Material Request'], WORKFLOWS['Material Request']
 

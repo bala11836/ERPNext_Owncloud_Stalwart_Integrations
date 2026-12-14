@@ -245,8 +245,9 @@ def _field_types(meta):
 def _lines_sum(doc, field):
     """A `table.column` amount: (the lines' column summed exactly and shown to the field's decimals, its currency),
     or (None, None) when the person may not read the table or the column (Frappe's perm levels, as the parent's
-    access decides for its lines). The currency is the one the column's `options` give on the lines
-    (`_field_currency`, strict); none resolved: the company's; lines in two currencies: none (not decided)."""
+    access decides for its lines). The currency is the one the column's `options` give on every line
+    (`_field_currency`, strict); no lines: the company's; a line whose currency cannot be read or is empty, or lines
+    in two currencies: none (not decided)."""
     table, column = field.split('.', 1)
     table_field = doc.meta.get_field(table)
     if not table_field or not _may_read_field(doc, table):
@@ -256,8 +257,8 @@ def _lines_sum(doc, field):
     if not column_field or not (check and check(column, df=column_field)):
         return None, None
     rows = doc.get(table) or []
-    found = {_field_currency(row, column_field, parent=doc, strict=True) for row in rows} - {None}
-    currency = found.pop() if len(found) == 1 else None if found else _company_currency(doc)
+    found = {_field_currency(row, column_field, parent=doc, strict=True) for row in rows}
+    currency = _company_currency(doc) if not rows else found.pop() if len(found) == 1 else None
     return rules.lines_total([row.get(column) for row in rows], doc.precision(column, table)), currency
 
 
@@ -382,14 +383,13 @@ def _too_late(code, doc):
 
 
 def _target(workflow, moves):
-    """The state the person's action leads to (the first of their own transitions for it, as Frappe's
-    `apply_workflow` takes it), and that state's document status ('0', '1' or '2')."""
-    for transition in moves or ():
-        target = transition.get('next_state')
-        status = next((row.get('doc_status') for row in workflow.get('states') or []
-                       if row.get('state') == target), None)
-        return target, str(status) if status is not None else None
-    return None, None
+    """The state the person's action leads to (the last of their own transitions for it, as Frappe's
+    `apply_workflow` takes it: its loop keeps the last match), and that state's document status ('0', '1' or '2')."""
+    if not moves:
+        return None, None
+    target = moves[-1].get('next_state')
+    status = next((row.get('doc_status') for row in workflow.get('states') or [] if row.get('state') == target), None)
+    return target, str(status) if status is not None else None
 
 
 def _plain(text):
@@ -428,7 +428,8 @@ def decide(doctype, name, action, version, state=None):
     if rules.moves_forward(moves, workflow.get('transitions'), workflow.get('states')):
         amount, currency, money = _amount(doc)
         if money and (amount is None or currency is None):
-            # Also for an older app or another client: money is never approved without its amount and currency.
+            # Also for an older app or another client of our approval calls: money is never approved here without its
+            # amount and currency. Frappe's own apply_workflow and bulk approval on the Desk stay outside this guard.
             _refuse(_("This document's amount cannot be read by you, so this step cannot be taken here."),
                     'amount_missing', frappe.PermissionError)
     from frappe.model.workflow import apply_workflow

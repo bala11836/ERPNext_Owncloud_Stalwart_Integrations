@@ -33,14 +33,18 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
     cancelled through its workflow (`approval_decide`), then amended into a new draft as Frappe's Amend button does
     (every field kept, the lines' links included; name, `cancel_reason` and the workflow state cleared,
     `amendment_date` today),
-    as the person (Frappe's Amend and Create permissions decide who), on the key phone after the day's check-in,
+    as the person (Frappe's Amend and Create permissions, and the owner's rule below), on the key phone after the day's check-in,
     signed like a decision, on the version seen, with a reason (Activity Log and a comment on the draft) and a
     request ID. One amendment per cancelled document (a locking read, and a taken `-1` name, answer
     `already_amended`; the draft is named only to someone who may read it). Only the types in `approval_amend_doctypes` (default: Purchase
     Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
     Application; `none` turns it off). **Payments (every paying type of the presence gates, `presence.PAY_DOCTYPES`: Payment Entry, Payment Order, Payroll Entry, Salary Slip; and Journal Entry, Payment Request; any capitals) are refused in that
     list on save, and a stored list naming one turns amending off,** until the owner decides (OWNER-AGENT,
-    `rules.AMEND_NOT_YET`).
+    `rules.AMEND_NOT_YET`; owner, 14 December 2026: payments stay refused, Payroll Entry and Salary Slip included).
+  - **Who may amend (owner, 14 December 2026: "the person or his colleague in his dept and in his project can also
+    do it", then "yes, go to all, as recommended"):** the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names, in its header or its lines (listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request"). The draft names the amender as its maker (its
+    owner) and keeps `amended_from`, so neither they nor the first maker approves it. Refused `amend_approver` (an
+    approver) or `amend_not_maker_colleague` (anyone else) (`rules.amend_refusal`, `approvals._who_amends`).
   - **For the owner to decide (OWNER-AGENT):** the default amount fields (Stock Entry `total_amount` is empty for
     Manufacture and Repack, so such entries show no amount; Journal Entry `total_debit`); whether payments may be
     amended from the phone; the default amend list; whether the whole-document view should leave out "print hide"
@@ -52,7 +56,7 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
 - **Where:** guide `docs/guides/notifications-and-phone-alerts.md` (rules, settings, code); SOP
   `docs/sop/workflow-approvals.md` (step 10); `erpnext_drive_integrations/notifications/approvals.py` (`document`,
   `amend_once`, `check_settings`, `amount_table`), `notifications/rules.py` (`AMOUNTS`, `amounts`, `AMEND_DOCTYPES`,
-  `amend_doctypes`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
+  `amend_doctypes`, `amend_refusal`, `deciding_roles`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
   `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
   tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
 

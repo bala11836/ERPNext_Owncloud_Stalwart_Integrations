@@ -1091,9 +1091,9 @@ delete. Takes `doctype`, `name` (the cancelled document), `version` (its `modifi
 `reason` (at least 5 characters; the first 500 kept) and `request_id` (required). Like a decision it is made only on
 the key phone after the day's check-in and carries the phone key's signature (`X-Signed-Decision`, as
 `approval_decide`; the device, check-in and signature refusals are those of `approval_decide`; from a computer or
-tablet it is refused `phone_only` before the document is looked at, and no phone request is made). Who may amend
-follows the document type's own permissions (Frappe's **Amend** and **Create**); the amended draft belongs to the
-person who amended it, and neither they nor the first document's people may approve it (nobody decides their own
+tablet it is refused `phone_only` before the document is looked at, and no phone request is made). Who may amend:
+the document type's own permissions (Frappe's **Amend** and **Create**), and the owner's rule (14 December 2026): the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names, in its header or its lines (listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request"). The amended draft belongs to the
+person who amended it (its owner; `amended_from` kept), and neither they nor the first document's people may approve it (nobody decides their own
 document). Only the document types in Notification Service Settings, `approval_amend_doctypes` (default: Purchase
 Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
 Application; Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry and Payment Request are refused on save until the owner decides; names are compared without regard to capitals). The reason is written in the Activity Log and as a comment on the new draft.
@@ -1107,6 +1107,8 @@ Answers `code: done`, `doctype`, `name` (the new draft), `amended_from`, `state`
 | `already_amended` | it was amended before (also when two amend it at the same moment; a taken name without an earlier amendment is `refused` with ERPNext's sentence); the answer's `amended` names that draft only when the person may read it |
 | `amend_off` (403) | this document type is not amended from the phone (the admin's list) |
 | `not_allowed` (403) | the person may not amend or create this document type, or may not read the document |
+| `amend_approver` (403) | the person approved this document or would approve it (approvers never transact): its maker or a colleague of theirs amends it |
+| `amend_not_maker_colleague` (403) | the person is neither its maker nor a colleague in the maker's department and in the document's project |
 | `changed` (`TimestampMismatchError`) | the document changed since it was opened; also carries `now` |
 | `busy` (409) | someone else is acting on it at this moment |
 | `refused` | ERPNext refused the new draft; the sentence is ERPNext's own, as plain text |

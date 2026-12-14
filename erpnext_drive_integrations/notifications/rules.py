@@ -370,6 +370,33 @@ def amend_doctypes(text=None):
     return tuple(dict.fromkeys(lines))
 
 
+# P238, who amends (owner, 14 December 2026): the refusal codes, and Frappe HR's fields naming a document's approver.
+AMEND_APPROVER, AMEND_NOT_COLLEAGUE = 'amend_approver', 'amend_not_maker_colleague'
+APPROVER_FIELDS = ('leave_approver', 'expense_approver')
+
+
+def deciding_roles(transitions):
+    """The roles that decide a workflow's documents: those of every transition not marked "Sends for approval" or
+    "Withdraws the request" (a cancel and a send-back are decisions too)."""
+    return {t.get('allowed') for t in transitions or () if t.get('allowed')
+            and not (_flag(t.get(SENDS)) or _flag(t.get(WITHDRAWS)))}
+
+
+def amend_refusal(user, maker, approved_by, roles, deciding, maker_department, department, in_projects):
+    """Who may amend a cancelled document (owner, 14 December 2026): the person who made it; or a colleague in the
+    same department as the maker (each from their Employee record) who is also in every project the document names
+    (none named: the department alone); never anyone who approved it or would approve it (`approved_by`, or a role
+    among the workflow's `deciding` roles: approvers never transact). Frappe's own amend and create permission is
+    checked apart. None when the person may, else the refusal code."""
+    if user and user == maker:
+        return None
+    if user in set(approved_by or ()) or set(roles or ()) & set(deciding or ()):
+        return AMEND_APPROVER
+    if not maker_department or department != maker_department or not in_projects:
+        return AMEND_NOT_COLLEAGUE
+    return None
+
+
 def amount_text(value, precision=2):
     """The amount as a decimal text (never a float the app would round): '12500.00'. None when there is none."""
     if value is None or value == '':

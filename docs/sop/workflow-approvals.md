@@ -84,7 +84,10 @@ would let them approve their own.
     phone does not let them decide. A **mistaken decision is put right** by cancelling the document through its
     workflow and then amending it (the phone's "Amend", or the Desk's): the amended copy is a new draft that goes
     through the approval again. Give the **Amend** permission only to the roles that should put mistakes right; list
-    in "Amended from the phone" the document types the phone may amend (one per line; `none` turns it off). Payments
+    in "Amended from the phone" the document types the phone may amend (one per line; `none` turns it off). **Who
+    amends** (owner, 14 December 2026): the person who made it, or a colleague in their department (Employee record)
+    and in the document's project (the project's Users table; no project: the department alone); never anyone who
+    approved or would approve it. Keep each person's department and each project's Users table current. Payments
     (Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry, Payment Request) cannot be listed until the owner decides.
 
 ## What is recorded, and where

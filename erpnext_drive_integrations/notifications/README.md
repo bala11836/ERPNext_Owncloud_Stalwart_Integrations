@@ -87,7 +87,9 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   read it, numbers as exact decimal text,
   each Currency value with its own currency, texts cut at 2000 characters and the answer under 4 MB; `api.approval_amend` (POST): a cancelled document amended into a new draft
   as Frappe's Amend button does (key phone, signed, `version`, `reason`, `request_id`, Activity Log), only for the
-  types of `approval_amend_doctypes` and as the document type's own amend permission allows. Settings (Notification
+  types of `approval_amend_doctypes`, as the document type's own amend permission allows, and only by its maker or a
+  colleague in the maker's department and the document's project, never an approver (`amend_approver`,
+  `amend_not_maker_colleague`; owner, 14 December 2026). Settings (Notification
   Service Settings, checked on save by `approvals.check_settings`): `approval_amounts` (default: empty, the built-in
   list; at most 100 lines `Document Type: amount_field, currency_field`, a business-app type, a Currency or Float
   field, a link to Currency) and `approval_amend_doctypes` (default: empty, Purchase Order, Purchase Invoice, Purchase Receipt, Material

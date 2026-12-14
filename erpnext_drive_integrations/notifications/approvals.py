@@ -571,6 +571,13 @@ def amend(doctype, name, version, reason):
     if not (frappe.has_permission(doctype, 'amend', doc, user=user)
             and frappe.has_permission(doctype, 'create', user=user)):
         _refuse(_('You may not amend this document.'), 'not_allowed', frappe.PermissionError)
+    why = _who_amends(doc, user)
+    if why == rules.AMEND_APPROVER:
+        _refuse(_('You approved this document or would approve it, so you cannot amend it. Its maker or a colleague '
+                  'of theirs amends it.'), why, frappe.PermissionError)
+    if why:
+        _refuse(_('Only the person who made this document, or a colleague in their department and project, can amend '
+                  'it.'), why, frappe.PermissionError)
     # A locking read: a second amend of the same document at the same moment waits here, then sees the first draft.
     if frappe.db.get_value(doctype, {'amended_from': name}, 'name', for_update=True):
         _already_amended(doctype, name, user)
@@ -600,6 +607,38 @@ def amend(doctype, name, version, reason):
                     'reference_doctype': doctype, 'reference_name': name}).insert(ignore_permissions=True)
     return {'code': 'done', 'doctype': doctype, 'name': new.name, 'amended_from': doc.name,
             'state': _state(new, workflow), 'version': rules.stamp(new.modified)}
+
+
+def _department(user):
+    return user and frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'}, 'department')
+
+
+def _projects(doc):
+    """Every project the document names: in its header and in its lines."""
+    found = {doc.get('project')}
+    for value in doc.as_dict().values():
+        if isinstance(value, list):
+            found.update(row.get('project') for row in value if isinstance(row, dict))
+    return {project for project in found if project}
+
+
+def _who_amends(doc, user):
+    """`rules.amend_refusal` for this document and person. Who approved it: everyone who moved its workflow state
+    (ERPNext's workflow comments) other than its maker, and the people Frappe HR's approver fields name. A person is
+    in a project when the project's Users table lists them."""
+    maker = doc.get('owner')
+    if user == maker:
+        return None
+    approved_by = {row.get('owner') for row in frappe.get_all(
+        'Comment', filters={'reference_doctype': doc.doctype, 'reference_name': doc.name, 'comment_type': 'Workflow'},
+        fields=['owner'])}
+    approved_by.update(doc.get(field) for field in rules.APPROVER_FIELDS)
+    approved_by.discard(maker)
+    workflow = workflow_of(doc.doctype)
+    in_projects = all(frappe.db.exists('Project User', {'parent': project, 'user': user}) for project in _projects(doc))
+    return rules.amend_refusal(user, maker, approved_by, frappe.get_roles(user),
+                               rules.deciding_roles(workflow.get('transitions') if workflow else ()),
+                               _department(maker), _department(user), in_projects)
 
 
 def _already_amended(doctype, name, user):

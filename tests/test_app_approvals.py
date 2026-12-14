@@ -225,6 +225,10 @@ class Site:
                                         sql=self.sql, get_single_value=self.single, set_single_value=self.set_single)
         fake.get_doc, fake.get_all = self.get_doc, self.get_all
         self.amenders, self.creators = {'cfo@x', 'pm@x'}, {'cfo@x'}
+        # P238, who amends: roles, departments (from Employee) and the Users table of each project.
+        self.roles = {'buyer@x': {'Purchase User'}, 'pm@x': {'Projects Manager'}, 'cfo@x': {'Accounts Manager'}}
+        self.departments, self.project_users = {}, set()
+        fake.get_roles = lambda user=None: sorted(self.roles.get(user, ()))
         self.settings, self.files, self.activity, self.notes, self.lookups = Row(), [], [], [], []
         fake.has_permission = lambda doctype, ptype, name=None, user=None: (
             user in self.amenders if ptype == 'amend' else user in self.creators if ptype == 'create'
@@ -256,11 +260,16 @@ class Site:
         raise AssertionError((doctype, name, field))
 
     def exists(self, doctype, name):
+        if doctype == 'Project User':
+            return (name['parent'], name['user']) in self.project_users
         if doctype == 'DocType':
             return name == 'HR Settings' and self.hr_settings is not None
         return (doctype, name) in self.docs
 
     def get_value(self, doctype, name, fields, as_dict=False, for_update=False):
+        if doctype == 'Employee' and isinstance(name, dict):
+            assert name.get('status') == 'Active' and fields == 'department', (name, fields)
+            return self.departments.get(name['user_id'])
         if isinstance(name, dict) and doctype != LOG:  # the amended copy of a document
             self.lookups.append(for_update)
             return next((d.name for (t, _), d in self.docs.items() if t == doctype
@@ -316,7 +325,8 @@ class Site:
         if doctype == 'File':
             return [f for f in self.files if f['attached_to_name'] == filters['attached_to_name']]
         if doctype == 'Comment':
-            rows = [c for c in self.comments if c.reference_name == filters['reference_name']]
+            rows = [c for c in self.comments if c.reference_name == filters['reference_name']
+                    and c.get('comment_type', filters.get('comment_type')) == filters.get('comment_type')]
             return sorted(rows, key=lambda c: c.creation, reverse=True)[:limit]
         assert doctype == RECORD, doctype
 
@@ -1584,7 +1594,9 @@ class Amending(unittest.TestCase):
 
     def setUp(self):
         self.site = Site()
-        self.site.docs[('Purchase Order', 'PO-0')] = po(name='PO-0', docstatus=2, workflow_state='Cancelled')
+        # Made by cfo@x here, so these tests are about the maker; who else may amend is tested in AmendingWho.
+        self.site.docs[('Purchase Order', 'PO-0')] = po(name='PO-0', docstatus=2, workflow_state='Cancelled',
+                                                        owner='cfo@x')
         fake.session.user = 'cfo@x'
 
     def test_a_cancelled_document_is_amended_once_into_a_draft_with_the_reason_kept(self):
@@ -1725,6 +1737,78 @@ class Amending(unittest.TestCase):
         with self.assertRaises(fake.PermissionError):
             amend()
         self.assertEqual(code(), 'amend_off')
+
+
+class AmendingWho(unittest.TestCase):
+    """P238, the owner's rule (14 December 2026): the maker; or a colleague in the maker's department and in the
+    document's project who may create that type anyway (no project: the department alone); never anyone who approved
+    or would approve it. These fail if an approver, an outsider or a colleague outside the project amends."""
+
+    def setUp(self):
+        self.site = Site()
+        self.site.docs[('Purchase Order', 'PO-0')] = po(name='PO-0', docstatus=2, workflow_state='Cancelled',
+                                                        project='PRJ-1')
+        people = ('buyer@x', 'mate@x', 'far@x', 'out@x', 'boss@x', 'cfo@x')
+        self.site.readable |= {(u, 'PO-0') for u in people}
+        self.site.amenders |= set(people)
+        self.site.creators |= set(people)
+        self.site.roles.update({'mate@x': {'Purchase User'}, 'far@x': {'Purchase User'}, 'out@x': {'Purchase User'},
+                                'boss@x': {'Purchase User', 'Accounts Manager'}})
+        self.site.departments.update({'buyer@x': 'Purchase', 'mate@x': 'Purchase', 'far@x': 'Purchase',
+                                      'out@x': 'Stores', 'boss@x': 'Purchase', 'cfo@x': 'Purchase'})
+        self.site.project_users |= {('PRJ-1', u) for u in ('mate@x', 'out@x', 'boss@x', 'cfo@x')}
+
+    def try_as(self, user, request_id=RID):
+        fake.session.user, fake.local.response = user, {}
+        try:
+            return amend(request_id=request_id)
+        except fake.PermissionError:
+            return code()
+
+    def test_the_maker_amends(self):
+        self.assertEqual(self.try_as('buyer@x')['name'], 'PO-0-1')
+
+    def test_a_colleague_of_the_same_department_and_project_amends_and_becomes_the_maker(self):
+        answer = self.try_as('mate@x')
+        new = self.site.docs[('Purchase Order', 'PO-0-1')]
+        self.assertEqual((answer['code'], new.owner, new.amended_from), ('done', 'mate@x', 'PO-0'))
+
+    def test_outside_the_project_or_the_department_is_refused(self):
+        self.assertEqual(self.try_as('far@x'), rules.AMEND_NOT_COLLEAGUE, 'same department, not in the project')
+        self.assertEqual(self.try_as('out@x'), rules.AMEND_NOT_COLLEAGUE, 'in the project, another department')
+        self.site.departments.pop('buyer@x')
+        self.assertEqual(self.try_as('mate@x'), rules.AMEND_NOT_COLLEAGUE, 'a maker without a department')
+        self.assertEqual(self.site.activity, [])
+
+    def test_a_project_named_only_in_the_lines_counts_and_without_one_the_department_is_enough(self):
+        doc = self.site.docs[('Purchase Order', 'PO-0')]
+        doc.pop('project')
+        doc['items'] = [Row(item_code='CEM', project='PRJ-1'), Row(item_code='SAND', project='PRJ-2')]
+        self.site.project_users.add(('PRJ-2', 'far@x'))
+        self.assertEqual(self.try_as('far@x'), rules.AMEND_NOT_COLLEAGUE, 'in one of the two projects only')
+        doc['items'] = [Row(item_code='CEM')]
+        self.assertEqual(self.try_as('far@x')['code'], 'done', 'no project: the same department')
+
+    def test_whoever_approved_or_would_approve_never_amends(self):
+        self.assertEqual(self.try_as('cfo@x'), rules.AMEND_APPROVER, 'a deciding role of the workflow')
+        self.assertEqual(self.try_as('boss@x'), rules.AMEND_APPROVER, 'a colleague who holds a deciding role too')
+        self.site.comments.append(Row(reference_name='PO-0', comment_type='Workflow', owner='mate@x', creation=T0))
+        self.assertEqual(self.try_as('mate@x'), rules.AMEND_APPROVER, 'moved its state once')
+        self.site.comments.append(Row(reference_name='PO-0', comment_type='Workflow', owner='buyer@x', creation=T0))
+        self.assertEqual(self.try_as('buyer@x')['code'], 'done', "the maker's own sending is no approval")
+
+    def test_frappe_hrs_approver_field_names_an_approver(self):
+        self.site.docs[('Purchase Order', 'PO-0')]['expense_approver'] = 'mate@x'
+        self.assertEqual(self.try_as('mate@x'), rules.AMEND_APPROVER)
+
+    def test_the_rule_alone(self):
+        rule = rules.amend_refusal
+        self.assertIsNone(rule('a', 'a', {'a'}, ['Boss'], {'Boss'}, None, None, False), 'the maker always')
+        self.assertEqual(rule('b', 'a', set(), ['User'], {'Boss'}, 'D', 'D', True), None)
+        self.assertEqual(rule('b', 'a', set(), ['User'], {'Boss'}, 'D', 'E', True), rules.AMEND_NOT_COLLEAGUE)
+        self.assertEqual(rule('b', 'a', {'b'}, ['User'], set(), 'D', 'D', True), rules.AMEND_APPROVER)
+        self.assertEqual(rules.deciding_roles(WORKFLOWS['Purchase Order'].transitions),
+                         {'Projects Manager', 'Accounts Manager'}, 'sending and withdrawing decide nothing')
 
 
 class TheSettingsPage(unittest.TestCase):

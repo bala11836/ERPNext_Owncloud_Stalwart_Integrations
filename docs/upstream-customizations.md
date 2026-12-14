@@ -952,7 +952,13 @@ Made against: v16.60.2 (`2df0425`).
   amend answers `already_amended`; amend a Purchase Order-linked Purchase Invoice once from the Desk and once from the
   phone and compare `po_detail` and `purchase_order` on the rows (they must match); amend a Leave Application and an Expense Claim from the phone and check they validate as from the Desk; check that `amended_from` is indexed on each amendable table (`SHOW INDEX`). **Loud** if a name moves (the call
   fails); **silent** if the Desk's amend starts clearing other fields than the three above (compare as just
-  described).
+  described). **Who amends (owner, 14 December 2026)** also relies on: the Employee's `user_id`, `status` and
+  `department`; ERPNext's `Project User` table (`parent`, `user`) and the `project` field of a document and its
+  lines; the workflow's `Comment` rows (`comment_type` `Workflow`, their `owner` is who moved the state); Workflow
+  Transition `allowed`; `frappe.get_roles`; Frappe HR's `leave_approver` and `expense_approver`. **Re-check:** a
+  colleague in the maker's department and project amends a cancelled Purchase Order, one outside the project and a
+  holder of an approving role are refused, and one who moved its workflow state is refused. **Loud** if a field or
+  table name moves (the call fails); **silent** if the workflow stops writing its Comment rows.
 - **Tests:** `tests/test_app_approvals.py`, `tests/test_notification_service.py` (offline; Frappe's side only on the
   test site).
 

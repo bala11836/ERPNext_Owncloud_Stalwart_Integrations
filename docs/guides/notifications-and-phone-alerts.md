@@ -87,7 +87,8 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   November 2026; decision "Native app: the approval's full page").
 - **Every money document shows its amount; the whole document can be read; a mistaken decision is put right by
   cancel and amend, never by delete** (MD, 13 December 2026, for the owner's review; decision "Approvals: every
-  amount, the whole document, and amend from the phone", P238). ~~An amount only for payments, purchase orders and
+  amount, the whole document, and amend from the phone", P238). **Who amends** (owner, 14 December 2026): the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names, in its header or its lines (listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request");
+  refused `amend_approver` or `amend_not_maker_colleague`. ~~An amount only for payments, purchase orders and
   invoices and expense claims~~ (P118, 28 November 2026).
 
 ## 5. In the code

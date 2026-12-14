@@ -355,7 +355,9 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
     // J36 (R24): each text part's own file, once "Show the rest" fetched them: in their private folders only while this
     // mail is shown (read a page at a time, never whole in memory); deleted when it goes, and swept at every lock.
     var rest by remember(id) { mutableStateOf<MailResult<List<Pair<TextPart, File>>>?>(null) }
-    DisposableEffect(rest) { onDispose { (rest as? MailResult.Got)?.value?.forEach { it.second.parentFile?.deleteRecursively() } } }
+    // The files of the value this effect was made for (read at disposal, the state would already hold the next one).
+    val held = (rest as? MailResult.Got)?.value
+    DisposableEffect(held) { onDispose { held?.forEach { it.second.parentFile?.deleteRecursively() } } }
     var restAsked by remember(id) { mutableStateOf(false) }
     var restAsking by remember(id) { mutableStateOf(false) }
     var restTry by remember(id) { mutableIntStateOf(0) }

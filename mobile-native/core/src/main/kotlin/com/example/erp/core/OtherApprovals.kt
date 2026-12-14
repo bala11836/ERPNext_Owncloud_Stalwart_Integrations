@@ -201,7 +201,7 @@ object OtherApprovals {
         return OtherItem(
             map.must("doctype"), map.must("name"), map.text("path"), About.of(code), code, map.must("title"), map.text("state"), map.must("version"),
             person(map["sent_by"]), map.text("since")?.let { Attendance.time(it) ?: throw Damaged() },
-            map.text("amount")?.let(Money::parse), map.text("currency")?.let(Inbox::short)?.ifEmpty { null }, map["money"]?.let { map.yes("money") },
+            map.text("amount")?.let(Money::parse), map.text("currency")?.let(Inbox::short)?.trim()?.ifEmpty { null }, map["money"]?.let { map.yes("money") },
             actions, map.yes("own"), others, map.text("mark")?.also { if (!MARK.matches(it)) throw Damaged() },
         )
     }

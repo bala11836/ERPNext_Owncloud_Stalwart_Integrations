@@ -165,6 +165,7 @@ class OtherApprovalsTest {
             item("doctype" to "Some New Voucher", "about" to "petty_cash", "currency" to null),   // money by its kind
             item("doctype" to "Stock Entry", "about" to "store", "currency" to null, "money" to true), // money by the server's word
             item("currency" to "\u200B\u202E"),                                                // only hidden characters: missing
+            item("currency" to "\u200B \u200B"),                                               // hidden characters and a space: missing
         )
         for (missing in cases) {
             assertTrue(OtherApprovals.currencyMissing(missing))

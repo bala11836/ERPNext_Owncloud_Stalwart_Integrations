@@ -1244,6 +1244,25 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   way to approve a leave without a submit, or renames the approver fields.
 - **Tests:** `tests/test_work_from_home.py`.
 
+### HRMS-8 Leave from the phone on the Leave Application (P145, P237)
+
+- **What and why:** the phone app asks for leave, reads and withdraws the person's own requests through our calls
+  `leave_apply`, `leave_cancel` and `my_leave` (S-A on #225, 13 December 2026). No change to HRMS: the calls make and
+  save Leave Applications as the signed-in person.
+- **Relies on:** a draft Leave Application with status `Open` being how HRMS sends a request to the leave approver;
+  a draft is withdrawn with Frappe's `discard` (docstatus 2, level-0 write only), and HRMS's `on_discard` sets its
+  status `Cancelled` (an ordinary employee cannot write `status`: it is at permission level 1); with no approver
+  sent, Frappe HR's own default (`get_leave_approver`: the Employee's, else the department's first leave approver),
+  taken only when it is on record; Frappe HR's refusals as `ValidationError` and `PermissionError`; the fields `leave_type`, `from_date`,
+  `to_date`, `half_day`, `half_day_date`, `description`, `leave_approver`, `total_leave_days`, `employee`, `company`;
+  the Employee's `leave_approver`; the Employee role's permissions on its own Leave Application (create, read, write
+  through the Employee user permission), set on the site.
+- **How:** `custom_hr/leave.py`, `custom_hr/api.py`.
+- **Upgrade:** **re-check** on test: apply, withdraw an open request, read the list, and a person who cannot see
+  another's request, as an employee with no approver or HR role. **Loud** if `discard` no longer sets `Cancelled`
+  (the call answers `leave_refused`), or HRMS renames those fields.
+- **Tests:** `tests/test_custom_hr_leave.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**
@@ -2171,6 +2190,25 @@ re-checked on the test site from main before that release, and again for the fin
 - **Workaround to retire:** no. If oCIS offers a way to lock one version of a file for a keeping period, use it
   for the sent version (P182).
 
+### DRIVE-7e One part of one version of a Drive file, for the phone (P244, #225 need 11)
+
+- **What and why:** a large file of a project's space reaches the phone in parts over a weak signal (`file_links`
+  `fetch` with `start` and `version`). `drive_files.part` reads `/dav/spaces/<space id>/<path>` with WebDAV `GET`,
+  `Range: bytes=<start>-<end>` and `If-Match: "<etag>"` (the ETag `PROPFIND` answered, DRIVE-7b): we rely on oCIS
+  answering 206 with that exact `Content-Range`, and 412 once the file is another version. Anything else (a 200
+  with the whole file, another range, a short answer) is refused and never passed on. Made against oCIS 9.0.0-rc.3
+  on 13 December 2026 from its documentation (oCIS serves WebDAV downloads with range support); not yet tried
+  against a running Drive.
+- **Files:** `erpnext_drive_integrations/file_links/drive_files.py` (`_open_part`, `part`),
+  `erpnext_drive_integrations/file_links/inside.py` (`fetch_part`).
+- **Upgrade:** **re-check** on the test site: a large file fetched in parts adds up to the file (its SHA1 equals
+  `X-File-Checksum`); a file changed between two parts is refused (`file_changed`). Loud if oCIS stops honouring
+  `Range` (every part answers `drive_unavailable`); **silent** only if oCIS ignored `If-Match` (a changed file
+  would still be refused by the `PROPFIND` check before each part, so only a change in the moment between the two
+  would pass; the phone's whole-file check against `X-File-Checksum` catches it).
+- **Tests:** `tests/test_chat_files.py` (`InParts`, and `DriveAndChatAtTheWire` for the headers and the exact 206).
+- **Workaround to retire:** no.
+
 ### DRIVE-7c A file sent in chat written to Drive, never over an existing file; the company chat space (P181)
 
 - **What and why:** a file uploaded into a chat room is kept once, in Drive, by the photo store's account
@@ -2369,7 +2407,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
+Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -2790,6 +2828,8 @@ Made against: 3.4.2.
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
   **Re-check** at upgrade. Grafana 13.3.2 and Loki 3.7.11 (P163, 2 December 2026): a start-up check with our config on
   the test VM (there is no test copy), then a dashboard check on production.
+  Grafana 13.3.3 (P254, 14 December 2026): the same start-up check, sign-up refused, then the dashboard check on
+  production.
 
 ## Traefik (Coolify's proxy)
 

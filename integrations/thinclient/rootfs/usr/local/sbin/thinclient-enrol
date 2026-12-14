@@ -449,7 +449,7 @@ PAGE = '''<!doctype html><meta charset="utf-8"><title>Set up this Universal Clie
 img{height:72px}label{display:block;margin:1em 0 .3em}input{font:24px monospace;width:100%;padding:.4em;box-sizing:border-box}
 button{font:22px sans-serif;padding:.5em 1.4em;margin-top:1em}#m{min-height:2.5em;margin-top:1em}#m.err{color:#b42318}
 #net{background:#fff4e5;border:1px solid #f0b46c;border-radius:8px;padding:.6em .9em;margin:1em 0}
-#net a{display:inline-block;margin-top:.5em;padding:.4em 1.2em;background:#1a56db;color:#fff;border-radius:6px;text-decoration:none}
+#net a:not([hidden]){display:inline-block;margin-top:.5em;padding:.4em 1.2em;background:#1a56db;color:#fff;border-radius:6px;text-decoration:none}
 video{width:100%;max-height:30vh;background:#000;margin-top:1em}small{color:#555}</style>
 <img src="/logo.svg" alt="">
 <h1>Set up this Universal Client</h1>

@@ -697,6 +697,10 @@ class NoNetwork(unittest.TestCase):
         self.assertIn("fetch('/network')", self.svc.PAGE)
         self.assertIn('Choose a Wi-Fi network', self.svc.PAGE)
         self.assertIn("if(!(await net())){say('');return}", self.svc.PAGE)
+        # the virtual PC (14 December 2026) showed the button without a Wi-Fi card: a display rule on the button beat
+        # its hidden attribute; the rule now applies only while it is not hidden
+        self.assertIn('#net a:not([hidden]){display:inline-block', self.svc.PAGE)
+        self.assertNotIn('#net a{display', self.svc.PAGE)
 
     def test_the_page_answers_no_network_with_what_to_do(self):
         import http.client

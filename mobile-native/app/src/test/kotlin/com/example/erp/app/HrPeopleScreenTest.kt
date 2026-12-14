@@ -122,7 +122,7 @@ class HrPeopleScreenTest {
         assertEquals("20", calls.last()["limit_start"])
         // The search goes to the server as a `like` on the name or the ID; its own % is a letter, never a wildcard.
         reach(compose.onNode(hasSetTextAction())).performTextInput("50%")
-        tap("Search")
+        reach(compose.onNode(hasText("Search") and hasClickAction() and !hasSetTextAction())).performClick()
         compose.waitUntil(WAIT_MS) { calls.last()["or_filters"] != null }
         assertEquals("""[["Employee","employee_name","like","%50\\%%"],["Employee","name","like","%50\\%%"]]""", calls.last()["or_filters"])
         tap("Worker 01")

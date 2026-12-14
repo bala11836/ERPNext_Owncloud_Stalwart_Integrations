@@ -247,7 +247,8 @@ class Device(unittest.TestCase):
             handle.write('open\n')
         patches = [mock.patch.object(self.svc, 'mounted', lambda folder: folder == self.vault),
                    mock.patch.object(self.svc, 'open_vault', lambda: None),
-                   mock.patch.object(self.svc, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, b'', b''))]
+                   mock.patch.object(self.svc, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, b'', b'')),
+                   mock.patch.object(self.svc, 'has_network', lambda: True)]   # P248: the PC has a network
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -422,6 +423,7 @@ class Signed(unittest.TestCase):
                   'https://vpn.example.com/thinclient/settings/enrol.json.sig': sig}
         with mock.patch.object(svc, 'mounted', lambda folder: folder == vault), \
                 mock.patch.object(svc, 'open_vault', lambda: None), \
+                mock.patch.object(svc, 'has_network', lambda: True), \
                 mock.patch.object(svc, 'fetch', lambda url, limit: served[url]):
             svc.enrol('vpn.example.com', tcenrol.code_for(self.key_a))
             with self.assertRaises(tcenrol.EnrolError) as caught:   # one company per device
@@ -476,6 +478,114 @@ class Signed(unittest.TestCase):
             self.assertEqual(sign_settings.main(['--profile', path, '--key', 'company B settings (test)',
                                                  '--out', out_b]), 3)
         self.assertFalse(Path(out_b, 'enrol.json').exists())
+
+
+class NoNetwork(unittest.TestCase):
+    """P248 (owner, 14 December 2026): an old PC whose USB Wi-Fi had no driver showed "The server could not be reached.
+    Check the network and the address. (URLError)". The page now checks for a network before it asks the server, says
+    "No network" plainly, offers the Wi-Fi page when there is a card to use, and names an adapter without a driver."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.build = os.path.join(self.tmp, 'build.json')
+        Path(self.build).write_text('{"universal": true, "wifi": true}', encoding='utf-8')
+        os.makedirs(os.path.join(self.tmp, 'run'))
+        self.svc = load_script('thinclient-enrol', {
+            'THINCLIENT_ROOT': self.tmp, 'THINCLIENT_RUN': os.path.join(self.tmp, 'run'),
+            'THINCLIENT_VAULT': os.path.join(self.tmp, 'vault'), 'THINCLIENT_DATA': os.path.join(self.tmp, 'data'),
+            'THINCLIENT_BUILD_INFO': self.build})
+        self.net = self.svc.tcnet
+
+    def state(self, online=False, wifi=(), usb=(), pci=False):
+        with mock.patch.object(self.net, 'default_route', return_value=online), \
+                mock.patch.object(self.net, 'wifi_devices', return_value=list(wifi)), \
+                mock.patch.object(self.net, 'usb_wifi_without_driver', return_value=list(usb)), \
+                mock.patch.object(self.net, 'pci_wifi_without_driver', return_value=pci):
+            return self.svc.network()
+
+    def test_online_says_nothing(self):
+        self.assertEqual(self.state(online=True), {'online': True, 'state': 'online', 'text': '', 'wifi_page': ''})
+
+    def test_a_wifi_card_gets_the_wifi_page(self):
+        got = self.state(wifi=['wlan0'])
+        self.assertEqual(got['text'], 'No network. Connect a network cable, or choose a Wi-Fi network.')
+        self.assertEqual(got['wifi_page'], 'http://127.0.0.1:8766/')
+
+    def test_an_image_without_wifi_offers_no_wifi_page(self):
+        Path(self.build).write_text('{"universal": true, "wifi": false}', encoding='utf-8')
+        got = self.state(wifi=['wlan0'])
+        self.assertEqual((got['state'], got['wifi_page']), ('wifi-off', ''))
+        self.assertIn('built without Wi-Fi', got['text'])
+
+    def test_an_adapter_without_a_driver_is_named_with_its_usb_id(self):
+        got = self.state(usb=[('0bda:1a2b', 'driver-cd')])
+        self.assertEqual(got['wifi_page'], '')
+        self.assertIn('No network. Connect a network cable.', got['text'])
+        self.assertIn('A USB Wi-Fi adapter was found but has no working driver: 0bda:1a2b', got['text'])
+        self.assertIn('no driver in this system', self.state(pci=True)['text'])
+
+    def test_no_wifi_card_says_so(self):
+        got = self.state()
+        self.assertEqual(got['text'], 'No network. Connect a network cable. This PC has no Wi-Fi card.')
+        self.assertEqual(got['wifi_page'], '')
+
+    def test_the_server_is_not_asked_without_a_network(self):
+        code = tcenrol.code_for(KEYRING)
+        with mock.patch.object(self.svc, 'has_network', return_value=False), \
+                mock.patch.object(self.svc, 'mounted', return_value=False), \
+                mock.patch.object(self.svc, 'fetch') as fetch, self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.enrol('vpn.example.com', code)
+        self.assertEqual(caught.exception.code, 'no-network')
+        self.assertNotIn('could not be reached', str(caught.exception))
+        fetch.assert_not_called()
+
+    def test_with_a_network_a_server_that_does_not_answer_is_still_unreachable(self):
+        import urllib.error
+        code = tcenrol.code_for(KEYRING)
+        with mock.patch.object(self.svc, 'has_network', return_value=True), \
+                mock.patch.object(self.svc, 'mounted', return_value=False), \
+                mock.patch('urllib.request.OpenerDirector.open', side_effect=urllib.error.URLError('down')), \
+                self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.enrol('vpn.example.com', code)
+        self.assertEqual(caught.exception.code, 'unreachable')
+        self.assertIn('URLError', str(caught.exception))
+
+    def test_the_page_asks_for_the_network_and_shows_the_wifi_button(self):
+        self.assertIn("fetch('/network')", self.svc.PAGE)
+        self.assertIn('Choose a Wi-Fi network', self.svc.PAGE)
+        self.assertIn("if(!(await net())){say('');return}", self.svc.PAGE)
+
+    def test_the_page_answers_no_network_with_what_to_do(self):
+        import http.client
+        import threading
+        server = self.svc.ThreadingHTTPServer(('127.0.0.1', 0), self.svc.Page)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        own = f'127.0.0.1:{port}'
+
+        def ask(method, path, body=None):
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            conn.request(method, path, body, {'Host': own, 'Content-Type': 'application/json'})
+            answer = conn.getresponse()
+            data = json.loads(answer.read() or b'{}')
+            conn.close()
+            return answer.status, data
+        body = json.dumps({'server': 'vpn.example.com', 'code': tcenrol.code_for(KEYRING)}).encode()
+        with mock.patch.object(self.svc, 'PORT', port), \
+                mock.patch.object(self.svc, 'has_network', return_value=False), \
+                mock.patch.object(self.svc, 'mounted', return_value=False), \
+                mock.patch.object(self.net, 'wifi_devices', return_value=['wlan0']), \
+                mock.patch.object(self.svc, 'fetch') as fetch:
+            status, data = ask('GET', '/network')
+            self.assertEqual((status, data['online'], data['wifi_page']), (200, False, 'http://127.0.0.1:8766/'))
+            status, data = ask('POST', '/enrol', body)
+        self.assertEqual((status, data['refusal']), (400, 'no-network'))
+        self.assertEqual(data['error'], 'No network. Connect a network cable, or choose a Wi-Fi network.')
+        self.assertEqual(data['network']['wifi_page'], 'http://127.0.0.1:8766/')
+        self.assertNotIn('URLError', json.dumps(data))
+        fetch.assert_not_called()
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 import http.client
+import io
 import importlib.machinery
 import importlib.util
 import json
@@ -13,7 +14,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
 sys.path.insert(0, str(MODULE))
+sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
 import thinclient as tc  # noqa: E402
+import tcnet  # noqa: E402
 
 HELPER = MODULE / 'rootfs/usr/local/sbin/thinclient-wifi'
 
@@ -328,6 +331,111 @@ class WifiHelper(unittest.TestCase):
         # and it is that service which writes the file
         self.assertIn("'etc/thinclient/tailnet.json'",
                       (MODULE / 'rootfs/usr/local/lib/thinclient/tcsettings.py').read_text(encoding='utf-8'))
+
+
+def fake_usb(sys_dir, name, usb_id, interfaces=()):
+    """A USB device in a fake /sys: its IDs and its interfaces (modalias, has a driver). sysfs names an interface
+    '1-2:1.0'; tcnet does not read the name (Windows refuses ':' in a folder name)."""
+    device = Path(sys_dir, 'bus/usb/devices', name)
+    device.mkdir(parents=True)
+    vendor, product = usb_id.split(':')
+    (device / 'idVendor').write_text(vendor + '\n', encoding='utf-8')
+    (device / 'idProduct').write_text(product + '\n', encoding='utf-8')
+    for number, (alias, bound) in enumerate(interfaces):
+        folder = device / f'{name}_1.{number}'
+        folder.mkdir()
+        (folder / 'bInterfaceClass').write_text('ff\n', encoding='utf-8')
+        (folder / 'modalias').write_text(alias + '\n', encoding='utf-8')
+        if bound:
+            (folder / 'driver').mkdir()
+
+
+class UsbWifi(unittest.TestCase):
+    """P248 (owner, 14 December 2026): a TP-Link USB Wi-Fi dongle (Realtek 8821CU) on an old PC showed no Wi-Fi page,
+    and the enrolment page said the server could not be reached. On Linux it stays in its "driver CD" mode (0bda:1a2b)
+    unless usb_modeswitch switches it; the kernel's usb-storage ignores that mode on purpose."""
+
+    C820 = 'usb:v0BDApC820d0200dcEFdsc02dp01icFFiscFFipFFin02'
+
+    def setUp(self):
+        self.sys = tempfile.mkdtemp()
+        self.modules = tempfile.mkdtemp()
+        kernel = Path(self.modules, '6.12.0-test')
+        kernel.mkdir()
+        (kernel / 'modules.dep').write_text(
+            'kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821cu.ko.xz: kernel/drivers/net/wireless/realtek/'
+            'rtw88/rtw88_usb.ko.xz\nkernel/drivers/usb/storage/usb-storage.ko.xz:\n'
+            'kernel/drivers/bluetooth/btusb.ko.xz:\n', encoding='utf-8')
+        # the lines the published image's kernel has (20261214-701852f), and a Bluetooth one that must not count
+        (kernel / 'modules.alias').write_text(
+            'alias usb:v0BDApC820d*dc*dsc*dp*icFFiscFFipFFin* rtw88_8821cu\n'
+            'alias usb:v0BDAp1A2Bd*dc*dsc*dp*ic*isc*ip*in* usb_storage\n'
+            'alias usb:v*p*d*dcE0dsc01dp01ic*isc*ip*in* btusb\n', encoding='utf-8')
+        patches = [mock.patch.object(tcnet, 'SYS', self.sys), mock.patch.object(tcnet, 'MODULES', self.modules),
+                   mock.patch.object(tcnet.platform, 'release', return_value='6.12.0-test'),
+                   mock.patch.object(tcnet, 'ROUTES', os.path.join(self.sys, 'route'))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_image_has_usb_modeswitch_with_wifi_and_not_without(self):
+        self.assertIn('usb-modeswitch', tc.packages(profile()))
+        self.assertIn('usb-modeswitch-data', tc.packages(profile()))
+        self.assertNotIn('usb-modeswitch', tc.packages(profile(wifi=False)))
+        self.assertNotIn('usb-modeswitch-data', tc.packages(profile(wifi=False)))
+
+    def test_an_adapter_in_its_driver_cd_mode_is_found(self):
+        fake_usb(self.sys, '1-2', '0bda:1a2b', [('usb:v0BDAp1A2Bd0200dc00dsc00dp00ic08isc06ip50in00', False)])
+        self.assertEqual(tcnet.usb_wifi_without_driver(), [('0bda:1a2b', 'driver-cd')])
+        self.assertEqual(tcnet.usb_text(tcnet.usb_wifi_without_driver()), '0bda:1a2b (still in its driver CD mode)')
+        self.assertEqual(tcnet.wifi_state(), 'wifi-no-driver')
+        self.assertIn('0bda:1a2b, still in its driver CD mode', tcnet.adapters_text())
+
+    def test_an_adapter_whose_wifi_driver_did_not_take_it_is_found(self):
+        fake_usb(self.sys, '1-3', '0bda:c820', [('usb:v0BDApC820d0200dcEFdsc02dp01icE0isc01ip01in00', True),
+                                                (self.C820, False)])
+        self.assertEqual(tcnet.usb_wifi_without_driver(), [('0bda:c820', 'no-driver')])
+
+    def test_a_working_adapter_a_mouse_and_a_bluetooth_dongle_are_not_named(self):
+        fake_usb(self.sys, '1-3', '0bda:c820', [(self.C820, True)])
+        fake_usb(self.sys, '1-4', '046d:c077', [('usb:v046DpC077d7200dc00dsc00dp00ic03isc01ip02in00', True)])
+        fake_usb(self.sys, '1-5', '0a12:0001', [('usb:v0A12p0001d8891dcE0dsc01dp01icE0isc01ip01in00', False)])
+        fake_usb(self.sys, '1-6', '1234:5678', [('usb:v1234p5678d0100dc00dsc00dp00icFFiscFFipFFin00', False)])
+        self.assertEqual(tcnet.usb_wifi_without_driver(), [])
+        self.assertEqual(tcnet.wifi_state(), 'no-wifi')
+
+    def test_online_and_a_card_come_first(self):
+        Path(self.sys, 'route').write_text('Iface\tDestination\tGateway\neth0\t00000000\t0102A8C0\n', encoding='utf-8')
+        self.assertTrue(tcnet.default_route())
+        self.assertEqual(tcnet.wifi_state(), 'online')
+        os.remove(Path(self.sys, 'route'))
+        Path(self.sys, 'class/net/wlan0/wireless').mkdir(parents=True)
+        self.assertEqual(tcnet.wifi_devices(), ['wlan0'])
+        self.assertEqual(tcnet.wifi_state(), 'wifi')
+        self.assertIn('Wi-Fi interface: wlan0', tcnet.adapters_text())
+        self.assertIn('no way out', tcnet.adapters_text())
+
+    def test_the_wifi_page_names_the_adapter_by_its_usb_id(self):
+        fake_usb(self.sys, '1-2', '0bda:1a2b')
+        mod = load(tempfile.mkdtemp())
+        with mock.patch.object(mod, 'unblock', return_value=False):
+            state = mod.card()
+            self.assertEqual(state['reason'], 'usb-no-driver')
+            self.assertIn('A USB Wi-Fi adapter was found but has no working driver: 0bda:1a2b', state['text'])
+            with mock.patch.object(mod, 'WAIT_SECONDS', 0):
+                self.assertEqual(mod.needed(), 0, 'the page shows, so the person reads why')
+
+    def test_the_support_lines_come_from_the_wifi_program_too(self):
+        fake_usb(self.sys, '1-2', '0bda:1a2b')
+        mod = load(tempfile.mkdtemp())
+        with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(mod.main(['thinclient-wifi', 'adapters']), 0)
+        self.assertIn('USB Wi-Fi adapter without a working driver: 0bda:1a2b', out.getvalue())
+
+    def test_the_driver_cd_list_is_debians_wifi_rules(self):
+        # Debian 13's usb-modeswitch-data 20191128-7 switches 0bda:1a2b with StandardEject (read 14 December 2026)
+        self.assertIn('0bda:1a2b', tcnet.DRIVER_CD)
+        self.assertTrue(all(len(k) == 9 and k == k.lower() for k in tcnet.DRIVER_CD))
 
 
 if __name__ == '__main__':

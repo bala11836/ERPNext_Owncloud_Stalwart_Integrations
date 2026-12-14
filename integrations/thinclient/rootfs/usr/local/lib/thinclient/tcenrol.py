@@ -66,6 +66,8 @@ REFUSALS = {
     'bad-logo': 'The company\'s logo does not match its enrolment. It was not used.',
     'enrolled': 'This device already belongs to a company. To move it, erase it first.',
     'no-place': 'This device has nowhere to keep its enrolment.',
+    # P248: checked before the server is asked; the page names the cable, the Wi-Fi page or the adapter without a driver
+    'no-network': 'No network. Connect a network cable, or choose a Wi-Fi network.',
 }
 
 

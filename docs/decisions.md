@@ -4,6 +4,47 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: USB Wi-Fi adapters switched out of their "driver CD" mode, and "No network" said plainly at enrolment (P248, 14 December 2026)
+
+- **Decision:** P248 (owner, 14 December 2026: yes, for the next update).
+  - **Every image with Wi-Fi has `usb-modeswitch` and `usb-modeswitch-data`** (Debian 13's 2.6.1-4 and 20191128-7, in
+    `WIFI_PACKAGES`). Their udev rule switches a USB Wi-Fi adapter out of its "driver CD" mode (Realtek's `0bda:1a2b`)
+    with the standard eject; the adapter then comes back as its Wi-Fi self and its driver takes it.
+  - **The Wi-Fi page names a USB Wi-Fi adapter without a working driver** by its USB ID: "A USB Wi-Fi adapter was found
+    but has no working driver: 0bda:1a2b (still in its driver CD mode)". It counts as an adapter, so the page shows
+    instead of nothing. Found by `tcnet.py`: an adapter still at a driver CD ID of Debian's rule file, or an interface
+    that a Wi-Fi driver of this kernel is made for (`modules.alias`) but that no driver took. The start note
+    (`wifi-start.log`) and a new "Wi-Fi adapters" section of the support report name it too.
+  - **The enrolment page checks for a network before it asks the company's server.** Without one: "No network. Connect
+    a network cable, or choose a Wi-Fi network", with a "Choose a Wi-Fi network" button to the Wi-Fi page when the PC has
+    a Wi-Fi card it can use; with an adapter without a working driver, its USB ID; without a Wi-Fi card, "This PC has no
+    Wi-Fi card". New refusal `no-network`; `unreachable` ("The server could not be reached ... (URLError)") is kept for a
+    server that does not answer while the PC has a network.
+- **Why:** an old office PC (Core 2, BIOS) with a TP-Link Wi-Fi and Bluetooth dongle (Realtek 8821CU, `0bda:c820` on
+  Windows) showed no Wi-Fi page on the Universal Client, and the enrolment page said "The server could not be reached.
+  Check the network and the address. (URLError)". The image had the driver (`rtw88_8821cu`) and its firmware, but no
+  usb_modeswitch. The kernel's usb-storage ignores `0bda:1a2b` on purpose ("otherwise usb_modeswitch may fail to switch
+  the device into Wi-Fi mode"; in 6.12.121, the published image's kernel), so without usb_modeswitch such an adapter
+  stays a disk with no driver, no Wi-Fi card appears, and the pages had nothing to say. Debian 13's
+  usb-modeswitch-data has the rule for `0bda:1a2b` (read 14 December 2026; its file names a D-Link DWA-171 as the
+  target, which only affects usb_modeswitch's own success log). That the owner's dongle enumerates as `0bda:1a2b` on
+  Linux is likely but not yet seen on that PC: the support report's new section will show it.
+- **No extra kernel quirk:** none is needed. The kernel already lets go of the device (it ignores it), and
+  usb_modeswitch talks to it directly.
+- **Choosing a tool:** nothing we run switches the mode. usb-modeswitch is GPL-2.0-or-later (its dispatcher
+  BSD-2-Clause), in Debian main, small (with jimtcl for the dispatcher). Advisories (OSV `Debian:13`, the Debian
+  security tracker), 14 December 2026: none open for usb-modeswitch, usb-modeswitch-data or jimtcl. Alternative on
+  record: our own udev rule that overrides the kernel's usb-storage quirk and ejects the disk, set aside (it undoes the
+  kernel's own choice and needs our own list of IDs).
+- **Not covered:** an adapter for which this system has no driver at all cannot be told from any other USB device; the
+  page then says the PC has no Wi-Fi card, and the support report's USB lines are the way to find it.
+- **Where:** `integrations/thinclient/thinclient.py` (`WIFI_PACKAGES`), `rootfs/usr/local/lib/thinclient/tcnet.py`,
+  `rootfs/usr/local/sbin/thinclient-wifi` (`usb-no-driver`, `adapters`), `thinclient-enrol` (`network`, `GET /network`,
+  `no-network`), `tcenrol.py` (`REFUSALS`), `thinclient-support-report` (`wifi_adapters`); register THINCLIENT-16; open
+  source list (USB_ModeSwitch); tests `tests/test_thinclient_wifi.py` (`UsbWifi`), `tests/test_thinclient_enrol.py`
+  (`NoNetwork`), `tests/test_thinclient_report.py`; guide `docs/guides/thin-clients.md` (section 4 and section 8), SOP
+  `docs/sop/thin-client-enrolment.md` (step 4, "When it goes wrong"). AI-assisted by Claude Code.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

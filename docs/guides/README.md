@@ -47,6 +47,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 |:--|:--|
 | [Drive and work photos](drive-and-work-photos.md) | Drive, and site photos stored from the business system |
 | [Office editor](office-editor.md) | Editing documents, spreadsheets and presentations |
+| [Visible cells (Alt+;)](visible-cells.md) | Selecting, pasting and filling only the visible rows of a filtered spreadsheet |
 | [Documents](documents-dms.md) | The document system and the document worker |
 | [Mail](mail.md) | The mail server, webmail and mail from the business system |
 | [Chat](chat.md) | Chat, its rooms and its alerts |

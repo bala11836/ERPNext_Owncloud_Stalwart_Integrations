@@ -107,6 +107,9 @@ and within seconds of closing (`deployment/config/onlyoffice-local-production-li
 - `integrations/onlyoffice/editor-wopi.original.ejs`: the unmodified page from the pinned image, for review and diff
 - `deployment/stacks/editor-onlyoffice.compose.json`, `deployment/config/onlyoffice-local-production-linux.json`
 - `tests/test_onlyoffice_editor.py`
+- `integrations/onlyoffice/plugins/visiblecells/`: our plugin "Visible cells" (Alt+; and paste or fill into visible
+  rows only, P253), mounted as the editor's plugin folder `sdkjs-plugins/visiblecells`; its own README, and the
+  guide `docs/guides/visible-cells.md`
 - `tools/editor_safety.py`, `integrations/onlyoffice/editor-safety.{service,timer}.example`,
   `integrations/onlyoffice/editor-safety.example.json`, `tests/test_editor_safety.py` (file safety, P61)
 

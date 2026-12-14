@@ -110,6 +110,272 @@ discussion that led to a decision is not repeated here.
   `ids_line`, `note_ids`), `thinclient-stick` (`trial`, `trial_kind`, `good`), `thinclient-support-report`
   (`hardware_ids`); guide `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11); tests
   `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py`.
+
+### Stalwart 1.2.4 and Grafana 13.3.3: security upgrades without waiting (P254, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "no waiting"):** the mail server moves from Stalwart 1.2.3 to `v1.2.4` and
+  Grafana from 13.3.2 to 13.3.3, both pinned by digest, test site first and production the same day.
+- **Why:** Stalwart GHSA-6rmc-9q5j-vxj3 and GHSA-xw2w-jwmw-v6g9 (high, unauthenticated: crafted inbound DMARC and
+  TLS reports exhaust memory or stall SMTP), fixed only in 1.2.4. Grafana CVE-2026-88965 (high, only with sign-up
+  on; ours is off) and CVE-2026-111006 (medium, only with plugin URLs preinstalled; ours are off), fixed in 13.3.3.
+- **Known and left open (not a release blocker: medium and low only):**
+  - Stalwart: GHSA-qwhw-69fg-jr4w, GHSA-whgm-9wf9-v2hh, GHSA-j8q8-7gp2-3fvx, GHSA-38gc-j5wg-226f (medium) and
+    GHSA-9p88-m4rm-chmq, GHSA-595p-p23g-vmww (low) affect 1.2.3 and 1.2.4 alike and are fixed only in 1.3.0
+    (released 14 December). 1.3.0 is a separate step: it removes the directory setting `trustedProvider`, which our
+    set-up sends, adds booking and poll permissions that must be checked against the User role (MAIL-6), and breaks
+    RSVP links in invitations already sent.
+  - Grafana: CVE-2026-89048 (medium, Jaeger data source, no fix yet in 13.2 and later) does not apply: we provision
+    only Prometheus and Loki.
+- **Checked:** release notes (Stalwart 1.2.4: a role-permission step for the Administrator role only, the same route
+  as P163; WebUI 2.2.0, branding, alert channels and the removed calendar templates are not used by us); licences
+  (Stalwart's AGPL-3.0-only text unchanged, its commercial alternative moved to SELv3, which we do not use; Grafana's
+  AGPL-3.0 unchanged); provenance of the Stalwart image (`gh attestation verify`: `ci.yml` at tag `v1.2.4`); same
+  image variant as before (the plain tags).
+- **Where:** `deployment/stacks/mail.compose.json`, `integrations/monitoring/observability/compose.yml`,
+  `deployment/upstream-watch.json`, `erpnext_drive_integrations/portal/components.json`; register MAIL-1, MAIL-6,
+  MONITORING-1. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`, `docs/guides/operations-monitoring-and-alerts.md`; no new manual
+  step: the permission step is the release's own.
+
+### Drive files on the phone: a large file in parts (P244, #225 need 11, 13 December 2026)
+
+- **Decision (P244; the MD's need 11 on #225: everything works fully in the phone app; for the owner's review):** a file of
+  a project's Drive space that is too large to fetch whole (`max_file_mb`), or any file over a weak signal, reaches
+  the phone in parts. The existing `file_links.api.fetch` takes two more arguments, `start` (a byte offset) and
+  `version` (the `version` of `details`), and then answers one part of `part_mb` (shorter at the end) with
+  `X-Part-Start`, `X-Part-SHA256`, `X-File-Size`, `X-File-Version` and `X-File-Checksum` (Drive's own checksums of
+  the whole file). Without `start` it answers the whole file as before. `details` also answers `part_bytes` and
+  `too_large_for_parts`.
+- **Kept as the whole-file download:** every part checks the person's own site folders again (the photo store's
+  rule), the feature switch and the sign-in; the answer is always a download with `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff`; Drive's address and token are in no answer. Drive is asked for exactly that
+  range of that version (`Range`, `If-Match`), so a file changed between parts is refused (`file_changed`) and the
+  app starts again; an answer from Drive that is not exactly the part is never passed on (DRIVE-7e).
+- **New settings (agent defaults, admin, in File Link Settings):** `part_file_mb` 1000 (1 to 10000; only one part
+  passes through the server at a time, so it may be above `max_file_mb`), `part_mb` 4 (1 to 32; about a minute at
+  0.5 Mbit/s), `parts_per_person_hour` 600 (10 to 10000; 2.4 GB a person an hour). Opening a file in parts (a part
+  at `start` 0, or the first part of a file version this hour) also counts against `fetches_per_person_hour`, as a
+  whole fetch does, so a small file in one part never goes around that limit; a resumed download does not count
+  again (second review, 13 December 2026).
+- **Access Log:** the first opening of a file version by a person in an hour, whole or in parts, is written in
+  Frappe's Access Log (deferred insert, as P232); a log that cannot be written fails the call, and the opening is
+  marked only after the row is written, so the next try writes it. Before this the
+  whole-file `fetch` wrote no Access Log.
+- **OWNER-AGENT (safest defaults built, the owner may change them):** the three numbers; one Access Log row per person,
+  file version and hour rather than one per part; a part argument on `fetch` rather than an HTTP `Range` header (an
+  argument is named in the call's contract and plain to test); a PDF preview of office files for the phone (R28) is
+  left for later and not built; `file_links/api.py` is not in the mobile contract's modules (as before), so the
+  fingerprint does not change.
+- **Alternatives:** a new call beside `fetch` (two calls with the same rules); Drive's own ranged download with the
+  app's token (project spaces are not the person's in Drive); a whole-file SHA-256 per part (the server would read
+  the whole file for every part).
+- **Where:** guide `docs/guides/files-and-links.md` ("A large file in parts", the rules, the settings);
+  `erpnext_drive_integrations/file_links/` (`api.fetch`, `inside.fetch_part`, `inside._opened`,
+  `inside_rules.part_args`, `part_end`, `drive_files.part`, `rules.SETTINGS`), File Link Settings, the module
+  README; `docs/upstream-customizations.md` DRIVE-7e; tests `tests/test_chat_files.py` (`InParts`,
+  `DriveAndChatAtTheWire`). AI-assisted by Claude Code.
+
+### Leave from the phone, and paging for one's own check-ins and the team sheet (P237 with P145, #225, 13 December 2026)
+
+Numbered P237 in this pull request; the owner renumbers it if taken.
+
+- **Decision (the developer's server needs 1 to 3 on #225, S-A; ready-made for the owner's agent):**
+  - **Leave:** three calls, `leave_apply`, `leave_cancel` and `my_leave`, on Frappe HR's own Leave Application as the
+    signed-in person (P145's choice: Frappe HR's document under the person's own permissions). They add only what the
+    standard document calls cannot give the phone: the employee is always the caller's own active Employee record,
+    another person's request is refused (`not_yours`) whatever roles the caller holds, a resend never makes two
+    (`request_log.once`, P157; no extra field on Leave Application; the request's content leaves out `made_at` and `clock_offset_s`, so the same request sent at once and again later as a late save is a repeat, not a mismatch), a request kept without signal is a late save
+    (`late_save.stamp`, as `self_correct`), and the admin's `leave_apply` setting is enforced on the server
+    (`leave_apply_off`). A leave approver sent must be one of the person's approvers on record (P174's
+    `approvers_on_record`, never the person; `leave_approver_invalid`); none sent, the Employee's own when it is on record, else none (Frappe HR decides). The request ID's
+    row names the leave it made (`request_log.once` takes the reference as a function of the answer). A name that does
+    not exist and another person's get the same `not_yours`. Withdrawing discards an Open draft (Frappe HR's own way; its `on_discard` sets `Cancelled`; writing `status`
+    would do nothing for an ordinary employee, it is at permission level 1), never deletes; with no approver sent,
+    Frappe HR's own default (the department's first approver when the Employee names none) when it is on record;
+    Frappe HR's own refusals answer `leave_refused` with its sentence and a permission refusal `not_allowed`; `modified` guards against
+    a change meanwhile (`leave_changed`).
+  - **Safest defaults where the owner decides (marked `OWNER-AGENT` in the code):** the person does not cancel an
+    approved or submitted leave (`leave_decided`; the leave approver or HR does, with Frappe HR's Cancel and the key
+    phone); the Desk stays looser on the leave approver (Frappe HR's own check only); asking and withdrawing need no key phone and are not among the send-only token's calls (the open app
+    sends them), as on the web, where a leave request is made on any signed-in device.
+  - **Paging:** `my_attendance` takes `month` (`YYYY-MM`, that month's check-ins, at most 500); `team` uses its
+    `offset` (500 workers a page, ordered by name, then Employee ID, so pages never overlap) and answers `offset` and
+    `next_offset`. Both additive: without the new argument the answer is as before.
+- **Why:** the MD's rule for the app (13 December 2026): nothing may need the web because of a missing call or a size
+  limit. Leave was the one daily HR job the app could not do; check-ins older than the newest 100 and workers past 500
+  could not be reached.
+- **Where:** `custom_hr/leave.py`, `custom_hr/api.py` (`leave_apply`, `leave_cancel`, `my_leave`, `my_attendance`,
+  `team`), `custom_hr/API.md` ("The person's own leave", `my_attendance`, `team`), the custom_hr README,
+  `docs/guides/phone-app.md`, register entry HRMS-8; tests in `tests/test_custom_hr_leave.py`; the contract
+  fingerprint renewed. AI-assisted by Claude Code.
+- **Owner, 14 December 2026 (#359):** "Approvers on the computer screens: yes, people pick only their approvers on
+  record on the computer screens too; a separate item later, does not hold this PR." So the Desk's looser approver
+  choice above is temporary: the same rule comes to the computer screens as its own item.
+- **To check on the test ERP:** an Employee with no approver or HR role withdraws an Open request (`discard` with
+  level-0 write only) and it shows `Cancelled`; Frappe HR v16's `on_discard` sets `Cancelled` (else the call answers
+  `leave_refused`); a withdrawal racing the approver's submit is refused (the record is read locked); with no approver
+  sent, a person whose approvers are on the department gets the department's first.
+
+### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind an owner switch (P243, batch S-D, #225, 13 December 2026)
+
+- **Decision (needs 4 and 5 of our post on #225; the phone app's gap list R17, R18):**
+  - **The photo of a rejected face capture** whose attendance exception is open is streamed by a new GET call
+    `attendance_exception_photo`, built exactly like `face_queue_photo` (S10) and the sign-up photo (P229, P232): on
+    the key phone only (`phone_only`), only to someone who may review that exception (`may_review`: for a rejection the
+    site's project manager, never the people it is about), only while the exception is not closed and the capture is
+    rejected (`not_allowed`), `no_photo` once the capture's copy is gone (the face queue's retention), `no-store`,
+    `nosniff`, inline, never a file address; counted under the face queue's admin setting `queue_photo_per_hour`
+    (Frappe counts this call apart); every view in the Access Log through Frappe's deferred insert (`make_access_log`
+    as the viewer, in the request, as P232): a failure to queue it means no photo; a view can be missing if the server
+    or Redis's cache stops before the flush. A rejected entry's photo stays with `entry_photo`. It has no
+    `face_approve_on_phone` gate: with that setting at no, a project manager does not see a waiting capture's photo
+    but does once it is rejected and has an exception; the reviewer is the same and every view is logged.
+  - **HR records the worked day from the phone** with `attendance_exception_record_day`, a signed decision
+    (`approve`, key phone, `revision`, `request_id`, reason, Activity Log): a new HR Attendance (Present or Half Day)
+    inserted and submitted as the signed-in person, so Frappe HR's own permissions and Attendance rules and our
+    `guards.validate_attendance` (the site's HR Exec or the HR Head while the rejection's exception is open, never a
+    project manager or the people it is about) decide; or a record HR already made, linked. The link follows the
+    review's rules (`checked_correction`), only a submitted Attendance; the exception's state stays for the project
+    manager's review. The exception is re-read under its lock and the employee is locked before the insert, with a
+    locking check for an Attendance of that day that is not cancelled (`attendance_exists`, with its name, so the app
+    can offer to link it), as the approval path does. `attendance_exception_detail` answers `can_record_day`.
+    A rejected face capture's exception is refused: its worker is only the server's suggestion, and no field records
+    that HR confirmed it (OWNER-AGENT: how a confirmed worker is recorded is the owner's).
+  - **Behind an owner-only switch, off:** the owner decided on 1 December 2026 that HR records the day in its own
+    Attendance screen and nothing in the exception code creates attendance. So the new call works only while the
+    owner-only setting `exception_record_day_on_phone` (Phone App Settings, yes or no, **no** by default) is yes; while no
+    it is refused `record_day_off` and everything is as before. OWNER-AGENT: turning it on, the statuses allowed
+    (Present, Half Day) and linking only submitted records are the owner's.
+  - **Not built: closing team entries still "Returned" from before 1 December** (need 6, R9). The entry has no
+    closed or expired state (Draft, Submitted, Returned, Approved, Pending Verification, Verified, Rejected), and the
+    owner's code keeps a returned entry correctable on purpose (`domain.may_correct`: "one returned before is still
+    corrected here, so nothing old breaks"). Setting them to Rejected would be a decision nobody made (and a
+    rejection opens an exception); deleting loses evidence. OWNER-AGENT: the owner chooses (a) leave them (the app
+    shows them as closed by HR), (b) a patch that sets them Rejected with a remark and no exception, or (c) a new
+    state.
+- **The owner's answer (14 December 2026, "yes, go to all, as recommended"):** the switch is merged **off**
+  (`exception_record_day_on_phone` no by default, owner-only); the 1 December rule stands until the owner switches it
+  on. A rejected face capture's exception stays refused (`not_allowed`) until the owner decides how "worker confirmed
+  by HR" is recorded. Number P243.
+- **Why:** everything in the phone app (MD's rule); the photo is the evidence a reviewer needs and is already kept
+  for the retention days; recording the day by HR's own Attendance rules as the signed-in person adds no new right,
+  and the switch keeps the owner's 1 December decision in force until the owner changes it.
+- **Where:** [field attendance](guides/field-attendance.md) (exceptions); [device and presence](guides/device-and-presence.md)
+  (signed decisions); the SOP [attendance exception review](sop/attendance-exception-review.md); `erpnext_drive_integrations/custom_hr/attendance_exception.py` (`capture_photo`, `record_day`,
+  `may_record_day`), `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype, API.md and the
+  module README; tests `tests/test_custom_hr_exception.py`, `tests/test_presence_gates.py`,
+  `tests/test_custom_hr_app_settings.py`. AI-assisted by Claude Code.
+
+### Phones join the private network with a single-use key from a narrow key service; built ahead, merged off (P241, #225, 14 December 2026)
+
+- **Decision (owner, 14 December 2026, on #360: "yes, go to all, as recommended"):** the server side the phone app's
+  private-network node needs is built ahead and merged **off**; the owner decides the switch-on date later. The key
+  phone's app asks `pn_join` (custom_hr API) once after sign-in and unlock; it answers a single-use, ephemeral join key
+  tagged `tag:phone`, valid for `private_network_key_minutes` (owner, default 10, 1 to 60) and never past the phone
+  sign-in's end, with the control server's address and this server's private address. Later starts reuse the node
+  kept on the phone and need no key. Built ahead from the app's developer's proposal (MD's direction of 13 December
+  2026, on #225 3a to 3h and B71).
+- **Who makes the keys (owner, 14 December 2026): only a narrow key service on the Headscale host, as P234 does for
+  thin clients; never the ERP with the full Headscale admin key.** Built: `pn_join` asks P234's approval service
+  (`cloud_thinclient_approval`, `thinclient_approval.Service.phone_key`); without that service configured, `ready()`
+  is false and `pn_join` answers `private_network_off`, so the switch plus a site config can never start minting with
+  the admin key. The service's two phone calls are not built yet (switch-on item 1); until then it refuses and the
+  phone is told `control_unavailable`. The Devices page's one-time key refuses `tag:phone` (a key made by hand would
+  have no key-id record, so its node would name nobody and never be removed).
+- **What phones reach (owner, 14 December 2026): the ERP only, no other server.** `policy.hujson` lets `tag:phone`
+  reach only `tag:erp:443` (only the ERP's node carries `tag:erp`), and `phones.server_address` is held to port 443.
+- **Off until all are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; sent in
+  `bootstrap`'s `settings`, as yes only while phones can join), the phones' values in the site config,
+  `cloud_private_network.phones` (`control_url`, `server_address`: server details, absent by default), and the key
+  service. A wrong `phones` value only switches phones off; the Devices page keeps working.
+- **Who:** only the key phone's own app sign-in (`phone_only`), with the phone key's signature over the request as for
+  a decision (P217: a stolen sign-in token alone gets no key), a readable enrolled key, a key not suspended, and a
+  person with one of `private_network_roles` when it names roles (admin, default empty: every person with the app on
+  their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48), counted
+  in an atomic per-person, per-day counter in the cache (every ask counts, so calls at once cannot pass the limit
+  together), and recorded before the key is made (no record, no key). A key returned without its id is expired and
+  refused, and so is a key after any other error before it is returned. The signature counts strictly once
+  (`strict`, a narrow addition to P217's check): a join key is never kept for a repeat answer.
+- **What is kept:** the key is returned once and never stored or logged (a log line names only a status code); its id
+  goes into the Activity Log with the person (`private-network: phone key <id>`), so the Devices list (P196) names
+  the person each phone node belongs to.
+- **Removal (3d, built):** a job deletes a person's phone nodes when all their sessions end (a key suspension, an
+  away-today incident, the admin's block), when the user is disabled or the Employee leaves, and at a new phone key;
+  it runs wherever the Devices page's settings are valid, so nodes go also after phones were switched off, and a
+  delete that fails does not stop the others (the failed ones are logged). Not at the kill switch: it is pressed on
+  the key phone, the only phone with a node. An admin removes a lost phone's node in Devices, and the leavers' SOP
+  checks that no phone node names the person.
+- **Switch-on list (all before the switch goes on; the guide's section 8 has the details):** 1. the narrow key
+  service's side (its `/phone-key`, `/phone-key-expire` and removal by key id still to build, and it caps or expires keys the ERP never acknowledged, such as one made when the ERP
+  timed out; its address is the private network's (tunnel) address or https, so the join key and the service's token
+  never cross a plain local network in clear);
+  2. the key id to person record as a small system-only doctype outside the log clean-up (key id unique, user,
+  created, the key's `createdAt`); 3. a daily sweep of `tag:phone` nodes without a live phone sign-in, with an alert,
+  so removal never fails open; 4. never the key in a log line, and any error between making and returning it expires
+  it (built; checked on the test site); 5. phones reach only the ERP's 443 (built in `policy.hujson` and
+  `server_address`; at switch-on only the ERP's node gets `tag:erp`); 6. Headscale 0.29.8 field checks (`preAuthKey.id` in the answer and on nodes, the expire
+  body, no key in error text); 7. the rest (3a, 3b, 3d, 3e, 3f, 3g, PN-4, B71), marked `OWNER-AGENT` in the code.
+- **Where:** guide [private network](guides/private-network.md), section 8 "Phones join"; SOPs
+  `docs/sop/lost-phone-end-all-sessions.md` and `docs/sop/leaver-offboarding.md`; `custom_hr/API.md` (`pn_join`);
+  `erpnext_drive_integrations/private_network/` (README, `phone.py`); settings in `custom_hr/app_settings.py`;
+  tests `tests/test_private_network.py`, `tests/test_send_token.py`. AI-assisted by Claude Code.
+
+### The admin's jobs from the key phone: people and roles, settings, site setup (P242, needs 8, 9, 10 on #225, 13 and 14 December 2026)
+
+- **Why:** every admin job must be possible from the admin's phone too (MD, 8 December 2026); the app's admin
+  screens had only a "do it on a computer" note for people, settings and sites.
+- **Decision:**
+  - People: `admin_users` (read), `admin_role_set` (one role, add or remove) and `admin_user_enable` (off or on;
+    off ends the person's sessions here). Roles only from a new owner-only setting `phone_admin_roles` (Phone App
+    Settings; default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User;
+    HR Manager and System Manager only if the owner adds them; Administrator, Guest, All and Desk User never; disabled roles
+    never; desk users only). Never one's own account, never Administrator or Guest, an owner's account only by the
+    owner; names matched as stored, in any case. Never the last admin (`last_admin`), counted as `person_block` does
+    (another enabled admin with an enrolled phone key) and read with locks, so two admins switching each other off at
+    once are taken in turn; Administrator stays the fallback on the server. An account whose role profile undoes the
+    change is refused (`role_profile`), not reported done. Switching an account off ends its sessions here but not
+    its sign-in service account (mail and files still work); `person_block` cuts a person off completely.
+  - Settings: `admin_settings` (read every documented key of seven pages: app, face, signup, approvals, exceptions,
+    crash, notifications) and `admin_setting_set` (one key). The page's own `validate` decides, as on the Desk; a
+    security key is refused `owner_only` first, by name, for anyone but the owner; on the phone also who reviews and
+    when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`) until the owner decides otherwise.
+    Tables and integration pages stay on the Desk.
+  - Site setup: `save_site` and `create_shifts` take the key phone's path when called from it. `setup_options` is a
+    read and works the same. A change from the phone carries the site's `modified` as read (refused `stale_decision`
+    when it changed since, also when another save lands at the same moment). **The computer's path changed too**
+    (both write through `admin_phone.write_site`): it checks `modified` when sent, no longer forces the site back on
+    (the site keeps its `enabled` unless sent), honours each member's `enabled`, and reads a yes/no as `true`/`1`/
+    `"yes"` or `false`/`0`/`"no"` (anything else `action_invalid`). Harmless in practice: the web page only creates
+    sites.
+  - Settings changes carry `before` (the value as read), compared under a row lock; a change made since is
+    `stale_decision`. The three reviewer keys owner-only on the phone (`PHONE_OWNER_ONLY`) are a phone-only rule: the
+    admin still changes them on the Desk.
+  - Switching an account back on that holds a role outside `phone_admin_roles` (System Manager, at least) is the
+    owner's only (`owner_only`, owner's review of P242). Account saves refused by a rule answer `account_rule` with the
+    system's sentence; a save or lock at the same moment `stale_decision`. Switching off makes the person's phone wipe
+    its faces and unsent work (DA-1, `account_disabled`); `person_block` wipes nothing.
+  - After every account save the roles outside the list are counted again: a role profile that filled in System
+    Manager (or another role the admin may not give) is refused `owner_only` and rolled back. `account_rule` carries
+    the system's sentence without HTML.
+  - Every change: the admin (System Manager) on the key phone, after the day's check-in, signed by the phone key
+    (`presence.guard('approve')`), a reason, once per request ID and one Activity Log row (`admin-phone: ...`), as
+    `person_block` and the receivers (MD-2). Contract fingerprint renewed; additive, no minimum raised.
+- **The owner's answers (14 December 2026, "yes, go to all, as recommended"):**
+  - An admin may block an owner's account (`person_block` as before), and every owner gets an immediate notice: an
+    ERP notification (a push to the phone, no names) and a mail (`admin_tools._tell_owners_blocked`, through
+    `app_settings.tell_owners`). When no owner could be told, a critical admin alert and "owners not told" in the
+    Activity Log row. Also in the guide's block section and the SOP `docs/sop/block-a-person-now.md`.
+  - "Switch off" turns off ERP access only, not the person's sign-in: the app calls it "ERP access off" and points to
+    Block for a full cut-off.
+  - The HR Head (HR Manager) does not manage people from the phone (`admin_phone.MAY` stays System Manager), and HR
+    Manager is not in the default of `phone_admin_roles`.
+  - `apple_pay_limit` and `face_approve_on_phone` become owner-only settings, as a separate item later; not here.
+- **Still to confirm on the test site:** `access.is_owner()` reads the sign-in registry by the cookie session, so on
+  the app's token it may answer false (the owner cannot change owner-only keys from the phone; it fails closed).
+- **Where:** guide `docs/guides/device-and-presence.md` (the admin's phone: people, settings and site setup);
+  `custom_hr/admin_phone.py`, `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype,
+  `custom_hr/contract.py`, API.md, the module README; tests `tests/test_admin_phone_jobs.py`,
+  `tests/test_presence_gates.py`, `tests/test_admin_phone_tools.py`; SOP `docs/sop/block-a-person-now.md`.
   AI-assisted by Claude Code.
 
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
@@ -8323,7 +8589,8 @@ check themselves in keep their existing workflows.
   per use):**
   - every verify, approve and pay from the key phone's app carries `X-Signed-Decision`, kind `decision`, over the
     person, the call, the request ID, the body's SHA-256 and the time, used once within `decision_signature_seconds`
-    (120, owner only, 30 to 600); `decision_signature` = no only on a test site (O1); **the owner's answers (11
+    (120, owner only, 30 to 600); `decision_signature` = no only on a test site (O1; **replaced 14 December 2026** by the
+    owner's exception below, "Phone-key signatures off on production until the app that signs ships"); **the owner's answers (11
     December 2026 on #225):** O2, an Apple-exception sign-in's verify, approve or pay may go unsigned only while the
     owner's `apple_signin_approvals` is on, each recorded for the owner's daily summary as before (no setting of its
     own; `decision_apple_unsigned` is gone); O3, web pages on the phone stay refused (`decision_web_view_unsigned` =
@@ -9707,3 +9974,65 @@ check themselves in keep their existing workflows.
   `thinclient-power.service`, `customize.sh`, `thinclient.py`; tests `tests/test_thinclient_power.py`,
   `tests/test_thinclient_personal.py`, `tests/test_thinclient_sway.py`; guide `docs/guides/thin-clients.md` (section 9).
   AI-assisted by Claude Code.
+
+### Phone-key signatures off on production until the app that signs ships (P217, the owner's exception, 14 December 2026)
+
+- **Owner (14 December 2026):** asked "release the ERP side today with S10's signature check off until the app is
+  out?", answered "ok". Recorded in the private records as the owner's exception.
+- **Why:** the thin clients got P231 (the Web window below the Desk bar) on 13 December without its Desk side, which is
+  on main together with S10 (P217). S10 refuses every verify, approve and pay that does not carry the phone key's
+  signature, and the phone app that signs them is not released yet; releasing main as it was would stop every phone
+  approval.
+- **Decision (replaces O1, "`decision_signature` = no only on a test site", 10 December 2026, for the time of the
+  exception):**
+  - the owner may switch `decision_signature` to no on any site, production included; it stays an owner-only security
+    setting (an admin can neither switch it off nor back on), every change is a numbered settings version and in the
+    page's version history, and a no written around the page (a script, a database write) is not obeyed (held at the
+    newest version and alerted hourly as before);
+  - while it is no, the admin alert inbox shows a standing notice, "Phone-key signatures are switched off" (key
+    `decision-signature-off`, warning): raised at once when the owner saves no, kept by the hourly settings check, and
+    closed when it is yes again;
+  - while it is no, phone decisions are proven by the session only, as on production before S10: no weaker than
+    production before this release. The refusal `test_site_only` is retired;
+  - **correction:** the owner switches it back to yes in the release that ships the app that signs, and the
+    production allowance is removed then (O1 or a stricter rule comes back).
+- **Alternatives:** release the Desk side of P231 alone without S10 (a separate branch off the released revision: more
+  to test and a second line of code to carry); keep the Web sites out of the thin clients' settings until the app ships
+  (the thin clients' Web app would wait for days).
+- **Where:** `custom_hr/app_settings.py` (`validate`, `signature_notice`, `check_settings`), `custom_hr/presence.py`
+  (`signed_decisions_on`), `custom_hr/doctype/phone_app_settings/` (the field's description, the notice at save);
+  tests `tests/test_custom_hr_app_settings.py`, `tests/test_custom_hr_app_settings_site.py` (`SignatureException`),
+  `tests/test_presence_gates.py`; guide `docs/guides/device-and-presence.md`, `custom_hr/README.md`, `custom_hr/API.md`.
+  AI-assisted by Claude Code.
+
+### Spreadsheets: Alt+; selects the visible cells, paste and fill go only into visible rows (P253, 14 December 2026)
+
+- **Owner (14 December 2026):** "i need the same key combination like how microsoft works. Alt+;", "its a deal
+  breaker"; "yes, build it = build it fast". And: "when you succeed, share it on onlyoffice git".
+- **Why:** with an AutoFilter on, ONLYOFFICE's paste writes into the hidden rows too, so pasted figures land on rows
+  nobody sees (a payments list, for example). ONLYOFFICE has no "select visible cells only"; the requests on its forum
+  are open. Checked on our pinned 10.0.0 build 169 (14 December 2026, a separate copy of the pinned image with
+  made-up data): copy, Delete, Ctrl+D and the fill handle already skip rows hidden by a filter, and copy of a
+  selection of several areas copies only those areas; paste does not skip them, neither into one cell nor into a
+  selection of several areas (it repeats the block at every area).
+- **Decision:**
+  - **Our own ONLYOFFICE plugin "Visible cells"** (`integrations/onlyoffice/plugins/visiblecells`), started with
+    every spreadsheet. **Alt+;**, Excel's key, selects the visible cells of the selection (hidden rows and columns
+    left out, whole columns limited to the used rows). On such a selection, **Ctrl+V** pastes the clipboard's rows
+    into the visible rows one after another (one copied row goes into every visible row) and **Ctrl+D** copies the
+    first visible row into the others with relative references adjusted. Each is one undo step. Copy and Delete stay
+    ONLYOFFICE's own, which already act on the visible cells.
+  - **The cell menu** has the same three actions, with a small paste window, for use without the keyboard and where
+    the plugin cannot see the keys (installed from the marketplace, another origin).
+  - **Installed with the editor stack:** mounted read-only as `sdkjs-plugins/visiblecells` (mount
+    `editor_onlyoffice_3`); ONLYOFFICE lists the folder by itself, nothing of its own is changed. Register entry
+    OFFICE-9 lists the two undocumented things it relies on (making a selection of several areas; the editor's keys),
+    re-checked at every editor upgrade with the guide's checklist.
+  - **Offered upstream** to ONLYOFFICE's plugin marketplace as a general plugin (no names or hosts of ours).
+- **Alternatives:** a change in our start page `editor-wopi.ejs` (set aside: a plugin is the supported way to add
+  commands, can be offered upstream and switched off per person); a patch of ONLYOFFICE's paste code like OFFICE-8
+  (set aside: minified code, changes with every build); waiting for upstream (the owner called it a deal breaker).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/` (README), `deployment/stacks/editor-onlyoffice.compose.json`,
+  `deployment/stacks/mounts.json`, `tools/runtime_mounts.py`, `tools/prepare_runtime.py`; register OFFICE-9; tests
+  `tests/test_onlyoffice_visiblecells.py`, `tests/onlyoffice_visiblecells.test.js`; guide `docs/guides/visible-cells.md`
+  (linked from `docs/guides/office-editor.md`). AI-assisted by Claude Code.

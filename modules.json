@@ -283,6 +283,7 @@
         "tests/test_test_account_domain.py",
         "tests/test_custom_hr_no_location.py",
         "tests/test_work_from_home.py",
+        "tests/test_custom_hr_leave.py",
         "tools/load_test_field.py",
         "tools/fetch_face_addon.py",
         "tests/attestation/**",
@@ -290,6 +291,7 @@
         "tests/test_kill_switch.py",
         "tests/test_send_token.py",
         "tests/test_admin_phone_tools.py",
+        "tests/test_admin_phone_jobs.py",
         "tests/test_phone_requests.py",
         "tests/test_phone_request_panel.py",
         "tests/test_presence_gates.py",
@@ -336,9 +338,11 @@
         "tests/test_kill_switch.py",
         "tests/test_send_token.py",
         "tests/test_admin_phone_tools.py",
+        "tests/test_admin_phone_jobs.py",
         "tests/test_phone_requests.py",
         "tests/test_presence_gates.py",
         "tests/test_work_from_home.py",
+        "tests/test_custom_hr_leave.py",
         "tests/test_site_boundary.py", "tests/test_site_boundary_walk.py", "tests/test_site_zones.py", "tests/test_app_grants.py"
       ],
       "upstream": [
@@ -1219,7 +1223,7 @@
     {
       "id": "onlyoffice-editor",
       "title": "ONLYOFFICE editor customisation",
-      "summary": "ONLYOFFICE Docs as the Drive editor via WOPI: pinned stack and configuration, space-saving start page and automatic private sheet views.",
+      "summary": "ONLYOFFICE Docs as the Drive editor via WOPI: pinned stack and configuration, space-saving start page, automatic private sheet views and the \"Visible cells\" plugin (Alt+;).",
       "readme": "integrations/onlyoffice/README.md",
       "paths": [
         "integrations/onlyoffice/**",
@@ -1234,7 +1238,9 @@
         "tools/onlyoffice_filter_check.py",
         "tests/test_onlyoffice_sdk_correction.py",
         "tests/test_onlyoffice_filter_check.py",
-        "tests/fixtures/onlyoffice/**"
+        "tests/fixtures/onlyoffice/**",
+        "tests/test_onlyoffice_visiblecells.py",
+        "tests/onlyoffice_visiblecells.test.js"
       ],
       "tests": [
         "tests/test_onlyoffice_editor.py",
@@ -1243,7 +1249,8 @@
         "tests/test_editor_safety.py",
         "tests/test_refresh_editor_original.py",
         "tests/test_onlyoffice_filter_check.py",
-        "tests/test_onlyoffice_sdk_correction.py"
+        "tests/test_onlyoffice_sdk_correction.py",
+        "tests/test_onlyoffice_visiblecells.py"
       ],
       "depends_on": [
         "deployment"

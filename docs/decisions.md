@@ -18,7 +18,10 @@ discussion that led to a decision is not repeated here.
   (`cloud_thinclient_approval`, `thinclient_approval.Service.phone_key`). Without that service configured, `ready()`
   is false and `pn_join` answers `private_network_off`, so the owner's switch plus a site config can never start
   minting with the admin key. The service's two phone calls are not built yet (switch-on item 1); until then it
-  refuses and the phone is told `control_unavailable`.
+  refuses and the phone is told `control_unavailable`. This builds the recommended answer to 3c in code; 3c stays
+  the owner's choice, and if the owner chooses the ERP with the admin key instead, ERP-side key making must be added
+  back. The Devices page's one-time key refuses `tag:phone` (a key made by hand would have no key-id record, so its
+  node would name nobody and never be removed).
 - **Off until all are set:** the Phone App Settings switch `private_network` (B71, owner only, default no; sent in
   `bootstrap`'s `settings`, as yes only while phones can join), the phones' values in the site config,
   `cloud_private_network.phones` (`control_url`, `server_address`: server details, absent by default), and the key
@@ -41,7 +44,10 @@ discussion that led to a decision is not repeated here.
   the key phone, the only phone with a node. An admin removes a lost phone's node in Devices, and the leavers' SOP
   checks that no phone node names the person.
 - **Switch-on list (all before the switch goes on; the guide's section 8 has the details):** 1. who makes the keys
-  (3c; recommended: the narrow service, its `/phone-key`, `/phone-key-expire` and removal by key id still to build);
+  (3c; recommended and built on the ERP's side: the narrow service, its `/phone-key`, `/phone-key-expire` and removal
+  by key id still to build, and it caps or expires keys the ERP never acknowledged, such as one made when the ERP
+  timed out; its address is the private network's (tunnel) address or https, so the join key and the service's token
+  never cross a plain local network in clear);
   2. the key id to person record as a small system-only doctype outside the log clean-up (key id unique, user,
   created, the key's `createdAt`); 3. a daily sweep of `tag:phone` nodes without a live phone sign-in, with an alert,
   so removal never fails open; 4. never the key in a log line, and any error between making and returning it expires

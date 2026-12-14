@@ -238,13 +238,19 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
 (`custom_hr/API.md`, `pn_join`).
 
 **Switch-on list (all before the switch goes on; the owner's answers are marked `OWNER-AGENT` in the code).**
-1. **3c, who makes the keys (the owner decides; recommended: the narrow service).** Built so that only the narrow
+1. **3c, who makes the keys (the owner decides; recommended: the narrow service).** This recommended answer is built
+   in code; if the owner chooses the ERP with the admin key instead, ERP-side key making must be added back. Built so
+   that only the narrow
    service next to the control server makes a phone's key, as P234 does for thin clients
    (`integrations/headscale/thinclient_approval.py`: its own secret, the ERP's addresses only, a daily ceiling); the
    ERP never uses the control server's admin key for it. To build in that service: `POST /phone-key`
    (`{"tag": "tag:phone", "seconds": n, "ephemeral": true}`: a single-use key, only `tag:phone`, at most 60 minutes,
    answering `{"ok": true, "key": ..., "id": ...}`), `POST /phone-key-expire` (`{"id": ...}`), and node removal by key
-   id (today `remove_nodes_job` still lists and deletes with the Devices page's settings).
+   id (today `remove_nodes_job` still lists and deletes with the Devices page's settings). The service caps or expires
+   keys the ERP never acknowledged (the ERP timed out after the service made a key). The service's address in
+   `cloud_thinclient_approval.url` is its private-network (tunnel) address or https, never plain http across a local
+   network: the join key and the service's token must not cross it in clear. The Devices page's one-time key refuses
+   `tag:phone` (a key made by hand would have no key-id record and its node would never be removed).
 2. **The key id to person record.** Today the Activity Log row (`private-network: phone key <id>`). Frappe's log
    clean-up deletes Activity Log rows after their retention (90 days by default; confirm on the site), anyone who may
    insert Activity Log rows can link a key id to another person, and Headscale's key ids restart if its database is

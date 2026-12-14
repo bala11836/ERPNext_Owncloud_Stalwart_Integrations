@@ -170,6 +170,10 @@ def one_time_key(tag, hours, confirm):
     presence.guard('approve')
     if tag not in settings['tags']:
         frappe.throw('This tag is not offered here.')
+    if tag == rules.PHONE_TAG:
+        # P241: a phone's key comes only from the app (`pn_join`); one made here would have no key-id record, so its
+        # node would name nobody and never be removed.
+        frappe.throw('A phone joins from its app, not with a key made here.')
     lifetime = rules.key_hours(hours, settings)
     if not lifetime:
         low, high, _ = rules.KEY_HOURS

@@ -431,6 +431,10 @@ class Page(unittest.TestCase):
             api.one_time_key('tag:thinclient', 48, 'tag:thinclient')
         made = api.one_time_key('tag:thinclient', 2, 'tag:thinclient')
         self.assertEqual(made['key'], 'one-time-key-value')
+        api = self.load()  # tag:phone is among the default tags, and still never made by hand (P241)
+        with self.assertRaises(Refused):
+            api.one_time_key('tag:phone', 1, 'tag:phone')
+        self.assertEqual([c for c in self.server.calls if c[1].endswith('preauthkey')], [])
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.logged))
 
     def test_the_page_and_its_menu_entry_exist(self):

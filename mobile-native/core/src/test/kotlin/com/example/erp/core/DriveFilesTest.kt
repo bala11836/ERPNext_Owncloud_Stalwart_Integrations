@@ -78,7 +78,7 @@ class DriveFilesTest {
     @Test
     fun df5TooLargeIsSaidBeforeAndAfterTheFetch() {
         assertTrue(DriveFiles.details(details + ("too_large" to "true"))!!.tooLarge)
-        assertEquals("Too big to open on the phone. Open it on a computer.", DriveFiles.sentence("file_too_large"))
+        assertEquals("Too big to open on the phone. Ask the sender for a smaller copy.", DriveFiles.sentence("file_too_large"))
     }
 
     @Test

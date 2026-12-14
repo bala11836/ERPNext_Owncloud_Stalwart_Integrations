@@ -91,6 +91,8 @@ internal fun DocumentPage(
     server: ServerApprovals, doctype: String, name: String, title: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit,
     maxSide: Int = 4096, metered: () -> Boolean = rememberMetered(),
 ) {
+    // A whole document (lines, amounts, attachments) is never in a screenshot, in any build.
+    KeepOffScreenshots()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var again by remember { mutableIntStateOf(0) }

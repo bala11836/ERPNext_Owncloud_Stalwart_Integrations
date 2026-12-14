@@ -211,7 +211,7 @@ class CallBudgetTest {
                 AppFrame(
                     FrameState(
                         Palettes.LIGHT, testBuild, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
-                        attendance = attendance, inbox = inbox, hr = ServerHr(reader), cockpit = ServerCockpit(reader, openWeb = { true }),
+                        attendance = attendance, inbox = inbox, hr = ServerHr(reader), cockpit = ServerCockpit(reader),
                         tasks = ServerTasks(reader, meter, tracer) to ME, sessions = ServerSessions(reader, meter, tracer),
                         numberCheck = ServerNumberCheck(meter, meter, tracer, openSms = { _, _ -> true }), person = "Supervisor B",
                         // b104 (R16): as MainActivity: a supervisor sees Access requests only while `pending` lists them one.

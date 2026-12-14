@@ -26,7 +26,7 @@ import java.util.Base64
  * | C6  | The app locked (also while chat is open)                           | nothing readable; the client is closed until the fingerprint    | c06; ChatLinkTest.c06 |
  * | C7  | Past the offline hours (B46)                                       | nothing shown, the client not started; what waits stays         | c07; ChatLinkTest.c07 |
  * | C8  | No chat session; a sign-in this build may do                       | "Sign in to chat"                                               | c08 |
- * | C9  | No chat session; a build without the chat sign-in's values         | "Open this on the web for now."                                 | c09 |
+ * | C9  | No chat session; a build without the chat sign-in's values         | "This is not in this version of the app yet. It comes with an app update."                                 | c09 |
  * | C10 | The chat server ended the chat sign-in (renewal refused)           | "Chat sign-in ended." and "Sign in to chat again"; chat wiped,  | c10; ChatLinkTest.c10 |
  * |     |                                                                    | the rest of the app untouched                                   | |
  * | C11 | The safe could not keep a renewed chat session (storage full)      | "Phone storage is full. Chat is paused."; nothing in the clear  | c11; ChatLinkTest.c11 |
@@ -84,7 +84,7 @@ enum class ChatGate(val sentence: String?) {
     OFFLINE_TOO_LONG(SignInFailure.OFFLINE_TOO_LONG.sentence),
     NOT_SAFE("Chat cannot connect safely. Update the app."),
     PAUSED("Phone storage is full. Chat is paused."),
-    WEB_FOR_NOW("Open this on the web for now."),
+    WEB_FOR_NOW("This is not in this version of the app yet. It comes with an app update."),
     ENDED("Chat sign-in ended."),
     SIGN_IN(null),
     RUN(null),

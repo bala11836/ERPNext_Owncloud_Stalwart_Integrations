@@ -66,7 +66,7 @@ object DriveOpen {
     /** The most pixels a picture is decoded to, and a PDF page drawn at (about 64 MB at 4 bytes a pixel). */
     const val MAX_PIXELS = 16_000_000L
 
-    /** A picture larger than this (its own pixels, before any scaling) is not shown: "Open it on a computer". */
+    /** A picture larger than this (its own pixels, before any scaling) is not shown (DriveFiles.CANNOT_SHOW). */
     const val MAX_SOURCE_PIXELS = 200_000_000L
 
     /** A new random folder for one file. */

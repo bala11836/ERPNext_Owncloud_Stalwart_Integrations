@@ -179,7 +179,9 @@ class MainActivity : FragmentActivity() {
      */
     private fun chatName(): String? = ChatConnect.chatName(account.keptStart()) ?: if (BuildConfig.DEBUG) TEST_CHAT_NAME else null
 
-    private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
+    private val serverCockpit by lazy { ServerCockpit(keptReader) }
+    /** R29: HR's area, read live as the person (never kept). */
+    private val serverHrPeople by lazy { ServerHrPeople(account.reader) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
     /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
@@ -420,7 +422,8 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * The server's own pages, in the phone's browser: for what this app cannot open yet. [address]: one page of the
+     * A page in the phone's browser, only where the person asked for one (the chat sign-in, a link in a mail); never as
+     * the way to do something the app does not do (MD, 13 Dec 2026). [address]: one page of the
      * server ([com.example.erp.core.Approvals.webAddress]: https and the app's own server only); without one, its home page.
      * False: no browser on this phone takes it, or the one that would is not allowed to be started, so the caller says
      * so ([NO_BROWSER]); nothing else is caught, so a real fault still shows.
@@ -805,6 +808,8 @@ class MainActivity : FragmentActivity() {
                         exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
                         // A3 (R20): who asks for team setups and changes; the server decides each request.
                         teams = if (Access.teams((now as? Door.In)?.facts)) serverTeams else null,
+                        // R29: HR and the HR Head; ERPNext's permissions decide every row read.
+                        hrPeople = if (Access.hrArea((now as? Door.In)?.facts)) serverHrPeople else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         // S6 (b88): shown while the admin has this phone on as a receiver; the server decides each call.
                         receiver = if (now is Door.In && ReceiverInbox.on) serverReceiver else null,
@@ -875,7 +880,6 @@ class MainActivity : FragmentActivity() {
                     // Q8 (`approve_off`): the start answer read again, as when the app comes to the front.
                     onSettingsStale = { starting { account.start() } },
                     onSignOut = if (now is Door.In) ::signOut else null,
-                    onOpenWeb = if (account.config.ready) ({ openWeb() }) else null,
                 )
             }
         }

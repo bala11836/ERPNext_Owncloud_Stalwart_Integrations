@@ -245,7 +245,8 @@ object Inbox {
 /**
  * The real Inbox of Release 1 (MD, 1 December 2026; plan `inbox-plan.md`): what waits for the person, from the
  * server's `notifications.api.waiting`, and the one kind the server can open and decide on the phone, an attendance
- * entry (`custom_hr.api.entry`, `review`, `verify`). Everything else opens on the web. Nothing here is kept on the
+ * entry (`custom_hr.api.entry`, `review`, `verify`). Every other kind opens on its own page in the app (OtherApprovals,
+ * R12, and the app's own tools), never on the web. Nothing here is kept on the
  * phone, and no amount is read: no call gives one yet.
  *
  * Path table (one test per row in InboxTest):
@@ -494,8 +495,8 @@ object Approvals {
     /**
      * Whether the row waits for this person's fingerprint on the phone: an attendance entry to approve or to verify, a
      * day HR confirms and the server lets this person confirm, or one of the other approvals the phone opens. Not: an
-     * entry returned before 1 December (corrected on the web), an attendance exception or a phone sign-up (opened on the
-     * web), an HR row this person cannot confirm, and an away-day incident (only HR decides it, with its own tool,
+     * entry returned before 1 December (HR closes it), an attendance exception or a phone sign-up (each on its own page),
+     * an HR row this person cannot confirm, and an away-day incident (only HR decides it, with its own tool,
      * which Cockpit does not know about).
      */
     fun signedHere(item: WaitingItem): Boolean = when {

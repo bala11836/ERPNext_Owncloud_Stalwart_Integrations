@@ -331,7 +331,7 @@ class JmapTest {
         assertEquals(MailGate.WEB_FOR_NOW, gate(ready = false))
         assertEquals(MailGate.SIGN_IN, gate(signedIn = false))
         assertEquals(MailGate.ENDED, gate(signedIn = false, ended = true))
-        assertEquals("Open this on the web for now.", MailGate.WEB_FOR_NOW.sentence)
+        assertEquals("This is not in this version of the app yet. It comes with an app update.", MailGate.WEB_FOR_NOW.sentence)
         assertTrue(mailConfig.ready)
         for (bad in listOf(mailConfig.copy(signIn = ""), mailConfig.copy(signIn = "http://$ssoHost"), mailConfig.copy(signIn = "https://$ssoHost/x"), mailConfig.copy(clientId = ""), mailConfig.copy(session = ""), mailConfig.copy(linkPath = "x"))) {
             assertFalse(bad.toString(), bad.ready)
@@ -433,7 +433,7 @@ class JmapTest {
     @Test
     fun j28AnAnswerTooLargeSaysOpenItOnTheWeb() {
         assertEquals(MailTrouble.TOO_BIG, failed(Jmap.opened(MailReply.TooBig, session)))
-        assertEquals("This mail is too long to show in the app. Open it on the web.", MailTrouble.TOO_BIG.sentence)
+        assertEquals("This mail is too long to show in the app.", MailTrouble.TOO_BIG.sentence)
         assertEquals("No answer in time. Try again.", MailTrouble.LATE.sentence)
         assertFalse(MailGate.OFFLINE_TOO_LONG.sentence!!.contains("server"))
     }

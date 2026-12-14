@@ -426,7 +426,7 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
                     Text(text.ifBlank { "This mail has no text." }, style = MaterialTheme.typography.bodyLarge)
                     if (mail.cut) {
                         if (!all) OutlineButton("Show all", { all = true })
-                        else Notice(StatusKind.INFO, "The rest of this mail is too long for the phone. Open it on the web.")
+                        else Notice(StatusKind.INFO, "The rest of this mail is too long for the phone to show.")
                     }
                     for (attachment in mail.attachments) {
                         val why = Jmap.notFetched(attachment)

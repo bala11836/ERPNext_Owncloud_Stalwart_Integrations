@@ -49,6 +49,8 @@ import java.time.LocalDateTime
  * |     |                                                    | each one is the server's (`may_decide`, `can_approve`)                         |
  * | R20 | Teams under More, group Work (A3)                  | who asks for team setups and changes at any site (`sites[].may_request_team`:  |
  * |     |                                                    | the site's HR Exec, the HR Head, the admin; never a PM) ([teams])              |
+ * | R21 | People in HR under More, group Work (R29)          | HR (`hr`) and the HR Head (`hr_head`) only ([hrArea]); the server's permissions |
+ * |     |                                                    | decide every row they read                                                     |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
  * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces
@@ -173,6 +175,9 @@ object Access {
 
     /** R20: Teams (A3): who asks for team setups and changes somewhere. The server decides each request. */
     fun teams(facts: Facts?): Boolean = facts?.requestsTeam == true
+
+    /** R21 (R29 of the web-only gaps plan, DocLists L7): the HR area (people, their leave and attendance): HR and the HR Head. The server decides each read. */
+    fun hrArea(facts: Facts?): Boolean = facts != null && (facts.hr || facts.hrHead)
 
     /** R19: Faces to check (piece 2): a project manager only. The server decides each item. */
     fun faceChecks(facts: Facts?): Boolean = facts?.approves == true

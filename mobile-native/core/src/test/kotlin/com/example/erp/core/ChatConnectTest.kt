@@ -87,7 +87,7 @@ class ChatConnectTest {
     fun c09NoSessionAndNoSignInValues() {
         assertFalse(ChatConnect.ready(config.copy(returnLink = "")))
         assertEquals(ChatGate.WEB_FOR_NOW, ChatConnect.gate(facts.copy(hasSession = false, signInReady = false)))
-        assertEquals("Open this on the web for now.", ChatGate.WEB_FOR_NOW.sentence)
+        assertEquals("This is not in this version of the app yet. It comes with an app update.", ChatGate.WEB_FOR_NOW.sentence)
     }
 
     @Test

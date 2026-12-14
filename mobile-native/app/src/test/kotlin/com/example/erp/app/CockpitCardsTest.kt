@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Cockpit
+import com.example.erp.core.DocLists
 import com.example.erp.core.Lead
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Palette
@@ -63,11 +64,14 @@ class CockpitCardsTest {
     val compose = createComposeRule()
 
     private val calls = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
-    private val opened = CopyOnWriteArrayList<String>()
     private val figures = ConcurrentHashMap<String, Reply>()
 
+    /** R20: the cards whose list was asked for (CockpitFigures' onList). */
+    private val listed = CopyOnWriteArrayList<String>()
+
+    /** R20: `get_list`'s answer for a card's list (DocLists), 21 rows: one page and "Show more". */
     @Volatile
-    private var browser = true
+    private var rows: Reply = Reply.Answer(200, fields = mapOf("value" to "[" + (1..21).joinToString(",") { """{"name": "LA-%04d", "docstatus": 1, "modified": "2026-12-01 08:00:00"}""".format(it) } + "]"))
 
     /** Set: the card list is held back until the test lets it go (the figures are still loading). */
     @Volatile
@@ -89,9 +93,9 @@ class CockpitCardsTest {
             if (method == Cockpit.CARDS) {
                 held?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 list
-            } else figures[JSONObject(args["doc"]!!).getString("name")] ?: Reply.Answer(500)
+            } else if (method == DocLists.LIST) rows
+            else figures[JSONObject(args["doc"]!!).getString("name")] ?: Reply.Answer(500)
         },
-        openWeb = { opened += it; browser },
     )
 
     private var quiet: Boolean? = null
@@ -102,7 +106,7 @@ class CockpitCardsTest {
     /** The figures' block on a scrolling page, as Cockpit's page holds it under the attendance cards. */
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
         ErpTheme(palette) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) { CockpitFigures(server, onQuiet = { quiet = it }) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) { CockpitFigures(server, onQuiet = { quiet = it }, onList = { listed += it.label }) }
         }
     }
 
@@ -129,8 +133,9 @@ class CockpitCardsTest {
         healthy()
         show(palette)
         shown("₹12,34,567.89")
-        shown("Leave applications waiting. ${WEB_FOR_NOW}")
-        shown("1 of your cards cannot be shown on the phone.")
+        shown("Leave applications waiting.")
+        absent("web")
+        shown("1 of your cards cannot be shown on the phone. Your admin can see why.")
         val root = compose.onRoot().fetchSemanticsNode()
         val min = with(root.layoutInfo.density) { 48.dp.toPx() }
         val tappable = SemanticsMatcher("can be tapped") { it.config.getOrNull(SemanticsActions.OnClick) != null }
@@ -148,7 +153,7 @@ class CockpitCardsTest {
     @Test @Config(qualifiers = "w1100dp-h800dp") fun onATablet() = walk(Palettes.DARK)
 
     @Test
-    fun eachFigureIsReadAsThePersonWithTheCardsOwnArgumentsAndOpensItsWebPage() {
+    fun eachFigureIsReadAsThePersonWithTheCardsOwnArgumentsAndOpensItsListInTheApp() {
         healthy()
         show()
         shown("₹12,34,567.89")
@@ -160,26 +165,57 @@ class CockpitCardsTest {
         assertEquals("Leave Application", doc.getString("document_type"))
         assertTrue(doc.isNull("aggregate_function_based_on"))
         assertEquals("""[["Leave Application","status","=","Open",false]]""", read[0].second["filters"])
+        // R20: the tap asks for the card's list in the app, never a browser.
+        figure("4. Leave applications waiting. Opens its list.")
         reach(compose.onNode(hasText("4") and hasClickAction())).performClick()
-        assertEquals(listOf("/desk/leave-application?status=Open"), opened.toList())
+        assertEquals(listOf("Leave applications waiting"), listed.toList())
     }
 
+    /** R20 (core DocLists L1 to L3): a card's list in the app: its type with the card's own filters, paged; a row opens the whole document. */
     @Test
-    fun aCardWhoseFiltersCannotGoToTheWebSaysItOpensTheFullListAndNoBrowserIsSaid() {
-        val timespan = """{"name": "Paid this month", "label": "Paid this month", "type": "Document Type", "function": "Sum", "currency": "INR", "money": true,
-            "call": "${Cockpit.GET_RESULT}", "args": {"doc": {"name": "Paid this month", "document_type": "Payment Entry", "function": "Sum"},
-            "filters": [["Payment Entry", "posting_date", "Timespan", "this month", false]]}}"""
-        list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Leave applications waiting", "Leave Application", "Open")}, $timespan]", "skipped" to "[]"))
-        healthy()
-        show()
-        shown("Paid this month. $WEB_FOR_NOW Opens the full list.")
-        shown("Leave applications waiting. $WEB_FOR_NOW")
-        assertEquals(1, compose.onAllNodesWithText("Opens the full list", substring = true).fetchSemanticsNodes().size)
-        browser = false
-        waitFor("₹12,34,567.89") // b62: the card's words come with the list, its figure after its own reading
-        reach(compose.onNode(hasText("₹12,34,567.89") and hasClickAction())).performClick()
-        assertEquals(listOf("/desk/payment-entry"), opened.toList())
-        shown(NO_BROWSER)
+    fun aCardsListIsReadWithItsOwnFiltersPagedAndARowOpensTheWholeDocument() {
+        val card = NumberCard("Paid this month", "Paid this month", "INR", true, "Sum", Cockpit.GET_RESULT, emptyMap(), "Payment Entry", listOf(listOf("Payment Entry", "posting_date", "Timespan", "this month", false)))
+        val documents = CopyOnWriteArrayList<Map<String, String?>>()
+        val approvals = ServerApprovals(Transport { method, args, _ -> if (method == com.example.erp.core.ApprovalDocument.READ) documents += args; Reply.Answer(404) }, Transport { _, _, _ -> Reply.Answer(404) }, com.example.erp.core.Tracer())
+        var back = 0
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CardListScreen(server, card, approvals, { _, done -> done(true, null) }, onBack = { back++ }) } }
+        shown("LA-0001")
+        val asked = calls.first { it.first == DocLists.LIST }.second
+        assertEquals("Payment Entry", asked["doctype"])
+        // Exactly the figure's filters: the list never shows more than the figure counts.
+        assertEquals("""[["Payment Entry","posting_date","Timespan","this month",false]]""", asked["filters"])
+        assertEquals("0", asked["limit_start"])
+        absent("LA-0021")
+        reach(compose.onNode(hasText("Show more") and hasClickAction())).performClick()
+        shown("LA-0021")
+        assertEquals("20", calls.last { it.first == DocLists.LIST }.second["limit_start"])
+        absent("Show more")
+        absent("web")
+        reach(compose.onNode(hasText("LA-0002") and hasClickAction())).performClick()
+        compose.waitUntil(WAIT_MS) { documents.isNotEmpty() }
+        assertEquals("LA-0002", documents.single()["name"])
+        assertEquals("Payment Entry", documents.single()["doctype"])
+    }
+
+    /** A card's list that cannot be read is said, never "nothing in this list". */
+    @Test
+    fun aCardsListThatCannotBeReadIsNeverEmpty() {
+        rows = Reply.Answer(500)
+        val card = NumberCard("Paid", "Paid", null, false, "Count", Cockpit.GET_RESULT, emptyMap(), "Payment Entry", emptyList())
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CardListScreen(server, card, null, { _, done -> done(true, null) }, onBack = {}) } }
+        shown(Why.SERVER_FAILED.sentence)
+        absent("Nothing in this list now.")
+    }
+
+    /** R22: the admin sees each skipped card with why, in words; anyone else is told the admin can see why. */
+    @Test
+    fun theAdminSeesWhyEachCardIsNotShown() {
+        list = Reply.Answer(200, fields = mapOf("cards" to "[]", "skipped" to """[{"name": "Old report", "reason": "report_card"}, {"name": "Script card", "reason": "dynamic_filters"}]"""))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, admin = true) } }
+        shown("2 of your cards cannot be shown on the phone. Why:")
+        shown("Old report: it is a report card, which the phone cannot read.")
+        shown("Script card: its filters are worked out by a script, which the phone cannot run.")
+        absent("web")
     }
 
     /** The test server's shape (5 Dec): a Count card carrying a currency. The count is a plain number, never ₹; with Inbox open it leads there. */
@@ -200,10 +236,10 @@ class CockpitCardsTest {
         assertEquals(listOf(Lead.INBOX), led.toList())
         led.clear()
         absent("₹")
-        absent(WEB_FOR_NOW)
+        absent("web")
         compose.onNode(hasText("2") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.INBOX), led.toList())
-        assertTrue(opened.isEmpty())
+        assertTrue(listed.isEmpty())
     }
 
     /** B1: zeros are never rewritten: two with the same tail, "Awaiting …", a label in another script, money; each is a 48 dp row that opens its own route. */
@@ -217,13 +253,13 @@ class CockpitCardsTest {
         shown("Paid today: ₹0.00")
         absent("Nothing ")
         absent("Reading…")
-        // S4: a zero that opens the web says so in words, as a full row does.
-        assertEquals(5, compose.onAllNodesWithText(WEB_FOR_NOW, substring = true).fetchSemanticsNodes().size)
+        // R20: a zero opens its list in the app too; never the web.
+        absent("web")
         val min = 48 * compose.density.density
         for (row in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) assertTrue("a zero row is too small", row.size.height >= min - 1)
         reach(compose.onNode(hasText("Awaiting materials: 0", substring = true) and hasClickAction())).performClick()
         reach(compose.onNode(hasText("Paid today: ₹0.00", substring = true) and hasClickAction())).performClick()
-        assertEquals(listOf("/desk/leave-application?status=Open", "/desk/payment-entry?status=Paid"), opened.toList())
+        assertEquals(listOf("Awaiting materials", "Paid today"), listed.toList())
     }
 
     /** A figure above zero keeps its full row, with "Opens Inbox." for the screen reader (the icon's rule is core K7, `CockpitTest`). */
@@ -246,23 +282,24 @@ class CockpitCardsTest {
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.PRESENCE), onLead = { led += it }) } }
         shown("Incidents open.")
         figure("3. Incidents open. Opens Away-day incidents.")
-        absent(WEB_FOR_NOW)
+        absent("web")
         compose.onNode(hasText("3") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.PRESENCE), led.toList())
-        assertTrue(opened.isEmpty())
+        assertTrue(listed.isEmpty())
     }
 
-    /** Without Inbox (the person has no such place), the same card keeps the web. */
+    /** Without Inbox (the person has no such place), the same card opens its list in the app (R20), never the web. */
     @Test
-    fun anAttendanceCountWithoutInboxKeepsTheWeb() {
+    fun anAttendanceCountWithoutInboxOpensItsListInTheApp() {
         list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Attendance waiting for approval", "Field Attendance Entry", "Submitted", "INR")}]", "skipped" to "[]"))
         figures["Attendance waiting for approval"] = Reply.Answer(200, fields = mapOf("value" to "2"))
         show()
-        shown("Attendance waiting for approval. $WEB_FOR_NOW")
+        figure("2. Attendance waiting for approval. Opens its list.")
         absent("₹")
         absent("Opens Inbox")
+        absent("web")
         reach(compose.onNode(hasText("2") and hasClickAction())).performClick()
-        assertEquals(listOf("/desk/field-attendance-entry?status=Submitted"), opened.toList())
+        assertEquals(listOf("Attendance waiting for approval"), listed.toList())
     }
 
     @Test
@@ -407,6 +444,11 @@ class CockpitCardsTest {
         // One page: the attendance cards (here unreadable, so never "nothing is waiting") and the figures under them.
         shown("₹12,34,567.89")
         absent("Nothing is waiting")
+        // R20: a figure's tap opens its list inside the frame; Back returns to Cockpit.
+        reach(compose.onNode(hasText("4") and hasClickAction())).performClick()
+        shown("LA-0001")
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
+        shown("₹12,34,567.89")
         compose.onNode(hasText("More") and isSelectable()).performClick()
         reach(compose.onNode(hasText("HR") and hasClickAction())).performClick()
         shown(Why.NOT_THERE.sentence)

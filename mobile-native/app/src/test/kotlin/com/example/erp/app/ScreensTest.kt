@@ -1474,13 +1474,11 @@ class ScreensTest {
         var goTo by mutableStateOf<Place?>(null)
         var goTool by mutableStateOf<Tool?>(null)
         var goItem by mutableStateOf<InboxJump?>(null)
-        var webOpened = 0
-        var webWorks = true
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; webWorks },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null },
                 )
             }
         }
@@ -1489,25 +1487,18 @@ class ScreensTest {
             compose.waitForIdle()
             compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
             absent("Waiting for me")
-            // Never dropped without a word: one line says where it can be opened for now.
-            shown(WEB_FOR_NOW)
+            // Never dropped without a word: one line says it is not in this version, never the web.
+            shown(NOT_IN_THIS_VERSION)
             absent(NOT_FOR_YOU)
             checkLayout("real build, the line after a tapped alert for $place")
             tap("OK")
-            absent(WEB_FOR_NOW)
+            absent(NOT_IN_THIS_VERSION)
         }
-        // "Open the web" opens the server's pages in the browser, and the line goes.
+        // MD, 13 Dec: never a pointer to the web, not even as the line's second button.
         goTo = Place.INBOX
         compose.waitForIdle()
-        tap("Open the web")
-        assertEquals(1, webOpened)
-        absent(WEB_FOR_NOW)
-        // No browser takes it: the line says so instead of going without a word (second review S3).
-        webWorks = false
-        goTo = Place.INBOX
-        compose.waitForIdle()
-        tap("Open the web")
-        shown(NO_BROWSER)
+        absent("Open the web")
+        absent("on the web")
         tap("OK")
         // The line goes by itself too, like the line of an alert; a second tap shows it for the full time again.
         goTo = Place.INBOX
@@ -1517,10 +1508,10 @@ class ScreensTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(10_000)
         compose.waitForIdle()
-        shown(WEB_FOR_NOW)
+        shown(NOT_IN_THIS_VERSION)
         compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
-        absent(WEB_FOR_NOW)
+        absent(NOT_IN_THIS_VERSION)
     }
 
     @Test
@@ -1532,14 +1523,14 @@ class ScreensTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = setOf(com.example.erp.core.Screen.MORE, com.example.erp.core.Screen.ALERTS)),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, onWent = { goTo = null }, onOpenWeb = { true },
+                    goTo = goTo, onWent = { goTo = null },
                 )
             }
         }
         goTo = Place.INBOX
         compose.waitForIdle()
         shown(NOT_FOR_YOU)
-        absent(WEB_FOR_NOW)
+        absent(NOT_IN_THIS_VERSION)
         absent("Open the web")
         absent("Waiting for me")
         tap("OK")

@@ -78,14 +78,39 @@ class OtherApprovalsTest {
     }
 
     @Test
-    fun p4_anUnknownKindIsTheWebsNeverAGuess() {
-        assertFalse(OtherApprovals.opensHere(waiting(null, "Journal Entry")))
-        for (code in listOf(null, "loan", "attendance")) {
+    fun p3b_anyOtherWorkflowDocumentOpensAndIsDecidedHere() {
+        // R12: a document without a kind code opens on the phone, the same generic calls.
+        for (doctype in listOf("Journal Entry", "Sales Order", "Task", "Material Request")) assertTrue(doctype, OtherApprovals.opensHere(waiting(null, doctype)))
+        // The app's own kinds keep their own pages, never this one.
+        for (own in listOf(waiting(null, Approvals.PRESENCE), waiting(null, Approvals.NUMBER_CHECK), waiting(null, Approvals.ZONE), waiting(null, Approvals.EXCEPTION, "verify"),
+            waiting(null, TeamDecisions.DOCTYPE), waiting(null, SignupChecks.DOCTYPE), waiting(null, Approvals.ATTENDANCE), waiting(null, "Sales Order", Approvals.RETURNED))) {
+            assertFalse(own.doctype, OtherApprovals.opensHere(own))
+        }
+        val plain = item("about" to null, "doctype" to "Task", "amount" to null, "currency" to null, "title" to "Paint the wall")
+        assertTrue(OtherApprovals.known(plain))
+        assertNull(OtherApprovals.notHere(plain))
+        assertEquals("Task", OtherApprovals.kind(plain))
+        assertNull(OtherApprovals.kind(item()))
+        assertEquals("Approve task (no amount): Paint the wall", OtherApprovals.question("Approve", plain))
+        // A money type whose amount did not come: fail closed, never "no amount".
+        val journal = item("about" to null, "doctype" to "Journal Entry", "amount" to null, "currency" to null)
+        assertEquals(OtherApprovals.AMOUNT_MISSING, OtherApprovals.notHere(journal))
+        assertEquals("Amount hidden from you", OtherApprovals.amountLine(journal))
+        val sent = item("about" to null, "doctype" to "Journal Entry", "amount" to "2500.00", "currency" to null)
+        assertEquals(OtherApprovals.CURRENCY_MISSING, OtherApprovals.notHere(sent))
+        assertNull(OtherApprovals.notHere(item("about" to null, "doctype" to "Journal Entry", "amount" to "2500.00", "currency" to "INR")))
+        assertEquals("Approve journal entry ₹2,500.00: Cement supplier", OtherApprovals.question("Approve", item("about" to null, "doctype" to "Journal Entry", "amount" to "2500.00", "currency" to "INR")))
+    }
+
+    @Test
+    fun p4_anUnknownKindCodeIsNeverAGuessNorAWebPointer() {
+        for (code in listOf("loan", "attendance")) {
             val shown = item("about" to code, "doctype" to "Journal Entry", "amount" to null)
             assertFalse(OtherApprovals.known(shown))
-            assertEquals("This cannot be decided in the app yet.", OtherApprovals.notHere(shown))
+            assertEquals(OtherApprovals.NOT_KNOWN, OtherApprovals.notHere(shown))
             assertEquals(code, shown.aboutCode)
         }
+        assertFalse(Regex("web|computer", RegexOption.IGNORE_CASE).containsMatchIn(OtherApprovals.NOT_KNOWN))
     }
 
     @Test

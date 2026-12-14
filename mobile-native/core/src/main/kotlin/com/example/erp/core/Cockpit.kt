@@ -7,14 +7,15 @@ import java.math.BigDecimal
  * ERPNext's own Number Cards, chosen per role by the admin on the server (Cockpit Settings). `cockpit_cards` says which
  * exist for the person; the phone reads each figure by calling the card's `call` with its `args`, as the person, so
  * ERPNext's permissions decide what is counted. The phone never chooses a card by a title or a role of its own, never
- * keeps a figure, and shows a card only with the place it opens: the card's list on the web, until the app has it.
+ * keeps a figure, and shows a card only with the place it opens: its own screen in the app, or (R20, MD 13 Dec: everything in
+ * the app) the in-app list of the card's document type with the card's own filters (core DocLists), never the web.
  *
  * Path table (one test per row in CockpitTest, named by its number):
  *
  * | #   | Part             | Valid row                                          | Invalid row / edge                                   |
  * |-----|------------------|----------------------------------------------------|------------------------------------------------------|
  * | K1  | the card list    | cards in the server's order, at most 12; skipped   | `cards` or `skipped` not a list, a card without name,|
- * |     |                  | ones only counted                                  | label or call, `args` no object: unreadable          |
+ * |     |                  | ones counted and kept with their reasons (K8)      | label or call, `args` no object: unreadable          |
  * | K2  | what is called   | `get_result` for a Document Type card, nothing     | a Custom card (refused until one is needed: second   |
  * |     |                  | else                                               | review, 2 Dec), any other call (`frappe.client`,     |
  * |     |                  |                                                    | `frappe.handler`, `apply_workflow`...): not called,  |
@@ -26,14 +27,16 @@ import java.math.BigDecimal
  * |     |                  | `bool(currency)`, and the Desk sets a currency on   |                                                      |
  * |     |                  | every card); money with ₹ and the Indian grouping;  |                                                      |
  * |     |                  | another number with two decimals                   |                                                      |
- * | K5  | where it leads   | the list of its document type on the web, with its | other operators, odd field names or values: the list |
- * |     |                  | "=" filters                                        | without filters, and the card says it opens the full |
- * |     |                  |                                                    | list; a document type that is no name: the start page|
- * | K6  | in the app       | a Field Attendance Entry card leads to Inbox, where | any other document type: the web only                |
+ * | K5  | where it leads   | R20: the in-app list of its document type with the | a document type that is no name: no list, the card   |
+ * |     |                  | card's own filters, exactly as the figure counts   | says so in words ([NO_LIST]); never the web          |
+ * |     |                  | them ([listable], DocLists L1)                     |                                                      |
+ * | K6  | in the app       | a Field Attendance Entry card leads to Inbox, where | any other document type: its in-app list (K5)        |
  * |     |                  | its entries are decided; a Presence Incident card  |                                                      |
  * |     |                  | to the Away-day incidents tool ([Approvals.lead])  |                                                      |
  * | K7  | its icon         | a Field Attendance Entry card with an "=" filter on | anything else: by where the card leads, never by the |
  * |     |                  | `state` for the engineer's state: the hourglass    | words of its label                                   |
+ * | K8  | skipped (R22)    | for the admin: each skipped card by its name with  | a reason this app does not know, a damaged entry:    |
+ * |     |                  | its `reason` in words ([why])                      | "a reason this app does not know"; never hidden      |
  */
 
 /** One Number Card the server lists for the person. [args] are sent as they came, each as JSON. */
@@ -46,13 +49,16 @@ data class NumberCard(
     val function: String,
     val call: String,
     val args: Map<String, Any?>,
-    /** The card's document type (a Document Type card), for its place on the web. */
+    /** The card's document type (a Document Type card), for its in-app list (K5). */
     val doctype: String?,
     val filters: List<Any?>,
 )
 
-/** The person's cards; [notShown]: how many the server or the phone could not show (the admin sees why). */
-data class CockpitList(val cards: List<NumberCard>, val notShown: Int)
+/** K8: a card that is not shown, by its name, and the server's (or the phone's) reason code. */
+data class SkippedCard(val name: String, val reason: String?)
+
+/** The person's cards; [notShown]: how many the server or the phone could not show; [skipped]: each, with why (K8). */
+data class CockpitList(val cards: List<NumberCard>, val notShown: Int, val skipped: List<SkippedCard> = emptyList())
 
 object Cockpit {
     const val CARDS = "erpnext_drive_integrations.phone_app.api.cockpit_cards"
@@ -61,12 +67,7 @@ object Cockpit {
     /** At most this many cards per person (the server's own limit). */
     const val MOST = 12
 
-    /** The web's start page: Frappe 16's desk. */
-    const val DESK = "/desk"
-
     private val DOCTYPE = Regex("[A-Za-z][A-Za-z ]{0,60}")
-    private val FIELD = Regex("[a-z_][a-z0-9_]{0,63}")
-    private val VALUE = Regex("[A-Za-z0-9 ._-]{1,80}")
 
     private fun map(value: Any?): Map<String, Any?>? = (value as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
 
@@ -83,6 +84,10 @@ object Cockpit {
         val cards = fields["cards"] as? List<*> ?: return null
         val skipped = fields["skipped"] as? List<*> ?: return null
         var refused = 0
+        val why = skipped.map { item ->
+            val row = map(item)
+            SkippedCard(row?.text("name") ?: "A card", row?.text("reason"))
+        }.toMutableList()
         val out = cards.mapNotNull { item ->
             val card = map(item) ?: return null
             val type = card.text("type") ?: return null
@@ -103,10 +108,12 @@ object Cockpit {
                 made
             } else {
                 refused++
+                why += SkippedCard(made.label, PHONE_REFUSED)
                 null
             }
         }
-        return CockpitList(out.take(MOST), skipped.size + refused + (out.size - MOST).coerceAtLeast(0))
+        why += out.drop(MOST).map { SkippedCard(it.label, OVER_MOST) }
+        return CockpitList(out.take(MOST), skipped.size + refused + (out.size - MOST).coerceAtLeast(0), why)
     }
 
     /** K3: the figure in the answer of a card's call (`value`, also a Custom card's {value}); null when unreadable. */
@@ -122,29 +129,31 @@ object Cockpit {
         else -> Money.indian(value, 2)
     }
 
-    /** K5: the card's place on the web, as a path on the server: its list with its "=" filters, or the start page. */
-    fun webPath(card: NumberCard): String {
-        val type = card.doctype?.takeIf { DOCTYPE.matches(it) } ?: return DESK
-        val list = "$DESK/" + type.lowercase().replace(' ', '-')
-        val pairs = card.filters.map { item ->
-            val filter = item as? List<*> ?: return list
-            val field = filter.getOrNull(1) as? String
-            val value = when (val v = filter.getOrNull(3)) {
-                is String -> v
-                is Number -> HrRead.decimal(v)?.toPlainString()
-                else -> null
-            }
-            if (filter.getOrNull(2) != "=" || field == null || !FIELD.matches(field) || value == null || !VALUE.matches(value)) return list
-            field + "=" + value.replace(" ", "%20")
-        }
-        return if (pairs.isEmpty()) list else list + "?" + pairs.joinToString("&")
+    /** K5: a card whose document type is no name has no list; the card says so ([NO_LIST]). */
+    fun listable(card: NumberCard): Boolean = card.doctype?.let(DOCTYPE::matches) == true
+
+    const val NO_LIST = "This figure has no list to open."
+
+    /** K8: the phone's own reasons, beside the server's codes. */
+    const val PHONE_REFUSED = "phone_refused"
+    const val OVER_MOST = "over_most"
+
+    /** K8: a skipped card's reason in words, for the admin (`cockpit_cards` `skipped[].reason`, the owner's README). */
+    fun why(reason: String?): String = when (reason) {
+        "report_card" -> "it is a report card, which the phone cannot read"
+        "dynamic_filters" -> "its filters are worked out by a script, which the phone cannot run"
+        "custom_card" -> "it is a custom card whose method is not on the allowed list in Cockpit settings"
+        "filters_invalid" -> "its filters cannot be read"
+        "no_method" -> "its method no longer exists"
+        "no_card" -> "the card no longer exists"
+        "no_doctype" -> "its document type no longer exists"
+        PHONE_REFUSED -> "the phone reads only ERPNext's own figure call, and this card names another"
+        OVER_MOST -> "a person sees at most $MOST cards"
+        else -> "a reason this app does not know"
     }
 
-    /**
-     * K5: the card opens its document type's whole list, because its filters could not be carried, so the list shows
-     * more than the figure counts. Not for the start page (a document type that is no name): that is no list at all.
-     */
-    fun opensFullList(card: NumberCard): Boolean = card.filters.isNotEmpty() && webPath(card).let { it != DESK && '?' !in it }
+    /** K8: one line per skipped card, for the admin. */
+    fun skippedLine(card: SkippedCard): String = "${Inbox.short(card.name)}: ${why(card.reason)}."
 
     /** K6: the place in the app a card's entries are decided, by its document type; null when the app has none. */
     fun inApp(card: NumberCard): Lead? = Approvals.lead(card.doctype)

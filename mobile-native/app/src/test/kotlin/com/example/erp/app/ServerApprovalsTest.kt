@@ -187,7 +187,7 @@ class ServerApprovalsTest {
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = server),
                     { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { true },
+                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null },
                     onSignOut = { signOuts++ },
                 )
             }
@@ -317,19 +317,31 @@ class ServerApprovalsTest {
         }
     }
 
+    /** R12: a workflow document of any other kind (no `about`) opens, is read live and decided with the same signed call. */
     @Test
-    fun p4_anUnknownKindOpensOnTheWebOnly() {
+    fun r12_anyOtherWorkflowDocumentIsDecidedInTheApp() {
         show()
+        oneReply = Reply.Answer(200, fields = fields("Task", null))
         jump("f0000000000000000000000000000000", null)
-        waitFor("Approval waiting")
-        absent("with your fingerprint")
-        assertTrue(read.none { it.method == OtherApprovals.ONE })
-        // An answer that names a kind the app does not know: the web, never a guess.
+        waitFor("Document: Task")
+        assertTrue(read.any { it.method == OtherApprovals.ONE && it.args["doctype"] == "Journal Entry" })
+        look()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("Done: Approve.")
+        assertTrue(signed.last(), signed.last().startsWith("Approve task (no amount)"))
+        assertEquals("Task", sent.single().args["doctype"])
+        absent("on the web")
+    }
+
+    @Test
+    fun p4_anUnknownKindCodeIsNotDecidedAndNeverPointsToTheWeb() {
+        show()
+        // An answer that names a kind the app does not know: never a guess, never the web.
         oneReply = Reply.Answer(200, fields = fields("Journal Entry", "loan"))
         jump()
-        waitFor("This cannot be decided in the app yet.")
+        waitFor(OtherApprovals.NOT_KNOWN)
         absent("with your fingerprint")
-        // P26: the web is only to look at it (it decides nothing, P173).
         // P26, R11: nothing sends anyone to the web; the whole document opens in the app.
         absent("on the web")
         tap("Show the whole document")

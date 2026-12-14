@@ -60,7 +60,7 @@ import java.time.format.DateTimeParseException
  * | J26 | a text part that is not text (an inline picture, sound, film)  | left out, never a damaged mail                              | j26  |
  * | J27 | one call ID answered twice; a count, order or unread number    | UNREADABLE                                                  | j27  |
  * |     | that is a fraction or below zero                               |                                                             |      |
- * | J28 | an answer larger than the app's mail limit                     | TOO_BIG: "open it on the web"                               | j28  |
+ * | J28 | an answer larger than the app's mail limit                     | TOO_BIG: too long to show (never the web)                   | j28  |
  * | J29 | an HTML-only mail                                              | turned into plain text here (no web view, nothing loaded),  | j29  |
  * |     |                                                                | scripts and styles dropped                                  |      |
  * | J30 | an attachment's name                                           | cleaned: no folders, no control or direction marks, at most | j30  |
@@ -107,9 +107,9 @@ enum class MailTrouble(val sentence: String) {
     FAILED("Mail is not answering right now. Try again in a few minutes."),
     UNREADABLE("The mail could not be read. Try again later. If it stays, tell the admin."),
     GONE("This mail is no longer there. It may have been moved or deleted."),
-    TOO_BIG("This mail is too long to show in the app. Open it on the web."),
-    FILE_TOO_BIG("This file is too big to open on the phone. Open the mail on the web."),
-    FILE_NOT_SHOWN("The app cannot show this kind of file. Open the mail on the web."),
+    TOO_BIG("This mail is too long to show in the app."),
+    FILE_TOO_BIG("This file is too big to open on the phone."),
+    FILE_NOT_SHOWN("The app cannot show this kind of file yet."),
     FILE_DAMAGED("The file arrived damaged. Try again."),
     CANNOT_SHOW(DriveFiles.CANNOT_SHOW),
     NOT_SAFE(UNSAFE),
@@ -672,7 +672,7 @@ enum class MailGate(val sentence: String?) {
     NO_PLACE(null),
     LOCKED(null),
     OFFLINE_TOO_LONG("The app was without a connection for too long, so mail is hidden. Connect, then try again."),
-    WEB_FOR_NOW("Open this on the web for now."),
+    WEB_FOR_NOW("This is not in this version of the app yet. It comes with an app update."),
     ENDED(MailTrouble.SIGNED_OUT.sentence),
     SIGN_IN(null),
     RUN(null),

@@ -8,7 +8,8 @@ import java.time.LocalDateTime
  * payments, purchases, leave, petty cash and the store, from `notifications.api.approvals` (the list, pages of 100),
  * `approval` (one item, read live) and `approval_decide` (one workflow action, on the version and state the person
  * saw, once per request ID). ERPNext's workflow decides who may act; the buttons are exactly the item's `actions`.
- * Nothing here is kept on the phone. A kind this app does not know is not decided in the app, never a guess.
+ * Nothing here is kept on the phone. R12 (MD, 13 Dec: everything in the app): any workflow document the server lists
+ * opens and is decided here; only a kind code this app does not know is not decided, never a guess.
  *
  * Path table (one test per row in OtherApprovalsTest; the screen's side in ServerApprovalsTest):
  *
@@ -17,10 +18,11 @@ import java.time.LocalDateTime
  * | P1  | `approvals`: `items`, `more`, `next`                         | each item read strictly; one damaged item or field: the page is unreadable, never shorter |
  * | P2  | `more` true with `next`                                      | the next page with `after` = `next`, until `more` is false (at most [MOST_PAGES]) |
  * | P3  | a `waiting` row about payment, purchase, leave, petty cash, store | opens on the phone: `approval` read live ([opensHere])         |
- * | P4  | `about` null or a code this app does not know (also in `approval`'s answer) | "This cannot be decided in the app yet.", never a guess |
+ * | P3b | R12: a `waiting` row with no `about` (any other workflow document: Journal Entry, Sales Order, ...) that is none of the app's own kinds ([generic]) | opens on the phone the same way; the server's `approval` decides whether it is one (`own_screen` otherwise) |
+ * | P4  | `about` a code this app does not know (in `approval`'s answer) | [NOT_KNOWN], never a guess (the last guard: a newer server's kind) |
  * | P5  | `amount` decimal text with `currency`                        | through Money.shown: ₹1,50,000.00; another currency by its code with its own decimals; never rounded (R14) |
  * | P6b | `amount` with `currency` null on a money document             | "Currency not sent", never rupees; the last guard: no decision ([CURRENCY_MISSING]) |
- * | P6  | `amount` null where the server says `money` true (P238, every money type), on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), or on any payment, petty cash or purchase but a Material Request | "Amount hidden from you", never 0; the last guard only: no decision (leave, the store and a Material Request have none by design) |
+ * | P6  | `amount` null where the server says `money` true (P238, every money type), on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), on another money type of ERPNext ([MONEY_TYPES], R12: fail closed until the server sends its amount), or on any payment, petty cash or purchase but a Material Request | "Amount hidden from you", never 0; the last guard only: no decision (leave, the store and a Material Request have none by design) |
  * | P7  | `amount` that is not a decimal                               | the item is unreadable                                             |
  * | P8  | `own` true, or no `actions`                                  | no button; the sentence says why                                   |
  * | P8b | two `actions` that read the same once made one short line    | the item is unreadable: a button must name one action only         |
@@ -110,8 +112,8 @@ object OtherApprovals {
     /** ponytail: pages read for one list (100 each); past this the rows still show from `waiting`, without details. */
     const val MOST_PAGES = 10
 
-    /** P4, P26: what cannot be decided in the app (and the web decides nothing either, P173). */
-    const val WEB = "This cannot be decided in the app yet."
+    /** P4, P26: the last guard for a kind code this app does not know (a newer server's); never a web pointer. */
+    const val NOT_KNOWN = "This app does not know this kind of approval, so it cannot decide it. Update the app, or ask your admin."
     const val NO_ANSWER_READ = "The answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
     const val PHONE_ONLY = "Decisions are made only on the phone that holds your key, and this is not it. Nothing was decided."
     const val CHECK_IN_FIRST = "Check in first: a decision needs today's check-in. Nothing was decided."
@@ -128,8 +130,17 @@ object OtherApprovals {
     const val SIGNED_OUT = "You are signed out. Sign in again; nothing was decided."
     const val UNREADABLE = "This could not be read: no connection, or the answer was damaged. Nothing was decided."
 
-    /** P3: the kinds this app opens and decides; everything else is not decided in the app yet (P4). */
+    /** P3: the kinds with their own `about` code that this app opens and decides; P3b: also every document without one. */
     private val PHONE = setOf(About.PAYMENT, About.PURCHASE, About.LEAVE, About.PETTY_CASH, About.STORE)
+
+    /**
+     * P6, R12: ERPNext's other document types that carry money: until the server sends their amount (R13), a null amount
+     * on one is "hidden from you" and nothing is decided (fail closed), never "no amount".
+     */
+    private val MONEY_TYPES = setOf(
+        "Journal Entry", "Sales Invoice", "Sales Order", "Quotation", "Supplier Quotation", "Payment Request", "Employee Advance",
+        "Purchase Receipt", "Delivery Note", "Loan", "Loan Disbursement", "Salary Slip", "Payroll Entry", "Additional Salary",
+    )
 
     /** P6: the types whose amount the server reads (API.md `approvals`): a null amount on these is hidden from the person. */
     private val WITH_AMOUNT = setOf("Payment Entry", "Purchase Order", "Purchase Invoice", "Expense Claim")
@@ -216,17 +227,28 @@ object OtherApprovals {
     /** P2: `approvals`' arguments for the page after [next] (none for the first). */
     fun listArgs(next: String?): Map<String, String?> = if (next == null) emptyMap() else mapOf("after" to next)
 
-    /** P3: a `waiting` row this app opens as one of these approvals. */
-    fun opensHere(item: WaitingItem): Boolean = item.about in PHONE && !Approvals.opensHere(item)
+    /**
+     * P3b (R12): a row without an `about` code that is none of the app's own kinds (attendance and its exceptions, a
+     * sign-up, a team request, an incident, a number check, a zone, an entry returned before 1 December): a workflow
+     * document of ERPNext or Frappe HR, decided through the same generic calls.
+     */
+    fun generic(item: WaitingItem): Boolean = item.about == null && item.reason != Approvals.RETURNED && Approvals.lead(item.doctype) == null &&
+        !SignupChecks.isSignup(item) && !TeamDecisions.isTeam(item)
 
-    /** P4: a kind this app knows how to show. */
-    fun known(item: OtherItem): Boolean = item.about in PHONE
+    /** P3, P3b: a `waiting` row this app opens as one of these approvals. */
+    fun opensHere(item: WaitingItem): Boolean = (item.about in PHONE || generic(item)) && !Approvals.opensHere(item)
+
+    /** P4: a kind this app knows how to show: one of [PHONE], or a document the server sent without a kind (P3b). */
+    fun known(item: OtherItem): Boolean = item.about in PHONE || item.aboutCode == null
+
+    /** P3b: what the document is, in the server's own word for its type, for a document without a kind. */
+    fun kind(item: OtherItem): String? = item.doctype.takeIf { item.about == null }?.let(Inbox::short)
 
     /** P5: the amount as the person reads it; null when there is none. */
     fun amount(item: OtherItem): String? = item.amount?.let { a -> item.currency?.let { Money.shown(a, it) } ?: if (isMoney(item)) null else Money.indian(a, a.scale().coerceIn(0, Money.MOST_DECIMALS)) }
 
     /** P6, R13: a money document by the server's word (`money`) or the app's own fail-closed list. */
-    fun isMoney(item: OtherItem): Boolean = item.money == true || item.doctype in WITH_AMOUNT || (item.about in MONEY && item.doctype != NO_AMOUNT)
+    fun isMoney(item: OtherItem): Boolean = item.money == true || item.doctype in WITH_AMOUNT || item.doctype in MONEY_TYPES || (item.about in MONEY && item.doctype != NO_AMOUNT)
 
     /** P6b: a money document's amount came without its currency (or one that is only hidden characters, read as none) (the server leaves it out when the person may not read it). */
     fun currencyMissing(item: OtherItem): Boolean = item.amount != null && item.currency == null && isMoney(item)
@@ -247,7 +269,7 @@ object OtherApprovals {
 
     /** P4, P6, P8: why nothing of it may be sent from the app, on any path (a Try again too); null when it may. */
     fun blocked(item: OtherItem): String? = when {
-        !known(item) -> WEB
+        !known(item) -> NOT_KNOWN
         item.own -> "You sent this. Someone else must decide it."
         amountHidden(item) -> AMOUNT_MISSING
         currencyMissing(item) -> CURRENCY_MISSING
@@ -260,7 +282,7 @@ object OtherApprovals {
 
     /** P10: exactly what the fingerprint signs. The amount comes before the title, which the sender wrote. */
     fun question(action: String, item: OtherItem): String =
-        Inbox.short(action) + " " + (item.about?.noun?.lowercase() ?: "approval") + " " + (amount(item) ?: "(no amount)") + ": " + Inbox.short(item.title)
+        Inbox.short(action) + " " + (item.about?.noun ?: kind(item) ?: "approval").lowercase() + " " + (amount(item) ?: "(no amount)") + ": " + Inbox.short(item.title)
 
     /** What one decision sends, apart from its request ID: a retry resends exactly this (P18). */
     fun decision(item: OtherItem, action: String): OtherDecision = OtherDecision(item.doctype, item.name, item.version, item.state, action)

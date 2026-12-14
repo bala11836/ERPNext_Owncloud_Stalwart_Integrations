@@ -22,13 +22,13 @@ import java.util.Locale
  * | DF2  | `places` has no project                                       | "No project files for you."                                    |
  * | DF3  | `not_available` (the switch is off)                           | "Files are not switched on yet. Ask your admin."               |
  * | DF4  | no signal                                                     | "Files need a connection." + Try again; nothing kept           |
- * | DF5  | `too_large` / `file_too_large`                                | "Too big to open on the phone. Open it on a computer."; no fetch|
+ * | DF5  | `too_large` / `file_too_large`                                | "Too big to open on the phone. Ask the sender for a smaller copy."; no fetch|
  * | DF6  | the bytes' SHA-256 or length differ from the server's         | the file deleted; "The file arrived damaged. Try again."       |
  * | DF7  | `no_access`, `path_invalid`, `file_not_found`                 | its sentence; back to the folder                               |
  * | DF8  | `drive_unavailable`, `rate_limited`                           | "Drive is not answering. Try again in a few minutes."          |
  * | DF9  | a picture or a PDF                                            | shown inside the app; the file gone after closing              |
  * | DF10 | another kind, ordinary                                        | the chooser, read-only grant; revoked and deleted on return    |
- * | DF11 | another kind, `sensitive`                                     | "...Open it on a computer."; no chooser                        |
+ * | DF11 | another kind, `sensitive`                                     | "...cannot show this kind of file yet."; no chooser            |
  * | DF12 | Share a link                                                  | `make` once per request ID; the share sheet gets text only     |
  * | DF13 | Share by someone without a maker role (`not_allowed`)         | the server's refusal in words; the button goes for this visit  |
  * | DF14 | lock, sign-out or another person while a file is open         | the folder deleted                                             |
@@ -38,7 +38,7 @@ import java.util.Locale
  * | DF18 | My links: Withdraw                                            | `revoke` with a request ID; the row then says "Withdrawn"      |
  * | DF19 | a big file (over 20 MB) on mobile data                        | asked first; nothing is fetched until the person says so      |
  * | DF20 | a damaged answer (a field missing or of the wrong kind)       | "unreadable" + Try again, never an empty list                  |
- * | DF22 | an app to install (`.apk` and the like) or a script            | as DF11: "...Open it on a computer."; never to another app     |
+ * | DF22 | an app to install (`.apk` and the like) or a script            | as DF11; never to another app                                   |
  * | DF23 | a `mine` row with `inside` (a link put in chat)               | its own short group; never "Send the link"                     |
  * | DF21 | a certificate refused (`Reply.Unsafe`, `Fetched.Unsafe`)      | UNSAFE, or CLOCK_WRONG when only its dates failed; never DF4   |
  *
@@ -129,13 +129,13 @@ object DriveFiles {
     const val EMPTY_FOLDER = "This folder is empty."
     const val UNREADABLE = "The answer could not be read. Try again."
     const val SIGNED_OUT = "You are signed out. Sign in again."
-    const val TOO_BIG = "Too big to open on the phone. Open it on a computer."
+    const val TOO_BIG = "Too big to open on the phone. Ask the sender for a smaller copy."
     const val DAMAGED = "The file arrived damaged. Try again."
     const val LOST = "The connection was lost while the file came. Try again."
     const val DRIVE_BUSY = "Drive is not answering. Try again in a few minutes."
-    const val COMPUTER_ONLY = "This file opens only inside the app, and the app cannot show this kind of file. Open it on a computer."
+    const val COMPUTER_ONLY = "This file opens only inside the app, and the app cannot show this kind of file yet."
     const val NO_APP = "No app on this phone opens this kind of file."
-    const val CANNOT_SHOW = "The app cannot show this file. Open it on a computer."
+    const val CANNOT_SHOW = "The app cannot show this file yet."
     const val PRIVATE_NOTE = "Private file: it opens only inside the app."
     const val NOT_SHARED = "The link could not be made safely. Ask your admin."
     const val NO_LINKS = "You have made no links."

@@ -217,7 +217,7 @@ private fun MailCard(mail: Mail, company: Set<String>, now: LocalDateTime, onFil
         }
         // The viewer is not built yet: the row says so, and is a button only where the file can be saved (B41; walk F12).
         for (name in mail.attachments) {
-            if (onFile == null) RowCard(R.drawable.ic_clip, name, "This file cannot be opened on the phone yet. Open the mail on the web to see it.")
+            if (onFile == null) RowCard(R.drawable.ic_clip, name, "This file cannot be opened on the phone yet.")
             else RowCard(R.drawable.ic_clip, name, "This file cannot be shown on the phone yet. You can save it to the phone.", onClick = { onFile(name) })
         }
         MailLinks(mail.body, onOpenLink)

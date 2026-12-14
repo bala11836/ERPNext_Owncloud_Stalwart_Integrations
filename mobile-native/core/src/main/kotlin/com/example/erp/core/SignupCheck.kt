@@ -435,7 +435,7 @@ object SignupChecks {
             "version_needed" -> SignupSaid("This copy of the app sent the decision without the request's version. Update the app.")
             "second_approver_needed" -> SignupSaid("You confirmed this person's identity, so another admin approves.")
             "no_erp_user" -> SignupSaid("The person has no user in the company system yet. Make it with their full mail address, then approve.")
-            "account_changed" -> SignupSaid("The person's account is not the one fixed at the identity check. Check it on the web.")
+            "account_changed" -> SignupSaid("The person's account is not the one fixed at the identity check. Ask the admin to check it.")
             "no_signin_account" -> SignupSaid("The person has no account in the login service yet. Add it there first, then approve.")
             "signin_admin_account" -> SignupSaid("The person is a sign-in administrator: their key is issued by a sign-in administrator, not here.")
             "signin_service_not_configured" -> SignupSaid("The login service is not set up for phone sign-up. Tell the operator. Nothing was approved.")

@@ -91,6 +91,18 @@ class ServerMailScreenTest {
     @Volatile
     private var declared: Int? = null
 
+    /** The pretend phone's free room for files. */
+    @Volatile
+    private var roomLeft = Long.MAX_VALUE
+
+    /** R24: the mail's text in two parts (two files); the first one waits for [partGate] once [inPart] is counted down. */
+    @Volatile
+    private var twoParts = false
+    private val inPart = java.util.concurrent.CountDownLatch(1)
+
+    @Volatile
+    private var partGate: java.util.concurrent.CountDownLatch? = null
+
     /** Whether the pretend phone is on mobile data. */
     @Volatile
     private var onData = false
@@ -124,7 +136,12 @@ class ServerMailScreenTest {
 
         override fun mailFile(address: String, bearer: String, part: java.io.File, size: Long): Fetched {
             files += address
+            if ("/b5/" in address) {
+                part.writeBytes("The second part.".toByteArray())
+                return Fetched.Whole
+            }
             if ("/b1/" in address) {
+                partGate?.let { inPart.countDown(); it.await(20, java.util.concurrent.TimeUnit.SECONDS) }
                 part.writeBytes(textBytes())
                 return if (part.length() == size) Fetched.Whole else Fetched.Damaged
             }
@@ -153,8 +170,10 @@ class ServerMailScreenTest {
     private val openedMail get() = mapOf(
         "id" to "m1", "from" to listOf(mapOf("name" to "Site office", "email" to "site@example.com")), "to" to listOf(mapOf("name" to "Office", "email" to me)), "cc" to null,
         "subject" to "Pour checklist", "receivedAt" to "2026-12-08T09:00:00Z",
-        "textBody" to listOf(mapOf("partId" to "1", "blobId" to "b1", "type" to if (htmlMail) "text/html" else "text/plain", "name" to null, "size" to (declared ?: textBytes().size), "charset" to "utf-8")),
-        "bodyValues" to mapOf("1" to mapOf("value" to "Please check the pour before 10 am.", "isTruncated" to longMail, "isEncodingProblem" to false)),
+        "textBody" to listOf(mapOf("partId" to "1", "blobId" to "b1", "type" to if (htmlMail) "text/html" else "text/plain", "name" to null, "size" to (declared ?: textBytes().size), "charset" to "utf-8")) +
+            if (twoParts) listOf(mapOf("partId" to "5", "blobId" to "b5", "type" to "text/plain", "name" to null, "size" to 16, "charset" to "utf-8")) else emptyList(),
+        "bodyValues" to mapOf("1" to mapOf("value" to "Please check the pour before 10 am.", "isTruncated" to longMail, "isEncodingProblem" to false)) +
+            if (twoParts) mapOf("5" to mapOf("value" to "The second", "isTruncated" to true, "isEncodingProblem" to false)) else emptyMap(),
         "attachments" to listOf(
             mapOf("partId" to "2", "blobId" to "b2", "type" to "image/png", "name" to "drawing.png", "size" to 2_000),
             mapOf("partId" to "3", "blobId" to "b3", "type" to "application/x-msdownload", "name" to "tool.exe", "size" to 2_000),
@@ -190,7 +209,7 @@ class ServerMailScreenTest {
                 link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline).also { gateAsks += it } }, mailboxes = listOf(me), open = { browser += it; true },
                 hiddenIn = { hiddenIn },
             )
-            ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024, metered = { onData })
+            ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024, metered = { onData }, room = { roomLeft })
         }
     }
 
@@ -308,6 +327,42 @@ class ServerMailScreenTest {
         tap("Show the rest")
         tap("Open now")
         compose.waitUntil(WAIT_MS) { files.count { "/b1/" in it } == 1 }
+    }
+
+    @Test
+    fun aFullPhoneIsSaidAsSuchAndNothingIsFetched() {
+        longMail = true
+        roomLeft = 0
+        signedIn()
+        show()
+        tap("Site office")
+        tap("Show the rest")
+        shown(MailTrouble.NO_ROOM.sentence)
+        absent(MailTrouble.NO_CONNECTION.sentence)
+        assertEquals(0, files.count { "/b1/" in it })
+        // Room made, Try again fetches it.
+        roomLeft = Long.MAX_VALUE
+        tap("Try again")
+        shown("More detail.")
+    }
+
+    @Test
+    fun backWhileTheFirstPartComesFetchesNoFurtherPartAndKeepsNothing() {
+        longMail = true
+        twoParts = true
+        partGate = java.util.concurrent.CountDownLatch(1)
+        signedIn()
+        show()
+        tap("Site office")
+        tap("Show the rest")
+        assertTrue("the first part is on its way", inPart.await(20, java.util.concurrent.TimeUnit.SECONDS))
+        reach(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back"))[0]).performClick()
+        compose.waitForIdle()
+        partGate!!.countDown()
+        compose.waitUntil(WAIT_MS) { DriveOpen.root(app).walkTopDown().none { it.isFile } }
+        Thread.sleep(500) // a further part would be asked right after the first
+        assertEquals("the second part is never asked for", 0, files.count { "/b5/" in it })
+        assertTrue(DriveOpen.root(app).walkTopDown().none { it.isFile })
     }
 
     @Test

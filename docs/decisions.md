@@ -38,6 +38,13 @@ discussion that led to a decision is not repeated here.
   kernel's own choice and needs our own list of IDs).
 - **Not covered:** an adapter for which this system has no driver at all cannot be told from any other USB device; the
   page then says the PC has no Wi-Fi card, and the support report's USB lines are the way to find it.
+- **Follow-up, 14 December 2026 (the owner's real-dongle test of 20261214-701852f: the page said "No networks found"
+  until "Look again", the adapter came up about 12 s after the page's service started, and the padlock was an empty
+  box):** the Wi-Fi page scans again by itself on an empty list (4 times, 3 s apart) before "No networks found"; waits
+  up to 60 s for a USB adapter still being switched, a driver still starting or iwd not ready (`WAIT_REASONS`), before
+  it names the reason; the end of the start wait looks 5 s longer for an adapter re-appearing after its switch; and the
+  padlock is an inline SVG (DejaVu and Liberation have no U+1F512). Fixed timings in one place in `thinclient-wifi`, not
+  admin settings: they cover how long a card takes to come up, not an operational choice.
 - **Where:** `integrations/thinclient/thinclient.py` (`WIFI_PACKAGES`), `rootfs/usr/local/lib/thinclient/tcnet.py`,
   `rootfs/usr/local/sbin/thinclient-wifi` (`usb-no-driver`, `adapters`), `thinclient-enrol` (`network`, `GET /network`,
   `no-network`), `tcenrol.py` (`REFUSALS`), `thinclient-support-report` (`wifi_adapters`); register THINCLIENT-16; open

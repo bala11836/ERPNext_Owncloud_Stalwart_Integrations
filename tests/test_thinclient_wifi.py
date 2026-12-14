@@ -304,6 +304,56 @@ class WifiHelper(unittest.TestCase):
         self.assertIn("setInterval(async()=>{try{const d=await (await fetch('/status')).json();if(d.online)go(d)}",
                       self.mod.PAGE)
 
+    def test_an_empty_list_is_scanned_again_before_no_networks_found(self):
+        """P248 follow-up (owner's real-dongle test, 14 December 2026): iwd's first scan was not finished and the page
+        said "No networks found" until "Look again" was pressed."""
+        page = self.mod.PAGE
+        self.assertEqual((self.mod.SCAN_RETRIES, self.mod.SCAN_RETRY_SECONDS), (4, 3))
+        self.assertIn(f'const RETRIES={self.mod.SCAN_RETRIES},GAP={self.mod.SCAN_RETRY_SECONDS}*1000,'
+                      f'WAIT={self.mod.ADAPTER_WAIT_SECONDS}*1000;', page)
+        self.assertNotIn('@', page.split('<script>')[1].split('const LOCK')[0], 'every constant is filled in')
+        self.assertIn("if(empty<RETRIES){say('Looking for Wi-Fi networks\\u2026');return again(empty+1)}", page)
+        retry = page.index('if(empty<RETRIES)')
+        self.assertLess(retry, page.index("No networks found."), '"No networks found" only after the retries')
+        self.assertIn("const again=n=>setTimeout(()=>{if(g===gen)scan(g,n,since)},GAP);", page)
+        self.assertIn("$('again').onclick=look;", page)
+        self.assertIn('function look(){const g=++gen;', page, '"Look again" starts a fresh round, the old one stops')
+
+    def test_a_card_coming_up_is_waited_for_and_a_lasting_reason_is_shown_at_once(self):
+        page = self.mod.PAGE
+        self.assertIn("if(d.card.wait&&Date.now()-since<WAIT){say('Waiting for the Wi-Fi adapter to get ready", page)
+        with mock.patch.object(self.mod, 'unblock', return_value=False), \
+                mock.patch.object(self.mod, 'wifi_devices', return_value=['wlan0']), \
+                mock.patch.object(self.mod, 'objects', return_value={}):
+            self.assertEqual((self.mod.card()['reason'], self.mod.card()['wait']), ('not-ready', True))
+        with mock.patch.object(self.mod, 'unblock', return_value=True), \
+                mock.patch.object(self.mod, 'wifi_devices', return_value=['wlan0']):
+            self.assertEqual((self.mod.card()['reason'], self.mod.card()['wait']), ('switched-off', False))
+        with mock.patch.object(self.mod, 'unblock', return_value=False), \
+                mock.patch.object(self.mod, 'wifi_devices', return_value=[]), \
+                mock.patch.object(self.mod, 'usb_without_driver', return_value=[]), \
+                mock.patch.object(self.mod, 'card_without_driver', return_value=True):
+            self.assertEqual((self.mod.card()['reason'], self.mod.card()['wait']), ('no-driver', False))
+
+    def test_the_page_tells_whether_to_wait(self):
+        with mock.patch.object(self.mod, 'networks', return_value=(
+                {'ok': False, 'reason': 'not-ready', 'text': 'x', 'station': '', 'wait': True}, [])), \
+                mock.patch.object(self.mod, 'preferred', return_value=''):
+            handler = mock.Mock(path='/networks', headers={'Host': f'127.0.0.1:{self.mod.PORT}'})
+            self.mod.Handler.do_GET(handler)
+        body = json.loads(handler._send.call_args[0][1])
+        self.assertEqual(body['card'], {'ok': False, 'reason': 'not-ready', 'text': 'x', 'wait': True})
+
+    def test_the_padlock_is_drawn_not_a_character_the_fonts_lack(self):
+        """The padlock showed as an empty box: the image's fonts (DejaVu, Liberation) have no U+1F512."""
+        page = self.mod.PAGE
+        self.assertNotIn('uD83D', page)
+        self.assertNotIn('\U0001f512', page)
+        self.assertIn("const LOCK='<svg class=lock role=img aria-label=password", page)
+        self.assertIn("li.querySelector('.lock').outerHTML=n.security==='open'?'':LOCK;", page)
+        self.assertIn('fonts-dejavu-core', tc.packages(profile()))
+        self.assertFalse(any('emoji' in p for p in tc.packages(profile())))
+
     def test_the_page_never_logs(self):
         self.assertIsNone(self.mod.Handler.log_message(None))
 
@@ -431,6 +481,30 @@ class UsbWifi(unittest.TestCase):
         with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
             self.assertEqual(mod.main(['thinclient-wifi', 'adapters']), 0)
         self.assertIn('USB Wi-Fi adapter without a working driver: 0bda:1a2b', out.getvalue())
+
+    def test_an_adapter_in_its_driver_cd_mode_gets_the_page_and_the_page_waits_for_it(self):
+        """P248 follow-up (owner's real-dongle test, 14 December 2026): at the end of the start wait an adapter still
+        in its driver CD mode counts as Wi-Fi, and the page waits for it to come up instead of naming it at once."""
+        fake_usb(self.sys, '1-2', '0bda:1a2b', [('usb:v0BDAp1A2Bd0200dc00dsc00dp00ic08isc06ip50in00', False)])
+        mod = load(tempfile.mkdtemp())
+        with mock.patch.object(mod, 'unblock', return_value=False), mock.patch.object(mod, 'WAIT_SECONDS', 0), \
+                mock.patch.object(mod.time, 'sleep'):
+            self.assertEqual(mod.needed(), 0, 'a switching adapter is not "no Wi-Fi card"')
+            state = mod.card()
+        self.assertEqual((state['ok'], state['reason'], state['wait']), (False, 'usb-no-driver', True))
+
+    def test_an_adapter_that_comes_back_after_its_switch_is_not_missed(self):
+        """usb_modeswitch makes the adapter leave the bus for a moment; the end of the wait must not fall in that gap."""
+        mod = load(tempfile.mkdtemp())
+        looks = iter([False, False, True])
+        with mock.patch.object(mod, 'WAIT_SECONDS', 0), mock.patch.object(mod.time, 'sleep') as sleep, \
+                mock.patch.object(mod, 'adapter_present', side_effect=lambda: next(looks)):
+            self.assertEqual(mod.needed(), 0)
+        self.assertEqual(sleep.call_count, 2)
+        with mock.patch.object(mod, 'WAIT_SECONDS', 0), mock.patch.object(mod.time, 'sleep') as sleep, \
+                mock.patch.object(mod, 'adapter_present', return_value=False):
+            self.assertEqual(mod.needed(), 1, 'no adapter at all: no page')
+        self.assertEqual(sleep.call_count, mod.SWITCH_GAP_SECONDS + 1)
 
     def test_the_driver_cd_list_is_debians_wifi_rules(self):
         # Debian 13's usb-modeswitch-data 20191128-7 switches 0bda:1a2b with StandardEject (read 14 December 2026)

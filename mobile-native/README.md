@@ -594,7 +594,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `rate_limited`, `drive_unavailable`, 429 or 5xx waits (2, 5, 15, then 30 s) and goes on by itself from the first byte
   it lacks while the page is open; `file_changed` or `part_invalid` starts again from `details` (at most 3 times);
   `too_large_for_parts` is said before anything is fetched, and so is a phone without room for the file and one part
-  more (also when it fills up on the way); Back or leaving Files stops the part on its way and asks for no more, and
+  more (also when it fills up on the way; Android's StorageManager count, the file system's own when that call fails); Back or leaving Files stops the part on its way and asks for no more, and
   nothing stays; a restart that brings a larger version on mobile data asks again. An older server without
   `part_bytes`, or a file without a `version`, keeps the whole-file fetch. Office files are not shown yet (an office preview waits for the owner, R28); no Drive sentence points to the
   web or a computer. **Not yet:** the person's own Drive files (door B, waits for the owner),
@@ -617,7 +617,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   every mail account it lists is shown (shared mailboxes). One request per refresh (`Mailbox/get`, `Email/query`
   newest first without a total, `Email/get` by result reference, list fields only, always named); later refreshes ask
   `Email/changes` from the kept state, and when that cannot be told only the newest 100 are read again. A mail's text
-  only when opened (64 KB, then "Show the rest", asked first on mobile data: each text part's own file kept in a private folder while the mail is shown and read a page at a time in its charset, never whole in memory; an HTML-only part made plain text from its first 2 MB, J36), never its HTML parts or pictures; attachments listed, fetched only on
+  only when opened (64 KB, then "Show the rest", asked first on mobile data, a full phone said as such, Back stopping it before the next part: each text part's own file kept in a private folder while the mail is shown and read a page at a time in its charset, never whole in memory; an HTML-only part made plain text from its first 2 MB, J36), never its HTML parts or pictures; attachments listed, fetched only on
   a tap. An inline picture in the text is left out; an HTML-only mail is turned into plain text in `core` (no web
   view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to try again, then tell the admin; the mail
   types never print their contents in a log. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile
@@ -1446,7 +1446,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1338), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2000, one of them skipped) and a
+runs the rules module's unit tests (1338), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2002, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

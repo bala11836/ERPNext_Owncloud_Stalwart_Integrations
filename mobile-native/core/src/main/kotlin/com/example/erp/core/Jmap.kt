@@ -117,6 +117,7 @@ enum class MailTrouble(val sentence: String) {
     FILE_NOT_SHOWN(DriveFiles.NOT_SHOWN),
     FILE_DAMAGED("The file arrived damaged. Try again."),
     TEXT_TOO_BIG("The rest of this mail is larger than the phone app may download (over 100 MB)."),
+    NO_ROOM("This phone does not have room for the rest of this mail. Free some space, then try again."),
     CANNOT_SHOW(DriveFiles.CANNOT_SHOW),
     NOT_SAFE(UNSAFE),
     CLOCK(CLOCK_WRONG),
@@ -640,7 +641,7 @@ object Jmap {
     fun restBytes(parts: List<TextPart>): Long = parts.filter { it.blobId.isNotEmpty() }.sumOf { it.size }
 
     /** Whether Try again can help after [why]; never for a limit or an answer that cannot be read. */
-    fun againHelps(why: MailTrouble): Boolean = why in setOf(MailTrouble.NO_CONNECTION, MailTrouble.LATE, MailTrouble.FAILED, MailTrouble.FILE_DAMAGED)
+    fun againHelps(why: MailTrouble): Boolean = why in setOf(MailTrouble.NO_CONNECTION, MailTrouble.LATE, MailTrouble.FAILED, MailTrouble.FILE_DAMAGED, MailTrouble.NO_ROOM)
 
     // ---- The kept copy (J18) ----
 

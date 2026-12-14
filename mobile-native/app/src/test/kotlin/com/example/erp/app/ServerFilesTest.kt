@@ -677,10 +677,13 @@ class ServerFilesTest {
     }
 
     @Test
-    fun df29TheRealRoomIsAskedOfAndroidWithoutAFault() {
-        // StorageManager's count (cached data the phone may clear included); a folder it cannot place counts as none
-        // (the computer's Android has no storage volumes: 0 here, never a crash).
-        assertTrue(roomIn(compose.activity)(DriveOpen.folder(root())) >= 0)
+    fun df29WhenTheStorageCallFailsTheFoldersOwnFreeSpaceIsUsed() {
+        // The computer's Android has no storage volumes, so StorageManager's call throws here: the fallback is used,
+        // never a crash and never a false "no room".
+        val folder = DriveOpen.folder(root())
+        val room = roomIn(compose.activity)(folder)
+        assertTrue(room > 0)
+        assertEquals(folder.usableSpace.toDouble(), room.toDouble(), 50_000_000.0) // the disk may change a little meanwhile
     }
 
     @Test

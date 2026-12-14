@@ -326,19 +326,25 @@ internal fun head(file: File): ByteArray = try {
 
 /**
  * DF29: the bytes the phone can give files in a folder's storage, counting cached data it may clear first (Android's
- * StorageManager, as lint asks). A folder it cannot place counts as no room: nothing is fetched (fail closed).
+ * StorageManager, as lint asks). When that call fails (a storage it cannot describe), the folder's own free space is
+ * used, logged: a failing storage call never refuses every file with a false "no room", and never crashes.
  */
 internal fun roomIn(context: android.content.Context): (File) -> Long = { folder ->
     val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
     try {
-        storage?.getAllocatableBytes(storage.getUuidForPath(folder)) ?: 0L
+        storage?.getAllocatableBytes(storage.getUuidForPath(folder)) ?: freeSpace(folder, "no storage service")
     } catch (e: java.io.IOException) {
-        0L
+        freeSpace(folder, e.javaClass.simpleName)
     } catch (e: RuntimeException) {
-        // A storage the platform cannot describe (seen on the computer's Android): no room, never a crash.
-        android.util.Log.w("ServerFiles", "free room unknown: ${e.javaClass.simpleName}")
-        0L
+        freeSpace(folder, e.javaClass.simpleName) // seen on the computer's Android, which has no storage volumes
     }
+}
+
+/** The fallback of [roomIn]: the file system's own count, without the cached data the phone could clear. */
+@android.annotation.SuppressLint("UsableSpace") // only when StorageManager's count failed (lint's own advice comes first)
+private fun freeSpace(folder: File, why: String): Long {
+    android.util.Log.w("ServerFiles", "free room from the file system: $why")
+    return folder.usableSpace
 }
 
 /** Sign-out, and a different person signing in: the request IDs of links go, and every file opened (DF14). */

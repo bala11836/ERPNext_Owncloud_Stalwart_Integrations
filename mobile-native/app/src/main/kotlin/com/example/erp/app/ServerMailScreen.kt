@@ -104,7 +104,7 @@ private fun folderName(role: String?, name: String) = if (role == "inbox") "Rece
  * files only while it is shown (`DriveOpen`: deleted on close, at lock, at every start and in every wipe).
  */
 @Composable
-fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOpened: () -> Unit, onLeave: () -> Unit, maxSide: Int, metered: () -> Boolean = rememberMetered()) {
+fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOpened: () -> Unit, onLeave: () -> Unit, maxSide: Int, metered: () -> Boolean = rememberMetered(), room: (File) -> Long = roomIn(LocalContext.current)) {
     // Mail's own words, addresses and files: no screenshot, no picture in the recent apps (as HR's pay pages).
     KeepOffScreenshots()
     val link = here.link
@@ -219,7 +219,7 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
                         s, w, trouble, company, openId, chosenFolder, maxSide,
                         onLeave = onLeave, onAccount = { chosenAccount = it; chosenFolder = null; openId = null; window = null },
                         onFolder = { chosenFolder = it; openId = null }, onOpen = { openId = it }, onClose = { openId = null },
-                        onAgain = { tick++ }, onLink = { here.open(it) }, link = link, metered = metered,
+                        onAgain = { tick++ }, onLink = { here.open(it) }, link = link, metered = metered, room = room,
                     )
                 }
             }
@@ -277,6 +277,7 @@ private fun Reading(
     onLink: (String) -> Unit,
     link: MailLink,
     metered: () -> Boolean,
+    room: (File) -> Long,
 ) {
     val now = LocalDateTime.now()
     val folder = window?.folders?.firstOrNull { it.id == chosenFolder } ?: window?.let(Jmap::firstFolder)
@@ -312,13 +313,13 @@ private fun Reading(
             wide -> Row(Modifier.fillMaxSize()) {
                 list(Modifier.weight(0.4f).fillMaxSize(), onLeave)
                 Box(Modifier.weight(0.6f).fillMaxSize()) {
-                    if (opened != null) key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, null, onLink, metered) }
+                    if (opened != null) key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, null, onLink, metered, room) }
                     else Page(null) { Text("Choose a mail on the left.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
                 }
             }
             opened != null -> {
                 BackHandler(onBack = onClose)
-                key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, onClose, onLink, metered) }
+                key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, onClose, onLink, metered, room) }
             }
             else -> list(Modifier.fillMaxSize(), onLeave)
         }
@@ -348,7 +349,7 @@ private fun MailRow(mail: MailItem, company: Set<String>, now: LocalDateTime, se
 
 /** One mail, read when opened and never kept; its attachments fetched only on a tap. */
 @Composable
-private fun OneMail(link: MailLink, session: MailSession, account: String, id: String, company: Set<String>, now: LocalDateTime, maxSide: Int, onClose: (() -> Unit)?, onLink: (String) -> Unit, metered: () -> Boolean) {
+private fun OneMail(link: MailLink, session: MailSession, account: String, id: String, company: Set<String>, now: LocalDateTime, maxSide: Int, onClose: (() -> Unit)?, onLink: (String) -> Unit, metered: () -> Boolean, room: (File) -> Long) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var got by remember(id) { mutableStateOf<MailResult<OpenedMail>?>(null) }
@@ -377,10 +378,16 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         val files = mutableListOf<Pair<TextPart, File>>()
         try {
             rest = withContext<MailResult<List<Pair<TextPart, File>>>>(Dispatchers.IO) {
-                for (part in mail.parts) when (val one = link.restFile(session, account, part, DriveOpen.root(context))) {
-                    is MailResult.Got -> files += part to one.value
-                    is MailResult.Failed -> return@withContext one
-                    MailResult.ReadAgain -> return@withContext MailResult.ReadAgain
+                val root = DriveOpen.root(context).apply { mkdirs() }
+                for (part in mail.parts) {
+                    ensureActive() // Back or another mail: no further part is fetched
+                    // A full phone is said as such, before and after a write failed (never "no connection").
+                    if (room(root) < part.size) return@withContext MailResult.Failed(MailTrouble.NO_ROOM)
+                    when (val one = link.restFile(session, account, part, root)) {
+                        is MailResult.Got -> files += part to one.value
+                        is MailResult.Failed -> return@withContext if (one.why == MailTrouble.NO_CONNECTION && room(root) < part.size) MailResult.Failed(MailTrouble.NO_ROOM) else one
+                        MailResult.ReadAgain -> return@withContext MailResult.ReadAgain
+                    }
                 }
                 MailResult.Got(files.toList())
             }

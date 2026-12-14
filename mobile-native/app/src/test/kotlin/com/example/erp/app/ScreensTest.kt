@@ -958,9 +958,12 @@ class ScreensTest {
         shown("Needs a connection. Nothing can be decided now.")
         assertEquals(0, compose.onAllNodes(hasText("Reject") and hasClickAction()).fetchSemanticsNodes().size)
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        // What I sent: who has it, since when, the rejected one first.
-        tap("Sent")
-        shown("With Management, R. Example for 2 h.")
+        // What I sent: who has it, since when, the rejected one first. The Inbox tab itself (a row can carry the word
+        // too), and the row waited for and scrolled to before it is checked (a failed scroll is never swallowed here).
+        inboxView("Sent")
+        val row = "With Management, R. Example for 2 h."
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(row, substring = true).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText(row, substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test

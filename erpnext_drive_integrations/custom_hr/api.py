@@ -806,7 +806,7 @@ def admin_blocked_tablets():
     return admin_tools.blocked_tablets()
 
 
-# The admin's jobs from the key phone (needs 8, 9, 10 on #225): see admin_phone.py.
+# The admin's jobs from the key phone (P242, needs 8, 9, 10 on #225): see admin_phone.py.
 @frappe.whitelist(methods=['GET'])
 def admin_users(search=None):
     """For the admin's phone, read only: `items` (each `user`, `full_name`, `enabled`, `roles`, `admin`, `own`),

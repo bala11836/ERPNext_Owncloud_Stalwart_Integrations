@@ -162,7 +162,7 @@ def set_role(user, role, action, reason):
         doc.append('roles', {'role': role})
     else:
         doc.set('roles', [r for r in doc.get('roles') or [] if r.role != role])
-    doc.save(ignore_permissions=True)
+    _save_account(doc)
     now = {r.role for r in doc.get('roles') or []}
     if (role in now) != (action == 'add'):
         # A role profile on the account sets its roles: the change did not hold (rolled back with the refusal).
@@ -172,11 +172,27 @@ def set_role(user, role, action, reason):
     return {'code': 'done', 'user': user, 'role': role, 'action': action, 'roles': sorted(now - set(AUTOMATIC_ROLES))}
 
 
+def _save_account(doc):
+    """Save a User from the phone with a code for each way it can be refused (owner's review of P242, suggestion 1):
+    another save or lock at the same moment is `stale_decision`; a rule of the system (`guards.validate_user`: reassign
+    the supervisor's workers, the site's last approver; Frappe: at least one System Manager) is `account_rule` with
+    its own sentence."""
+    try:
+        doc.save(ignore_permissions=True)
+    except _changed_meanwhile():
+        _refuse(_('This account was changed by someone else at the same moment. Read the list again.'), 'stale_decision')
+    except frappe.ValidationError as error:
+        _refuse(str(error) or _('A rule of the system refused this change.'), 'account_rule')
+
+
 def set_enabled(user, enabled, reason):
     """Switch an account off (`enabled` 0) or on (1). Off also ends every session of the person here, with their app
-    tokens. Answers `code` (`done` or `nothing_to_do`), `user`, `enabled`.
+    tokens; the server then answers their phone `account_disabled`, and the phone wipes its faces and unsent work
+    (DA-1), while `person_block` wipes nothing. On: an account holding a role outside `phone_admin_roles` (System
+    Manager, for one) by the owner only (`owner_only`). Answers `code` (`done` or `nothing_to_do`), `user`, `enabled`.
     The sign-in service's account is not switched off: mail and files still work there; `person_block` cuts the
     person off completely. OWNER-AGENT: switch it off at the sign-in service here too, if wanted."""
+    from erpnext_drive_integrations.custom_hr import access
     presence.guard('approve')
     actor = require_admin()
     user = _target(user, actor)
@@ -187,10 +203,16 @@ def set_enabled(user, enabled, reason):
     doc = frappe.get_doc('User', user)
     if bool(doc.enabled) == enabled:
         return {'code': 'nothing_to_do', 'user': user, 'enabled': enabled}
+    # P242 (owner's review, 1): switching an account back on gives back every role it holds, so an account holding a
+    # role the admin may not give on the phone (System Manager, at least) is switched on by the owner only.
+    beyond = sorted({r.role for r in doc.get('roles') or []} - set(allowed_roles()) - set(AUTOMATIC_ROLES))
+    if enabled and beyond and not access.is_owner(actor):
+        _refuse(_('This account holds roles that only the owner gives ({0}): only the owner switches it on again.').format(
+            ', '.join(beyond)), 'owner_only', frappe.PermissionError)
     if not enabled and 'System Manager' in {r.role for r in doc.get('roles') or []} and not _another_admin(user):
         _refuse(_('This is the last admin. Switching them off would leave nobody to manage the system.'), 'last_admin')
     doc.enabled = int(enabled)
-    doc.save(ignore_permissions=True)
+    _save_account(doc)
     if not enabled:
         presence.end_all_sessions(user)
     record(actor, f'{user}: account {"on" if enabled else "off"}', reason)
@@ -343,13 +365,23 @@ def change_setting(page, key, value, reason, before=None):
 
 # ---------- site setup (need 10) ----------
 
+ON = ('1', '1.0', 'true', 'yes')
+OFF = ('0', '0.0', 'false', 'no')
+
+
 def _flag(value, default=None):
-    """A yes/no as sent: true, "true", 1, "1" (or 1.0) are on, anything else off; None is [default] (None: unchanged)."""
+    """A yes/no as sent: true, 1, "1", "true", "yes" are on; false, 0, "0", "false", "no" off; None is [default]
+    (None: unchanged). Anything else is refused `action_invalid` (owner's review of P242, 4: "yes" was read as off)."""
     if value is None:
         return default
     if isinstance(value, bool):
         return int(value)
-    return 1 if str(value).strip().lower() in ('1', 'true', '1.0') else 0
+    text = str(value).strip().lower()
+    if text in ON:
+        return 1
+    if text in OFF:
+        return 0
+    _refuse(_('A yes or no could not be read: send true or false.'), 'action_invalid')
 
 
 def _switch(doc, key, value):

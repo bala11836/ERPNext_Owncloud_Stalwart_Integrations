@@ -219,19 +219,14 @@ class AdminTools(gates.Site):
         self.assertEqual(self.code(admin_tools.block_person, '', 'phone lost, left'), 'not_found')
         self.assertEqual((self.revoked, self.calls, self.records), ([], [], []))
 
-    def test_the_owners_account_and_frappes_own_are_never_blocked_by_an_admin(self):
-        # Recheck of #362, 1: the same account checks as every admin change from the phone (admin_phone._target).
+    def test_an_owners_account_is_blocked_as_main_has_it_until_the_owner_decides(self):
+        # P242 (owner's review, 2): person_block keeps main's behaviour for the owner's accounts; the owner decides.
         self.as_admin()
         before = getattr(fake.conf, 'custom_hr_owners', None)
         fake.conf.custom_hr_owners = [{'user': 'Boss@X', 'sub': 's-1'}]
         try:
             with mock.patch.object(access, 'is_owner', side_effect=lambda user=None: False):
-                self.assertEqual(self.code(admin_tools.block_person, ADMIN2, 'account taken over'), 'owner_only')
-                self.assertEqual(self.code(admin_tools.block_person, 'Administrator', 'account taken over'), 'not_allowed')
-                self.assertEqual(self.code(admin_tools.block_person, 'guest', 'account taken over'), 'not_allowed')
-            self.assertEqual((self.revoked, self.calls, self.records), ([], [], []))
-            with mock.patch.object(access, 'is_owner', side_effect=lambda user=None: True):
-                self.assertEqual(admin_tools.block_person(ADMIN2, 'account taken over')['code'], 'done', 'the owner may')
+                self.assertEqual(admin_tools.block_person(ADMIN2, 'account taken over')['code'], 'done')
         finally:
             fake.conf.custom_hr_owners = before
 

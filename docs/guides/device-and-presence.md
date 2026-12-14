@@ -198,7 +198,7 @@ those of every approval (`no_check_in`, `away_today`, `key_suspended`); for the 
 **Setup checklist.** (1) The admin is enrolled on a phone key and checks in. (2) The sign-in service can be asked
 (`cloud_signup_authentik`). (3) At least two admins have enrolled keys, so one can be blocked if needed.
 
-## The admin's phone: people, settings and site setup (needs 8, 9, 10 on #225)
+## The admin's phone: people, settings and site setup (P242, needs 8, 9, 10 on #225)
 
 **Workflow.** Every admin job can be done from the admin's key phone too (MD, 8 December 2026): **People** (search a
 person, see their roles, give or take one role, switch an account off or on), **Settings** (each setting with its
@@ -211,7 +211,11 @@ the owner adds it; Frappe's own roles never) are given or taken. Nobody changes 
 Guest are never changed, the owner's accounts only by the owner; the last admin with an enrolled phone key keeps the
 role and the account (`last_admin`; Administrator stays the fallback on the server). Names are matched in any case.
 Switching an account off ends its sessions here at once but **not** at the sign-in service: the person's mail and
-files still work. To cut a person off completely use *block* above. A setting is changed through its page's own
+files still work. Their phone is then answered `account_disabled` and wipes its faces and unsent work (DA-1); *block*
+wipes nothing on the phone. To cut a person off completely use *block* above. An account holding a role outside the
+owner's list (System Manager, for one) is switched back on by the owner only. Until the owner decides, an admin may
+still block an owner's account (P242, owner's review); role and on/off changes of the owner's accounts stay the
+owner's. A setting is changed through its page's own
 checks, as on the Desk; a security setting by the owner only (`owner_only`), and on the phone also who reviews and
 when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`). Tables (modules by role, Cockpit
 figures) and the integration pages stay on the Desk.

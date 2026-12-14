@@ -2683,9 +2683,7 @@ and `failed` names when some phone was not revoked), `phone_key` and `sessions` 
 (`face_phone_not_revoked`, `signin_service_error`). One failing step never stops the others. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
 sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
-`hr@x`), and every check and step uses the stored name. Never Administrator or Guest (`not_allowed`), never one's
-own account (`own_request`), the owner's accounts only by the owner (`owner_only`), as every admin change from the
-phone (since the recheck of #362, 14 December 2026). Refusals: `not_allowed`, `own_request`, `owner_only`, `reason_needed`, `not_found`,
+`hr@x`), and every check and step uses the stored name. Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
 `last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
 (the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
 
@@ -2772,7 +2770,7 @@ Both answer `code` (`done` or `nothing_to_do`), `receiver`, `number` (last four 
 Each item of the sign-up `pending` answer also has `number_verified` (true or false): the request's mobile number is
 the one of its account's newest verified number check (SMS or in person). False while the request has no account.
 
-### The admin's jobs from the key phone: people, settings, site setup (needs 8, 9, 10 on #225)
+### The admin's jobs from the key phone: people, settings, site setup (P242, needs 8, 9, 10 on #225)
 
 For the admin (System Manager) on their key phone (`phone_only` otherwise; others `not_allowed`), in
 `custom_hr/admin_phone.py`. Every change is an approval under the key-phone rule, as `person_block`: the day's
@@ -2803,10 +2801,17 @@ could not read the sign-in service).
 #### `admin_user_enable` (POST)
 
 Takes `user`, `enabled` (`0` off, `1` on), `reason`, `request_id`. Answers `code` (`done` or `nothing_to_do`), `user`,
-`enabled`. Off also ends every session of the person here at once, with their app tokens. **It does not switch off
-the person's account at the sign-in service: their mail and files still work there.** `person_block` cuts a person
-off completely. Never one's own account, Administrator or Guest, an owner's account only by the owner; never the last
-admin (`last_admin`, as above). Refusals also: `not_found`, `action_invalid`, `owner_only`, `signin_service_error`.
+`enabled`. Off also ends every session of the person here at once, with their app tokens; the server then answers
+their phone `account_disabled`, and **the phone wipes its faces and unsent work** (DA-1), while `person_block` wipes
+nothing on the phone. **It does not switch off the person's account at the sign-in service: their mail and files still
+work there.** `person_block` cuts a person off completely. Never one's own account, Administrator or Guest, an owner's
+account only by the owner; never the last admin (`last_admin`, as above). Switching **on** an account that holds a role
+outside `phone_admin_roles` (System Manager, for one) is the owner's only (`owner_only`): it would give those rights
+back. Refusals also: `not_found`, `action_invalid`, `owner_only`, `signin_service_error`.
+
+`admin_role_set` and `admin_user_enable` also answer `stale_decision` (another save or lock on the account at the same
+moment) and `account_rule` with the system's own sentence (reassign a supervisor's workers first, a site's last
+approver, at least one System Manager).
 
 #### `admin_settings` (GET)
 
@@ -2841,7 +2846,8 @@ is a read and answers the same on the phone. A change to a site from the key pho
 read (from a computer when sent): `save_site` replaces the members and assets whole, so a site changed since is
 refused `stale_decision` (also when another save lands between the check and the save). Each member row keeps its own
 `enabled` (default 1), and the site keeps its `enabled` unless `enabled` is sent (a new site is on). A yes/no is on
-for `true`, `"true"`, `1` or `"1"`, off for anything else; `null` leaves it as it is.
+for `true`, `1`, `"1"`, `"true"` or `"yes"`, off for `false`, `0`, `"0"`, `"false"` or `"no"`; `null` leaves it as it
+is (a member row: on); anything else is refused `action_invalid`. All of this holds on the computer's path too.
 
 ### Approve on the phone, started on a computer (P183)
 

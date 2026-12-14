@@ -278,6 +278,32 @@ class Jobs(gates.Site):
         self.assertEqual([r['subject'] for r in self.records],
                          ['admin-phone: pm@x: account off', 'admin-phone: pm@x: account on'])
 
+    def test_an_account_with_roles_beyond_the_list_is_switched_on_by_the_owner_only(self):
+        # P242 (owner's review, 1): switching on gives every role back, System Manager included.
+        self.as_admin()
+        self.users['old@x'] = UserDoc('old@x', ['System Manager', 'Employee'], enabled=0)
+        self.assertEqual(self.code(admin_phone.set_enabled, 'old@x', 1, REASON), 'owner_only')
+        self.assertEqual((self.users['old@x'].enabled, self.users['old@x'].saved), (0, 0))
+        self.users['sup@x'] = UserDoc('sup@x', ['Employee', 'Field Supervisor'], enabled=0)
+        self.assertEqual(admin_phone.set_enabled('sup@x', 1, REASON)['code'], 'done', 'only roles on the list')
+        self.owner = True
+        self.assertEqual(admin_phone.set_enabled('old@x', 1, REASON)['code'], 'done', 'the owner may')
+
+    def test_an_account_save_refused_by_a_rule_or_a_lock_has_its_code(self):
+        # P242 (owner's review, suggestion 1).
+        self.as_admin()
+        person = self.users[PERSON]
+        person.save = lambda **_: (_ for _ in ()).throw(
+            fake.ValidationError('Reassign this user’s workers before disabling the supervisor or removing their supervisor role.'))
+        self.assertEqual(self.code(admin_phone.set_enabled, PERSON, 0, REASON), 'account_rule')
+        self.assertEqual(self.code(admin_phone.set_role, PERSON, 'Field Supervisor', 'remove', REASON), 'account_rule')
+        person.enabled = 1  # the refused save left its value on the stand-in
+        clash = type('QueryTimeoutError', (Exception,), {})
+        person.save = lambda **_: (_ for _ in ()).throw(clash('Lock wait timeout exceeded'))
+        with mock.patch.object(fake, 'QueryTimeoutError', clash, create=True):
+            self.assertEqual(self.code(admin_phone.set_enabled, PERSON, 0, REASON), 'stale_decision')
+        self.assertEqual((self.ended, self.records), ([], []))
+
     # ---------- settings ----------
     def test_the_settings_list_has_every_documented_key(self):
         self.as_admin()
@@ -435,8 +461,14 @@ class Jobs(gates.Site):
                                                 {'user': ADMIN, 'team_role': 'Staff', 'enabled': 'false'}], 'assets': []}, phone=True)
             self.assertEqual((site['enabled'], site.get('team_photo_required'), site['poor_gps_site']), (1, None, 1))
             self.assertEqual([m['enabled'] for m in site['members']], [1, 1, 0])
-            self.assertEqual([admin_phone._flag(v) for v in (True, 'true', 'TRUE', 1, '1', 1.0, False, 'false', 0, '0', 'x', None)],
-                             [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, None])
+            self.assertEqual([admin_phone._flag(v) for v in (True, 'true', 'TRUE', 'yes', 'Yes', 1, '1', 1.0, False, 'false', 'no', 0, '0', None)],
+                             [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, None])
+            # P242 (owner's review, 4): anything else is refused, never read as off.
+            for odd in ('x', 'on', 2, ''):
+                fake.local.response = {}
+                with self.assertRaises(Exception):
+                    admin_phone._flag(odd)
+                self.assertEqual(fake.local.response.get('code'), 'action_invalid', repr(odd))
             # Recheck of #362, 3: another save landing between the check and the save is `stale_decision` too.
             class Mismatch(Exception):
                 pass

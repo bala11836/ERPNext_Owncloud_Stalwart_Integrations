@@ -24,13 +24,31 @@ discussion that led to a decision is not repeated here.
     security key is refused `owner_only` first, by name, for anyone but the owner; on the phone also who reviews and
     when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`) until the owner decides otherwise.
     Tables and integration pages stay on the Desk.
-  - Site setup: `save_site` and `create_shifts` take the key phone's path when called from it; the computer's path is
-    unchanged. `setup_options` is a read and works the same.
+  - Site setup: `save_site` and `create_shifts` take the key phone's path when called from it. `setup_options` is a
+    read and works the same. A change from the phone carries the site's `modified` as read (refused `stale_decision`
+    when it changed since, also when another save lands at the same moment). **The computer's path changed too**
+    (both write through `admin_phone.write_site`): it checks `modified` when sent, no longer forces the site back on
+    (the site keeps its `enabled` unless sent), honours each member's `enabled`, and reads a yes/no as `true`/`1`/
+    `"yes"` or `false`/`0`/`"no"` (anything else `action_invalid`). Harmless in practice: the web page only creates
+    sites.
+  - Settings changes carry `before` (the value as read), compared under a row lock; a change made since is
+    `stale_decision`. The three reviewer keys owner-only on the phone (`PHONE_OWNER_ONLY`) are a phone-only rule: the
+    admin still changes them on the Desk.
+  - Switching an account back on that holds a role outside `phone_admin_roles` (System Manager, at least) is the
+    owner's only (`owner_only`, owner's review of P242). Account saves refused by a rule answer `account_rule` with the
+    system's sentence; a save or lock at the same moment `stale_decision`. Switching off makes the person's phone wipe
+    its faces and unsent work (DA-1, `account_disabled`); `person_block` wipes nothing.
+  - `person_block` stays as on main for the owner's accounts (an admin may block them) until the owner decides; the
+    stored-name fix stays.
   - Every change: the admin (System Manager) on the key phone, after the day's check-in, signed by the phone key
     (`presence.guard('approve')`), a reason, once per request ID and one Activity Log row (`admin-phone: ...`), as
     `person_block` and the receivers (MD-2). Contract fingerprint renewed; additive, no minimum raised.
-- **Not decided here:** whether the HR Head may manage people too (`admin_phone.MAY`), and whether switching an account
-  off also deactivates it at the sign-in service (today: `person_block`). Both are lines marked for the owner.
+- **Not decided here (for the owner):** whether the HR Head may manage people too (`admin_phone.MAY`); whether
+  switching an account off also deactivates it at the sign-in service (today: `person_block`); whether an admin may
+  still block an owner's account (then also in the block section of `docs/guides/device-and-presence.md` and the SOP
+  `docs/sop/block-a-person-now.md`). `access.is_owner()` reads the sign-in registry by the cookie session, so on the
+  app's token it may answer false (the owner cannot change owner-only keys from the phone; it fails closed): to be
+  confirmed on the test site.
 - **Where:** guide `docs/guides/device-and-presence.md` (the admin's phone: people, settings and site setup);
   `custom_hr/admin_phone.py`, `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype,
   `custom_hr/contract.py`, API.md, the module README; tests `tests/test_admin_phone_jobs.py`,

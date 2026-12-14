@@ -119,6 +119,8 @@ class ServerApprovalsTest {
             OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
             ApprovalDocument.READ -> documentReply ?: Reply.Answer(200, fields = document(args["doctype"]!!, args["name"]!!))
             Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
+            com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
         }
     }

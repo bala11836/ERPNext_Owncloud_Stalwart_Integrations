@@ -50,6 +50,8 @@ internal fun TeamRequestPage(
     var said by remember(item.mark) { mutableStateOf<Pair<Boolean, Said>?>(null) }
     var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
     var confirm by remember(item.mark) { mutableStateOf(false) }
+    // T11: the version a `changed` came back for; a second `changed` on it is the worker's team having moved.
+    var changedAt by remember(item.mark) { mutableStateOf<String?>(null) }
     val shown = remember(item.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
     DisposableEffect(item.mark) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!sending) onBack() }
@@ -82,12 +84,17 @@ internal fun TeamRequestPage(
             }
             val key = TeamDecisions.idKey(approve, r, remark)
             val id = InboxIds.of(key)
-            val args = TeamDecisions.args(approve, r, remark, id) ?: return@sign
+            val args = TeamDecisions.args(approve, r, remark, id)
+            if (args == null) {
+                trouble = TeamDecisions.NO_VERSION
+                return@sign
+            }
             onSending(true)
             scope.launch {
                 try {
                     val (result, code) = withContext(Dispatchers.IO) { server.teamDecide(id, args) }
-                    val answer = TeamDecisions.said(approve, result, code)
+                    val answer = TeamDecisions.said(approve, result, code, changedBefore = code == "changed" && changedAt == r.version)
+                    if (code == "changed") changedAt = r.version
                     if (!answer.keepId) InboxIds.forget(key)
                     step = OtherApprovals.next(code).takeIf { !answer.done }
                     said = approve to answer
@@ -114,7 +121,7 @@ internal fun TeamRequestPage(
                     null -> Unit
                 }
                 if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(approve) })
-                if (words.lookAgain || words.reread) MainButton("Look at it again", { said = null; seen = false; trouble = null; readCount++ })
+                if (words.lookAgain || words.reread) MainButton(if (words.lookAgain) "Look at it again" else "Read it again", { said = null; seen = false; trouble = null; readCount++ })
                 OutlineButton("Back to the list", back)
             }
             !loaded -> Status(StatusKind.WAIT, "Reading the team request.")
@@ -131,6 +138,8 @@ internal fun TeamRequestPage(
                 Text(Inbox.short(request.employeeName), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 Panel { for (line in TeamDecisions.lines(request, siteLabel)) Text(line, style = MaterialTheme.typography.bodyLarge) }
                 val held = heldDecision(setOf(TeamDecisions.DECIDE), request.name)
+                // S1: the outbox finished the kept decision: read the request again.
+                WhenHeldEnds(held) { readCount++ }
                 when {
                     sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
                     held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)

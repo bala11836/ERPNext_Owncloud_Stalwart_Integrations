@@ -767,7 +767,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   also the server's `photo_not_seen`); `limit_reached` and `no_photo` are said in plain words. R19 (b114, MD 13 Dec:
   no web pointer): every row's photo is streamed this way, an older row's (`photo` without `has_photo`) too.
   **Not yet:** Inbox rows that open it (NP-7), who registered the face (NP-8).
-- **Team requests** (b114, R8; `core` `TeamDecisions` T1 to T8, the page in `ServerInbox.kt`): a worker's first team or a
+- **Team requests** (b114, R8; `core` `TeamDecisions` T1 to T11, the page in `TeamDecisionPage.kt`): a worker's first team or a
   change of team, asked by the HR Exec, the HR Head or the admin, is decided in the app by whom the approval screen
   names. The server's `waiting` does not list them, so every reading of Inbox's list also reads `team_requests` and
   adds the rows with `can_decide` ("Team request to decide"); unreadable, the whole list is unreadable (never shorter).

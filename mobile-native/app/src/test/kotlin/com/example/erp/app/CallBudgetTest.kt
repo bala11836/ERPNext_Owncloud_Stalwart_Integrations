@@ -110,6 +110,8 @@ class CallBudgetTest {
             "check_in_cue" -> ok("cue_id" to "cue-1", "cue" to "blink", "expires_in_s" to "30")
             "request_status" -> ok("received" to "false", "state" to "not_received", "keep_days" to "90")
             "self_check_in" -> ok("name" to "FAE-1", "state" to "Submitted", "check_in_time" to "$today 08:57:03", "location_missing" to "false")
+            // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
+            "team_requests" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
         }
     }

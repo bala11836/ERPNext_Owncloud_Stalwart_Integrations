@@ -30,6 +30,11 @@ import java.time.LocalDateTime
  * | T6  | the fields sent                                        | name, decision (Approve or Reject), version, request_id, a   |
  * |     |                                                        | remark only when typed; no version: nothing is sent          |
  * | T7  | a remark over 2,000 characters                         | not sent; the rule says why                                  |
+ * | T9  | `team_requests` not there                              | none only for Frappe's own "no such call" (a framed 417      |
+ * |     |                                                        | "Failed to get method" without a code, a framed 404); a bare |
+ * |     |                                                        | 404 or a 403: unreadable ([noCall])                          |
+ * | T10 | a full answer (200 rows)                               | [MORE_WAIT] in Inbox ([mayHaveMore])                         |
+ * | T11 | `changed` again for a version already read again        | [TEAM_MOVED]: the worker's team changed since; Reject closes |
  * | T8  | the answer                                             | done: the decision's own sentence; `own_request`,            |
  * |     |                                                        | `already_decided`, `changed`, `version_needed`, `not_found`, |
  * |     |                                                        | `not_allowed`, the team rule codes: their sentences; the rest|
@@ -68,6 +73,26 @@ object TeamDecisions {
     const val NOTHING_FOR_YOU = "Nothing here is yours to decide now: someone else decides it, or it changed meanwhile. Read it again to see the latest."
     const val GONE = "This team request no longer waits: it was decided or closed."
     const val NOT_READ = "Team requests waiting for you could not be read."
+
+    /** T6: the decision cannot be made without the version seen (never sent). */
+    const val NO_VERSION = "This request came without its version, so it cannot be decided now. Read it again."
+
+    /** T10: the server sends at most this many. */
+    const val MOST = 200
+    const val MORE_WAIT = "More team requests may wait: the company system sends 200 at a time. Decide these, then the rest show here."
+
+    fun mayHaveMore(rows: List<PendingTeamRequest>): Boolean = rows.size >= MOST
+
+    /** T9: Frappe itself says the call does not exist on this server. */
+    fun noCall(reply: Reply.Answer): Boolean = reply.frappe && reply.fields["code"] == null &&
+        ((reply.status == 417 && LeaveSend.noMethod(reply.message)) || reply.status == 404)
+
+    /**
+     * T11: `changed` again for the version already read again: the request itself did not move, so the worker's team
+     * changed since it was made (teams.decide answers `changed` for both).
+     * OWNER-AGENT: ask for its own code (for example `team_changed`) so the app need not infer it.
+     */
+    const val TEAM_MOVED = "The worker's team changed after this request was made, so it cannot be approved as asked. Reject it to close it; HR can ask again."
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -156,7 +181,7 @@ object TeamDecisions {
     fun idKey(approve: Boolean, r: PendingTeamRequest, remark: String): String = listOf(DECIDE, r.name, r.version.orEmpty(), approve.toString(), remark.trim()).joinToString("\n")
 
     /** T8: the answer, for the person. */
-    fun said(approve: Boolean, result: SaveResult, code: String?): Said = when {
+    fun said(approve: Boolean, result: SaveResult, code: String?, changedBefore: Boolean = false): Said = when {
         result.kept -> Said(result.sentence, false, keepId = true, kept = true)
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(
             if (approve) "Approved. The worker's team is set now, and the new team lead is told." else "Rejected. Nothing changes for the worker; the person who asked is told.",
@@ -164,12 +189,19 @@ object TeamDecisions {
         )
         code == "own_request" -> Said("You asked for this yourself, so someone else decides it. Nothing was decided.", false)
         code == "already_decided" -> Said("This team request was decided already. Nothing was decided now.", false, reread = true)
+        code == "changed" && changedBefore -> Said(TEAM_MOVED, false, reread = true)
         code == "changed" -> Said("This request, or the worker's team, changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
         code == "version_needed" -> Said("This request came without its version. Nothing was decided. Look at it again.", false, lookAgain = true)
         code == "not_found" -> Said("This team request could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "not_allowed" -> Said("Only the approver your company named for team requests decides this. Nothing was decided.", false)
         code == "other_department" -> Said("The new team lead does not mark for this worker's department at this site. Nothing was decided.", false)
         code == "employee_inactive" -> Said("This worker is no longer active. Nothing was decided.", false, reread = true)
+        // S3: the team rules again at the decision; each in words, then read again.
+        code == "already_assigned" -> Said("This worker already has a team now. Nothing was decided. Read it again.", false, reread = true)
+        code == "no_team" -> Said("This worker has no team to change from now. Nothing was decided. Read it again.", false, reread = true)
+        code == "supervisor_needed" -> Said("The new team lead no longer leads a team at this site. Nothing was decided. Read it again.", false, reread = true)
+        code == "no_department" -> Said("The worker's record names no department, so the team cannot be set. HR sets it first. Nothing was decided. Read it again.", false, reread = true)
+        code == "same_team" -> Said("The worker is already in that team. Nothing was decided. Read it again.", false, reread = true)
         else -> Approvals.said(Verdict.APPROVE, result, code)
     }
 }

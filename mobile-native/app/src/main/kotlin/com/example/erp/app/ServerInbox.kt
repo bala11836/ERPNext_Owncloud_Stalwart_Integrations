@@ -111,14 +111,23 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     }
 
     /**
-     * R8 (T1, T2): the team requests waiting that this person may see (`team_requests`, Pending); null when they could not
-     * be read. A server without the call (404): none.
+     * R8 (T1, T2, T9): the team requests waiting that this person may see (`team_requests`, Pending); null when they could
+     * not be read. Only Frappe itself saying the call does not exist (a framed 417 "Failed to get method" without a code,
+     * or a framed 404) means none; a bare 404 or a 403 may come from something in between: unreadable.
      */
     fun teamRequests(): List<PendingTeamRequest>? {
         val reply = reader.call(TeamDecisions.LIST, emptyMap(), UUID.randomUUID().toString())
-        if (reply is Reply.Answer && reply.status == 404) return emptyList()
+        // S4: only a full answer read now says more may wait; none, or unreadable, says nothing of the kind.
+        teamsMayHaveMore = false
+        if (reply is Reply.Answer && TeamDecisions.noCall(reply)) return emptyList()
         return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { TeamDecisions.rows(ServerAttendance.nested(it["value"])) }
+            ?.also { teamsMayHaveMore = TeamDecisions.mayHaveMore(it) }
     }
+
+    /** S4 (T10): the last `team_requests` answer was full (200): more may wait. */
+    @Volatile
+    var teamsMayHaveMore = false
+        private set
 
     /** R8 (T6): one team request decision (signed, SD1), and the refusal's `code` when the server gave one. */
     fun teamDecide(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =
@@ -448,6 +457,8 @@ fun ServerInboxScreen(
                 Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read. ${Recovery.BY_ITSELF}")
                 QuietRetry { loaded = false; version++ }
             }
+            // S4 (T10): `team_requests` came full: more may wait.
+            if (loaded && items != null && listAsOf == null && server.teamsMayHaveMore) Notice(StatusKind.INFO, TeamDecisions.MORE_WAIT)
             if (loaded && items != null) OtherListNote(items, other)
             // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
             if (loaded && items != null) ReadAgain("No other requests need you right now.".takeIf { items.isNotEmpty() && items.size < Approvals.WAITING_LIMIT && !stale && !hrFailed && listAsOf == null }, { version++ })

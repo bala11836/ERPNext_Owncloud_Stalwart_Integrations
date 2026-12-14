@@ -33,6 +33,8 @@ saves and recovers stuck files.
 3. In a spreadsheet, each person works in their own sheet view ("Private - <name>"), so their filters and sorting
    don't change what others see.
 4. Changes reach Drive every 2 to 3 minutes while the file is open, and within seconds of closing it.
+5. In a filtered spreadsheet, **Alt+;** selects only the visible cells, and Ctrl+V or Ctrl+D on that selection writes
+   only into the visible rows (our plugin, P253): [visible cells](visible-cells.md).
 
 **Exceptions:**
 - **Before uploading a spreadsheet, clear its filters** ([spreadsheet upload](../sop/spreadsheet-upload.md)).

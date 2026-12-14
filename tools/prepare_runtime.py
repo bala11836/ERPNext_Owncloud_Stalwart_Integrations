@@ -400,6 +400,12 @@ def prepare(source, output, profile):
                 worker['users'] = []
                 write_private(path,json.dumps(worker,indent=2)+'\n')
                 if os.geteuid()==0:os.chown(path,10001,10001)
+        elif item['stack'] == 'editor' and target in runtime_mounts.editor_dirs:
+            # an editor plugin folder (P253): copied as it is, readable by the editor's web server
+            origin = source/runtime_mounts.editor_dirs[target]
+            shutil.copytree(origin, path, dirs_exist_ok=True)
+            for item_path in [path, *path.rglob('*')]:
+                item_path.chmod(0o755 if item_path.is_dir() else 0o644)
         elif item['stack'] == 'editor':
             origin = source/runtime_mounts.editor_files[target]
             shutil.copy2(origin, path)

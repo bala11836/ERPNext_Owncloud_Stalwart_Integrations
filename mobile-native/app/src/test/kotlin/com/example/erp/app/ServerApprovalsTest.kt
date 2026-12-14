@@ -323,7 +323,7 @@ class ServerApprovalsTest {
     @Test
     fun r12_anyOtherWorkflowDocumentIsDecidedInTheApp() {
         show()
-        oneReply = Reply.Answer(200, fields = fields("Task", null))
+        oneReply = Reply.Answer(200, fields = fields("Task", null) + ("money" to "false"))
         jump("f0000000000000000000000000000000", null)
         waitFor("Document: Task")
         assertTrue(read.any { it.method == OtherApprovals.ONE && it.args["doctype"] == "Journal Entry" })

@@ -424,7 +424,7 @@ class MainActivity : FragmentActivity() {
     /**
      * A page in the phone's browser, only where the person asked for one (the chat sign-in, a link in a mail); never as
      * the way to do something the app does not do (MD, 13 Dec 2026). [address]: one page of the
-     * server ([com.example.erp.core.Approvals.webAddress]: https and the app's own server only); without one, its home page.
+     * server; without one, its home page.
      * False: no browser on this phone takes it, or the one that would is not allowed to be started, so the caller says
      * so ([NO_BROWSER]); nothing else is caught, so a real fault still shows.
      */

@@ -22,7 +22,7 @@ import java.time.LocalDateTime
  * | P4  | `about` a code this app does not know (in `approval`'s answer) | [NOT_KNOWN], never a guess (the last guard: a newer server's kind) |
  * | P5  | `amount` decimal text with `currency`                        | through Money.shown: ₹1,50,000.00; another currency by its code with its own decimals; never rounded (R14) |
  * | P6b | `amount` with `currency` null on a money document             | "Currency not sent", never rupees; the last guard: no decision ([CURRENCY_MISSING]) |
- * | P6  | `amount` null where the server says `money` true (P238, every money type), on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), on another money type of ERPNext ([MONEY_TYPES], R12: fail closed until the server sends its amount), or on any payment, petty cash or purchase but a Material Request | "Amount hidden from you", never 0; the last guard only: no decision (leave, the store and a Material Request have none by design) |
+ * | P6  | `amount` null where the server says `money` true (P238, every money type), on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), on another money type of ERPNext ([MONEY_TYPES]), on a document without a kind unless the server says `money` false (R12, fail closed), or on any payment, petty cash or purchase but a Material Request | "Amount hidden from you", never 0; the last guard only: no decision (leave, the store and a Material Request have none by design) |
  * | P7  | `amount` that is not a decimal                               | the item is unreadable                                             |
  * | P8  | `own` true, or no `actions`                                  | no button; the sentence says why                                   |
  * | P8b | two `actions` that read the same once made one short line    | the item is unreadable: a button must name one action only         |
@@ -149,7 +149,7 @@ object OtherApprovals {
      * P6, R13: the last guard, for a money document whose amount the server did not send (the approver's role cannot
      * read the amount field). The normal path is the amount, sent for every money type (P238).
      */
-    const val AMOUNT_MISSING = "The company system did not send this document's amount to you, so it cannot be decided. Ask your admin to let your role read the amount."
+    const val AMOUNT_MISSING = "The company system did not send this document's amount, so it cannot be approved on the phone yet."
 
     /** P6b: the last guard for an amount without its currency: never shown as rupees, never decided. */
     const val CURRENCY_MISSING = "The company system did not send the currency of this amount to you, so it cannot be decided. Ask your admin to let your role read the currency."
@@ -232,7 +232,7 @@ object OtherApprovals {
      * sign-up, a team request, an incident, a number check, a zone, an entry returned before 1 December): a workflow
      * document of ERPNext or Frappe HR, decided through the same generic calls.
      */
-    fun generic(item: WaitingItem): Boolean = item.about == null && item.reason != Approvals.RETURNED && Approvals.lead(item.doctype) == null &&
+    fun generic(item: WaitingItem): Boolean = item.about == null && item.aboutCode == null && item.reason != Approvals.RETURNED && Approvals.lead(item.doctype) == null &&
         !SignupChecks.isSignup(item) && !TeamDecisions.isTeam(item)
 
     /** P3, P3b: a `waiting` row this app opens as one of these approvals. */
@@ -248,7 +248,9 @@ object OtherApprovals {
     fun amount(item: OtherItem): String? = item.amount?.let { a -> item.currency?.let { Money.shown(a, it) } ?: if (isMoney(item)) null else Money.indian(a, a.scale().coerceIn(0, Money.MOST_DECIMALS)) }
 
     /** P6, R13: a money document by the server's word (`money`) or the app's own fail-closed list. */
-    fun isMoney(item: OtherItem): Boolean = item.money == true || item.doctype in WITH_AMOUNT || item.doctype in MONEY_TYPES || (item.about in MONEY && item.doctype != NO_AMOUNT)
+    fun isMoney(item: OtherItem): Boolean = item.money == true || item.doctype in WITH_AMOUNT || item.doctype in MONEY_TYPES || (item.about in MONEY && item.doctype != NO_AMOUNT) ||
+        // R12 (Opus review of 25f51599): a document of any other kind is money unless the server says it is not (fail closed).
+        (item.about == null && item.money != false)
 
     /** P6b: a money document's amount came without its currency (or one that is only hidden characters, read as none) (the server leaves it out when the person may not read it). */
     fun currencyMissing(item: OtherItem): Boolean = item.amount != null && item.currency == null && isMoney(item)

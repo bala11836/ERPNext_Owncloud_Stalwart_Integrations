@@ -290,7 +290,7 @@ object Inbox {
  * | L5  | `outside_zones` (P215, S8)                                 | "Outside every zone of the site." in place of "Checked in outside the site." |
  * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <`captured_by_name` (3.5), else the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
- * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
+ * | O1  | (removed 14 Dec, MD: everything in the app) an item never opens on the web; `path` is read and kept, never opened |
  * | PP1 | `phone_pending` (P183): `items` with mark, doctype, name, action (verify, approve, pay), about, version, pushed_at, from (qr, tablet) | mark, version and action read strictly, in the server's order (oldest first); a damaged row or an unknown action: the list is unreadable, never shorter; `from` null or unknown: no source, the row stays |
  * | PP2 | a `waiting` row whose mark `phone_pending` lists         | shown first in Waiting, in `phone_pending`'s order, with the chip "From your computer"; the rest as before |
  * | PP3 | its `version` differs from the version last shown for it, or (U1-a, 5 Dec) from its `pressed_version` | "This item changed; review it again." under the row and on the item's own page, above its buttons, by a row's tap and by an alert's, also at the first look for `pressed_version`; the version counts as shown once that page has loaded (deciding happens only on the open item, which is read live) |
@@ -312,6 +312,8 @@ data class WaitingItem(
     val hr: HrRow? = null,
     /** The state the item was made for (`notifications` record `state`), when the row carries it; wording only (P230). */
     val state: String? = null,
+    /** The `about` code as the server sent it (R12): set while [about] is null means a kind this app does not know. */
+    val aboutCode: String? = null,
 )
 
 /**
@@ -395,12 +397,7 @@ object Approvals {
     const val RETURNED_HEADING = "Returned before 1 December"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
-    private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
-    private val DOCTYPE = Regex("[A-Za-z][A-Za-z ]{0,60}")
-    private val DOCNAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,139}")
     private const val REMARK_SHOWN = 60
-    private const val DESK = "/desk/"
-    private val PATH = Regex("/desk/[a-z0-9-]{1,80}/[A-Za-z0-9._%-]{1,200}")
 
     /** A rejection's words (P159, 1 Dec): the site's project manager reviews the exception it opens. */
     const val REJECTED = "Rejected. The day is not counted. The project manager reviews it."
@@ -418,7 +415,7 @@ object Approvals {
             WaitingItem(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("reason") ?: return null, About.of(row.text("about")),
                 row.text("doctype") ?: return null, row.text("docname") ?: return null, Attendance.time(row.text("waiting_since")), Attendance.time(row.text("deadline")),
-                row.text("path"), state = row.text("state"),
+                row.text("path"), state = row.text("state"), aboutCode = row.text("about"),
             )
         }.sortedBy { it.since ?: LocalDateTime.MAX }
     }
@@ -501,7 +498,8 @@ object Approvals {
      */
     fun signedHere(item: WaitingItem): Boolean = when {
         item.reason == HR_REASON -> opensHere(item) && item.hr?.canConfirm == true
-        else -> opensHere(item) || OtherApprovals.opensHere(item) || TeamDecisions.isTeam(item)
+        // R12 (Opus review): a document without a kind opens here but may be refused for its amount, so it promises no fingerprint.
+        else -> opensHere(item) || (OtherApprovals.opensHere(item) && !OtherApprovals.generic(item)) || TeamDecisions.isTeam(item)
     }
 
     /** W4: the row an alert's mark stands for. */
@@ -629,19 +627,6 @@ object Approvals {
             (if (verdict in REJECTS && said.isNotEmpty()) ". Reason: $said" else "") +
             // L3: what HR confirms is where the PM was.
             (if (verdict == Verdict.HR_APPROVE || verdict == Verdict.HR_REJECT) place(page).joinToString("") { ". " + it.removeSuffix(".") } else "")
-    }
-
-    /**
-     * O1: the item's own page on the server, or null when the server or the item cannot be written safely (then the
-     * server's home page opens). Only https, only the app's own server; nothing is encoded or converted. The server's
-     * own path when the item carries one (`team_tasks/inbox.py` `path()`), else written the way `path()` writes it:
-     * `/desk/<doctype in lower case, spaces as hyphens>/<name>`.
-     */
-    fun webAddress(server: String, item: WaitingItem): String? {
-        if (!SERVER.matches(server)) return null
-        item.path?.let { return if (PATH.matches(it)) server + it else null }
-        if (!DOCTYPE.matches(item.doctype) || !DOCNAME.matches(item.name)) return null
-        return server + DESK + item.doctype.lowercase().replace(' ', '-') + "/" + item.name
     }
 
     /** The two rejections (`review`, `hr_confirm`): a reason goes with one only when the server asked for it (N26). */

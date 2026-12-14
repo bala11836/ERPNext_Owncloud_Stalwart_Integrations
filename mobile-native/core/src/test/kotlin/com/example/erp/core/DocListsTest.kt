@@ -8,9 +8,9 @@ import org.junit.Test
 
 /** One test per row of the path table in DocLists.kt, named by its number. Rows shaped as Frappe's `get_list` answers them. */
 class DocListsTest {
-    private fun card(doctype: String?, filters: List<Any?> = listOf(listOf("Leave Application", "status", "=", "Open", false))) =
+    private fun card(doctype: String?, filters: Any? = listOf(listOf("Leave Application", "status", "=", "Open", false)), parent: String? = null) =
         Cockpit.list(mapOf("cards" to listOf(mapOf("name" to "c", "label" to "c", "type" to "Document Type", "function" to "Count", "call" to Cockpit.GET_RESULT,
-            "args" to mapOf("doc" to mapOf("document_type" to doctype), "filters" to filters))), "skipped" to emptyList<Any>()))!!.cards.single()
+            "args" to mapOf("doc" to mapOf("document_type" to doctype, "parent_document_type" to parent), "filters" to filters))), "skipped" to emptyList<Any>()))!!.cards.single()
 
     private val json: (Any?) -> String = { it.toString() }
 
@@ -21,10 +21,17 @@ class DocListsTest {
         assertEquals("Payment Entry", list.doctype)
         // Exactly what the figure counts: never a wider list.
         assertEquals(filters, list.filters)
-        assertEquals("modified desc", list.orderBy)
-        assertNull(DocLists.card(card("Bad/Type")))
-        assertNull(DocLists.card(card(null)))
-        assertFalse(Cockpit.listable(card("Bad/Type")))
+        assertEquals("modified desc, name desc", list.orderBy)
+        // Filters as an object go on unchanged too (Opus review of 25f51599).
+        val byField = mapOf("status" to "Open", "docstatus" to 1)
+        assertEquals(byField, DocLists.card(card("Leave Application", byField))!!.filters)
+        assertEquals(org.json.JSONObject(byField).toString(), DocLists.args(DocLists.card(card("Leave Application", byField))!!, 0) { org.json.JSONObject(it as Map<*, *>).toString() }["filters"])
+        // Never "no filters" in place of filters that cannot be read; never a child-table card; never a type with the app's own place.
+        for (bad in listOf(card("Bad/Type"), card(null), card("Leave Application", "status=Open"), card("Leave Application", null), card("Leave Application", parent = "Purchase Order"),
+            card(Approvals.ATTENDANCE), card(Approvals.PRESENCE))) {
+            assertNull(bad.toString(), DocLists.card(bad))
+            assertFalse(Cockpit.listable(bad))
+        }
     }
 
     @Test

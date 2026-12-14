@@ -87,6 +87,8 @@ class CockpitTest {
         val timespan = card("c", "Payment Entry", listOf(listOf("Payment Entry", "posting_date", "Timespan", "this month", false)))
         assertTrue(Cockpit.listable(one(timespan)!!.cards.single()))
         assertFalse(Cockpit.listable(one(card("f", "Bad/Type"))!!.cards.single()))
+        // An attendance card leads to Inbox or nowhere: never a generic list (its documents are decided in their own screen).
+        assertFalse(Cockpit.listable(one(card("w", "Field Attendance Entry"))!!.cards.single()))
         assertFalse(Regex("web|computer", RegexOption.IGNORE_CASE).containsMatchIn(Cockpit.NO_LIST))
     }
 

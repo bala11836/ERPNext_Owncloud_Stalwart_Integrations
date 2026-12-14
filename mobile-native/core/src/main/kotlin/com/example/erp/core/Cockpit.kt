@@ -27,9 +27,10 @@ import java.math.BigDecimal
  * |     |                  | `bool(currency)`, and the Desk sets a currency on   |                                                      |
  * |     |                  | every card); money with ₹ and the Indian grouping;  |                                                      |
  * |     |                  | another number with two decimals                   |                                                      |
- * | K5  | where it leads   | R20: the in-app list of its document type with the | a document type that is no name: no list, the card   |
- * |     |                  | card's own filters, exactly as the figure counts   | says so in words ([NO_LIST]); never the web          |
- * |     |                  | them ([listable], DocLists L1)                     |                                                      |
+ * | K5  | where it leads   | R20: the in-app list of its document type with the | a document type that is no name, filters that are no |
+ * |     |                  | card's own filters exactly as they came (a list or | list or object (never "no filters"), a child-table   |
+ * |     |                  | an object), as the figure counts them ([listable], | card (`parent_document_type`), or a type the app has |
+ * |     |                  | DocLists L1)                                       | its own place for: no list, the figure only          |
  * | K6  | in the app       | a Field Attendance Entry card leads to Inbox, where | any other document type: its in-app list (K5)        |
  * |     |                  | its entries are decided; a Presence Incident card  |                                                      |
  * |     |                  | to the Away-day incidents tool ([Approvals.lead])  |                                                      |
@@ -51,7 +52,10 @@ data class NumberCard(
     val args: Map<String, Any?>,
     /** The card's document type (a Document Type card), for its in-app list (K5). */
     val doctype: String?,
-    val filters: List<Any?>,
+    /** The card's filters exactly as they came: a list of conditions or an object of field to value (K5); anything else: no list. */
+    val filters: Any?,
+    /** A child-table card counts rows of [doctype] inside this parent type: no list of its own (K5). */
+    val parent: String? = null,
 )
 
 /** K8: a card that is not shown, by its name, and the server's (or the phone's) reason code. */
@@ -102,7 +106,8 @@ object Cockpit {
                 call = call,
                 args = args,
                 doctype = map(args["doc"])?.text("document_type"),
-                filters = args["filters"] as? List<*> ?: emptyList<Any?>(),
+                filters = args["filters"],
+                parent = map(args["doc"])?.text("parent_document_type"),
             )
             if (callable(type, call)) {
                 made
@@ -129,8 +134,13 @@ object Cockpit {
         else -> Money.indian(value, 2)
     }
 
-    /** K5: a card whose document type is no name has no list; the card says so ([NO_LIST]). */
-    fun listable(card: NumberCard): Boolean = card.doctype?.let(DOCTYPE::matches) == true
+    /**
+     * K5: a card has an in-app list only with a document type that is a name, filters that are a list or an object (passed
+     * on unchanged), no parent type, and no place of the app's own for its type (Inbox, a tool: a person without that
+     * place sees the figure only, never a list that leads nowhere). Otherwise the card says so ([NO_LIST]).
+     */
+    fun listable(card: NumberCard): Boolean = card.doctype?.let(DOCTYPE::matches) == true && (card.filters is List<*> || card.filters is Map<*, *>) &&
+        card.parent == null && inApp(card) == null
 
     const val NO_LIST = "This figure has no list to open."
 
@@ -159,7 +169,7 @@ object Cockpit {
     fun inApp(card: NumberCard): Lead? = Approvals.lead(card.doctype)
 
     /** K7: the card counts the entries waiting for the engineer's check, by the server's fields only (never its label). */
-    fun withEngineer(card: NumberCard): Boolean = card.doctype == Approvals.ATTENDANCE && card.filters.any { item ->
+    fun withEngineer(card: NumberCard): Boolean = card.doctype == Approvals.ATTENDANCE && (card.filters as? List<*>).orEmpty().any { item ->
         val filter = item as? List<*>
         filter?.getOrNull(1) == "state" && filter.getOrNull(2) == "=" && filter.getOrNull(3) == EntryState.WITH_ENGINEER.server
     }

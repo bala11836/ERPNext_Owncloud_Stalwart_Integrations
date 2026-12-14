@@ -294,18 +294,18 @@ class CockpitCardsTest {
         assertTrue(listed.isEmpty())
     }
 
-    /** Without Inbox (the person has no such place), the same card opens its list in the app (R20), never the web. */
+    /** Without Inbox (the person has no such place), the same card shows its figure only: no generic list that leads nowhere, never the web. */
     @Test
-    fun anAttendanceCountWithoutInboxOpensItsListInTheApp() {
+    fun anAttendanceCountWithoutInboxShowsTheFigureOnly() {
         list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Attendance waiting for approval", "Field Attendance Entry", "Submitted", "INR")}]", "skipped" to "[]"))
         figures["Attendance waiting for approval"] = Reply.Answer(200, fields = mapOf("value" to "2"))
         show()
-        figure("2. Attendance waiting for approval. Opens its list.")
+        figure("2. Attendance waiting for approval. ${Cockpit.NO_LIST}")
         absent("₹")
         absent("Opens Inbox")
         absent("web")
-        reach(compose.onNode(hasText("2") and hasClickAction())).performClick()
-        assertEquals(listOf("Attendance waiting for approval"), listed.toList())
+        assertEquals(0, compose.onAllNodes(hasText("2") and hasClickAction()).fetchSemanticsNodes().size)
+        assertTrue(listed.isEmpty())
     }
 
     @Test

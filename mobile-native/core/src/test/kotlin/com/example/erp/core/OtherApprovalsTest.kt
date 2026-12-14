@@ -81,17 +81,27 @@ class OtherApprovalsTest {
     fun p3b_anyOtherWorkflowDocumentOpensAndIsDecidedHere() {
         // R12: a document without a kind code opens on the phone, the same generic calls.
         for (doctype in listOf("Journal Entry", "Sales Order", "Task", "Material Request")) assertTrue(doctype, OtherApprovals.opensHere(waiting(null, doctype)))
+        // A kind code the app does not know is never taken for a document without one; and a generic row promises no fingerprint.
+        assertFalse(OtherApprovals.opensHere(waiting(null, "Journal Entry").copy(aboutCode = "loan")))
+        assertFalse(Approvals.signedHere(waiting(null, "Journal Entry")))
+        assertTrue(Approvals.signedHere(waiting(About.PAYMENT, "Payment Entry")))
         // The app's own kinds keep their own pages, never this one.
         for (own in listOf(waiting(null, Approvals.PRESENCE), waiting(null, Approvals.NUMBER_CHECK), waiting(null, Approvals.ZONE), waiting(null, Approvals.EXCEPTION, "verify"),
             waiting(null, TeamDecisions.DOCTYPE), waiting(null, SignupChecks.DOCTYPE), waiting(null, Approvals.ATTENDANCE), waiting(null, "Sales Order", Approvals.RETURNED))) {
             assertFalse(own.doctype, OtherApprovals.opensHere(own))
         }
-        val plain = item("about" to null, "doctype" to "Task", "amount" to null, "currency" to null, "title" to "Paint the wall")
+        // The server says it is no money document: decided without an amount.
+        val plain = item("about" to null, "doctype" to "Task", "amount" to null, "currency" to null, "title" to "Paint the wall", "money" to false)
         assertTrue(OtherApprovals.known(plain))
         assertNull(OtherApprovals.notHere(plain))
         assertEquals("Task", OtherApprovals.kind(plain))
         assertNull(OtherApprovals.kind(item()))
         assertEquals("Approve task (no amount): Paint the wall", OtherApprovals.question("Approve", plain))
+        // Opus review of 25f51599: a type on no list, without the server's word and without an amount, is blocked (fail closed).
+        val unknownType = item("about" to null, "doctype" to "Asset Movement", "amount" to null, "currency" to null)
+        assertEquals(OtherApprovals.AMOUNT_MISSING, OtherApprovals.notHere(unknownType))
+        assertEquals("Amount hidden from you", OtherApprovals.amountLine(unknownType))
+        assertFalse(Regex("(?i)web|computer|role").containsMatchIn(OtherApprovals.AMOUNT_MISSING))
         // A money type whose amount did not come: fail closed, never "no amount".
         val journal = item("about" to null, "doctype" to "Journal Entry", "amount" to null, "currency" to null)
         assertEquals(OtherApprovals.AMOUNT_MISSING, OtherApprovals.notHere(journal))

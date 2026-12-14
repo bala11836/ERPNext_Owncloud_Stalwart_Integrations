@@ -15,7 +15,9 @@ import java.time.LocalDate
  * |-----|------------------------|----------------------------------------------------------|-----------------------------------------------------|
  * | L1  | a Cockpit card's list  | the card's document type and its filters exactly as the  | a card whose document type is no name: no list      |
  * |     | (R20)                  | figure counts them, newest change first                   | (Cockpit.listable)                                  |
- * | L2  | paging                 | asks [PAGE] + 1 from `limit_start`; more when more came;  | a start below 0: 0                                  |
+ * | L2  | paging                 | asks [PAGE] + 1 from `limit_start`, every order ending in | a start below 0: 0                                  |
+ * |     |                        | `name`, so equal sort keys never repeat or skip a row;    |                                                     |
+ * |     |                        | more when more came;                                      |                                                     |
  * |     |                        | only [PAGE] shown                                         |                                                     |
  * | L3  | a card list's row      | its ID; Draft, Submitted or Cancelled; the day it changed | not a list, a row without a name, a `docstatus` that |
  * |     |                        |                                                           | is no 0, 1 or 2: unreadable, never a shorter list   |
@@ -69,7 +71,7 @@ object DocLists {
     /** L1, L3: a Cockpit card's list: its document type, its filters as the figure counts them. */
     fun card(card: NumberCard): DocList? {
         if (!Cockpit.listable(card)) return null
-        return DocList(card.doctype!!, listOf("name", "docstatus", "modified"), card.filters, "modified desc", { row ->
+        return DocList(card.doctype!!, listOf("name", "docstatus", "modified"), card.filters, "modified desc, name desc", { row ->
             val name = row.text("name") ?: return@DocList null
             val status = DOCSTATUS[docstatus(row["docstatus"]) ?: return@DocList null]!!
             val changed = row.text("modified")?.let { Attendance.time(it) ?: return@DocList null }
@@ -85,7 +87,7 @@ object DocLists {
     fun people(search: String): DocList {
         val like = like(search)
         return DocList(
-            EMPLOYEE, listOf("name", "employee_name", "department", "designation", "status"), emptyList<Any?>(), "employee_name asc", { row ->
+            EMPLOYEE, listOf("name", "employee_name", "department", "designation", "status"), emptyList<Any?>(), "employee_name asc, name asc", { row ->
                 val id = row.text("name") ?: return@DocList null
                 val words = listOf("employee_name", "department", "designation", "status").map { row.optional(it) }
                 if (words.any { it === Bad }) return@DocList null
@@ -98,7 +100,7 @@ object DocLists {
 
     /** L5: [employee]'s leave requests, newest first. */
     fun leave(employee: String) = DocList(
-        LEAVE, listOf("name", "employee", "leave_type", "from_date", "to_date", "total_leave_days", "status", "docstatus"), listOf(listOf(LEAVE, "employee", "=", employee)), "from_date desc", { row ->
+        LEAVE, listOf("name", "employee", "leave_type", "from_date", "to_date", "total_leave_days", "status", "docstatus"), listOf(listOf(LEAVE, "employee", "=", employee)), "from_date desc, name desc", { row ->
             if (row.text("employee") != employee) return@DocList null
             val kind = row.text("leave_type") ?: return@DocList null
             val from = Attendance.day(row.text("from_date")) ?: return@DocList null
@@ -116,7 +118,7 @@ object DocLists {
 
     /** L6: [employee]'s submitted attendance days, newest first. */
     fun attendance(employee: String) = DocList(
-        ATTENDANCE, listOf("name", "employee", "attendance_date", "status"), listOf(listOf(ATTENDANCE, "employee", "=", employee), listOf(ATTENDANCE, "docstatus", "=", 1)), "attendance_date desc", { row ->
+        ATTENDANCE, listOf("name", "employee", "attendance_date", "status"), listOf(listOf(ATTENDANCE, "employee", "=", employee), listOf(ATTENDANCE, "docstatus", "=", 1)), "attendance_date desc, name desc", { row ->
             if (row.text("employee") != employee) return@DocList null
             val day = Attendance.day(row.text("attendance_date")) ?: return@DocList null
             ListRow(row.text("name") ?: return@DocList null, Format.date(day), Inbox.short(row.text("status") ?: return@DocList null))

@@ -327,6 +327,8 @@ def amounts(text=None):
     for line in lines:
         doctype, _, fields = line.partition(':')
         if doctype.strip() and fields.strip() == '-':
+            if doctype.strip().lower() in {name.lower() for name in (*AMOUNTS, *PAY_DOCTYPES)}:
+                raise RuleError(f'{doctype.strip()} carries money; it cannot be marked as a type without money.')
             found[doctype.strip()] = None   # carries no money: no amount expected
             continue
         names = [name.strip() for name in fields.split(',')]

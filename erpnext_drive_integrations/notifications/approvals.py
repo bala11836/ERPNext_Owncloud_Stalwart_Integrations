@@ -200,7 +200,13 @@ def _amount(doc):
     from a single header field of `rules.AMOUNT_NAMES`, in the currency that field's own `options` names."""
     table = amount_table()
     if doc.doctype in table and table[doc.doctype] is None:
-        return None, None, False
+        if doc.doctype not in rules.AMOUNTS and doc.doctype not in rules.PAY_DOCTYPES:
+            return None, None, False
+        # Never for a built-in money type or a paying type, whatever is stored (`rules.amounts` refuses such a line):
+        # its built-in field, else judged from its fields as a paying type.
+        table = {name: entry for name, entry in table.items() if name != doc.doctype}
+        if doc.doctype in rules.AMOUNTS:
+            table[doc.doctype] = rules.AMOUNTS[doc.doctype]
     field, currency_field = rules.amount_field(doc.doctype, table)
     if doc.doctype not in table:
         children = [kind for table_field in doc.meta.get_table_fields()
@@ -210,16 +216,7 @@ def _amount(doc):
         if not field or not _may_read_field(doc, field):
             return None, None, money
         amount = rules.amount_text(doc.get(field), doc.precision(field))
-        options = str(next((f.get('options') for f in doc.meta.fields if f.get('fieldname') == field), '') or '')
-        if options and not options.startswith('Company:') and doc.meta.has_field(options):
-            if not _may_read_field(doc, options):
-                return amount, None, True  # never another currency in its place
-            currency = doc.get(options)
-        else:
-            currency = None
-        currency = currency or (doc.get('company') and frappe.get_cached_value('Company', doc.company,
-                                                                                'default_currency'))
-        return amount, currency or None, True
+        return amount, _field_currency(doc, doc.meta.get_field(field), strict=True), True
     if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None, bool(field)
     amount = rules.amount_text(doc.get(field), doc.precision(field))
@@ -467,24 +464,27 @@ def _company_currency(doc):
     return doc.get('company') and frappe.get_cached_value('Company', doc.company, 'default_currency') or None
 
 
-def _field_currency(row, field, parent=None):
+def _field_currency(row, field, parent=None, strict=False):
     """The currency of one Currency field, from its `options` as Frappe's form reads it: a field of the row or of its
     document (`currency`, `paid_to_account_currency`, a line's `account_currency`), or `Company:company:default_currency`;
     the company's currency when the options or the named field are empty. A currency field the person may not read
-    gives None, never another currency in its place."""
-    options = str(field.get('options') or '').strip()
+    gives None, never another currency in its place. `strict` (an amount the app decides on): None where the options
+    or the field they name give nothing, never the company's currency by guess; a link path
+    (`Company:company:default_currency`, `Account:paid_from:account_currency`) still reads the record it names."""
+    options = str(field.get('options') or '').strip() if field else ''
     owner = parent if parent is not None else row
+    fallback = None if strict else _company_currency(owner)
     if ':' in options:
         target_type, link, target = (options.split(':') + ['', ''])[:3]
         holder = row if row.meta.has_field(link) else owner
         value = holder.get(link)
-        return (value and target and frappe.get_cached_value(target_type, value, target)) or _company_currency(owner)
+        return (value and target and frappe.get_cached_value(target_type, value, target)) or fallback
     for holder in (row, parent):
         if options and holder is not None and holder.meta.has_field(options):
             if not _may_read_field(holder, options):
                 return None
-            return holder.get(options) or _company_currency(owner)
-    return _company_currency(owner)
+            return holder.get(options) or fallback
+    return fallback
 
 
 def _cell(doc, field):

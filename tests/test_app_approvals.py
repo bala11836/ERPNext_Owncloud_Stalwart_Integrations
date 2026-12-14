@@ -154,6 +154,7 @@ CURRENCY_FIELDS = {'grand_total', 'base_grand_total', 'paid_amount', 'total_debi
                    'total_billing_amount', 'encashment_amount', 'amount'}
 READ_ONLY_FIELDS = {'total_costing_amount', 'total_billing_amount', 'encashment_amount', 'base_grand_total'}
 OPTIONS = {'grand_total': 'currency', 'base_grand_total': 'Company:company:default_currency', 'amount': 'paid_currency',
+           'paid_amount': 'Account:paid_from:account_currency',
            'itinerary': 'Travel Itinerary'}
 TABLE_FIELDS = {'itinerary'}
 
@@ -168,6 +169,9 @@ class Meta:
 
     def get_table_fields(self):
         return [f for f in self.fields if f.get('fieldtype') in ('Table', 'Table MultiSelect')]
+
+    def get_field(self, name):
+        return next((f for f in self.fields if f.get('fieldname') == name), None)
 
     def has_field(self, name):
         return name in self.names
@@ -273,6 +277,8 @@ class Site:
             return APPS.get(name)
         if doctype == 'Company':
             return 'INR'
+        if doctype == 'Account' and field == 'account_currency':
+            return {'Cash AED - C1': 'AED'}.get(name)
         raise AssertionError((doctype, name, field))
 
     def exists(self, doctype, name):
@@ -1476,7 +1482,9 @@ class MoneyDocuments(unittest.TestCase):
                'Bonus Note': dict(base_grand_total='120', currency='USD', company='C1'),
                'Petty Note': dict(grand_total='75.5', currency='USD', company='C1'),
                'Cash Note': dict(amount='40', paid_currency='EUR', company='C1'),
-               'Mixed Note': dict(grand_total='1', base_grand_total='1', currency='USD', company='C1')}
+               'Mixed Note': dict(grand_total='1', base_grand_total='1', currency='USD', company='C1'),
+               'Ledger Note': dict(paid_amount='60', paid_from='Cash AED - C1', company='C1'),
+               'Bare Note': dict(grand_total='9', company='C1')}
         try:
             for doctype, fields in new.items():
                 MODULES[doctype], WORKFLOWS[doctype] = 'HR', WORKFLOWS['Expense Claim']
@@ -1497,6 +1505,10 @@ class MoneyDocuments(unittest.TestCase):
             self.assertEqual(shown('Petty Note'), ('75.50', 'USD', True), 'grand_total: its currency field')
             self.assertEqual(shown('Cash Note'), ('40.00', 'EUR', True), "the currency its field's options name")
             self.assertEqual(shown('Mixed Note'), (None, None, True), 'two named amounts: the admin chooses')
+            self.assertEqual(shown('Ledger Note'), ('60.00', 'AED', True), 'a link path: the account\'s currency')
+            self.assertEqual(shown('Bare Note'), ('9.00', None, True), 'options naming nothing: no currency guessed')
+            site.docs[('Ledger Note', 'N-Ledger Note')]['paid_from'] = None
+            self.assertEqual(shown('Ledger Note'), ('60.00', None, True), 'an empty link: no currency guessed')
             Doc.hidden = {'paid_currency'}
             self.assertEqual(shown('Cash Note'), ('40.00', None, True), 'a currency the person may not read: none')
             Doc.hidden = {'grand_total'}
@@ -1516,6 +1528,27 @@ class MoneyDocuments(unittest.TestCase):
         self.assertEqual(judge([], ['Currency']), (None, True))
         self.assertEqual(judge([], [], paying=True), (None, True))
         self.assertIsNone(rules.amounts('Gate Pass: -')['Gate Pass'])
+        for money in ('Sales Order', 'Journal Entry', 'Payment Entry', 'Salary Slip', 'payroll entry'):
+            with self.assertRaises(rules.RuleError, msg=money):
+                rules.amounts(f'{money}: -')
+
+    def test_a_money_type_is_never_read_as_one_without_money(self):
+        site = Site()
+        MODULES['Stock Entry'], WORKFLOWS['Stock Entry'] = 'Buying', WORKFLOWS['Payment Entry']
+        try:
+            site.docs[('Stock Entry', 'STE-1')] = Doc(doctype='Stock Entry', name='STE-1', owner='acc@x', modified=T0,
+                                                      docstatus=0, workflow_state='Pending', total_amount='10',
+                                                      company='C1')
+            site.readable.add(('pm@x', 'STE-1'))
+            site.settings['approval_amounts'] = 'Stock Entry: -'   # stored before the check, or written around it
+            self.assertEqual(api.approval('Stock Entry', 'STE-1')['money'], True)
+            self.assertEqual(len(site.errors), 1, 'the stored line is logged and the defaults apply')
+            with unittest.mock.patch.object(approvals, 'amount_table',
+                                            return_value=dict(rules.AMOUNTS, **{'Stock Entry': None})):
+                view = api.approval('Stock Entry', 'STE-1')
+                self.assertEqual((view['amount'], view['money']), ('10.00', True), 'the second guard')
+        finally:
+            del MODULES['Stock Entry'], WORKFLOWS['Stock Entry']
         for doctype in rules.NOT_MONEY:
             self.assertIsNone(rules.amounts('')[doctype])
 
@@ -1953,7 +1986,7 @@ class TheSettingsPage(unittest.TestCase):
         self.check(approval_amounts='Leave Application: leave_cost, currency',
                    approval_amend_doctypes='Leave Application\nPurchase Order')
         self.check()
-        self.check(approval_amounts='Sales Order: -')   # a type without money: only the type is checked
+        self.check(approval_amounts='Leave Application: -')   # a type without money: only the type is checked
 
     def test_bad_lines_are_refused_with_a_sentence(self):
         for values in (dict(approval_amounts='Leave Application: employee'),
@@ -1963,6 +1996,8 @@ class TheSettingsPage(unittest.TestCase):
                        dict(approval_amend_doctypes='Payment Order'),
                        dict(approval_amounts='Field Worker Assignment: total'),
                        dict(approval_amounts='No Such Type: total'), dict(approval_amounts='No Such Type: -'),
+                       dict(approval_amounts='Sales Order: -'), dict(approval_amounts='Journal Entry: -'),
+                       dict(approval_amounts='Payment Entry: -'), dict(approval_amounts='Salary Slip: -'),
                        dict(approval_amounts='Leave Application'),
                        dict(approval_amend_doctypes='Sales Order'),
                        dict(approval_amend_doctypes='Field Worker Assignment')):

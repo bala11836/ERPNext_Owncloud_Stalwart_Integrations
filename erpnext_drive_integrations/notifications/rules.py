@@ -336,6 +336,28 @@ def _fieldname(name):
     return name.isascii() and name.isidentifier() and name == name.lower()
 
 
+# A workflow document type not in the amount table (any type an admin puts under a workflow): its amount is the first
+# of these Currency fields it has, else its one Currency field a person types in (not read-only).
+AMOUNT_NAMES = ('grand_total', 'base_grand_total', 'total', 'paid_amount', 'amount')
+
+
+def guessed_amount(fields, paying=False):
+    """(amount field or None, money) for a document type not in the amount table, from its header fields as
+    (fieldname, fieldtype, read_only). Money when it has a Currency field of `AMOUNT_NAMES`, a Currency field a person
+    types in, or is a paying type. Fails closed: money with no single field to read (several typed Currency fields)
+    answers no field, so the app shows no amount and does not decide (an admin names the field in
+    `approval_amounts`). Only computed (read-only) Currency fields, such as a task's costing totals, are not money."""
+    currency = [(name, read_only) for name, kind, read_only in fields if kind == 'Currency']
+    names = {name for name, _ in currency}
+    for name in AMOUNT_NAMES:
+        if name in names:
+            return name, True
+    typed = [name for name, read_only in currency if not read_only]
+    if len(typed) == 1:
+        return typed[0], True
+    return None, bool(typed) or bool(paying)
+
+
 def amount_field(doctype, table=None):
     """(amount field, currency field) for the document type, or (None, None); `table` is `amounts()`'s answer."""
     return (AMOUNTS if table is None else table).get(doctype, (None, None))

@@ -194,8 +194,18 @@ def _amount(doc):
     """(amount, currency, money): `money` is true for a money document type (P238), so the app knows an amount is
     missing (a field the person may not read, or one the type lacks) rather than not expected. A currency field the
     person may not read gives no currency (never the company's in its place: a dollar amount would read as rupees);
-    the company's currency is used only when the type has no currency field or it is empty."""
-    field, currency_field = rules.amount_field(doc.doctype, amount_table())
+    the company's currency is used only when the type has no currency field or it is empty. A type not in the amount
+    table (any workflow document type) is judged from its fields (`rules.guessed_amount`), so the app can decide any
+    workflow document and never takes a money document for one without money."""
+    table = amount_table()
+    field, currency_field = rules.amount_field(doc.doctype, table)
+    if doc.doctype not in table:
+        field, money = rules.guessed_amount(
+            [(f.get('fieldname'), f.get('fieldtype'), bool(f.get('read_only'))) for f in doc.meta.fields],
+            doc.doctype in rules.PAY_DOCTYPES)
+        if not field:
+            return None, None, money
+        currency_field = 'currency'
     if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None, bool(field)
     amount = rules.amount_text(doc.get(field), doc.precision(field))

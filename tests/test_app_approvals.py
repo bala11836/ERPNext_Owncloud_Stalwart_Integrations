@@ -148,16 +148,26 @@ APPS = {'Buying': 'erpnext', 'Accounts': 'erpnext', 'HR': 'hrms', 'Selling': 'er
         'Custom HR': 'erpnext_drive_integrations'}
 
 
+# The fake's field types by name (a field not named here is Data); computed Currency fields are read-only.
+CURRENCY_FIELDS = {'grand_total', 'paid_amount', 'total_debit', 'total_amount', 'total_claimed_amount',
+                   'advance_amount', 'incentive_amount', 'total_costing_amount', 'total_billing_amount', 'bonus',
+                   'deduction'}
+READ_ONLY_FIELDS = {'total_costing_amount', 'total_billing_amount'}
+
+
 class Meta:
     def __init__(self, doctype, fields):
-        self.doctype, self.fields = doctype, fields
+        self.doctype, self.names = doctype, {getattr(f, 'get', None) and f.get('fieldname') or f for f in fields}
+        self.fields = [f if not isinstance(f, str) else Row(
+            fieldname=f, fieldtype='Currency' if f in CURRENCY_FIELDS else 'Data', read_only=int(f in READ_ONLY_FIELDS))
+            for f in fields]
         self.queue_in_background = doctype in QUEUED
 
     def has_field(self, name):
-        return name in self.fields
+        return name in self.names
 
     def get_title_field(self):
-        return 'title' if 'title' in self.fields else 'name'
+        return 'title' if 'title' in self.names else 'name'
 
 
 QUEUED = set()
@@ -1446,6 +1456,49 @@ class MoneyDocuments(unittest.TestCase):
         view = api.approval('Leave Application', 'HR-LAP-1')
         self.assertEqual((view['amount'], view['money']), (None, False))
         self.assertEqual(len(site.errors), 1, 'logged')
+
+    def test_any_workflow_type_is_judged_from_its_fields(self):
+        site = Site()
+        new = {'Employee Incentive': dict(incentive_amount='2500', company='C1', currency=None),
+               'Task': dict(subject='Pour slab', total_costing_amount=900, total_billing_amount=0),
+               'Bonus Sheet': dict(bonus=100, deduction=5, company='C1'),
+               'Salary Slip': dict(company='C1')}
+        try:
+            for doctype, fields in new.items():
+                MODULES[doctype], WORKFLOWS[doctype] = 'HR', WORKFLOWS['Expense Claim']
+                site.docs[(doctype, 'N-' + doctype)] = Doc(doctype=doctype, name='N-' + doctype, owner='acc@x',
+                                                           modified=T0, docstatus=0, workflow_state='Pending', **fields)
+                site.readable.add(('pm@x', 'N-' + doctype))
+            shown = {d: (lambda v: (v['amount'], v['currency'], v['money']))(api.approval(d, 'N-' + d)) for d in new}
+            self.assertEqual(shown['Employee Incentive'], ('2500.00', 'INR', True), 'not in the table: still money')
+            self.assertEqual(shown['Task'], (None, None, False), 'computed totals only: no money')
+            self.assertEqual(shown['Bonus Sheet'], (None, None, True), 'two typed amounts: money, none shown')
+            self.assertEqual(shown['Salary Slip'], (None, None, True), 'a paying type is money')
+            Doc.hidden = {'incentive_amount'}
+            view = api.approval('Employee Incentive', 'N-Employee Incentive')
+            self.assertEqual((view['amount'], view['money']), (None, True), 'hidden: the app blocks')
+        finally:
+            for doctype in new:
+                del MODULES[doctype], WORKFLOWS[doctype]
+
+    def test_the_guess_alone(self):
+        guess = rules.guessed_amount
+        self.assertEqual(guess([('total', 'Currency', 1), ('x', 'Currency', 0)]), ('total', True), 'a known name first')
+        self.assertEqual(guess([('total', 'Data', 0)]), (None, False))
+        self.assertEqual(guess([], paying=True), (None, True))
+
+    def test_a_journal_entry_shows_its_amount(self):
+        site = Site()
+        MODULES['Journal Entry'], WORKFLOWS['Journal Entry'] = 'Accounts', WORKFLOWS['Payment Entry']
+        try:
+            site.docs[('Journal Entry', 'JV-1')] = Doc(doctype='Journal Entry', name='JV-1', owner='acc@x', modified=T0,
+                                                       docstatus=0, workflow_state='Pending', total_debit='7000',
+                                                       company='C1')
+            site.readable.add(('pm@x', 'JV-1'))
+            view = api.approval('Journal Entry', 'JV-1')
+            self.assertEqual((view['amount'], view['currency'], view['money']), ('7000.00', 'INR', True))
+        finally:
+            del MODULES['Journal Entry'], WORKFLOWS['Journal Entry']
 
     def test_a_money_document_whose_amount_the_person_may_not_read_says_so(self):
         Site()

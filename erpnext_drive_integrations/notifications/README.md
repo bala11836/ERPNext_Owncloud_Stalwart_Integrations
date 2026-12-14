@@ -82,7 +82,8 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `not_allowed`,
   `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
 - P238 (13 December 2026): the amount and currency of **every money document type** (`rules.AMOUNTS`, extended by
-  the admin's `approval_amounts`) and `money` (true for such a type, so the app knows a missing amount is missing);
+  the admin's `approval_amounts`; any other workflow type judged from its Currency fields, `rules.guessed_amount`)
+  and `money` (true for such a type, so the app knows a missing amount is missing);
   `api.approval_document` (GET): the whole document (header, tables with their lines, attachments) as the person may
   read it, numbers as exact decimal text,
   each Currency value with its own currency, texts cut at 2000 characters and the answer under 4 MB; `api.approval_amend` (POST): a cancelled document amended into a new draft

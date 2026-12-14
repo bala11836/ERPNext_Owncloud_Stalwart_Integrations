@@ -368,6 +368,9 @@ object SignIn {
         // phone, `admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`, `admin_setting_set`, `save_site` and
         // `create_shifts` with `reason` and `request_id` (core AdminPhone.ADMIN_CONTRACTS); S5's `seq` and S8's zones.
         "fa6ff30a58d0",
+        // 14 Dec 2026, b117 (additive): 56a8fce8a43e, sg-hr-writes on the owner's main daf68c35 (not merged): HR's work for other
+        // people from the key phone (core HrWrites.CONTRACTS); S5's `seq` and S8's zones.
+        "56a8fce8a43e",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

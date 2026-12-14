@@ -22,6 +22,8 @@ import hmac
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import quote
 
+from erpnext_drive_integrations.custom_hr.presence_rules import PAY_DOCTYPES
+
 DECIDE, WORK, INFORM = 'decide', 'work', 'inform'
 KINDS = (DECIDE, WORK, INFORM)
 # How a phone announces each kind. Only a decision rings.
@@ -345,7 +347,8 @@ def amount_field(doctype, table=None):
 AMEND_DOCTYPES = ('Purchase Order', 'Purchase Invoice', 'Purchase Receipt', 'Material Request', 'Stock Entry',
                   'Expense Claim', 'Employee Advance', 'Leave Application')
 # OWNER-AGENT: payments are never amended from the phone until the owner decides; a list naming one is refused on save.
-AMEND_NOT_YET = ('Payment Entry', 'Journal Entry', 'Payment Request', 'Payment Order')
+# Every paying type of the presence gates (Payroll Entry and Salary Slip included), and the others.
+AMEND_NOT_YET = tuple(dict.fromkeys(PAY_DOCTYPES + ('Journal Entry', 'Payment Request', 'Payment Order')))
 AMEND_REASON = (5, 500)   # an amendment's reason: at least this many characters, at most this many kept
 DOCUMENT_ROWS = 500       # lines of one table sent by `approval_document`; `more` says when there are others
 DOCUMENT_TEXT = 2000      # characters of one text value sent by `approval_document`; `truncated` says it was cut

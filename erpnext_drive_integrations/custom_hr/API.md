@@ -1090,12 +1090,13 @@ Never a
 delete. Takes `doctype`, `name` (the cancelled document), `version` (its `modified` as the person saw it; required),
 `reason` (at least 5 characters; the first 500 kept) and `request_id` (required). Like a decision it is made only on
 the key phone after the day's check-in and carries the phone key's signature (`X-Signed-Decision`, as
-`approval_decide`; the device, check-in and signature refusals are those of `approval_decide`). Who may amend
+`approval_decide`; the device, check-in and signature refusals are those of `approval_decide`; from a computer or
+tablet it is refused `phone_only` before the document is looked at, and no phone request is made). Who may amend
 follows the document type's own permissions (Frappe's **Amend** and **Create**); the amended draft belongs to the
 person who amended it, and neither they nor the first document's people may approve it (nobody decides their own
 document). Only the document types in Notification Service Settings, `approval_amend_doctypes` (default: Purchase
 Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
-Application; Payment Entry, Journal Entry, Payment Request and Payment Order are refused on save until the owner decides; names are compared without regard to capitals). The reason is written in the Activity Log and as a comment on the new draft.
+Application; Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry and Payment Request are refused on save until the owner decides; names are compared without regard to capitals). The reason is written in the Activity Log and as a comment on the new draft.
 
 Answers `code: done`, `doctype`, `name` (the new draft), `amended_from`, `state` (the workflow's first state) and
 `version` (the draft's). A repeat with the same `request_id` answers the first answer with `repeated: true`.
@@ -2520,7 +2521,7 @@ password session, an API key or another OAuth client is no device.
 
 **Refusals of every verify, approve and pay** (attendance `verify`, `review`, `review_many`, `hr_confirm`,
 `attendance_exception_review`, `face_registration_decide`, `face_queue_resolve` and `face_queue_reject`,
-`team_request_decide`, `approval_decide`, the phone sign-up decisions, `presence_incident_decide`, and every workflow
+`team_request_decide`, `approval_decide`, `approval_amend`, the phone sign-up decisions, `presence_incident_decide`, and every workflow
 decision and payment through the Desk or REST), and of every submit:
 
 | Code | When |
@@ -2561,6 +2562,7 @@ names another document or field than the table says.
 | `onboarding.vendor.reject` | Vendor Onboarding | `modified` | `modified` (the Desk form sends it) |
 | `onboarding.amendment.approve` | KYC Amendment | `modified` | `modified` (the Desk form sends it) |
 | `notifications.approvals.decide` | the named document | `modified` | `version` as the approvals list gives it |
+| `notifications.approvals.amend` | the named (cancelled) document | `modified` | `version` as `approval_document` gives it |
 | `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
 
 No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face

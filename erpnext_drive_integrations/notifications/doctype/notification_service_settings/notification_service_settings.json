@@ -214,7 +214,7 @@
    "fieldname": "approval_amend_doctypes",
    "fieldtype": "Small Text",
    "label": "Amended from the phone",
-   "description": "One document type per line whose cancelled documents may be amended from the phone (Frappe's own amend permission still applies). Empty: Purchase Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave Application. \"none\": no type. Payment Entry, Journal Entry, Payment Request and Payment Order are refused until the owner decides."
+   "description": "One document type per line whose cancelled documents may be amended from the phone (Frappe's own amend permission still applies). Empty: Purchase Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave Application. \"none\": no type. Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry and Payment Request are refused until the owner decides."
   }
  ],
  "permissions": [

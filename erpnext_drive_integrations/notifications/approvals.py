@@ -549,7 +549,9 @@ def amend(doctype, name, version, reason):
     a comment on the new draft. Only the document types of `approval_amend_doctypes`."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
-    presence.guard('approve', doctype, name)
+    # As `decide`: the guard names no document, so a second device's refusal is the same whether or not the document
+    # exists, and no phone request is made for it (an amend has nothing to confirm on the phone).
+    presence.guard('approve')
     user = _me()
     reason = ' '.join(str(reason or '').split())
     low, high = rules.AMEND_REASON
@@ -557,8 +559,10 @@ def amend(doctype, name, version, reason):
         _refuse(_('Write why the document is amended.'), 'reason_needed')
     if version in (None, ''):
         _refuse(_('Open the document again before amending.'), 'version_needed')
-    if doctype.lower() not in {name.lower() for name in amend_doctypes()}:
+    if not doctype or str(doctype).lower() not in {kind.lower() for kind in amend_doctypes()}:
         _refuse(_('This kind of document is not amended in the app.'), 'amend_off', frappe.PermissionError)
+    # The DocType's own name from here on, whatever capitals were sent or listed (Frappe's names keep their capitals).
+    doctype = frappe.get_cached_value('DocType', doctype, 'name') or doctype
     doc = _lock(doctype, name, user)
     if rules.stale(version, None, rules.stamp(doc.modified), None):
         _too_late('changed', doc)
@@ -616,7 +620,8 @@ def amend_once(doctype, name, version, reason, request_id=None):
         _refuse(_('Missing request identifier. Open the document again.'), 'request_id_needed')
     answer = request_log.once('approval_amend', request_id, lambda: amend(doctype, name, version, reason),
                               content={'doctype': doctype, 'name': name})
-    if answer.get('repeated') and (answer.get('doctype'), answer.get('amended_from')) != (doctype, name):
+    if answer.get('repeated') and (str(answer.get('doctype') or '').lower(), answer.get('amended_from')) != (
+            str(doctype or '').lower(), name):
         _refuse(_('This request identifier was used for another document.'), 'request_id_mismatch')
     return answer
 

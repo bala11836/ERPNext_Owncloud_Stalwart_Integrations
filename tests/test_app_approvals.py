@@ -245,6 +245,8 @@ class Site:
                    open_key=user + name, waiting_since=since)
 
     def cached(self, doctype, name, field):
+        if doctype == 'DocType' and field == 'name':   # the database finds a DocType without regard to capitals
+            return next((kind for kind in MODULES if kind.lower() == str(name).lower()), None)
         if doctype == 'DocType':
             return MODULES.get(name)
         if doctype == 'Module Def':
@@ -1662,7 +1664,7 @@ class Amending(unittest.TestCase):
         cases = ((dict(name='PO-1'), 'not_cancelled'), (dict(reason=' no '), 'reason_needed'),
                  (dict(version=None), 'version_needed'), (dict(request_id=None), 'request_id_needed'),
                  (dict(version='2026-12-01 08:00:00.000000'), 'changed'),
-                 (dict(doctype='Payment Entry', name='PE-1'), 'amend_off'))
+                 (dict(doctype='Payment Entry', name='PE-1'), 'amend_off'), (dict(doctype=None), 'amend_off'))
         for given, expected in cases:
             fake.local.response = {}
             with self.assertRaises(Exception):
@@ -1702,8 +1704,16 @@ class Amending(unittest.TestCase):
                 rules.amend_doctypes(f'Purchase Order\n{payment}')
         with self.assertRaises(rules.RuleError):
             rules.amend_doctypes('payment entry')
+        for payroll in ('Payroll Entry', 'Salary Slip'):   # every paying type of the presence gates
+            self.assertIn(payroll, rules.AMEND_NOT_YET)
+            with self.assertRaises(rules.RuleError):
+                rules.amend_doctypes(payroll)
         self.site.settings['approval_amend_doctypes'] = 'purchase order'
         self.assertEqual(amend(request_id=RID2)['code'], 'done', 'the list is read without regard to capitals')
+        self.site.docs.pop(('Purchase Order', 'PO-0-1'))
+        self.site.settings['approval_amend_doctypes'] = ''
+        answer = amend(doctype='purchase order', request_id='0f8a0b1c-2d3e-4f50-8a6b-7c8d9e0f1a2b')
+        self.assertEqual((answer['code'], answer['doctype']), ('done', 'Purchase Order'), "the DocType's own name")
         self.site.docs.pop(('Purchase Order', 'PO-0-1'))
         self.site.settings['approval_amend_doctypes'] = 'Purchase Order\nPayment Entry'
         fake.local.response = {}

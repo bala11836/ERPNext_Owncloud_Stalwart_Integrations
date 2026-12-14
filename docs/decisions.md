@@ -38,7 +38,7 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
     request ID. One amendment per cancelled document (a locking read, and a taken `-1` name, answer
     `already_amended`; the draft is named only to someone who may read it). Only the types in `approval_amend_doctypes` (default: Purchase
     Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
-    Application; `none` turns it off). **Payments (Payment Entry, Journal Entry, Payment Request, Payment Order; any capitals) are refused in that
+    Application; `none` turns it off). **Payments (every paying type of the presence gates, `presence.PAY_DOCTYPES`: Payment Entry, Payment Order, Payroll Entry, Salary Slip; and Journal Entry, Payment Request; any capitals) are refused in that
     list on save, and a stored list naming one turns amending off,** until the owner decides (OWNER-AGENT,
     `rules.AMEND_NOT_YET`).
   - **For the owner to decide (OWNER-AGENT):** the default amount fields (Stock Entry `total_amount` is empty for

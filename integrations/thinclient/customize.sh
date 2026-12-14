@@ -61,6 +61,7 @@ echo "== the Web app (P219): its own user, no home, no shell; its services (off 
 chmod 755 "$root/usr/local/sbin/thinclient-web-ctl" "$root/usr/local/sbin/thinclient-web-helper" \
   "$root/usr/local/bin/thinclient-web-browser"
 chmod 644 "$root/usr/share/thinclient/sway/config"
+chmod 755 "$root/usr/local/lib/thinclient/tctouchpad"   # P247: sway and thinclient-settings set the touchpad with it
 # sway (owner, 11 December 2026) runs without Xwayland: an X11 program would bypass the Web browser's security context.
 if in_root dpkg-query -W -f='${Status}' xwayland 2>/dev/null | grep -q 'install ok installed'; then
   echo "customize.sh: xwayland must not be in the image (sway runs with xwayland disable)" >&2; exit 1

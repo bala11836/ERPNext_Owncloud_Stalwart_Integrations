@@ -109,6 +109,14 @@ DEFAULTS = {
         # wait). A later answer still shows the choice while nobody has signed in (single update, 13 December 2026).
         'offer_wait_seconds': 20,
     },
+    # P247 (owner, 14 December 2026): touchpads behave as on Windows. sway's libinput defaults were never set, so on a
+    # laptop a tap did not click and two-finger scrolling went the other way. Mice are never touched (only sway's
+    # "input type:touchpad"); the touchpad is always ignored while typing (dwt), and a two-finger tap is a right click.
+    # Left out of the signed file while they hold their defaults, so images built before P247 still take the file.
+    'touchpad': {
+        'tap': True,                 # a tap clicks (true) or only a press of the pad does (false)
+        'scroll': 'natural',         # 'natural': the page follows the fingers, as on Windows; 'traditional': reversed
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
@@ -121,7 +129,9 @@ LIMITS = {
     'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
 }
-GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal')
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad')
+TOUCHPAD_SCROLL = ('natural', 'traditional')
+TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -367,6 +377,7 @@ def check(raw, ignored=None):
         errors.append('boot_menu.default: "thinclient" or "other"')
     errors.extend(web_errors(s))
     errors.extend(personal_errors(s))
+    errors.extend(touchpad_errors(s))
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -482,6 +493,16 @@ def personal_errors(s):
             not isinstance(x, str) or not EXTENSION_SOURCE.match(x) for x in sources):
         errors.append(f'personal.extension_sources: at most {high} https:// address patterns (Chromium\'s '
                       'ExtensionInstallSources)')
+    return errors
+
+
+def touchpad_errors(s):
+    """P247: the touchpad's settings."""
+    errors, t = [], s['touchpad']
+    if not isinstance(t['tap'], bool):
+        errors.append('touchpad.tap must be true or false')
+    if t['scroll'] not in TOUCHPAD_SCROLL:
+        errors.append('touchpad.scroll: "natural" or "traditional"')
     return errors
 
 
@@ -684,6 +705,18 @@ def personal_settings(s):
     return dict(s['personal'])
 
 
+def touchpad_commands(s):
+    """P247: the sway commands that set every touchpad as the settings say, and only touchpads ("type:touchpad";
+    mice and other pointers keep libinput's defaults). Sent by tctouchpad at every sway start and when the settings
+    change."""
+    t = s['touchpad']
+    on = {True: 'enabled', False: 'disabled'}
+    return ['input type:touchpad tap ' + on[t['tap']],
+            'input type:touchpad tap_button_map lrm',      # one finger: left, two: right, three: middle (Windows)
+            'input type:touchpad natural_scroll ' + on[t['scroll'] == 'natural'],
+            'input type:touchpad dwt enabled']             # ignored while typing
+
+
 def printers_conf(s):
     lines = ['# name|uri|description|location (from the signed settings; P166, P194)']
     for p in s['printers']:
@@ -748,6 +781,8 @@ def files(s, build=None):
             {'hosts': web_hosts(s), 'tiles': WEB_TILES}) + '\n', 'web'),
         # P236: the personal profile reads these at its next start (a running one keeps its settings).
         'etc/thinclient-personal/personal.json': (json.dumps(personal_settings(s), indent=2) + '\n', 'personal'),
+        # P247: the touchpad, set in the running sway at once (tctouchpad) and at every sway start.
+        TOUCHPAD_FILE.lstrip('/'): (json.dumps(s['touchpad'], indent=2) + '\n', 'touchpad'),
         'etc/thinclient-personal/company-hosts': ('\n'.join(company_hosts(s)) + '\n', 'personal'),
         'etc/systemd/system/thinclient-personal.service.d/memory.conf':
             (f"[Service]\nMemoryMax={s['personal']['memory_max_mb']}M\nMemorySwapMax=0\n", 'personal'),

@@ -9336,8 +9336,9 @@ check themselves in keep their existing workflows.
   The camera itself is Chromium's (`getUserMedia` on the enrolment page, allowed by policy for that page only), so no
   video code is added. Not checked: zxing-cpp on real USB cameras and real sheets (tried with a generated QR code in the
   virtual PC). `qrencode` and `segno` (writers only) were looked at and not taken: no release in the last three months.
-- **Known limits:** a weak PC enrols at every start; a slot not verified (a stick written before P221 that never
-  fetched its list) does not migrate and asks to enrol once; the boot menu says "Universal Client", not the company's
+- **Known limits:** a weak PC enrols at every start; ~~a slot not verified (a stick written before P221 that never
+  fetched its list) does not migrate and asks to enrol once~~ (replaced 14 December 2026: "Universal Client: migration
+  from a system without a signed list", below); the boot menu says "Universal Client", not the company's
   name; the QR camera path is untested on real cameras.
 - **The enrolment page's port (single update, 13 December 2026):** 127.0.0.1:8769, its own. It was first on 8768,
   the Web app helper's port (P219), which always runs: the two raced for the port, and allowing the page's origin
@@ -9468,3 +9469,36 @@ check themselves in keep their existing workflows.
   `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
   `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
   (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.
+
+### Universal Client: migration from a system without a signed list, and the enrolment page's address (P235, 14 December 2026)
+
+- **Why (14 December 2026):** the owner's two thin clients ran the 12 December single-shot image (real settings, no
+  signed list in its slot). After the update to the Universal Client (20261213-88445c3, then 20261214-701852f) the
+  desktop showed "Set up this Universal Client" instead of taking its company. Root cause: migration took the earlier
+  system only when `tc-verify-slot` answered `verified`; a slot without a signed list answers `unverified` (exit 10),
+  so the company was not taken. Reproduced on the test VM with the real single-shot stick's slot A and main's code (the
+  page shown, as a stick and as a desktop) and with this fix (migrated, the same settings server and key). Two more
+  faults made it worse: the new version was marked good 90 seconds after the kiosk started, on the enrolment page, so
+  the PC would not go back to the version before; and the ERP's address typed on the page was followed through its
+  redirect to the sign-in page and refused as "an enrolment this device cannot read (not JSON)".
+- **Decision (proposed in the pull request; the owner decides):**
+  - **The earlier system is taken when this PC's own start would start it:** `verified` on a release stick or a desktop
+    installed from one; `verified` or `unverified` on any other stick or desktop; `refused` never. *Replaces* "only
+    `verified`" (13 December 2026). Not weaker: such a PC already starts that unverified system as its good slot, with
+    its vault open. The answer is kept with the enrolment (`checked`) and shown in `thinclient-enrol status` and the
+    support report, which now also carries the enrolment services' log.
+  - **A trial whose earlier system's company was not taken is not marked good while the enrolment page is shown**; it
+    goes back to the version before after its two starts, unless someone enrols it, which marks it good at once. A PC
+    with no company to take (new stick, weak PC, Universal to Universal) is marked good as before.
+  - **The page fetches the bundle without following redirects**; a redirect or a web page in its place is refused as
+    `not-settings-server`, with a plain text that names the settings server. When the earlier system's company was not
+    taken, the page fills in that system's settings server.
+- **Alternatives set aside:** a built-in list of known images without a signed list (their SHA-256): narrower, but
+  only for images we list, and a release for every image we forget; a signed list published for the single-shot
+  version so that slot could fetch it (it was never a published release, and its list would have to be made now);
+  following the redirect and guessing the settings host from the ERP's (no reliable mapping).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-enrol` (`migrate`, `release_device`,
+  `TAKEN_CHECKS`, `fetch`, `hint`, `after_enrolment`), `rootfs/usr/local/lib/thinclient/tcenrol.py` (`REFUSALS`,
+  `store`, `install`), `rootfs/usr/local/sbin/thinclient-stick` (`good`), `thinclient-support-report`; tests
+  `tests/test_thinclient_enrol.py`, `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` (section 8),
+  SOP `docs/sop/thin-client-enrolment.md` (C, "When it goes wrong"); the module README. AI-assisted by Claude Code.

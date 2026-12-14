@@ -113,6 +113,12 @@ DOWNLOAD_PAUSE = float(os.environ.get('THINCLIENT_DOWNLOAD_PAUSE', '30'))   # se
 FETCHED = 'update-fetched.json'   # P240: in the slot an update wrote: how its files were fetched (support report)
 CHUNKS_KEPT = '.chunks'          # P240: in the idle slot while an update runs: the new image's piece index
 VERIFY = os.environ.get('THINCLIENT_VERIFY', '/run/thinclient-verify')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+# P235 fix (14 December 2026): a Universal Client trial that did not get its company back from the system it updated
+# from (thinclient-enrol leaves both signs) is not marked good while the enrolment page is shown: it goes back to that
+# system after its two starts, unless someone enrols it first (enrolling asks for the good mark again).
+ENROL_NEEDED = os.path.join(RUN, 'enrol-needed')
+NOT_MIGRATED = os.path.join(RUN, 'earlier-company-not-taken')
 MEDIUM = os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium')   # live-boot's mount of the running slot (a stick)
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
 
@@ -228,6 +234,11 @@ def good():
         return 0   # not started from a stick
     with mounted(state_label()) as efi:
         state = read_state(state_path(efi))
+        if state.get('trial') == slot and os.path.exists(ENROL_NEEDED) and os.path.exists(NOT_MIGRATED):
+            print(f'slot {slot} is on trial and did not get its company back from the version before (the enrolment '
+                  'page is shown): not marked good. It is marked good once enrolled; else the PC goes back to the '
+                  'version before after its tries', file=sys.stderr)
+            return 0
         if state.get('slot') != slot or state.get('trial'):
             state.update(slot=slot, trial='', tries='0')
             write_state(state_path(efi), state)

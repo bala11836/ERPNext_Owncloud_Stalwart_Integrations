@@ -675,7 +675,9 @@ Takes `name`, `modified` (the version the person read; recommended), `request_id
 `clock_offset_s`. Withdraws the person's own request while it is still a draft with status `Open`: its status becomes
 `Cancelled`: discarded as the person, Frappe HR's own way to withdraw a draft (docstatus 2; Frappe HR's `on_discard`
 sets the status), so an ordinary employee can do it (`status` itself is at permission level 1); nothing is deleted.
-`modified` is compared as a moment (any form of the same time). Answers as `leave_apply`, with `already: true` when it was
+`modified` is compared as a moment (any form of the same time), on the record read locked, so a submit meanwhile is
+never withdrawn. A refusal that already names its code (work from home's `wfh_*`) and a passing one (read-only mode,
+a locked document, a rate limit) come unchanged, to be tried again. Answers as `leave_apply`, with `already: true` when it was
 withdrawn or cancelled already (a resend after a lost answer is no error). Refused: `not_yours` (403; also for a
 name that does not exist, so the call never tells whether one does),
 `leave_changed` (it changed since `modified`; read it again), `leave_refused` (Frappe HR did not withdraw it),

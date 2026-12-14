@@ -134,11 +134,12 @@ def own_employee(user):
     return row.get('name'), row.get('company')
 
 
-def own_leave(name, employee):
+def own_leave(name, employee, lock=False):
     """The person's own Leave Application, read as them. Another person's and one that does not exist get the same
-    answer, `not_yours`, so the call never tells whether a name exists."""
+    answer, `not_yours`, so the call never tells whether a name exists. [lock]: read with the row locked until the
+    request ends (`for_update`), so an approver's submit cannot slip between the decision and the withdrawal."""
     mine = isinstance(name, str) and bool(name) and frappe.db.get_value(LEAVE, name, 'employee') == employee
-    doc = frappe.get_doc(LEAVE, name) if mine else None
+    doc = (frappe.get_doc(LEAVE, name, for_update=True) if lock else frappe.get_doc(LEAVE, name)) if mine else None
     if not doc or doc.get('employee') != employee:  # read again: it may have changed between the two reads
         stop(Invalid('This is not your leave request.', 'not_yours'), frappe.PermissionError)
     doc.check_permission('read')
@@ -181,11 +182,16 @@ def saved(write):
     (no permission), `leave_refused` (Frappe HR's own rule: overlap, balance, blocked days; its sentence kept)."""
     try:
         return write()
-    except frappe.TimestampMismatchError:
-        stop(Invalid('This leave request changed meanwhile. Read it again.', 'leave_changed'), frappe.TimestampMismatchError)
-    except frappe.PermissionError as error:
-        stop(Invalid(str(error) or 'You are not allowed to do this. Ask HR.', 'not_allowed'), frappe.PermissionError)
-    except frappe.ValidationError as error:
+    except (frappe.TimestampMismatchError, frappe.PermissionError, frappe.ValidationError) as error:
+        # Unchanged: a refusal that already named its code (work from home's `wfh_*`, P174), and anything that is not
+        # a rule's final word (read-only mode 503, a locked document, a rate limit: the phone tries again later).
+        if frappe.local.response.get('code') or getattr(error, 'http_status_code', 417) not in (403, 417):
+            raise
+        frappe.clear_messages()  # the sentence once, with its code
+        if isinstance(error, frappe.TimestampMismatchError):
+            stop(Invalid('This leave request changed meanwhile. Read it again.', 'leave_changed'), frappe.TimestampMismatchError)
+        if isinstance(error, frappe.PermissionError):
+            stop(Invalid(str(error) or 'You are not allowed to do this. Ask HR.', 'not_allowed'), frappe.PermissionError)
         stop(Invalid(str(error) or 'Frappe HR did not accept this request.', 'leave_refused'))
 
 
@@ -219,7 +225,8 @@ def apply(payload, user):
 
 def cancel(name, modified, user):
     employee, _company = own_employee(user)
-    doc = own_leave(name, employee)
+    # Locked: the decision below and the discard see the same version (never a leave submitted meanwhile).
+    doc = own_leave(name, employee, lock=True)
     from erpnext_drive_integrations.custom_hr import presence
     try:
         action = cancel_action(doc.get('docstatus'), doc.get('status'), modified, doc.get('modified'),

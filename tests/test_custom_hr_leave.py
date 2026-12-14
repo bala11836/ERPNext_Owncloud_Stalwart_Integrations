@@ -52,6 +52,8 @@ def fake_frappe():
         raise (exc or Refused)(message)
 
     frappe.throw = throw
+    frappe.cleared = []
+    frappe.clear_messages = lambda: frappe.cleared.append(True)
     utils = types.ModuleType('frappe.utils')
     utils.now_datetime = lambda: NOW
     utils.nowdate = lambda: str(NOW.date())
@@ -197,17 +199,31 @@ class Site(unittest.TestCase):
             return None
         frappe.db = types.SimpleNamespace(get_value=get_value)
 
-        def get_doc(values, name=None):
+        self.locked = []
+
+        def get_doc(values, name=None, for_update=False):
             if isinstance(values, dict):
                 return Leave(values)
+            if for_update:
+                self.locked.append(name)
             return self.docs[name]
         frappe.get_doc = get_doc
         self.log = site.RealLog(frappe).start()
         self.addCleanup(self.log.stop)
         self.on_record = ['boss@x', 'deputy@x']
         self.own_approver = 'boss@x'
-        frappe.get_all = lambda doctype, **kw: (['first@x', 'second@x'][:kw.get('limit') or 2]
-                                                if doctype == 'Department Approver' else [])
+        # Department Approver rows as Frappe keeps them: (parent, parentfield, idx, approver), stored out of order.
+        self.department_rows = [('DEPT-1', 'leave_approvers', 2, 'second@x'), ('DEPT-1', 'expense_approvers', 1, 'spend@x'),
+                                ('DEPT-1', 'leave_approvers', 1, 'first@x'), ('DEPT-2', 'leave_approvers', 1, 'other@x')]
+
+        def get_all(doctype, filters=None, pluck=None, order_by=None, limit=None, **kw):
+            if doctype != 'Department Approver':
+                return []
+            rows = [r for r in self.department_rows if (r[0], r[1]) == (filters['parent'], filters['parentfield'])]
+            assert order_by == 'idx asc', 'the first approver is by row order'
+            rows.sort(key=lambda r: r[2])
+            return [r[3] for r in rows][:limit]
+        frappe.get_all = get_all
         for patch in (mock.patch.object(app_settings, '_stored', lambda: (self.stored, [])),
                       mock.patch.object(work_from_home, 'approvers_on_record', lambda employee: list(self.on_record)),
                       mock.patch.object(api, 'require_user', lambda: frappe.session.user)):
@@ -317,6 +333,28 @@ class Site(unittest.TestCase):
         api.leave_apply(self.payload(request_id='leave-request-00000040'))
         self.assertIsNone(Site.made[1]['leave_approver'])
 
+    def test_a_named_code_and_a_passing_error_go_through_unchanged(self):
+        class Unavailable(Refused):
+            http_status_code = 503  # read-only mode, a locked document: the phone tries again later
+        original = Leave.insert
+        try:
+            def wfh(doc, ignore_permissions=False):
+                frappe.local.response['code'] = 'wfh_not_for_supervisors'
+                raise Refused('Work from home is not for supervisors.')
+            Leave.insert = wfh
+            self.assertEqual(self.code(api.leave_apply, self.payload(request_id='leave-request-00000060')),
+                             'wfh_not_for_supervisors')
+
+            def busy(doc, ignore_permissions=False):
+                raise Unavailable('The site is in read-only mode.')
+            Leave.insert = busy
+            frappe.local.response.clear()
+            with self.assertRaises(Unavailable):
+                api.leave_apply(self.payload(request_id='leave-request-00000061'))
+            self.assertNotEqual(frappe.local.response.get('code'), 'leave_refused')
+        finally:
+            Leave.insert = original
+
     def test_frappe_hrs_own_refusals_come_with_a_code(self):
         class Overlap(Refused):
             pass
@@ -327,7 +365,9 @@ class Site(unittest.TestCase):
                 raise raised
             Leave.insert = insert
             try:
+                frappe.cleared.clear()
                 self.assertEqual(self.code(api.leave_apply, self.payload(request_id=f'leave-request-0000005{n}')), code)
+                self.assertTrue(frappe.cleared, 'the sentence once: earlier messages cleared')
             finally:
                 Leave.insert = original
 
@@ -344,6 +384,7 @@ class Site(unittest.TestCase):
         again = api.leave_cancel('HR-LAP-9', modified='M1', request_id='leave-cancel-0000001')
         self.assertTrue(again.get('repeated'))
         self.assertEqual(doc['discarded'], 1, 'once')
+        self.assertEqual(self.locked, ['HR-LAP-9'], 'read locked (for_update) before deciding')
         (row,) = self.log.by_id('leave-cancel-0000001')
         self.assertEqual((row.reference_doctype, row.reference_name), ('Leave Application', 'HR-LAP-9'))
 

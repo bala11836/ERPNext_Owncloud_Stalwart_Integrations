@@ -147,7 +147,7 @@ class ApprovalsTest {
 
     @Test
     fun w3_everyOtherKindIsShownAndOpensOnTheWeb() {
-        for (other in listOf(item(doctype = "Payment Entry", about = About.PAYMENT), item(doctype = "Leave Application", about = About.LEAVE), item("verify", Approvals.EXCEPTION), item("returned"), item(doctype = "Team Task", about = About.TASK))) {
+        for (other in listOf(item(doctype = "Payment Entry", about = About.PAYMENT), item(doctype = "Leave Application", about = About.LEAVE), item("verify", Approvals.EXCEPTION), item(doctype = "Team Task", about = About.TASK))) {
             assertFalse(other.doctype, Approvals.opensHere(other))
             // Walk R1: in plain words what it is, never the record's name.
             val why = Approvals.notHere(other, null)!!

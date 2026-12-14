@@ -122,6 +122,10 @@ import java.time.temporal.ChronoUnit
  * |     | a `completed_on` that is not a day)                       |                                                       |
  * | R90 | `done` with a photo as proof                              | `photo` sent as taken; the same photo on Try again is |
  * |     |                                                           | the same request, another photo is another request    |
+ * | R91 | `done` with a chosen file (R7: the system's file picker,  | sent as a data URL in `photo`, at most [FILE_MAX_BYTES];|
+ * |     | JPEG, PNG and WebP only while the server takes no PDF)    | a bigger or empty file is not sent ([chosenProblem])  |
+ * | R92 | a file that is not a picture: refused on the phone before | [FILE_NOT_TAKEN]: only pictures are taken as proof    |
+ * |     | the fingerprint; a late `bad_value` of a kept proof too   | now; never "on the web"                               |
  *
  * The lists, the clock, the offered actions and the server's refusal codes have their own tests in `TasksTest`.
  * Restart, damaged records and two people at once are the server's (revision check, `changed`); a phone holds no
@@ -591,7 +595,11 @@ object Tasks {
         val what = when (action) {
             TaskAction.ASSIGN -> "Give to ${Inbox.short(name(input.toUser, names))}"
             TaskAction.MOVE_DUE -> "Move the due date to ${input.dueDate?.let { Format.date(it) } ?: "?"}"
-            TaskAction.DONE -> if (input.photo != null) "${action.label} with a photo" else action.label
+            TaskAction.DONE -> when {
+                input.photo == null -> action.label
+                picture(input.photo) -> "${action.label} with a photo"
+                else -> "${action.label} with a file"
+            }
             else -> action.label
         }
         return "$what: ${Inbox.short(task.title)}"
@@ -642,6 +650,35 @@ object Tasks {
         "name" to name, "action" to action.wire, "revision" to revision.toString(), "reason" to input.reason, "note" to input.note,
         "to_user" to input.toUser, "due_date" to input.dueDate?.toString(), "request_id" to requestId,
     ) + listOfNotNull(input.photo?.let { "photo" to it })
+
+    /** R91: the most a chosen file may hold: its data URL stays under the server's 4,000,000 characters of `photo`. */
+    const val FILE_MAX_BYTES = 2_990_000
+    const val FILE_TOO_BIG = "This file is larger than 3 MB. Choose a smaller one, or take a photo."
+    const val FILE_EMPTY = "This file is empty or could not be read. Choose it again."
+    // OWNER-AGENT: `act`'s `photo` takes JPEG, PNG and WebP pictures only (`decode_photo`); a PDF or other file as proof
+    // waits for the server (plan "web-only gaps" 5.7). Until then its `bad_value` is said in these words (R92).
+    const val FILE_NOT_TAKEN = "The company system takes only pictures (JPEG, PNG or WebP) as proof for now. Take a photo, or choose a picture."
+    private val PICTURES = listOf("image/jpeg", "image/png", "image/webp")
+
+    /** R91: why a chosen file of [size] bytes cannot go; null when it may. */
+    fun chosenProblem(size: Long): String? = when {
+        size <= 0 -> FILE_EMPTY
+        size > FILE_MAX_BYTES -> FILE_TOO_BIG
+        else -> null
+    }
+
+    /** R91: a chosen file as the data URL `photo` carries; an unknown type is sent as plain bytes for the server to judge. */
+    fun fileUrl(type: String?, bytes: ByteArray): String =
+        "data:${type?.trim()?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9.+-]+/[a-z0-9.+-]+")) } ?: "application/octet-stream"};base64," +
+            java.util.Base64.getEncoder().encodeToString(bytes)
+
+    /** R91, R92: the proof is a picture the server takes today (a photo taken here always is). */
+    fun picture(dataUrl: String): Boolean = PICTURES.any { dataUrl.startsWith("data:$it;base64,") }
+
+    /** R92: a refused `bad_value` of a proof that is not a picture, in its own words; any other answer as it is. */
+    fun fileRefused(answer: TaskResult, input: TaskInput): TaskResult =
+        if (answer is TaskResult.Refused && answer.refusal.code == RefusalCode.BAD_VALUE && input.photo?.let(::picture) == false)
+            TaskResult.Refused(Refusal(RefusalCode.BAD_VALUE, FILE_NOT_TAKEN)) else answer
 
     /** A photo's fingerprint, standing for it wherever the photo itself must not be written (R90). */
     fun fingerprint(photo: String): String =

@@ -239,6 +239,8 @@ object Outbox {
         Route("C53", "chat.send", null, SendClass.ASK, false, "the person's own message with its client ID, but chat is a stand-in today (Raven not connected)"),
         Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
         Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
+        Route("C57", Exceptions.RECORD_DAY, null, SendClass.NEVER, false, "a signed decision (R18: HR records the worked day): never kept as a new item here; once sent, a lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6)"),
+        Route("C58", TeamRequests.REQUEST, null, SendClass.QUEUE, true, "A3: a team request (not a signed decision) whose answer was lost or that had no signal: kept under its `request_id` (in the payload too), `request_status` first, sent again unchanged; the server does it once"),
     )
 
     /**
@@ -431,10 +433,10 @@ object Outbox {
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
-            else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
+            else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, proof = hasProof(item)), ok = false))
         }
         // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false)) else Settled.Keep(stop = false, soon = false)
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, proof = hasProof(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)
@@ -484,6 +486,7 @@ object Outbox {
             // Attendance's own refusal falls back to the server's sentence only for a code it does not know.
             Attendance.CHECK_IN, Attendance.CHECK_OUT, Attendance.SAVE_CAPTURE -> Attendance.refusal(code, "").sentence.isNotEmpty()
             Tasks.ADD, Tasks.ACT -> Tasks.refusal(code).code != RefusalCode.UNKNOWN
+            TeamRequests.REQUEST -> TeamRequests.refusal(code) != null
             // b110 (Opus): any code the server named for leave is final (its words, or the server's sentence).
             MyHr.APPLY, MyHr.CANCEL -> true
             else -> false
@@ -491,7 +494,14 @@ object Outbox {
     }
 
     /** OB3: the sentence its own screen gives a refusal (attendance's, tasks'); the Saver's otherwise. */
-    fun refusalWords(method: String, code: String?, sentence: String): String = when (method) {
+    fun refusalWords(method: String, code: String?, sentence: String, proof: Boolean = false): String = when {
+        // R92: a kept proof refused as `bad_value` by today's server (pictures only).
+        method == Tasks.ACT && proof && code == "bad_value" -> Tasks.FILE_NOT_TAKEN
+        method == TeamRequests.REQUEST -> TeamRequests.refusal(code) ?: sentence
+        else -> refusalWordsOf(method, code, sentence)
+    }
+
+    private fun refusalWordsOf(method: String, code: String?, sentence: String): String = when (method) {
         Attendance.CHECK_IN -> Attendance.refusal(code, sentence).sentence
         Attendance.CHECK_OUT -> Attendance.refusal(code, sentence, doing = Doing.CHECK_OUT).sentence
         Attendance.SAVE_CAPTURE -> Attendance.refusal(code, sentence, doing = Doing.MARK).sentence
@@ -499,6 +509,9 @@ object Outbox {
         MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) ?: if (code == null && LeaveSend.noMethod(sentence)) LeaveSend.OFF else sentence
         else -> lateRefusal(code) ?: sentence
     }
+
+    /** R92: the item carries a task's proof (its data URL, or the name of its sealed file in the app's ProofPhotos). */
+    private fun hasProof(item: Pending): Boolean = "photo" in item.args || "photo_file" in item.args
 
     /** OB7: the header's value, only when [signed] and [signature] are base64url text (nothing else goes into a header). */
     fun pendingHeader(signed: String?, signature: String?): String? {

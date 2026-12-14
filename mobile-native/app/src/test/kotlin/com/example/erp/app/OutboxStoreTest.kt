@@ -629,6 +629,7 @@ class OutboxStoreTest {
         var sealed: String? = null
         val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
         assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000018", "EMP-A") }
+        assertFalse("the send that stopped leaves the in-flight set", "req-0000000000000018" in ServerHr.InFlight.ids)
         ServerHr.InFlight.ids += "req-0000000000000018"
         try {
             assertFalse("still on its way", hrWith({ sealed }, { sealed = it }).adoptUnsent())
@@ -644,6 +645,42 @@ class OutboxStoreTest {
         // HR's page then shows "kept, sends by itself" with no Try again or Discard (ServerHr's FORM page).
         assertTrue(hr.keptAlready("req-0000000000000018"))
         assertNull(hr.unsent("EMP-A"))
+    }
+
+    /** Third recheck: the request rebuilt from the sealed copy is the direct send, apart from made_at and clock_offset_s. */
+    @Test
+    fun c51_theAdoptedRequestIsTheDirectSendApartFromItsTime() {
+        store().keepClock(-3)
+        var sealed: String? = null
+        val form = LeaveForm("Casual Leave", java.time.LocalDate.of(2026, 12, 2), java.time.LocalDate.of(2026, 12, 4), halfDay = true,
+            halfDayDate = java.time.LocalDate.of(2026, 12, 3), reason = "Family", workFromHome = true)
+        val seen = mutableListOf<Map<String, String?>>()
+        val dying = Transport { _, args, _ -> seen += args; throw AssertionError("the app stopped") }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(form, "req-0000000000000022", "EMP-A") }
+        assertTrue(hrWith({ sealed }, { sealed = it }).adoptUnsent())
+        val direct = org.json.JSONObject(seen.single()["payload"]!!)
+        val adopted = org.json.JSONObject(store().waiting.single().args["payload"]!!)
+        assertEquals(setOf("made_at", "clock_offset_s"), adopted.keys().asSequence().toSet() - direct.keys().asSequence().toSet())
+        for (key in direct.keys()) assertEquals(key, direct.get(key), adopted.get(key))
+    }
+
+    /** Third recheck: Discard on a request the outbox took meanwhile keeps it ("kept, sends by itself"); else it forgets. */
+    @Test
+    fun c51_discardAfterTheOutboxTookItKeepsIt() {
+        store().keepClock(0)
+        var sealed: String? = null
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000023", "EMP-A") }
+        // Taken by the outbox's thread while HR's page still offers Discard.
+        val id = "req-0000000000000023"
+        assertTrue(store().keep(Pending(id, MyHr.APPLY, com.example.erp.core.LeaveSend.applyArgs(dec2, id), "Leave request", Outbox.leaveDoc("new|$id"), "leave|new|$id", me!!, T0)))
+        val hr = hrWith({ sealed }, { sealed = it })
+        assertFalse("never discarded: it sends by itself", hr.discardUnsent(id))
+        assertEquals(1, store().waiting.size)
+        assertNotNull(sealed)
+        // Not in the outbox: Discard forgets the sealed copy.
+        assertTrue(hr.discardUnsent("req-0000000000000024"))
+        assertNull(sealed)
     }
 
     /** Second recheck: another account's sealed request is never adopted; one sealed on an untrusted clock neither. */

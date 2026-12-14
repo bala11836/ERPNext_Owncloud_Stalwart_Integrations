@@ -270,12 +270,14 @@ class MobileNativeTests(unittest.TestCase):
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
         # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
         # EXCEPTIONS (AD3: Attendance exceptions, the admin, HR and a project manager) only with `state.exceptions`.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FACE_CHECKS', 'FILES', 'PRESENCE', 'WALK', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'FACE_TEST', 'FACE_PHONE', 'ACCESS', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'INVITE', 'SETTINGS'])
+        # TEAMS (A3, b112: team requests, who asks for teams) only with `state.teams`.
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FACE_CHECKS', 'FILES', 'PRESENCE', 'WALK', 'TEAMS', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'FACE_TEST', 'FACE_PHONE', 'ACCESS', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'INVITE', 'SETTINGS'])
         # PEOPLE, ADMIN_SETTINGS and SITES (b113, the admin's jobs on the phone) only for the admin, on a server with their calls.
         self.assertIn('(it !in setOf(Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone))', frame)
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         # ZONES (P215, b86: Site zones, the admin and a project manager) only with `state.zones`, never a stand-in.
         self.assertIn('(it != Tool.ZONES || state.zones != null)', frame)
+        self.assertIn('(it != Tool.TEAMS || state.teams != null)', frame)
         # WALK (b91: Walk a site) only while `granted` holds an invitation to walk a site.
         self.assertIn('(it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true)', frame)
         self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
@@ -303,7 +305,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z_]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'TEAMS': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'INVITE': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -350,7 +352,17 @@ class MobileNativeTests(unittest.TestCase):
         exceptions_screen = (KOTLIN / 'ExceptionsScreen.kt').read_text(encoding='utf-8')
         self.assertIn('KeepOffScreenshots()', exceptions_screen)
         self.assertIn('saver.save(id, ', exceptions_screen)
-        self.assertIn('sign("${what.review.button}: ', exceptions_screen)
+        self.assertIn('sign("${what.button}: ', exceptions_screen)
+        # Teams (A3, b112): only with the server's part, never a stand-in; no screenshot; every request signed.
+        self.assertIn('if (tool == Tool.TEAMS) {\n        state.teams?.let { TeamsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        teams_screen = (KOTLIN / 'TeamsScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('KeepOffScreenshots()', teams_screen)
+        self.assertIn('sign("Ask for a team: ', teams_screen)
+        # Teams' own reads are never kept copies (the plain reader); team_requests is one call and one reader (TeamDecisions).
+        self.assertIn('ServerTeams(account.reader, ', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('TeamDecisions.rows(', teams_screen)
+        self.assertNotIn('"team_requests"', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/TeamRequests.kt').read_text(encoding='utf-8'))
+        self.assertIn('TeamRequestIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         self.assertIn('ExceptionIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
@@ -358,7 +370,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,', activity)
         self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user })', activity)
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES', 'ACCESS', 'EXCEPTIONS', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'WALK', 'FACE_CHECKS', 'FACE_TEST', 'FACE_PHONE'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES', 'ACCESS', 'EXCEPTIONS', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'WALK', 'TEAMS', 'FACE_CHECKS', 'FACE_TEST', 'FACE_PHONE'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -366,7 +378,7 @@ class MobileNativeTests(unittest.TestCase):
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         known = re.findall(r'"(\w+)"', settings.split('val MODULE_NAMES = listOf(')[1].split(')')[0])
         modules = dict(re.findall(r'^    ([A-Z]+)\([^\n]*module = "(\w+)"', block + tool_block, re.M))
-        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'FILES': 'drive', 'PRESENCE': 'hr', 'EXCEPTIONS': 'hr'})
+        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'FILES': 'drive', 'PRESENCE': 'hr', 'TEAMS': 'hr', 'EXCEPTIONS': 'hr'})
         self.assertLessEqual(set(modules.values()), set(known))
         self.assertIn('MORE("More", "More", R.drawable.ic_more, screen = Screen.MORE),', block)
 
@@ -1923,6 +1935,8 @@ class MobileNativeTests(unittest.TestCase):
             ('FACE + "face_sync"', 'null'),
             # C51, C52 (P237 with P145, 13 Dec): the person's own leave request and its cancel, by request ID, late saves.
             ('MyHr.APPLY', 'null'), ('MyHr.CANCEL', 'null'),
+            # C58 (A3, b112): a team request without an answer, kept under its request ID (MD 9 Dec: no human retry).
+            ('TeamRequests.REQUEST', 'null'),
         ])
         # A late save carries when it was made, and only from the outbox (never on a send made now).
         tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')

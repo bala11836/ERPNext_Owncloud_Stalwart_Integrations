@@ -9,8 +9,9 @@ import java.time.LocalDateTime
  * many workers by hand, or a person who checked in without a location. The admin and the HR Head see all, a project
  * manager and an HR Exec their sites' ones (`attendance_exceptions`, GET); one opens with `attendance_exception_detail`
  * (GET) and is reviewed with `attendance_exception_review` (POST, signed on the phone): a cause, what was done, kept
- * open ("Under review") or closed for good. Who may review is the server's `can_review` only. Linking HR's attendance
- * record stays on a computer (plan NP-12). Nothing here is kept on the phone.
+ * open ("Under review") or closed for good. Who may review is the server's `can_review` only. HR records or links the
+ * worked day on the phone (`attendance_exception_record_day`, R18, batch S-D) where the admin allows it. Nothing here
+ * is kept on the phone but a signed decision whose answer was lost (SD6, sent again with its first signature).
  *
  * Path table (one test per row in ExceptionsTest, named by its number):
  *
@@ -42,6 +43,13 @@ import java.time.LocalDateTime
  * | X12 | out of date      | `changed`, `not_found`, `exception_closed`: read it again   | any other code: stays as it is                      |
  * | X13 | the request ID   | one per exception, revision, state, cause and text: a retry | another state, cause or text: another request       |
  * |     |                  | is the same request                                         |                                                     |
+ * | X15 | the photo (R17)  | a rejection's entry: `entry_photo`; its face capture:       | another kind, or neither named: no photo call; a    |
+ * |     |                  | `attendance_exception_photo` (batch S-D), in memory only    | refusal or none: its words ([photoRefusal]), never  |
+ * |     |                  |                                                             | "on the web"                                        |
+ * |     |                  | a capture's photo only with `can_review` (batch S-D)        | without `can_review`: no photo call                 |
+ * | X16 | the worked day   | R18 (batch S-D): with `can_record_day`, HR records the day  | no `can_record_day`, another status, no reason or   |
+ * |     | (R18)            | (`Present` or `Half Day`) with a reason of up to 500, the   | over 500: nothing sent; each refusal its words;     |
+ * |     |                  | revision and a request ID: a signed decision                | `already_linked`, `changed`: read again             |
  */
 
 enum class ExceptionKind(val server: String, val word: String) {
@@ -104,7 +112,7 @@ data class AttendanceException(
 }
 
 /** One exception as `attendance_exception_detail` answers it: the causes to choose from and what the record says now, in words. */
-data class ExceptionPage(val exception: AttendanceException, val causes: List<String>, val details: List<String>, val hasPhoto: Boolean)
+data class ExceptionPage(val exception: AttendanceException, val causes: List<String>, val details: List<String>, val hasPhoto: Boolean, val canRecordDay: Boolean = false)
 
 enum class Review(val state: ExceptionState, val button: String, val done: String) {
     KEEP_OPEN(ExceptionState.UNDER_REVIEW, "Save, keep open", "Saved. It stays open for review."),
@@ -117,10 +125,40 @@ object Exceptions {
     const val DETAIL = API + "attendance_exception_detail"
     const val REVIEW = API + "attendance_exception_review"
     const val ACTION_MAX = 2000
+    /** X15: a rejected entry's photo (HR and the admin may see it while its exception is open). */
+    const val ENTRY_PHOTO = API + "entry_photo"
+    // OWNER-AGENT: batch S-D's call (worktree sd-exceptions, not on the owner's main yet): the rejected face capture's
+    // photo for someone who may review the exception, on the key phone. An older server refuses it: PHOTO_FAILED's words.
+    const val CAPTURE_PHOTO = API + "attendance_exception_photo"
+    const val SEE_PHOTO = "See the photo"
+    const val PHOTO_GONE = "This photo is no longer kept."
     private val INT_MAX = BigDecimal(Int.MAX_VALUE)
 
-    /** The plan's line for linking HR's record, which stays on a computer (NP-12). */
-    const val LINK_ON_COMPUTER = "HR records the worked day on a computer; it is linked there."
+    /** X15: which call reads this exception's photo and with what; null when it has none to read. */
+    fun photoCall(x: AttendanceException): Pair<String, Map<String, String?>>? = when {
+        x.kind != ExceptionKind.REJECTION -> null
+        x.entry != null -> ENTRY_PHOTO to mapOf("name" to x.entry)
+        // Batch S-D: the capture's photo only for someone who may review the exception.
+        x.faceCapture != null && x.canReview -> CAPTURE_PHOTO to mapOf("name" to x.name)
+        else -> null
+    }
+
+    /** X15: why the photo is not shown, from the refusal's [status] and [code] (null, null: no answer). */
+    fun photoRefusal(status: Int?, code: String?): String =
+        if (code == "no_photo" || status == 404) PHOTO_GONE else FaceQueue.photoRefusal(status, code)
+
+    /** Said while no attendance record is linked: HR records the day (R18, X16), and it shows here once linked. */
+    const val LINK_NOT_YET = "HR records the worked day; once it is linked, it shows here."
+
+    /** X16 (R18, batch S-D): HR records the worked day from the phone; a signed decision. */
+    const val RECORD_DAY = API + "attendance_exception_record_day"
+    const val RECORD_DAY_BUTTON = "Record the worked day"
+    const val DAY_RECORDED = "The worked day is recorded and linked."
+    const val DAY_REASON_MAX = 500
+    const val DAY_REASON_NEEDED = "Write why the day is recorded."
+    const val DAY_REASON_TOO_LONG = "The reason can be at most 500 characters."
+    /** The statuses the server takes, with the words shown. */
+    val DAY_STATUSES = listOf("Present" to "Present", "Half Day" to "Half day")
     const val CLOSE_FINAL = "A closed exception cannot be opened again."
     const val CAUSE_NEEDED = "Choose a cause before closing."
     const val ACTION_NEEDED = "Write what was done before closing."
@@ -225,7 +263,7 @@ object Exceptions {
             val entry = answer["entry_details"]?.let { plain(it) ?: return null }
             val capture = answer["capture_details"]?.let { plain(it) ?: return null }
             val details = entry?.let(::entryLines) ?: capture?.let(::captureLines) ?: emptyList()
-            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true)
+            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true, answer.yes("can_record_day"))
         } catch (e: Damaged) {
             null
         }
@@ -315,6 +353,26 @@ object Exceptions {
         }
     }
 
+    /** X16: why the worked day cannot be sent with this [reason]; null when it may. */
+    fun dayProblem(reason: String): String? = when {
+        reason.isBlank() -> DAY_REASON_NEEDED
+        length(reason.trim()) > DAY_REASON_MAX -> DAY_REASON_TOO_LONG
+        else -> null
+    }
+
+    /** X16: the fields of `attendance_exception_record_day`, or null when it may not be sent. */
+    fun dayArgs(page: ExceptionPage, status: String, reason: String, requestId: String): Map<String, String?>? {
+        if (!page.canRecordDay || DAY_STATUSES.none { it.first == status } || dayProblem(reason) != null) return null
+        return mapOf("name" to page.exception.name, "status" to status, "reason" to reason.trim(), "revision" to page.exception.revision.toString(), "request_id" to requestId)
+    }
+
+    /** X16: a refusal of `attendance_exception_record_day` in words (its `not_allowed` is not a review's). */
+    fun dayRefusal(code: String?): String? =
+        if (code == "not_allowed") "Only the site's HR Exec or the HR Head records the worked day, never the people it is about." else refusal(code)
+
+    /** X16: one request ID per exception, revision, status and reason. */
+    fun dayKey(x: AttendanceException, status: String, reason: String): String = listOf("day", x.name, x.revision.toString(), status, reason.trim()).joinToString("\n")
+
     /** X13: one request ID per exception, revision, state, cause and text. */
     fun idKey(x: AttendanceException, review: Review, cause: String?, action: String): String =
         listOf(x.name, x.revision.toString(), review.state.server, cause.orEmpty(), action.trim()).joinToString("\n")
@@ -324,7 +382,7 @@ object Exceptions {
         listOfNotNull(state?.let { "state" to it.server }, kind?.let { "kind" to it.server }, site?.let { "site" to it }).toMap()
 
     /** X12: the refusals after which what is on screen is out of date: it is read again. */
-    fun stale(code: String?): Boolean = code in setOf("changed", "not_found", "exception_closed")
+    fun stale(code: String?): Boolean = code in setOf("changed", "not_found", "exception_closed", "already_linked")
 
     /** X11: the plain sentence for a refusal's code. */
     fun refusal(code: String?): String? = when (code) {
@@ -337,8 +395,16 @@ object Exceptions {
         "cause_unknown" -> "That cause is not on the list. Choose one of the causes shown."
         "state_unknown", "kind_unknown" -> "This version of the app sent something that is not accepted. Nothing was changed. Update the app."
         "action_too_long" -> ACTION_TOO_LONG
-        "correction_reason_needed", "correction_reason_too_long", "attendance_not_found", "attendance_cancelled", "attendance_mismatch", "correction_not_for_kind" ->
-            LINK_ON_COMPUTER
+        // X16 (R18) and the review's link: each in its own words.
+        "record_day_off" -> "Recording the worked day on the phone is switched off by the admin."
+        "already_linked" -> "An attendance record is already linked to this exception. It has been read again."
+        "status_unknown" -> "Choose Present or Half day."
+        "correction_reason_needed" -> DAY_REASON_NEEDED
+        "correction_reason_too_long" -> DAY_REASON_TOO_LONG
+        "attendance_not_found" -> "That attendance record does not exist."
+        "attendance_cancelled" -> "That attendance record is cancelled."
+        "attendance_mismatch" -> "That attendance record is for another person or another day."
+        "correction_not_for_kind" -> "A worked day is recorded only for a rejected day."
         // NP-13: whether a review needs the key phone or the day's check-in is not known; if the server says so, the
         // same sentences as the other signed decisions (Away-day incidents).
         "phone_only", "no_check_in", "away_today", "key_suspended" -> Presence.refusal(code)

@@ -47,6 +47,8 @@ import java.time.LocalDateTime
  * | R19 | Faces to check under More, group Work (piece 2)    | a project manager (`approver` at any site) only: never the admin as such, nor  |
  * |     |                                                    | HR (P159: the PM of the worker's site decides) ([faceChecks]). Who decides     |
  * |     |                                                    | each one is the server's (`may_decide`, `can_approve`)                         |
+ * | R20 | Teams under More, group Work (A3)                  | who asks for team setups and changes at any site (`sites[].may_request_team`:  |
+ * |     |                                                    | the site's HR Exec, the HR Head, the admin; never a PM) ([teams])              |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
  * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces
@@ -68,6 +70,8 @@ data class Facts(
     val registers: Boolean = false,
     /** `bootstrap` `hr_head` (P159): the HR Head, who by default confirms a project manager's day away from the site. */
     val hrHead: Boolean = false,
+    /** R20: `sites[].may_request_team` at any site (P159): asks for team setups and changes. */
+    val requestsTeam: Boolean = false,
 )
 
 /**
@@ -115,7 +119,7 @@ object Access {
             hr = if ("hr" in answer) answer["hr"] == true else roles.any { it in HR_ROLES }, manager = answer["manager"] == true,
             mailbox = answer["has_mailbox"] == true,
             mailboxes = (answer["mailboxes"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.isNotBlank() },
-            registers = any("may_register"), hrHead = answer["hr_head"] == true,
+            registers = any("may_register"), hrHead = answer["hr_head"] == true, requestsTeam = any("may_request_team"),
         )
     }
 
@@ -166,6 +170,9 @@ object Access {
 
     /** R18: Attendance exceptions (AD3) under More: the admin, HR and a project manager. The server decides who reviews each one. */
     fun exceptions(facts: Facts?): Boolean = facts != null && (facts.manager || facts.hrHead || facts.hr || facts.approves)
+
+    /** R20: Teams (A3): who asks for team setups and changes somewhere. The server decides each request. */
+    fun teams(facts: Facts?): Boolean = facts?.requestsTeam == true
 
     /** R19: Faces to check (piece 2): a project manager only. The server decides each item. */
     fun faceChecks(facts: Facts?): Boolean = facts?.approves == true

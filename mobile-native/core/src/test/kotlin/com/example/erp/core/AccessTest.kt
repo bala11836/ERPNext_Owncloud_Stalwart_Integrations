@@ -200,6 +200,15 @@ class AccessTest {
     }
 
     @Test
+    fun r20_teamsForWhoAsksForTeams() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.teams(Access.facts(answer(*extra)))
+        assertEquals("the site's HR Exec, the HR Head, the admin", true, sees("employee" to "E1", "sites" to listOf(site("may_request_team"))))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("a project manager", false, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("nobody known", false, Access.teams(null))
+    }
+
+    @Test
     fun r14_nobodyRemovesAFace() {
         // P159: `face_withdraw` is refused `no_manual_removal` for everyone; the app has no way to ask it.
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", "x"))

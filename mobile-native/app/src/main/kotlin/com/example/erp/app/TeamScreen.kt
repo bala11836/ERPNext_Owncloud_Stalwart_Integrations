@@ -480,6 +480,7 @@ fun TeamScreen(
             offlineOpen = offlineOpen,
             saved = saved.filter { it.site == site?.name || it.site == TeamOffline.ANY_SITE },
             onDismiss = { siteFaces?.offline?.dismiss?.invoke(it) },
+            onMore = actions.more,
         )
     }
     val shift = site?.shiftNow
@@ -568,6 +569,16 @@ internal fun reregisterWords(who: String, limit: Int) = "$who has had $limit or 
 /** Walk R11: a search that finds nobody says so, with what was typed. */
 internal fun noMatch(search: String) = "No worker matches \"${search.trim()}\"."
 
+/** R6 (T33): "Show next 500" of a site's team, and what the search says while more pages are left. */
+internal const val SHOW_NEXT = "Show next 500"
+internal const val LOOK_FURTHER = "Not all workers are shown yet: tap \"$SHOW_NEXT\" to look further."
+/** R6: the same without a connection (the button needs one): no pointer to a button that is not there. */
+internal const val NOT_ALL_SHOWN = "Not all workers are shown yet; the rest can be read with a connection."
+
+/** R6 (T33, T34): how many of the site's workers the list holds; an older server sends only its first 500. */
+internal fun shownOf(sheet: TeamSheet) = "Showing ${sheet.workers.size} of ${sheet.total} workers."
+
+
 /** One worker of the team list. */
 @Composable
 private fun TeamRow(row: TeamWorker, online: Boolean, offlineOpen: Boolean, markAction: (TeamWorker) -> Pair<WorkerAction?, String?>, facePeople: List<FacePerson>, onWorker: (TeamWorker, WorkerAction) -> Unit) {
@@ -600,6 +611,8 @@ private fun TeamList(
     offlineOpen: Boolean = false,
     saved: List<MarkRow> = emptyList(),
     onDismiss: (String) -> Unit = {},
+    /** R6 (core T33): reads the next 500 of this site's team; null: no paging here. */
+    onMore: ((String) -> Unit)? = null,
 ) = AttendancePage {
     TopBar(onBack = onBack)
     Text("My team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -631,7 +644,7 @@ private fun TeamList(
                         Text(site.label, style = MaterialTheme.typography.titleMedium)
                         Text(shift, style = MaterialTheme.typography.bodyLarge)
                         Text("Marked ${counts.marked} of ${counts.total}" + sheet.attendanceDate?.let { " for ${Format.date(it)}" }.orEmpty() + ". Sent: ${counts.sent}.", style = MaterialTheme.typography.bodyLarge)
-                        if (sheet.truncated) Text("Only the first ${sheet.workers.size} of ${sheet.total} workers are shown here. The others are marked on the web desk.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                        if (sheet.workers.size < sheet.total) Text(shownOf(sheet), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                         TeamOffline.countWords(saved)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                     }
                     SavedMarks(saved, onDismiss)
@@ -646,10 +659,17 @@ private fun TeamList(
                     LaunchedEffect(search) { if (search.isNotEmpty()) found.bringIntoView() }
                     Column(Modifier.bringIntoViewRequester(found), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedTextField(search, onSearch, Modifier.fillMaxWidth(), label = { Text("Find a worker by name or ID") }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
+                        // R6: while pages are left, nothing is said of the whole team; the button is named only where it shows.
+                        val more = sheet.nextOffset != null
+                        val canMore = more && onMore != null && facts.online
                         if (rows.isEmpty()) Text(
                             when {
-                                sheet.workers.isEmpty() -> "Nobody is on your team for this shift."
+                                sheet.workers.isEmpty() && !more -> "Nobody is on your team for this shift."
+                                search.isNotBlank() && canMore -> noMatch(search) + " " + LOOK_FURTHER
+                                search.isNotBlank() && more -> noMatch(search) + " " + NOT_ALL_SHOWN
                                 search.isNotBlank() -> noMatch(search)
+                                canMore -> "Everyone shown here is marked. $LOOK_FURTHER"
+                                more -> "Everyone shown here is marked. $NOT_ALL_SHOWN"
                                 else -> "Everyone is marked."
                             },
                             style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
@@ -657,6 +677,8 @@ private fun TeamList(
                         rows.firstOrNull()?.let { TeamRow(it, facts.online, offlineOpen, markAction, facePeople, onWorker) }
                     }
                     for (row in rows.drop(1)) TeamRow(row, facts.online, offlineOpen, markAction, facePeople, onWorker)
+                    // R6 (T33): the next 500 of the site, added to the list and its search; only with a connection.
+                    if (sheet.nextOffset != null && onMore != null && facts.online) OutlineButton(SHOW_NEXT, { onMore(site.name) })
                     // Workers who left the company, their face removed (P159, `removed[]`).
                     for (gone in facePeople.filter { it.event == FaceRegistration.REMOVED && it.site == site.name }) Text("${gone.name ?: gone.employee} · ${FaceRegistration.stateWords(gone)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                     when {

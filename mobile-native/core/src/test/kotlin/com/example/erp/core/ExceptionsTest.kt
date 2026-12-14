@@ -240,4 +240,44 @@ class ExceptionsTest {
         assertEquals(named.rejectedBy, page(rejection("rejected_by_name" to "Ravi", "rejected_by_role_word" to "Project Manager")).exception.rejectedBy)
         assertNull("a name that is not text: unreadable", Exceptions.list(listOf(rejection("captured_by_name" to 5))))
     }
+
+    /** X15 (R17): the photo of a rejection, from its entry or its face capture; its refusals in words, never "on the web". */
+    @Test
+    fun x15ThePhoto() {
+        assertEquals(Exceptions.ENTRY_PHOTO to mapOf("name" to "FAE-9"), Exceptions.photoCall(one(rejection())))
+        assertEquals(Exceptions.CAPTURE_PHOTO to mapOf("name" to "FAX-1"), Exceptions.photoCall(one(rejection("entry" to null, "face_capture" to "FFC-3"))))
+        assertNull("a capture's photo only for a reviewer", Exceptions.photoCall(one(rejection("entry" to null, "face_capture" to "FFC-3", "can_review" to false))))
+        assertNull(Exceptions.photoCall(one(supervisor())))
+        assertNull(Exceptions.photoCall(one(noLocation())))
+        assertEquals(Exceptions.PHOTO_GONE, Exceptions.photoRefusal(417, "no_photo"))
+        assertEquals(Exceptions.PHOTO_GONE, Exceptions.photoRefusal(404, null))
+        assertEquals(FaceQueue.PHOTO_LIMIT, Exceptions.photoRefusal(429, "limit_reached"))
+        assertEquals(FaceQueue.PHOTO_FAILED, Exceptions.photoRefusal(null, null))
+        for (code in listOf("not_allowed", "phone_only", null, "no_photo")) assertFalse(code.toString(), Exceptions.photoRefusal(403, code).contains("web"))
+    }
+
+    /** X16 (R18): HR records the worked day with `can_record_day`; a status, a reason of up to 500; refusals in words. */
+    @Test
+    fun x16TheWorkedDay() {
+        val open = page(rejection(), "can_record_day" to "true")
+        assertTrue(open.canRecordDay)
+        assertFalse(page().canRecordDay)
+        assertEquals(mapOf("name" to "FAX-1", "status" to "Half Day", "reason" to "Worked, face not read", "revision" to "1", "request_id" to "R1"),
+            Exceptions.dayArgs(open, "Half Day", "  Worked, face not read ", "R1"))
+        assertNull("not allowed", Exceptions.dayArgs(page(), "Present", "Worked", "R1"))
+        assertNull("another status", Exceptions.dayArgs(open, "Absent", "Worked", "R1"))
+        assertNull("no reason", Exceptions.dayArgs(open, "Present", "  ", "R1"))
+        assertEquals(Exceptions.DAY_REASON_TOO_LONG, Exceptions.dayProblem("x".repeat(501)))
+        assertNull(Exceptions.dayProblem("😀".repeat(500)))
+        assertEquals(Exceptions.dayKey(open.exception, "Present", "a"), Exceptions.dayKey(open.exception, "Present", " a "))
+        assertFalse(Exceptions.dayKey(open.exception, "Present", "a") == Exceptions.dayKey(open.exception, "Half Day", "a"))
+        assertTrue(Exceptions.stale("already_linked"))
+        for (code in listOf("record_day_off", "not_allowed", "not_found", "changed", "already_linked", "status_unknown", "correction_reason_needed",
+            "correction_reason_too_long", "attendance_not_found", "attendance_cancelled", "attendance_mismatch")) {
+            val words = Exceptions.dayRefusal(code)
+            assertTrue(code, words != null && !words.contains("web") && !words.contains("computer"))
+        }
+        assertTrue(SignedDecision.signs(Exceptions.RECORD_DAY))
+        assertFalse(Exceptions.LINK_NOT_YET.contains("computer"))
+    }
 }

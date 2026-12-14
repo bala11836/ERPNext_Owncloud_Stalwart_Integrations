@@ -9147,7 +9147,7 @@ check themselves in keep their existing workflows.
   `settings.compose.yml`; tests `tests/test_thinclient_stick.py` (`Resume`); guide `docs/guides/thin-clients.md`, SOP
   `docs/sop/thin-client-image.md` (3.1 and "Download a stick image"). AI-assisted by Claude Code.
 
-### Thin client: delta updates, only the changed pieces of the system are fetched (P238, 13 December 2026)
+### Thin client: delta updates, only the changed pieces of the system are fetched (P240, 13 December 2026)
 
 - **Owner (13 December 2026):** "yes", to "Should I build delta updates as a new item, with full downloads kept as the
   fall-back?" Before: every update fetched the whole system again (`filesystem.squashfs` 646 MB, zstd level 19, 1 MiB

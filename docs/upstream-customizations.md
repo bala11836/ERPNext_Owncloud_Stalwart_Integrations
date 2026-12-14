@@ -3290,7 +3290,7 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 
 ### THINCLIENT-15 Delta updates rely on squashfs compressing each block as its own zstd frame, and on nginx's byte ranges
 
-- **What and why (P238, owner, 13 December 2026: "yes", to delta updates with the full download as the fall-back):**
+- **What and why (P240, owner, 13 December 2026: "yes", to delta updates with the full download as the fall-back):**
   the piece index cuts `filesystem.squashfs` where a compressed block starts, found by the zstd frame marker
   (`28 b5 2f fd`) that squashfs-tools' zstd compressor writes at the start of every block, and by the compressor id in
   the superblock (offset 20). It relies on mksquashfs writing the same compressed bytes for an unchanged file (the same

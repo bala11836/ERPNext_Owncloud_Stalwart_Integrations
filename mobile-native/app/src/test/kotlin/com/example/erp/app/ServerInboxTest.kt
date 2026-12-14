@@ -31,6 +31,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -381,6 +382,57 @@ class ServerInboxTest {
         assertNull("a bare 404", server.teamRequests())
         teamReply = Reply.Answer(403, "Not permitted", frappe = true)
         assertNull("a 403", server.teamRequests())
+    }
+
+    /** S4: "more may wait" only after a full answer read now; an unreadable or absent list resets it. */
+    @Test
+    fun s4_moreMayWaitIsResetWhenTheListIsNotReadFull() {
+        val server = ServerInbox(reader, writer, Tracer()) { null }
+        teamReply = Reply.Answer(200, fields = mapOf("value" to (1..com.example.erp.core.TeamDecisions.MOST).joinToString(",", "[", "]") {
+            """{"name": "FTR-$it", "employee": "EMP-$it", "employee_name": "Worker $it", "kind": "Setup", "machine_required": 0, "version": 1, "can_decide": false}"""
+        }))
+        assertEquals(com.example.erp.core.TeamDecisions.MOST, server.teamRequests()!!.size)
+        assertTrue(server.teamsMayHaveMore)
+        teamReply = Reply.Answer(404)
+        assertNull(server.teamRequests())
+        assertFalse("unreadable: reset", server.teamsMayHaveMore)
+        teamReply = Reply.Answer(200, fields = mapOf("value" to (1..com.example.erp.core.TeamDecisions.MOST).joinToString(",", "[", "]") {
+            """{"name": "FTR-$it", "employee": "EMP-$it", "employee_name": "Worker $it", "kind": "Setup", "machine_required": 0, "version": 1, "can_decide": false}"""
+        }))
+        server.teamRequests()
+        teamReply = Reply.Answer(404, "Not found", frappe = true)
+        assertEquals(emptyList<Any>(), server.teamRequests())
+        assertFalse("no such call: reset", server.teamsMayHaveMore)
+    }
+
+    /** T11 on the page: approve, `changed`, read again (the same version), approve, `changed` again: the worker's team moved. */
+    @Test
+    fun t11_changedTwiceOnTheSameVersionSaysTheTeamMoved() {
+        teamReply = teamRows(canDecide = true)
+        answers += Reply.Answer(417, "This request changed after you opened it.", mapOf("code" to "changed"))
+        answers += Reply.Answer(417, "This request changed after you opened it.", mapOf("code" to "changed"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("changed after you opened it")
+        absent(com.example.erp.core.TeamDecisions.TEAM_MOVED)
+        val reads = read.count { it.method == com.example.erp.core.TeamDecisions.LIST }
+        tap("Look at it again")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.TeamDecisions.LIST } > reads }
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(2)
+        waitFor(com.example.erp.core.TeamDecisions.TEAM_MOVED)
+        assertEquals("3", sent[1].args["version"])
+        tap("Read it again")
+        waitFor("I have looked at everything above")
     }
 
     /** R8: Approve and Reject only after "I have looked at everything above"; a lost answer is sent again with the same request ID. */

@@ -117,6 +117,8 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
      */
     fun teamRequests(): List<PendingTeamRequest>? {
         val reply = reader.call(TeamDecisions.LIST, emptyMap(), UUID.randomUUID().toString())
+        // S4: only a full answer read now says more may wait; none, or unreadable, says nothing of the kind.
+        teamsMayHaveMore = false
         if (reply is Reply.Answer && TeamDecisions.noCall(reply)) return emptyList()
         return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { TeamDecisions.rows(ServerAttendance.nested(it["value"])) }
             ?.also { teamsMayHaveMore = TeamDecisions.mayHaveMore(it) }

@@ -241,13 +241,6 @@ object Outbox {
         Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
         Route("C57", Exceptions.RECORD_DAY, null, SendClass.NEVER, false, "a signed decision (R18: HR records the worked day): never kept as a new item here; once sent, a lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6)"),
         Route("C58", TeamRequests.REQUEST, null, SendClass.QUEUE, true, "A3: a team request (not a signed decision) whose answer was lost or that had no signal: kept under its `request_id` (in the payload too), `request_status` first, sent again unchanged; the server does it once"),
-        // b117 (R29 writes): HR's work for other people, each a signed decision: never kept as a new item here; once sent, a
-        // lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6).
-        Route("C59", HrWrites.LEAVE_APPLY, null, SendClass.NEVER, false, "a signed decision (HR asks for leave for an employee): SD6 as C57"),
-        Route("C60", HrWrites.LEAVE_CANCEL, null, SendClass.NEVER, false, "a signed decision (HR withdraws or cancels an employee's leave, with the `modified` read): SD6 as C57"),
-        Route("C61", HrWrites.MARK, null, SendClass.NEVER, false, "a signed decision (HR marks an office employee's day): SD6 as C57"),
-        Route("C62", HrWrites.CORRECT, null, SendClass.NEVER, false, "a signed decision (HR corrects a submitted day, with the `modified` read): SD6 as C57"),
-        Route("C63", HrWrites.CONTACT_SAVE, null, SendClass.NEVER, false, "a signed decision (HR changes an employee's emergency contact and addresses, with the `modified` read): SD6 as C57"),
     )
 
     /**

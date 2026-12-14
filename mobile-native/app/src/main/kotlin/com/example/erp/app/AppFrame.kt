@@ -957,7 +957,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.HR_PEOPLE) {
-        state.hrPeople?.let { HrPeopleScreen(it, onLeave = { onTool(null) }, onInbox = toInbox, onExceptions = if (Tool.EXCEPTIONS in shown) ({ onTool(Tool.EXCEPTIONS) }) else null, sign = act) }
+        state.hrPeople?.let { HrPeopleScreen(it, onLeave = { onTool(null) }, onInbox = toInbox, onExceptions = if (Tool.EXCEPTIONS in shown) ({ onTool(Tool.EXCEPTIONS) }) else null) }
         return
     }
     if (tool == Tool.NUMBER) {

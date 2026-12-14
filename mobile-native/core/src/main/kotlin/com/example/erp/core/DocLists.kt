@@ -31,11 +31,8 @@ import java.time.LocalDate
  * |     |                        | facts (Access.hrArea)                                     | read again)                                         |
  */
 
-/**
- * One row of a list: [name] the document's ID (opened, never typed), [title] its first line, [line] the rest in words;
- * [facts] what a step on the row needs (HR's writes: `docstatus`, `status`, `modified`), never shown.
- */
-data class ListRow(val name: String, val title: String, val line: String, val facts: Map<String, String> = emptyMap())
+/** One row of a list: [name] the document's ID (opened, never typed), [title] its first line, [line] the rest in words. */
+data class ListRow(val name: String, val title: String, val line: String)
 
 /** One page of a list; [more]: more rows wait after it. */
 data class ListPage(val rows: List<ListRow>, val more: Boolean)
@@ -103,7 +100,7 @@ object DocLists {
 
     /** L5: [employee]'s leave requests, newest first. */
     fun leave(employee: String) = DocList(
-        LEAVE, listOf("name", "employee", "leave_type", "from_date", "to_date", "total_leave_days", "status", "docstatus", "modified"), listOf(listOf(LEAVE, "employee", "=", employee)), "from_date desc, name desc", { row ->
+        LEAVE, listOf("name", "employee", "leave_type", "from_date", "to_date", "total_leave_days", "status", "docstatus"), listOf(listOf(LEAVE, "employee", "=", employee)), "from_date desc, name desc", { row ->
             if (row.text("employee") != employee) return@DocList null
             val kind = row.text("leave_type") ?: return@DocList null
             val from = Attendance.day(row.text("from_date")) ?: return@DocList null
@@ -111,29 +108,22 @@ object DocLists {
             val days = row["total_leave_days"]?.let { HrRead.decimal(it) ?: return@DocList null }
             val status = row.optional("status")
             if (status === Bad) return@DocList null
-            val state = docstatus(row["docstatus"])
-            val cancelled = state == 2
+            val cancelled = docstatus(row["docstatus"]) == 2
             ListRow(
                 row.text("name") ?: return@DocList null, Inbox.short(kind),
                 listOfNotNull(span(from, to), days?.let { "${it.stripTrailingZeros().toPlainString()} ${if (it.compareTo(BigDecimal.ONE) == 0) "day" else "days"}" }, if (cancelled) "Cancelled" else (status as String?)?.let(Inbox::short)).joinToString(" · "),
-                facts(row, state, status as String?),
             )
         },
     )
 
     /** L6: [employee]'s submitted attendance days, newest first. */
     fun attendance(employee: String) = DocList(
-        ATTENDANCE, listOf("name", "employee", "attendance_date", "status", "modified"), listOf(listOf(ATTENDANCE, "employee", "=", employee), listOf(ATTENDANCE, "docstatus", "=", 1)), "attendance_date desc, name desc", { row ->
+        ATTENDANCE, listOf("name", "employee", "attendance_date", "status"), listOf(listOf(ATTENDANCE, "employee", "=", employee), listOf(ATTENDANCE, "docstatus", "=", 1)), "attendance_date desc, name desc", { row ->
             if (row.text("employee") != employee) return@DocList null
             val day = Attendance.day(row.text("attendance_date")) ?: return@DocList null
-            val status = row.text("status") ?: return@DocList null
-            ListRow(row.text("name") ?: return@DocList null, Format.date(day), Inbox.short(status), facts(row, 1, status))
+            ListRow(row.text("name") ?: return@DocList null, Format.date(day), Inbox.short(row.text("status") ?: return@DocList null))
         },
     )
-
-    /** HR's writes (HrWrites HW4, HW7): the row's state and its `modified` as read, exactly as the server sent it. */
-    private fun facts(row: Map<String, Any?>, docstatus: Int?, status: String?): Map<String, String> =
-        listOfNotNull(docstatus?.let { "docstatus" to it.toString() }, status?.let { "status" to it }, row.text("modified")?.let { "modified" to it }).toMap()
 
     private fun span(from: LocalDate, to: LocalDate) = if (from == to) Format.date(from) else "${Format.date(from)} to ${Format.date(to)}"
 

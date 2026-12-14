@@ -827,8 +827,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   where the start answer's `contract` has the calls (`AdminPhone.ADMIN_CONTRACTS`, `fa6ff30a58d0`; an older known server
   shows none of them). People (`admin_users`): search by name, each person's roles and account state; give or take one
   role of the server's `assignable` list (`admin_role_set`), switch the account off or on (`admin_user_enable`; the off
-  page says plainly that mail and files still work and that "Block this person now", on the same page
-  (`person_block`), cuts them off); never one's own.
+  page says plainly that mail and files still work, that their phone then deletes the workers' faces and unsent work
+  (DA-1) while blocking deletes nothing, and that "Block this person now", on the same page (`person_block`), cuts
+  them off); never one's own. An account holding a role beyond the owner's list is switched on by the owner only
+  (`owner_only`); a rule of the system (`account_rule`) is shown in the server's own words.
   Settings (`admin_settings`): each page and setting with its value, default and allowed range; a change
   (`admin_setting_set`, empty: the default; a list one per line; with `before`, the value as read, so a setting
   changed since is refused `stale_decision`, never overwritten); the owner's security settings (`may_change` false)

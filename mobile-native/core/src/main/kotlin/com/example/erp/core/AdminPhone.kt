@@ -116,8 +116,12 @@ object AdminPhone {
     /** AP1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ADMIN_CONTRACTS
 
+    // P242 (owner's review): switching off also makes their phone delete the workers' faces and their unsent work (DA-1);
+    // Block deletes nothing on the phone.
     const val OFF_WARNING = "Switching the account off signs them out of the company system and its app at once. " +
-        "It does NOT stop their mail and files: those still work. To cut them off completely, use \"Block this person now\" on their page instead."
+        "Their phone then deletes the workers' faces and anything they had not sent yet. " +
+        "It does NOT stop their mail and files: those still work. To cut them off completely, use \"Block this person now\" on their page instead; " +
+        "blocking deletes nothing on their phone."
     const val OWNER_ONLY = "Only the owner can change this security setting."
     const val PROFILE_NOTE = "Roles from the list the owner allows can be given or taken here."
 
@@ -210,6 +214,8 @@ object AdminPhone {
         "last_admin" -> "They are the last admin. Make someone else an admin first."
         "role_profile" -> "This account takes its roles from a role profile, so its roles cannot be changed one by one. Change the profile, or ask the owner."
         "owner_only" -> "Only the owner can change this."
+        // P242: a rule of the system refused the account change; the server's own sentence says which (null: shown as sent).
+        "account_rule" -> null
         "not_desk_user" -> "Roles are changed only for staff accounts of the company system."
         "signin_service_error" -> "The login service could not be checked, so nothing was changed. Try again later."
         "page_unknown", "setting_unknown" -> "This setting is not known to the company system. Read the settings again."

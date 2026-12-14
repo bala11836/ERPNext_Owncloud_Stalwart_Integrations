@@ -230,6 +230,9 @@ class AdminPhoneTest {
         assertEquals(AdminLists.BLOCK, PeopleStep.Kind.BLOCK.method)
         assertFalse(PeopleStep(PeopleStep.Kind.BLOCK) in AdminPhone.steps(person.copy(own = true), roles))
         assertTrue("the off words point to a button that is there", "on their page" in AdminPhone.OFF_WARNING)
+        // P242 (owner's review): switching off wipes the phone's faces and unsent work (DA-1); Block wipes nothing.
+        assertTrue("deletes the workers' faces and anything they had not sent yet" in AdminPhone.OFF_WARNING && "blocking deletes nothing" in AdminPhone.OFF_WARNING)
+        assertNull("the server's own sentence is shown", AdminPhone.refusal("account_rule"))
         assertTrue(AdminPhone.siteResult(mapOf("created_or_existing" to "[\"Day Shift\",\"Night Shift\"]")).first)
         assertFalse(AdminPhone.siteResult(emptyMap()).first)
     }

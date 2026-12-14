@@ -224,7 +224,7 @@ class ServerFiles(
     }
 
     /** DF29: room for the rest of [file] from [held] bytes, and one part more (the part is written before it is added). */
-    private fun roomFor(file: DriveDetails, folder: File, held: Long): Boolean = room(folder) >= file.size - held + (if (file.inParts) file.partBytes ?: 0 else 0)
+    private fun roomFor(file: DriveDetails, folder: File, held: Long): Boolean = room(folder) >= file.size - held + (if (file.inParts) file.partBytes ?: 0L else 0L)
 
     /** [piece] added to the end of [whole], then deleted; false when it could not be (the folder swept meanwhile). */
     private fun append(piece: File, whole: File): Boolean = try {

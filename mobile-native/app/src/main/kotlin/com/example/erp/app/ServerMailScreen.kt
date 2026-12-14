@@ -374,11 +374,11 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         rest = null
         val files = mutableListOf<Pair<TextPart, File>>()
         try {
-            rest = withContext(Dispatchers.IO) {
+            rest = withContext<MailResult<List<Pair<TextPart, File>>>>(Dispatchers.IO) {
                 for (part in mail.parts) when (val one = link.restFile(session, account, part, DriveOpen.root(context))) {
                     is MailResult.Got -> files += part to one.value
                     is MailResult.Failed -> return@withContext one
-                    MailResult.ReadAgain -> return@withContext one
+                    MailResult.ReadAgain -> return@withContext MailResult.ReadAgain
                 }
                 MailResult.Got(files.toList())
             }

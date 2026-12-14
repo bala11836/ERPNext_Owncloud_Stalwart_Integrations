@@ -407,7 +407,9 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   identifier does not count) keeps its node in memory (a root-only file under `/run` since P234), is flagged `-weak` in its node name and asks for an
   administrator's approval at every start; a vault it had before is wiped once the new version is marked good, never
   during a trial, so a fallback needs no approval (P227 follow-up, 14 December 2026). Every start logs, and the support
-  report shows, which IDs were found, by label only (`hardware IDs found: cpu, nic_mac (weak: ...)`). Before, it still
+  report shows, which IDs were found, by label only (`hardware IDs found: cpu, nic_mac (weak: ...)`). On a PC started
+  from a stick that has fewer than two such IDs, the stick's own USB serial (`stick_serial`) counts as one (P227
+  follow-up, 14 December 2026), so such a PC keeps a vault that only that stick opens. Before, it still
   bound to its one or two IDs, so a copy of its stick opened wherever those were faked.
   The fingerprint vault uses LUKS2's default key stretching (argon2id), so each guess at the IDs is slow. It **binds the
   stick to a PC; it is not a secret**: anyone holding the PC can read its IDs, so a stick stolen together with its PC

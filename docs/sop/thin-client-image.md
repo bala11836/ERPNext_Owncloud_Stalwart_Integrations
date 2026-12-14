@@ -262,6 +262,11 @@ write the `.xz` directly.
     while it is on trial, so a fallback to the old version needs no approval; P227 follow-up, 14 December 2026). The
     support report's `hardware IDs found:` line names which IDs the PC has, by label: the missing ones are what makes
     it weak.
+    - **Started from a stick** (P227 follow-up, owner, 14 December 2026): when the PC has fewer than two of those IDs,
+      the stick's own USB serial number counts as one (`stick_serial` in that line). Such a PC is not weak: it keeps
+      its vault and is approved once, like any PC, but only with that stick: a copy on another stick asks for
+      approval. A stick whose serial is empty or generic does not help; use another stick model. A PC that moves to
+      this rule from an older version asks for one approval, at the start after the new version is marked good.
     - **At set-up:** check whether the maker left the IDs empty (a `-weak` name at the first approval); record it
       with the device record. If the PC is to stay a thin client, prefer one with a TPM 2.0 or with real IDs: a
       weak PC needs an administrator at every start.

@@ -520,6 +520,61 @@ class Vault(unittest.TestCase):
         sub.assert_not_called()
         self.assertTrue((self.data / 'vault-salt').exists())
 
+    def test_a_once_weak_stick_pc_binds_a_vault_to_the_new_set(self):
+        # P227 follow-up: a weak PC had no vault; with its stick's serial it is not weak, so a vault is made
+        self.tpm.unlink()
+        calls, run = self.fake(is_luks=False)
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run), \
+                mock.patch.object(self.mod, 'data_mounted', return_value=True), \
+                mock.patch.object(self.mod, 'fingerprint',
+                                  return_value=(b'n' * 32, ['cpu', 'nic_mac', 'stick_serial'])):
+            self.assertEqual(self.mod.open_vault(), 'open')
+        self.assertTrue(any('luksFormat' in c for c in calls))
+        self.assertTrue((self.data / 'vault-salt').exists())
+        self.assertFalse((self.run / 'weak-pc').exists(), 'no -weak name')
+
+    def old_vault_with_stick_serial(self, stick_code):
+        """A vault bound by an older version (without the stick's serial) that the new set does not open."""
+        self.tpm.unlink()
+        (self.data / 'vault-salt').write_bytes(b's' * 32)
+        calls, state = [], {'luks': True}
+
+        def run(args, **kwargs):
+            calls.append(list(args))
+            code = 0
+            if args[1:2] == ['isLuks']:
+                code = 0 if state['luks'] else 1
+            elif args[1:3] == ['open', '--key-file']:
+                code = 1 if state['luks'] is True else 0
+            elif args[0] == 'wipefs':
+                state['luks'] = False
+            elif 'luksFormat' in args:
+                state['luks'] = 'new'
+            elif os.path.basename(args[0]) == 'thinclient-stick':
+                code = stick_code if args[1] == 'trial' else 1
+            return mock.Mock(returncode=code, stdout=b'', stderr=b'')
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run), \
+                mock.patch.object(self.mod, 'data_mounted', return_value=True), \
+                mock.patch.object(self.mod, 'fingerprint',
+                                  return_value=(b'n' * 32, ['cpu', 'nic_mac', 'stick_serial'])):
+            status = self.mod.open_vault()
+        return status, calls
+
+    def test_an_older_vault_is_kept_untouched_while_the_stick_serial_version_is_on_trial(self):
+        status, calls = self.old_vault_with_stick_serial(0)
+        self.assertEqual(status, 'weak', 'the node stays in memory for this trial start')
+        self.assertNotIn([self.mod.STICK, 'giveup'], calls, 'the trial does not give way: it would never take')
+        self.assertFalse(any(c[0] == 'wipefs' for c in calls))
+        self.assertFalse(any('luksFormat' in c for c in calls))
+        self.assertTrue((self.data / 'vault-salt').exists())
+        self.assertTrue((self.run / 'weak-vault-kept').exists(), 'wiped once the new version is marked good')
+
+    def test_an_older_vault_not_on_trial_gives_way_to_a_vault_bound_to_the_new_set(self):
+        status, calls = self.old_vault_with_stick_serial(1)
+        self.assertEqual(status, 'open')
+        self.assertTrue(any(c[0] == 'wipefs' for c in calls))
+        self.assertTrue(any('luksFormat' in c for c in calls))
+
     def test_a_weak_pc_with_a_tpm_still_seals_to_the_tpm(self):
         # P227 concerns the fingerprint only: a TPM 2.0 seal does not depend on the PC's IDs
         calls, run = self.fake(is_luks=False)
@@ -682,6 +737,77 @@ class Fingerprint(unittest.TestCase):
                                '(not weak: 4 of product_uuid, board_serial, disk_serial, nic_mac)')
         for value in ('4c4c4544', 'cn7016345b00k1', '00:1a:2b', 's4ewnx0r', 'genuineintel'):
             self.assertNotIn(value, line.lower())
+
+    def stick_pc(self, serial, ids=('placeholder',)):
+        """A white-box PC (placeholder SMBIOS, no internal disk, an onboard card) started from a USB stick whose
+        iSerial is `serial` (P227 follow-up, owner, 14 December 2026)."""
+        import shutil
+        if 'placeholder' in ids:
+            self.pc(uuid='03000200-0400-0500-0006-000700080009', board='To be filled by O.E.M.', disk='')
+        else:
+            self.pc()
+        shutil.rmtree(self.sys / 'sys/block/sda')
+        shutil.rmtree(self.sys / 'sys/block/sdb')
+        usb = self.sys / 'sys/devices/pci0000:00/0000:00:1d.7/usb1/1-1'
+        scsi = usb / '1-1:1.0/host6/target6:0:0/6:0:0:0'
+        (scsi / 'block/sdb/sdb5').mkdir(parents=True, exist_ok=True)
+        (usb / 'idVendor').write_text('0781\n', encoding='utf-8')
+        (usb / 'serial').write_text(serial + '\n', encoding='utf-8')
+        (scsi / 'block/sdb/removable').write_text('1\n', encoding='utf-8')
+        if (self.sys / 'sys/block/sdb').exists() or (self.sys / 'sys/block/sdb').is_symlink():
+            (self.sys / 'sys/block/sdb').unlink()
+        os.symlink(scsi / 'block/sdb', self.sys / 'sys/block/sdb', target_is_directory=True)
+        os.symlink(scsi, scsi / 'block/sdb/device', target_is_directory=True)
+        (self.sys / 'sys/class/block').mkdir(parents=True, exist_ok=True)
+        link = self.sys / 'sys/class/block/sdb5'
+        if not link.is_symlink():
+            os.symlink(scsi / 'block/sdb/sdb5', link, target_is_directory=True)
+        part = self.root / 'dev' / 'sdb5'
+        part.parent.mkdir(exist_ok=True)
+        part.write_bytes(b'')
+        self.mod.VAULT_PART = str(part)
+
+    def symlinks_or_skip(self, **kw):
+        try:
+            self.stick_pc(**kw)
+        except OSError:
+            self.skipTest('symlinks or this path not allowed here')
+
+    def test_a_stick_pc_short_of_ids_counts_the_sticks_serial(self):
+        self.symlinks_or_skip(serial='4C530001230512116583')
+        self.assertEqual(self.mod.fingerprint()[1], ['cpu', 'nic_mac', 'stick_serial'])
+        self.assertFalse(self.mod.weak_ids(), 'no longer a weak PC')
+        line = self.mod.ids_line()
+        self.assertEqual(line, 'hardware IDs found: cpu, nic_mac, stick_serial (not weak: 2 of product_uuid, '
+                               'board_serial, disk_serial, nic_mac, stick_serial)')
+        self.assertNotIn('4c530001', line.lower())
+        salt = b's' * 32
+        key = self.mod.fingerprint_key(salt)[0]
+        self.assertEqual(self.mod.fingerprint_key(salt)[0], key, 'the same key at the next start: the vault opens')
+        (self.sys / 'sys/devices/pci0000:00/0000:00:1d.7/usb1/1-1/serial').write_text('4C530009998887776665\n',
+                                                                                         encoding='utf-8')
+        self.assertNotEqual(self.mod.fingerprint_key(salt)[0], key, 'a copy on another stick does not open it')
+
+    def test_a_placeholder_stick_serial_does_not_count(self):
+        self.symlinks_or_skip(serial='x')
+        for serial in ('000000000000', 'Default string', ''):
+            (self.sys / 'sys/devices/pci0000:00/0000:00:1d.7/usb1/1-1/serial').write_text(serial + '\n',
+                                                                                             encoding='utf-8')
+            self.assertNotIn('stick_serial', self.mod.fingerprint()[1], serial)
+            self.assertTrue(self.mod.weak_ids(), serial)
+
+    def test_a_pc_that_is_not_weak_keeps_its_fingerprint(self):
+        self.symlinks_or_skip(serial='4C530001230512116583', ids=('real',))
+        with_stick = self.mod.fingerprint()
+        self.mod.VAULT_PART = str(self.root / 'no-such-part')
+        self.assertEqual(with_stick, self.mod.fingerprint(), 'the stick\'s serial is added only to a weak PC')
+        self.assertNotIn('stick_serial', with_stick[1])
+
+    def test_a_desktop_never_counts_a_stick_serial(self):
+        self.symlinks_or_skip(serial='4C530001230512116583')
+        with mock.patch.object(self.mod, 'on_desktop', return_value=True):
+            self.assertNotIn('stick_serial', self.mod.fingerprint()[1])
+            self.assertTrue(self.mod.weak_ids())
 
     def test_the_key_depends_on_the_pc_and_the_salt(self):
         with mock.patch.object(self.mod, 'fingerprint', return_value=(b'a' * 32, ['cpu', 'nic_mac'])):

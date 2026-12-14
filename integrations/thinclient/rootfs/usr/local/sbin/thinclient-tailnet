@@ -35,7 +35,9 @@ administrator's approval at every start, and a vault such a PC already had is wi
 "-weak": a copy of its stick could then be opened by anyone who read its one or two IDs. The wipe waits until the new
 version is marked good (P227 follow-up, 14 December 2026): during a trial the old vault is kept untouched (not opened),
 so a trial that falls back starts the old version with its vault and needs no approval. Every start logs which IDs
-were found, by label only, never their values; the support report shows the same line.
+were found, by label only, never their values; the support report shows the same line. On a PC started from a stick
+that has fewer than two of those IDs, the stick's own USB serial number counts as one (P227 follow-up, owner,
+14 December 2026): such a PC is no longer weak, and a copy on a stick with another serial does not open the vault.
 """
 import hashlib
 import hmac
@@ -171,6 +173,10 @@ FINGERPRINT_ORDER = ('product_uuid', 'board_serial', 'cpu', 'disk_serial', 'nic_
 # P227: the IDs that tell one PC from another of the same model. The CPU's identifier is in the fingerprint, but every
 # PC of one model shares it, so it does not count towards the two a PC needs to keep a vault.
 DISTINCT_IDS = ('product_uuid', 'board_serial', 'disk_serial', 'nic_mac')
+# P227 follow-up (owner, 14 December 2026: "ok, build this in the image coming up"): on a PC started from a stick that
+# has fewer than two of those, the stick's own USB serial number (iSerial) counts as one too. It is added only then, so
+# the fingerprint (and the vault) of a PC that is not weak stays as it was. Never on a desktop (no stick).
+STICK_ID = 'stick_serial'
 WEAK_TEXTS = {'to be filled by o.e.m.', 'default string', 'not specified', 'not applicable', 'none', 'n/a',
               'system serial number', 'system product name', 'base board serial number', '0123456789', 'unknown',
               'chassis serial number', 'oem', 'o.e.m.', 'invalid'}
@@ -266,12 +272,43 @@ def nic_mac():
     return ''
 
 
+def stick_serial():
+    """P227 follow-up: the USB serial number (iSerial) of the stick this system started from: read from the USB device
+    above the stick's disk in sysfs, else from udev. '' on a desktop, or when there is none."""
+    if not vault_part():
+        return ''
+    disk = stick_disk()
+    if not disk:
+        return ''
+    top = os.path.realpath(SYSROOT + '/sys/devices')
+    path = os.path.realpath(f'{SYSROOT}/sys/block/{disk}/device')
+    while path.startswith(top + os.sep):
+        if os.path.isfile(os.path.join(path, 'idVendor')) and os.path.isfile(os.path.join(path, 'serial')):
+            try:
+                with open(os.path.join(path, 'serial'), encoding='utf-8', errors='replace') as handle:
+                    return handle.read()
+            except OSError:
+                return ''
+        path = os.path.dirname(path)
+    if not SYSROOT:
+        done = run(['udevadm', 'info', '--query=property', '--name=/dev/' + disk])
+        props = dict(line.split('=', 1) for line in done.stdout.decode(errors='replace').splitlines() if '=' in line)
+        if props.get('ID_BUS') == 'usb':
+            return props.get('ID_SERIAL_SHORT', '')
+    return ''
+
+
 def fingerprint():
-    """The PC's stable IDs, labelled and in a fixed order; weak ones are left out. Returns (digest, strong labels)."""
+    """The PC's stable IDs, labelled and in a fixed order; weak ones are left out. Returns (digest, strong labels).
+    On a stick PC with fewer than two DISTINCT_IDS, the stick's USB serial is added last (P227 follow-up)."""
     values = {'product_uuid': sysfile('/sys/class/dmi/id/product_uuid'),
               'board_serial': sysfile('/sys/class/dmi/id/board_serial'),
               'cpu': cpu_id(), 'disk_serial': disk_serial(), 'nic_mac': nic_mac()}
     strong = [(k, normalise(values[k])) for k in FINGERPRINT_ORDER if not weak(values[k])]
+    if len([k for k, _ in strong if k in DISTINCT_IDS]) < 2:
+        serial = stick_serial()
+        if not weak(serial):
+            strong.append((STICK_ID, normalise(serial)))
     text = ''.join(f'{k}={v}\n' for k, v in strong)
     return hashlib.sha256(text.encode()).digest(), [k for k, _ in strong]
 
@@ -403,8 +440,9 @@ def unlock_with_retries(mapper):
 
 
 def weak_ids():
-    """P227: fewer than two IDs that tell this PC apart from another of the same model (DISTINCT_IDS)."""
-    return len([k for k in fingerprint()[1] if k in DISTINCT_IDS]) < 2
+    """P227: fewer than two IDs that tell this PC apart from another of the same model (DISTINCT_IDS, and on a stick PC
+    short of two of them the stick's USB serial)."""
+    return len([k for k in fingerprint()[1] if k in DISTINCT_IDS + (STICK_ID,)]) < 2
 
 
 def weak_pc():
@@ -414,11 +452,11 @@ def weak_pc():
     return weak_ids()
 
 
-def no_vault_on_weak_pc():
+def no_vault_on_weak_pc(note=''):
     """P227 (owner, 12 December 2026): a weak PC keeps no vault. Its node state stays in memory, so every start asks for
     an administrator's approval; the support report and the node name ("-weak") say why."""
-    log('WEAK PC: fewer than two of its hardware IDs tell it apart from another PC, so no vault is kept: the node '
-        'state stays in memory and every start waits for an administrator\'s approval')
+    log(note or 'WEAK PC: fewer than two of its hardware IDs tell it apart from another PC, so no vault is kept: the '
+        'node state stays in memory and every start waits for an administrator\'s approval')
     os.makedirs(RUN, mode=0o755, exist_ok=True)
     open(os.path.join(RUN, 'weak-pc'), 'w').close()
     with open(os.path.join(RUN, 'vault-lock'), 'w', encoding='utf-8') as handle:
@@ -453,8 +491,8 @@ def cmd_weak_wipe():
     vault a weak PC kept untouched during the trial is wiped. Nothing happens without the note from this start."""
     if not os.path.exists(WEAK_KEPT):
         return 0
-    if vault_status() == 'weak' and target() and os.path.exists(salt_file()) and weak_ids():
-        log('the new version is marked good: the weak PC\'s old vault is wiped (P227)')
+    if vault_status() == 'weak' and target() and os.path.exists(salt_file()):
+        log('the new version is marked good: the old vault kept for the trial is wiped (P227)')
         wipe_weak_vault()
     os.remove(WEAK_KEPT)
     return 0
@@ -463,8 +501,9 @@ def cmd_weak_wipe():
 def ids_line():
     """P227 follow-up: which hardware IDs this PC has, by label only (never their values), and whether it is weak."""
     found = fingerprint()[1]
-    distinct = len([k for k in found if k in DISTINCT_IDS])
-    verdict = ('weak: fewer than two of ' if distinct < 2 else f'not weak: {distinct} of ') + ', '.join(DISTINCT_IDS)
+    counted = DISTINCT_IDS + ((STICK_ID,) if STICK_ID in found or vault_part() else ())
+    distinct = len([k for k in found if k in counted])
+    verdict = ('weak: fewer than two of ' if distinct < 2 else f'not weak: {distinct} of ') + ', '.join(counted)
     return 'hardware IDs found: ' + (', '.join(found) or 'none') + f' ({verdict})'
 
 
@@ -521,6 +560,18 @@ def open_vault():
         wipe_weak_vault()
         return no_vault_on_weak_pc()
     elif not unlock_with_retries(mapper):
+        # P227 follow-up: a stick PC that counts its stick's serial now. A vault bound before (to the PC's one or two
+        # IDs, by an older version) does not open with the new set. During a trial it is kept untouched, so a fallback
+        # to the older version still opens it; once the new version is marked good it is wiped (weak-wipe), and the
+        # next start makes a vault bound to the new set. Not a trial: a new vault now, as below.
+        if os.path.exists(salt_file()) and STICK_ID in fingerprint()[1] and on_trial() is not False:
+            os.makedirs(RUN, mode=0o755, exist_ok=True)
+            open(WEAK_KEPT, 'w').close()
+            return no_vault_on_weak_pc(
+                'the stick vault does not open with this PC\'s IDs and the stick\'s serial (bound before the stick\'s '
+                'serial counted, or on another PC); this start is a trial (or cannot tell), so it is kept untouched '
+                'and the node stays in memory; it is wiped once the new version is marked good, and the next start '
+                'binds a new vault to the new set')
         # P224: what changed since the vault was sealed, for the support report (the seal's records are on TC_DATA)
         changed = tcseal.changed_pcrs(DATA)
         if changed:

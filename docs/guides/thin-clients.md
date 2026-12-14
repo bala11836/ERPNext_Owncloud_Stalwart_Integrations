@@ -570,9 +570,21 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
     good (`thinclient-stick good` calls `thinclient-tailnet weak-wipe`), or at a start that is not a trial. A start
     that cannot tell whether it is a trial (`thinclient-stick trial` exits 3) wipes nothing. Replaces "a vault it had
     is wiped at its next start" (12 December 2026): a fallback then cost an approval too.
+  - **A stick's own serial counts on a stick PC short of IDs** (P227 follow-up; owner, 14 December 2026: "ok, build
+    this in the image coming up"; changes (b) above for those PCs). On a PC started from a stick that has fewer than
+    two of the four IDs, the USB serial number (iSerial) of the stick it started from is added as `stick_serial`, with
+    the same placeholder rules (an all-zero or generic serial does not count). Such a PC is no longer weak: it keeps a
+    vault, bound to its IDs and to that stick, so a copy written to another stick (another serial) does not open it and
+    waits for approval. It is added only when the PC would otherwise be weak, so a PC that is not weak keeps its
+    fingerprint and its vault. Not on a desktop (installed on the PC's own disk) and not on a PC with a TPM 2.0.
+    - **A PC that was weak (no vault)** makes a vault bound to the new set at its next start (an approval, once).
+    - **A vault an older version bound without the stick's serial** does not open with the new set. During the trial
+      of the new version it is kept untouched and the node stays in memory (the trial does not give way, or the new
+      version could never take); once the new version is marked good it is wiped (`weak-wipe`), and the next start
+      binds a new vault to the new set (one approval). A start that is not a trial makes the new vault at once.
   - **The IDs found are named, never their values** (P227 follow-up, 14 December 2026). Every start logs, and the
     support report shows, one line such as `hardware IDs found: cpu, nic_mac (weak: fewer than two of product_uuid,
-    board_serial, disk_serial, nic_mac)`, or `(not weak: 3 of ...)`. Labels only: the report shows a line only when it
+    board_serial, disk_serial, nic_mac)`, or `(not weak: 3 of ...)`; on a stick PC the list adds `stick_serial`. Labels only: the report shows a line only when it
     is made of labels, so a serial, UUID or card address never reaches it. It tells an administrator at once which ID
     a weak PC is missing.
   - **The control server alerts on one node connected from two machines at once** (a copy whose IDs were faked, used
@@ -755,7 +767,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py` (`--no-chunks`), `thinclient-stick` (`fetch_file`, `delta_download`) | Delta updates (P240): the piece index (`filesystem.squashfs.chunks`: pieces start at the compressor's frame marker, at least 64 KiB and at most 4 MiB long), written and signed with the release; the update keeps the running image's pieces, fetches the others as byte ranges, copies unchanged files, checks the whole image, and falls back to the full download (`ways` in `update-fetched.json`: `kept`, `delta`, `delta, then full`, `full`). `python3 tcchunks.py measure OLD NEW` says what an update between two images fetches |
 | `rootfs/usr/local/sbin/thinclient-install` (+ `thinclient-install.target`, `.service`) | The stick's install mode on a text screen (P218): lists the disks and what it would do, asks for the disk and the word INSTALL or REMOVE, runs the bundle's Linux scripts; the vault and private-network services carry `ConditionKernelCommandLine=!tc_mode=...` |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
-| `rootfs/usr/local/sbin/thinclient-tailnet` (`on_trial`, `cmd_weak_wipe`, `ids_line`, `note_ids`), `thinclient-stick` (`trial`, `trial_kind`, the end of `good`), `thinclient-support-report` (`hardware_ids`) | P227 follow-up (14 December 2026): a weak PC's old vault is kept untouched during a trial (`/run/thinclient/weak-vault-kept`) and wiped once the start is marked good; `thinclient-stick trial` exits 0 (a trial), 1 (not one) or 3 (cannot tell: nothing is wiped); the IDs found, by label, in the start log and `/run/thinclient/hardware-ids`; tests `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py` |
+| `rootfs/usr/local/sbin/thinclient-tailnet` (`on_trial`, `cmd_weak_wipe`, `ids_line`, `note_ids`, `STICK_ID`, `stick_serial`, `fingerprint`), `thinclient-stick` (`trial`, `trial_kind`, the end of `good`), `thinclient-support-report` (`hardware_ids`) | P227 follow-up (14 December 2026): a weak PC's old vault is kept untouched during a trial (`/run/thinclient/weak-vault-kept`) and wiped once the start is marked good; `thinclient-stick trial` exits 0 (a trial), 1 (not one) or 3 (cannot tell: nothing is wiped); the IDs found, by label, in the start log and `/run/thinclient/hardware-ids`; the stick's USB serial (`stick_serial`) on a stick PC short of two IDs; tests `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py` |
 | `integrations/headscale/duplicate_nodes.py` (+ `systemd/headscale-duplicate-nodes.*`) | On the control server, every minute: a critical alert when one node holds two or more connections for `HEADSCALE_DUPLICATE_MINUTES` (5, 2 to 60), naming the node; changes nothing (P227) |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` (+ `thinclient-vnc.service`) | The consent gate on the private-network address only: asks the person, logs, then joins the connection to wayvnc (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc` | wayvnc as the kiosk user on a private socket, started by the gate only after consent |

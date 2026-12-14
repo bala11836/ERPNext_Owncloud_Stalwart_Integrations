@@ -58,8 +58,11 @@ object HrWrites {
     /** HW2: the signed writes (SignedDecision.METHODS). */
     val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE)
 
-    /** HW1: the contracts with these calls: `56a8fce8a43e` (sg-hr-writes on the owner's main daf68c35, 14 Dec 2026). */
-    val CONTRACTS = setOf("56a8fce8a43e")
+    /**
+     * HW1: the contracts with these calls: `56a8fce8a43e` (sg-hr-writes on the owner's main daf68c35, 14 Dec 2026) and
+     * `664b93eadcd8` (after the Opus review: `payroll_done`, `status_changed`, on the owner's main e90c2017).
+     */
+    val CONTRACTS = setOf("56a8fce8a43e", "664b93eadcd8")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -213,6 +216,8 @@ object HrWrites {
         "too_long" -> "One of the values is too long."
         "reason_needed" -> Presence.REASON_SHORT
         "reason_too_long" -> "Keep the reason under 1,000 characters."
+        "payroll_done" -> "Payroll for these days is done, so they cannot be changed here. Ask the owner."
+        "status_changed" -> "The company system would save this day with another status, so nothing was changed. Read the person again."
         "hr_invalid" -> "The company system could not read this. Nothing was changed. Update the app."
         else -> SignedDecision.sentence(code) ?: Requests.sentence(code)
     }

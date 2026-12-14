@@ -34,6 +34,8 @@ class HrWritesTest {
     @Test
     fun hw1TheServerHasThem() {
         assertTrue(HrWrites.server("56a8fce8a43e"))
+        assertTrue(HrWrites.server("664b93eadcd8"))
+        assertTrue(BoundaryWalk.takesSeq("664b93eadcd8") && Zones.zonesServer("664b93eadcd8"))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
@@ -141,7 +143,7 @@ class HrWritesTest {
         assertTrue(HrWrites.refusal("field_managed")!!.contains("Attendance exceptions"))
         assertNull("Frappe HR's own sentence", HrWrites.refusal("refused"))
         assertNull(HrWrites.refusal("not_allowed"))
-        for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found")) {
+        for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found", "payroll_done", "status_changed")) {
             assertNotNull(code, HrWrites.refusal(code))
         }
         assertEquals(SignedDecision.sentence("signature_needed"), HrWrites.refusal("signature_needed"))

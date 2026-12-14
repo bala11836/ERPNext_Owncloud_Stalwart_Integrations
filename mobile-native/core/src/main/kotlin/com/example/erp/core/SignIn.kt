@@ -371,6 +371,9 @@ object SignIn {
         // 14 Dec 2026, b117 (additive): 56a8fce8a43e, sg-hr-writes on the owner's main daf68c35 (not merged): HR's work for other
         // people from the key phone (core HrWrites.CONTRACTS); S5's `seq` and S8's zones.
         "56a8fce8a43e",
+        // 14 Dec 2026, b117 review (additive): 664b93eadcd8, sg-hr-writes after the Opus review on the owner's main e90c2017
+        // (`payroll_done`, `status_changed`); S5's `seq` and S8's zones.
+        "664b93eadcd8",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -233,12 +233,13 @@ private fun HrJobPage(
         HrJob.Leave -> {
             val today = remember { LocalDate.now() }
             var form by remember { mutableStateOf(LeaveForm(from = today, to = today)) }
-            val types = rememberRead("types") { server.leaveTypes() }
+            var typesRound by remember { mutableIntStateOf(0) }
+            val types = rememberRead("types" to typesRound) { server.leaveTypes() }
             page("Leave for $who", HrWrites.LEAVE_APPLY, { it["employee"] == contact.employee }) { submit ->
                 SectionHeader("Kind of leave")
                 when (types) {
                     null -> Status(StatusKind.WAIT, "Reading.")
-                    is Part.Missing -> MissingRead(types.why, again = {})
+                    is Part.Missing -> MissingRead(types.why, again = { typesRound++ })
                     is Part.Shown -> for (type in types.value) Choice(type, form.type == type, { form = form.copy(type = type) })
                 }
                 val from = form.from ?: today

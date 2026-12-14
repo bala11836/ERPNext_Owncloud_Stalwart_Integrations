@@ -2185,6 +2185,25 @@ re-checked on the test site from main before that release, and again for the fin
 - **Workaround to retire:** no. If oCIS offers a way to lock one version of a file for a keeping period, use it
   for the sent version (P182).
 
+### DRIVE-7e One part of one version of a Drive file, for the phone (P244, #225 need 11)
+
+- **What and why:** a large file of a project's space reaches the phone in parts over a weak signal (`file_links`
+  `fetch` with `start` and `version`). `drive_files.part` reads `/dav/spaces/<space id>/<path>` with WebDAV `GET`,
+  `Range: bytes=<start>-<end>` and `If-Match: "<etag>"` (the ETag `PROPFIND` answered, DRIVE-7b): we rely on oCIS
+  answering 206 with that exact `Content-Range`, and 412 once the file is another version. Anything else (a 200
+  with the whole file, another range, a short answer) is refused and never passed on. Made against oCIS 9.0.0-rc.3
+  on 13 December 2026 from its documentation (oCIS serves WebDAV downloads with range support); not yet tried
+  against a running Drive.
+- **Files:** `erpnext_drive_integrations/file_links/drive_files.py` (`_open_part`, `part`),
+  `erpnext_drive_integrations/file_links/inside.py` (`fetch_part`).
+- **Upgrade:** **re-check** on the test site: a large file fetched in parts adds up to the file (its SHA1 equals
+  `X-File-Checksum`); a file changed between two parts is refused (`file_changed`). Loud if oCIS stops honouring
+  `Range` (every part answers `drive_unavailable`); **silent** only if oCIS ignored `If-Match` (a changed file
+  would still be refused by the `PROPFIND` check before each part, so only a change in the moment between the two
+  would pass; the phone's whole-file check against `X-File-Checksum` catches it).
+- **Tests:** `tests/test_chat_files.py` (`InParts`, and `DriveAndChatAtTheWire` for the headers and the exact 206).
+- **Workaround to retire:** no.
+
 ### DRIVE-7c A file sent in chat written to Drive, never over an existing file; the company chat space (P181)
 
 - **What and why:** a file uploaded into a chat room is kept once, in Drive, by the photo store's account
@@ -2383,7 +2402,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
+Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -2804,6 +2823,8 @@ Made against: 3.4.2.
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
   **Re-check** at upgrade. Grafana 13.3.2 and Loki 3.7.11 (P163, 2 December 2026): a start-up check with our config on
   the test VM (there is no test copy), then a dashboard check on production.
+  Grafana 13.3.3 (P254, 14 December 2026): the same start-up check, sign-up refused, then the dashboard check on
+  production.
 
 ## Traefik (Coolify's proxy)
 

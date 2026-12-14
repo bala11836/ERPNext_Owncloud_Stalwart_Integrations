@@ -55,6 +55,13 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   passkey on their phone: the PC shows a QR code, the phone scans it and must be near (Bluetooth).
 - **During the day:** only the browser exists. Closing it (Alt+F4) opens a fresh, empty one. Pages outside the
   allowed hosts show "blocked by administrator".
+- **A sign-in left waiting** (P252, owner 14 December 2026): when the passkey prompt waited longer than the sign-in
+  gateway's cookie lives (5 minutes), the gateway's return address answered with an empty 400 and the screen showed
+  "HTTP ERROR 400". The thin client's own extension now sends that tab back to the Desk, which starts the sign-in
+  again; the sign-in service still has the passkey just used, so the person lands in the Desk without a second prompt.
+  At most three times a minute per tab: a sign-in that keeps failing stays on its page, and Alt+Home returns to the
+  Desk. The ERP does the same for every browser with its own restart page (see [sign-in](sign-in.md)); this covers
+  an ERP that does not carry that page yet.
 - **Printing:** the browser's print dialog lists the office printers. A printer that was asleep when the PC
   started is listed but refuses jobs with "The printer has not answered yet"; the PC tries again every
   `printer_retry_seconds` (60) and the printer works as soon as it answers.
@@ -718,6 +725,12 @@ client](../sop/thin-client-approval.md).
 3. Check the thin clients' signed settings name the Desk (`desk_url`): they send their message there.
 4. Try it: approve a waiting thin client on the page, refuse one, and approve one with the typed code.
 
+- **A sign-in that came back to an empty 400 goes back to the Desk** (P252; owner, 14 December 2026: "build everything
+  in one image"). Only a top-level load of `/outpost.goauthentik.io/callback` on https that ended in 400, at most three
+  times a minute per tab, like the return from a refused page. The extension's `webRequest` permission may watch that
+  one address only (`host_permissions`). Decision log: "A sign-in that waited too long starts again instead of an
+  empty 400 (P252, owner, 14 December 2026)" (with the server-side part).
+
 ## 5. In the code
 
 `integrations/thinclient/` (README: every setting with its default and range):
@@ -746,7 +759,7 @@ client](../sop/thin-client-approval.md).
 | `integrations/headscale/duplicate_nodes.py` (+ `systemd/headscale-duplicate-nodes.*`) | On the control server, every minute: a critical alert when one node holds two or more connections for `HEADSCALE_DUPLICATE_MINUTES` (5, 2 to 60), naming the node; changes nothing (P227) |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` (+ `thinclient-vnc.service`) | The consent gate on the private-network address only: asks the person, logs, then joins the connection to wayvnc (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc` | wayvnc as the kiosk user on a private socket, started by the gate only after consent |
-| `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page, the return to the Desk from a refused page and the Ctrl+N rule (our extension, loaded from the image; no other can arrive), and its native-messaging link to the gate |
+| `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page, the return to the Desk from a refused page and from the sign-in gateway's empty 400 (P252), and the Ctrl+N rule (our extension, loaded from the image; no other can arrive), and its native-messaging link to the gate |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |

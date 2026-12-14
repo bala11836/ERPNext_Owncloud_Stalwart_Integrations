@@ -3018,6 +3018,13 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   policy `BlockExternalExtensions` (extensions placed by other programs are refused) with `ExtensionInstallAllowlist
   [that identity]`, and
   `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
+- **P252 (owner, 14 December 2026):** the extension also watches, with `webRequest` and a host permission for
+  `https://*/outpost.goauthentik.io/callback*` only, for a top-level load of the sign-in gateway's return address that
+  ends in 400 (authentik's proxy outpost after its pending cookie expired), and sends that tab to the Desk, at most
+  three times a minute per tab. Relies on Chromium firing `webRequest.onCompleted` with `statusCode` for a main-frame
+  load in an unpacked MV3 extension with that host permission, and on the outpost's address and status
+  (AUTHENTIK-20). **Silent** if either changes: the person sees "HTTP ERROR 400" again and uses Alt+Home.
+  Tests: `tests/test_thinclient_consent.py` (`SignInCallback`).
 - **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
   `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
   `tcsettings.chromium_flags` and `chromium_policy`.

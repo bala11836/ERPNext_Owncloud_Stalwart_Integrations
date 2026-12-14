@@ -69,9 +69,15 @@ class CockpitCardsTest {
     /** R20: the cards whose list was asked for (CockpitFigures' onList). */
     private val listed = CopyOnWriteArrayList<String>()
 
-    /** R20: `get_list`'s answer for a card's list (DocLists), 21 rows: one page and "Show more". */
+    /** R20: `get_list`'s answer for a card's list (DocLists): 21 rows in all, served from `limit_start`; null: [rowsReply]. */
     @Volatile
-    private var rows: Reply = Reply.Answer(200, fields = mapOf("value" to "[" + (1..21).joinToString(",") { """{"name": "LA-%04d", "docstatus": 1, "modified": "2026-12-01 08:00:00"}""".format(it) } + "]"))
+    private var rowsReply: Reply? = null
+
+    private fun rows(args: Map<String, String?>): Reply = rowsReply ?: run {
+        val start = args["limit_start"]!!.toInt()
+        val end = minOf(21, start + args["limit_page_length"]!!.toInt())
+        Reply.Answer(200, fields = mapOf("value" to "[" + (start + 1..end).joinToString(",") { """{"name": "LA-%04d", "docstatus": 1, "modified": "2026-12-01 08:00:00"}""".format(it) } + "]"))
+    }
 
     /** Set: the card list is held back until the test lets it go (the figures are still loading). */
     @Volatile
@@ -93,7 +99,7 @@ class CockpitCardsTest {
             if (method == Cockpit.CARDS) {
                 held?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 list
-            } else if (method == DocLists.LIST) rows
+            } else if (method == DocLists.LIST) rows(args)
             else figures[JSONObject(args["doc"]!!).getString("name")] ?: Reply.Answer(500)
         },
     )
@@ -200,7 +206,7 @@ class CockpitCardsTest {
     /** A card's list that cannot be read is said, never "nothing in this list". */
     @Test
     fun aCardsListThatCannotBeReadIsNeverEmpty() {
-        rows = Reply.Answer(500)
+        rowsReply = Reply.Answer(500)
         val card = NumberCard("Paid", "Paid", null, false, "Count", Cockpit.GET_RESULT, emptyMap(), "Payment Entry", emptyList())
         compose.setContent { ErpTheme(Palettes.LIGHT) { CardListScreen(server, card, null, { _, done -> done(true, null) }, onBack = {}) } }
         shown(Why.SERVER_FAILED.sentence)

@@ -52,14 +52,21 @@ class HrPeopleScreenTest {
 
     private val calls = CopyOnWriteArrayList<Map<String, String?>>()
 
+    /** Null: 21 people in all, served from `limit_start`; set: this answer instead. */
     @Volatile
-    private var people: Reply = Reply.Answer(200, fields = mapOf("value" to "[" + (1..21).joinToString(",") { """{"name": "HR-EMP-%04d", "employee_name": "Worker %02d", "department": "Site", "designation": null, "status": "Active"}""".format(it, it) } + "]"))
+    private var people: Reply? = null
+
+    private fun people(args: Map<String, String?>): Reply = people ?: run {
+        val start = args["limit_start"]!!.toInt()
+        val end = minOf(21, start + args["limit_page_length"]!!.toInt())
+        Reply.Answer(200, fields = mapOf("value" to "[" + (start + 1..end).joinToString(",") { """{"name": "HR-EMP-%04d", "employee_name": "Worker %02d", "department": "Site", "designation": null, "status": "Active"}""".format(it, it) } + "]"))
+    }
 
     private val server = ServerHrPeople(Transport { method, args, _ ->
         assertEquals(DocLists.LIST, method)
         calls += args
         when (args["doctype"]) {
-            DocLists.EMPLOYEE -> people
+            DocLists.EMPLOYEE -> people(args)
             DocLists.LEAVE -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "LA-1", "employee": "HR-EMP-0001", "leave_type": "Casual Leave", "from_date": "2026-12-01", "to_date": "2026-12-02", "total_leave_days": 2, "status": "Approved", "docstatus": 1}]"""))
             DocLists.ATTENDANCE -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "ATT-1", "employee": "HR-EMP-0001", "attendance_date": "2026-12-03", "status": "Present"}]"""))
             else -> Reply.Answer(404)

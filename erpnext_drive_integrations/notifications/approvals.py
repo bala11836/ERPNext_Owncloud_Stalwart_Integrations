@@ -177,7 +177,7 @@ def amount_table():
         return rules.amounts(_setting('approval_amounts'))
     except rules.RuleError as error:
         frappe.log_error(f'Approval amounts ignored: {error}', 'Notification Service Settings')
-        return rules.AMOUNTS
+        return rules.amounts()
 
 
 def amend_doctypes():
@@ -194,18 +194,32 @@ def _amount(doc):
     """(amount, currency, money): `money` is true for a money document type (P238), so the app knows an amount is
     missing (a field the person may not read, or one the type lacks) rather than not expected. A currency field the
     person may not read gives no currency (never the company's in its place: a dollar amount would read as rupees);
-    the company's currency is used only when the type has no currency field or it is empty. A type not in the amount
-    table (any workflow document type) is judged from its fields (`rules.guessed_amount`), so the app can decide any
-    workflow document and never takes a money document for one without money."""
+    the company's currency is used only when the type has no currency field or it is empty. A type the table marks as
+    carrying no money (`rules.NOT_MONEY`, `Type: -`) is not money. Any other workflow type is judged from its fields
+    (`rules.judged_amount`), failing closed: money with any Currency field in its header or lines; its amount only
+    from a single header field of `rules.AMOUNT_NAMES`, in the currency that field's own `options` names."""
     table = amount_table()
+    if doc.doctype in table and table[doc.doctype] is None:
+        return None, None, False
     field, currency_field = rules.amount_field(doc.doctype, table)
     if doc.doctype not in table:
-        field, money = rules.guessed_amount(
-            [(f.get('fieldname'), f.get('fieldtype'), bool(f.get('read_only'))) for f in doc.meta.fields],
-            doc.doctype in rules.PAY_DOCTYPES)
-        if not field:
+        children = [kind for table_field in doc.meta.get_table_fields()
+                    for kind in (f.get('fieldtype') for f in frappe.get_meta(table_field.get('options')).fields)]
+        field, money = rules.judged_amount([(f.get('fieldname'), f.get('fieldtype')) for f in doc.meta.fields],
+                                           children, doc.doctype in rules.PAY_DOCTYPES)
+        if not field or not _may_read_field(doc, field):
             return None, None, money
-        currency_field = 'currency'
+        amount = rules.amount_text(doc.get(field), doc.precision(field))
+        options = str(next((f.get('options') for f in doc.meta.fields if f.get('fieldname') == field), '') or '')
+        if options and not options.startswith('Company:') and doc.meta.has_field(options):
+            if not _may_read_field(doc, options):
+                return amount, None, True  # never another currency in its place
+            currency = doc.get(options)
+        else:
+            currency = None
+        currency = currency or (doc.get('company') and frappe.get_cached_value('Company', doc.company,
+                                                                                'default_currency'))
+        return amount, currency or None, True
     if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None, bool(field)
     amount = rules.amount_text(doc.get(field), doc.precision(field))
@@ -709,7 +723,12 @@ def check_settings(settings):
         amendable = rules.amend_doctypes(settings.get('approval_amend_doctypes'))
     except rules.RuleError as error:
         frappe.throw(str(error))
-    for doctype, (field, currency) in table.items():
+    for doctype, entry in table.items():
+        if entry is None:   # carries no money: only the type is checked
+            if doctype not in rules.NOT_MONEY:
+                _business_meta(doctype)
+            continue
+        field, currency = entry
         if rules.AMOUNTS.get(doctype) == (field, currency):
             continue
         meta = _business_meta(doctype)

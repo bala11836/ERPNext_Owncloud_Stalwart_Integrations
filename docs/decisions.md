@@ -17,7 +17,7 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
     Journal Entry, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice,
     Delivery Note, Quotation, Stock Entry, Expense Claim, Employee Advance. **Any other workflow type** (the app's
     need of 14 December 2026: it decides any workflow document and fails closed on money) is judged from its fields
-    (`rules.guessed_amount`): its amount is the first Currency field named `grand_total`, `base_grand_total`, `total`, `paid_amount` or `amount`, else its one Currency field a person types in (not read-only), with `currency` or the company's; a type with several typed Currency fields, or a paying type (Payment Entry, Payment Order, Payroll Entry, Salary Slip) without such a field, is money with `amount` `null` (the app does not decide; the admin names the field in `approval_amounts`); a type with only computed (read-only) Currency fields or none, such as a Task, is not money (`money: false`). **An admin extends it** in Notification
+    (`rules.judged_amount`): failing closed (Opus review, 14 December 2026): a type listed as carrying no money is not money (`money: false`; default `rules.NOT_MONEY`: Task, whose only Currency fields are computed costing and billing totals, and Leave Application, Shift Request, Attendance Request and Appraisal, which have none; an admin adds one with the line `Document Type: -` in `approval_amounts`); otherwise it is money when it has any Currency field in its header or its lines, read-only or not, or is a paying type (Payment Entry, Payment Order, Payroll Entry, Salary Slip); with no Currency field anywhere it is not money. The amount of such a money type is shown only when exactly one header Currency field is named `grand_total`, `base_grand_total`, `total`, `paid_amount` or `amount`, in the currency its field's `options` names (a currency field, else the company's, as for `base_grand_total`); otherwise `amount` is `null`, the app does not decide, and the admin names the field in `approval_amounts`. **An admin extends it** in Notification
     Service Settings, `approval_amounts` (one `Document Type: amount_field, currency_field` per line, at most 100;
     checked on save: a business-app type, a Currency or Float field, a link to Currency; a currency field the person
     may not read gives no currency, never the company's in its place; a stored line
@@ -58,7 +58,7 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
 - **Where:** guide `docs/guides/notifications-and-phone-alerts.md` (rules, settings, code); SOP
   `docs/sop/workflow-approvals.md` (step 10); `erpnext_drive_integrations/notifications/approvals.py` (`document`,
   `amend_once`, `check_settings`, `amount_table`), `notifications/rules.py` (`AMOUNTS`, `amounts`, `AMEND_DOCTYPES`,
-  `amend_doctypes`, `amend_refusal`, `deciding_roles`, `guessed_amount`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
+  `amend_doctypes`, `amend_refusal`, `deciding_roles`, `judged_amount`, `NOT_MONEY`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
   `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
   tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
 

@@ -149,19 +149,25 @@ APPS = {'Buying': 'erpnext', 'Accounts': 'erpnext', 'HR': 'hrms', 'Selling': 'er
 
 
 # The fake's field types by name (a field not named here is Data); computed Currency fields are read-only.
-CURRENCY_FIELDS = {'grand_total', 'paid_amount', 'total_debit', 'total_amount', 'total_claimed_amount',
-                   'advance_amount', 'incentive_amount', 'total_costing_amount', 'total_billing_amount', 'bonus',
-                   'deduction'}
-READ_ONLY_FIELDS = {'total_costing_amount', 'total_billing_amount'}
+CURRENCY_FIELDS = {'grand_total', 'base_grand_total', 'paid_amount', 'total_debit', 'total_amount',
+                   'total_claimed_amount', 'advance_amount', 'incentive_amount', 'total_costing_amount',
+                   'total_billing_amount', 'encashment_amount', 'amount'}
+READ_ONLY_FIELDS = {'total_costing_amount', 'total_billing_amount', 'encashment_amount', 'base_grand_total'}
+OPTIONS = {'grand_total': 'currency', 'base_grand_total': 'Company:company:default_currency', 'amount': 'paid_currency',
+           'itinerary': 'Travel Itinerary'}
+TABLE_FIELDS = {'itinerary'}
 
 
 class Meta:
     def __init__(self, doctype, fields):
         self.doctype, self.names = doctype, {getattr(f, 'get', None) and f.get('fieldname') or f for f in fields}
         self.fields = [f if not isinstance(f, str) else Row(
-            fieldname=f, fieldtype='Currency' if f in CURRENCY_FIELDS else 'Data', read_only=int(f in READ_ONLY_FIELDS))
-            for f in fields]
+            fieldname=f, fieldtype='Currency' if f in CURRENCY_FIELDS else 'Table' if f in TABLE_FIELDS else 'Data',
+            read_only=int(f in READ_ONLY_FIELDS), options=OPTIONS.get(f)) for f in fields]
         self.queue_in_background = doctype in QUEUED
+
+    def get_table_fields(self):
+        return [f for f in self.fields if f.get('fieldtype') in ('Table', 'Table MultiSelect')]
 
     def has_field(self, name):
         return name in self.names
@@ -1457,35 +1463,61 @@ class MoneyDocuments(unittest.TestCase):
         self.assertEqual((view['amount'], view['money']), (None, False))
         self.assertEqual(len(site.errors), 1, 'logged')
 
-    def test_any_workflow_type_is_judged_from_its_fields(self):
+    def test_any_workflow_type_is_judged_from_its_fields_and_fails_closed(self):
         site = Site()
-        new = {'Employee Incentive': dict(incentive_amount='2500', company='C1', currency=None),
-               'Task': dict(subject='Pour slab', total_costing_amount=900, total_billing_amount=0),
-               'Bonus Sheet': dict(bonus=100, deduction=5, company='C1'),
-               'Salary Slip': dict(company='C1')}
+        fake.get_meta = lambda doctype: types.SimpleNamespace(fields=[
+            Row(fieldname='from_city', fieldtype='Data'), Row(fieldname='fare', fieldtype='Currency')])
+        new = {'Leave Encashment': dict(encashment_amount='900', company='C1'),   # read-only amounts only
+               'Travel Request': dict(purpose='Site visit', itinerary=[Row(fare=500)]),   # money only in the lines
+               'Employee Incentive': dict(incentive_amount='2500', company='C1'),   # one typed, unnamed amount
+               'Task': dict(subject='Pour slab', total_costing_amount=900),   # on the default list of no money
+               'Gate Pass': dict(vehicle='TN-01'),   # no Currency field anywhere
+               'Salary Slip': dict(company='C1'),   # a paying type
+               'Bonus Note': dict(base_grand_total='120', currency='USD', company='C1'),
+               'Petty Note': dict(grand_total='75.5', currency='USD', company='C1'),
+               'Cash Note': dict(amount='40', paid_currency='EUR', company='C1'),
+               'Mixed Note': dict(grand_total='1', base_grand_total='1', currency='USD', company='C1')}
         try:
             for doctype, fields in new.items():
                 MODULES[doctype], WORKFLOWS[doctype] = 'HR', WORKFLOWS['Expense Claim']
                 site.docs[(doctype, 'N-' + doctype)] = Doc(doctype=doctype, name='N-' + doctype, owner='acc@x',
                                                            modified=T0, docstatus=0, workflow_state='Pending', **fields)
                 site.readable.add(('pm@x', 'N-' + doctype))
-            shown = {d: (lambda v: (v['amount'], v['currency'], v['money']))(api.approval(d, 'N-' + d)) for d in new}
-            self.assertEqual(shown['Employee Incentive'], ('2500.00', 'INR', True), 'not in the table: still money')
-            self.assertEqual(shown['Task'], (None, None, False), 'computed totals only: no money')
-            self.assertEqual(shown['Bonus Sheet'], (None, None, True), 'two typed amounts: money, none shown')
-            self.assertEqual(shown['Salary Slip'], (None, None, True), 'a paying type is money')
-            Doc.hidden = {'incentive_amount'}
-            view = api.approval('Employee Incentive', 'N-Employee Incentive')
-            self.assertEqual((view['amount'], view['money']), (None, True), 'hidden: the app blocks')
+
+            def shown(doctype):
+                view = api.approval(doctype, 'N-' + doctype)
+                return view['amount'], view['currency'], view['money']
+            self.assertEqual(shown('Leave Encashment'), (None, None, True), 'read-only amounts are money too')
+            self.assertEqual(shown('Travel Request'), (None, None, True), 'a Currency field in the lines is money')
+            self.assertEqual(shown('Employee Incentive'), (None, None, True), 'no named amount: money, blocked')
+            self.assertEqual(shown('Task'), (None, None, False), 'the default list of types without money')
+            self.assertEqual(shown('Gate Pass'), (None, None, False), 'no Currency field anywhere')
+            self.assertEqual(shown('Salary Slip'), (None, None, True), 'a paying type')
+            self.assertEqual(shown('Bonus Note'), ('120.00', 'INR', True), "base_grand_total: the company's currency")
+            self.assertEqual(shown('Petty Note'), ('75.50', 'USD', True), 'grand_total: its currency field')
+            self.assertEqual(shown('Cash Note'), ('40.00', 'EUR', True), "the currency its field's options name")
+            self.assertEqual(shown('Mixed Note'), (None, None, True), 'two named amounts: the admin chooses')
+            Doc.hidden = {'paid_currency'}
+            self.assertEqual(shown('Cash Note'), ('40.00', None, True), 'a currency the person may not read: none')
+            Doc.hidden = {'grand_total'}
+            self.assertEqual(shown('Petty Note'), (None, None, True), 'a hidden amount: the app blocks')
+            Doc.hidden = set()
+            site.settings['approval_amounts'] = 'Leave Encashment: -\nTask: total_costing_amount'
+            self.assertEqual(shown('Leave Encashment'), (None, None, False), "the admin's line: no money")
+            self.assertEqual(shown('Task')[2], True, "the admin's line takes a type off the default list")
         finally:
             for doctype in new:
                 del MODULES[doctype], WORKFLOWS[doctype]
 
-    def test_the_guess_alone(self):
-        guess = rules.guessed_amount
-        self.assertEqual(guess([('total', 'Currency', 1), ('x', 'Currency', 0)]), ('total', True), 'a known name first')
-        self.assertEqual(guess([('total', 'Data', 0)]), (None, False))
-        self.assertEqual(guess([], paying=True), (None, True))
+    def test_the_rule_alone(self):
+        judge = rules.judged_amount
+        self.assertEqual(judge([('total', 'Currency'), ('x', 'Currency')], []), ('total', True))
+        self.assertEqual(judge([('total', 'Data')], ['Data']), (None, False))
+        self.assertEqual(judge([], ['Currency']), (None, True))
+        self.assertEqual(judge([], [], paying=True), (None, True))
+        self.assertIsNone(rules.amounts('Gate Pass: -')['Gate Pass'])
+        for doctype in rules.NOT_MONEY:
+            self.assertIsNone(rules.amounts('')[doctype])
 
     def test_a_journal_entry_shows_its_amount(self):
         site = Site()
@@ -1921,6 +1953,7 @@ class TheSettingsPage(unittest.TestCase):
         self.check(approval_amounts='Leave Application: leave_cost, currency',
                    approval_amend_doctypes='Leave Application\nPurchase Order')
         self.check()
+        self.check(approval_amounts='Sales Order: -')   # a type without money: only the type is checked
 
     def test_bad_lines_are_refused_with_a_sentence(self):
         for values in (dict(approval_amounts='Leave Application: employee'),
@@ -1929,7 +1962,7 @@ class TheSettingsPage(unittest.TestCase):
                        dict(approval_amend_doctypes='Purchase Order\nJournal Entry'),
                        dict(approval_amend_doctypes='Payment Order'),
                        dict(approval_amounts='Field Worker Assignment: total'),
-                       dict(approval_amounts='No Such Type: total'),
+                       dict(approval_amounts='No Such Type: total'), dict(approval_amounts='No Such Type: -'),
                        dict(approval_amounts='Leave Application'),
                        dict(approval_amend_doctypes='Sales Order'),
                        dict(approval_amend_doctypes='Field Worker Assignment')):

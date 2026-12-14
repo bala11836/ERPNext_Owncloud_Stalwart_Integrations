@@ -315,16 +315,20 @@ AMOUNT_LINES = 100      # lines an admin may write in `approval_amounts`
 def amounts(text=None):
     """The amount field of every money document type: the defaults (`AMOUNTS`) with the admin's lines
     (`approval_amounts`) added or put in their place. One line per type: `Document Type: amount_field` or
-    `Document Type: amount_field, currency_field`; blank lines and lines starting with `#` are skipped. Raises
+    `Document Type: amount_field, currency_field`, or `Document Type: -` for a type that carries no money (its value
+    is None, as for the defaults of `NOT_MONEY`); blank lines and lines starting with `#` are skipped. Raises
     RuleError with a plain sentence for a line it cannot read; whether the fields exist is checked against the site
     on save (`approvals.check_settings`)."""
-    found = dict(AMOUNTS)
+    found = dict(AMOUNTS, **{doctype: None for doctype in NOT_MONEY})
     lines = [line.strip() for line in str(text or '').splitlines()]
     lines = [line for line in lines if line and not line.startswith('#')]
     if len(lines) > AMOUNT_LINES:
         raise RuleError(f'At most {AMOUNT_LINES} amount lines.')
     for line in lines:
         doctype, _, fields = line.partition(':')
+        if doctype.strip() and fields.strip() == '-':
+            found[doctype.strip()] = None   # carries no money: no amount expected
+            continue
         names = [name.strip() for name in fields.split(',')]
         if not doctype.strip() or len(names) > 2 or not names[0] or not all(_fieldname(n) for n in names if n):
             raise RuleError(f'Write each amount line as "Document Type: amount_field, currency_field": {line[:80]}')
@@ -336,31 +340,29 @@ def _fieldname(name):
     return name.isascii() and name.isidentifier() and name == name.lower()
 
 
-# A workflow document type not in the amount table (any type an admin puts under a workflow): its amount is the first
-# of these Currency fields it has, else its one Currency field a person types in (not read-only).
+# A workflow document type not in the amount table (any type an admin puts under a workflow) is money when it has a
+# Currency field anywhere (header or lines, read-only or not) or is a paying type; its amount is shown only when exactly
+# one header Currency field has one of these names, else the admin names it in `approval_amounts`.
 AMOUNT_NAMES = ('grand_total', 'base_grand_total', 'total', 'paid_amount', 'amount')
+# Types that carry no money to decide, so no amount is expected (`approval_amounts` line `Type: -` adds one; a line
+# with a field takes one off). Task: only computed costing and billing totals; the others have no Currency field.
+NOT_MONEY = ('Task', 'Leave Application', 'Shift Request', 'Attendance Request', 'Appraisal')
 
 
-def guessed_amount(fields, paying=False):
-    """(amount field or None, money) for a document type not in the amount table, from its header fields as
-    (fieldname, fieldtype, read_only). Money when it has a Currency field of `AMOUNT_NAMES`, a Currency field a person
-    types in, or is a paying type. Fails closed: money with no single field to read (several typed Currency fields)
-    answers no field, so the app shows no amount and does not decide (an admin names the field in
-    `approval_amounts`). Only computed (read-only) Currency fields, such as a task's costing totals, are not money."""
-    currency = [(name, read_only) for name, kind, read_only in fields if kind == 'Currency']
-    names = {name for name, _ in currency}
-    for name in AMOUNT_NAMES:
-        if name in names:
-            return name, True
-    typed = [name for name, read_only in currency if not read_only]
-    if len(typed) == 1:
-        return typed[0], True
-    return None, bool(typed) or bool(paying)
+def judged_amount(header, child_types, paying=False):
+    """(amount field or None, money) for a document type not in the amount table. `header`: its header fields as
+    (fieldname, fieldtype); `child_types`: the fieldtypes of every child table's fields. Fails closed: any Currency
+    field anywhere, or a paying type, is money; the amount is named only when exactly one header Currency field is
+    one of `AMOUNT_NAMES`, else it is null and the app does not decide."""
+    currency = [name for name, kind in header if kind == 'Currency']
+    money = bool(currency) or 'Currency' in set(child_types) or bool(paying)
+    named = [name for name in currency if name in AMOUNT_NAMES]
+    return (named[0] if money and len(named) == 1 else None), money
 
 
 def amount_field(doctype, table=None):
     """(amount field, currency field) for the document type, or (None, None); `table` is `amounts()`'s answer."""
-    return (AMOUNTS if table is None else table).get(doctype, (None, None))
+    return (AMOUNTS if table is None else table).get(doctype) or (None, None)
 
 
 # P238: a cancelled document is amended from the phone only for these types by default; an admin changes the list in

@@ -25,7 +25,7 @@ class DocListsTest {
         // Filters as an object go on unchanged too (Opus review of 25f51599).
         val byField = mapOf("status" to "Open", "docstatus" to 1)
         assertEquals(byField, DocLists.card(card("Leave Application", byField))!!.filters)
-        assertEquals(org.json.JSONObject(byField).toString(), DocLists.args(DocLists.card(card("Leave Application", byField))!!, 0) { org.json.JSONObject(it as Map<*, *>).toString() }["filters"])
+        assertEquals(byField.toString(), DocLists.args(DocLists.card(card("Leave Application", byField))!!, 0, json)["filters"])
         // Never "no filters" in place of filters that cannot be read; never a child-table card; never a type with the app's own place.
         for (bad in listOf(card("Bad/Type"), card(null), card("Leave Application", "status=Open"), card("Leave Application", null), card("Leave Application", parent = "Purchase Order"),
             card(Approvals.ATTENDANCE), card(Approvals.PRESENCE))) {

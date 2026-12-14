@@ -304,7 +304,8 @@ class CockpitCardsTest {
         absent("₹")
         absent("Opens Inbox")
         absent("web")
-        assertEquals(0, compose.onAllNodes(hasText("2") and hasClickAction()).fetchSemanticsNodes().size)
+        // No working tap: the row is drawn switched off, with no chevron.
+        assertEquals(0, compose.onAllNodes(hasText("2") and hasClickAction() and androidx.compose.ui.test.isEnabled()).fetchSemanticsNodes().size)
         assertTrue(listed.isEmpty())
     }
 

@@ -46,6 +46,10 @@ changes. A person checks the code once and keeps the sheet, because no code can 
 
 4. Start the PC from the stick (or set it up as usual: install, P218; erase and install, P233). The start screen shows
    the Unformat logo. Without a cable, choose the Wi-Fi network first.
+   - If the enrolment page says **"No network"** (P248): plug in a network cable, or press **"Choose a Wi-Fi
+     network"** and choose one; the Wi-Fi page comes back to the enrolment page. If it says "A USB Wi-Fi adapter was
+     found but has no working driver: <USB ID>", use a cable and send the USB ID to the administrator (the support
+     report has it too). If it says "This PC has no Wi-Fi card", use a cable or a USB Wi-Fi adapter.
 5. The screen "Set up this Universal Client" opens. Type the **server address** and the **enrolment code** from the
    sheet and press "Set up"; or, with a USB camera plugged in, hold the sheet's QR code in front of it.
 6. The page says "This PC now belongs to <company>. Getting its settings...". The company's logo appears and then the
@@ -87,6 +91,7 @@ The page names the reason; the guide's section 8 lists each with what to do. In 
 | "not signed by the company's key" or "logo does not match" | Stop. Tell the company's administrator: the published bundle was changed or signed with another key. Repeat A. |
 | "already belongs to a company" | The PC is enrolled. To move it, erase it (P233) and enrol it again. |
 | "nowhere to keep its enrolment" | Send the support report; the PC's vault could not be opened. |
+| "No network" (P248) | Plug in a cable, or press "Choose a Wi-Fi network". An adapter "has no working driver: <USB ID>": use a cable and send the USB ID to the administrator. Nothing was fetched. |
 
 ## Private companion
 

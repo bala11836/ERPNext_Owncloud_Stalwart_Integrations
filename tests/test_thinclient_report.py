@@ -193,6 +193,22 @@ class Report(unittest.TestCase):
         self.assertIn('== Bluetooth (for phone sign-in) ==', self.mod.report('thinclient-1').decode('utf-8'))
         self.assertIn('state: blocked by software', text)   # P205: the verdict comes first
 
+    def test_the_wifi_section_names_a_usb_adapter_without_a_driver(self):
+        """P248 (owner, 14 December 2026): a USB Wi-Fi dongle still in its driver CD mode, by its USB ID."""
+        import tcnet
+        device = self.root / 'sys/bus/usb/devices/1-2'
+        device.mkdir(parents=True)
+        (device / 'idVendor').write_text('0bda\n', encoding='utf-8')
+        (device / 'idProduct').write_text('1a2b\n', encoding='utf-8')
+        answers = {'journalctl': 'kernel: usb 1-2: New USB device found, idVendor=0bda, idProduct=1a2b\n'}
+        self.mod.run = lambda command: answers.get(command[0], '')
+        with mock.patch.object(tcnet, 'SYS', str(self.root / 'sys')):
+            text = self.mod.report('thinclient-1').decode('utf-8')
+        self.assertIn('== Wi-Fi adapters (P248) ==', text)
+        self.assertIn('USB Wi-Fi adapter without a working driver: 0bda:1a2b, still in its driver CD mode', text)
+        self.assertIn('Wi-Fi interface: none', text)
+        self.assertIn('idProduct=1a2b', text)
+
     def test_the_verdict_names_what_stops_bluetooth(self):
         v = self.mod.verdict
         self.assertTrue(v(False, [], '').startswith('no adapter'))

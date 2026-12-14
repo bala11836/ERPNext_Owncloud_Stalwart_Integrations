@@ -185,7 +185,10 @@ TAILNET_RESERVED_PORTS = {41641}
 COMPOSITOR = 'sway'   # the kiosk's compositor (thinclient-kiosk.service; owner, 11 December 2026: sway replaces cage)
 HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 BLUETOOTH_PACKAGES = ['bluez']
-WIFI_PACKAGES = ['iwd', 'wireless-regdb']
+# P248 (owner, 14 December 2026): usb_modeswitch switches a USB Wi-Fi adapter out of its "driver CD" mode (a small disk
+# with its Windows driver; Realtek's is 0bda:1a2b, which the kernel's usb-storage ignores on purpose so usb_modeswitch
+# can switch it). Debian 13's usb-modeswitch-data has the rule; without the two packages such an adapter never shows.
+WIFI_PACKAGES = ['iwd', 'wireless-regdb', 'usb-modeswitch', 'usb-modeswitch-data']
 # The start-up image is built with the small network driver set (MODULES=netboot in its initramfs settings). A stick needs the drivers that make a USB disk
 # and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
 STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',

@@ -3310,6 +3310,35 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **Retire:** none planned.
 - **Tests:** `tests/test_thinclient_delta.py`; the virtual-PC run is in the pull request.
 
+### THINCLIENT-16 USB Wi-Fi adapters rely on the kernel ignoring their "driver CD" mode and on usb-modeswitch-data's rule
+
+- **What and why (P248, owner, 14 December 2026: "yes", for the next update):** a TP-Link USB Wi-Fi and Bluetooth dongle
+  (Realtek 8821CU) showed no Wi-Fi on an old PC. Such adapters first show themselves as a small disk with their Windows
+  driver (Realtek: `0bda:1a2b`). We rely on:
+  - the kernel's usb-storage list ignoring `0bda:1a2b` (`US_FL_IGNORE_DEVICE`, "otherwise usb_modeswitch may fail to
+    switch the device into Wi-Fi mode"; in `drivers/usb/storage/unusual_devs.h` of the 6.12 stable branch at 6.12.121,
+    and in the published image's `modules.alias`: `usb:v0BDAp1A2B... usb_storage`);
+  - Debian 13's `usb-modeswitch` 2.6.1-4 and `usb-modeswitch-data` 20191128-7: the udev rule for `0bda:1a2b` in
+    `40-usb_modeswitch.rules` and its file `usb_modeswitch.d/0bda:1a2b` (`StandardEject=1`; its target IDs name a
+    D-Link DWA-171, `2001:331d`, so usb_modeswitch's own success check may log "no target" for other brands, although
+    the eject switches them: the adapter comes back with its own Wi-Fi ID, the TP-Link as `0bda:c820`);
+  - `rtw88_8821cu` taking `0bda:c820`'s Wi-Fi interface (`usb:v0BDApC820...icFFiscFFipFF`) with
+    `rtw88/rtw8821c_fw.bin` (both in the image since before).
+  `tcnet.DRIVER_CD` copies the Wi-Fi IDs of that rule file, so the pages and the support report can name an adapter
+  that stayed in its driver CD mode.
+- **How:** `integrations/thinclient/thinclient.py` (`WIFI_PACKAGES`), `rootfs/usr/local/lib/thinclient/tcnet.py`
+  (`DRIVER_CD`, `usb_wifi_without_driver`, `wireless_aliases`), `thinclient-wifi`, `thinclient-enrol`,
+  `thinclient-support-report`. No file of usb-modeswitch is changed.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes usb-modeswitch, usb-modeswitch-data or the
+  kernel: the rule for `0bda:1a2b` is still in `/usr/lib/udev/rules.d/40-usb_modeswitch.rules`, the kernel still
+  ignores it (`modules.alias`), and `DRIVER_CD` still matches the rule file's Wi-Fi entries. **Silent** if Debian drops
+  the rule (the adapter stays a disk: the Wi-Fi page and the support report then name `0bda:1a2b`, still in its driver
+  CD mode).
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_wifi.py` (`UsbWifi`), `tests/test_thinclient_enrol.py` (`NoNetwork`),
+  `tests/test_thinclient_report.py`; on real hardware, the owner's old PC with the TP-Link dongle (the pull request
+  says what was tried).
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

@@ -183,6 +183,25 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   start (`thinclient-vault.service`), waiting for a TPM the firmware lists. The desktop installer turns off Windows'
   Fast startup, which leaves the Wi-Fi card unusable, and the uninstaller puts it back. Broadcom Wi-Fi firmware is in
   every image.
+- **A USB Wi-Fi adapter is switched out of its "driver CD" mode, and named when it has no working driver** (P248,
+  owner, 14 December 2026: "yes", for the next update; before: an old office PC with a TP-Link USB Wi-Fi and Bluetooth
+  dongle showed no Wi-Fi page, and the enrolment page said "The server could not be reached ... (URLError)"). Many USB
+  Wi-Fi adapters first show themselves as a small disk holding their Windows driver; Realtek's is USB ID `0bda:1a2b`.
+  The kernel ignores that disk on purpose (its usb-storage list says so, "otherwise usb_modeswitch may fail to switch
+  the device into Wi-Fi mode"), so without `usb_modeswitch` the adapter stays a disk without a driver and no Wi-Fi
+  card appears. Every image with Wi-Fi now has Debian 13's `usb-modeswitch` and `usb-modeswitch-data`, whose rule for
+  `0bda:1a2b` sends the standard eject that switches it; the adapter then comes back as its Wi-Fi self (the TP-Link:
+  `0bda:c820`, driver `rtw88_8821cu`, in the image since before). An adapter that still has no working driver (still
+  in that mode, or a Wi-Fi driver made for it did not take it) counts as an adapter: the Wi-Fi page shows and says "A
+  USB Wi-Fi adapter was found but has no working driver: <USB ID>", the start note (`wifi-start.log`) and the support
+  report name it. An adapter for which this system has no driver at all cannot be told from any other USB device and is
+  not named (the page then says the PC has no Wi-Fi card).
+- **No network is said plainly at enrolment** (P248, owner, 14 December 2026). Before it asks the company's server, the
+  enrolment page checks that the PC has a way out (a default route). Without one it says "No network. Connect a network
+  cable, or choose a Wi-Fi network" with a button to the Wi-Fi page when the PC has a Wi-Fi card it can use; names the
+  adapter without a working driver; or says the PC has no Wi-Fi card. It checks again every few seconds, so the
+  message goes as soon as a cable is plugged in. "The server could not be reached" (`unreachable`) is kept for a server
+  that does not answer while the PC has a network.
 - **A saved network is used at the next start without asking** (owner's HP, 9 December 2026: the password was
   saved, but the page asked again at every start). Saved networks go back to iwd before iwd starts
   (`thinclient-wifi-restore.service`, after the vault). A stick with a saved network waits up to 45 seconds instead
@@ -789,7 +808,9 @@ client](../sop/thin-client-approval.md).
 | `rootfs/etc/systemd/system/thinclient-kiosk.service` | sway (P219, in place of cage) and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
-| `rootfs/usr/local/sbin/thinclient-wifi` (+ `thinclient-wifi.service`, `thinclient-wifi-restore.service`) | The Wi-Fi page: the card switched on, the list of networks from iwd over D-Bus, one password, the network kept in the vault and put back at the next start; reasons for a card that cannot be used |
+| `rootfs/usr/local/sbin/thinclient-wifi` (+ `thinclient-wifi.service`, `thinclient-wifi-restore.service`) | The Wi-Fi page: the card switched on, the list of networks from iwd over D-Bus, one password, the network kept in the vault and put back at the next start; reasons for a card that cannot be used (`REASONS`: `no-card`, `no-driver`, `switched-off`, `not-ready`, and P248's `usb-no-driver` with the USB ID) |
+| `rootfs/usr/local/lib/thinclient/tcnet.py` | P248: whether the PC has a network (`default_route`), its Wi-Fi interfaces (`wifi_devices`), a PCI card without a driver (`pci_wifi_without_driver`), a USB Wi-Fi adapter without a working driver by its USB ID (`usb_wifi_without_driver`: `driver-cd` for the IDs in `DRIVER_CD`, the Wi-Fi entries of Debian 13's usb-modeswitch-data; `no-driver` for an interface a Wi-Fi driver of this kernel is made for, by `modules.alias`, that no driver took), one word for the pages (`wifi_state`) and the support report's lines (`adapters_text`; also `thinclient-wifi adapters`) |
+| `thinclient.py` (`WIFI_PACKAGES`) | P248: `usb-modeswitch` and `usb-modeswitch-data` in every image with Wi-Fi |
 | `rootfs/etc/systemd/system/thinclient-vault.service` | Opens the stick's vault at the start, before Wi-Fi and the node |
 | `windows/install.cmd` | One click: the Windows installer as administrator with the build's fingerprint |
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
@@ -807,7 +828,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/lib/thinclient/tctouchpad`, `sway/config` (`exec`) | P247: the touchpad's tap and scroll direction from the signed settings, sent to sway at every start and when they change |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
 | `stick_xz.py`, `build_stick.sh` (`--xz`), `stick_in_container.sh`, `qemu_stick_test.sh` | P239: the release stick compressed (`compress`), a download checked (`verify`), a stick or a virtual stick written from the `.xz` and read back (`write`). Refusals: "does not match stick.img.xz.sha256: download it again", "unpacks to an image that does not match stick.img.sha256", "cut short", "not a removable (USB) disk", "in use (mounted)", "read-only", "too small", "not a whole disk", "not confirmed: nothing written", and after writing "what was read back does not match" |
-| `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
+| `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`); P248: its "Wi-Fi adapters" section (`wifi_adapters`) |
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
@@ -1056,6 +1077,10 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 - **Moving a PC to another company:** erase it (P233, "Erase this PC and install the thin client only", or a new stick)
   and enrol it again. A PC that belongs to a company refuses another enrolment.
 - **When it goes wrong:** the page names the reason (below); the SOP's table says what to do.
+- **No network** (P248): before the server is asked, the page says "No network. Connect a network cable, or choose a
+  Wi-Fi network", with a "Choose a Wi-Fi network" button to the Wi-Fi page when the PC has a Wi-Fi card it can use. When
+  the PC has a Wi-Fi adapter without a working driver, it names it with its USB ID (tell the administrator); when it
+  has no Wi-Fi card, it says so. After a Wi-Fi network is chosen, the Wi-Fi page comes back to the enrolment page.
 
 ### Logic
 
@@ -1129,6 +1154,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 | The code, the server address, the QR text, the bundle's checks, keeping it, what it becomes on the PC, migration | `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcenrol.py` |
 | At start (`start`), the page (`serve`, 127.0.0.1:8769), `status` | `rootfs/usr/local/sbin/thinclient-enrol`, `thinclient-enrol.service` (before the settings), `thinclient-enrol-page.service` |
 | The start page and the Wi-Fi page lead to the enrolment page | `rootfs/usr/share/thinclient/pages/start.html` (`enrol-needed.js`), `thinclient-wifi` (`desk_url`) |
+| P248: no network before the server is asked; the Wi-Fi button; the adapter without a driver | `thinclient-enrol` (`has_network`, `network`, `NO_NETWORK`, `GET /network`, the `no-network` answer of `POST /enrol`), `tcnet.py` |
 | The kiosk may open the page; only it gets the camera | `tcsettings.chromium_policy` (`URLAllowlist`, `VideoCaptureAllowedUrls`) |
 | The bundle's servers stand in for empty settings | `thinclient-settings` (`load`), `tcenrol.fill_settings` |
 | The Universal profile; the image's defaults; `zxing-cpp-tools` | `thinclient.py` (`universal`, `universal_errors`, `rootfs_files`, `CORE_PACKAGES`) |
@@ -1142,7 +1168,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 | `code-format` | The enrolment code has 24 letters and digits. | Type the whole code (dashes and spaces may be left out). |
 | `code-typo` | The enrolment code has a typing mistake. | Check each character against the sheet. Nothing was fetched. |
 | `server` | The server address is not a plain address. | Type only the address, such as `vpn.example.com`. |
-| `unreachable` | The server could not be reached. | Check the network (cable or Wi-Fi) and the address. |
+| `unreachable` | The server could not be reached. | The PC has a network (P248 checks that first): check the address, and that the company's server is up and reachable from this network. |
 | `not-found` | This server has no enrolment for thin clients. | The address is wrong, or the company has not published `enrol.json` (SOP, step 1). |
 | `not-settings-server` | This address is not the company's settings server. | Type the settings server's address from the sheet (often the private-network server), not the ERP's, or scan the QR code. |
 | `too-large`, `bad-bundle` | The server sent an enrolment this device cannot read. | The company's administrator signs and publishes it again with the current tool. |
@@ -1151,13 +1177,14 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 | `bad-logo` | The company's logo does not match its enrolment. | The company's administrator publishes the bundle and the logo together again. |
 | `enrolled` | This device already belongs to a company. | Erase it first (P233) to move it to another company. |
 | `no-place` | This device has nowhere to keep its enrolment. | Report it (support report): the vault could not be opened. |
+| `no-network` (P248) | No network. Connect a network cable, or choose a Wi-Fi network. (With a Wi-Fi card: the "Choose a Wi-Fi network" button. With an adapter without a working driver: "A USB Wi-Fi adapter was found but has no working driver: <USB ID>". Without a Wi-Fi card: "This PC has no Wi-Fi card.") | Plug in a cable, or choose a Wi-Fi network. An adapter without a working driver: tell the administrator its USB ID (the support report has it too). Nothing was fetched. |
 
 **Settings:** `universal` in the image profile (`false`; README). No new setting in the signed file: the code length,
 the address of the bundle (`/thinclient/settings/enrol.json`), the page's port (8769; 8768 is the Web app's helper, P219) and the limits (bundle 96 KB,
 logo 2 MB, camera frame 3 MB, fetch 20 seconds) are fixed in `tcenrol.py` and `thinclient-enrol`, because a company
 changing them would break its own enrolment.
 
-**Tests:** `tests/test_thinclient_enrol.py`.
+**Tests:** `tests/test_thinclient_enrol.py` (P248: `NoNetwork`); `tests/test_thinclient_wifi.py` (P248: `UsbWifi`).
 
 ### Setup checklist
 

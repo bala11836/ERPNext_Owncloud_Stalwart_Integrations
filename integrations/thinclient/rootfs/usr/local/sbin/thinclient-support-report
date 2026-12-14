@@ -7,7 +7,9 @@
 
 The report is plain text: the node's name, which system and slot it runs, how long it has been up, the Wi-Fi start
 note (wifi-start.log on TC_DATA; never a password or a network name), the PC's model and its Bluetooth state (P205: the
-adapter, its driver and firmware, whether it is blocked or switched off, with every Bluetooth address masked), and this
+adapter, its driver and firmware, whether it is blocked or switched off, with every Bluetooth address masked), its
+Wi-Fi adapters (P248: each Wi-Fi interface and its driver, and a USB Wi-Fi adapter without a working driver by its USB
+ID, for example one still in its "driver CD" mode), and this
 start's log lines of the thin client's own services (never iwd's, which name the networks it sees). It goes to the settings server's /thinclient/reports/<node
 name>/report.txt with an HTTP PUT, through the sign-in gate on the private network (tailnet.signin_address), never over
 the internet: the server takes a report only from the gate's address, so only an approved thin client can send one.
@@ -25,6 +27,9 @@ import sys
 import time
 from http.client import HTTPSConnection
 from urllib.parse import urlsplit
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcnet  # noqa: E402   (P248: the Wi-Fi adapters, as the Wi-Fi and enrolment pages see them)
 
 SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
 TAILNET = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
@@ -156,6 +161,19 @@ def bluetooth():
     return masked('\n'.join(out))
 
 
+def wifi_adapters():
+    """tcnet's lines, then the kernel's own lines about a USB adapter's mode switch and the Wi-Fi drivers (P248). Never a
+    network name: iwd's log is not read."""
+    try:
+        text = tcnet.adapters_text()
+    except OSError as exc:
+        text = f'(could not be read: {exc})'
+    kernel = run(['journalctl', '-k', '-b', '--no-pager', '-o', 'short-iso', '--grep',
+                  '(?i)usb_modeswitch|rtw88|rtw89|rtl8|mt76|ath9k|iwlwifi|brcmfmac|cfg80211', '-n', '40']).strip()
+    switch = run(['journalctl', '-b', '--no-pager', '-o', 'short-iso', '-u', 'usb_modeswitch@*', '-n', '20']).strip()
+    return masked('\n'.join([text, '-- kernel lines --', kernel or '(none)', '-- usb_modeswitch --', switch or '(none)']))
+
+
 EFI = os.environ.get('THINCLIENT_EFI_DIR', '/sys/firmware/efi')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 LOCKS = {   # P221: what binds the stick's saved state to this PC (thinclient-tailnet writes vault-lock)
@@ -230,6 +248,8 @@ def report(name):
         parts.append('(none)')
     parts.append('\n== Bluetooth (for phone sign-in) ==')
     parts.append(bluetooth())
+    parts.append('\n== Wi-Fi adapters (P248) ==')
+    parts.append(wifi_adapters())
     parts.append('\n== this start: the thin client\'s own services ==')
     command = ['journalctl', '-b', '--no-pager', '-o', 'short-iso', '-n', '600']
     for unit in UNITS:

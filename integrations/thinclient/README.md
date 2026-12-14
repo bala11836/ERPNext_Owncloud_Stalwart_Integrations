@@ -110,8 +110,10 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   only** (it connects to `tailnet.signin_address` and checks the certificate for the settings host's name). It holds
   the node's name, the system's slot and version, the uptime, `wifi-start.log`, a Bluetooth section (P205: the PC's
   model, the adapters and their drivers, the radio switches, whether BlueZ has the adapter powered, the wireless USB
-  devices, the kernel's and BlueZ's lines, every Bluetooth address masked; never a serial number) and this start's log
-  lines of the thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
+  devices, the kernel's and BlueZ's lines, every Bluetooth address masked; never a serial number), a Wi-Fi adapters
+  section (P248: each Wi-Fi interface and its driver, a USB Wi-Fi adapter without a working driver by its USB ID, for
+  example one still in its "driver CD" mode, the kernel's lines about the Wi-Fi drivers and usb_modeswitch's) and this
+  start's log lines of the thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
   a report only from the gate's address (the proxy route's `reports_from`), at most 256 KB, and never serves it back:
   the administrator reads it on the server (the SOP). Nothing is sent without the gate or with
   `support.report_minutes` 0. A node that has not joined yet, or a send that fails, is tried again every 30 seconds for
@@ -138,6 +140,7 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 |---|---|
 | `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
 | `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. Since P235 also the company's enrolment bundle (`enrol.json`, `enrol.json.sig`), the enrolment code, `enrolment.txt` and, with zxing-cpp's `ZXingWriter`, `enrol-qr.svg`; `--show-enrolment` prints the code without signing. |
+| `rootfs/usr/local/lib/thinclient/tcnet.py` | P248: whether the PC has a network, its Wi-Fi interfaces, and a Wi-Fi adapter without a working driver (a PCI card, or a USB adapter by its USB ID: one still in its "driver CD" mode, or one a Wi-Fi driver of this kernel is made for but did not take); used by the Wi-Fi page, the enrolment page and the support report. Reads `/sys` and the kernel's module lists only. |
 | `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the enrolment page on 127.0.0.1:8769 (server address and code, typed or read from a QR code by a USB camera). See "The Universal Client". |
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
 | `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, kernel-module trim, initramfs, package list. |
@@ -198,7 +201,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `silent_printing` | `false` | `true` prints straight to the default printer without the print dialog (`--kiosk-printing`). |
 | `bluetooth` | `true` | Installs and enables BlueZ for phone sign-in (QR code). |
 | `stick` | `false` | `true` when the image is made into a USB stick (`build_stick.sh`): the start-up image then also holds the drivers for USB disks, SATA, NVMe and the stick's file systems. Without it the start-up image has network drivers only and a stick is seen as a USB device but never as a disk. |
-| `wifi` | `true` | Keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds. The page first switches the Wi-Fi card on (a soft block lifted, iwd's adapter and device powered) and names a card that cannot be used (no driver, a hardware switch, Windows' Fast startup); then it lists the networks in range, strongest first. The person picks one and types the password once: once iwd accepts it, the network is kept in the stick's vault (sealed to the PC's TPM 2.0, or bound to its hardware fingerprint without one) and the PC connects by itself at every later start (owner, 8 December 2026; before: typed at every start). A refused password is not kept; without a vault it stays in memory only. Every network name works (iwd's own file names). A PC with a cable never sees the page. On by default since 7 December 2026. |
+| `wifi` | `true` | Keeps the Wi-Fi drivers and firmware, installs `iwd`, `wireless-regdb`, `usb-modeswitch` and `usb-modeswitch-data` (P248: switches a USB Wi-Fi adapter out of its "driver CD" mode, such as Realtek's 0bda:1a2b, which the kernel leaves to usb_modeswitch), and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds. The page first switches the Wi-Fi card on (a soft block lifted, iwd's adapter and device powered) and names a card that cannot be used (no driver, a hardware switch, Windows' Fast startup; P248: a USB Wi-Fi adapter without a working driver, by its USB ID); then it lists the networks in range, strongest first. The person picks one and types the password once: once iwd accepts it, the network is kept in the stick's vault (sealed to the PC's TPM 2.0, or bound to its hardware fingerprint without one) and the PC connects by itself at every later start (owner, 8 December 2026; before: typed at every start). A refused password is not kept; without a vault it stays in memory only. Every network name works (iwd's own file names). A PC with a cable never sees the page. On by default since 7 December 2026. |
 | `update_url` | `""` = no updates | The stick's update address: a plain `https://` folder holding `latest.json`, `latest.json.sig` and one folder per version (`stick_manifest.py` writes the list). Needs `update_keyring_b64`. A stick looks every six hours, fetches into the idle slot and starts the new system as a trial at the next restart. |
 | `update_max_kbps` | `512` | 0 to 1000000: how fast a stick fetches an update, in kilobytes a second (`0`: no limit), so a branch's internet line is not taken. |
 | `update_keyring_b64` | `""` | Base64 of the public gpg keyring that signs `latest.json` (a public key, not a secret). A stick installs an update only when the list of files carries a signature this keyring accepts and every file matches its listed SHA-256. |
@@ -588,7 +591,11 @@ any company. Each device learns its company once, at its first start:
    screen's built-in one. Without an enrolment the start page opens the enrolment page (`thinclient-enrol serve`,
    127.0.0.1:8769): the server address and the code, typed, or read from a QR code by a USB camera (Chromium shows the
    camera; `ZXingReader` reads each frame). Once enrolled the settings follow at once, then the private network asks
-   for an administrator's approval, as before.
+   for an administrator's approval, as before. Before it asks the server, the page checks that the PC has a network
+   (P248, `tcnet`): without one it says "No network. Connect a network cable, or choose a Wi-Fi network" with a button
+   to the Wi-Fi page when the PC has a Wi-Fi card it can use, names a USB Wi-Fi adapter without a working driver by its
+   USB ID, or says the PC has no Wi-Fi card. `unreachable` is kept for a server that does not answer while the PC has
+   a network.
 4. **One company per device:** a device that holds an enrolment refuses another (`enrolled`); moving it to another
    company means erasing it (P233) and enrolling again. A new vault (a stick moved to another PC, a changed Secure Boot
    state) is empty, so that device enrols again too. Enrolling removes the earlier company's last settings copy from
@@ -609,7 +616,7 @@ any company. Each device learns its company once, at its first start:
    and update address stand in only while the signed settings leave them empty.
 
 The enrolment page's refusals (`tcenrol.REFUSALS`): `code-format`, `code-typo`, `server`, `unreachable`, `not-found`,
-`not-settings-server` (the address redirects, for example to an ERP's sign-in page, or answers with a page), `too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`. The guide lists each
+`not-settings-server` (the address redirects, for example to an ERP's sign-in page, or answers with a page), `too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`, `no-network` (P248). The guide lists each
 with what the person sees, and the SOP "Enrolling a company's thin clients" the steps.
 
 ## Work and Personal (P236, owner, 13 December 2026)
@@ -728,6 +735,11 @@ ignored.
   forged signature refused, a bundle changed where it is kept not used, settings signed by another company's key
   refused once enrolled, migration from a company-built system (and not from one that fails the slot check), the
   Universal image rendering no company, and the signing tool's bundle and code.
+- P248: `tests/test_thinclient_wifi.py` (`UsbWifi`: `usb-modeswitch` in every image with Wi-Fi; a USB adapter in its
+  driver CD mode, and one whose Wi-Fi driver did not take it, named by its USB ID on the Wi-Fi page and in the support
+  lines; a working adapter, a mouse, a Bluetooth dongle and an unknown device not named), `tests/test_thinclient_enrol.py`
+  (`NoNetwork`: the enrolment page's "No network" texts, the Wi-Fi button only with a usable card, the server not asked
+  without a network, `unreachable` kept with one) and `tests/test_thinclient_report.py` (the Wi-Fi adapters section).
 - `tests/test_thinclient_personal.py` (P236): the settings and their ranges, the start page's choice shown only when
   offered, the helper's routes, the session log (queue, resend without duplicates, the end reasons, sessions left
   open), the personal session's start, idle, time window and wipe with a fake system, the firewall rule, the policy,

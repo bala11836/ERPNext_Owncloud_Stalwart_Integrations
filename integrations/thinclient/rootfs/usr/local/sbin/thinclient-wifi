@@ -14,6 +14,7 @@ Without a vault (no stick data) the password stays in this PC's memory only, as 
   thinclient-wifi serve    serve the page on 127.0.0.1 only; when there is still no network after the wait (20 s, or
                            45 s when this stick has a saved network) and a Wi-Fi adapter exists, it marks
                            /run/thinclient/wifi-needed and restarts the kiosk (the kiosk never waits for this)
+  thinclient-wifi adapters print the Wi-Fi adapters and the network state (the support report's lines; tcnet)
 
 - Each start leaves a short note on the stick's data partition (wifi-start.log, the last 200 lines): whether the vault
   was open, how many networks were put back, and whether the PC got a network or the page was shown. No password is
@@ -23,6 +24,9 @@ Without a vault (no stick data) the password stays in this PC's memory only, as 
 - Before it scans, the Wi-Fi card is switched on: a soft block is lifted and iwd's adapter and device are powered.
   A card that still cannot be used (no driver in this system, a hardware switch, or held by Windows' Fast startup)
   is named on the page instead of an empty list (owner, 8 December 2026).
+- A USB Wi-Fi adapter without a working driver counts as an adapter: the page shows and names it with its USB ID,
+  also when it is still in its "driver CD" mode (P248, owner, 14 December 2026: a TP-Link dongle stayed at 0bda:1a2b
+  and no Wi-Fi page appeared). usb_modeswitch, in every image with Wi-Fi, normally switches such an adapter first.
 - Listens on 127.0.0.1 only; accepts a request only from the page it serves (Host and Origin checked).
 - The password is never logged or put on a command line: it is written to iwd's file for that network (mode 600, in
   memory), and to the vault only after the network accepted it. A refused password is not kept.
@@ -40,6 +44,9 @@ import sys
 import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcnet  # noqa: E402   (P248: what network and which Wi-Fi adapters; shared with the enrolment page)
 
 PORT = int(os.environ.get('THINCLIENT_WIFI_PORT', '8766'))
 IWD_DIR = os.environ.get('THINCLIENT_IWD_DIR', '/var/lib/iwd')
@@ -67,6 +74,9 @@ REASONS = {
     'switched-off': 'The Wi-Fi card is switched off by the PC itself: check a Wi-Fi switch or key. On a PC that also '
                     'runs Windows, start Windows once, choose Restart (not Shut down), and start this system again.',
     'not-ready': 'The Wi-Fi card is not ready. Wait a moment and try again.',
+    # P248: named with its USB ID, so the administrator can tell which adapter it is.
+    'usb-no-driver': 'A USB Wi-Fi adapter was found but has no working driver: {ids}. Connect a network cable, and '
+                     'tell the administrator this number.',
 }
 ERRORS = {
     f'{IWD}.Failed': 'Could not connect. Check the password and try again.',
@@ -132,15 +142,11 @@ setInterval(async()=>{try{const d=await (await fetch('/status')).json();if(d.onl
 # ---- the card ----
 
 def default_route():
-    try:
-        with open('/proc/net/route', encoding='ascii') as handle:
-            return any(line.split()[1] == '00000000' for line in handle.read().splitlines()[1:] if line.split())
-    except OSError:
-        return False
+    return tcnet.default_route()
 
 
 def wifi_devices():
-    return sorted(os.path.basename(p.rsplit('/wireless', 1)[0]) for p in glob.glob('/sys/class/net/*/wireless'))
+    return tcnet.wifi_devices()
 
 
 def read(path):
@@ -153,10 +159,12 @@ def read(path):
 
 def card_without_driver():
     """A PCI network controller of class 0x0280 (wireless) that no driver took."""
-    for device in glob.glob('/sys/bus/pci/devices/*'):
-        if read(os.path.join(device, 'class')).startswith('0x0280') and not os.path.exists(os.path.join(device, 'driver')):
-            return True
-    return False
+    return tcnet.pci_wifi_without_driver()
+
+
+def usb_without_driver():
+    """P248: the USB Wi-Fi adapters without a working driver, [(USB ID, 'driver-cd' or 'no-driver')]."""
+    return tcnet.usb_wifi_without_driver()
 
 
 def unblock():
@@ -218,6 +226,10 @@ def card():
     """Make the card usable; {'ok': bool, 'reason', 'text', 'station'}."""
     hard = unblock()
     if not wifi_devices():
+        usb = usb_without_driver()
+        if usb:
+            return {'ok': False, 'reason': 'usb-no-driver', 'station': '',
+                    'text': REASONS['usb-no-driver'].format(ids=tcnet.usb_text(usb))}
         reason = 'no-driver' if card_without_driver() else 'no-card'
         return {'ok': False, 'reason': reason, 'text': REASONS[reason], 'station': ''}
     if hard:
@@ -573,6 +585,9 @@ def watch():
     """After the wait: no network and a Wi-Fi adapter: show the page (the start page opens it). Online: clear it."""
     started = time.time()
     if needed() == 0:
+        usb = usb_without_driver()
+        if usb and not wifi_devices():
+            note('a USB Wi-Fi adapter has no working driver: ' + tcnet.usb_text(usb))
         note(f'no network after {int(time.time() - started)} s: the Wi-Fi page is shown')
         show_page(True)
         while not default_route():
@@ -594,7 +609,7 @@ def needed():
         if default_route():
             return 1
         time.sleep(1)
-    return 0 if wifi_devices() or card_without_driver() else 1
+    return 0 if wifi_devices() or card_without_driver() or usb_without_driver() else 1
 
 
 def cmd_restore():
@@ -609,6 +624,9 @@ def main(argv):
         return needed()
     if len(argv) == 2 and argv[1] == 'restore':
         return cmd_restore()
+    if len(argv) == 2 and argv[1] == 'adapters':
+        print(tcnet.adapters_text())
+        return 0
     if len(argv) == 2 and argv[1] == 'serve':
         import threading
         unblock()

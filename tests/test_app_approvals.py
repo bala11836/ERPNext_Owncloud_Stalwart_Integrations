@@ -155,8 +155,8 @@ CURRENCY_FIELDS = {'grand_total', 'base_grand_total', 'paid_amount', 'total_debi
 READ_ONLY_FIELDS = {'total_costing_amount', 'total_billing_amount', 'encashment_amount', 'base_grand_total'}
 OPTIONS = {'grand_total': 'currency', 'base_grand_total': 'Company:company:default_currency', 'amount': 'paid_currency',
            'paid_amount': 'Account:paid_from:account_currency',
-           'itinerary': 'Travel Itinerary'}
-TABLE_FIELDS = {'itinerary'}
+           'itinerary': 'Travel Itinerary', 'items': 'Material Request Item'}
+TABLE_FIELDS = {'itinerary', 'items'}
 
 
 class Meta:
@@ -191,10 +191,10 @@ class Doc(Row):
     def meta(self):
         return Meta(self.doctype, set(self) - {'doctype', 'name', 'owner', 'modified', 'modified_by', 'docstatus'})
 
-    def precision(self, field):
+    def precision(self, field, parentfield=None):
         return 2
 
-    def has_permlevel_access_to(self, field):
+    def has_permlevel_access_to(self, field, df=None):
         return field not in Doc.hidden
 
     def get_doc_before_save(self):
@@ -555,6 +555,32 @@ class WhatTheScreenShows(unittest.TestCase):
 
 
 class Deciding(unittest.TestCase):
+    def test_money_is_never_approved_without_its_amount_but_may_be_rejected(self):
+        # P238 (the owner's agent, 14 December 2026): also for an older app or any other client.
+        site = Site()
+        Doc.hidden = {'grand_total'}
+        with self.assertRaises(fake.PermissionError):
+            decide()
+        self.assertEqual((code(), site.applied), ('amount_missing', []))
+        fake.local.response = {}
+        self.assertEqual(decide(action='Reject', request_id=RID2)['code'], 'done', 'a reject needs no amount')
+        Doc.hidden = set()
+        site = Site()
+        site.docs[('Purchase Order', 'PO-1')]['currency'] = None
+        site.docs[('Purchase Order', 'PO-1')]['company'] = None
+        with self.assertRaises(fake.PermissionError):
+            decide()
+        self.assertEqual(code(), 'amount_missing', 'no currency either')
+
+    def test_which_moves_go_forward(self):
+        flow = WORKFLOWS['Purchase Order']
+        forward = {(t.state, t.action): rules.moves_forward(t.state, t.action, flow.transitions, flow.states)
+                   for t in flow.transitions}
+        self.assertEqual(forward, {('Draft', 'Send'): False, ('Pending', 'Approve'): True,
+                                   ('Pending', 'Reject'): False, ('Pending', 'Withdraw'): False,
+                                   ('Checked', 'Approve'): True, ('Approved', 'Cancel'): False})
+        self.assertFalse(rules.moves_forward('Pending', 'Nothing', flow.transitions, flow.states))
+
     def test_a_decision_on_what_the_person_saw_is_carried_out_once_under_a_lock(self):
         site = Site()
         answer = decide()
@@ -1532,6 +1558,31 @@ class MoneyDocuments(unittest.TestCase):
             with self.assertRaises(rules.RuleError, msg=money):
                 rules.amounts(f'{money}: -')
 
+    def test_a_material_request_shows_the_sum_of_its_lines(self):
+        site = Site()
+        MODULES['Material Request'], WORKFLOWS['Material Request'] = 'Buying', WORKFLOWS['Payment Entry']
+        line = types.SimpleNamespace(fields=[Row(fieldname='amount', fieldtype='Currency', permlevel=1)])
+        line.get_field = lambda name: next((f for f in line.fields if f.fieldname == name), None)
+        fake.get_meta = lambda doctype: line
+        try:
+            site.docs[('Material Request', 'MR-1')] = Doc(
+                doctype='Material Request', name='MR-1', owner='acc@x', modified=T0, docstatus=0,
+                workflow_state='Pending', company='C1', items=[Row(amount='0.1'), Row(amount='0.2'), Row(amount=None),
+                                                               Row(amount='1200.456')])
+            site.readable.add(('pm@x', 'MR-1'))
+            view = api.approval('Material Request', 'MR-1')
+            self.assertEqual((view['amount'], view['currency'], view['money']), ('1200.76', 'INR', True),
+                             "the exact sum of the lines, in the company's currency")
+            Doc.hidden = {'amount'}
+            view = api.approval('Material Request', 'MR-1')
+            self.assertEqual((view['amount'], view['money']), (None, True), 'lines the person may not read: blocked')
+            Doc.hidden = {'items'}
+            self.assertEqual(api.approval('Material Request', 'MR-1')['amount'], None, 'nor the table')
+            Doc.hidden = set()
+            self.assertEqual(rules.lines_total(['0.1', '0.2']), '0.30', 'no floating-point error')
+        finally:
+            del MODULES['Material Request'], WORKFLOWS['Material Request']
+
     def test_a_money_type_is_never_read_as_one_without_money(self):
         site = Site()
         MODULES['Stock Entry'], WORKFLOWS['Stock Entry'] = 'Buying', WORKFLOWS['Payment Entry']
@@ -1749,22 +1800,25 @@ class Amending(unittest.TestCase):
         self.assertEqual(new['items'], [Row(item_code='CEM', material_request='MR-1', material_request_item='MRI-1')])
         self.assertEqual((new.amendment_date, new.cancel_reason, new.workflow_state), ('2026-12-13', None, 'Draft'),
                          "as the Desk: today's amendment date, no cancel reason, the first state")
-        self.assertIs(self.site.lookups[0], True, 'the earlier amendment is read with a lock')
+        self.assertIs(self.site.lookups[0], False, 'no locking read: it would scan and lock the whole table')
 
     def test_two_amends_at_once_the_second_is_already_amended(self):
         self.site.docs[('Purchase Order', 'PO-0')]['race'] = True
         self.site.docs[('Purchase Order', 'PO-0-1')] = po(name='PO-0-1', amended_from=None)
-        real = self.site.get_value
+        real, reads = self.site.get_value, []
 
         def draft_appears_meanwhile(doctype, name, fields, as_dict=False, for_update=False):
-            if isinstance(name, dict) and not for_update:   # read after the insert failed
-                self.site.docs[('Purchase Order', 'PO-0-1')]['amended_from'] = 'PO-0'
+            if isinstance(name, dict) and doctype == 'Purchase Order':
+                reads.append(for_update)
+                if len(reads) == 2:   # the read after the insert failed: the other amend's draft is there now
+                    self.site.docs[('Purchase Order', 'PO-0-1')]['amended_from'] = 'PO-0'
             return real(doctype, name, fields, as_dict, for_update)
         fake.db.get_value = draft_appears_meanwhile
         with self.assertRaises(fake.ValidationError):
             amend()
         self.assertEqual(code(), 'already_amended')
         self.assertEqual(self.site.activity, [])
+        self.assertNotIn(True, reads, 'never a locking read of the whole table')
 
     def test_a_taken_name_without_an_earlier_amendment_is_erpnexts_refusal(self):
         self.site.docs[('Purchase Order', 'PO-0')]['race'] = True
@@ -1987,6 +2041,22 @@ class TheSettingsPage(unittest.TestCase):
                    approval_amend_doctypes='Leave Application\nPurchase Order')
         self.check()
         self.check(approval_amounts='Leave Application: -')   # a type without money: only the type is checked
+
+    def test_a_type_with_amounts_anywhere_is_never_marked_as_without_money(self):
+        MODULES['Travel Request'] = 'HR'
+        self.addCleanup(MODULES.pop, 'Travel Request')
+        metas = {'Travel Request': [Row(fieldname='purpose', fieldtype='Data'),
+                                    Row(fieldname='itinerary', fieldtype='Table', options='Travel Itinerary')],
+                 'Travel Itinerary': [Row(fieldname='fare', fieldtype='Currency')]}
+        fake.get_meta = lambda doctype: types.SimpleNamespace(
+            fields=metas[doctype], is_submittable=True,
+            get_table_fields=lambda: [f for f in metas[doctype] if f.fieldtype == 'Table'])
+        with self.assertRaises(fake.ValidationError):
+            self.check(approval_amounts='Travel Request: -')   # money only in its lines
+        with self.assertRaises(fake.ValidationError):
+            self.check(approval_amounts='Material Request: -')   # a built-in money type
+        metas['Travel Itinerary'] = [Row(fieldname='from_city', fieldtype='Data')]
+        self.check(approval_amounts='Travel Request: -')   # no Currency field anywhere: accepted
 
     def test_bad_lines_are_refused_with_a_sentence(self):
         for values in (dict(approval_amounts='Leave Application: employee'),

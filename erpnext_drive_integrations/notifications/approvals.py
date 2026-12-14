@@ -209,14 +209,14 @@ def _amount(doc):
             table[doc.doctype] = rules.AMOUNTS[doc.doctype]
     field, currency_field = rules.amount_field(doc.doctype, table)
     if doc.doctype not in table:
-        children = [kind for table_field in doc.meta.get_table_fields()
-                    for kind in (f.get('fieldtype') for f in frappe.get_meta(table_field.get('options')).fields)]
-        field, money = rules.judged_amount([(f.get('fieldname'), f.get('fieldtype')) for f in doc.meta.fields],
-                                           children, doc.doctype in rules.PAY_DOCTYPES)
+        header, children = _field_types(doc.meta)
+        field, money = rules.judged_amount(header, children, doc.doctype in rules.PAY_DOCTYPES)
         if not field or not _may_read_field(doc, field):
             return None, None, money
         amount = rules.amount_text(doc.get(field), doc.precision(field))
         return amount, _field_currency(doc, doc.meta.get_field(field), strict=True), True
+    if field and '.' in field:   # the sum of the lines (Material Request), in the company's currency
+        return _lines_sum(doc, field), _company_currency(doc), True
     if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None, bool(field)
     amount = rules.amount_text(doc.get(field), doc.precision(field))
@@ -228,6 +228,27 @@ def _amount(doc):
         currency = None
     currency = currency or (doc.get('company') and frappe.get_cached_value('Company', doc.company, 'default_currency'))
     return amount, currency or None, True
+
+
+def _field_types(meta):
+    """(the header's (fieldname, fieldtype) pairs, the fieldtypes of every child table's fields)."""
+    children = [field.get('fieldtype') for table_field in meta.get_table_fields()
+                for field in frappe.get_meta(table_field.get('options')).fields]
+    return [(field.get('fieldname'), field.get('fieldtype')) for field in meta.fields], children
+
+
+def _lines_sum(doc, field):
+    """A `table.column` amount (rules.LINES): the exact sum of the lines' column, or None when the person may not
+    read the table or the column (Frappe's perm levels, as the parent's access decides for its lines)."""
+    table, column = field.split('.', 1)
+    table_field = doc.meta.get_field(table)
+    if not table_field or not _may_read_field(doc, table):
+        return None
+    column_field = frappe.get_meta(table_field.get('options')).get_field(column)
+    check = getattr(doc, 'has_permlevel_access_to', None)
+    if not column_field or not (check and check(column, df=column_field)):
+        return None
+    return rules.lines_total([row.get(column) for row in doc.get(table) or []], doc.precision(column, table))
 
 
 def _title(doc):
@@ -393,6 +414,12 @@ def decide(doctype, name, action, version, state=None):
     if action not in _actions(doc, user):
         _refuse(_('You cannot take this action on this document now.'), 'not_allowed', frappe.PermissionError)
     target, target_status = _target(workflow, state_now, action)
+    if rules.moves_forward(state_now, action, workflow.get('transitions'), workflow.get('states')):
+        amount, currency, money = _amount(doc)
+        if money and (amount is None or currency is None):
+            # Also for an older app or another client: money is never approved without its amount and currency.
+            _refuse(_('The amount of this document cannot be read here, so it cannot be approved here. Open it on '
+                      'the computer.'), 'amount_missing', frappe.PermissionError)
     from frappe.model.workflow import apply_workflow
     try:
         done = apply_workflow(doc.as_dict(), action)
@@ -477,6 +504,8 @@ def _field_currency(row, field, parent=None, strict=False):
     if ':' in options:
         target_type, link, target = (options.split(':') + ['', ''])[:3]
         holder = row if row.meta.has_field(link) else owner
+        if holder.meta.has_field(link) and not _may_read_field(holder, link):
+            return None   # a link the person may not read: no currency, never another in its place
         value = holder.get(link)
         return (value and target and frappe.get_cached_value(target_type, value, target)) or fallback
     for holder in (row, parent):
@@ -602,8 +631,10 @@ def amend(doctype, name, version, reason):
     if why:
         _refuse(_('Only the person who made this document, or a colleague in their department and project, can amend '
                   'it.'), why, frappe.PermissionError)
-    # A locking read: a second amend of the same document at the same moment waits here, then sees the first draft.
-    if frappe.db.get_value(doctype, {'amended_from': name}, 'name', for_update=True):
+    # Not a locking read: `amended_from` has no index, so a locking read would scan and lock the whole table. A second
+    # amend of the same document waits at `_lock` (the cancelled document) and then sees the first draft here; a
+    # draft made meanwhile is caught by the taken `-1` name (`DuplicateEntryError`).
+    if frappe.db.get_value(doctype, {'amended_from': name}, 'name'):
         _already_amended(doctype, name, user)
     new = frappe.copy_doc(doc)
     new.amended_from, new.docstatus = doc.name, 0
@@ -724,9 +755,12 @@ def check_settings(settings):
     except rules.RuleError as error:
         frappe.throw(str(error))
     for doctype, entry in table.items():
-        if entry is None:   # carries no money: only the type is checked
+        if entry is None:   # carries no money: refused for a type with a Currency field anywhere
             if doctype not in rules.NOT_MONEY:
-                _business_meta(doctype)
+                header, children = _field_types(_business_meta(doctype))
+                if rules.judged_amount(header, children)[1]:
+                    frappe.throw(_('{0} carries amounts, so it cannot be marked as a type without money.')
+                                 .format(doctype))
             continue
         field, currency = entry
         if rules.AMOUNTS.get(doctype) == (field, currency):

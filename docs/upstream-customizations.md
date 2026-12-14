@@ -942,7 +942,7 @@ Made against: v16.60.2 (`2df0425`).
   `purchase_order` and `material_request` links), then doing what the Desk's amend does (`cancel_reason` and the
   workflow state cleared, `amendment_date` set to `frappe.utils.today()`, `amended_from` set; the Desk's client
   scripts do not run), `frappe.DuplicateEntryError` when the `-1` name is taken (`already_amended` when the earlier
-  amendment is then found, else `refused`), `frappe.db.get_value(..., for_update=True)`, `amended_from` naming the draft
+  amendment is then found, else `refused`), a plain `frappe.db.get_value` of `amended_from` (no index: a locking read would scan and lock the table), `amended_from` naming the draft
   `<name>-1` (Frappe's `_get_amended_name`), the workflow's first state set by `validate_workflow` on a draft without
   a state, `frappe.has_permission(doctype, 'amend', doc)` and `'create'`, `Document.add_comment`, and the Activity Log
   doctype's `reference_doctype` / `reference_name`. **Upgrade: re-check** on the test site: `approval_document` of a

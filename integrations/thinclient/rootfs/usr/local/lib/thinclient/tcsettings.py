@@ -130,6 +130,13 @@ PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings an
 START_PAGE = 'file://' + PAGES_DIR + '/start.html'
 TAILNET_RESERVED_PORTS = {41641}
 ENROL_PAGE = 'http://127.0.0.1:8769'          # P235: the enrolment page (thinclient-enrol serve; 8768 is P219's helper)
+# The first run after the start of the two timers whose interval the settings set in a drop-in. Their units in the
+# image say the same (a test compares them). A drop-in must state it again: an empty "OnUnitActiveSec=" clears every
+# trigger of the timer, OnBootSec= too (systemd.timer). Without it the support report never ran on a Universal Client
+# (14 December 2026), whose image carries the drop-in from the first second: the timer was left with only
+# "an hour after the last run", and there was no last run.
+REPORT_FIRST_SECONDS = 240     # thinclient-support-report.timer: the Wi-Fi, the vault and the node are up by then
+PRINTERS_FIRST_SECONDS = 90    # thinclient-printers.timer
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
@@ -716,13 +723,15 @@ def files(s, build=None):
         'etc/thinclient/kiosk.env': (kiosk_env(s), 'kiosk'),
         'etc/thinclient/printers.conf': (printers_conf(s), 'printers'),
         'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
-            (f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n", 'printers'),
+            (f"[Timer]\nOnUnitInactiveSec=\nOnBootSec={PRINTERS_FIRST_SECONDS}s\n"
+             f"OnUnitInactiveSec={s['printer_retry_seconds']}s\n", 'printers'),
         'etc/thinclient/tailnet.json': (json.dumps(
             {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port', 'signin_address',
                                           'signin_hosts')}, indent=2) + '\n', 'tailnet'),
         'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
         'etc/systemd/system/thinclient-support-report.timer.d/interval.conf':
-            (f"[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec={max(s['support']['report_minutes'], 1)}min\n", 'report'),
+            (f"[Timer]\nOnUnitActiveSec=\nOnBootSec={REPORT_FIRST_SECONDS}s\n"
+             f"OnUnitActiveSec={max(s['support']['report_minutes'], 1)}min\n", 'report'),
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
             {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],

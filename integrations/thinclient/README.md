@@ -97,7 +97,8 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
 - **Logs:** the journal is in memory (32 MB at most). `thinclient-report` writes one line about memory and the
   browser two minutes after start and every ten minutes (for the trial's memory measurements).
 - **Support report** (owner, 10 December 2026: the HP's Wi-Fi start note was on its stick, out of reach):
-  `thinclient-support-report send` (timer: four minutes after the start, then every `support.report_minutes`) sends
+  `thinclient-support-report send` (timer: four minutes after the start, then every `support.report_minutes`; the
+  settings' drop-in states both, as an empty `OnUnitActiveSec=` clears every trigger of the timer) sends
   one text file to the settings server, `PUT /thinclient/reports/<node name>/report.txt`, **through the sign-in gate
   only** (it connects to `tailnet.signin_address` and checks the certificate for the settings host's name). It holds
   the node's name, the system's slot and version, the uptime, `wifi-start.log`, a Bluetooth section (P205: the PC's

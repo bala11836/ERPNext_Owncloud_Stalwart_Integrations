@@ -131,6 +131,12 @@ SETTINGS = (
     Setting('face_approve_on_phone', 'no', 'yes_no', 'The project manager may approve a face capture on the key phone',
             'while no, a face capture can only be rejected (approvals happen only on the key phone): the server '
             'refuses every approval from any device, a computer included (approve_off); a rejection always works'),
+    # P243 (R18): HR records an exception's worked day from the key phone (attendance_exception.record_day).
+    # OWNER-AGENT: off by default and the owner's (owner, 1 December 2026: HR records attendance in its own Attendance
+    # screen; turning this on reverses that rule).
+    Setting('exception_record_day_on_phone', 'no', 'yes_no', 'HR may record an exception\'s worked day on the key phone',
+            'while no, attendance_exception_record_day is refused (record_day_off) and HR records the day in its '
+            'Attendance screen; the project manager links it in the review as before', owner_only=True),
     # BG-S9 (owner review, 11 December 2026): the wake-up to send (send_token.wake_job, every 15 minutes).
     Setting('send_wake_after_minutes', 30, 'number', 'Minutes a key phone may be silent before it is woken to send',
             'with a live send-only token; once per silence', 15, 240, phone=False),
@@ -224,6 +230,22 @@ SETTINGS = (
             'Sign out when the sign-in service no longer knows the app',
             'yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the '
             'app applies it'),
+    # P241 (#225 B71, 3c): phones join the private network (private_network/phone.py, `pn_join`). Built ahead of the
+    # owner's answers, so off. The control server's address and this server's private address are server details,
+    # in the site config (`cloud_private_network.phones`), not here.
+    # OWNER-AGENT: B71 - confirm the switch is the owner's only (owner_only=True here) and the moment it goes on.
+    Setting('private_network', 'no', 'yes_no', 'Phones connect through the company\'s private network',
+            'yes: the app on the key phone asks for a join key (pn_join) and sends its own requests through the private '
+            'network; also needs the phones\' values in the site config; no: exactly as before', owner_only=True),
+    # OWNER-AGENT: 3c - who may use the private network. Default: every person with the key phone's app.
+    Setting('private_network_roles', [], 'roles', 'Roles whose key phones may join the private network',
+            'empty: every person with the app on their key phone', phone=False),
+    # OWNER-AGENT: 3c - the join key's lifetime (our proposal: 10 minutes, single use; the app accepts up to 60).
+    Setting('private_network_key_minutes', 10, 'number', 'Minutes a phone\'s join key stays valid',
+            'single use; the phone joins at once', 1, 60, owner_only=True, phone=False),
+    Setting('private_network_joins_per_day', 6, 'number', 'Join keys a person may get in a day',
+            'a phone asks again only when the control server removed its node; more is refused (too_many_joins)',
+            1, 48, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -728,6 +750,10 @@ def for_phone(user):
     import frappe
     _, rules = _stored()
     from erpnext_drive_integrations.custom_hr import face_settings
-    return {'settings': phone_values(values(), face_settings.values(), frappe.get_roles(user), rules,
-                                     _existing_roles()),
-            'settings_version': settings_version()}
+    settings = phone_values(values(), face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
+    if settings.get('private_network') == 'yes':
+        # P241: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
+        from erpnext_drive_integrations.private_network import phone
+        if not phone.ready():
+            settings['private_network'] = 'no'
+    return {'settings': settings, 'settings_version': settings_version()}

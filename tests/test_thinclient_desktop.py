@@ -43,7 +43,10 @@ class Bundle(unittest.TestCase):
 
     def test_the_wait_and_the_default_line_come_from_the_signed_settings(self):
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
-        self.assertLess(cfg.index('load_env -f ($tcroot)/grubenv'), cfg.index('set timeout=$menu_seconds'))
+        self.assertLess(cfg.index('load_env -f ($tcroot)/grubenv'), cfg.index('set timeout=$menu_wait'))
+        # P249: menu_wait first; menu_seconds (written for menus from before P249) only without it
+        self.assertIn('if [ -n "$menu_wait" ]; then set timeout=$menu_wait\nelif [ -n "$menu_seconds" ]; then '
+                      'set timeout=$menu_seconds; fi', cfg)
         self.assertIn('menuentry "@NAME@" --id thinclient {', cfg)
         self.assertEqual(cfg.count('--id tc-other'), 2, 'only the first other system can be the default')
         self.assertIn('if [ "$menu_default" = other ]; then', cfg)
@@ -108,7 +111,9 @@ class Bundle(unittest.TestCase):
 
     def test_the_builder_checks_its_setting_and_ships_no_key(self):
         text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
-        self.assertIn('--menu-seconds: 1 to 30', text)
+        self.assertIn('--menu-seconds: 0 to 30', text)
+        self.assertIn("out='' version='' seconds=0 dest=''", text, 'P249: hidden by default')
+        self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', text, "P249: Windows' own line")
         self.assertIn('shimx64.efi.signed', text)
         self.assertIn('SHA256SUMS', text)
         self.assertNotIn('authkey', text, 'no key in a desktop bundle: the first join is approved by an administrator')
@@ -119,7 +124,7 @@ class Bundle(unittest.TestCase):
 
     def test_the_builder_refuses_a_bad_menu_time(self):
         with tempfile.TemporaryDirectory() as out:
-            for bad in ('0', '31', 'x'):
+            for bad in ('-1', '31', 'x'):
                 done = subprocess.run(['bash', str(MODULE / 'build_desktop.sh'), '--out', out, '--version', 'v1',
                                        '--menu-seconds', bad], capture_output=True, text=True)
                 self.assertNotEqual(done.returncode, 0, bad)

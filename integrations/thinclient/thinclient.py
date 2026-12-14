@@ -133,10 +133,11 @@ DEFAULTS = {
         # again and again, the other way each time. 'alternate' (left to right, right to left, ...) or 'once'.
         'repeat': 'alternate',
     },
-    # P218: the office desktop's boot menu (in the signed file; see tcsettings): how long it waits (1 to 30 seconds)
-    # and which line starts when nobody chooses ('thinclient', or 'other': the first other system found).
+    # P218: the office desktop's boot menu (in the signed file; see tcsettings): how long it waits (0 to 30 seconds;
+    # P249: 0, the default, keeps it hidden until Space is held) and which line starts when nobody chooses
+    # ('thinclient', or 'other': the first other system found).
     'boot_menu': {
-        'seconds': 5,
+        'seconds': 0,
         'default': 'thinclient',
     },
     'boot': {
@@ -151,6 +152,11 @@ DEFAULTS = {
     # P236: what this machine gives the personal profile (memory, its folder's size, ports, extension sources); who may
     # use it and when are the company's ERP settings.
     'personal': copy.deepcopy(tcsettings.DEFAULTS['personal']),
+    # P247: touchpads as on Windows (tap to click, natural scrolling); defaults and ranges in tcsettings.
+    'touchpad': copy.deepcopy(tcsettings.DEFAULTS['touchpad']),
+    # P251: the monitor goes off after screen_off_minutes without input (0 to 120; 0 = never), and the PC powers off
+    # after poweroff_minutes at the sign-in page with nobody signed in (0 to 1440; 0 = never). Defaults in tcsettings.
+    'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -183,7 +189,10 @@ TAILNET_RESERVED_PORTS = {41641}
 COMPOSITOR = 'sway'   # the kiosk's compositor (thinclient-kiosk.service; owner, 11 December 2026: sway replaces cage)
 HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 BLUETOOTH_PACKAGES = ['bluez']
-WIFI_PACKAGES = ['iwd', 'wireless-regdb']
+# P248 (owner, 14 December 2026): usb_modeswitch switches a USB Wi-Fi adapter out of its "driver CD" mode (a small disk
+# with its Windows driver; Realtek's is 0bda:1a2b, which the kernel's usb-storage ignores on purpose so usb_modeswitch
+# can switch it). Debian 13's usb-modeswitch-data has the rule; without the two packages such an adapter never shows.
+WIFI_PACKAGES = ['iwd', 'wireless-regdb', 'usb-modeswitch', 'usb-modeswitch-data']
 # The start-up image is built with the small network driver set (MODULES=netboot in its initramfs settings). A stick needs the drivers that make a USB disk
 # and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
 STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',
@@ -249,7 +258,8 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
+                   'touchpad', 'power'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -540,6 +550,8 @@ def operational(s):
         'boot_menu': dict(s['boot_menu']),
         'web': copy.deepcopy(s['web']),
         'personal': copy.deepcopy(s['personal']),
+        'touchpad': dict(s['touchpad']),
+        'power': dict(s['power']),
     }
 
 
@@ -666,9 +678,15 @@ def leave_out_defaults(out):
     # The same for the support report's interval (10 December 2026): only when it is not the default.
     if out['support'].get('report_minutes') == tcsettings.DEFAULTS['support']['report_minutes']:
         out['support'] = {k: v for k, v in out['support'].items() if k != 'report_minutes'}
-    # The desktop's boot menu (P218, 10 December 2026): only when it is not the default.
-    if out.get('boot_menu') == tcsettings.DEFAULTS['boot_menu']:
-        del out['boot_menu']
+    # The desktop's boot menu (P218, 10 December 2026): only the keys that are not at their defaults, and no group at
+    # all while both hold them. P249 (14 December 2026): the wait's default is 0, which images from before P249 refuse
+    # (their range is 1 to 30, and a refused value refuses the whole file); left out, they keep their own default.
+    if 'boot_menu' in out:
+        menu = {k: v for k, v in out['boot_menu'].items() if v != tcsettings.DEFAULTS['boot_menu'][k]}
+        if menu:
+            out['boot_menu'] = menu
+        else:
+            del out['boot_menu']
     # The Web app (P219, 10 December 2026): only the keys that are not at their defaults, and no group at all while
     # every key holds its default (no sites: the Web app is off), so images built before it still take the file.
     if 'web' in out:
@@ -684,6 +702,21 @@ def leave_out_defaults(out):
             out['personal'] = personal
         else:
             del out['personal']
+    # The touchpad (P247, 14 December 2026): the same, so images built before it still take the file.
+    if 'touchpad' in out:
+        touchpad = {k: v for k, v in out['touchpad'].items() if v != tcsettings.DEFAULTS['touchpad'][k]}
+        if touchpad:
+            out['touchpad'] = touchpad
+        else:
+            del out['touchpad']
+    # The monitor and power-off times (P251, 14 December 2026): the same, so images built before P251 still take the
+    # file while both hold their defaults.
+    if 'power' in out:
+        power = {k: v for k, v in out['power'].items() if v != tcsettings.DEFAULTS['power'][k]}
+        if power:
+            out['power'] = power
+        else:
+            del out['power']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

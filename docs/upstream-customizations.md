@@ -3093,6 +3093,13 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   policy `BlockExternalExtensions` (extensions placed by other programs are refused) with `ExtensionInstallAllowlist
   [that identity]`, and
   `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
+- **P252 (owner, 14 December 2026):** the extension also watches, with `webRequest` and a host permission for
+  `https://*/outpost.goauthentik.io/callback*` only, for a top-level load of the sign-in gateway's return address that
+  ends in 400 (authentik's proxy outpost after its pending cookie expired), and sends that tab to the Desk, at most
+  three times a minute per tab. Relies on Chromium firing `webRequest.onCompleted` with `statusCode` for a main-frame
+  load in an unpacked MV3 extension with that host permission, and on the outpost's address and status
+  (AUTHENTIK-20). **Silent** if either changes: the person sees "HTTP ERROR 400" again and uses Alt+Home.
+  Tests: `tests/test_thinclient_consent.py` (`SignInCallback`).
 - **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
   `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
   `tcsettings.chromium_flags` and `chromium_policy`.
@@ -3154,7 +3161,11 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   wildcard `$dev/EFI/*` in `for` loops, `probe --label`, `regexp --set`, `menuentry --id` with extra arguments reaching
   the entry as `$2` and `$3`, `chainloader` of another vendor's shim or grub with Secure Boot on (the shim's protocol
   checks it), and `load_env` reading our `menu_seconds` and `menu_default` from `TC_DATA/grubenv` (written by
-  `thinclient-stick menu`).
+  `thinclient-stick menu`; since P249 `menu_wait` too). P249 (owner, 14 December 2026): the hidden menu opens on Space,
+  which relies on GRUB 2.12's hidden wait (`timeout_style=hidden`) starting the line whose `--hotkey` a key is (here a
+  `submenu --hotkey " "`), on a submenu started by the wait getting a wait of 0 (it starts its own first line), on a
+  submenu seeing only exported variables, and on `function` bodies defining menu lines. The stick's BIOS menu
+  (`templates/stick-grub.cfg`, GRUB's `grub-pc-bin`) relies on the same.
 - **How:** `integrations/thinclient/templates/desktop-grub.cfg`; `rootfs/usr/local/sbin/thinclient-stick` (`menu`).
 - **Upgrade:** **re-check** at every move of `debian.snapshot`, on the desktop's virtual PC with Secure Boot on and a
   second system on the disk: the menu lists it and starts it. **Silent** if a wildcard or `regexp` stops working (the
@@ -3341,7 +3352,10 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `options`, `efi`) and `loader/loader.conf` (`timeout`, `default` with a glob, `editor no`, `auto-entries`,
   `auto-firmware`, `console-mode`); its order (entries with no tries left last, then by name, highest first) and its
   default (the first entry matching the glob); its boot counting by file name (`+LEFT-DONE`, renamed at each start
-  before the kernel runs); "auto-windows" for `\EFI\Microsoft\Boot\bootmgfw.efi` on the same EFI partition; the
+  before the kernel runs); ~~"auto-windows" for `\EFI\Microsoft\Boot\bootmgfw.efi` on the same EFI partition~~
+  (P249, 14 December 2026: `auto-entries no` and `auto-firmware no`, because `auto-entries` also adds "EFI Default
+  Loader"; Windows is our own `efi` entry `tc-ow-windows`, and systemd-boot leaves out an entry whose program is not
+  there); the
   XBOOTLDR partition (type `bc13c2ff-59e6-4262-a352-b275fd6f7172`, FAT, same disk) for a desktop's entries and kernels;
   the `.sdmagic` section and the `LoaderInfo` string to tell systemd-boot from grub; a key press at start showing a
   hidden menu (`timeout 0`). We do not run `bootctl` or `systemd-bless-boot`: `thinclient-stick` writes and renames the
@@ -3384,6 +3398,35 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   full download takes over).
 - **Retire:** none planned.
 - **Tests:** `tests/test_thinclient_delta.py`; the virtual-PC run is in the pull request.
+
+### THINCLIENT-16 USB Wi-Fi adapters rely on the kernel ignoring their "driver CD" mode and on usb-modeswitch-data's rule
+
+- **What and why (P248, owner, 14 December 2026: "yes", for the next update):** a TP-Link USB Wi-Fi and Bluetooth dongle
+  (Realtek 8821CU) showed no Wi-Fi on an old PC. Such adapters first show themselves as a small disk with their Windows
+  driver (Realtek: `0bda:1a2b`). We rely on:
+  - the kernel's usb-storage list ignoring `0bda:1a2b` (`US_FL_IGNORE_DEVICE`, "otherwise usb_modeswitch may fail to
+    switch the device into Wi-Fi mode"; in `drivers/usb/storage/unusual_devs.h` of the 6.12 stable branch at 6.12.121,
+    and in the published image's `modules.alias`: `usb:v0BDAp1A2B... usb_storage`);
+  - Debian 13's `usb-modeswitch` 2.6.1-4 and `usb-modeswitch-data` 20191128-7: the udev rule for `0bda:1a2b` in
+    `40-usb_modeswitch.rules` and its file `usb_modeswitch.d/0bda:1a2b` (`StandardEject=1`; its target IDs name a
+    D-Link DWA-171, `2001:331d`, so usb_modeswitch's own success check may log "no target" for other brands, although
+    the eject switches them: the adapter comes back with its own Wi-Fi ID, the TP-Link as `0bda:c820`);
+  - `rtw88_8821cu` taking `0bda:c820`'s Wi-Fi interface (`usb:v0BDApC820...icFFiscFFipFF`) with
+    `rtw88/rtw8821c_fw.bin` (both in the image since before).
+  `tcnet.DRIVER_CD` copies the Wi-Fi IDs of that rule file, so the pages and the support report can name an adapter
+  that stayed in its driver CD mode.
+- **How:** `integrations/thinclient/thinclient.py` (`WIFI_PACKAGES`), `rootfs/usr/local/lib/thinclient/tcnet.py`
+  (`DRIVER_CD`, `usb_wifi_without_driver`, `wireless_aliases`), `thinclient-wifi`, `thinclient-enrol`,
+  `thinclient-support-report`. No file of usb-modeswitch is changed.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes usb-modeswitch, usb-modeswitch-data or the
+  kernel: the rule for `0bda:1a2b` is still in `/usr/lib/udev/rules.d/40-usb_modeswitch.rules`, the kernel still
+  ignores it (`modules.alias`), and `DRIVER_CD` still matches the rule file's Wi-Fi entries. **Silent** if Debian drops
+  the rule (the adapter stays a disk: the Wi-Fi page and the support report then name `0bda:1a2b`, still in its driver
+  CD mode).
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_wifi.py` (`UsbWifi`), `tests/test_thinclient_enrol.py` (`NoNetwork`),
+  `tests/test_thinclient_report.py`; on real hardware, the owner's old PC with the TP-Link dongle (the pull request
+  says what was tried).
 
 ## Headscale (private network control server)
 

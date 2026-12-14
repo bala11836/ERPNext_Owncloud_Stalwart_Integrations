@@ -4,6 +4,113 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: touchpads behave as on Windows, tap and scroll direction in the signed settings (P247, 14 December 2026)
+
+- **Decision:** P247 (owner, 14 December 2026: yes). Every thin client's touchpad clicks on a tap, scrolls the
+  "natural" way with two fingers (as on Windows), treats a two-finger tap as a right click and is ignored while
+  typing. Two admin settings in the signed settings file: `touchpad.tap` (`true` by default) and `touchpad.scroll`
+  (`natural` by default, or `traditional`). Ignoring the touchpad while typing and the two-finger right click are
+  fixed. Mice are never set.
+- **Why:** on the Lenovo, a tap did not click and scrolling felt reversed, because libinput's defaults (no tap to
+  click, traditional scrolling) were never set: sway leaves them as they are and our configuration set the keyboard
+  only.
+- **How:** sway's `input type:touchpad ...` commands, sent with `swaymsg` by a small tool (`tctouchpad`) at every sway
+  start and again by `thinclient-settings` as soon as a new signed file changes them, so a change takes effect without
+  restarting the kiosk (which would end the person's session). Defaults and checks are in `tcsettings.py`, used by the
+  build profile, the signing tool and the thin client alike. The group is left out of the signed file while it holds
+  its defaults; images with P222 leave an unknown group out, images older than P222 refuse a file that carries it.
+- **Where:** [thin clients](guides/thin-clients.md), section 4 "Touchpads behave as on Windows";
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['touchpad']`, `touchpad_errors`,
+  `touchpad_commands`), `rootfs/usr/local/lib/thinclient/tctouchpad`, `rootfs/usr/share/thinclient/sway/config`,
+  `rootfs/usr/local/sbin/thinclient-settings` (`RESTART['touchpad']`), the module README's settings table; tests
+  `tests/test_thinclient_touchpad.py`.
+
+### Thin clients: USB Wi-Fi adapters switched out of their "driver CD" mode, and "No network" said plainly at enrolment (P248, 14 December 2026)
+
+- **Decision:** P248 (owner, 14 December 2026: yes, for the next update).
+  - **Every image with Wi-Fi has `usb-modeswitch` and `usb-modeswitch-data`** (Debian 13's 2.6.1-4 and 20191128-7, in
+    `WIFI_PACKAGES`). Their udev rule switches a USB Wi-Fi adapter out of its "driver CD" mode (Realtek's `0bda:1a2b`)
+    with the standard eject; the adapter then comes back as its Wi-Fi self and its driver takes it.
+  - **The Wi-Fi page names a USB Wi-Fi adapter without a working driver** by its USB ID: "A USB Wi-Fi adapter was found
+    but has no working driver: 0bda:1a2b (still in its driver CD mode)". It counts as an adapter, so the page shows
+    instead of nothing. Found by `tcnet.py`: an adapter still at a driver CD ID of Debian's rule file, or an interface
+    that a Wi-Fi driver of this kernel is made for (`modules.alias`) but that no driver took. The start note
+    (`wifi-start.log`) and a new "Wi-Fi adapters" section of the support report name it too.
+  - **The enrolment page checks for a network before it asks the company's server.** Without one: "No network. Connect
+    a network cable, or choose a Wi-Fi network", with a "Choose a Wi-Fi network" button to the Wi-Fi page when the PC has
+    a Wi-Fi card it can use; with an adapter without a working driver, its USB ID; without a Wi-Fi card, "This PC has no
+    Wi-Fi card". New refusal `no-network`; `unreachable` ("The server could not be reached ... (URLError)") is kept for a
+    server that does not answer while the PC has a network.
+- **Why:** an old office PC (Core 2, BIOS) with a TP-Link Wi-Fi and Bluetooth dongle (Realtek 8821CU, `0bda:c820` on
+  Windows) showed no Wi-Fi page on the Universal Client, and the enrolment page said "The server could not be reached.
+  Check the network and the address. (URLError)". The image had the driver (`rtw88_8821cu`) and its firmware, but no
+  usb_modeswitch. The kernel's usb-storage ignores `0bda:1a2b` on purpose ("otherwise usb_modeswitch may fail to switch
+  the device into Wi-Fi mode"; in 6.12.121, the published image's kernel), so without usb_modeswitch such an adapter
+  stays a disk with no driver, no Wi-Fi card appears, and the pages had nothing to say. Debian 13's
+  usb-modeswitch-data has the rule for `0bda:1a2b` (read 14 December 2026; its file names a D-Link DWA-171 as the
+  target, which only affects usb_modeswitch's own success log). That the owner's dongle enumerates as `0bda:1a2b` on
+  Linux is likely but not yet seen on that PC: the support report's new section will show it.
+- **No extra kernel quirk:** none is needed. The kernel already lets go of the device (it ignores it), and
+  usb_modeswitch talks to it directly.
+- **Choosing a tool:** nothing we run switches the mode. usb-modeswitch is GPL-2.0-or-later (its dispatcher
+  BSD-2-Clause), in Debian main, small (with jimtcl for the dispatcher). Advisories (OSV `Debian:13`, the Debian
+  security tracker), 14 December 2026: none open for usb-modeswitch, usb-modeswitch-data or jimtcl. Alternative on
+  record: our own udev rule that overrides the kernel's usb-storage quirk and ejects the disk, set aside (it undoes the
+  kernel's own choice and needs our own list of IDs).
+- **Not covered:** an adapter for which this system has no driver at all cannot be told from any other USB device; the
+  page then says the PC has no Wi-Fi card, and the support report's USB lines are the way to find it.
+- **Follow-up, 14 December 2026 (the owner's real-dongle test of 20261214-701852f: the page said "No networks found"
+  until "Look again", the adapter came up about 12 s after the page's service started, and the padlock was an empty
+  box):** the Wi-Fi page scans again by itself on an empty list (4 times, 3 s apart) before "No networks found"; waits
+  up to 60 s for a USB adapter still being switched, a driver still starting or iwd not ready (`WAIT_REASONS`), before
+  it names the reason; the end of the start wait looks 5 s longer for an adapter re-appearing after its switch; and the
+  padlock is an inline SVG (DejaVu and Liberation have no U+1F512). Fixed timings in one place in `thinclient-wifi`, not
+  admin settings: they cover how long a card takes to come up, not an operational choice.
+- **Where:** `integrations/thinclient/thinclient.py` (`WIFI_PACKAGES`), `rootfs/usr/local/lib/thinclient/tcnet.py`,
+  `rootfs/usr/local/sbin/thinclient-wifi` (`usb-no-driver`, `adapters`), `thinclient-enrol` (`network`, `GET /network`,
+  `no-network`), `tcenrol.py` (`REFUSALS`), `thinclient-support-report` (`wifi_adapters`); register THINCLIENT-16; open
+  source list (USB_ModeSwitch); tests `tests/test_thinclient_wifi.py` (`UsbWifi`), `tests/test_thinclient_enrol.py`
+  (`NoNetwork`), `tests/test_thinclient_report.py`; guide `docs/guides/thin-clients.md` (section 4 and section 8), SOP
+  `docs/sop/thin-client-enrolment.md` (step 4, "When it goes wrong"). AI-assisted by Claude Code.
+
+### P227 follow-up, 14 December 2026: a stick's own serial counts on a stick PC short of IDs (changes P227 (b) for stick PCs with fewer than two IDs; owner, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "ok, build this in the image coming up"):** on a PC started from a stick that
+  has fewer than two of the IDs that tell it apart (product UUID, board serial, internal disk serial, wired card
+  address), the USB serial number (iSerial) of the stick it started from counts as one, labelled `stick_serial`, with
+  the same placeholder rules (all zeros or a generic text do not count). It is added only when the PC would otherwise
+  be weak, so the fingerprint and vault of a PC that is not weak are unchanged. Not on desktops (installed on the
+  PC's own disk) and not on PCs with a TPM 2.0 (the seal does not use the IDs).
+- **Why:** such a PC was weak: no vault and an approval at every start. With the stick's serial its vault opens only in
+  that PC with that stick; a copy written to another stick has another serial and asks for approval.
+- **Moving over:** a PC that was weak (no vault) makes a vault bound to the new set at its next start. A vault an older
+  version bound without the serial does not open with the new set: during the trial it is kept untouched and the node
+  stays in memory (giving the trial up would stop the new version from ever taking), it is wiped once the new version
+  is marked good, and the next start binds a new vault (one approval).
+- **Changes:** P227 (b) (12 December 2026) for stick PCs with fewer than two IDs; desktops and PCs with a TPM 2.0 are
+  as before.
+- **Where:** `thinclient-tailnet` (`STICK_ID`, `stick_serial`, `fingerprint`, `weak_ids`, `open_vault`); guide
+  `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11), module README; tests
+  `tests/test_thinclient_tailnet.py` (a white-box PC with placeholder SMBIOS, no internal disk, an onboard card and a
+  stick with a serial). AI-assisted by Claude Code.
+
+### P227 follow-up, 14 December 2026: a weak PC's vault is wiped only after the new version is marked good; the report names the IDs found
+
+- **Decision (owner, 14 December 2026, for the next image):** a weak PC's vault (made by an older version, which still
+  counted the CPU) is wiped only once the new version is marked good (`thinclient-stick good`), or at a start that is
+  not a trial. While the new version is on trial the vault is neither opened nor touched and the PC runs as weak, its
+  node in memory. A start that cannot tell whether it is a trial wipes nothing. The start log and the support report
+  name the hardware IDs found, by label only, for example `hardware IDs found: cpu, nic_mac (weak: fewer than two of
+  product_uuid, board_serial, disk_serial, nic_mac)`; values are never printed.
+- **Why:** P227 (12 December 2026) wiped such a vault at the first start of the new version, even on trial. If the
+  trial then fell back, the old version found no vault and needed an approval too: two approvals for one update that
+  did not stay. Naming the IDs found tells the administrator at once why a PC is weak, without exposing its IDs.
+- **Replaces:** "a vault such a PC already had is wiped" at its next start (P227, 12 December 2026).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`on_trial`, `cmd_weak_wipe`,
+  `ids_line`, `note_ids`), `thinclient-stick` (`trial`, `trial_kind`, `good`), `thinclient-support-report`
+  (`hardware_ids`); guide `docs/guides/thin-clients.md` (P227), SOP `docs/sop/thin-client-image.md` (step 11); tests
+  `tests/test_thinclient_tailnet.py`, `tests/test_thinclient_seal.py`, `tests/test_thinclient_report.py`.
+
 ### Stalwart 1.2.4 and Grafana 13.3.3: security upgrades without waiting (P254, 14 December 2026)
 
 - **Decision (owner, 14 December 2026: "no waiting"):** the mail server moves from Stalwart 1.2.3 to `v1.2.4` and
@@ -8635,7 +8742,8 @@ check themselves in keep their existing workflows.
     unallocated room after its last partition (`sgdisk -e`, then `sgdisk -n` with exact sectors); with no room it logs
     "install drive skipped" and goes on. Nothing here can change how a stick starts. Images before P218 ignore the new
     entry; a desktop does not fetch it.
-  - **The stick's install mode:** the stick's menu is hidden (a one-second wait; Shift or Esc shows it). It offers
+  - **The stick's install mode:** the stick's menu is hidden (a one-second wait; Shift or Esc shows it; since P249,
+    14 December 2026, Space too). It offers
     "Install on this PC" and "Remove from this PC" after the thin client, never as the default. They start the good
     slot's signed system with `tc_mode=install|remove` and `systemd.unit=thinclient-install.target`: only the basic
     system and `thinclient-install` run on the text screen; the vault, the private network, the support screen and
@@ -8665,9 +8773,11 @@ check themselves in keep their existing workflows.
     for Windows Boot Manager and other loaders (`shimx64.efi`, else `grubx64.efi`, else `systemd-bootx64.efi` in
     `\EFI\<name>\`), leaving out our own boot files, the fallback `\EFI\BOOT` copy and a stick's partitions. Debian's
     Microsoft-signed shim and grub stay the loader. The wait and the default line are new signed settings,
-    `boot_menu.seconds` (5, 1 to 30) and `boot_menu.default` (`thinclient` or `other`), written by the thin client into
+    ~~`boot_menu.seconds` (5, 1 to 30)~~ and `boot_menu.default` (`thinclient` or `other`), written by the thin client into
     its `grubenv`; while an update's trial is pending the thin client stays the default. Left out of the signed file at
-    their defaults, so older images still take the file.
+    their defaults, so older images still take the file. **Replaced on 14 December 2026 by P249** (the menu shown for 5
+    seconds at each start, tried in the virtual PC on 11 December 2026): `boot_menu.seconds` is 0 to 30 with 0, hidden
+    until Space is held, as its default; see "Space opens the menu on every PC" below.
   - **One download:** `desktop_in_container.sh` is removed; `build_stick.sh` runs `build_desktop.sh` itself and prints
     the bundle's fingerprint for the release record. `build_desktop.sh` stays as the internal step.
 - **Why:** one thing to build, publish, carry and keep current; any stick at hand sets up a PC, with or without a system
@@ -9604,8 +9714,9 @@ check themselves in keep their existing workflows.
   The camera itself is Chromium's (`getUserMedia` on the enrolment page, allowed by policy for that page only), so no
   video code is added. Not checked: zxing-cpp on real USB cameras and real sheets (tried with a generated QR code in the
   virtual PC). `qrencode` and `segno` (writers only) were looked at and not taken: no release in the last three months.
-- **Known limits:** a weak PC enrols at every start; a slot not verified (a stick written before P221 that never
-  fetched its list) does not migrate and asks to enrol once; the boot menu says "Universal Client", not the company's
+- **Known limits:** a weak PC enrols at every start; ~~a slot not verified (a stick written before P221 that never
+  fetched its list) does not migrate and asks to enrol once~~ (replaced 14 December 2026: "Universal Client: migration
+  from a system without a signed list", below); the boot menu says "Universal Client", not the company's
   name; the QR camera path is untested on real cameras.
 - **The enrolment page's port (single update, 13 December 2026):** 127.0.0.1:8769, its own. It was first on 8768,
   the Web app helper's port (P219), which always runs: the two raced for the port, and allowing the page's origin
@@ -9736,6 +9847,133 @@ check themselves in keep their existing workflows.
   `qemu_stick_test.sh`, `integrations/headscale/settings-nginx.conf`; tests `tests/test_thinclient_stick_xz.py`,
   `tests/test_headscale_module.py`; guide `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`
   (1, "Download a stick image and write a stick"). AI-assisted by Claude Code.
+
+### Universal Client: migration from a system without a signed list, and the enrolment page's address (P235, 14 December 2026)
+
+- **Why (14 December 2026):** the owner's two thin clients ran the 12 December single-shot image (real settings, no
+  signed list in its slot). After the update to the Universal Client (20261213-88445c3, then 20261214-701852f) the
+  desktop showed "Set up this Universal Client" instead of taking its company. Root cause: migration took the earlier
+  system only when `tc-verify-slot` answered `verified`; a slot without a signed list answers `unverified` (exit 10),
+  so the company was not taken. Reproduced on the test VM with the real single-shot stick's slot A and main's code (the
+  page shown, as a stick and as a desktop) and with this fix (migrated, the same settings server and key). Two more
+  faults made it worse: the new version was marked good 90 seconds after the kiosk started, on the enrolment page, so
+  the PC would not go back to the version before; and the ERP's address typed on the page was followed through its
+  redirect to the sign-in page and refused as "an enrolment this device cannot read (not JSON)".
+- **Decision (proposed in the pull request; the owner decides):**
+  - **The earlier system is taken when this PC's own start would start it:** `verified` on a release stick or a desktop
+    installed from one; `verified` or `unverified` on any other stick or desktop; `refused` never. *Replaces* "only
+    `verified`" (13 December 2026). Not weaker: such a PC already starts that unverified system as its good slot, with
+    its vault open. The answer is kept with the enrolment (`checked`) and shown in `thinclient-enrol status` and the
+    support report, which now also carries the enrolment services' log.
+  - **A trial whose earlier system's company was not taken is not marked good while the enrolment page is shown**; it
+    goes back to the version before after its two starts, unless someone enrols it, which marks it good at once. A PC
+    with no company to take (new stick, weak PC, Universal to Universal) is marked good as before.
+  - **The page fetches the bundle without following redirects**; a redirect or a web page in its place is refused as
+    `not-settings-server`, with a plain text that names the settings server. When the earlier system's company was not
+    taken, the page fills in that system's settings server.
+- **Alternatives set aside:** a built-in list of known images without a signed list (their SHA-256): narrower, but
+  only for images we list, and a release for every image we forget; a signed list published for the single-shot
+  version so that slot could fetch it (it was never a published release, and its list would have to be made now);
+  following the redirect and guessing the settings host from the ERP's (no reliable mapping).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-enrol` (`migrate`, `release_device`,
+  `TAKEN_CHECKS`, `fetch`, `hint`, `after_enrolment`), `rootfs/usr/local/lib/thinclient/tcenrol.py` (`REFUSALS`,
+  `store`, `install`), `rootfs/usr/local/sbin/thinclient-stick` (`good`), `thinclient-support-report`; tests
+  `tests/test_thinclient_enrol.py`, `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` (section 8),
+  SOP `docs/sop/thin-client-enrolment.md` (C, "When it goes wrong"); the module README. AI-assisted by Claude Code.
+
+### Thin client: Space opens the menu on every PC, the installed menu is hidden, no extra systemd-boot lines (P249, 14 December 2026)
+
+- **Owner (14 December 2026):** "yes", for the next update, to: Space opens the boot menu on every PC; the installed
+  (office desktop) menu hidden by default; systemd-boot's "EFI Default Loader" and "Reboot Into Firmware Interface"
+  lines removed while Windows stays listed.
+- **Replaces:** the installed menu shown for 5 seconds at each start (P218, entry of 10 December 2026, tried in the
+  virtual PC on 11 December 2026: `boot_menu.seconds` 5, 1 to 30), and on BIOS PCs Shift or Esc as the only keys.
+- **Decision:**
+  - **Space on every PC.** systemd-boot (UEFI) already showed its hidden menu on any key. GRUB (an old BIOS PC's stick,
+    a desktop that stayed on GRUB) shows its hidden menu only on Esc, F4 or Shift; any other key starts the line whose
+    hotkey it is. So GRUB's first line, the default, is now a submenu with Space as its hotkey that holds the whole
+    menu: started by the wait, GRUB gives it a wait of 0 and it starts its own first line, the thin client, with no
+    message; Space opens it; Shift and Esc still show the top menu, which has the same lines (its first opens the
+    submenu). A submenu sees only exported variables, so the menu exports what its lines read. `sleep --interruptible`
+    and `keystatus` were set aside: both see only Esc, F4 and the Shift, Ctrl and Alt keys.
+  - **The installed menu is hidden by default.** `boot_menu.seconds` is 0 to 30 and its default is 0; the build's
+    `--menu-seconds` too. At 0 systemd-boot waits 0 seconds and GRUB a hidden second (as the stick); 1 to 30 show the
+    menu as before. The default line stays the thin client.
+  - **Older images still take the signed file.** Images before P249 check `boot_menu.seconds` from 1 to 30, and one
+    value out of range refuses the whole file. The signing tool now leaves each `boot_menu` key out of the file while
+    it holds its default (only the non-default keys are written; older images fill the rest from their own
+    defaults), so 0 never reaches them and they keep their 5 seconds until they are updated. The desktop's `grubenv`
+    gets `menu_wait` (0 to 30, read by the new GRUB menu) and `menu_seconds` written as at least 1, for a GRUB menu
+    from before P249 still kept as a boot-file set's way back: it reads only `menu_seconds` and at 0 would start at
+    once with no key that shows it.
+  - **No "EFI Default Loader", no "Reboot Into Firmware Interface".** `loader.conf` says `auto-entries no` and
+    `auto-firmware no`. systemd-boot 257 (Debian 13) has no switch for its Windows line alone: `auto-entries` turns
+    Windows, the EFI shell and the fallback copy (`\EFI\BOOT\BOOTX64.EFI`, on a desktop Windows' own copy) on or off
+    together. So Windows is our own line, `tc-ow-windows` ("Windows", `efi /EFI/Microsoft/Boot/bootmgfw.efi`, the
+    Boot Manager systemd-boot's own line started, without BitLocker's reboot path, which was off). The thin client
+    writes it with the other systems' lines when the EFI partition holds Windows Boot Manager; the installers write
+    it from the bundle (`efi/esp-entries/`), so a PC shows it before the thin client's first start; systemd-boot
+    leaves out a line whose program is not there. With `boot_menu.default` `other` systemd-boot's default is `tc-o*`,
+    our other systems' lines, Windows first (it was `auto-windows`).
+- **Costs and limits:** a GRUB desktop now waits a hidden second at each start. On GRUB, Shift or Esc show a top menu
+  whose first line opens the submenu: one more Enter for the thin client from there. Windows' line is titled
+  "Windows", not the name in Windows' boot data that systemd-boot read. A desktop's menu shows its new defaults only
+  after its first start of a P249 version (the update's boot files and settings).
+- **Where:** `integrations/thinclient/templates/stick-grub.cfg`, `templates/desktop-grub.cfg`,
+  `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `rootfs/usr/local/sbin/thinclient-stick` (`menu_settings`,
+  `menu_state`, `sd_conf`), `rootfs/usr/local/lib/thinclient/tcsettings.py`, `thinclient.py`, `build_desktop.sh`,
+  `build_stick.sh`, `windows/install-thinclient.ps1`, `linux/install-thinclient.sh`; tests
+  `tests/test_thinclient_install.py`, `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_desktop.py`; guide
+  `docs/guides/thin-clients.md`, the module README, SOPs `docs/sop/thin-client-image.md` and
+  `docs/sop/thin-client-erase-and-install.md`. AI-assisted by Claude Code.
+
+### Thin client: two leftovers of the 14 December release, the stick build and `status` (P250, 14 December 2026)
+
+- **Owner (14 December 2026):** "yes", for the next update.
+- **Decision:**
+  - **A release stick carries exactly what the signed list names.** `build_stick.sh --signed-list` writes
+    `install.tar` and `boot.tar` again; it now compares them, and the three system files, with the list
+    (`stick_manifest.py --check`: the version, size and SHA-256 of each; the list must name `install.tar` and
+    `boot.tar`, and the piece index when it names one) and stops before anything is written to the stick when one
+    differs ("SIGNED LIST MISMATCH: ..."). The release of 14 December 2026 checked this with a separate script.
+  - **`thinclient-stick status` never stops with a traceback.** It stopped when TC_EFI could not be mounted read-only:
+    a partition mounted already (an update or a menu refresh writing to it at that moment) cannot be mounted a second
+    time with other read-only flags. A read-only look now uses the partition where it is mounted already, and a boot
+    state that still cannot be read is one line ("boot state: not read (TC_EFI: ...)") while the rest is printed.
+- **Where:** `integrations/thinclient/stick_manifest.py`, `build_stick.sh`, `rootfs/usr/local/sbin/thinclient-stick`
+  (`status`, `mounted`, `mount_point`); tests `tests/test_thinclient_install.py`; guide `docs/guides/thin-clients.md`
+  (the code table), SOP `docs/sop/thin-client-image.md` (the release's stick image). AI-assisted by Claude Code.
+
+### Thin client: the monitor goes off, and the PC powers off at the sign-in page, when nobody uses it — P251 (owner, 14 December 2026)
+
+- **Owner (14 December 2026):** "let the thinclient switchoff the monitor and also power down if the wait is longer";
+  for the next image.
+- **Decision:**
+  - **Two signed settings** (`tcsettings.DEFAULTS['power']`, the one place for the defaults; ranges checked by
+    `tcsettings.check`, the build profile check and `sign_settings.py`): `power.screen_off_minutes`, default 10, 0 to
+    120, and `power.poweroff_minutes`, default 60, 0 to 1440; 0 = never. Minutes with no key, mouse or touchpad input.
+    Both stay out of the signed file at their defaults, so images built before P251 take the file; images since P222
+    leave out a group they do not know.
+  - **Monitor off on the sign-in page and in a session alike** (DPMS, sway's `output * power off`). Any input turns it on
+    at once (swayidle's resume hook runs `swaymsg "output * power on"` first) and the page or session carries on.
+  - **Power-off at the sign-in page only** (`systemctl poweroff`): never while a Work or Personal session is open in
+    the session log (P236), never after the Desk reported in until its sign-out or the next kiosk start (a signed-in
+    Desk whose session ticket failed still counts), never while an update, an install or a new stick is being written.
+    The last 60 seconds show "This PC turns off in 60 s — move the mouse to keep it on" over the page; input cancels
+    it. When anything is in doubt (the session service does not answer), the PC stays on.
+  - **Live:** a new signed file applies within seconds; the kiosk is not restarted.
+- **Why this way:** the idle time already reaches `thinclient-profile-ctl` through swayidle (P219, P236), and that
+  service already knows who is signed in, so one small root service (`thinclient-power`) asks it and acts; no second
+  idle counter and no logind idle action (which could not tell the sign-in page from a session, and needs a restart of
+  logind to change).
+- **Alternatives:** logind's `IdleAction=poweroff` with swayidle's idle hint (set aside: no sign-in check, no notice,
+  no live change); a separate swayidle per setting restarted on each change (set aside: the root service applies a
+  change without restarting anything in the kiosk).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`,
+  `tcpower-bar`, `tcsettings.py`, `thinclient-profile-ctl` (`presence`), `thinclient-web-helper`, the sway configuration,
+  `thinclient-power.service`, `customize.sh`, `thinclient.py`; tests `tests/test_thinclient_power.py`,
+  `tests/test_thinclient_personal.py`, `tests/test_thinclient_sway.py`; guide `docs/guides/thin-clients.md` (section 9).
+  AI-assisted by Claude Code.
 
 ### Phone-key signatures off on production until the app that signs ships (P217, the owner's exception, 14 December 2026)
 

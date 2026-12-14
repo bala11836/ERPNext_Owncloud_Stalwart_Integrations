@@ -6,13 +6,15 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             minute after the kiosk is up)
   thinclient-stick update   fetch a newer system from the update address, check it, write it into the idle slot and
                             make it the next start's trial (grub falls back to the good slot after two failed tries)
-  thinclient-stick status   print the slot we are running and grub's state
+  thinclient-stick status   print the slot we are running and grub's state (P250: a boot state that cannot be read
+                            is reported as such, the rest is still printed)
   thinclient-stick install  (a stick) bring the TC_INSTALL drive up to the good slot's version (P218): its install
                             bundle (install.tar, kept in the slot with the update) and the slot's system files; on a
                             stick made before P218, first add TC_INSTALL as partition 6 when there is room after the
                             last partition (else it is logged and skipped: such a stick is rewritten once)
   thinclient-stick menu     (a desktop) write the boot menu's wait and default line from the signed settings
-                            (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218)
+                            (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218;
+                            P249: a wait of 0, the default, keeps the menu hidden until Space, Shift or Esc is held)
   thinclient-stick boot     (a stick or a desktop) take the good slot's boot files (shim, grub, the menu) when they
                             are newer: the menu is tried at the next starts and falls back by itself; shim and grub
                             only when this PC's firmware would start them (P222)
@@ -20,6 +22,8 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             "update" and "boot" do it themselves)
   thinclient-stick giveup   (thinclient-tailnet, P224) the vault does not open for a trial: give the trial up and
                             restart into the good start instead of making a new vault
+  thinclient-stick trial    (thinclient-tailnet, P227 follow-up) exit 0 when this start is a trial (a new version, or
+                            new boot files, not yet marked good), 1 when it is not, 3 when it cannot tell
 
 The stick's boot partition keeps grub's small state file (EFI/debian/grubenv): slot (good), trial (a slot just
 written), tries (starts left), version_a, version_b. Nothing secret is on the stick.
@@ -103,7 +107,8 @@ INSTALL_MAX = 64 * 1024 * 1024       # the install bundle without its system fil
 BASIC_DATA = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 MENU_CONF = os.environ.get('THINCLIENT_MENU_CONF', '/etc/thinclient/boot-menu.json')
-MENU_DEFAULTS = {'seconds': 5, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu']
+MENU_DEFAULTS = {'seconds': 0, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu'] (P249: 0, hidden)
+MENU_SECONDS = (0, 30)                                     # as tcsettings.LIMITS['menu_seconds']
 LIST_NAMES = ('latest.json', 'latest.json.sig')   # P221: the signed list kept in each slot
 RELEASE_MARK = 'release-stick'   # P221 (owner, 12 December 2026): a slot without a signed list is refused on such a stick
 PARTIAL = '.download.json'   # P225: in the idle slot, what a broken-off update was fetching (version and checksums)
@@ -113,6 +118,12 @@ DOWNLOAD_PAUSE = float(os.environ.get('THINCLIENT_DOWNLOAD_PAUSE', '30'))   # se
 FETCHED = 'update-fetched.json'   # P240: in the slot an update wrote: how its files were fetched (support report)
 CHUNKS_KEPT = '.chunks'          # P240: in the idle slot while an update runs: the new image's piece index
 VERIFY = os.environ.get('THINCLIENT_VERIFY', '/run/thinclient-verify')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+# P235 fix (14 December 2026): a Universal Client trial that did not get its company back from the system it updated
+# from (thinclient-enrol leaves both signs) is not marked good while the enrolment page is shown: it goes back to that
+# system after its two starts, unless someone enrols it first (enrolling asks for the good mark again).
+ENROL_NEEDED = os.path.join(RUN, 'enrol-needed')
+NOT_MIGRATED = os.path.join(RUN, 'earlier-company-not-taken')
 MEDIUM = os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium')   # live-boot's mount of the running slot (a stick)
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
 
@@ -164,6 +175,20 @@ def write_state(path, state):
         os.fsync(handle.fileno())
 
 
+def mount_point(device, mounts='/proc/self/mounts'):
+    """Where a partition is mounted already ('' when it is not): the first line of the mount table for its device."""
+    want = os.path.realpath(device)
+    try:
+        with open(mounts, encoding='utf-8', errors='replace') as handle:
+            for line in handle:
+                fields = line.split()
+                if len(fields) >= 2 and fields[0].startswith('/dev/') and os.path.realpath(fields[0]) == want:
+                    return fields[1].replace('\\040', ' ')
+    except OSError:
+        pass
+    return ''
+
+
 @contextlib.contextmanager
 def mounted(label, rw=True):
     if label == 'TC_DATA':
@@ -176,6 +201,14 @@ def mounted(label, rw=True):
         device = f'/dev/disk/by-label/{label}'
     if not os.path.exists(device):
         raise RuntimeError(f'the stick partition {label} is not there')
+    if not rw:
+        # P250: a partition that is mounted already (an update or a menu refresh writing to it at this moment) cannot be
+        # mounted a second time read-only (the kernel refuses another mount of it with other read-only flags): read it
+        # where it is. "thinclient-stick status" stopped with a traceback there.
+        where = mount_point(device)
+        if where:
+            yield where
+            return
     with tempfile.TemporaryDirectory() as folder:
         opts = ('rw' if rw else 'ro') + ',nosuid,nodev,noexec'
         subprocess.run(['mount', '-o', opts, device, folder], check=True, capture_output=True)
@@ -228,6 +261,11 @@ def good():
         return 0   # not started from a stick
     with mounted(state_label()) as efi:
         state = read_state(state_path(efi))
+        if state.get('trial') == slot and os.path.exists(ENROL_NEEDED) and os.path.exists(NOT_MIGRATED):
+            print(f'slot {slot} is on trial and did not get its company back from the version before (the enrolment '
+                  'page is shown): not marked good. It is marked good once enrolled; else the PC goes back to the '
+                  'version before after its tries', file=sys.stderr)
+            return 0
         if state.get('slot') != slot or state.get('trial'):
             state.update(slot=slot, trial='', tries='0')
             write_state(state_path(efi), state)
@@ -263,6 +301,11 @@ def good():
         seal_refresh()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tcseal.SealError) as exc:
         print(f'vault seal not brought up to date: {exc}', file=sys.stderr)
+    if os.path.exists(WEAK_KEPT):   # P227 follow-up: a weak PC kept its old vault for the trial; now it is good
+        try:
+            subprocess.run([TAILNET, 'weak-wipe'], timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:   # never stops the good mark; the next start wipes it
+            print(f'the weak PC\'s old vault not wiped yet: {exc}', file=sys.stderr)
     return 0
 
 
@@ -836,16 +879,27 @@ def menu_settings():
             conf = json.load(handle)
     except (OSError, ValueError):
         return dict(MENU_DEFAULTS)
+    if not isinstance(conf, dict):
+        return dict(MENU_DEFAULTS)
     seconds, default = conf.get('seconds'), conf.get('default')
-    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 1 <= seconds <= 30:
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not MENU_SECONDS[0] <= seconds <= MENU_SECONDS[1]:
         seconds = MENU_DEFAULTS['seconds']
     if default not in ('thinclient', 'other'):
         default = MENU_DEFAULTS['default']
     return {'seconds': seconds, 'default': default}
 
 
+def menu_state(wanted):
+    """grubenv's menu keys for the signed boot_menu. menu_wait (P249) is the wait the menu reads, 0 to 30 (0: hidden
+    until Space, Shift or Esc is held). menu_seconds stays for a menu from before P249 (still the menu of a boot-file
+    set kept as the way back): it reads only menu_seconds and would start at once at 0, with no key that shows it, so
+    it gets 1 second there."""
+    return {'menu_wait': str(wanted['seconds']), 'menu_seconds': str(max(1, wanted['seconds'])),
+            'menu_default': wanted['default']}
+
+
 def menu():
-    """Write menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
+    """Write menu_wait, menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
     if not desktop() or not my_slot():
         return 0
     wanted = menu_settings()
@@ -853,7 +907,7 @@ def menu():
         path = state_path(data)
         state = read_state(path)
         new = dict(state)
-        new.update(menu_seconds=str(wanted['seconds']), menu_default=wanted['default'])
+        new.update(menu_state(wanted))
         if new != state:
             new.setdefault('slot', my_slot())
             write_state(path, new)
@@ -1542,6 +1596,9 @@ VAULT_FILE = 'vault.img'
 
 
 VAULT_OPEN = os.path.join(os.environ.get('THINCLIENT_RUN', '/run/thinclient'), 'vault-lock')   # thinclient-tailnet
+# P227 follow-up: thinclient-tailnet notes that a weak PC kept its old vault untouched because this start is a trial
+WEAK_KEPT = os.path.join(os.environ.get('THINCLIENT_RUN', '/run/thinclient'), 'weak-vault-kept')
+TAILNET = os.environ.get('THINCLIENT_TAILNET', '/usr/local/sbin/thinclient-tailnet')
 
 
 def vault_target():
@@ -1604,6 +1661,31 @@ def seal():
     return 0
 
 
+def trial_kind(state, slot):
+    """'slot' when this start is a new version on trial, 'boot' when it came from new boot files on trial, else ''."""
+    if state.get('trial') == slot:
+        return 'slot'
+    if cmdline_value('tc_boot') == 'next' and state.get('boot_trial'):
+        return 'boot'
+    return ''
+
+
+def trial():
+    """thinclient-stick trial (P227 follow-up, 14 December 2026, called by thinclient-tailnet): is this start a trial,
+    not yet marked good? Exit 0 when it is, 1 when it is not (or not started from a slot), 3 when the state cannot be
+    read. Changes nothing. A weak PC keeps its old vault untouched during a trial, so a fallback needs no approval."""
+    slot = my_slot()
+    if not slot:
+        return 1
+    try:
+        with mounted(state_label(), rw=False) as folder:
+            state = read_state(state_path(folder))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f'the start state could not be read: {exc}', file=sys.stderr)
+        return 3
+    return 0 if trial_kind(state, slot) else 1
+
+
 def giveup():
     """thinclient-stick giveup (P224, called by thinclient-tailnet): this start is a trial and the vault does not open
     for it. The trial is given up as a failed one (the version or boot files stay recorded, so they are not tried
@@ -1614,10 +1696,11 @@ def giveup():
         return 1
     with mounted(state_label()) as folder:
         state = read_state(state_path(folder))
-        if state.get('trial') == slot:
+        kind = trial_kind(state, slot)
+        if kind == 'slot':
             state.update(trial='', tries='0')
             what = f'version {state.get("version_" + slot.lower(), "?")} in slot {slot}'
-        elif cmdline_value('tc_boot') == 'next' and state.get('boot_trial'):
+        elif kind == 'boot':
             what = f'boot files {state["boot_trial"]}'
             state.update(boot_trial='', boot_tries='0')
         else:
@@ -1894,7 +1977,7 @@ def sd_conf(state, kind):
     wanted = menu_settings()
     default = tcsdboot.DEFAULT
     if wanted['default'] == 'other' and not state.get('trial') and not state.get('boot_trial'):
-        default = 'auto-windows'
+        default = tcsdboot.OTHER_DEFAULT   # P249: our own lines (Windows first); systemd-boot's own lines are off
     return tcsdboot.loader_conf(wanted['seconds'], default)
 
 
@@ -2022,6 +2105,14 @@ def sd_good():
         sd_sync()
 
 
+def why(error):
+    """One line for a failure: a mount's own message rather than the command line."""
+    if isinstance(error, subprocess.CalledProcessError):
+        text = error.stderr.decode('utf-8', 'replace') if isinstance(error.stderr, bytes) else (error.stderr or '')
+        return (text.strip().splitlines() or [f'exit {error.returncode}'])[-1]
+    return str(error) or type(error).__name__
+
+
 def fetched_line(slot):
     """P240: how the running slot's update was fetched (update-fetched.json), for the support report."""
     try:
@@ -2042,8 +2133,11 @@ def status():
     print('not started from a stick or a desktop slot' if not slot else
           f"running {'desktop' if desktop() else 'stick'} slot {slot}")
     if slot:
-        with mounted(state_label(), rw=False) as efi:
-            print(read_state(state_path(efi)))
+        try:
+            with mounted(state_label(), rw=False) as efi:
+                print(read_state(state_path(efi)))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:   # P250: never a traceback
+            print(f'boot state: not read ({state_label()}: {why(error)})')
         print(f"started by {loader_running() or 'a menu from before P223'}")
         check = verify_result()
         print('image check at start: ' + (f"{check.get('result', '')} ({check.get('seconds', '?')} s)" if check
@@ -2054,7 +2148,7 @@ def status():
 
 def main(argv):
     commands = {'good': good, 'update': update, 'status': status, 'install': install, 'menu': menu, 'boot': boot,
-                'seal': seal, 'giveup': giveup}
+                'seal': seal, 'giveup': giveup, 'trial': trial}
     if len(argv) == 2 and argv[1] in commands:
         return commands[argv[1]]()
     print(__doc__.split('\n\n')[0], file=sys.stderr)

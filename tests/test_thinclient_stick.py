@@ -72,6 +72,34 @@ class Stick(unittest.TestCase):
         state = self.mod.read_state(str(self.state))
         self.assertEqual((state['slot'], state['trial'], state['tries']), ('A', '', '0'))
 
+    def test_a_trial_without_its_company_back_is_not_marked_good_until_enrolled(self):
+        """P235 fix (14 December 2026): a Universal Client trial whose earlier system's company was not taken shows the
+        enrolment page; marked good there, the PC would stay on that page at every start with no way back."""
+        run = self.root / 'run'
+        run.mkdir()
+        self.mod.ENROL_NEEDED, self.mod.NOT_MIGRATED = str(run / 'enrol-needed'), str(run / 'earlier-company-not-taken')
+        (run / 'enrol-needed').write_text('')
+        (run / 'earlier-company-not-taken').write_text('unverified no signed list in this slot\n')
+        self.mod.write_state(str(self.state), {'slot': 'B', 'trial': 'A', 'tries': '1'})
+        self.mod.good()
+        state = self.mod.read_state(str(self.state))
+        self.assertEqual((state['slot'], state['trial'], state['tries']), ('B', 'A', '1'), 'the trial keeps counting')
+        (run / 'enrol-needed').unlink()   # enrolled on the page
+        self.mod.good()
+        state = self.mod.read_state(str(self.state))
+        self.assertEqual((state['slot'], state['trial']), ('A', ''))
+
+    def test_a_device_with_no_company_to_take_is_marked_good_as_before(self):
+        """A new stick, a weak PC (no vault) or an update from one Universal Client to the next: no company to take,
+        so the enrolment page does not hold the good mark (else such a PC could never update)."""
+        run = self.root / 'run'
+        run.mkdir()
+        self.mod.ENROL_NEEDED, self.mod.NOT_MIGRATED = str(run / 'enrol-needed'), str(run / 'earlier-company-not-taken')
+        (run / 'enrol-needed').write_text('')
+        self.mod.write_state(str(self.state), {'slot': 'B', 'trial': 'A', 'tries': '1'})
+        self.mod.good()
+        self.assertEqual(self.mod.read_state(str(self.state))['slot'], 'A')
+
     def test_a_signed_update_goes_into_the_idle_slot_as_a_trial(self):
         conf = self.serve()
         with mock.patch.object(self.mod, 'verify_manifest', return_value=True):

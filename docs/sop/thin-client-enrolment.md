@@ -46,6 +46,10 @@ changes. A person checks the code once and keeps the sheet, because no code can 
 
 4. Start the PC from the stick (or set it up as usual: install, P218; erase and install, P233). The start screen shows
    the Unformat logo. Without a cable, choose the Wi-Fi network first.
+   - If the enrolment page says **"No network"** (P248): plug in a network cable, or press **"Choose a Wi-Fi
+     network"** and choose one; the Wi-Fi page comes back to the enrolment page. If it says "A USB Wi-Fi adapter was
+     found but has no working driver: <USB ID>", use a cable and send the USB ID to the administrator (the support
+     report has it too). If it says "This PC has no Wi-Fi card", use a cable or a USB Wi-Fi adapter.
 5. The screen "Set up this Universal Client" opens. Type the **server address** and the **enrolment code** from the
    sheet and press "Set up"; or, with a USB camera plugged in, hold the sheet's QR code in front of it.
 6. The page says "This PC now belongs to <company>. Getting its settings...". The company's logo appears and then the
@@ -54,9 +58,11 @@ changes. A person checks the code once and keeps the sheet, because no code can 
 
 ### C. A PC that updated from an image built for its company
 
-8. Nothing to do. After the update the PC starts as before; its support report says `enrolled: ... (migrated)`
-   (`thinclient-enrol status`). If it shows the enrolment page instead, follow B with the company's code and report it
-   (the earlier system did not pass its check).
+8. Nothing to do. After the update the PC starts as before; its support report says `enrolled: ... (migrated, earlier
+   system verified ...)` or `(migrated, earlier system unverified ...)` (`thinclient-enrol status`). If it shows the
+   enrolment page instead, follow B with the company's code and the **settings server's** address from the sheet (not
+   the ERP's address), and report it (the earlier system did not pass its check). The PC stays the same
+   private-network node: no new approval. If nobody enrols it, it goes back to the version before after two starts.
 
 ## Checks
 
@@ -80,10 +86,12 @@ The page names the reason; the guide's section 8 lists each with what to do. In 
 | "has a typing mistake" / "has 24 letters and digits" | Type the code again from the sheet. Nothing was fetched. |
 | "could not be reached" | Check the cable or Wi-Fi and the address. |
 | "has no enrolment for thin clients" | The address is wrong, or step 2 was not done. |
+| "is not the company's settings server" | The address is the ERP's (or another site's). Type the settings server's address from the sheet, or scan the QR code. |
 | "does not belong to this server's company" | The code and the address are of different companies. Use one sheet. |
 | "not signed by the company's key" or "logo does not match" | Stop. Tell the company's administrator: the published bundle was changed or signed with another key. Repeat A. |
 | "already belongs to a company" | The PC is enrolled. To move it, erase it (P233) and enrol it again. |
 | "nowhere to keep its enrolment" | Send the support report; the PC's vault could not be opened. |
+| "No network" (P248) | Plug in a cable, or press "Choose a Wi-Fi network". An adapter "has no working driver: <USB ID>": use a cable and send the USB ID to the administrator. Nothing was fetched. |
 
 ## Private companion
 

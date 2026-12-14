@@ -179,6 +179,24 @@ class OutboxStoreTest {
         assertTrue(store().told.isEmpty())
     }
 
+    /** A3 (TR7, C58): a kept team request is asked about first (`request_status`), then sent again unchanged under its ID. */
+    @Test
+    fun c58_aKeptTeamRequestIsAskedAboutThenSentUnderTheSameId() {
+        val id = "c58-request-0000000000000000000000"
+        val args = mapOf("payload" to "{\"site\":\"S1\",\"supervisor\":\"lead-b@example.com\",\"employee\":\"EMP-1\",\"remarks\":\"\",\"request_id\":\"$id\"}")
+        assertTrue(store().keep(Pending(id, com.example.erp.core.TeamRequests.REQUEST, args, "Team request: Worker One", "team|EMP-1", "S1\nlead-b\nEMP-1\n", "a@example.com", T0, tried = true)))
+        val server = Server(
+            Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
+            com.example.erp.core.TeamRequests.REQUEST to Reply.Answer(200, fields = mapOf("requests" to "[]")),
+        )
+        flush(store(), server)
+        assertEquals(listOf(Requests.STATUS, com.example.erp.core.TeamRequests.REQUEST), server.calls.map { it.first })
+        assertEquals("asked about its own ID", id, server.calls[0].second["request_id"])
+        assertEquals("sent unchanged, the same ID inside", args, server.calls[1].second)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
     /** b56 (core `Spread` S10): a "slow down" keeps the item; while the server's wait runs nothing is sent at all. */
     @Test
     fun b56_slowDownKeepsItAndAHeldCallIsNotSent() {

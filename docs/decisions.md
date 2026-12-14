@@ -4,6 +4,161 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Stalwart 1.2.4 and Grafana 13.3.3: security upgrades without waiting (P254, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "no waiting"):** the mail server moves from Stalwart 1.2.3 to `v1.2.4` and
+  Grafana from 13.3.2 to 13.3.3, both pinned by digest, test site first and production the same day.
+- **Why:** Stalwart GHSA-6rmc-9q5j-vxj3 and GHSA-xw2w-jwmw-v6g9 (high, unauthenticated: crafted inbound DMARC and
+  TLS reports exhaust memory or stall SMTP), fixed only in 1.2.4. Grafana CVE-2026-88965 (high, only with sign-up
+  on; ours is off) and CVE-2026-111006 (medium, only with plugin URLs preinstalled; ours are off), fixed in 13.3.3.
+- **Known and left open (not a release blocker: medium and low only):**
+  - Stalwart: GHSA-qwhw-69fg-jr4w, GHSA-whgm-9wf9-v2hh, GHSA-j8q8-7gp2-3fvx, GHSA-38gc-j5wg-226f (medium) and
+    GHSA-9p88-m4rm-chmq, GHSA-595p-p23g-vmww (low) affect 1.2.3 and 1.2.4 alike and are fixed only in 1.3.0
+    (released 14 December). 1.3.0 is a separate step: it removes the directory setting `trustedProvider`, which our
+    set-up sends, adds booking and poll permissions that must be checked against the User role (MAIL-6), and breaks
+    RSVP links in invitations already sent.
+  - Grafana: CVE-2026-89048 (medium, Jaeger data source, no fix yet in 13.2 and later) does not apply: we provision
+    only Prometheus and Loki.
+- **Checked:** release notes (Stalwart 1.2.4: a role-permission step for the Administrator role only, the same route
+  as P163; WebUI 2.2.0, branding, alert channels and the removed calendar templates are not used by us); licences
+  (Stalwart's AGPL-3.0-only text unchanged, its commercial alternative moved to SELv3, which we do not use; Grafana's
+  AGPL-3.0 unchanged); provenance of the Stalwart image (`gh attestation verify`: `ci.yml` at tag `v1.2.4`); same
+  image variant as before (the plain tags).
+- **Where:** `deployment/stacks/mail.compose.json`, `integrations/monitoring/observability/compose.yml`,
+  `deployment/upstream-watch.json`, `erpnext_drive_integrations/portal/components.json`; register MAIL-1, MAIL-6,
+  MONITORING-1. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`, `docs/guides/operations-monitoring-and-alerts.md`; no new manual
+  step: the permission step is the release's own.
+
+### Drive files on the phone: a large file in parts (P244, #225 need 11, 13 December 2026)
+
+- **Decision (P244; the MD's need 11 on #225: everything works fully in the phone app; for the owner's review):** a file of
+  a project's Drive space that is too large to fetch whole (`max_file_mb`), or any file over a weak signal, reaches
+  the phone in parts. The existing `file_links.api.fetch` takes two more arguments, `start` (a byte offset) and
+  `version` (the `version` of `details`), and then answers one part of `part_mb` (shorter at the end) with
+  `X-Part-Start`, `X-Part-SHA256`, `X-File-Size`, `X-File-Version` and `X-File-Checksum` (Drive's own checksums of
+  the whole file). Without `start` it answers the whole file as before. `details` also answers `part_bytes` and
+  `too_large_for_parts`.
+- **Kept as the whole-file download:** every part checks the person's own site folders again (the photo store's
+  rule), the feature switch and the sign-in; the answer is always a download with `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff`; Drive's address and token are in no answer. Drive is asked for exactly that
+  range of that version (`Range`, `If-Match`), so a file changed between parts is refused (`file_changed`) and the
+  app starts again; an answer from Drive that is not exactly the part is never passed on (DRIVE-7e).
+- **New settings (agent defaults, admin, in File Link Settings):** `part_file_mb` 1000 (1 to 10000; only one part
+  passes through the server at a time, so it may be above `max_file_mb`), `part_mb` 4 (1 to 32; about a minute at
+  0.5 Mbit/s), `parts_per_person_hour` 600 (10 to 10000; 2.4 GB a person an hour). Opening a file in parts (a part
+  at `start` 0, or the first part of a file version this hour) also counts against `fetches_per_person_hour`, as a
+  whole fetch does, so a small file in one part never goes around that limit; a resumed download does not count
+  again (second review, 13 December 2026).
+- **Access Log:** the first opening of a file version by a person in an hour, whole or in parts, is written in
+  Frappe's Access Log (deferred insert, as P232); a log that cannot be written fails the call, and the opening is
+  marked only after the row is written, so the next try writes it. Before this the
+  whole-file `fetch` wrote no Access Log.
+- **OWNER-AGENT (safest defaults built, the owner may change them):** the three numbers; one Access Log row per person,
+  file version and hour rather than one per part; a part argument on `fetch` rather than an HTTP `Range` header (an
+  argument is named in the call's contract and plain to test); a PDF preview of office files for the phone (R28) is
+  left for later and not built; `file_links/api.py` is not in the mobile contract's modules (as before), so the
+  fingerprint does not change.
+- **Alternatives:** a new call beside `fetch` (two calls with the same rules); Drive's own ranged download with the
+  app's token (project spaces are not the person's in Drive); a whole-file SHA-256 per part (the server would read
+  the whole file for every part).
+- **Where:** guide `docs/guides/files-and-links.md` ("A large file in parts", the rules, the settings);
+  `erpnext_drive_integrations/file_links/` (`api.fetch`, `inside.fetch_part`, `inside._opened`,
+  `inside_rules.part_args`, `part_end`, `drive_files.part`, `rules.SETTINGS`), File Link Settings, the module
+  README; `docs/upstream-customizations.md` DRIVE-7e; tests `tests/test_chat_files.py` (`InParts`,
+  `DriveAndChatAtTheWire`). AI-assisted by Claude Code.
+
+### Leave from the phone, and paging for one's own check-ins and the team sheet (P237 with P145, #225, 13 December 2026)
+
+Numbered P237 in this pull request; the owner renumbers it if taken.
+
+- **Decision (the developer's server needs 1 to 3 on #225, S-A; ready-made for the owner's agent):**
+  - **Leave:** three calls, `leave_apply`, `leave_cancel` and `my_leave`, on Frappe HR's own Leave Application as the
+    signed-in person (P145's choice: Frappe HR's document under the person's own permissions). They add only what the
+    standard document calls cannot give the phone: the employee is always the caller's own active Employee record,
+    another person's request is refused (`not_yours`) whatever roles the caller holds, a resend never makes two
+    (`request_log.once`, P157; no extra field on Leave Application; the request's content leaves out `made_at` and `clock_offset_s`, so the same request sent at once and again later as a late save is a repeat, not a mismatch), a request kept without signal is a late save
+    (`late_save.stamp`, as `self_correct`), and the admin's `leave_apply` setting is enforced on the server
+    (`leave_apply_off`). A leave approver sent must be one of the person's approvers on record (P174's
+    `approvers_on_record`, never the person; `leave_approver_invalid`); none sent, the Employee's own when it is on record, else none (Frappe HR decides). The request ID's
+    row names the leave it made (`request_log.once` takes the reference as a function of the answer). A name that does
+    not exist and another person's get the same `not_yours`. Withdrawing discards an Open draft (Frappe HR's own way; its `on_discard` sets `Cancelled`; writing `status`
+    would do nothing for an ordinary employee, it is at permission level 1), never deletes; with no approver sent,
+    Frappe HR's own default (the department's first approver when the Employee names none) when it is on record;
+    Frappe HR's own refusals answer `leave_refused` with its sentence and a permission refusal `not_allowed`; `modified` guards against
+    a change meanwhile (`leave_changed`).
+  - **Safest defaults where the owner decides (marked `OWNER-AGENT` in the code):** the person does not cancel an
+    approved or submitted leave (`leave_decided`; the leave approver or HR does, with Frappe HR's Cancel and the key
+    phone); the Desk stays looser on the leave approver (Frappe HR's own check only); asking and withdrawing need no key phone and are not among the send-only token's calls (the open app
+    sends them), as on the web, where a leave request is made on any signed-in device.
+  - **Paging:** `my_attendance` takes `month` (`YYYY-MM`, that month's check-ins, at most 500); `team` uses its
+    `offset` (500 workers a page, ordered by name, then Employee ID, so pages never overlap) and answers `offset` and
+    `next_offset`. Both additive: without the new argument the answer is as before.
+- **Why:** the MD's rule for the app (13 December 2026): nothing may need the web because of a missing call or a size
+  limit. Leave was the one daily HR job the app could not do; check-ins older than the newest 100 and workers past 500
+  could not be reached.
+- **Where:** `custom_hr/leave.py`, `custom_hr/api.py` (`leave_apply`, `leave_cancel`, `my_leave`, `my_attendance`,
+  `team`), `custom_hr/API.md` ("The person's own leave", `my_attendance`, `team`), the custom_hr README,
+  `docs/guides/phone-app.md`, register entry HRMS-8; tests in `tests/test_custom_hr_leave.py`; the contract
+  fingerprint renewed. AI-assisted by Claude Code.
+- **Owner, 14 December 2026 (#359):** "Approvers on the computer screens: yes, people pick only their approvers on
+  record on the computer screens too; a separate item later, does not hold this PR." So the Desk's looser approver
+  choice above is temporary: the same rule comes to the computer screens as its own item.
+- **To check on the test ERP:** an Employee with no approver or HR role withdraws an Open request (`discard` with
+  level-0 write only) and it shows `Cancelled`; Frappe HR v16's `on_discard` sets `Cancelled` (else the call answers
+  `leave_refused`); a withdrawal racing the approver's submit is refused (the record is read locked); with no approver
+  sent, a person whose approvers are on the department gets the department's first.
+
+### Attendance exceptions on the phone: the rejected capture's photo, HR's worked day behind an owner switch (P243, batch S-D, #225, 13 December 2026)
+
+- **Decision (needs 4 and 5 of our post on #225; the phone app's gap list R17, R18):**
+  - **The photo of a rejected face capture** whose attendance exception is open is streamed by a new GET call
+    `attendance_exception_photo`, built exactly like `face_queue_photo` (S10) and the sign-up photo (P229, P232): on
+    the key phone only (`phone_only`), only to someone who may review that exception (`may_review`: for a rejection the
+    site's project manager, never the people it is about), only while the exception is not closed and the capture is
+    rejected (`not_allowed`), `no_photo` once the capture's copy is gone (the face queue's retention), `no-store`,
+    `nosniff`, inline, never a file address; counted under the face queue's admin setting `queue_photo_per_hour`
+    (Frappe counts this call apart); every view in the Access Log through Frappe's deferred insert (`make_access_log`
+    as the viewer, in the request, as P232): a failure to queue it means no photo; a view can be missing if the server
+    or Redis's cache stops before the flush. A rejected entry's photo stays with `entry_photo`. It has no
+    `face_approve_on_phone` gate: with that setting at no, a project manager does not see a waiting capture's photo
+    but does once it is rejected and has an exception; the reviewer is the same and every view is logged.
+  - **HR records the worked day from the phone** with `attendance_exception_record_day`, a signed decision
+    (`approve`, key phone, `revision`, `request_id`, reason, Activity Log): a new HR Attendance (Present or Half Day)
+    inserted and submitted as the signed-in person, so Frappe HR's own permissions and Attendance rules and our
+    `guards.validate_attendance` (the site's HR Exec or the HR Head while the rejection's exception is open, never a
+    project manager or the people it is about) decide; or a record HR already made, linked. The link follows the
+    review's rules (`checked_correction`), only a submitted Attendance; the exception's state stays for the project
+    manager's review. The exception is re-read under its lock and the employee is locked before the insert, with a
+    locking check for an Attendance of that day that is not cancelled (`attendance_exists`, with its name, so the app
+    can offer to link it), as the approval path does. `attendance_exception_detail` answers `can_record_day`.
+    A rejected face capture's exception is refused: its worker is only the server's suggestion, and no field records
+    that HR confirmed it (OWNER-AGENT: how a confirmed worker is recorded is the owner's).
+  - **Behind an owner-only switch, off:** the owner decided on 1 December 2026 that HR records the day in its own
+    Attendance screen and nothing in the exception code creates attendance. So the new call works only while the
+    owner-only setting `exception_record_day_on_phone` (Phone App Settings, yes or no, **no** by default) is yes; while no
+    it is refused `record_day_off` and everything is as before. OWNER-AGENT: turning it on, the statuses allowed
+    (Present, Half Day) and linking only submitted records are the owner's.
+  - **Not built: closing team entries still "Returned" from before 1 December** (need 6, R9). The entry has no
+    closed or expired state (Draft, Submitted, Returned, Approved, Pending Verification, Verified, Rejected), and the
+    owner's code keeps a returned entry correctable on purpose (`domain.may_correct`: "one returned before is still
+    corrected here, so nothing old breaks"). Setting them to Rejected would be a decision nobody made (and a
+    rejection opens an exception); deleting loses evidence. OWNER-AGENT: the owner chooses (a) leave them (the app
+    shows them as closed by HR), (b) a patch that sets them Rejected with a remark and no exception, or (c) a new
+    state.
+- **The owner's answer (14 December 2026, "yes, go to all, as recommended"):** the switch is merged **off**
+  (`exception_record_day_on_phone` no by default, owner-only); the 1 December rule stands until the owner switches it
+  on. A rejected face capture's exception stays refused (`not_allowed`) until the owner decides how "worker confirmed
+  by HR" is recorded. Number P243.
+- **Why:** everything in the phone app (MD's rule); the photo is the evidence a reviewer needs and is already kept
+  for the retention days; recording the day by HR's own Attendance rules as the signed-in person adds no new right,
+  and the switch keeps the owner's 1 December decision in force until the owner changes it.
+- **Where:** [field attendance](guides/field-attendance.md) (exceptions); [device and presence](guides/device-and-presence.md)
+  (signed decisions); the SOP [attendance exception review](sop/attendance-exception-review.md); `erpnext_drive_integrations/custom_hr/attendance_exception.py` (`capture_photo`, `record_day`,
+  `may_record_day`), `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype, API.md and the
+  module README; tests `tests/test_custom_hr_exception.py`, `tests/test_presence_gates.py`,
+  `tests/test_custom_hr_app_settings.py`. AI-assisted by Claude Code.
+
 ### Phones join the private network with a single-use key from a narrow key service; built ahead, merged off (P241, #225, 14 December 2026)
 
 - **Decision (owner, 14 December 2026, on #360: "yes, go to all, as recommended"):** the server side the phone app's

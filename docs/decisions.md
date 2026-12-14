@@ -9532,4 +9532,5 @@ check themselves in keep their existing workflows.
     time with other read-only flags. A read-only look now uses the partition where it is mounted already, and a boot
     state that still cannot be read is one line ("boot state: not read (TC_EFI: ...)") while the rest is printed.
 - **Where:** `integrations/thinclient/stick_manifest.py`, `build_stick.sh`, `rootfs/usr/local/sbin/thinclient-stick`
-  (`status`, `mounted`, `mount_point`); tests `tests/test_thinclient_install.py`. AI-assisted by Claude Code.
+  (`status`, `mounted`, `mount_point`); tests `tests/test_thinclient_install.py`; guide `docs/guides/thin-clients.md`
+  (the code table), SOP `docs/sop/thin-client-image.md` (the release's stick image). AI-assisted by Claude Code.

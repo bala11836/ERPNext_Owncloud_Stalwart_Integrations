@@ -117,7 +117,9 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    - **The stick image of the release** (P225; owner, 12 December 2026: keep each release's stick image downloadable,
      "project sites has flaky internet. make the download resumable"). With every thin-client release the stick image
      is built again from the released version, with the signed list just published (`stick_in_container.sh
-     --signed-list`, so a new stick's first slot starts "verified"), and kept in two places:
+     --signed-list`, so a new stick's first slot starts "verified"; since P250 the build stops with "SIGNED LIST
+     MISMATCH: ..." when install.tar, boot.tar or a system file is not the file the list names: then build the stick
+     from the released version's own folder, never sign a new list to make it pass), and kept in two places:
      - **compressed** (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"):
        the release stick is 6.7 GB raw but about 1.5 GB of data, so the build (a stick made with `--signed-list`, or
        with `--xz`) also writes `stick.img.xz` (`stick_xz.py compress`: multi-threaded xz in 64 MiB blocks, at most a

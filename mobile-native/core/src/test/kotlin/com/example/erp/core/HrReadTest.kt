@@ -193,6 +193,12 @@ class HrReadTest {
         assertEquals("1,50,000.00 (currency not sent)", HrRead.money(BigDecimal("150000"), " \u200B "))
         assertEquals("₹1,50,000.00", HrRead.money(BigDecimal("150000"), "inr"))
         assertEquals("USD 1,50,000.00", HrRead.money(BigDecimal("150000"), "USD"))
+        // Negative, and more than two decimals: every one kept, never rounded.
+        assertEquals("-₹1,250.50", HrRead.money(BigDecimal("-1250.5"), "INR"))
+        assertEquals("USD -3.10", HrRead.money(BigDecimal("-3.1"), "USD"))
+        assertEquals("₹100.125", HrRead.money(BigDecimal("100.125"), "INR"))
+        assertEquals("KWD 12.1255", HrRead.money(BigDecimal("12.1255"), "KWD"))
+        assertEquals("-500.125 (currency not sent)", HrRead.money(BigDecimal("-500.125"), null))
         // A double from the JSON reader is taken by its written form, never by its binary value.
         assertEquals(0, BigDecimal("0.1").compareTo(HrRead.decimal(0.1)))
         assertEquals(0, BigDecimal("12500000").compareTo(HrRead.decimal(1.25E7)))

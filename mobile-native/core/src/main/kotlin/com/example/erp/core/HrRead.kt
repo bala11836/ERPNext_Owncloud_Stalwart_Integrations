@@ -46,8 +46,9 @@ import java.time.YearMonth
  * | P2  | pay and bank details | each of my Employee records; empty fields are "not | a record without `employee`, a CTC that is no number: |
  * |     |                      | set"                                               | unreadable                                            |
  * | P3  | masking              | 8 characters or more: only the last 4 shown        | 7 or fewer: nothing of it shown; spaces ignored       |
- * | P4  | money                | INR or no currency: ₹1,50,000.00; another currency | an amount is never shown as floating point            |
- * |     |                      | its code before the Indian grouping                |                                                       |
+ * | P4  | money                | INR: ₹1,50,000.00; another currency its code before| an amount is never shown as floating point; no        |
+ * |     |                      | the Indian grouping (Money.shown, at least 2       | currency (or only hidden characters): the figure and  |
+ * |     |                      | decimals, every one sent)                          | "(currency not sent)", never ₹                        |
  */
 
 /** Why a part of a page cannot be shown. Each has its one sentence; a missing part is never shown as empty or zero. */
@@ -273,9 +274,10 @@ object HrRead {
      */
     fun money(amount: BigDecimal, currency: String?): String {
         // A number read from JSON has lost its written decimals: at least two, every one it still has.
-        val figure = Money.indian(amount, maxOf(2, amount.scale().coerceIn(0, Money.MOST_DECIMALS)))
-        val code = currency?.let(Inbox::short)?.trim()?.uppercase(java.util.Locale.ROOT)?.ifEmpty { null } ?: return "$figure (${ApprovalDocument.NO_CURRENCY})"
-        return if (code == "INR") "₹$figure".replace("₹-", "-₹") else "$code $figure"
+        val exact = amount.setScale(maxOf(2, amount.scale())) // only ever more decimals: never rounds
+        val code = currency?.let(Inbox::short)?.trim()?.ifEmpty { null }
+            ?: return "${Money.indian(exact, exact.scale().coerceAtMost(Money.MOST_DECIMALS))} (${ApprovalDocument.NO_CURRENCY})"
+        return Money.shown(exact, code)
     }
 
     /** M2: the months to look at: those with check-ins and this month, newest first. */

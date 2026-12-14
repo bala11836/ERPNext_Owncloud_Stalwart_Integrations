@@ -217,6 +217,13 @@
     "source_kind": "file"
   },
   {
+    "stack": "editor",
+    "service": "onlyoffice",
+    "path": "editor_onlyoffice_3",
+    "target": "/var/www/onlyoffice/documentserver/sdkjs-plugins/visiblecells",
+    "source_kind": "directory"
+  },
+  {
     "stack": "website",
     "service": "web",
     "path": "website_web_0",

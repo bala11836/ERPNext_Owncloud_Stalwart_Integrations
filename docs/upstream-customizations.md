@@ -2351,6 +2351,36 @@ on the pinned image 26 November 2026).
 - **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.
 - **Upstream:** reported on ONLYOFFICE/DocumentServer#3954 (comment, 3 December 2026).
 
+### OFFICE-9 Our plugin "Visible cells": Alt+; and paste into visible rows (P253, re-check every upgrade)
+
+- **What and why:** with an AutoFilter on, ONLYOFFICE's paste writes into the hidden rows too, and it has no "select
+  visible cells only" (Excel's Alt+;). Checked on 10.0.0 build 169 (14 December 2026): copy, Delete, Ctrl+D and the
+  fill handle already skip rows hidden by a filter; paste does not, neither into one cell nor into a selection of
+  several areas (it repeats the block at each area). The plugin adds Alt+; (select the visible cells of the selection),
+  and, on such a selection, Ctrl+V and Ctrl+D that write only into visible rows, each as one undo step; the same three
+  actions are in the cell menu. Guide: [visible cells](guides/visible-cells.md).
+- **How:** our own plugin, `integrations/onlyoffice/plugins/visiblecells`, mounted read-only as the editor's plugin
+  folder `sdkjs-plugins/visiblecells` (mount `editor_onlyoffice_3`); ONLYOFFICE lists every folder there in its
+  `/plugins.json`, and the plugin starts with every spreadsheet (type `background`). Nothing of ONLYOFFICE's own is
+  changed.
+- **Relies on (re-check at every upgrade):**
+  - the Office API calls `GetSelection`, `GetAreas`, `GetUsedRange`, `GetRange("5:5").GetHidden()`,
+    `GetRangeByNumber`, `SetValue`, `Clear`, `GetFormula` (documented);
+  - **not documented:** the API reads a selection of several areas but has no call that makes one. The plugin
+    gives the first range the others as its `areas` and calls `Select()`, finding the editor's own range objects by
+    their type, not by a minified name. **Silent** if it goes: Alt+; then does nothing (the plugin reports
+    "unsupported" in the console);
+  - **not documented, keyboard only:** installed on the document server, the plugin shares the editor's origin and
+    listens for Alt+;, Ctrl+V and Ctrl+D in the editor's window, and for `asc_onEditCell` so it stays out of the way
+    while a cell is typed in. **Silent** if it goes: the shortcut stops, the cell-menu items still work.
+- **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
+  Delete, undo, copy to another sheet). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
+  skips hidden rows of its own.
+- **Tests:** `tests/test_onlyoffice_visiblecells.py` (its logic in `tests/onlyoffice_visiblecells.test.js`, wiring,
+  config and icons); the editor behaviour is checked on the test site.
+- **Upstream:** the feature requests on ONLYOFFICE's forum (visible cells only; paste into filtered rows); the plugin
+  is offered to ONLYOFFICE's plugin marketplace.
+
 ## Stalwart mail
 
 Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).

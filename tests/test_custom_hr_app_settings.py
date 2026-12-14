@@ -161,6 +161,11 @@ class RecordDayOnPhone(unittest.TestCase):
         self.assertEqual((setting.kind, setting.default, setting.owner_only, setting.phone),
                          ('yes_no', 'no', True, True))
         self.assertEqual(a.phone_values(a.resolve({}), {})['exception_record_day_on_phone'], 'no')
+        # The owner, 14 December 2026: merged off; the stored field starts at no too.
+        fields = json.loads((ROOT / 'erpnext_drive_integrations/custom_hr/doctype/phone_app_settings/'
+                                    'phone_app_settings.json').read_text(encoding='utf-8'))['fields']
+        [field] = [f for f in fields if f['fieldname'] == 'exception_record_day_on_phone']
+        self.assertEqual(field['default'], 'no')
         self.assertEqual(a.validate({'exception_record_day_on_phone': 'yes'}, owner=True)
                          ['exception_record_day_on_phone'], 'yes')
         with self.assertRaises(a.SettingError) as refused:

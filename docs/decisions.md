@@ -41,6 +41,10 @@ discussion that led to a decision is not repeated here.
     rejection opens an exception); deleting loses evidence. OWNER-AGENT: the owner chooses (a) leave them (the app
     shows them as closed by HR), (b) a patch that sets them Rejected with a remark and no exception, or (c) a new
     state.
+- **The owner's answer (14 December 2026, "yes, go to all, as recommended"):** the switch is merged **off**
+  (`exception_record_day_on_phone` no by default, owner-only); the 1 December rule stands until the owner switches it
+  on. A rejected face capture's exception stays refused (`not_allowed`) until the owner decides how "worker confirmed
+  by HR" is recorded. Number P243.
 - **Why:** everything in the phone app (MD's rule); the photo is the evidence a reviewer needs and is already kept
   for the retention days; recording the day by HR's own Attendance rules as the signed-in person adds no new right,
   and the switch keeps the owner's 1 December decision in force until the owner changes it.

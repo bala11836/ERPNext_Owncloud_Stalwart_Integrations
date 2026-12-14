@@ -210,11 +210,11 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   gets its own name only once its signed checksum matches. A run tries five times in a row; then the update service
   exits 5 and systemd continues 15 minutes later. Another version or other checksums clear the idle slot first, as
   before; a server that ignores the range makes the file start over; more bytes than the signed size are refused.
-- **Updates fetch only what changed** (P238; owner, 13 December 2026: "yes", to "Should I build delta updates as a
+- **Updates fetch only what changed** (P240; owner, 13 December 2026: "yes", to "Should I build delta updates as a
   new item, with full downloads kept as the fall-back?"; before: every update fetched the whole system again, about
   700 MB, even when little had changed, which takes hours at the 512 kbit/s limit). The release also publishes a list
   of the system image's pieces (`filesystem.squashfs.chunks`), and the signed list names it under `chunks` with its
-  size and SHA-256. A thin client from P238 on cuts its running image the same way, keeps every piece the new image
+  size and SHA-256. A thin client from P240 on cuts its running image the same way, keeps every piece the new image
   shares with it, and fetches only the others, as byte ranges of the full image already published. The kernel, the
   start-up image and the two bundles are copied from the running slot when they did not change. The whole new image is
   then checked against its signed SHA-256, exactly as after a full download; signature, slots, trial start and fall-back
@@ -227,7 +227,7 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   made with the kernel package's file time, so it is the same while its packages are, and is copied too (a one-package
   update measured 19 MB instead of 59 MB). Each slot keeps how it was fetched
   (`update-fetched.json`), and `thinclient-stick status`, so the support report, shows it: "fetched N MB of M MB".
-  Thin clients from before P238 ignore the new entry and fetch the full files from the same paths as before.
+  Thin clients from before P240 ignore the new entry and fetch the full files from the same paths as before.
 - **Every release's stick image can be downloaded again** (P225; owner, 12 December 2026, on keeping each release's
   stick image on the production update server and in the TrueNAS backups; before: the only copies were the build
   folders on the test VM and the owner's own download). With every thin-client release the stick image is built again
@@ -740,7 +740,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
 | `build_desktop.sh`, `templates/desktop-grub.cfg`, `windows/`, `linux/` | An office desktop without a stick: the bundle (built by `build_stick.sh` onto the stick's TC_INSTALL since P218), the menu that finds every system, and the Windows and Linux install and uninstall scripts (P195; SOP "Office desktop without a stick", and its part "A Linux PC": TC_DATA only in unallocated space, never a shrink; `--from-stick` and `--record` for the stick's install mode) |
 | `build_stick.sh`, `stick_in_container.sh`, `stick_manifest.py`, `templates/stick-grub.cfg` | The stick image, the one download (P218): partition 6 TC_INSTALL with the bundle, `install.tar` for the update list, the hidden menu with "Install on this PC" and "Remove from this PC" |
-| `rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py` (`--no-chunks`), `thinclient-stick` (`fetch_file`, `delta_download`) | Delta updates (P238): the piece index (`filesystem.squashfs.chunks`: pieces start at the compressor's frame marker, at least 64 KiB and at most 4 MiB long), written and signed with the release; the update keeps the running image's pieces, fetches the others as byte ranges, copies unchanged files, checks the whole image, and falls back to the full download (`ways` in `update-fetched.json`: `kept`, `delta`, `delta, then full`, `full`). `python3 tcchunks.py measure OLD NEW` says what an update between two images fetches |
+| `rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py` (`--no-chunks`), `thinclient-stick` (`fetch_file`, `delta_download`) | Delta updates (P240): the piece index (`filesystem.squashfs.chunks`: pieces start at the compressor's frame marker, at least 64 KiB and at most 4 MiB long), written and signed with the release; the update keeps the running image's pieces, fetches the others as byte ranges, copies unchanged files, checks the whole image, and falls back to the full download (`ways` in `update-fetched.json`: `kept`, `delta`, `delta, then full`, `full`). `python3 tcchunks.py measure OLD NEW` says what an update between two images fetches |
 | `rootfs/usr/local/sbin/thinclient-install` (+ `thinclient-install.target`, `.service`) | The stick's install mode on a text screen (P218): lists the disks and what it would do, asks for the disk and the word INSTALL or REMOVE, runs the bundle's Linux scripts; the vault and private-network services carry `ConditionKernelCommandLine=!tc_mode=...` |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
 | `integrations/headscale/duplicate_nodes.py` (+ `systemd/headscale-duplicate-nodes.*`) | On the control server, every minute: a critical alert when one node holds two or more connections for `HEADSCALE_DUPLICATE_MINUTES` (5, 2 to 60), naming the node; changes nothing (P227) |

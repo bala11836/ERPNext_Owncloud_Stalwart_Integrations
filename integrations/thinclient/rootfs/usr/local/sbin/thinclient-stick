@@ -49,7 +49,7 @@ for), the next try asks the server for the rest (an HTTP range), and only a file
 its own name. Another version, or other checksums, clear the idle slot first, as before. A run tries up to five times
 in a row; after that it exits 5 and systemd tries again 15 minutes later (thinclient-stick-update.service).
 
-Delta updates (P238; owner, 13 December 2026: "yes", to "Should I build delta updates as a new item, with full
+Delta updates (P240; owner, 13 December 2026: "yes", to "Should I build delta updates as a new item, with full
 downloads kept as the fall-back?"). When the signed list names a piece index of the new system image ("chunks",
 filesystem.squashfs.chunks; tcchunks.py), the update cuts the running slot's image the same way, keeps every piece the
 new image shares with it, and fetches only the other pieces, as byte ranges of the published full image (slowly, as
@@ -84,7 +84,7 @@ import http.client
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcsdboot  # noqa: E402  (P223: systemd-boot's menu)
 import tcseal  # noqa: E402  P224: the vault's seal to what started
-import tcchunks  # noqa: E402  P238: the system image's pieces, for delta updates
+import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -110,8 +110,8 @@ PARTIAL = '.download.json'   # P225: in the idle slot, what a broken-off update 
 PART = '.part'               # P225: a file being fetched; renamed to its own name once its checksum matched
 DOWNLOAD_TRIES = int(os.environ.get('THINCLIENT_DOWNLOAD_TRIES', '5'))      # within one run, after a break
 DOWNLOAD_PAUSE = float(os.environ.get('THINCLIENT_DOWNLOAD_PAUSE', '30'))   # seconds between those tries
-FETCHED = 'update-fetched.json'   # P238: in the slot an update wrote: how its files were fetched (support report)
-CHUNKS_KEPT = '.chunks'          # P238: in the idle slot while an update runs: the new image's piece index
+FETCHED = 'update-fetched.json'   # P240: in the slot an update wrote: how its files were fetched (support report)
+CHUNKS_KEPT = '.chunks'          # P240: in the idle slot while an update runs: the new image's piece index
 VERIFY = os.environ.get('THINCLIENT_VERIFY', '/run/thinclient-verify')
 MEDIUM = os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium')   # live-boot's mount of the running slot (a stick)
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
@@ -311,7 +311,7 @@ def download(url, part, expect, kbps, tally=None):
     file again, so part starts over; 416 means the part is past the file's end, so it starts over too. Never more than
     the listed size is written. Raises Broken when it could not finish after DOWNLOAD_TRIES tries, ValueError when the
     file does not match its signed size or checksum (the part is then deleted). tally['fetched'] counts the bytes that
-    came over the network (P238)."""
+    came over the network (P240)."""
     size = int(expect['size'])
     last = None
     for attempt in range(DOWNLOAD_TRIES):
@@ -368,7 +368,7 @@ def download(url, part, expect, kbps, tally=None):
         raise ValueError('does not match its signed checksum')
 
 
-# ---------- delta updates (P238) ----------
+# ---------- delta updates (P240) ----------
 
 class DeltaFailed(Exception):
     """The delta way cannot finish: the full download takes over, from the verified start already written."""
@@ -433,7 +433,7 @@ def fetch_pieces(url, pieces, first, last, out, size, kbps, tally):
 
 
 def delta_download(url, part, expect, index, seed, kbps, tally):
-    """Write part as the new image from the running image's pieces (seed) and fetched ranges (P238). Raises Broken
+    """Write part as the new image from the running image's pieces (seed) and fetched ranges (P240). Raises Broken
     when the line broke off DOWNLOAD_TRIES times (the verified start stays for the next try), DeltaFailed when the
     delta way cannot finish (the full download takes over from the verified start)."""
     if index['size'] != int(expect['size']) or index['sha256'] != expect['sha256']:
@@ -526,7 +526,7 @@ def fetch_index(base, version, target, entry, kbps, tally):
 
 def copy_unchanged(seed, dest, expect, tally):
     """A file the running slot holds unchanged (same size and SHA-256 as the signed list says): copied instead of
-    fetched (P238). True when it was."""
+    fetched (P240). True when it was."""
     try:
         if not seed or not os.path.isfile(seed) or os.path.getsize(seed) != int(expect['size']):
             return False
@@ -548,7 +548,7 @@ def copy_unchanged(seed, dest, expect, tally):
 
 @contextlib.contextmanager
 def running_files(target):
-    """A function name -> path of that file in the running slot, or None (P238: the seeds of a delta update). The
+    """A function name -> path of that file in the running slot, or None (P240: the seeds of a delta update). The
     running slot is never written. On a desktop it is the other slot folder beside target, on TC_DATA."""
     slot = my_slot()
     if desktop():
@@ -635,7 +635,7 @@ def update(conf=None):
         if boot_set is not None and not boot_entry_ok(boot_set):
             print('update refused: the boot files in the list are not in the expected shape', file=sys.stderr)
             return 3
-        chunks = info.get('chunks')   # P238: the new image's piece index; a list without one is fetched in full
+        chunks = info.get('chunks')   # P240: the new image's piece index; a list without one is fetched in full
         if chunks is not None and not chunks_entry_ok(chunks):
             print('delta update not used: the piece index in the list is not in the expected shape', file=sys.stderr)
             chunks = None
@@ -670,7 +670,7 @@ def update(conf=None):
                 write_partial(target, partial)
             if not desktop():
                 os.makedirs(os.path.join(target, 'live'), exist_ok=True)
-            # P238: what the running slot already holds is copied or reused, not fetched; the tally is kept across
+            # P240: what the running slot already holds is copied or reused, not fetched; the tally is kept across
             # tries in .download.json, so the note at the end counts every byte this update took from the network.
             tally = {'fetched': int(partial.get('fetched', 0)), 'kept': int(partial.get('kept', 0))}
             ways = dict(partial.get('ways', {}))
@@ -2023,7 +2023,7 @@ def sd_good():
 
 
 def fetched_line(slot):
-    """P238: how the running slot's update was fetched (update-fetched.json), for the support report."""
+    """P240: how the running slot's update was fetched (update-fetched.json), for the support report."""
     try:
         with slot_reader(slot) as folder:
             with open(os.path.join(folder, FETCHED), encoding='utf-8') as handle:
@@ -2034,7 +2034,7 @@ def fetched_line(slot):
                 f"({100 * fetched / max(whole, 1):.0f}%), {megabytes(int(note.get('kept', 0)))} from the system "
                 f'it replaced; {ways}')
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
-        return 'no note (written by hand, or by a system from before P238)'
+        return 'no note (written by hand, or by a system from before P240)'
 
 
 def status():

@@ -1,4 +1,4 @@
-"""The system image cut into pieces, for delta updates (P238; owner, 13 December 2026: "yes", to "Should I build delta
+"""The system image cut into pieces, for delta updates (P240; owner, 13 December 2026: "yes", to "Should I build delta
 updates as a new item, with full downloads kept as the fall-back?").
 
 A thin client that updates already holds the running version's system image (filesystem.squashfs, 650 MB). Most of

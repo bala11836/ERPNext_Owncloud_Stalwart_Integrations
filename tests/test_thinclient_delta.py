@@ -1,4 +1,4 @@
-"""Delta updates of the thin client (P238; owner, 13 December 2026: "yes", to "Should I build delta updates as a new
+"""Delta updates of the thin client (P240; owner, 13 December 2026: "yes", to "Should I build delta updates as a new
 item, with full downloads kept as the fall-back?"): the piece index (tcchunks.py), the signed list's "chunks" entry
 (stick_manifest.py), the update that fetches only missing pieces and falls back to the full download
 (thinclient-stick), and the update server's path for the index. Written with AI assistance (Claude)."""
@@ -434,7 +434,7 @@ class Update(unittest.TestCase):
             line = self.mod.fetched_line('B')
         self.assertIn('v2: fetched', line)
         self.assertIn('filesystem.squashfs delta', line)
-        self.assertIn('before P238', self.mod.fetched_line('A'))
+        self.assertIn('before P240', self.mod.fetched_line('A'))
 
 
 class DesktopUpdate(unittest.TestCase):

@@ -103,7 +103,7 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
      `https://<vpn host>/thinclient/updates/latest.json` answers with the new version.
-   - **Delta updates (P238):** the same command first writes the system image's piece index,
+   - **Delta updates (P240):** the same command first writes the system image's piece index,
      `thinclient-updates/<version>/filesystem.squashfs.chunks`, and the list names it under `chunks`; it needs no other
      step. Check that the list has a `chunks` entry, that `https://<vpn host>/thinclient/updates/<version>/filesystem.squashfs.chunks`
      answers 200, and that a range of the image answers 206 (`curl -r 0-99 -o /dev/null -w '%{http_code}'`). Record in
@@ -112,7 +112,7 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      thinclient-updates/<old version>/filesystem.squashfs thinclient-updates/<version>/filesystem.squashfs`. Keep the
      old version's folder until the thin clients have moved: nothing reads it, but it is the measurement's base and the
      way back. If something is wrong with delta updates, publish again with `--no-chunks`: every thin client then
-     fetches the full files, as before P238. After the rollout, the support reports' `this slot's update:` line shows
+     fetches the full files, as before P240. After the rollout, the support reports' `this slot's update:` line shows
      what each thin client fetched.
    - **The stick image of the release** (P225; owner, 12 December 2026: keep each release's stick image downloadable,
      "project sites has flaky internet. make the download resumable"). With every thin-client release the stick image

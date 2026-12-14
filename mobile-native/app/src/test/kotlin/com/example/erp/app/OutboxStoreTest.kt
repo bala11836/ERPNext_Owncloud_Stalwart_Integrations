@@ -786,6 +786,25 @@ class OutboxStoreTest {
         assertNull("kept already: the sealed copy goes too", sealed)
     }
 
+    /** #359 review: a busy server (503) or "slow down" (429, with or without a code) keeps the request to send by itself. */
+    @Test
+    fun c51_aBusyServerOrASlowDownKeepsTheRequest() {
+        for ((n, busy) in listOf(
+            Reply.Answer(503, "Service Unavailable"),
+            Reply.Answer(429, "Too many requests"),
+            Reply.Answer(429, "Too many requests", mapOf("code" to "rate_limited"), frappe = true),
+        ).withIndex()) {
+            store().keepClock(0)
+            val id = "req-00000000000000${30 + n}"
+            val hr = ServerHr(Server(), Server(MyHr.APPLY to busy), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+            assertEquals("$busy", LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, id, "EMP-A"))
+            assertTrue("$busy", store().waiting.any { it.id == id })
+            // Kept, never final: the same 503 or 429 on the outbox's own send keeps it waiting too.
+            flush(store(), Server(Requests.STATUS to notReceived, MyHr.APPLY to busy))
+            assertTrue("$busy", store().waiting.any { it.id == id })
+        }
+    }
+
     /** Opus recheck: a request that could not be sealed first (locked, storage full) is never sent. */
     @Test
     fun c51_notSealedIsNotSent() {

@@ -153,13 +153,17 @@ class OfflineCopiesScreensTest {
             "get_holidays_for_employee" -> ok("value" to """[{"name": "h1", "holiday_date": "${today.plusDays(20)}", "description": "Kept Holiday"}]""")
             "get_list" -> ok("value" to """[{"name": "SS-1", "employee": "EMP-A", "docstatus": 1, "start_date": "2026-11-01", "end_date": "2026-11-30", "net_pay": 45000.5, "currency": "INR"}]""")
             // R8 (b114): Inbox's list reads team requests beside `waiting` (kept with it, b34).
-            "team_requests" -> ok("value" to "[]")
+            "team_requests" -> ok("value" to teamValue)
             "cockpit_cards" -> ok("cards" to "[$card]", "skipped" to "[]")
             "get_result" -> ok("value" to "7")
             else -> Reply.Answer(404)
         }
     }
     private val writer = Transport { method, _, _ -> writes += method; Reply.NoConnection("no route") }
+
+    /** R8: `team_requests`' rows. */
+    @Volatile
+    private var teamValue = "[]"
 
     private val app: android.content.Context get() = RuntimeEnvironment.getApplication()
     private val copies by lazy { KeptCopies(app, { ME }, { 1 }, { true }, { hidden }, { System.currentTimeMillis() - 3_600_000L }) }
@@ -343,6 +347,24 @@ class OfflineCopiesScreensTest {
         tap("Try again")
         shown(com.example.erp.core.Approvals.NOTHING_FOR_YOU)
         absent(NEEDS_CONNECTION_DECIDE)
+        absent("with your fingerprint")
+        absent("I have looked at everything above")
+        assertTrue(writes.isEmpty())
+    }
+
+    /** R8 (b114 follow-up): a team request from the kept copy is shown read-only: no Approve or Reject. */
+    @Test
+    fun aTeamRequestFromTheCopyOffersNoDecision() {
+        teamValue = """[{"name": "FTR-1", "site": "S1", "employee": "EMP-12", "employee_name": "Worker Twelve", "kind": "Setup", "machine_required": 0,
+            "state": "Pending", "requested_at": "2026-12-01 07:00:00", "version": 3, "can_decide": true}]"""
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
+        show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        offline()
+        shown(AS_OF_LINE)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        shown("Worker Twelve")
+        shown(NEEDS_CONNECTION_DECIDE)
         absent("with your fingerprint")
         absent("I have looked at everything above")
         assertTrue(writes.isEmpty())

@@ -207,7 +207,7 @@ class CockpitCardsTest {
     @Test
     fun aCardsListThatCannotBeReadIsNeverEmpty() {
         rowsReply = Reply.Answer(500)
-        val card = NumberCard("Paid", "Paid", null, false, "Count", Cockpit.GET_RESULT, emptyMap(), "Payment Entry", emptyList())
+        val card = NumberCard("Paid", "Paid", null, false, "Count", Cockpit.GET_RESULT, emptyMap(), "Payment Entry", emptyList<Any?>())
         compose.setContent { ErpTheme(Palettes.LIGHT) { CardListScreen(server, card, null, { _, done -> done(true, null) }, onBack = {}) } }
         shown(Why.SERVER_FAILED.sentence)
         absent("Nothing in this list now.")
@@ -350,7 +350,7 @@ class CockpitCardsTest {
 
     @Test
     fun aFigureCardNamingAnotherCallIsNeverCalled() {
-        val bad = NumberCard("x", "x", null, false, "Count", "frappe.client.get_list", mapOf("doctype" to "User"), "User", emptyList())
+        val bad = NumberCard("x", "x", null, false, "Count", "frappe.client.get_list", mapOf("doctype" to "User"), "User", emptyList<Any?>())
         assertEquals(com.example.erp.core.Part.Missing(Why.NOT_ALLOWED), server.figure(bad))
         assertTrue(calls.isEmpty())
     }

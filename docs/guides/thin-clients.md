@@ -203,6 +203,12 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   USB Wi-Fi adapter was found but has no working driver: <USB ID>", the start note (`wifi-start.log`) and the support
   report name it. An adapter for which this system has no driver at all cannot be told from any other USB device and is
   not named (the page then says the PC has no Wi-Fi card).
+  Follow-up, same day (the owner's real-dongle test): the Wi-Fi page scans again by itself when it finds no networks (4
+  times, 3 s apart, "Looking for Wi-Fi networks…", and "No networks found" only after that); it waits up to 60 s for an
+  adapter still being switched or whose driver is starting before it names it; the end of the 20 s start wait looks 5 s
+  longer so an adapter re-appearing after its switch is not taken for "no Wi-Fi card"; and the padlock beside a
+  network is drawn (the image's fonts have no padlock character). Fixed timings (`SCAN_RETRIES`, `SCAN_RETRY_SECONDS`,
+  `ADAPTER_WAIT_SECONDS`, `SWITCH_GAP_SECONDS` in `thinclient-wifi`), not admin settings.
 - **No network is said plainly at enrolment** (P248, owner, 14 December 2026). Before it asks the company's server, the
   enrolment page checks that the PC has a way out (a default route). Without one it says "No network. Connect a network
   cable, or choose a Wi-Fi network" with a button to the Wi-Fi page when the PC has a Wi-Fi card it can use; names the

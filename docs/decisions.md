@@ -4,6 +4,32 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Stalwart 1.2.4 and Grafana 13.3.3: security upgrades without waiting (P254, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "no waiting"):** the mail server moves from Stalwart 1.2.3 to `v1.2.4` and
+  Grafana from 13.3.2 to 13.3.3, both pinned by digest, test site first and production the same day.
+- **Why:** Stalwart GHSA-6rmc-9q5j-vxj3 and GHSA-xw2w-jwmw-v6g9 (high, unauthenticated: crafted inbound DMARC and
+  TLS reports exhaust memory or stall SMTP), fixed only in 1.2.4. Grafana CVE-2026-88965 (high, only with sign-up
+  on; ours is off) and CVE-2026-111006 (medium, only with plugin URLs preinstalled; ours are off), fixed in 13.3.3.
+- **Known and left open (not a release blocker: medium and low only):**
+  - Stalwart: GHSA-qwhw-69fg-jr4w, GHSA-whgm-9wf9-v2hh, GHSA-j8q8-7gp2-3fvx, GHSA-38gc-j5wg-226f (medium) and
+    GHSA-9p88-m4rm-chmq, GHSA-595p-p23g-vmww (low) affect 1.2.3 and 1.2.4 alike and are fixed only in 1.3.0
+    (released 14 December). 1.3.0 is a separate step: it removes the directory setting `trustedProvider`, which our
+    set-up sends, adds booking and poll permissions that must be checked against the User role (MAIL-6), and breaks
+    RSVP links in invitations already sent.
+  - Grafana: CVE-2026-89048 (medium, Jaeger data source, no fix yet in 13.2 and later) does not apply: we provision
+    only Prometheus and Loki.
+- **Checked:** release notes (Stalwart 1.2.4: a role-permission step for the Administrator role only, the same route
+  as P163; WebUI 2.2.0, branding, alert channels and the removed calendar templates are not used by us); licences
+  (Stalwart's AGPL-3.0-only text unchanged, its commercial alternative moved to SELv3, which we do not use; Grafana's
+  AGPL-3.0 unchanged); provenance of the Stalwart image (`gh attestation verify`: `ci.yml` at tag `v1.2.4`); same
+  image variant as before (the plain tags).
+- **Where:** `deployment/stacks/mail.compose.json`, `integrations/monitoring/observability/compose.yml`,
+  `deployment/upstream-watch.json`, `erpnext_drive_integrations/portal/components.json`; register MAIL-1, MAIL-6,
+  MONITORING-1. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`, `docs/guides/operations-monitoring-and-alerts.md`; no new manual
+  step: the permission step is the release's own.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

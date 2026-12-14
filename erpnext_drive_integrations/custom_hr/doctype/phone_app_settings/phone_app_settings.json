@@ -541,8 +541,8 @@
    "label": "Roles the admin may give or take on the key phone",
    "fieldtype": "Small Text",
    "permlevel": 1,
-   "default": "Employee\nField Supervisor\nField Attendance Approver\nField Attendance Verifier\nHR User\nHR Manager",
-   "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User, HR Manager; allowed roles that exist. One per line; System Manager only if the owner adds it here; Administrator, Guest, All and Desk User never. Changed by the owner only."
+   "default": "Employee\nField Supervisor\nField Attendance Approver\nField Attendance Verifier\nHR User",
+   "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User; allowed roles that exist. One per line; System Manager only if the owner adds it here; Administrator, Guest, All and Desk User never. Changed by the owner only."
   },
   {
    "fieldname": "signout_on_unauthorized_client",

@@ -199,7 +199,7 @@ class AdminPhoneScreensTest {
         tap("Give the role HR User")
         type("Reason", "New HR helper")
         tap("Give the role HR User with your fingerprint")
-        shown("on a computer signed in as the owner")
+        shown("It touches the owner's account or rights only the owner gives.")
     }
 
     @Test

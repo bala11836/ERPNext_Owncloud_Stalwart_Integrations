@@ -124,7 +124,7 @@ object AdminPhone {
         "Their phone then deletes the workers' faces and anything they had not sent yet. " +
         "It does NOT stop their sign-in, mail and files: those still work. For a full cut-off, use \"Block this person now\" on their page instead; " +
         "blocking deletes nothing on their phone."
-    const val OWNER_ONLY = "Only the owner can change this security setting, on a computer signed in as the owner."
+    const val OWNER_ONLY = "Only the owner can change this security setting."
     const val PROFILE_NOTE = "Roles from the list the owner allows can be given or taken here."
 
     /** Team roles of a site member, with their words (the Field Site Member's options). */
@@ -215,9 +215,8 @@ object AdminPhone {
         "role_not_allowed" -> "This role cannot be given or taken on the phone."
         "last_admin" -> "They are the last admin. Make someone else an admin first."
         "role_profile" -> "This account takes its roles from a role profile, so its roles cannot be changed one by one. Change the profile, or ask the owner."
-        // P242: say why: the owner's accounts, and roles the admin may not give, are the owner's (from a computer, where the
-        // owner signs in as the owner).
-        "owner_only" -> "Only the owner can do this, on a computer signed in as the owner. It touches the owner's account or rights only the owner gives."
+        // P242: say why: the owner's accounts, and roles the admin may not give, are the owner's (the server's words).
+        "owner_only" -> "Only the owner can do this. It touches the owner's account or rights only the owner gives."
         // P242: a rule of the system refused the account change; the server's own sentence says which (null: shown as sent).
         "account_rule" -> null
         "not_desk_user" -> "Roles are changed only for staff accounts of the company system."

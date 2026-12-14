@@ -131,6 +131,7 @@ class Withdraw(unittest.TestCase):
         act = leave.cancel_action
         self.assertEqual(act(0, 'Open', None, 'M1'), 'cancel')
         self.assertEqual(act(0, 'Open', 'M1', 'M1'), 'cancel')
+        self.assertEqual(act(0, 'Open', 'T1', 'M1', lambda sent, current: True), 'cancel', 'the same moment in another form')
         self.assertEqual(act(0, 'Cancelled', 'M0', 'M1'), 'already', 'a resend after a lost answer is no error')
         self.assertEqual(act(2, 'Approved', None, 'M1'), 'already')
         self.assertEqual(invalid(act, 0, 'Open', 'M0', 'M1'), 'leave_changed')
@@ -155,6 +156,19 @@ class Leave(dict):
         assert not ignore_permissions, 'as the person'
         self['saved'] = self.get('saved', 0) + 1
 
+    def discard(self):
+        # Frappe's discard of a draft (level-0 write only); HRMS's on_discard sets the status Cancelled.
+        self['discarded'] = self.get('discarded', 0) + 1
+        refusal = self.get('refuse')
+        if refusal:
+            raise refusal
+        self['docstatus'] = 2
+        if not self.get('no_on_discard'):
+            self['status'] = 'Cancelled'
+
+    def reload(self):
+        self['reloaded'] = self.get('reloaded', 0) + 1
+
     def check_permission(self, ptype):
         self.setdefault('checked', []).append(ptype)
 
@@ -177,7 +191,7 @@ class Site(unittest.TestCase):
             if doctype == 'Employee' and isinstance(filters, dict):
                 return self.employees.get(filters.get('user_id'))
             if doctype == 'Employee':
-                return 'boss@x' if fields == 'leave_approver' else None
+                return {'leave_approver': self.own_approver, 'department': 'DEPT-1'}.get(fields)
             if doctype == 'Leave Application' and fields == 'employee':
                 return (self.docs.get(filters) or {}).get('employee')
             return None
@@ -191,6 +205,9 @@ class Site(unittest.TestCase):
         self.log = site.RealLog(frappe).start()
         self.addCleanup(self.log.stop)
         self.on_record = ['boss@x', 'deputy@x']
+        self.own_approver = 'boss@x'
+        frappe.get_all = lambda doctype, **kw: (['first@x', 'second@x'][:kw.get('limit') or 2]
+                                                if doctype == 'Department Approver' else [])
         for patch in (mock.patch.object(app_settings, '_stored', lambda: (self.stored, [])),
                       mock.patch.object(work_from_home, 'approvers_on_record', lambda employee: list(self.on_record)),
                       mock.patch.object(api, 'require_user', lambda: frappe.session.user)):
@@ -290,19 +307,61 @@ class Site(unittest.TestCase):
                          'leave_approver_invalid')
         self.assertEqual(len(Site.made), 2)
 
+    def test_none_sent_takes_the_departments_first_approver_as_frappe_hrs_form_does(self):
+        # No leave approver on the Employee: the department's first (by row order), when it is on record.
+        self.own_approver = None
+        self.on_record = ['first@x', 'second@x']
+        api.leave_apply(self.payload())
+        self.assertEqual(Site.made[0]['leave_approver'], 'first@x')
+        self.on_record = []  # set by the person themselves: none
+        api.leave_apply(self.payload(request_id='leave-request-00000040'))
+        self.assertIsNone(Site.made[1]['leave_approver'])
+
+    def test_frappe_hrs_own_refusals_come_with_a_code(self):
+        class Overlap(Refused):
+            pass
+        original = Leave.insert
+        for n, (raised, code) in enumerate(((Overlap('Employee has already applied for leave on these days.'), 'leave_refused'),
+                                            (Denied('No permission for Leave Application'), 'not_allowed'))):
+            def insert(doc, ignore_permissions=False, raised=raised):
+                raise raised
+            Leave.insert = insert
+            try:
+                self.assertEqual(self.code(api.leave_apply, self.payload(request_id=f'leave-request-0000005{n}')), code)
+            finally:
+                Leave.insert = original
+
     # ---------- withdrawing ----------
 
     def test_the_person_withdraws_their_own_open_request(self):
         self.docs['HR-LAP-9'] = Leave(name='HR-LAP-9', employee='EMP-1', status='Open', docstatus=0, modified='M1')
         out = api.leave_cancel('HR-LAP-9', modified='M1', request_id='leave-cancel-0000001')
         doc = self.docs['HR-LAP-9']
-        self.assertEqual((doc['status'], doc['saved'], doc['checked']), ('Cancelled', 1, ['read']))
+        # Discarded (Frappe HR's own withdrawal; `status` is at permission level 1, so it is never written directly).
+        self.assertEqual((doc['status'], doc['docstatus'], doc['discarded'], doc.get('saved'), doc['checked']),
+                         ('Cancelled', 2, 1, None, ['read']))
         self.assertEqual((out['status'], out['already']), ('Cancelled', False))
         again = api.leave_cancel('HR-LAP-9', modified='M1', request_id='leave-cancel-0000001')
         self.assertTrue(again.get('repeated'))
-        self.assertEqual(doc['saved'], 1, 'once')
+        self.assertEqual(doc['discarded'], 1, 'once')
         (row,) = self.log.by_id('leave-cancel-0000001')
         self.assertEqual((row.reference_doctype, row.reference_name), ('Leave Application', 'HR-LAP-9'))
+
+    def test_a_withdrawal_that_did_not_take_is_refused(self):
+        self.docs['HR-LAP-4'] = Leave(name='HR-LAP-4', employee='EMP-1', status='Open', docstatus=0, modified='M1',
+                                      no_on_discard=True)
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-4', modified='M1', request_id='leave-cancel-0000008'),
+                         'leave_refused')
+        self.docs['HR-LAP-3'] = Leave(name='HR-LAP-3', employee='EMP-1', status='Open', docstatus=0, modified='M1',
+                                      refuse=Denied('No permission'))
+        self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-3', modified='M1', request_id='leave-cancel-0000009'),
+                         'not_allowed')
+
+    def test_modified_in_another_form_of_the_same_moment_is_the_same(self):
+        self.docs['HR-LAP-2'] = Leave(name='HR-LAP-2', employee='EMP-1', status='Open', docstatus=0,
+                                      modified=datetime(2026, 12, 13, 10, 0, 0, 500000))
+        out = api.leave_cancel('HR-LAP-2', modified='2026-12-13 10:00:00.500000', request_id='leave-cancel-0000010')
+        self.assertEqual(out['status'], 'Cancelled')
 
     def test_another_persons_a_decided_or_a_changed_request_is_refused(self):
         self.docs['HR-LAP-8'] = Leave(name='HR-LAP-8', employee='EMP-2', status='Open', docstatus=0, modified='M1')
@@ -323,7 +382,7 @@ class Site(unittest.TestCase):
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-7', request_id='leave-cancel-0000003'), 'leave_decided')
         self.assertEqual(self.code(api.leave_cancel, 'HR-LAP-6', modified='M1', request_id='leave-cancel-0000004'),
                          'leave_changed')
-        self.assertTrue(all('saved' not in d for d in self.docs.values()))
+        self.assertTrue(all('saved' not in d and 'discarded' not in d for d in self.docs.values()))
 
     # ---------- reading ----------
 
@@ -338,6 +397,7 @@ class Site(unittest.TestCase):
         self.assertIn('custom_wfh_status', kw['fields'])
         self.assertNotIn('custom_wfh_from_date', kw['fields'], 'a field the site lacks is not asked')
         self.assertEqual((out['start'], out['limit'], out['more']), (50, 100, True))
+        self.assertTrue(kw['order_by'].endswith('name desc'), 'name last: pages stay stable')
 
 
 class Paging(unittest.TestCase):

@@ -12,7 +12,10 @@ save, as on the web. What these calls add:
   lost answer never makes a second request; the request ID is kept on its App Request row with the leave's name
   (`reference_name`);
 - **the approver on record:** a leave approver sent must be one of the person's approvers on record
-  (`leave_approver_invalid`); none sent, the Employee's own when it is on record, else Frappe HR decides;
+  (`leave_approver_invalid`); none sent, Frappe HR's own default (the Employee's leave approver, else the department's
+  first) when it is on record, else none;
+- **refusals with a code:** Frappe HR's own refusals of a save (overlap, balance, blocked days) answer `leave_refused`
+  with Frappe HR's sentence, a permission refusal `not_allowed`, never a bare server error;
 - **a late save:** a request made without signal and sent later carries `made_at` and `clock_offset_s`
   (`late_save.stamp`, refused `too_old_to_save` past `late_save_max_days`), kept as `made_on_phone_at`;
 - **the admin's switch:** `leave_apply` (Phone App Settings) "no" refuses a new request (`leave_apply_off`); reading
@@ -98,13 +101,15 @@ def month_range(month):
     return date(year, number, 1).isoformat(), date(year, number, calendar.monthrange(year, number)[1]).isoformat()
 
 
-def cancel_action(docstatus, status, sent_modified, modified):
-    """What withdrawing a request does: 'cancel' (a draft still Open: its status becomes Cancelled), 'already' (it is
-    withdrawn or cancelled already: answered as done, so a resend after a lost answer is no error). Refused:
-    `leave_changed` (it changed since the person read it), `leave_decided` (decided or submitted)."""
+def cancel_action(docstatus, status, sent_modified, modified, same=None):
+    """What withdrawing a request does: 'cancel' (a draft still Open: discarded, which Frappe HR marks Cancelled),
+    'already' (it is withdrawn or cancelled already: answered as done, so a resend after a lost answer is no error).
+    Refused: `leave_changed` (it changed since the person read it), `leave_decided` (decided or submitted). [same]
+    compares the `modified` sent with the stored one (any form of the same moment); plain text without it."""
     if docstatus == 2 or (docstatus == 0 and status == CANCELLED):
         return 'already'
-    if sent_modified not in (None, '') and str(sent_modified) != str(modified):
+    same = same or (lambda sent, current: str(sent) == str(current))
+    if sent_modified not in (None, '') and not same(sent_modified, modified):
         raise Invalid('This leave request changed meanwhile. Read it again.', 'leave_changed')
     if docstatus == 0 and status == OPEN:
         return 'cancel'
@@ -150,11 +155,38 @@ def approver(sent, employee):
     from erpnext_drive_integrations.custom_hr import work_from_home
     on_record = work_from_home.approvers_on_record(employee)
     if not sent:
-        own = frappe.db.get_value('Employee', employee, 'leave_approver')
-        return own if own in on_record else None
+        found = default_approver(employee)
+        return found if found in on_record else None
     if sent not in on_record:
         stop(Invalid('This leave approver is not yours on record. Leave it out to use yours.', 'leave_approver_invalid'))
     return sent
+
+
+def default_approver(employee):
+    """Frappe HR's own default for a new request, as its web form fills it (`get_leave_approver`): the Employee's leave
+    approver, else the first leave approver of their department (Frappe HR's server does not fill it in itself)."""
+    own = frappe.db.get_value('Employee', employee, 'leave_approver')
+    if own:
+        return own
+    department = frappe.db.get_value('Employee', employee, 'department')
+    if not department:
+        return None
+    first = frappe.get_all('Department Approver', filters={'parent': department, 'parentfield': 'leave_approvers'},
+                           pluck='approver', order_by='idx asc', limit=1)
+    return first[0] if first else None
+
+
+def saved(write):
+    """One save by Frappe HR as the person, its refusals with a code: `leave_changed` (changed meanwhile), `not_allowed`
+    (no permission), `leave_refused` (Frappe HR's own rule: overlap, balance, blocked days; its sentence kept)."""
+    try:
+        return write()
+    except frappe.TimestampMismatchError:
+        stop(Invalid('This leave request changed meanwhile. Read it again.', 'leave_changed'), frappe.TimestampMismatchError)
+    except frappe.PermissionError as error:
+        stop(Invalid(str(error) or 'You are not allowed to do this. Ask HR.', 'not_allowed'), frappe.PermissionError)
+    except frappe.ValidationError as error:
+        stop(Invalid(str(error) or 'Frappe HR did not accept this request.', 'leave_refused'))
 
 
 def answer(doc):
@@ -181,20 +213,26 @@ def apply(payload, user):
     values['leave_approver'] = approver(values.get('leave_approver'), employee)
     doc = frappe.get_doc(dict(values, doctype=LEAVE, employee=employee, company=company, status=OPEN))
     # As the person: their permissions and Frappe HR's validation decide (no ignore_permissions).
-    doc.insert()
+    saved(doc.insert)
     return answer(doc)
 
 
 def cancel(name, modified, user):
     employee, _company = own_employee(user)
     doc = own_leave(name, employee)
+    from erpnext_drive_integrations.custom_hr import presence
     try:
-        action = cancel_action(doc.get('docstatus'), doc.get('status'), modified, doc.get('modified'))
+        action = cancel_action(doc.get('docstatus'), doc.get('status'), modified, doc.get('modified'),
+                               lambda sent, current: presence.same_value(sent, current, moment=True))
     except Invalid as error:
         stop(error, frappe.TimestampMismatchError if error.code == 'leave_changed' else None)
     if action == 'cancel':
-        doc.status = CANCELLED
-        doc.save()  # as the person: their write permission on their own request decides
+        # Frappe HR's own way to withdraw a draft: discard (docstatus 2; its on_discard sets the status Cancelled).
+        # Writing `status` directly would do nothing for an ordinary employee: it is at permission level 1.
+        saved(doc.discard)
+        doc.reload()
+        if doc.get('docstatus') != 2 or doc.get('status') != CANCELLED:
+            stop(Invalid('This leave request could not be withdrawn. Ask your leave approver or HR.', 'leave_refused'))
     return dict(answer(doc), already=action == 'already')
 
 
@@ -205,5 +243,5 @@ def mine(user, start=0, limit=50):
     start, limit = max(0, frappe.utils.cint(start)), min(PAGE_MAX, max(1, frappe.utils.cint(limit) or 50))
     names = LIST_FIELDS + [f for f in WFH_FIELDS if frappe.get_meta(LEAVE).has_field(f)]
     rows = frappe.get_list(LEAVE, filters={'employee': employee}, fields=names,
-                           order_by='from_date desc, creation desc', limit_start=start, limit_page_length=limit)
+                           order_by='from_date desc, creation desc, name desc', limit_start=start, limit_page_length=limit)
     return {'requests': rows, 'start': start, 'limit': limit, 'more': len(rows) >= limit}

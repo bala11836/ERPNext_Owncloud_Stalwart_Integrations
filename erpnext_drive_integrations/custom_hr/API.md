@@ -664,22 +664,28 @@ Every other field sent (`employee`, `company`, `status`, `docstatus`, ...) is ig
 `Open`, which is how Frappe HR sends it to the leave approver. Answers `name`, `status` (`Open`), `docstatus` (0),
 `modified`, `leave_approver`, `total_leave_days`, `request_id`; the request ID's row names the leave it made.
 Refused: `leave_apply_off` (403; the admin's `leave_apply` is `"no"`), `no_employee` (403), `leave_invalid` (a field
-that cannot be read, a reason too long), `leave_approver_invalid`.
+that cannot be read, a reason too long), `leave_approver_invalid`; Frappe HR's own refusals of the save (overlap,
+balance, blocked days, its other rules) `leave_refused` (417) with Frappe HR's sentence, a permission refusal
+`not_allowed` (403). With none sent, the leave approver is Frappe HR's own default as its web form fills it (the
+Employee's leave approver, else the department's first) when it is one on record.
 
 ### `leave_cancel` (POST)
 
 Takes `name`, `modified` (the version the person read; recommended), `request_id`, and for a late save `made_at`,
 `clock_offset_s`. Withdraws the person's own request while it is still a draft with status `Open`: its status becomes
-`Cancelled` (saved as the person; nothing is deleted). Answers as `leave_apply`, with `already: true` when it was
+`Cancelled`: discarded as the person, Frappe HR's own way to withdraw a draft (docstatus 2; Frappe HR's `on_discard`
+sets the status), so an ordinary employee can do it (`status` itself is at permission level 1); nothing is deleted.
+`modified` is compared as a moment (any form of the same time). Answers as `leave_apply`, with `already: true` when it was
 withdrawn or cancelled already (a resend after a lost answer is no error). Refused: `not_yours` (403; also for a
 name that does not exist, so the call never tells whether one does),
-`leave_changed` (it changed since `modified`; read it again), `leave_decided` (approved, rejected or submitted: the
+`leave_changed` (it changed since `modified`; read it again), `leave_refused` (Frappe HR did not withdraw it),
+`not_allowed`, `leave_decided` (approved, rejected or submitted: the
 leave approver or HR cancels it; Frappe HR's own Cancel needs the key phone, see "Device and presence security").
 
 ### `my_leave` (GET)
 
 Takes `start` (default 0) and `limit` (default 50, at most 100). Answers `requests[]` (the person's own Leave
-Applications, newest first, read as the person), `start`, `limit` and `more` (true when the page is full: ask again
+Applications, newest first, then by name so pages stay stable, read as the person), `start`, `limit` and `more` (true when the page is full: ask again
 with `start` + `limit`). Each: `name`, `employee`, `leave_type`, `from_date`, `to_date`, `total_leave_days`,
 `half_day`, `half_day_date`, `description`, `status`, `docstatus`, `leave_approver`, `posting_date`, `modified` (send it
 to `leave_cancel`), and where the site has them `custom_work_from_home`, `custom_wfh_from_date`, `custom_wfh_to_date`,

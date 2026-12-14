@@ -127,7 +127,8 @@ class DriveFilesTest {
     @Test
     fun df11ASensitiveFileOfAnotherKindOpensOnAComputerOnly() {
         assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("bank statement.xlsx", "application/vnd.ms-excel", sensitive = true)))
-        assertTrue(DriveFiles.COMPUTER_ONLY.endsWith("Open it on a computer."))
+        // MD, 13 Dec: never a pointer to a computer or the web.
+        assertTrue(!Regex("(?i)computer|web").containsMatchIn(DriveFiles.COMPUTER_ONLY + DriveFiles.CANNOT_SHOW + DriveFiles.TOO_BIG))
     }
 
     @Test

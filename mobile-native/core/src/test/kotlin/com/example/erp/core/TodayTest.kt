@@ -230,7 +230,8 @@ class TodayTest {
             ),
             now,
         )
-        assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1, signed = false), facts.toVerify)
+        // R12: a workflow document without a kind code is now decided on the phone, so it waits for the fingerprint here.
+        assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1, signed = true), facts.toVerify)
         // Only an attendance entry that came back is counted apart; "returned" on another kind of document stays with the decisions.
         // It is corrected on the web and the HR row has no "can confirm": not everything here waits for a fingerprint.
         assertEquals(emptySet<String>(), facts.inboxReturned)

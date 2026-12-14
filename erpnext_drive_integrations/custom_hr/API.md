@@ -1137,6 +1137,78 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | no such Attendance; it is cancelled; it is not for the rejected entry's employee and date |
 | `correction_not_for_kind` | a supervisor review has no attendance to link |
 
+## HR's work for other people (HR on the key phone, P2xx; R29, 14 December 2026)
+
+For HR (HR Manager, HR User: `hr` of `bootstrap`). Every call runs as the signed-in HR person: Frappe HR's own
+permissions and rules decide again, as on the Desk. Never on one's own record (`own_record`; one's own leave is the
+person's own path). Every write is a **signed decision** (P217: the key phone, `X-Signed-Decision`, the refusals of
+"Refusals of every verify, approve and pay"), takes a `reason` (5 to 1,000 characters, written with the act in the
+Activity Log) and a `request_id` (kept once, `request_status` answers it). A change of an existing document sends the
+`modified` it showed; another one is refused `changed` (`TimestampMismatchError`). Code: `custom_hr/hr_writes.py`.
+
+**Field workers stay with the site's marking** (owner, 1 December 2026): an employee with a team on a site or
+`custom_field_attendance_required` gets no attendance from these calls (`field_managed`, 403); a rejected field day is
+recorded only through `attendance_exception_record_day`, behind its owner-only switch. `guards.validate_attendance`
+still decides at every save.
+
+### `hr_leave_apply` (POST)
+
+Takes `employee`, `payload` (JSON: `leave_type`, `from_date`, `to_date` as YYYY-MM-DD, `half_day` 0 or 1,
+`half_day_date` within the leave (one day: that day), `description` up to 2,000 characters, optional `leave_approver`),
+`reason`, `request_id`. Makes an Open Leave Application for that active employee and their company. The leave approver:
+a sent one only when it is one of the employee's approvers on record (`leave_approver_invalid`), else the Employee's
+own when it is on record, else none. Its approval is the approver's, as any leave. Answers `name`, `status`,
+`docstatus`, `modified`, `total_leave_days`.
+
+### `hr_leave_cancel` (POST)
+
+Takes `name`, `modified`, `reason`, `request_id`. An Open draft is withdrawn (Frappe HR's discard: status Cancelled);
+a submitted one (approved or rejected) is cancelled with Frappe's Cancel (its cancel permission decides). One cancelled
+already answers `already: true` with nothing changed. Answers `name`, `status`, `docstatus`, `modified`, `already`.
+
+### `hr_attendance_mark` (POST)
+
+Takes `employee`, `attendance_date` (today or earlier), `status` (`Present`, `Absent`, `Half Day`, `Work From Home`;
+`On Leave` comes only from an approved leave), `reason`, `request_id`. Inserts and submits an Attendance for that
+office employee. A day with an Attendance already (draft or submitted) is refused `attendance_exists`, with its name
+in `attendance_record`. Answers `name`, `status`, `attendance_date`, `docstatus`.
+
+### `hr_attendance_correct` (POST)
+
+Takes `name` (a submitted Attendance), `status`, `modified`, `reason`, `request_id`. Frappe's own correction in one
+transaction: the day is cancelled and its amended copy with the new status submitted. Answers `name` (the amended
+copy), `amended_from`, `status`, `docstatus`.
+
+### `hr_employee_contact` (GET) and `hr_employee_contact_save` (POST)
+
+`hr_employee_contact` takes `employee`; answers `employee`, `employee_name`, `modified`, `own` and the five fields HR
+may change from the phone: `person_to_be_contacted`, `emergency_phone_number`, `relation` (140 characters each),
+`current_address`, `permanent_address` (1,000 each). Nothing else: never bank, pay, salary, role, user, status, or
+the mobile number and personal mail (a phone sign-up is matched to its employee by them).
+
+`hr_employee_contact_save` takes `employee`, `modified`, `values` (JSON of only those fields; empty clears one),
+`reason`, `request_id`. Writes only what changed. Answers `employee`, `modified`, `changed` (the field names).
+
+Refusals (417 unless said otherwise), with `code`:
+
+| Code | Why |
+|---|---|
+| `not_allowed` (403) | not HR; or Frappe HR's permission refused the save (its sentence) |
+| `own_record` (403) | the employee is the HR person's own |
+| `not_found` (404) | no such employee (or not active), leave request or attendance day |
+| `field_managed` (403) | a field worker: attendance comes from the site's marking (Attendance exceptions) |
+| `attendance_exists` | the day has an attendance record already (`attendance_record`) |
+| `not_submitted` | only a submitted day is corrected |
+| `nothing_to_do` | the day already has this status; or no contact field changed |
+| `changed` | `modified` is not the document's now: read it again |
+| `leave_decided` | a draft that is no longer Open (decided, not submitted) |
+| `leave_type_needed`, `leave_dates_needed`, `leave_dates_invalid`, `leave_approver_invalid` | as the person's own leave |
+| `day_invalid`, `status_unknown` | no day, a future day; a status outside the four |
+| `field_not_allowed`, `too_long` | a field outside the five; a value over its length |
+| `reason_needed`, `reason_too_long` | the reason under 5 or over 1,000 characters |
+| `refused` | Frappe HR's own rule refused the save (overlap, balance, blocked days, ...), its sentence kept |
+| `hr_invalid` | the request cannot be read |
+
 ## Face attendance
 
 Face attendance is always on (owner, 1 December 2026, after the legal opinion): there is no server-wide switch, and

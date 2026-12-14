@@ -56,6 +56,11 @@ keys after the development").
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
 - **Sign-in** (owner, 30 November 2026; P134): the app's OAuth client is made by code, public, PKCE S256 required;
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
+- **HR's work for other people** (developer, 14 December 2026; P2xx): HR asks for leave for an employee and withdraws or
+  cancels it, marks or corrects an office employee's day, and changes an employee's emergency contact and addresses,
+  each as a signed decision on the key phone with a reason, never on their own record, and never for a field worker's
+  attendance (the site's marking and the exception path stay the only way). Calls: `custom_hr/API.md` "HR's work for
+  other people".
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on

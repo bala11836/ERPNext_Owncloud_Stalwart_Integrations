@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### HR does its work for other people on the key phone, each act a signed decision (P2xx, 14 December 2026)
+
+- **Decision (developer, for the owner's review; R29 of the developer's web-only gaps):** HR (HR Manager, HR User)
+  asks for leave for an employee (`hr_leave_apply`), withdraws or cancels it (`hr_leave_cancel`), marks an office
+  employee's day (`hr_attendance_mark`), corrects a submitted day by Frappe's cancel and amend
+  (`hr_attendance_correct`), and changes five safe fields of an employee's record: emergency contact and addresses
+  (`hr_employee_contact`, `hr_employee_contact_save`). Each call runs as the HR person, so Frappe HR's permissions and
+  rules decide as on the Desk; never on one's own record.
+- **Why signed:** acting on someone else's record is treated like an approval: the key phone, one fingerprint
+  (`presence.guard('approve')`, P217), a reason in the Activity Log, one request ID. A lighter path for leave and
+  contact details is the owner's question (OWNER-AGENT in `custom_hr/hr_writes.py`).
+- **The field rules stay:** a field worker's attendance comes only from the site's marking and its approvals
+  (`guards.validate_attendance`, owner, 1 December 2026); a rejected field day only through
+  `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
+  (`field_managed`).
+- **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
+  bank, pay, salary, roles, user, status; Leave Allocation; work from home on a leave HR makes. No money edits.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/api.py`, `custom_hr/API.md` "HR's work for other people",
+  `tests/test_custom_hr_hr_writes.py`; guide [phone app](guides/phone-app.md).
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

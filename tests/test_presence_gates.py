@@ -849,6 +849,9 @@ class WhereItIsChecked(unittest.TestCase):
         'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
         # P234: the admin's page of waiting thin clients, after the admin check and the site's setup
         'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
+        # P2xx (R29): HR's writes for other people from the key phone
+        'custom_hr/hr_writes.py': {'leave_apply': 'approve', 'leave_cancel': 'approve', 'attendance_mark': 'approve',
+                                   'attendance_correct': 'approve', 'contact_save': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (

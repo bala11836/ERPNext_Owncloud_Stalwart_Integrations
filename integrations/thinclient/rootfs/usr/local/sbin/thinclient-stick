@@ -49,6 +49,17 @@ for), the next try asks the server for the rest (an HTTP range), and only a file
 its own name. Another version, or other checksums, clear the idle slot first, as before. A run tries up to five times
 in a row; after that it exits 5 and systemd tries again 15 minutes later (thinclient-stick-update.service).
 
+Delta updates (P240; owner, 13 December 2026: "yes", to "Should I build delta updates as a new item, with full
+downloads kept as the fall-back?"). When the signed list names a piece index of the new system image ("chunks",
+filesystem.squashfs.chunks; tcchunks.py), the update cuts the running slot's image the same way, keeps every piece the
+new image shares with it, and fetches only the other pieces, as byte ranges of the published full image (slowly, as
+above, and continued after a break the same way: what is written is always the verified start of the new image).
+Kernel, start-up image and bundles that did not change are copied from the running slot instead of fetched. The whole
+image is then checked against its signed SHA-256, as for a full download. Anything that stops the delta way (no index,
+an index or piece that does not match, a server without byte ranges) hands over to the full download, which continues
+from the verified start already written. The slot keeps how it was fetched (update-fetched.json); "status" prints it,
+so the support report shows the bytes fetched against the full size. An older system ignores the index.
+
 The image check at every start (P221; owner, 11 December 2026): an update keeps its signed list (latest.json and
 latest.json.sig) in the slot it wrote, and the start-up image checks the slot's system against it before using it
 (/usr/local/lib/thinclient/tc-verify-slot, live-boot step 0031-thinclient-verify; the result is /run/thinclient-verify).
@@ -73,6 +84,7 @@ import http.client
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcsdboot  # noqa: E402  (P223: systemd-boot's menu)
 import tcseal  # noqa: E402  P224: the vault's seal to what started
+import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -98,6 +110,8 @@ PARTIAL = '.download.json'   # P225: in the idle slot, what a broken-off update 
 PART = '.part'               # P225: a file being fetched; renamed to its own name once its checksum matched
 DOWNLOAD_TRIES = int(os.environ.get('THINCLIENT_DOWNLOAD_TRIES', '5'))      # within one run, after a break
 DOWNLOAD_PAUSE = float(os.environ.get('THINCLIENT_DOWNLOAD_PAUSE', '30'))   # seconds between those tries
+FETCHED = 'update-fetched.json'   # P240: in the slot an update wrote: how its files were fetched (support report)
+CHUNKS_KEPT = '.chunks'          # P240: in the idle slot while an update runs: the new image's piece index
 VERIFY = os.environ.get('THINCLIENT_VERIFY', '/run/thinclient-verify')
 MEDIUM = os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium')   # live-boot's mount of the running slot (a stick)
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
@@ -291,12 +305,13 @@ def server_total(response, have):
     return have + int(length) if length and length.isdigit() else None
 
 
-def download(url, part, expect, kbps):
+def download(url, part, expect, kbps, tally=None):
     """Fetch url into part, continuing what an earlier try left there (P225; owner, 12 December 2026: "project sites
     has flaky internet. make the download resumable"). A server that answers a range request with 200 sends the whole
     file again, so part starts over; 416 means the part is past the file's end, so it starts over too. Never more than
     the listed size is written. Raises Broken when it could not finish after DOWNLOAD_TRIES tries, ValueError when the
-    file does not match its signed size or checksum (the part is then deleted)."""
+    file does not match its signed size or checksum (the part is then deleted). tally['fetched'] counts the bytes that
+    came over the network (P240)."""
     size = int(expect['size'])
     last = None
     for attempt in range(DOWNLOAD_TRIES):
@@ -323,6 +338,8 @@ def download(url, part, expect, kbps):
                             if written > size:
                                 raise ValueError('more bytes than its signed size')
                             handle.write(chunk)
+                            if tally is not None:
+                                tally['fetched'] = tally.get('fetched', 0) + len(chunk)
                     finally:
                         handle.flush()
                         os.fsync(handle.fileno())
@@ -349,6 +366,214 @@ def download(url, part, expect, kbps):
     if os.path.getsize(part) != size or file_sha256(part) != expect['sha256']:
         os.unlink(part)
         raise ValueError('does not match its signed checksum')
+
+
+# ---------- delta updates (P240) ----------
+
+class DeltaFailed(Exception):
+    """The delta way cannot finish: the full download takes over, from the verified start already written."""
+
+
+def chunks_entry_ok(entry):
+    """The signed list's "chunks" entry: the piece index of the new system image (no "version" key: tc-verify-slot
+    reads the list's version as the last "version" in it)."""
+    return (isinstance(entry, dict) and entry.get('name') == tcchunks.INDEX_NAME and isinstance(entry.get('size'), int)
+            and not isinstance(entry.get('size'), bool) and 0 < entry['size'] <= tcchunks.INDEX_MAX
+            and isinstance(entry.get('sha256'), str) and bool(SHA256.match(entry['sha256'])))
+
+
+def verified_start(part, pieces):
+    """How many of the pieces the part already holds, each checked against its SHA-256; the part is cut back to the
+    end of the last good one (a full download that broke off leaves the same kind of start)."""
+    if not os.path.exists(part):
+        return 0
+    have, count = os.path.getsize(part), 0
+    with open(part, 'rb') as handle:
+        for offset, length, digest in pieces:
+            if offset + length > have or hashlib.sha256(handle.read(length)).hexdigest() != digest:
+                break
+            count += 1
+    keep = pieces[count][0] if count < len(pieces) else sum(length for _, length, _ in pieces)
+    if keep != have:   # also a part longer than the image: what is past its end goes
+        with open(part, 'r+b') as handle:
+            handle.truncate(keep)
+    return count
+
+
+def fetch_pieces(url, pieces, first, last, out, size, kbps, tally):
+    """Fetch pieces[first:last] as one byte range of the full image at url and append each to out once its SHA-256
+    matches. Returns the index after the last piece written; OSError when the line breaks off (what was written
+    stays); DeltaFailed when the server does not answer the range or sends a piece that does not match."""
+    start, end = pieces[first][0], pieces[last - 1][0] + pieces[last - 1][1] - 1
+    request = urllib.request.Request(url, headers={'Range': f'bytes={start}-{end}'})
+    try:
+        response = urllib.request.urlopen(request, timeout=60)   # noqa: S310 (the address is a setting)
+    except urllib.error.HTTPError as exc:
+        raise DeltaFailed(f'the server answered a range with HTTP {exc.code}') from None
+    with response:
+        if getattr(response, 'status', None) != 206 or range_start(response.headers.get('Content-Range')) != start \
+                or server_total(response, 0) not in (size, end - start + 1):
+            raise DeltaFailed('the server does not answer byte ranges of the full image')
+        buf, index = bytearray(), first
+        for chunk in throttled(response, kbps):
+            buf += chunk
+            tally['fetched'] = tally.get('fetched', 0) + len(chunk)
+            while index < last and len(buf) >= pieces[index][1]:
+                length, digest = pieces[index][1], pieces[index][2]
+                if hashlib.sha256(buf[:length]).hexdigest() != digest:
+                    raise DeltaFailed('a fetched piece does not match the signed index')
+                out.write(buf[:length])
+                del buf[:length]
+                index += 1
+            if index == last and buf:
+                raise DeltaFailed('the server sent more than the range')
+    if index < last:
+        raise OSError('the connection ended early')
+    return index
+
+
+def delta_download(url, part, expect, index, seed, kbps, tally):
+    """Write part as the new image from the running image's pieces (seed) and fetched ranges (P240). Raises Broken
+    when the line broke off DOWNLOAD_TRIES times (the verified start stays for the next try), DeltaFailed when the
+    delta way cannot finish (the full download takes over from the verified start)."""
+    if index['size'] != int(expect['size']) or index['sha256'] != expect['sha256']:
+        raise DeltaFailed('the piece index is for another image')
+    pieces = index['pieces']
+    have = tcchunks.seeds(seed, index['marker'])
+    if not have:
+        raise DeltaFailed('the running system image could not be read')
+    position, tries, last_error = verified_start(part, pieces), 0, ''
+    with open(part, 'ab') as out, open(seed, 'rb') as source:
+        try:
+            while position < len(pieces):
+                offset, length, digest = pieces[position]
+                if digest in have:
+                    source.seek(have[digest][0])
+                    data = source.read(length)
+                    if hashlib.sha256(data).hexdigest() == digest:
+                        out.write(data)
+                        tally['kept'] = tally.get('kept', 0) + length
+                        position += 1
+                        continue
+                    del have[digest]   # the running image read back differently: fetch this piece instead
+                stop = position + 1
+                while stop < len(pieces) and pieces[stop][2] not in have:
+                    stop += 1
+                try:
+                    position = fetch_pieces(url, pieces, position, stop, out, index['size'], kbps, tally)
+                except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+                    out.flush()
+                    position = verified_count(out, pieces, position)
+                    last_error = str(exc) or exc.__class__.__name__
+                    tries += 1
+                    if tries >= DOWNLOAD_TRIES:
+                        raise Broken(f'{pieces[position][0] if position < len(pieces) else index["size"]} of '
+                                     f'{index["size"]} bytes after {tries} tries ({last_error})') from None
+                    time.sleep(DOWNLOAD_PAUSE)
+        finally:
+            out.flush()
+            os.fsync(out.fileno())
+    if os.path.getsize(part) != int(expect['size']) or file_sha256(part) != expect['sha256']:
+        os.unlink(part)
+        raise DeltaFailed('the assembled image does not match its signed checksum')
+
+
+def fetch_file(base, version, target, name, dest, expect, chunks, seed, kbps, tally):
+    """Fetch one file of the update into dest + PART: the system image the delta way when the list names its piece
+    index and the running slot has an image to take pieces from, else (and whenever the delta way stops) the full
+    file, continued from what is already written. Returns how: 'delta', 'delta, then full' or 'full'. Raises Broken
+    and ValueError as download() does."""
+    url = f'{base}/{version}/{name}'
+    way = 'full'
+    if name == 'filesystem.squashfs' and chunks and seed and os.path.isfile(seed):
+        try:
+            index = fetch_index(base, version, target, chunks, kbps, tally)
+            delta_download(url, dest + PART, expect, index, seed, kbps, tally)
+            return 'delta'
+        except DeltaFailed as exc:
+            print(f'delta update not used for {name}: {exc}; the full file is fetched instead, from the verified '
+                  'start already written', file=sys.stderr)
+            way = 'delta, then full'
+    download(url, dest + PART, expect, kbps, tally)
+    return way
+
+
+def verified_count(out, pieces, position):
+    """After a break inside a range: the pieces written so far, from the file's length (each was checked before it
+    was written)."""
+    written = out.tell()
+    while position < len(pieces) and pieces[position][0] + pieces[position][1] <= written:
+        position += 1
+    return position
+
+
+def fetch_index(base, version, target, entry, kbps, tally):
+    """The new image's piece index, fetched into the idle slot (continued after a break like any file) and checked
+    against the signed list; DeltaFailed when it cannot be had or read."""
+    path = os.path.join(target, CHUNKS_KEPT)
+    if not (os.path.isfile(path) and os.path.getsize(path) == entry['size'] and file_sha256(path) == entry['sha256']):
+        try:
+            download(f'{base}/{version}/{tcchunks.INDEX_NAME}', path + PART, entry, kbps, tally)
+        except (ValueError, Broken) as exc:
+            raise DeltaFailed(f'the piece index could not be fetched ({exc})') from None
+        os.replace(path + PART, path)
+    try:
+        with open(path, encoding='ascii') as handle:
+            return tcchunks.read_index(handle.read())
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise DeltaFailed(f'the piece index is not readable ({exc})') from None
+
+
+def copy_unchanged(seed, dest, expect, tally):
+    """A file the running slot holds unchanged (same size and SHA-256 as the signed list says): copied instead of
+    fetched (P240). True when it was."""
+    try:
+        if not seed or not os.path.isfile(seed) or os.path.getsize(seed) != int(expect['size']):
+            return False
+        if file_sha256(seed) != expect['sha256']:
+            return False
+        shutil.copyfile(seed, dest + PART)
+        with open(dest + PART, 'rb+') as handle:
+            os.fsync(handle.fileno())
+        if file_sha256(dest + PART) != expect['sha256']:
+            os.unlink(dest + PART)
+            return False
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(dest + PART)
+        return False
+    tally['kept'] = tally.get('kept', 0) + int(expect['size'])
+    return True
+
+
+@contextlib.contextmanager
+def running_files(target):
+    """A function name -> path of that file in the running slot, or None (P240: the seeds of a delta update). The
+    running slot is never written. On a desktop it is the other slot folder beside target, on TC_DATA."""
+    slot = my_slot()
+    if desktop():
+        folder = os.path.join(os.path.dirname(target), DESKTOP_DIRS.get(slot, ''))
+        if not slot or os.path.normpath(folder) == os.path.normpath(target) or not os.path.isdir(folder):
+            yield lambda name: None
+        else:
+            yield lambda name: file_path(folder, name)
+        return
+    try:
+        with slot_reader(slot) as folder:
+            yield lambda name: file_path(folder, name)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        yield lambda name: None
+
+
+def write_fetched(target, note):
+    path = os.path.join(target, FETCHED)
+    with open(path, 'w', encoding='utf-8') as handle:
+        json.dump(note, handle, sort_keys=True)
+        handle.write('\n')
+
+
+def megabytes(count):
+    return f'{count / 1e6:.0f} MB'
 
 
 def read_partial(folder):
@@ -410,6 +635,10 @@ def update(conf=None):
         if boot_set is not None and not boot_entry_ok(boot_set):
             print('update refused: the boot files in the list are not in the expected shape', file=sys.stderr)
             return 3
+        chunks = info.get('chunks')   # P240: the new image's piece index; a list without one is fetched in full
+        if chunks is not None and not chunks_entry_ok(chunks):
+            print('delta update not used: the piece index in the list is not in the expected shape', file=sys.stderr)
+            chunks = None
         if desktop():
             bundle = None   # a desktop has no TC_INSTALL drive
         with mounted(state_label()) as efi:
@@ -441,21 +670,41 @@ def update(conf=None):
                 write_partial(target, partial)
             if not desktop():
                 os.makedirs(os.path.join(target, 'live'), exist_ok=True)
-            for name, dest, expect in wanted:
-                if name in partial.get('done', []) and os.path.exists(dest):
-                    continue
-                try:
-                    download(f'{base}/{version}/{name}', dest + PART, expect, kbps)
-                except ValueError:
-                    print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
-                    clear(target)
-                    return 3
-                except Broken as exc:
-                    print(f'update paused: {name}: {exc}; it continues at the next try', file=sys.stderr)
-                    return 5
-                os.replace(dest + PART, dest)
-                partial.setdefault('done', []).append(name)
-                write_partial(target, partial)
+            # P240: what the running slot already holds is copied or reused, not fetched; the tally is kept across
+            # tries in .download.json, so the note at the end counts every byte this update took from the network.
+            tally = {'fetched': int(partial.get('fetched', 0)), 'kept': int(partial.get('kept', 0))}
+            ways = dict(partial.get('ways', {}))
+            with running_files(target) as running:
+                for name, dest, expect in wanted:
+                    if name in partial.get('done', []) and os.path.exists(dest):
+                        continue
+                    try:
+                        if copy_unchanged(running(name), dest, expect, tally):
+                            ways[name] = 'kept'
+                        else:
+                            ways[name] = fetch_file(base, version, target, name, dest, expect, chunks,
+                                                    running(name), kbps, tally)
+                    except ValueError:
+                        print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
+                        clear(target)
+                        return 3
+                    except Broken as exc:
+                        partial.update(fetched=tally['fetched'], kept=tally['kept'], ways=ways)
+                        write_partial(target, partial)
+                        print(f'update paused: {name}: {exc}; it continues at the next try', file=sys.stderr)
+                        return 5
+                    os.replace(dest + PART, dest)
+                    partial.setdefault('done', []).append(name)
+                    partial.update(fetched=tally['fetched'], kept=tally['kept'], ways=ways)
+                    write_partial(target, partial)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(os.path.join(target, CHUNKS_KEPT))
+            whole = sum(int(expect['size']) for _, _, expect in wanted)
+            write_fetched(target, {'version': version, 'size': whole, 'fetched': tally['fetched'],
+                                   'kept': tally['kept'], 'ways': ways})
+            print(f'update {version}: fetched {megabytes(tally["fetched"])} of {megabytes(whole)} '
+                  f'({100 * tally["fetched"] / max(whole, 1):.0f}%), {megabytes(tally["kept"])} from the running '
+                  'system; ' + ', '.join(f'{n} {w}' for n, w in ways.items()))
             for name, path in zip(LIST_NAMES, (manifest, signature)):   # P221: checked again at every start
                 shutil.copyfile(path, os.path.join(target, name))
             if release_stick():   # a release stick stays one: the slot it updates carries the mark too
@@ -1773,6 +2022,21 @@ def sd_good():
         sd_sync()
 
 
+def fetched_line(slot):
+    """P240: how the running slot's update was fetched (update-fetched.json), for the support report."""
+    try:
+        with slot_reader(slot) as folder:
+            with open(os.path.join(folder, FETCHED), encoding='utf-8') as handle:
+                note = json.load(handle)
+        whole, fetched = int(note['size']), int(note['fetched'])
+        ways = ', '.join(f'{n} {w}' for n, w in sorted((note.get('ways') or {}).items()))
+        return (f"{note.get('version', '?')}: fetched {megabytes(fetched)} of {megabytes(whole)} "
+                f"({100 * fetched / max(whole, 1):.0f}%), {megabytes(int(note.get('kept', 0)))} from the system "
+                f'it replaced; {ways}')
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        return 'no note (written by hand, or by a system from before P240)'
+
+
 def status():
     slot = my_slot()
     print('not started from a stick or a desktop slot' if not slot else
@@ -1784,6 +2048,7 @@ def status():
         check = verify_result()
         print('image check at start: ' + (f"{check.get('result', '')} ({check.get('seconds', '?')} s)" if check
                                           else 'did not run (a system from before P221)'))
+        print('this slot\'s update: ' + fetched_line(slot))
     return 0
 
 

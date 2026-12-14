@@ -461,7 +461,7 @@ class OfflineCopiesScreensTest {
     @Test
     fun cockpitCards() {
         val attendance = ServerAttendance(reader, writer, Tracer())
-        val figures = ServerCockpit(reader) { true }
+        val figures = ServerCockpit(reader)
         show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = figures) }
         shown("Leave applications waiting")
         offline()
@@ -558,7 +558,7 @@ class OfflineCopiesScreensTest {
         hang = true
         OfflineReads.limitMs = 1_000
         val attendance = ServerAttendance(reader, writer, Tracer())
-        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader) { true }) }
+        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader)) }
         shown("Reading your day.")
         shown("Offline")
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
@@ -569,14 +569,14 @@ class OfflineCopiesScreensTest {
     fun cockpitNotSignedInSaysWhy() {
         signedOut = true
         val attendance = ServerAttendance(reader, writer, Tracer())
-        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader) { true }) }
+        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader)) }
         shown("Offline")
     }
 
     @Test
     fun cockpitNormal() {
         val attendance = ServerAttendance(reader, writer, Tracer())
-        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader) { true }) }
+        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader)) }
         shown("Leave applications waiting")
         shown("Online")
         absent("Reading your day.")

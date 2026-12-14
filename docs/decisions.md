@@ -4,6 +4,27 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: touchpads behave as on Windows, tap and scroll direction in the signed settings (P247, 14 December 2026)
+
+- **Decision:** P247 (owner, 14 December 2026: yes). Every thin client's touchpad clicks on a tap, scrolls the
+  "natural" way with two fingers (as on Windows), treats a two-finger tap as a right click and is ignored while
+  typing. Two admin settings in the signed settings file: `touchpad.tap` (`true` by default) and `touchpad.scroll`
+  (`natural` by default, or `traditional`). Ignoring the touchpad while typing and the two-finger right click are
+  fixed. Mice are never set.
+- **Why:** on the Lenovo, a tap did not click and scrolling felt reversed, because libinput's defaults (no tap to
+  click, traditional scrolling) were never set: sway leaves them as they are and our configuration set the keyboard
+  only.
+- **How:** sway's `input type:touchpad ...` commands, sent with `swaymsg` by a small tool (`tctouchpad`) at every sway
+  start and again by `thinclient-settings` as soon as a new signed file changes them, so a change takes effect without
+  restarting the kiosk (which would end the person's session). Defaults and checks are in `tcsettings.py`, used by the
+  build profile, the signing tool and the thin client alike. The group is left out of the signed file while it holds
+  its defaults; images with P222 leave an unknown group out, images older than P222 refuse a file that carries it.
+- **Where:** [thin clients](guides/thin-clients.md), section 4 "Touchpads behave as on Windows";
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['touchpad']`, `touchpad_errors`,
+  `touchpad_commands`), `rootfs/usr/local/lib/thinclient/tctouchpad`, `rootfs/usr/share/thinclient/sway/config`,
+  `rootfs/usr/local/sbin/thinclient-settings` (`RESTART['touchpad']`), the module README's settings table; tests
+  `tests/test_thinclient_touchpad.py`.
+
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
 - **Decision (owner, 13 December 2026):** "mobile phones are personal but thinclients are shared ... adding a usb.key

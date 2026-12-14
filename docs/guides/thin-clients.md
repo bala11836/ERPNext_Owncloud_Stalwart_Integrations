@@ -651,6 +651,51 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
+### Touchpads behave as on Windows (P247; owner, 14 December 2026)
+
+**Workflow.** Nothing to do on day one: every thin client's touchpad clicks on a tap, scrolls the "natural" way with
+two fingers, treats a two-finger tap as a right click and ignores the touchpad while someone types. A company that
+wants it otherwise sets `touchpad.tap` or `touchpad.scroll` in its settings profile, the administrator signs a new
+settings file (`sign_settings.py`, SOP "The signed settings file") and publishes it; each running thin client takes it
+at its next fetch (`settings_interval_minutes`) and the touchpad changes at once, without a restart and without
+closing anyone's pages. Mice behave as before whatever is set.
+
+**Logic.**
+- *Why:* on a Lenovo laptop a tap did not click and scrolling felt reversed. sway leaves libinput's own defaults in
+  place (no tap to click, "traditional" scrolling), and they had never been set. The owner's answer on 14 December
+  2026: yes, make touchpads behave as on Windows, with tap and scroll as admin settings.
+- *Settings, not fixed:* tap and scroll direction are operational choices (some people prefer them off), so they are
+  in the signed settings with Windows' behaviour as the default. Ignoring the touchpad while typing and the two-finger
+  right click are fixed: nobody is helped by a palm moving the cursor.
+- *Touchpads only:* every command names sway's `input type:touchpad`; mice and other pointers are never set, so a USB
+  mouse keeps its scroll direction.
+- *Applied live:* a change is sent to the running sway (`swaymsg input type:touchpad ...`) instead of restarting the
+  kiosk, which would end the person's session. sway keeps the values for a touchpad plugged in later.
+- *Older images:* the signing tool leaves the `touchpad` group out of the file while it holds its defaults. A file that
+  carries it is applied by every image with P222 (unknown parts are left out and logged); an image older than P222
+  refuses such a file and keeps its last good copy, so set a non-default value only once every thin client runs P222
+  or later.
+
+**Code.**
+- Defaults (`DEFAULTS['touchpad']`) and the checks (`touchpad_errors`) are in `lib/thinclient/tcsettings.py`; the
+  build profile (`thinclient.py`) and the signing tool use the same ones. Refusals: "touchpad.tap must be true or
+  false", "touchpad.scroll: "natural" or "traditional"", "unknown touchpad settings: ..." (signing tool and profile).
+- `tcsettings.touchpad_commands` makes the sway commands; `files()` writes `/etc/thinclient/touchpad.json` (group
+  `touchpad`).
+- `lib/thinclient/tctouchpad` reads that file (the defaults when it is missing or refused) and sends one
+  `swaymsg -s /run/thinclient-sway/ipc.sock -- input type:touchpad ...` per command. sway runs it at every start
+  (`exec` in `sway/config`, as the kiosk user); `thinclient-settings` runs it (as root) when the group changes.
+- Tests: `tests/test_thinclient_touchpad.py`.
+
+| Setting | Default | Range | Who changes it |
+|:--|:--|:--|:--|
+| `touchpad.tap` | `true` | `true` (a tap clicks) or `false` (only a press of the pad clicks) | the company's administrator, in the signed settings |
+| `touchpad.scroll` | `natural` | `natural` (as on Windows) or `traditional` (reversed) | the company's administrator, in the signed settings |
+| ignored while typing, two-finger tap = right click | on | fixed | nobody (code) |
+
+**Setup checklist.** Nothing for a new company (the defaults are Windows' behaviour). To change it: set the value in
+the private settings profile, sign and publish (SOP), then check on one laptop thin client after the next fetch.
+
 ### The admin approves a waiting thin client on the page "Thin clients waiting" (P234; owner, 13 December 2026)
 
 **Workflow.** A thin client that waits for an approval shows its code as before, and tells the ERP once a minute that
@@ -759,6 +804,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page, the return to the Desk from a refused page and the Ctrl+N rule (our extension, loaded from the image; no other can arrive), and its native-messaging link to the gate |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
+| `rootfs/usr/local/lib/thinclient/tctouchpad`, `sway/config` (`exec`) | P247: the touchpad's tap and scroll direction from the signed settings, sent to sway at every start and when they change |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
 | `stick_xz.py`, `build_stick.sh` (`--xz`), `stick_in_container.sh`, `qemu_stick_test.sh` | P239: the release stick compressed (`compress`), a download checked (`verify`), a stick or a virtual stick written from the `.xz` and read back (`write`). Refusals: "does not match stick.img.xz.sha256: download it again", "unpacks to an image that does not match stick.img.sha256", "cut short", "not a removable (USB) disk", "in use (mounted)", "read-only", "too small", "not a whole disk", "not confirmed: nothing written", and after writing "what was read back does not match" |
 | `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
@@ -774,8 +820,9 @@ changes them through the private profile and a new image; the owner decides on p
 `display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
 `update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
 `support.max_session_minutes` (60, 5 to 480), `support.report_minutes` (60, 0 to 1440; 0 = no report),
-`settings_interval_minutes` (5, 1 to 60), and P218's `boot_menu.seconds` (5, 1 to 30) and `boot_menu.default`
-(`thinclient` or `other`)) go into the signed file
+`settings_interval_minutes` (5, 1 to 60), P218's `boot_menu.seconds` (5, 1 to 30) and `boot_menu.default`
+(`thinclient` or `other`), and P247's `touchpad.tap` (`true` or `false`) and `touchpad.scroll` (`natural` or
+`traditional`)) go into the signed file
 instead (`sign_settings.py`); a change needs a new signed file, not a new image (SOP, "The signed settings file").
 Refusals logged by the thin client: a bad signature, a value out of range, an older serial; the last good copy stays.
 
@@ -799,7 +846,7 @@ than tailscaled's `mem:`: still memory, still gone at the next start, but readab
 Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py`,
 `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,
 sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers), `tests/test_thinclient_report.py`
-(the support report), `tests/test_thinclient_start_screen.py` (the built-in logo), `tests/test_thinclient_install.py`
+(the support report), `tests/test_thinclient_touchpad.py` (P247: the touchpad), `tests/test_thinclient_start_screen.py` (the built-in logo), `tests/test_thinclient_install.py`
 (P218: TC_INSTALL, its refresh, the install mode, the menu settings), `tests/test_thinclient_stick_xz.py` (P239: the
 compressed stick image).
 
@@ -840,7 +887,7 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
   P218 (the stick as the one download and installer), P226 (a new stick from a thin client), P233 (erase an old PC and
-  install the thin client only), P235 (the Universal Client).
+  install the thin client only), P235 (the Universal Client), P247 (touchpads as on Windows).
 
 ## 7. The Web app (P219, thin-client side)
 

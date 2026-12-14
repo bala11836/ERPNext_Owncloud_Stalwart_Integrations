@@ -42,6 +42,13 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   no consoles (`NAutoVTs=0`), every getty, the debug shell and Ctrl+Alt+Del are masked, root is locked, magic SysRq is
   off. When the browser is closed, sway ends and systemd starts both again. Without Web sites the screen is exactly as
   before: the Desk alone, no bar.
+- **Touchpads** (P247, owner, 14 December 2026): as on Windows. A tap clicks (`touchpad.tap`), two fingers scroll the
+  "natural" way (`touchpad.scroll`), a two-finger tap is a right click and the touchpad is ignored while typing.
+  libinput's own defaults (no tap, reversed scrolling) had never been changed, so on a laptop a tap did not click and
+  scrolling felt reversed. `lib/thinclient/tctouchpad` sends `swaymsg input type:touchpad ...` at every sway start (an
+  `exec` in sway's configuration) and again when a new signed file changes `/etc/thinclient/touchpad.json`
+  (`thinclient-settings`, group `touchpad`), so a change takes effect at once, without restarting the kiosk. Mice are
+  never touched.
 - **Browser:** started with `--kiosk`, its profile in `~/.browser` (memory) and **wiped at every start**.
   Managed policy (`/etc/chromium/policies/managed/thinclient.json`): only the allowed hosts open
   (`URLBlocklist *`, `URLAllowlist`), no developer tools, password manager, sign-in to Chromium, guest or extra
@@ -239,6 +246,8 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `personal.ports` | `[80, 443]` | 1 to 10 different ports from 1 to 65535: the outside ports the personal browser may reach, over TCP and UDP. Everything else, this machine, the office networks, the private network and the company's own hosts are refused by its firewall rule (in the file). |
 | `personal.extension_sources` | `[]` | 0 to 10 `https://` address patterns (Chromium's `ExtensionInstallSources`) an extension may also be installed from; `[]`: the Chrome Web Store only (in the file). |
 | `personal.offer_wait_seconds` | `20` | 0 to 60: how long the start page waits for the ERP's answer on Personal ("Getting your options") before it goes on to Work; a later offer still brings the choice while nobody has signed in (single update, 13 December 2026). |
+| `touchpad.tap` | `true` | P247 (owner, 14 December 2026): `true`: a tap on a laptop's touchpad clicks, as on Windows (a two-finger tap is a right click); `false`: only pressing the pad clicks. Touchpads only: mice keep libinput's own behaviour. The touchpad is always ignored while typing (not a setting). In the signed file; a running thin client sets it at once in sway (`tctouchpad`), without a restart. Left out of the file at its default, so older images still take it. |
+| `touchpad.scroll` | `natural` | `natural`: two fingers move the page the way they move, as on Windows; `traditional`: the other way (libinput's own default, which felt reversed on a laptop). Touchpads only. In the signed file, applied at once like `touchpad.tap`. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -728,6 +737,9 @@ ignored.
   fetched and the unchanged kernel copied, a changed piece, a missing or tampered index and a server without ranges
   falling back to the full download, a cut continued the delta way, a tampered start cut back, the rate limit, the
   office desktop's slot folders, and the note `status` prints; the start-up image made with the kernel package's time.
+- `tests/test_thinclient_touchpad.py` (P247): the touchpad settings' defaults and ranges, the signed file leaving them
+  out at their defaults, sway's configuration line, the `swaymsg` commands (touchpads only, never mice) and the live
+  apply when a new signed file changes them.
 - `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements

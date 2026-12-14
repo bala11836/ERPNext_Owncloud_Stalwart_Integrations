@@ -31,6 +31,12 @@ workspace desk output *
 # consoles on the XF86Switch_VT keys only; sway/input/keyboard.c).
 input type:keyboard xkb_options srvrkeys:none
 
+# Touchpads (P247; owner, 14 December 2026): as on Windows, a tap clicks, two fingers scroll the "natural" way and the
+# touchpad is ignored while typing. tctouchpad sends "input type:touchpad ..." from the signed settings (touchpad.tap,
+# touchpad.scroll; defaults in tcsettings) at every start, and thinclient-settings runs it again when they change.
+# Mice are never set here (no type:pointer): they keep libinput's defaults.
+exec /usr/local/lib/thinclient/tctouchpad
+
 # Idle: no key or mouse anywhere for 30 seconds tells thinclient-web-ctl, which counts the Web app's idle time
 # (web.idle_minutes) from the last input, and thinclient-profile-ctl, which counts the personal profile's (P236).
 exec swayidle timeout 30 '/usr/local/sbin/thinclient-web-ctl seat idle 30; /usr/local/sbin/thinclient-profile-ctl seat idle 30' resume '/usr/local/sbin/thinclient-web-ctl seat active; /usr/local/sbin/thinclient-profile-ctl seat active'

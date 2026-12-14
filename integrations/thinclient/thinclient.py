@@ -151,6 +151,8 @@ DEFAULTS = {
     # P236: what this machine gives the personal profile (memory, its folder's size, ports, extension sources); who may
     # use it and when are the company's ERP settings.
     'personal': copy.deepcopy(tcsettings.DEFAULTS['personal']),
+    # P247: touchpads as on Windows (tap to click, natural scrolling); defaults and ranges in tcsettings.
+    'touchpad': copy.deepcopy(tcsettings.DEFAULTS['touchpad']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -249,7 +251,8 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
+                   'touchpad'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -540,6 +543,7 @@ def operational(s):
         'boot_menu': dict(s['boot_menu']),
         'web': copy.deepcopy(s['web']),
         'personal': copy.deepcopy(s['personal']),
+        'touchpad': dict(s['touchpad']),
     }
 
 
@@ -684,6 +688,13 @@ def leave_out_defaults(out):
             out['personal'] = personal
         else:
             del out['personal']
+    # The touchpad (P247, 14 December 2026): the same, so images built before it still take the file.
+    if 'touchpad' in out:
+        touchpad = {k: v for k, v in out['touchpad'].items() if v != tcsettings.DEFAULTS['touchpad'][k]}
+        if touchpad:
+            out['touchpad'] = touchpad
+        else:
+            del out['touchpad']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

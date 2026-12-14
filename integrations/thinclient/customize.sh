@@ -81,6 +81,10 @@ if [ ! -s "$root/usr/share/thinclient/personal/blocklist/adult.txt" ]; then
 fi
 in_root systemctl enable thinclient-profile-ctl.service
 
+echo "== the monitor off and the power-off when idle (P251)"
+chmod 755 "$root/usr/local/sbin/thinclient-power" "$root/usr/local/lib/thinclient/tcpower-bar"
+in_root systemctl enable thinclient-power.service
+
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"

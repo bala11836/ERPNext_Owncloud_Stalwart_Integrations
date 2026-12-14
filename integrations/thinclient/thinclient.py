@@ -151,6 +151,9 @@ DEFAULTS = {
     # P236: what this machine gives the personal profile (memory, its folder's size, ports, extension sources); who may
     # use it and when are the company's ERP settings.
     'personal': copy.deepcopy(tcsettings.DEFAULTS['personal']),
+    # P251: the monitor goes off after screen_off_minutes without input (0 to 120; 0 = never), and the PC powers off
+    # after poweroff_minutes at the sign-in page with nobody signed in (0 to 1440; 0 = never). Defaults in tcsettings.
+    'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -249,7 +252,8 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
+                   'power'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -540,6 +544,7 @@ def operational(s):
         'boot_menu': dict(s['boot_menu']),
         'web': copy.deepcopy(s['web']),
         'personal': copy.deepcopy(s['personal']),
+        'power': dict(s['power']),
     }
 
 
@@ -684,6 +689,14 @@ def leave_out_defaults(out):
             out['personal'] = personal
         else:
             del out['personal']
+    # The monitor and power-off times (P251, 14 December 2026): the same, so images built before P251 still take the
+    # file while both hold their defaults.
+    if 'power' in out:
+        power = {k: v for k, v in out['power'].items() if v != tcsettings.DEFAULTS['power'][k]}
+        if power:
+            out['power'] = power
+        else:
+            del out['power']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

@@ -1088,3 +1088,77 @@ changing them would break its own enrolment.
 ### Tried in the virtual PC (13 December 2026)
 
 See the pull request and the private release record.
+
+## 9. The monitor and the power-off when nobody uses the PC (P251)
+
+The owner, 14 December 2026: "let the thinclient switchoff the monitor and also power down if the wait is longer", for
+the next image.
+
+### Workflow
+
+- **Day one (the company's administrator):** nothing to do for the defaults: the monitor goes off after 10 minutes
+  without input and the PC powers off after 60 minutes at the sign-in page. Other times go into the company's settings
+  profile (`"power": {"screen_off_minutes": 15, "poweroff_minutes": 120}`, 0 = never) and are signed with
+  `sign_settings.py` as any other setting (SOP [The thin-client image](../sop/thin-client-image.md), the signed
+  settings file). Every thin client takes the new times within its settings interval (5 minutes) and applies them at
+  once, without restarting the kiosk.
+- **During the day (office staff):** a person who leaves their desk finds the monitor dark; moving the mouse or
+  pressing a key brings it back at once, with the Desk exactly as they left it. Nobody is signed out by the monitor
+  going off.
+- **At the end of the day:** a person who signs out and walks away leaves the PC on the sign-in page. After
+  `power.poweroff_minutes` without input it shows, for its last minute, "This PC turns off in 60 s — move the mouse to
+  keep it on", then powers off cleanly. A person who forgets to sign out is not powered off: the monitor only goes
+  dark, and the PC stays on until they come back (the Desk's own session time still applies).
+- **The next morning:** the person presses the PC's power button, as with any PC (or the PC's firmware wakes it at a
+  set time, where the PC has that setting; nothing on the thin client switches it on).
+- **Exceptions:** while an update, an install or a new stick is being written the PC never powers off; it tries again
+  once that has finished and the minutes have passed again from the last input.
+
+### Logic
+
+- **Two settings, minutes with no key, mouse or touchpad input** (owner, 14 December 2026):
+
+  | Setting | Default | Range | Who may change it |
+  |:--|:--|:--|:--|
+  | `power.screen_off_minutes` | 10 | 0 to 120; 0 = never | the company's administrator, in the signed settings |
+  | `power.poweroff_minutes` | 60 | 0 to 1440; 0 = never | the company's administrator, in the signed settings |
+
+  10 minutes saves the monitor's power without darkening a screen someone is reading; 60 minutes at the sign-in page
+  means the office is empty or the person forgot the PC, and a powered-off thin client loses nothing (it keeps nothing).
+- **The monitor goes off on the sign-in page and in a session alike**; input brings it back at once and nothing ends.
+- **The PC powers off at the sign-in page only, never in a session.** Someone counts as signed in while a Work or
+  Personal session is open in the session log (P236), and from the moment a signed-in Desk reports in (it asks for
+  the session status at every load) until its sign-out or the next kiosk start, so a Desk whose session ticket did
+  not come through still counts. When the session service starts again under open sessions, they count as signed in
+  until the next kiosk start. Any doubt, such as the session service not answering, keeps the PC on.
+- **Never while an update or an install is being written** (the stick's update, boot files, install drive and good
+  mark; the install or erase on this PC; a new stick).
+- **A notice in the last minute**, with the monitor on, over the sign-in page; any input cancels it.
+- **Older images:** both settings stay out of the signed file at their defaults, so an image built before P251 takes
+  the file; an image since P222 leaves out the group it does not know. Older images simply have neither behaviour.
+- **What it replaced:** before P251 the monitor stayed on and the PC stayed on until someone switched it off.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['power']`, `LIMITS['power.*']`, `check`, `files`) | The defaults, the ranges, and `/etc/thinclient/power.json` (group `power`: nothing restarts) |
+| `thinclient.py` (`DEFAULTS['power']`, `operational`, `leave_out_defaults`), `sign_settings.py` | The build profile and the signed file; the group left out at its defaults |
+| `rootfs/usr/share/thinclient/sway/config` | swayidle's hooks (30 seconds idle; the resume turns every output on first) and the hidden `power` bar |
+| `rootfs/usr/local/sbin/thinclient-profile-ctl` (`presence`, `desk_seen`) | Signed in or not, and how long the seat has been idle |
+| `rootfs/usr/local/sbin/thinclient-web-helper` (`/session/status`) | Marks the Desk's status call (`desk: true`) |
+| `rootfs/usr/local/lib/thinclient/tcpower.py` (`decide`, `busy`, `settings`) | The decision; the units and programs that write an update |
+| `rootfs/usr/local/sbin/thinclient-power` (+ `thinclient-power.service`) | Every two seconds: the monitor off (`output * power off`), the notice (`bar power mode overlay`), the power-off (`systemctl poweroff`, checked once more just before); `thinclient-power status` prints what it would do |
+| `rootfs/usr/local/lib/thinclient/tcpower-bar` | The notice's text, from `/run/thinclient/power-notice.json` |
+
+Its log lines ("no input for N min: monitor off", "monitor on again", "the PC turns off in N s ...", "nobody signed in
+and no input for N min: powering off") are in the support report (`thinclient-power` is one of its units). Tests:
+`tests/test_thinclient_power.py`, `tests/test_thinclient_personal.py` (`Presence`), `tests/test_thinclient_sway.py`.
+
+### Setup checklist
+
+1. Decide whether the defaults (10 and 60 minutes) suit the company; if not, put the `power` group in the company's
+   settings profile.
+2. `sign_settings.py` and publish (SOP [The thin-client image](../sop/thin-client-image.md)).
+3. On one thin client: leave it at the sign-in page and check that the monitor goes dark, comes back with the mouse,
+   and that the PC powers off after the notice; sign in and check that it does not.

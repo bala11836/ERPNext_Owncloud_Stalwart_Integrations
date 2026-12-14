@@ -45,6 +45,8 @@ RESTART = {                # what each group of changed files needs
     # P236: the personal profile reads its files at its next start (a running one is never restarted under the person).
     'personal': [['systemctl', 'daemon-reload']],
     'update': [],
+    # P251: thinclient-power reads its file at every round, so a new monitor or power-off time applies within seconds.
+    'power': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
 }
 

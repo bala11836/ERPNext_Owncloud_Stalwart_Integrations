@@ -109,6 +109,16 @@ DEFAULTS = {
         # wait). A later answer still shows the choice while nobody has signed in (single update, 13 December 2026).
         'offer_wait_seconds': 20,
     },
+    # P251 (owner, 14 December 2026: "let the thinclient switchoff the monitor and also power down if the wait is
+    # longer"). Minutes with no key, mouse or touchpad input. The monitor goes off (DPMS) on the sign-in page and in a
+    # session alike, and any input brings it back with the session as it was. The PC powers off only at the sign-in
+    # page, with nobody signed in and no update being written, after a notice in the last minute. 0 = never. Applied
+    # without restarting the kiosk (thinclient-power reads its file at every round). Left out of the signed file while
+    # they hold their defaults, so images built before P251 still take the file.
+    'power': {
+        'screen_off_minutes': 10,
+        'poweroff_minutes': 60,
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
@@ -120,8 +130,10 @@ LIMITS = {
     'web.ports': (1, 10), 'web.port': (1, 65535),
     'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
+    'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
 }
-GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal')
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'power')
+POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -367,6 +379,8 @@ def check(raw, ignored=None):
         errors.append('boot_menu.default: "thinclient" or "other"')
     errors.extend(web_errors(s))
     errors.extend(personal_errors(s))
+    for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
+        _int(errors, 'power.' + key, s['power'][key])
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -751,6 +765,8 @@ def files(s, build=None):
         'etc/thinclient-personal/company-hosts': ('\n'.join(company_hosts(s)) + '\n', 'personal'),
         'etc/systemd/system/thinclient-personal.service.d/memory.conf':
             (f"[Service]\nMemoryMax={s['personal']['memory_max_mb']}M\nMemorySwapMax=0\n", 'personal'),
+        # P251: the monitor's and the PC's idle times. thinclient-power reads the file at every round: nothing restarts.
+        POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

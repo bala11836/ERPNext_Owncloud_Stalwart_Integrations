@@ -678,7 +678,8 @@ class ServerFilesTest {
 
     @Test
     fun df29TheRealRoomIsAskedOfAndroidWithoutAFault() {
-        // StorageManager's count (cached data the phone may clear included); a folder it cannot place counts as none.
+        // StorageManager's count (cached data the phone may clear included); a folder it cannot place counts as none
+        // (the computer's Android has no storage volumes: 0 here, never a crash).
         assertTrue(roomIn(compose.activity)(DriveOpen.folder(root())) >= 0)
     }
 

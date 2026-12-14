@@ -334,6 +334,10 @@ internal fun roomIn(context: android.content.Context): (File) -> Long = { folder
         storage?.getAllocatableBytes(storage.getUuidForPath(folder)) ?: 0L
     } catch (e: java.io.IOException) {
         0L
+    } catch (e: RuntimeException) {
+        // A storage the platform cannot describe (seen on the computer's Android): no room, never a crash.
+        android.util.Log.w("ServerFiles", "free room unknown: ${e.javaClass.simpleName}")
+        0L
     }
 }
 

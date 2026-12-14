@@ -477,6 +477,16 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   the settings server", because the HP's note was on its stick, out of reach). It holds the thin client's own state
   and log lines, never a password or a Wi-Fi network name; the server takes it only from the gate's address and never
   serves it back. Interval: `support.report_minutes` (60, 0 to 1440, 0 = never).
+- **The first report comes four minutes after every start, on every image** (14 December 2026: a Universal Client
+  never sent one after its update). The interval reaches the timer as a drop-in (`thinclient-support-report.timer.d/
+  interval.conf`, from the settings). The drop-in clears the timer's interval with an empty `OnUnitActiveSec=`, and in
+  systemd an empty assignment clears every trigger of a timer, its `OnBootSec=` too. A Universal Client carries the
+  drop-in in its image, so its timer was left with only "an hour after the last run" and never ran; a company-built
+  image wrote the drop-in at start without reloading systemd, so its first run still came. Each drop-in now states the
+  start delay again (`REPORT_FIRST_SECONDS` 240 and `PRINTERS_FIRST_SECONDS` 90 in `tcsettings.py`, the same as the
+  timers in the image; `tests/test_thinclient_report.py` reads unit and drop-in as systemd does). These delays are
+  fixed, not settings. A settings change cannot start a report on an image without this fix: changing
+  `support.report_minutes` writes the same kind of drop-in.
 - **The report carries the Bluetooth state and does not miss its first chance** (P205, 10 December 2026: a laptop's
   phone sign-in found no Bluetooth, and its first report was due seconds before its node joined, so the next try was
   an hour later). A Bluetooth section gives the PC's model (never its serial number), each adapter and its driver, the

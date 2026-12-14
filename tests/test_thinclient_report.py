@@ -229,7 +229,7 @@ class Setting(unittest.TestCase):
                 tcsettings.check({'desk_url': 'https://desk.example.com/', 'support': {'report_minutes': bad}})
         s = tcsettings.check({'desk_url': 'https://desk.example.com/', 'support': {'report_minutes': 15}})
         timer = tcsettings.files(s)['etc/systemd/system/thinclient-support-report.timer.d/interval.conf']
-        self.assertEqual(timer, ('[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=15min\n', 'report'))
+        self.assertEqual(timer, ('[Timer]\nOnUnitActiveSec=\nOnBootSec=240s\nOnUnitActiveSec=15min\n', 'report'))
 
     def test_the_signed_file_leaves_the_default_out_for_older_images(self):
         profile = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
@@ -246,6 +246,80 @@ class Setting(unittest.TestCase):
         self.assertIn('"$root/usr/local/sbin/thinclient-support-report"', customize)
         restart = (MODULE / 'rootfs/usr/local/sbin/thinclient-settings').read_text(encoding='utf-8')
         self.assertIn("'report': [['systemctl', 'daemon-reload']", restart)
+
+
+UNITS = MODULE / 'rootfs/etc/systemd/system'
+TRIGGERS = ('OnActiveSec', 'OnBootSec', 'OnStartupSec', 'OnUnitActiveSec', 'OnUnitInactiveSec', 'OnCalendar')
+
+
+def triggers(*texts):
+    """The timer's triggers after its unit and its drop-ins, read as systemd reads them: each assignment adds one, and an
+    empty assignment of any of them clears them all (systemd.timer: "the list of timers is reset")."""
+    out, section = [], ''
+    for text in texts:
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith('['):
+                section = line
+            elif section == '[Timer]' and '=' in line and not line.startswith('#'):
+                key, value = (x.strip() for x in line.split('=', 1))
+                if key in TRIGGERS:
+                    if value:
+                        out.append((key, value))
+                    else:
+                        out.clear()
+    return out
+
+
+class TimerDropIns(unittest.TestCase):
+    """14 December 2026: a Universal Client never sent its support report. Its image carries the settings' drop-in
+    from the first second, and that drop-in's empty "OnUnitActiveSec=" also cleared "OnBootSec=240s": the timer kept
+    only "an hour after the last run", and there was no last run. A company-built image wrote the drop-in at start
+    without reloading systemd, so its first run still came, and the hourly runs followed it."""
+
+    def timer(self, name):
+        return (UNITS / name).read_text(encoding='utf-8')
+
+    def test_the_report_drop_in_keeps_the_first_run_after_the_start(self):
+        for minutes in (1, 15, 60, 1440):
+            s = tcsettings.check({'desk_url': 'https://desk.example.com/', 'support': {'report_minutes': minutes}})
+            drop_in = tcsettings.files(s)['etc/systemd/system/thinclient-support-report.timer.d/interval.conf'][0]
+            self.assertEqual(triggers(self.timer('thinclient-support-report.timer'), drop_in),
+                             [('OnBootSec', f'{tcsettings.REPORT_FIRST_SECONDS}s'), ('OnUnitActiveSec', f'{minutes}min')])
+
+    def test_the_printers_drop_in_keeps_the_first_run_after_the_start(self):
+        s = tcsettings.check({'desk_url': 'https://desk.example.com/', 'printer_retry_seconds': 120})
+        drop_in = tcsettings.files(s)['etc/systemd/system/thinclient-printers.timer.d/retry.conf'][0]
+        self.assertEqual(triggers(self.timer('thinclient-printers.timer'), drop_in),
+                         [('OnBootSec', f'{tcsettings.PRINTERS_FIRST_SECONDS}s'), ('OnUnitInactiveSec', '120s')])
+
+    def test_the_units_and_the_drop_ins_name_the_same_first_run(self):
+        self.assertIn(('OnBootSec', f'{tcsettings.REPORT_FIRST_SECONDS}s'),
+                      triggers(self.timer('thinclient-support-report.timer')))
+        self.assertIn(('OnBootSec', f'{tcsettings.PRINTERS_FIRST_SECONDS}s'),
+                      triggers(self.timer('thinclient-printers.timer')))
+
+    def test_a_universal_image_starts_the_report_after_the_start(self):
+        s = tc.check_profile({'universal': True, 'stick': True, 'update_keyring_b64': 'b3VyIGtleQ=='})
+        files = tc.rootfs_files(s)
+        drop_in = files['etc/systemd/system/thinclient-support-report.timer.d/interval.conf']
+        self.assertIn(('OnBootSec', '240s'), triggers(self.timer('thinclient-support-report.timer'), drop_in))
+        drop_in = files['etc/systemd/system/thinclient-printers.timer.d/retry.conf']
+        self.assertIn(('OnBootSec', '90s'), triggers(self.timer('thinclient-printers.timer'), drop_in))
+
+    def test_every_settings_drop_in_that_clears_a_timer_states_its_start_again(self):
+        s = tcsettings.check({'desk_url': 'https://desk.example.com/'})
+        for rel, (text, _group) in tcsettings.files(s).items():
+            if '.timer.d/' not in rel:
+                continue
+            unit = self.timer(rel.split('/')[-2][:-2])
+            if any(f'{key}=' in text.splitlines() for key in TRIGGERS):   # it clears the timer's triggers
+                base = [t for t in triggers(unit) if t[0] in ('OnBootSec', 'OnStartupSec', 'OnActiveSec')]
+                self.assertTrue(set(base) <= set(triggers(unit, text)), rel)
+
+    def test_the_reset_rule_of_the_reader_matches_systemd(self):
+        self.assertEqual(triggers('[Timer]\nOnBootSec=240s\nOnUnitActiveSec=60min\n', '[Timer]\nOnUnitActiveSec=\n'
+                                  'OnUnitActiveSec=60min\n'), [('OnUnitActiveSec', '60min')])
 
 
 if __name__ == '__main__':

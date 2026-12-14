@@ -366,6 +366,8 @@ private fun Shown(
         item.sentBy?.shown?.let { Text("From $it", style = MaterialTheme.typography.bodyLarge) }
         item.since?.let { Text("Waiting for you since ${Format.inSentence(it, now)}", style = MaterialTheme.typography.bodyLarge) }
         item.state?.let { Text("Now: ${Inbox.short(it)}", style = MaterialTheme.typography.bodyLarge) }
+        // R12: a document of any other kind says which kind it is, in ERPNext's own word.
+        OtherApprovals.kind(item)?.let { Text("Document: $it", style = MaterialTheme.typography.bodyLarge) }
         Text("Reference: ${Inbox.short(item.name)}", style = MaterialTheme.typography.bodyLarge)
         OtherApprovals.othersLine(item)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     }

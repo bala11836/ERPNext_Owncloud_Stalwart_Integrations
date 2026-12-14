@@ -392,6 +392,8 @@ fun ServerCockpitScreen(
     inbox: Reading<List<WaitingItem>>? = null, tasks: Pair<Reading<TaskBook>, List<String>>? = null, onReload: () -> Unit = {},
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     clock: () -> LocalDateTime = LocalDateTime::now,
+    /** R20: a figure's own list in the app; R22: [admin] sees why a card is not shown. */
+    onList: (com.example.erp.core.NumberCard) -> Unit = {}, admin: Boolean = false,
 ) {
     // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
     var quiet by remember { mutableStateOf(figures == null) }
@@ -459,7 +461,7 @@ fun ServerCockpitScreen(
     KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true, late = late) {
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
-            figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }) } }, figuresQuiet = quiet,
+            figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }, onList = onList, admin = admin) } }, figuresQuiet = quiet,
             person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
         )
     }

@@ -193,7 +193,7 @@ class ScreensTest {
         // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt); Access requests
         // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt); Faces to check only
         // with the server's part for a project manager (FaceChecksScreenTest.kt).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS) {
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -731,10 +731,12 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         // Access requests is not listed without the server's part for the admin or a project manager (state.accessRequests).
         absent(Tool.ACCESS.title)
         absent(Tool.EXCEPTIONS.title)
+        // R29: People in HR only with the server's part for HR (state.hrPeople).
+        absent(Tool.HR_PEOPLE.title)
         absent(Tool.FACES.title)
         // Sign out other devices (P183) is listed only while someone is signed in (state.sessions).
         absent(Tool.SESSIONS.title)
@@ -1474,13 +1476,11 @@ class ScreensTest {
         var goTo by mutableStateOf<Place?>(null)
         var goTool by mutableStateOf<Tool?>(null)
         var goItem by mutableStateOf<InboxJump?>(null)
-        var webOpened = 0
-        var webWorks = true
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; webWorks },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null },
                 )
             }
         }
@@ -1489,25 +1489,18 @@ class ScreensTest {
             compose.waitForIdle()
             compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
             absent("Waiting for me")
-            // Never dropped without a word: one line says where it can be opened for now.
-            shown(WEB_FOR_NOW)
+            // Never dropped without a word: one line says it is not in this version, never the web.
+            shown(NOT_IN_THIS_VERSION)
             absent(NOT_FOR_YOU)
             checkLayout("real build, the line after a tapped alert for $place")
             tap("OK")
-            absent(WEB_FOR_NOW)
+            absent(NOT_IN_THIS_VERSION)
         }
-        // "Open the web" opens the server's pages in the browser, and the line goes.
+        // MD, 13 Dec: never a pointer to the web, not even as the line's second button.
         goTo = Place.INBOX
         compose.waitForIdle()
-        tap("Open the web")
-        assertEquals(1, webOpened)
-        absent(WEB_FOR_NOW)
-        // No browser takes it: the line says so instead of going without a word (second review S3).
-        webWorks = false
-        goTo = Place.INBOX
-        compose.waitForIdle()
-        tap("Open the web")
-        shown(NO_BROWSER)
+        absent("Open the web")
+        absent("on the web")
         tap("OK")
         // The line goes by itself too, like the line of an alert; a second tap shows it for the full time again.
         goTo = Place.INBOX
@@ -1517,10 +1510,10 @@ class ScreensTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(10_000)
         compose.waitForIdle()
-        shown(WEB_FOR_NOW)
+        shown(NOT_IN_THIS_VERSION)
         compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
-        absent(WEB_FOR_NOW)
+        absent(NOT_IN_THIS_VERSION)
     }
 
     @Test
@@ -1532,14 +1525,14 @@ class ScreensTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = setOf(com.example.erp.core.Screen.MORE, com.example.erp.core.Screen.ALERTS)),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, onWent = { goTo = null }, onOpenWeb = { true },
+                    goTo = goTo, onWent = { goTo = null },
                 )
             }
         }
         goTo = Place.INBOX
         compose.waitForIdle()
         shown(NOT_FOR_YOU)
-        absent(WEB_FOR_NOW)
+        absent(NOT_IN_THIS_VERSION)
         absent("Open the web")
         absent("Waiting for me")
         tap("OK")

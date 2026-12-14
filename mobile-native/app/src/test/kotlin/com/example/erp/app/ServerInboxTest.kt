@@ -303,7 +303,7 @@ class ServerInboxTest {
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
                     AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
@@ -600,7 +600,7 @@ class ServerInboxTest {
         assertEquals(0, compose.onAllNodes(hasText("Inbox") and hasClickAction()).fetchSemanticsNodes().size)
         // A tapped alert without a sign-in says where to go, never a stand-in.
         tapAlert(approve)
-        shown(WEB_FOR_NOW)
+        shown(NOT_IN_THIS_VERSION)
         absent("(stand-in)")
     }
 
@@ -1255,7 +1255,7 @@ class ServerInboxTest {
     /**
      * b11: every kind of the owner's signal shape `v: 2` lands somewhere real in a real build, signed in: a decision or what
      * came back opens that item in Inbox, a reminder the list, and work, mail and chat, which a real build has no
-     * screen for yet, say "Open this on the web for now." with the way there. A removal or a "read" opens nothing.
+     * screen for yet, say "This is not in this version of the app yet. It comes with an app update." with the way there. A removal or a "read" opens nothing.
      */
     @Test
     fun everyKindOfAlertLandsOnItsItemTheListOrTheWebInARealBuild() {
@@ -1280,15 +1280,15 @@ class ServerInboxTest {
         phoneBack()
         tapSignal(signal("reminder", null, "count" to "3", "oldest_hours" to "8"))
         waitFor("Waiting for me")
-        absent(WEB_FOR_NOW)
+        absent(NOT_IN_THIS_VERSION)
         for (kind in listOf(signal("given", "66666666666666666666666666666666", "needs" to "work", "about" to "task"), signal("overdue", "66666666666666666666666666666666", "about" to "task"), signal("mail", null, "count" to "2"), signal("message", null, "room" to "!r1"))) {
             tapSignal(kind)
-            shown(WEB_FOR_NOW)
-            tap("Open the web")
-            absent(WEB_FOR_NOW)
+            shown(NOT_IN_THIS_VERSION)
+            absent("Open the web")
+            tap("OK")
+            absent(NOT_IN_THIS_VERSION)
             shown("Waiting for me") // Inbox stays where it was
         }
-        assertEquals(4, webOpened)
         for (quiet in listOf(signal("remove", approve), signal("read", null, "what" to "mail"), signal("remove", null), signal("pay-now", approve))) {
             assertTrue(quiet.toString(), Alerts.handle(quiet, AlertState()).second !is AlertAction.Show)
         }

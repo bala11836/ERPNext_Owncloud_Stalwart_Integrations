@@ -700,19 +700,35 @@ tap leads to a finished screen. This folder currently holds the foundation every
   of capsules under "Test build data", in test builds only; nothing is asked from a server.
 - **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
-  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, kept only as an offline copy for reading (b34). Every card opens its
-  list on the web ("Open this on the web for now."); a figure that cannot be read says so on its card only; a call
-  into `frappe.client` is never made. Each figure is a row of 64 dp or more (the delta of 5 December): a 44 dp tile
+  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, kept only as an offline copy for reading (b34). A card without a screen
+  of its own opens its list in the app (R20, MD 13 Dec 2026: everything in the app; `core` `DocLists`, `app`
+  `DocListPage.kt`): its document type with the card's own filters, exactly as the figure counts them, read live as
+  the person through `frappe.client.get_list` (never kept), 20 rows at a time with "Show more"; a row opens the whole
+  document (`ApprovalDocumentPage.kt`, kept off screenshots). The card's filters go on exactly as they came (a list or an object, ordered with `name` last so pages never repeat a row); a card with unreadable filters, a child-table card, or a type with the app's own place (attendance for someone without Inbox) shows its figure only. The admin sees each card the phone cannot show with the
+  server's `skipped[]` reason in words (R22); anyone else is told the admin can see why. No card points to the web; a
+  figure that cannot be read says so on its card only; the figure itself is never read through `frappe.client`. Each figure is a row of 64 dp or more (the delta of 5 December): a 44 dp tile
   with the card's own icon (an hourglass for the entries waiting for the engineer, a ticked sheet for those waiting for
   approval, a person for incidents, the Cockpit tiles for the rest), the bold count (20 sp), one line of words and a
-  chevron; a row that opens Inbox says "Opens Inbox." to the screen reader only (the chevron shows it), a row that
-  opens the web keeps the words. The hourglass is chosen from the server's fields only (`Cockpit.withEngineer`, K7: a
+  chevron; a row that opens Inbox or its list says "Opens Inbox." or "Opens its list." to the screen reader only (the
+  chevron shows it); a card whose document type is no name has no list, says so and is no button. The hourglass is chosen from the server's fields only (`Cockpit.withEngineer`, K7: a
   Field Attendance Entry card with an "=" filter on `state` for the engineer's state), never from the label's words. A
   figure of zero stays in its place as one quiet 48 dp row in the muted ink, in the admin's own words ("<label>: 0";
-  money as money) with a chevron, opens what its card opens, and says so in words when that is the web. A real build has Cockpit only while someone is signed in. One rule
+  money as money) with a chevron and opens what its card opens. A real build has Cockpit only while someone is signed in. One rule
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
-  a person without it gets the web line), a Field Attendance Exception in the Attendance exceptions tool likewise.
+  a person without it gets the card's list), a Field Attendance Exception in the Attendance exceptions tool likewise.
+- **People in HR** (R29; `core` `DocLists` L4 to L7, `app` `DocListPage.kt`): under More (group Work) for HR and the HR
+  Head only (`Access.hrArea`, from `bootstrap` `hr` and `hr_head`), only with the server's part. Search by name or ID
+  (the person's own `%` and `_` are letters, never wildcards), 20 at a time with "Show more"; a person's page lists
+  their leave requests and their submitted attendance days, each read live as HR through `frappe.client.get_list`
+  (ERPNext's permissions decide every row; a row of another employee makes the list unreadable), never kept, every page
+  off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
+  changes to these records are not in the app yet (cleanup list).
+- **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
+  Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
+  `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without
+  its amount is "Amount hidden from you" and not decided (fail closed); such rows never promise a fingerprint in Cockpit's counts. Only a kind code this app does not know is not decided,
+  with words that never point to the web.
 - **Attendance exceptions** (`core` `Exceptions`, `app` `ExceptionsScreen.kt`; AD3, the owner's API.md "Attendance
   exceptions"): under More (group Work) for the admin, HR and a project manager (core `Access.exceptions`, R18), only
   with the server's part (never a stand-in); an Inbox row or alert of a `Field Attendance Exception` opens it. The
@@ -946,10 +962,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, `phone_only`, `apple_pay_limit`,
   `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
   or damaged answer keeps the ID, and Try again first asks `request_status` (a done first answer stands, otherwise
-  the same call again). A kind the app does not know is not decided in the app yet (R12). **Every other kind** (tasks, HR's
-  attendance exceptions, unknown kinds) shows what is known and "Open it on the web", which opens the item's own page
-  (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
-  home page). A server that
+  the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
+  app does not know is not decided, and nothing opens on the web (MD, 13 Dec 2026). A server that
   asks a reason for a rejection (`reason_needed`, `review` or `hr_confirm`) gets it typed in the app (N26, 5 Dec): "The
   server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in
   `remarks` and named in the fingerprint question; never the web. `review` and `hr_confirm` are guarded like every

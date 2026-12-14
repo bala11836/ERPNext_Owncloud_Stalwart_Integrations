@@ -92,7 +92,7 @@ class AutoRecoverTest {
     @Volatile
     private var list: Reply = Reply.NoConnection("no signal")
     private val calls = CopyOnWriteArrayList<String>()
-    private val cockpit = ServerCockpit(Transport { method, _, _ -> calls += method; if (method == Cockpit.CARDS) list else Reply.Answer(500) }, openWeb = { true })
+    private val cockpit = ServerCockpit(Transport { method, _, _ -> calls += method; if (method == Cockpit.CARDS) list else Reply.Answer(500) })
 
     private fun figures() {
         compose.setContent { ErpTheme(Palettes.LIGHT) { Column { CockpitFigures(cockpit) } } }

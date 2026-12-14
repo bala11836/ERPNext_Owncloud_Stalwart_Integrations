@@ -81,22 +81,31 @@ class CockpitTest {
     }
 
     @Test
-    fun k5WhereItLeads() {
-        assertEquals("/desk/leave-application?status=Open", Cockpit.webPath(one(card("a"))!!.cards.single()))
-        assertFalse(Cockpit.opensFullList(one(card("a"))!!.cards.single()))
-        val two = card("b", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "=", "Pending Verification", false), listOf("Field Attendance Entry", "docstatus", "=", 1, false)))
-        assertEquals("/desk/field-attendance-entry?state=Pending%20Verification&docstatus=1", Cockpit.webPath(one(two)!!.cards.single()))
+    fun k5WhereItLeadsIsAlwaysTheApp() {
+        // R20: every card with a document type has its in-app list with the card's own filters (DocLists L1).
+        assertTrue(Cockpit.listable(one(card("a"))!!.cards.single()))
         val timespan = card("c", "Payment Entry", listOf(listOf("Payment Entry", "posting_date", "Timespan", "this month", false)))
-        assertEquals("/desk/payment-entry", Cockpit.webPath(one(timespan)!!.cards.single()))
-        // Its filters cannot be carried: the card says it opens the full list.
-        assertTrue(Cockpit.opensFullList(one(timespan)!!.cards.single()))
-        val odd = card("d", "Employee", listOf(listOf("Employee", "status", "=", "Active&x=1", false)))
-        assertEquals("/desk/employee", Cockpit.webPath(one(odd)!!.cards.single()))
-        assertEquals("/desk/employee", Cockpit.webPath(one(card("e", "Employee", emptyList()))!!.cards.single()))
-        assertFalse(Cockpit.opensFullList(one(card("e", "Employee", emptyList()))!!.cards.single()))
-        assertEquals(Cockpit.DESK, Cockpit.webPath(one(card("f", "Bad/Type"))!!.cards.single()))
-        // The start page is no list: it never says it opens the full one (second review N1).
-        assertFalse(Cockpit.opensFullList(one(card("f", "Bad/Type"))!!.cards.single()))
+        assertTrue(Cockpit.listable(one(timespan)!!.cards.single()))
+        assertFalse(Cockpit.listable(one(card("f", "Bad/Type"))!!.cards.single()))
+        // An attendance card leads to Inbox or nowhere: never a generic list (its documents are decided in their own screen).
+        assertFalse(Cockpit.listable(one(card("w", "Field Attendance Entry"))!!.cards.single()))
+        assertFalse(Regex("web|computer", RegexOption.IGNORE_CASE).containsMatchIn(Cockpit.NO_LIST))
+    }
+
+    @Test
+    fun k8TheSkippedCardsAndWhyForTheAdmin() {
+        val custom = mapOf("name" to "c", "label" to "Open orders", "type" to "Custom", "call" to "example_app.cards.open_orders", "args" to mapOf("filters" to emptyList<Any>()))
+        val read = one(card("ok"), custom, *Array(12) { card("x$it") }, skipped = listOf(mapOf("name" to "Old report", "reason" to "report_card"), mapOf("name" to "New", "reason" to "something_new"), "damaged"))!!
+        assertEquals(read.notShown, read.skipped.size)
+        assertEquals(
+            listOf("Old report: it is a report card, which the phone cannot read.", "New: a reason this app does not know.", "A card: a reason this app does not know.",
+                "Open orders: the phone reads only ERPNext's own figure call, and this card names another.", "x11: a person sees at most 12 cards."),
+            read.skipped.map(Cockpit::skippedLine),
+        )
+        for (code in listOf("report_card", "dynamic_filters", "custom_card", "filters_invalid", "no_method", "no_card", "no_doctype", null)) {
+            val words = Cockpit.why(code)
+            assertFalse(words, Regex("web|computer", RegexOption.IGNORE_CASE).containsMatchIn(words))
+        }
     }
 
     @Test

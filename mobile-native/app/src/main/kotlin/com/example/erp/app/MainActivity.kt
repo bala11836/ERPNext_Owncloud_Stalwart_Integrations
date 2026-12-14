@@ -184,7 +184,7 @@ class MainActivity : FragmentActivity() {
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
     /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
     private val serverFiles by lazy {
-        ServerFiles(account.reader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }, DriveOpen.root(applicationContext))
+        ServerFiles(account.reader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }, DriveOpen.root(applicationContext), roomIn(applicationContext))
     }
 
     /** b61: mail, its own sign-in and its kept recent mail (core `Jmap`). */

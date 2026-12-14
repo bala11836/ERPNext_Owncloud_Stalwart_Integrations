@@ -140,6 +140,9 @@ class ServerFilesTest {
 
     private fun root() = DriveOpen.root(compose.activity)
 
+    /** The pretend phone's free room: plenty (the computer's Android does not report the real phone's). */
+    private val plenty: (File) -> Long = { Long.MAX_VALUE }
+
     /**
      * FileProvider keeps its paths in a static cache, built from the first test's folder; Robolectric gives each test a
      * new one, so a later test's file would be "outside" it. A real app's files folder never moves.
@@ -153,7 +156,7 @@ class ServerFilesTest {
 
     private fun show() {
         forgetServerFiles(compose.activity)
-        val server = ServerFiles(reader, writer, Tracer(), fetch, root())
+        val server = ServerFiles(reader, writer, Tracer(), fetch, root(), plenty)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 val settings = AppSettings.parse(mapOf("modules" to modules)).settings
@@ -540,7 +543,7 @@ class ServerFilesTest {
         bytes = ByteArray(0)
         replies[DriveFiles.DETAILS] = details("plan.pdf", "application/pdf", size)
         forgetServerFiles(compose.activity)
-        val server = ServerFiles(reader, writer, Tracer(), fetch, root())
+        val server = ServerFiles(reader, writer, Tracer(), fetch, root(), plenty)
         compose.setContent { ErpTheme(Palettes.LIGHT) { FilesScreen(server, onLeave = {}, maxSide = 2560, metered = { metered }) } }
         tap("Site A")
         tap("plan.pdf")
@@ -648,7 +651,7 @@ class ServerFilesTest {
     @Test
     fun df25LeavingWhileAPartComesAsksForNoMoreAndLeavesNoPiece() {
         forgetServerFiles(compose.activity)
-        val server = ServerFiles(reader, writer, Tracer(), parts, root())
+        val server = ServerFiles(reader, writer, Tracer(), parts, root(), plenty)
         kotlinx.coroutines.runBlocking {
             val job = launch { server.fetch(DriveFiles.details(partsFields())!!) }
             before[1] = { job.cancel() } // Back while the second part comes
@@ -671,6 +674,12 @@ class ServerFilesTest {
         val got = inParts(fields = partsFields() + ("version" to ""))
         assertEquals(DriveFiles.TOO_BIG, (got as com.example.erp.core.DriveGot.No).sentence) // `too_large` is true here
         assertTrue(fetched.isEmpty())
+    }
+
+    @Test
+    fun df29TheRealRoomIsAskedOfAndroidWithoutAFault() {
+        // StorageManager's count (cached data the phone may clear included); a folder it cannot place counts as none.
+        assertTrue(roomIn(compose.activity)(DriveOpen.folder(root())) >= 0)
     }
 
     @Test
@@ -701,7 +710,7 @@ class ServerFilesTest {
         script[0] = Fetched.Refused(503, null)
         replies[DriveFiles.DETAILS] = Reply.Answer(200, fields = partsFields() + mapOf("name" to "notes.txt", "type" to "text/plain"))
         forgetServerFiles(compose.activity)
-        val server = ServerFiles(reader, writer, Tracer(), parts, root())
+        val server = ServerFiles(reader, writer, Tracer(), parts, root(), plenty)
         compose.setContent { ErpTheme(Palettes.LIGHT) { FilesScreen(server, onLeave = {}, maxSide = 2560, metered = { false }) } }
         tap("Site A")
         tap("bbs.xlsx")

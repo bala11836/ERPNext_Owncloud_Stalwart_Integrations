@@ -85,8 +85,8 @@ class ServerFiles(
     tracer: Tracer,
     private val fetcher: FileFetch,
     private val root: File,
-    /** DF29: the free room where files are written (the phone's own count; a test sets it). */
-    private val room: (File) -> Long = { it.usableSpace },
+    /** DF29: the room the phone can give files in a folder ([roomIn]; a test sets its own). */
+    private val room: (File) -> Long,
 ) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
@@ -322,6 +322,19 @@ internal fun head(file: File): ByteArray = try {
     }
 } catch (e: java.io.IOException) {
     ByteArray(0)
+}
+
+/**
+ * DF29: the bytes the phone can give files in a folder's storage, counting cached data it may clear first (Android's
+ * StorageManager, as lint asks). A folder it cannot place counts as no room: nothing is fetched (fail closed).
+ */
+internal fun roomIn(context: android.content.Context): (File) -> Long = { folder ->
+    val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
+    try {
+        storage?.getAllocatableBytes(storage.getUuidForPath(folder)) ?: 0L
+    } catch (e: java.io.IOException) {
+        0L
+    }
 }
 
 /** Sign-out, and a different person signing in: the request IDs of links go, and every file opened (DF14). */

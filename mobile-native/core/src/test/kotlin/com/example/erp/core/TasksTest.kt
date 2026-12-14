@@ -310,7 +310,7 @@ private fun wire(extra: Map<String, Any?> = emptyMap()): Map<String, Any?> = map
     "can" to listOf("start", "wait", "done", "a_new_action"), "days_late" to 0, "due_soon" to true, "waits_for_check" to false,
 ) + extra
 
-/** One test per row R76 to R90 of the path table in Tasks.kt: the server's answers to the calls. */
+/** One test per row R76 to R92 of the path table in Tasks.kt: the server's answers to the calls. */
 class TasksAnswerTest {
     private val id = "request-id-0000000001"
 
@@ -532,6 +532,44 @@ class TasksAnswerTest {
         assertEquals(RefusalCode.PROOF_NEEDED, Tasks.missing(TaskAction.DONE, task, TaskInput())?.code)
         assertNull(Tasks.missing(TaskAction.DONE, task, input))
         assertEquals("Mark as done with a photo: Photograph the shuttering", Tasks.question(TaskAction.DONE, task, input, emptyMap()))
+    }
+
+    @Test
+    fun r91AChosenFileGoesAsItsDataUrlWithinTheServersSize() {
+        val pdf = Tasks.fileUrl("Application/PDF", byteArrayOf(1, 2, 3))
+        assertEquals("data:application/pdf;base64,AQID", pdf)
+        assertEquals("a type that is not a type is sent as plain bytes", "data:application/octet-stream;base64,AQID", Tasks.fileUrl("pdf; x=<y>", byteArrayOf(1, 2, 3)))
+        assertEquals("data:application/octet-stream;base64,AQID", Tasks.fileUrl(null, byteArrayOf(1, 2, 3)))
+        assertEquals(Tasks.FILE_EMPTY, Tasks.chosenProblem(0))
+        assertNull(Tasks.chosenProblem(Tasks.FILE_MAX_BYTES.toLong()))
+        assertEquals(Tasks.FILE_TOO_BIG, Tasks.chosenProblem(Tasks.FILE_MAX_BYTES + 1L))
+        // The biggest file allowed stays under the server's 4,000,000 characters of `photo` (`decode_photo`).
+        assertTrue(Tasks.fileUrl("image/jpeg", ByteArray(Tasks.FILE_MAX_BYTES)).length <= 4_000_000)
+        val task = TeamTask("TASK-1", "Photograph the shuttering", TaskState.WORKING, null, needsProof = Proof.FILE)
+        val input = TaskInput(hasFile = true, photo = pdf)
+        assertNull(Tasks.missing(TaskAction.DONE, task, input))
+        assertEquals(pdf, Tasks.actArgs("TASK-1", 3, TaskAction.DONE, input, id)["photo"])
+        assertEquals("Mark as done with a file: Photograph the shuttering", Tasks.question(TaskAction.DONE, task, input, emptyMap()))
+        assertTrue(Tasks.picture("data:image/png;base64,AQID"))
+        assertFalse(Tasks.picture(pdf))
+    }
+
+    @Test
+    fun r92AFileThatIsNoPictureRefusedIsSaidPlainly() {
+        val bad = TaskResult.Refused(Tasks.refusal("bad_value"))
+        val pdf = TaskInput(hasFile = true, photo = Tasks.fileUrl("application/pdf", byteArrayOf(1)))
+        val said = Tasks.fileRefused(bad, pdf) as TaskResult.Refused
+        assertEquals(Tasks.FILE_NOT_TAKEN, said.refusal.sentence)
+        assertFalse(said.refusal.sentence.contains("web"))
+        // A picture's refusal, another code, or a saved answer stay as they are.
+        assertEquals(bad, Tasks.fileRefused(bad, TaskInput(hasFile = true, photo = "data:image/jpeg;base64,AQID")))
+        val other = TaskResult.Refused(Tasks.refusal("changed"))
+        assertEquals(other, Tasks.fileRefused(other, pdf))
+        val saved = TaskResult.Saved(null, "Done.")
+        assertEquals(saved, Tasks.fileRefused(saved, pdf))
+        // Opus review: a kept proof refused late by the outbox gets the same words (the data URL, or its sealed file's name).
+        assertEquals(Tasks.FILE_NOT_TAKEN, Outbox.refusalWords(Tasks.ACT, "bad_value", "x", proof = true))
+        assertEquals(RefusalCode.BAD_VALUE.sentence, Outbox.refusalWords(Tasks.ACT, "bad_value", "x"))
     }
 
     @Test

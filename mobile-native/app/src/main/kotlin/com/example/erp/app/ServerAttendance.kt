@@ -43,6 +43,7 @@ import com.example.erp.core.Reply
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
 import com.example.erp.core.TeamFacts
+import com.example.erp.core.TeamSheet
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import java.time.LocalDateTime
@@ -107,12 +108,15 @@ class ServerAttendance(
     /** P172 (O29): `check_in_cue` (POST): the step of the next own check-in, or why there is none. */
     fun cue(): CueAnswer = Attendance.cueAnswer(writer.call(Attendance.CHECK_IN_CUE, emptyMap(), UUID.randomUUID().toString()))
 
-    /** [boot]: the start answer, read here unless the caller read it for this same reading (b57: Cockpit reads it once). */
-    fun team(boot: Map<String, Any?>? = read(BOOTSTRAP)): TeamFacts {
+    /**
+     * [boot]: the start answer, read here unless the caller read it for this same reading (b57: Cockpit reads it once).
+     * [pages]: how many pages of 500 each site's team shows (R6, T33: "Show next 500"); one when not named.
+     */
+    fun team(boot: Map<String, Any?>? = read(BOOTSTRAP), pages: Map<String, Int> = emptyMap()): TeamFacts {
         val sites = boot?.let(Attendance::teamSites)
         // Each site's team for the shift the server names now; a site without a shift now has no sheet to mark.
         val teams = sites.orEmpty().associate { site ->
-            site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
+            site.name to site.shiftNow?.let { shift -> read(TEAM, Attendance.teamArgs(site.name, shift))?.let(Attendance::teamSheet)?.let { pagesOf(site.name, shift, it, pages[site.name] ?: 1) } }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
         return TeamFacts(
@@ -121,6 +125,17 @@ class ServerAttendance(
             marks = sites.orEmpty().none { it.approver },
             user = boot?.get("user") as? String,
         )
+    }
+
+    /** T33: the pages after [first] up to [wanted] in all; a page that cannot be read ends it, its button stays. */
+    private fun pagesOf(site: String, shift: String, first: TeamSheet, wanted: Int): TeamSheet {
+        var sheet = first
+        repeat(wanted - 1) {
+            val at = sheet.nextOffset ?: return sheet
+            val next = read(TEAM, Attendance.teamArgs(site, shift, at))?.let(Attendance::teamSheet) ?: return sheet
+            sheet = Attendance.morePages(sheet, next).takeIf { it !== sheet } ?: return sheet
+        }
+        return sheet
     }
 
     /** `face_identify` (P155): one capture of the team, with its attempt ID; a pick with [employee] and the session. */
@@ -256,6 +271,7 @@ internal fun forgetAttendanceDrafts() {
     ServerTeamDraft.clear()
     ServerFaceUnanswered.clear()
     PresenceIds.clear()
+    TeamRequestIds.clear()
     ExceptionIds.clear()
     FaceCheckIds.clear()
     NumberCheckIds.clear()
@@ -265,7 +281,7 @@ internal fun forgetAttendanceDrafts() {
 
 /** The screens' actions against the server: saves run off the main thread and answer on it. */
 @Composable
-private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null, keeps: Boolean = key != null): AttendanceActions {
+private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null, keeps: Boolean = key != null, more: ((String) -> Unit)? = null): AttendanceActions {
     val scope = rememberCoroutineScope()
     // The outbox for one's own attendance (the signed check-in) and, b90, My team's online marks (a lost answer, a pause).
     val outbox = if (keeps) OutboxStore.of(LocalContext.current) else null
@@ -287,6 +303,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         key = key,
         status = server::requestStatus,
         outbox = outbox,
+        more = more,
     )
 }
 
@@ -354,9 +371,11 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     var asOf by remember { mutableStateOf<Long?>(null) }
     var reading by remember { mutableStateOf(false) }
     var late by remember { mutableStateOf(false) }
+    // R6 (T33): the pages of 500 each site's team shows, in memory while My team is open.
+    var teamPages by remember { mutableStateOf(emptyMap<String, Int>()) }
     LaunchedEffect(version) {
         reading = true
-        val kept = OfflineReads.read({ it.online }) { server.team() }
+        val kept = OfflineReads.read({ it.online }) { server.team(pages = teamPages) }
         asOf = kept.asOf
         late = kept.late
         facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
@@ -366,7 +385,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     AutoRecover(!reading && facts?.let { team -> !team.online || team.sites == null || team.sites.orEmpty().any {
  it.shiftNow != null && team.teams[it.name] == null } } == true) { version++ }
     val senses = rememberPhoneSenses()
-    val actions = serverActions(server, sign, senses, refresh = { version++ }, keeps = true)
+    val actions = serverActions(server, sign, senses, refresh = { version++ }, keeps = true, more = { site -> teamPages = teamPages + (site to (teamPages[site] ?: 1) + 1); version++ })
     val scope = rememberCoroutineScope()
     val pages = EntryPages(
         entry = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.entry(name) }) } },

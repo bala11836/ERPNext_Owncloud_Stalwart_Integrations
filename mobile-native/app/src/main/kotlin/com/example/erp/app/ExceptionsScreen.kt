@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -27,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -61,9 +65,22 @@ import kotlinx.coroutines.withContext
  * (GET), [writer] for a review through the one [Saver] with its trace and request ID. Blocks: off the main thread.
  * Nothing is kept on the phone.
  */
-class ServerExceptions(private val reader: Transport, writer: Transport, tracer: Tracer) {
+class ServerExceptions(
+    private val reader: Transport, writer: Transport, tracer: Tracer,
+    /** X15 (R17): one picture (GET) in memory only, its refusal handed to the third argument ([Account.picture]). */
+    private val picture: (String, Map<String, String?>, (Reply.Answer) -> Unit) -> ByteArray? = { _, _, _ -> null },
+) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
+
+    /** X15: the exception's photo, decoded in memory only (never a file), or the sentence why not. */
+    fun photo(x: AttendanceException): PhotoRead {
+        val (method, args) = Exceptions.photoCall(x) ?: return PhotoRead(null, Exceptions.PHOTO_GONE, null)
+        var refusal: Reply.Answer? = null
+        val shown = picture(method, args) { refusal = it }?.let(ServerAttendance::decoded)
+        val code = refusal?.fields?.get("code")
+        return if (shown != null) PhotoRead(shown, null, null) else PhotoRead(null, Exceptions.photoRefusal(refusal?.status, code), code)
+    }
 
     /** X1, X10: the list as the filters ask; why not, when it cannot be read. */
     fun list(filters: Map<String, String?>): Part<List<AttendanceException>> {
@@ -82,10 +99,10 @@ class ServerExceptions(private val reader: Transport, writer: Transport, tracer:
     }
 
     /** One review under [id] (also the tracking number), and the refusal's `code` when the server gave one. */
-    fun review(id: String, review: Review, args: Map<String, String?>): Pair<SaveResult, String?> {
+    fun review(id: String, button: String, method: String, args: Map<String, String?>): Pair<SaveResult, String?> {
         ExceptionIds.sending = true
         try {
-            return saver.save(id, "${review.button} (attendance exception)", Exceptions.REVIEW, args) to codes.take(id)
+            return saver.save(id, "$button (attendance exception)", method, args) to codes.take(id)
         } finally {
             ExceptionIds.sending = false
         }
@@ -212,7 +229,7 @@ private fun <T> Chips(choices: List<T?>, chosen: T?, word: (T?) -> String, onCho
 }
 
 /** A review to send, or sent without an answer for good: exactly these fields go (again) under the request ID of [key]. */
-private class ReviewKept(val review: Review, val key: String, val args: Map<String, String?>)
+private class ReviewKept(val button: String, val done: String, val key: String, val args: Map<String, String?>, val method: String = Exceptions.REVIEW)
 
 /**
  * One exception (X4 to X9): what it is about, the record in words, an earlier review, and, only with the server's
@@ -256,7 +273,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
         asking = true
         val x = page.exception
         val about = listOfNotNull(x.kind.word, x.person.takeIf { x.kind != ExceptionKind.SUPERVISOR }, x.site).joinToString(", ")
-        sign("${what.review.button}: $about." + (what.args["cause"]?.let { " Cause: $it." } ?: "")) { signed, trouble ->
+        sign("${what.button}: $about." + (what.args["cause"]?.let { " Cause: $it." } ?: "") + (what.args["status"]?.let { " $it." } ?: "")) { signed, trouble ->
             if (!shown.get()) return@sign
             asking = false
             if (!signed) {
@@ -272,12 +289,12 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
             ExceptionIds.sending = true
             scope.launch {
               try {
-                val (result, code) = withContext(Dispatchers.IO) { server.review(id, what.review, args) }
+                val (result, code) = withContext(Dispatchers.IO) { server.review(id, what.button, what.method, args) }
                 when {
                     result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> {
                         ExceptionIds.forget(what.key)
                         kept = null
-                        answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.review.done)
+                        answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.done)
                         onSaved()
                         version++
                     }
@@ -294,7 +311,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                     else -> {
                         ExceptionIds.forget(what.key)
                         kept = null
-                        answer = StatusKind.BAD to (Exceptions.refusal(code) ?: result.sentence)
+                        answer = StatusKind.BAD to ((if (what.method == Exceptions.RECORD_DAY) Exceptions.dayRefusal(code) else Exceptions.refusal(code)) ?: result.sentence)
                         if (Exceptions.stale(code)) { onSaved(); version++ }
                     }
                 }
@@ -310,21 +327,50 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
             // SD13 (cleanup 3.62 a): the outbox still keeps this exception's signed review: said so, no button.
-            val held = heldDecision(setOf(Exceptions.REVIEW), name)
+            val held = heldDecision(setOf(Exceptions.REVIEW, Exceptions.RECORD_DAY), name)
             // Opus review 4: once the outbox finished it, the page and the list are read again; nothing said before stays.
             WhenHeldEnds(held) { answer = null; kept = null; onSaved(); version++ }
             answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
             when (val now = read) {
                 null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the exception.")
                 is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = { version++ })
-                is Part.Shown -> PageBody(now.value, kept, busy(), held, onSend = { send(now.value, it) })
+                is Part.Shown -> PageBody(now.value, kept, busy(), held, photo = { server.photo(it) }, onSend = { send(now.value, it) })
             }
         }
     }
 }
 
+/** X15 (R17): the rejected entry's or face capture's photo on request, in memory only and for this page only. */
 @Composable
-private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held: Boolean, onSend: (ReviewKept) -> Unit) {
+private fun ExceptionPhoto(x: AttendanceException, read: (AttendanceException) -> PhotoRead) {
+    val scope = rememberCoroutineScope()
+    var image by remember(x.name) { mutableStateOf<ImageBitmap?>(null) }
+    var said by remember(x.name) { mutableStateOf<String?>(null) }
+    var opening by remember(x.name) { mutableStateOf(false) }
+    DisposableEffect(x.name) { onDispose { image = null } }
+    val shown = image
+    if (shown != null) Image(shown, contentDescription = "The photo of this day", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+    else {
+        said?.let { Notice(StatusKind.NONE, it) }
+        if (opening) Status(StatusKind.WAIT, "Opening the photo.")
+        else OutlineButton(Exceptions.SEE_PHOTO, {
+            opening = true
+            said = null
+            scope.launch {
+                try {
+                    val got = withContext(Dispatchers.IO) { read(x) }
+                    image = got.image
+                    said = got.sentence
+                } finally {
+                    opening = false
+                }
+            }
+        })
+    }
+}
+
+@Composable
+private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held: Boolean, photo: (AttendanceException) -> PhotoRead, onSend: (ReviewKept) -> Unit) {
     val x = page.exception
     Text(x.kind.word, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text(Exceptions.summary(x), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -333,22 +379,55 @@ private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held
     for (line in listOfNotNull(x.rejectionRemarks?.let { "Remarks when rejected: $it" }) + page.details) {
         Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
     }
-    if (page.hasPhoto) Text("There is a photo. Open it on the web for now.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    if (page.hasPhoto && Exceptions.photoCall(x) != null) ExceptionPhoto(x, photo)
     // An earlier review, in words.
     x.cause?.let { Text("Cause: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     x.actionTaken?.let { Text("What was done: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     if (x.attendanceRecord != null) Status(StatusKind.OK, "HR's attendance record for the day is linked.")
     x.correctionReason?.let { Text("Reason for the record: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     for (line in Exceptions.people(x)) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-    if (x.kind == ExceptionKind.REJECTION && x.attendanceRecord == null) Text(Exceptions.LINK_ON_COMPUTER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    if (x.kind == ExceptionKind.REJECTION && x.attendanceRecord == null && !page.canRecordDay) Text(Exceptions.LINK_NOT_YET, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     when {
         busy -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
         held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
         // Unanswered: the same request is offered again, nothing else, until it is answered.
         kept != null -> MainButton("Try again", { onSend(kept) })
-        Exceptions.mayReview(x) -> ReviewPart(page, onSend)
+        Exceptions.mayReview(x) -> {
+            if (page.canRecordDay) RecordDayPart(page, onSend)
+            ReviewPart(page, onSend)
+        }
+        page.canRecordDay -> RecordDayPart(page, onSend)
         x.state != ExceptionState.CLOSED -> Text("You cannot review this one.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
     }
+}
+
+/** X16 (R18): HR records the worked day: Present or Half day, a reason, one fingerprint. */
+@Composable
+private fun RecordDayPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
+    val x = page.exception
+    var open by remember(x.name, x.revision) { mutableStateOf(false) }
+    var status by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
+    var reason by remember(x.name, x.revision) { mutableStateOf("") }
+    var problem by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
+    SectionHeader("Worked day")
+    if (!open) {
+        OutlineButton(Exceptions.RECORD_DAY_BUTTON, { open = true })
+        return
+    }
+    Text("How the day was worked", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+    for ((wire, words) in Exceptions.DAY_STATUSES) Choice(words, wire == status, { status = wire; problem = null })
+    ReasonField(reason, { reason = Exceptions.limit(it); problem = null }, "Why the day is recorded (up to 500 characters)")
+    problem?.let { Notice(StatusKind.WARN, it) }
+    MainButton("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint", {
+        val chosen = status
+        val args = chosen?.let { Exceptions.dayArgs(page, it, reason, "") }
+        if (chosen == null || args == null) {
+            problem = if (chosen == null) Exceptions.refusal("status_unknown") else Exceptions.dayProblem(reason)
+        } else {
+            onSend(ReviewKept(Exceptions.RECORD_DAY_BUTTON, Exceptions.DAY_RECORDED, Exceptions.dayKey(x, chosen, reason), args - "request_id", Exceptions.RECORD_DAY))
+        }
+    })
+    OutlineButton("Do not record it", { open = false })
 }
 
 /** X7 to X9: the cause (server order), what was done (counted), "Save, keep open" and "Close it" (asked once more: final). */
@@ -370,7 +449,7 @@ private fun ReviewPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
         problem = null
         confirming = false
         // Without a request ID yet: the page gives it one once the fingerprint signed.
-        onSend(ReviewKept(review, Exceptions.idKey(x, review, cause, action), args - "request_id"))
+        onSend(ReviewKept(review.button, review.done, Exceptions.idKey(x, review, cause, action), args - "request_id"))
     }
     SectionHeader("Review")
     Text("Cause", style = MaterialTheme.typography.titleMedium, color = Look.Ink)

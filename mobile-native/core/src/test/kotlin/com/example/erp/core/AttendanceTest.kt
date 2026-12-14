@@ -329,6 +329,38 @@ class AttendanceTest {
         assertNull(Attendance.teamSheet(mapOf("total" to 1, "missing" to 1)))
     }
 
+    /** R6 (owner PR #359): `next_offset` says where the next 500 start; "Show next 500" adds them, each worker once. */
+    @Test
+    fun t33_overFiveHundred_theNextPageIsReadAndAdded() {
+        fun row(id: String) = mapOf("employee" to id, "employee_name" to "Worker $id", "state" to "Not recorded")
+        fun page(ids: List<String>, offset: Int, next: Any?, day: String = "2026-11-30") = mapOf(
+            "workers" to ids.map(::row), "total" to 3, "truncated" to true, "attendance_date" to day, "missing" to 3, "offset" to offset, "next_offset" to next,
+        )
+        val first = Attendance.teamSheet(page(listOf("W1", "W2"), 0, "2"))!!
+        assertEquals(2, first.nextOffset)
+        val second = Attendance.teamSheet(page(listOf("W2", "W3"), 2, null))!!
+        assertNull("the last page", second.nextOffset)
+        val both = Attendance.morePages(first, second)
+        assertEquals(listOf("W1", "W2", "W3"), both.workers.map { it.employee })
+        assertNull(both.nextOffset)
+        assertEquals(3, both.total)
+        // A page of another day (the shift moved on between the reads) is not added.
+        val tomorrow = Attendance.teamSheet(page(listOf("W3"), 2, null, "2026-12-01"))!!
+        assertEquals(first, Attendance.morePages(first, tomorrow))
+        assertEquals(mapOf("site" to "S", "shift" to "Day"), Attendance.teamArgs("S", "Day"))
+        assertEquals(mapOf("site" to "S", "shift" to "Day", "offset" to "500"), Attendance.teamArgs("S", "Day", 500))
+    }
+
+    /** R6: an older server sends no `next_offset`: the first 500 as before; a damaged one makes the team unreadable. */
+    @Test
+    fun t34_anOlderServerOrADamagedNextOffset() {
+        val old = mapOf("workers" to emptyList<Any>(), "total" to 600, "truncated" to true, "missing" to 600)
+        assertNull(Attendance.teamSheet(old)!!.nextOffset)
+        assertNull("not a number", Attendance.teamSheet(old + ("next_offset" to "more")))
+        assertNull("not past the offset", Attendance.teamSheet(old + mapOf("offset" to 500, "next_offset" to 500)))
+        assertNull("not whole", Attendance.teamSheet(old + ("next_offset" to 500.5)))
+    }
+
     @Test
     fun t10_sending_namesTheEntryWithItsOwnRequestIdAndSaysWhereItWent() {
         assertEquals(mapOf<String, String?>("name" to "FAE-2", "request_id" to "req-0000000000000002"), Attendance.submitArgs("FAE-2", "req-0000000000000002"))

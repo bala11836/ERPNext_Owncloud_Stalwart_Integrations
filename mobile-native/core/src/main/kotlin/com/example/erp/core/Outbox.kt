@@ -433,10 +433,10 @@ object Outbox {
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
-            else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, proof = hasProof(item)), ok = false))
+            else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false))
         }
         // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, proof = hasProof(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)
@@ -494,9 +494,10 @@ object Outbox {
     }
 
     /** OB3: the sentence its own screen gives a refusal (attendance's, tasks'); the Saver's otherwise. */
-    fun refusalWords(method: String, code: String?, sentence: String, proof: Boolean = false): String = when {
-        // R92: a kept proof refused as `bad_value` by today's server (pictures only).
-        method == Tasks.ACT && proof && code == "bad_value" -> Tasks.FILE_NOT_TAKEN
+    fun refusalWords(method: String, code: String?, sentence: String, notPicture: Boolean = false): String = when {
+        // R92: a kept proof that is no JPEG, PNG or WebP, refused as `bad_value` by today's server (pictures only); a
+        // picture's `bad_value` keeps the normal words, as Tasks.fileRefused does.
+        method == Tasks.ACT && notPicture && code == "bad_value" -> Tasks.FILE_NOT_TAKEN
         method == TeamRequests.REQUEST -> TeamRequests.refusal(code) ?: sentence
         else -> refusalWordsOf(method, code, sentence)
     }
@@ -510,8 +511,11 @@ object Outbox {
         else -> lateRefusal(code) ?: sentence
     }
 
-    /** R92: the item carries a task's proof (its data URL, or the name of its sealed file in the app's ProofPhotos). */
-    private fun hasProof(item: Pending): Boolean = "photo" in item.args || "photo_file" in item.args
+    /**
+     * R92: the item's proof is a data URL that is no JPEG, PNG or WebP. A proof in its sealed file (the app's
+     * ProofPhotos, a photo taken here or a picture chosen) is always a picture: false.
+     */
+    private fun proofNotPicture(item: Pending): Boolean = item.args["photo"]?.let { !Tasks.picture(it) } == true
 
     /** OB7: the header's value, only when [signed] and [signature] are base64url text (nothing else goes into a header). */
     fun pendingHeader(signed: String?, signature: String?): String? {

@@ -292,6 +292,9 @@ private fun AskPage(server: ServerTeams, sign: (String, (Boolean, String?) -> Un
                     result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED || code == "in_progress" -> {
                         // TR7 (MD 9 Dec: automatic, no human retry): kept and sent by itself under the same request ID.
                         if (withContext(Dispatchers.IO) { server.keepLost(id, sent, "Team request: ${who.name}", who.employee, key) }) {
+                            // The outbox owns its ID now (waitsKept stops a second send while it waits); the same request
+                            // asked later, after the kept one was answered, gets a new ID.
+                            TeamRequestIds.forget(key)
                             kept = null
                             done = true
                             answer = StatusKind.WAIT to TeamRequests.KEPT

@@ -260,8 +260,15 @@ class ServerHr(
     /** The leave request of [me] sent without an answer that the outbox could not take: its form and request ID. */
     fun unsent(me: String): Pair<LeaveForm, String>? = sealed()?.takeIf { it.employee == me }?.let { it.form to it.id }
 
-    /** The person gave up the unanswered request on this phone (it may still have arrived). */
-    fun forgetUnsent() = saveDraft(null)
+    /**
+     * Discard on HR's page: the unanswered request is forgotten on this phone (it may still have arrived), unless the
+     * outbox took it meanwhile (its own thread): then false, nothing is forgotten, and it sends by itself.
+     */
+    fun discardUnsent(requestId: String): Boolean {
+        if (keptAlready(requestId)) return false
+        saveDraft(null)
+        return true
+    }
 
     private fun draftText(me: String, account: String?, form: LeaveForm, id: String, made: Long, offset: Long?) = JSONObject()
         .put("employee", me).put("account", account).put("request_id", id).put("made", made).put("offset_s", offset)
@@ -519,14 +526,13 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
             }
             else if (draft.unanswered) UnansweredView(facts, today, now, trouble, sending, asking, fingerprint, onBack = back, onRetry = { send(now) }, onDiscard = {
                 // Taken by the outbox meanwhile (its own thread): it sends by itself; never discarded from here.
-                if (server.keptAlready(draft.requestId)) {
+                if (server.discardUnsent(draft.requestId)) {
+                    draft.discard()
+                    back()
+                } else {
                     draft.sent()
                     result = LeaveAnswer(true, Outbox.KEPT, kept = true)
                     page = HrPage.RESULT
-                } else {
-                    draft.discard()
-                    server.forgetUnsent()
-                    back()
                 }
             })
             else LeaveFormView(facts, today, now, trouble, sending, asking, fingerprint, onForm = { if (!sending) draft.form = it }, onBack = back, onSend = { send(now) }, workFromHome = true)

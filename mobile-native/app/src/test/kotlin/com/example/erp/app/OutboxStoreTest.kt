@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.BackgroundSend
@@ -666,40 +664,23 @@ class OutboxStoreTest {
         for (key in direct.keys()) assertEquals(key, direct.get(key), adopted.get(key))
     }
 
-    /** Third recheck: Discard on a request the outbox took meanwhile shows "kept, sends by itself"; nothing is forgotten. */
+    /** Third recheck: Discard on a request the outbox took meanwhile keeps it ("kept, sends by itself"); else it forgets. */
     @Test
-    fun c51_discardAfterTheOutboxTookItShowsKept() {
-        store().keepClock(-3)
-        // The clock changed: the lost send is not kept, so HR offers Try again and Discard.
-        store().phoneClock = { com.example.erp.core.ClockMark(T0 + 3_600_000, 50_000 + 60_000, 3) }
+    fun c51_discardAfterTheOutboxTookItKeepsIt() {
+        store().keepClock(0)
         var sealed: String? = null
-        val reader = Server(
-            ServerAttendance.BOOTSTRAP to Reply.Answer(200, fields = mapOf("employee" to "EMP-A", "contract" to com.example.erp.core.LeaveSend.CONTRACTS.first())),
-            com.example.erp.core.HrRead.BALANCES to Reply.Answer(200, fields = mapOf("Casual Leave" to """{"allocated_leaves": 12.0, "balance_leaves": 4.5}""")),
-            com.example.erp.core.LeaveSend.MINE to Reply.Answer(200, fields = mapOf("requests" to "[]", "start" to "0", "more" to "false")),
-            ServerAttendance.MY_ATTENDANCE to Reply.Answer(200, fields = mapOf("value" to "[]")),
-            com.example.erp.core.HrRead.HOLIDAYS to Reply.Answer(200, fields = mapOf("value" to "[]")),
-        )
-        val writer = Server(MyHr.APPLY to Reply.NoConnection("timeout", sent = true))
-        val hr = ServerHr(reader, writer, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
-        val settings = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.LEAVE_APPLY, true)!!
-        compose.setContent { ErpTheme(Palettes.LIGHT) { ServerHrScreen(hr, onLeave = {}, settings = settings, today = java.time.LocalDate.of(2026, 12, 2)) } }
-        fun tap(label: String) {
-            compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNode(androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
-        }
-        tap("Ask for leave")
-        tap("Casual Leave, 4.5 days left")
-        tap("Send")
-        compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Discard") and androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(store().waiting.isEmpty())
-        // Meanwhile the outbox's thread takes it (as adoptUnsent does once the clock is trusted again).
-        val id = org.json.JSONObject(sealed!!).getString("request_id")
+        val dying = Transport { _, _, _ -> throw AssertionError("the app stopped") }
+        assertThrows(AssertionError::class.java) { hrWith({ sealed }, { sealed = it }, dying).ask(dec2, "req-0000000000000023", "EMP-A") }
+        // Taken by the outbox's thread while HR's page still offers Discard.
+        val id = "req-0000000000000023"
         assertTrue(store().keep(Pending(id, MyHr.APPLY, com.example.erp.core.LeaveSend.applyArgs(dec2, id), "Leave request", Outbox.leaveDoc("new|$id"), "leave|new|$id", me!!, T0)))
-        tap("Discard")
-        compose.waitUntil(30_000) { compose.onAllNodes(androidx.compose.ui.test.hasText(Outbox.KEPT, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals("never discarded: it sends by itself", 1, store().waiting.size)
-        assertNotNull("the sealed copy stays for adoptUnsent to clear", sealed)
+        val hr = hrWith({ sealed }, { sealed = it })
+        assertFalse("never discarded: it sends by itself", hr.discardUnsent(id))
+        assertEquals(1, store().waiting.size)
+        assertNotNull(sealed)
+        // Not in the outbox: Discard forgets the sealed copy.
+        assertTrue(hr.discardUnsent("req-0000000000000024"))
+        assertNull(sealed)
     }
 
     /** Second recheck: another account's sealed request is never adopted; one sealed on an untrusted clock neither. */

@@ -502,6 +502,25 @@ class ServerApprovalsTest {
         }
     }
 
+    /** R15, SD6 (Opus confirm): reopened without signal while the outbox keeps its corrected copy: the kept line still shows. */
+    @Test
+    fun r15_aKeptCorrectedCopyIsSaidEvenWhenTheDocumentCannotBeRead() {
+        documentReply = Reply.NoConnection("timeout")
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(ApprovalDocument.AMEND, mapOf("doctype" to "Payment Entry", "name" to "DOC-payment", "version" to version, "reason" to "wrong rate", "request_id" to "req-2"), "req-2", "eyJ1Ijoi.MEUCIQ"))
+            showDocument()
+            waitFor(ApprovalDocument.UNREADABLE)
+            shown(ApprovalDocument.KEPT)
+            absent("Make a corrected copy with your fingerprint")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /** R11, D6: a document the person may not read, or that cannot be read, is said, with Try again where it helps. */
     @Test
     fun r11_aDocumentThatCannotBeReadIsSaid() {

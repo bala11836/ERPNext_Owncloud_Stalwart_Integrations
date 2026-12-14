@@ -219,14 +219,21 @@ class AdminTools(gates.Site):
         self.assertEqual(self.code(admin_tools.block_person, '', 'phone lost, left'), 'not_found')
         self.assertEqual((self.revoked, self.calls, self.records), ([], [], []))
 
-    def test_an_owners_account_is_blocked_as_main_has_it_until_the_owner_decides(self):
-        # P242 (owner's review, 2): person_block keeps main's behaviour for the owner's accounts; the owner decides.
+    def test_an_owners_account_may_be_blocked_and_every_owner_is_told_at_once(self):
+        # P242 (owner, 14 December 2026): an admin may block an owner's account; every owner hears of it, no names.
         self.as_admin()
         before = getattr(fake.conf, 'custom_hr_owners', None)
         fake.conf.custom_hr_owners = [{'user': 'Boss@X', 'sub': 's-1'}]
+        told = []
         try:
-            with mock.patch.object(access, 'is_owner', side_effect=lambda user=None: False):
+            with mock.patch.object(access, 'is_owner', side_effect=lambda user=None: False), \
+                    mock.patch.object(app_settings, 'tell_owners', side_effect=lambda title, detail: told.append((title, detail))):
+                self.assertEqual(admin_tools.block_person(PERSON, 'phone lost, person left')['code'], 'done')
+                self.assertEqual(told, [], 'not an owner: nobody told')
                 self.assertEqual(admin_tools.block_person(ADMIN2, 'account taken over')['code'], 'done')
+            self.assertEqual(len(told), 1)
+            self.assertNotIn('boss', str(told).lower())
+            self.assertNotIn('taken over', str(told), 'no reason in the notice either')
         finally:
             fake.conf.custom_hr_owners = before
 

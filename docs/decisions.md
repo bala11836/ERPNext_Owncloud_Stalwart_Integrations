@@ -11,8 +11,8 @@ discussion that led to a decision is not repeated here.
 - **Decision:**
   - People: `admin_users` (read), `admin_role_set` (one role, add or remove) and `admin_user_enable` (off or on;
     off ends the person's sessions here). Roles only from a new owner-only setting `phone_admin_roles` (Phone App
-    Settings; default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User, HR
-    Manager; System Manager only if the owner adds it; Administrator, Guest, All and Desk User never; disabled roles
+    Settings; default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User;
+    HR Manager and System Manager only if the owner adds them; Administrator, Guest, All and Desk User never; disabled roles
     never; desk users only). Never one's own account, never Administrator or Guest, an owner's account only by the
     owner; names matched as stored, in any case. Never the last admin (`last_admin`), counted as `person_block` does
     (another enabled admin with an enrolled phone key) and read with locks, so two admins switching each other off at
@@ -38,21 +38,28 @@ discussion that led to a decision is not repeated here.
     owner's only (`owner_only`, owner's review of P242). Account saves refused by a rule answer `account_rule` with the
     system's sentence; a save or lock at the same moment `stale_decision`. Switching off makes the person's phone wipe
     its faces and unsent work (DA-1, `account_disabled`); `person_block` wipes nothing.
-  - `person_block` stays as on main for the owner's accounts (an admin may block them) until the owner decides; the
-    stored-name fix stays.
+  - After every account save the roles outside the list are counted again: a role profile that filled in System
+    Manager (or another role the admin may not give) is refused `owner_only` and rolled back. `account_rule` carries
+    the system's sentence without HTML.
   - Every change: the admin (System Manager) on the key phone, after the day's check-in, signed by the phone key
     (`presence.guard('approve')`), a reason, once per request ID and one Activity Log row (`admin-phone: ...`), as
     `person_block` and the receivers (MD-2). Contract fingerprint renewed; additive, no minimum raised.
-- **Not decided here (for the owner):** whether the HR Head may manage people too (`admin_phone.MAY`); whether
-  switching an account off also deactivates it at the sign-in service (today: `person_block`); whether an admin may
-  still block an owner's account (then also in the block section of `docs/guides/device-and-presence.md` and the SOP
-  `docs/sop/block-a-person-now.md`). `access.is_owner()` reads the sign-in registry by the cookie session, so on the
-  app's token it may answer false (the owner cannot change owner-only keys from the phone; it fails closed): to be
-  confirmed on the test site.
+- **The owner's answers (14 December 2026, "yes, go to all, as recommended"):**
+  - An admin may block an owner's account (`person_block` as before), and every owner gets an immediate notice: an
+    ERP notification (a push to the phone, no names) and a mail (`admin_tools._tell_owners_blocked`, through
+    `app_settings.tell_owners`). Also in the guide's block section and the SOP `docs/sop/block-a-person-now.md`.
+  - "Switch off" turns off ERP access only, not the person's sign-in: the app calls it "ERP access off" and points to
+    Block for a full cut-off.
+  - The HR Head (HR Manager) does not manage people from the phone (`admin_phone.MAY` stays System Manager), and HR
+    Manager is not in the default of `phone_admin_roles`.
+  - `apple_pay_limit` and `face_approve_on_phone` become owner-only settings, as a separate item later; not here.
+- **Still to confirm on the test site:** `access.is_owner()` reads the sign-in registry by the cookie session, so on
+  the app's token it may answer false (the owner cannot change owner-only keys from the phone; it fails closed).
 - **Where:** guide `docs/guides/device-and-presence.md` (the admin's phone: people, settings and site setup);
   `custom_hr/admin_phone.py`, `custom_hr/api.py`, `custom_hr/app_settings.py`, the Phone App Settings doctype,
   `custom_hr/contract.py`, API.md, the module README; tests `tests/test_admin_phone_jobs.py`,
-  `tests/test_presence_gates.py`. AI-assisted by Claude Code.
+  `tests/test_presence_gates.py`, `tests/test_admin_phone_tools.py`; SOP `docs/sop/block-a-person-now.md`.
+  AI-assisted by Claude Code.
 
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 

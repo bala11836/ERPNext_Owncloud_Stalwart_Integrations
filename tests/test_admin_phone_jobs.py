@@ -289,6 +289,29 @@ class Jobs(gates.Site):
         self.owner = True
         self.assertEqual(admin_phone.set_enabled('old@x', 1, REASON)['code'], 'done', 'the owner may')
 
+    def test_a_role_profile_that_fills_in_owner_only_roles_is_refused(self):
+        # P242 review: after the save, roles outside the list are counted again (a role profile may add them).
+        self.as_admin()
+        self.users['pro@x'] = UserDoc('pro@x', ['Employee'], profile=['Employee', 'HR User', 'System Manager'])
+        self.assertEqual(self.code(admin_phone.set_role, 'pro@x', 'HR User', 'add', REASON), 'owner_only')
+        self.users['off@x'] = UserDoc('off@x', ['Employee'], enabled=0, profile=['Employee', 'System Manager'])
+        self.assertEqual(self.code(admin_phone.set_enabled, 'off@x', 1, REASON), 'owner_only')
+        self.assertEqual(self.records, [])
+        self.owner = True
+        self.users['off2@x'] = UserDoc('off2@x', ['Employee'], enabled=0, profile=['Employee', 'System Manager'])
+        self.assertEqual(admin_phone.set_enabled('off2@x', 1, REASON)['code'], 'done', 'the owner may')
+
+    def test_the_default_list_leaves_hr_manager_and_system_manager_out(self):
+        # P242 (owner, 14 December 2026).
+        default = app_settings.BY_KEY['phone_admin_roles'].default
+        self.assertNotIn('HR Manager', default)
+        self.assertNotIn('System Manager', default)
+        self.assertEqual(admin_phone.MAY, ('System Manager',))
+
+    def test_the_systems_sentence_goes_without_html(self):
+        self.assertEqual(admin_phone._plain_sentence('<b>Reassign</b> this user&#39;s workers<br>first.'),
+                         "Reassign this user's workers first.")
+
     def test_an_account_save_refused_by_a_rule_or_a_lock_has_its_code(self):
         # P242 (owner's review, suggestion 1).
         self.as_admin()

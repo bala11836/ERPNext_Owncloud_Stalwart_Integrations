@@ -206,8 +206,8 @@ def block_person(user, reason):
     presence.guard(rules.APPROVE)
     admin = require_admin()
     # The stored name (the database matches names in any case, so `HR@X` is `hr@x`): the own-account and last-admin
-    # checks and every step run on it. P242: the owner's accounts are blocked as before until the owner decides
-    # (owner's review of P242, 2); role and on/off changes keep `owner_only`.
+    # checks and every step run on it. P242 (owner, 14 December 2026): an admin may block an owner's account, and every
+    # owner is told at once (`tell_owners`); role and on/off changes of an owner's account keep `owner_only`.
     sent = str(user or '').strip()
     user = sent and frappe.db.get_value('User', {'name': sent}, 'name')
     if not user:
@@ -225,7 +225,30 @@ def block_person(user, reason):
              'sessions': _step(lambda: _end_sessions(user, reason))}
     failed = sorted(name for name, step in steps.items() if step['outcome'] == FAILED)
     record(admin, user, steps, reason, failed)
+    if _an_owner(user):
+        _tell_owners_blocked()
     return {'code': 'partly' if failed else 'done', 'user': user, 'steps': steps}
+
+
+def _an_owner(user):
+    """Whether `user` is one of the owner's accounts (site config `custom_hr_owners`), in any case."""
+    from erpnext_drive_integrations.custom_hr import access
+    owners = frappe.conf.get(access.OWNERS_KEY) or []
+    return isinstance(owners, (list, tuple)) and any(
+        isinstance(e, dict) and str(e.get('user') or '').casefold() == str(user).casefold() for e in owners)
+
+
+def _tell_owners_blocked():
+    """P242 (owner, 14 December 2026): every owner hears at once that an owner's account was blocked, in their ERP
+    notifications (a push to their phone) and by mail. No name in it (the notification rule): who blocked whom and why
+    is in the Activity Log (`block-person`). It never stops the block."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    try:
+        app_settings.tell_owners(_("An owner's account was blocked"),
+                                 _("An admin blocked one of the owner's accounts from the phone just now. Who, whom and "
+                                   "why are in the Activity Log (block-person). If this was not expected, act at once."))
+    except Exception:  # noqa: BLE001 - the block stands; the failure is logged
+        frappe.log_error(title="The owners could not be told of a block")
 
 
 def record(admin, user, steps, reason, failed):

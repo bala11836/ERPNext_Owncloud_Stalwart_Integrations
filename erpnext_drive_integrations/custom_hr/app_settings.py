@@ -210,10 +210,10 @@ SETTINGS = (
             'from its first message; after it the entry has expired (entry_expired) and the person restarts the thin '
             'client for a new code', 5, 120, phone=False),
     # Needs 8 on #225 (MD, 8 December 2026): the roles the admin may give or take from the key phone
-    # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there.
-    # OWNER-AGENT: the default list.
+    # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there. P242 (owner,
+    # 14 December 2026): HR Manager is not in the default either; the owner adds it here if wanted.
     Setting('phone_admin_roles', ['Employee', 'Field Supervisor', 'Field Attendance Approver',
-                                  'Field Attendance Verifier', 'HR User', 'HR Manager'], 'roles',
+                                  'Field Attendance Verifier', 'HR User'], 'roles',
             'Roles the admin may give or take on the key phone', 'one per line; System Manager only if the owner adds '
             'it here; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
     Setting('signout_on_unauthorized_client', 'no', 'yes_no',

@@ -2683,7 +2683,9 @@ and `failed` names when some phone was not revoked), `phone_key` and `sessions` 
 (`face_phone_not_revoked`, `signin_service_error`). One failing step never stops the others. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
 sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
-`hr@x`), and every check and step uses the stored name. Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
+`hr@x`), and every check and step uses the stored name. An admin may block one of the owner's accounts; every owner is
+then told at once (an ERP notification, which the phone gets as a push, and a mail; no names; P242, owner, 14 December
+2026). Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
 `last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
 (the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
 

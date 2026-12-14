@@ -12,8 +12,9 @@ signature over the request, `X-Signed-Decision`), the admin, a reason (5 to 1,00
 * Settings: `settings` (read: every documented key of each settings page, its value, default and range) and
   `change_setting` (one key). The page's own checks decide (the doctype's `validate`: ranges, owner-only keys, the
   rules between settings); an owner-only key is refused `owner_only` here first for anyone but the owner.
-* Site setup: `site_change` wraps `save_site` and `create_shifts` when they come from the key phone; the computer's
-  path is unchanged (`api.py`).
+* Site setup: `site_change` wraps `save_site` and `create_shifts` when they come from the key phone. Both paths write
+  through `write_site`, so the computer's path changed too (P242): it checks `modified` when sent, keeps the site's
+  `enabled` unless sent, honours each member's `enabled` and reads a yes/no strictly.
 
 Refusals: `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `role_not_allowed`,
 `role_profile`, `not_desk_user`, `signin_service_error` (the last-admin check could not read the sign-in service),
@@ -28,8 +29,8 @@ from erpnext_drive_integrations.custom_hr import presence_rules as rules
 
 RECORD = 'admin-phone'
 LIST_CAP = 500
-# Who may do these jobs from the phone. OWNER-AGENT: add 'HR Manager' here if the HR Head should manage people too
-# (the settings pages stay writable by System Manager only, so their save refuses an HR Manager: `not_allowed`).
+# Who may do these jobs from the phone: the admin only. P242 (owner, 14 December 2026): the HR Head (HR Manager) does
+# not manage people from the phone.
 MAY = ('System Manager',)
 PROTECTED_USERS = ('Administrator', 'Guest')
 # Roles Frappe gives by itself: never given or taken here, whatever the allowed list says.
@@ -154,6 +155,7 @@ def set_role(user, role, action, reason):
         # OWNER-AGENT: allow website (portal) users here if their roles should be changed on the phone too.
         _refuse(_('Roles are changed on the phone for desk users only.'), 'not_desk_user')
     held = {r.role for r in doc.get('roles') or []}
+    beyond_before = _beyond(doc)
     if (role in held) == (action == 'add'):
         return {'code': 'nothing_to_do', 'user': user, 'role': role, 'action': action, 'roles': sorted(held)}
     if action == 'remove' and role == 'System Manager' and not _another_admin(user):
@@ -168,8 +170,32 @@ def set_role(user, role, action, reason):
         # A role profile on the account sets its roles: the change did not hold (rolled back with the refusal).
         _refuse(_('This account takes its roles from a role profile. Change the profile on a computer.'),
                 'role_profile')
+    _no_new_rights(doc, actor, beyond_before)
     record(actor, f'{user}: {action} role {role}', reason)
     return {'code': 'done', 'user': user, 'role': role, 'action': action, 'roles': sorted(now - set(AUTOMATIC_ROLES))}
+
+
+def _beyond(doc):
+    """The account's roles outside the owner's list (`phone_admin_roles`), Frappe's own roles left out."""
+    return set({r.role for r in doc.get('roles') or []} - set(allowed_roles()) - set(AUTOMATIC_ROLES))
+
+
+def _no_new_rights(doc, actor, before=frozenset()):
+    """After a save (P242 review): a role profile may have filled in roles the admin may not give, System Manager for
+    one. The account now holding any such role it did not hold before (or any at all when switched on) is refused,
+    which rolls the save back, unless the caller is the owner."""
+    from erpnext_drive_integrations.custom_hr import access
+    gained = sorted(_beyond(doc) - set(before))
+    if gained and not access.is_owner(actor):
+        _refuse(_('This would give the account roles that only the owner gives ({0}). Only the owner can do this, '
+                  'on a computer signed in as the owner.').format(', '.join(gained)), 'owner_only', frappe.PermissionError)
+
+
+def _plain_sentence(text):
+    """The system's sentence without HTML (Frappe's messages may carry tags), for the phone."""
+    import html
+    import re
+    return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', str(text or '')))).strip()
 
 
 def _save_account(doc):
@@ -182,7 +208,7 @@ def _save_account(doc):
     except _changed_meanwhile():
         _refuse(_('This account was changed by someone else at the same moment. Read the list again.'), 'stale_decision')
     except frappe.ValidationError as error:
-        _refuse(str(error) or _('A rule of the system refused this change.'), 'account_rule')
+        _refuse(_plain_sentence(error) or _('A rule of the system refused this change.'), 'account_rule')
 
 
 def set_enabled(user, enabled, reason):
@@ -205,14 +231,16 @@ def set_enabled(user, enabled, reason):
         return {'code': 'nothing_to_do', 'user': user, 'enabled': enabled}
     # P242 (owner's review, 1): switching an account back on gives back every role it holds, so an account holding a
     # role the admin may not give on the phone (System Manager, at least) is switched on by the owner only.
-    beyond = sorted({r.role for r in doc.get('roles') or []} - set(allowed_roles()) - set(AUTOMATIC_ROLES))
+    beyond = sorted(_beyond(doc))
     if enabled and beyond and not access.is_owner(actor):
-        _refuse(_('This account holds roles that only the owner gives ({0}): only the owner switches it on again.').format(
-            ', '.join(beyond)), 'owner_only', frappe.PermissionError)
+        _refuse(_('This account holds roles that only the owner gives ({0}): only the owner switches it on again, on '
+                  'a computer signed in as the owner.').format(', '.join(beyond)), 'owner_only', frappe.PermissionError)
     if not enabled and 'System Manager' in {r.role for r in doc.get('roles') or []} and not _another_admin(user):
         _refuse(_('This is the last admin. Switching them off would leave nobody to manage the system.'), 'last_admin')
     doc.enabled = int(enabled)
     _save_account(doc)
+    if enabled:
+        _no_new_rights(doc, actor)
     if not enabled:
         presence.end_all_sessions(user)
     record(actor, f'{user}: account {"on" if enabled else "off"}', reason)

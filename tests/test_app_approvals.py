@@ -227,7 +227,7 @@ class Site:
         self.amenders, self.creators = {'cfo@x', 'pm@x'}, {'cfo@x'}
         # P238, who amends: roles, departments (from Employee) and the Users table of each project.
         self.roles = {'buyer@x': {'Purchase User'}, 'pm@x': {'Projects Manager'}, 'cfo@x': {'Accounts Manager'}}
-        self.departments, self.project_users = {}, set()
+        self.departments, self.project_users, self.inactive = {}, set(), set()
         fake.get_roles = lambda user=None: sorted(self.roles.get(user, ()))
         self.settings, self.files, self.activity, self.notes, self.lookups = Row(), [], [], [], []
         fake.has_permission = lambda doctype, ptype, name=None, user=None: (
@@ -269,7 +269,7 @@ class Site:
     def get_value(self, doctype, name, fields, as_dict=False, for_update=False):
         if doctype == 'Employee' and isinstance(name, dict):
             assert name.get('status') == 'Active' and fields == 'department', (name, fields)
-            return self.departments.get(name['user_id'])
+            return None if name['user_id'] in self.inactive else self.departments.get(name['user_id'])
         if isinstance(name, dict) and doctype != LOG:  # the amended copy of a document
             self.lookups.append(for_update)
             return next((d.name for (t, _), d in self.docs.items() if t == doctype
@@ -1757,6 +1757,13 @@ class AmendingWho(unittest.TestCase):
         self.site.departments.update({'buyer@x': 'Purchase', 'mate@x': 'Purchase', 'far@x': 'Purchase',
                                       'out@x': 'Stores', 'boss@x': 'Purchase', 'cfo@x': 'Purchase'})
         self.site.project_users |= {('PRJ-1', u) for u in ('mate@x', 'out@x', 'boss@x', 'cfo@x')}
+        link = lambda name: Row(fieldname=name, fieldtype='Link', options='Project')   # noqa: E731
+        self.metas = {'Purchase Order': [link('project'), Row(fieldname='items', fieldtype='Table',
+                                                               options='Purchase Order Item'),
+                                         Row(fieldname='supplier', fieldtype='Link', options='Supplier')],
+                      'Purchase Order Item': [link('project')]}
+        fake.get_meta = lambda doctype: types.SimpleNamespace(
+            fields=self.metas[doctype], has_field=lambda f: any(x.fieldname == f for x in self.metas[doctype]))
 
     def try_as(self, user, request_id=RID):
         fake.session.user, fake.local.response = user, {}
@@ -1798,8 +1805,38 @@ class AmendingWho(unittest.TestCase):
         self.assertEqual(self.try_as('buyer@x')['code'], 'done', "the maker's own sending is no approval")
 
     def test_frappe_hrs_approver_field_names_an_approver(self):
+        self.metas['Purchase Order'].append(Row(fieldname='expense_approver', fieldtype='Link', options='User'))
         self.site.docs[('Purchase Order', 'PO-0')]['expense_approver'] = 'mate@x'
         self.assertEqual(self.try_as('mate@x'), rules.AMEND_APPROVER)
+
+    def test_the_leave_approver_alone_is_an_approver(self):
+        self.metas['Purchase Order'].append(Row(fieldname='leave_approver', fieldtype='Link', options='User'))
+        self.site.docs[('Purchase Order', 'PO-0')]['leave_approver'] = 'mate@x'
+        self.assertEqual(self.try_as('mate@x'), rules.AMEND_APPROVER)
+
+    def test_whoever_approved_an_earlier_version_is_an_approver_of_this_one(self):
+        self.metas['Purchase Order'].append(Row(fieldname='expense_approver', fieldtype='Link', options='User'))
+        self.site.docs[('Purchase Order', 'PO-00')] = po(name='PO-00', docstatus=2, owner='buyer@x')
+        self.site.docs[('Purchase Order', 'PO-0')]['amended_from'] = 'PO-00'
+        self.site.comments.append(Row(reference_name='PO-00', comment_type='Workflow', owner='buyer@x', creation=T0))
+        self.assertEqual(self.try_as('mate@x')['code'], 'done', "the earlier maker's own sending is no approval")
+        self.site.docs.pop(('Purchase Order', 'PO-0-1'))
+        self.site.comments.append(Row(reference_name='PO-00', comment_type='Workflow', owner='mate@x', creation=T0))
+        self.assertEqual(self.try_as('mate@x', RID2), rules.AMEND_APPROVER, 'moved the earlier version\'s state')
+        self.site.comments.pop()
+        self.site.docs[('Purchase Order', 'PO-00')]['expense_approver'] = 'mate@x'
+        self.assertEqual(self.try_as('mate@x', RID2), rules.AMEND_APPROVER, "named the earlier version's approver")
+
+    def test_an_inactive_colleague_is_no_colleague(self):
+        self.site.inactive.add('mate@x')
+        self.assertEqual(self.try_as('mate@x'), rules.AMEND_NOT_COLLEAGUE)
+
+    def test_a_project_link_by_another_name_counts(self):
+        self.metas['Purchase Order'][0] = Row(fieldname='parent_project', fieldtype='Link', options='Project')
+        doc = self.site.docs[('Purchase Order', 'PO-0')]
+        doc['parent_project'] = doc.pop('project')
+        self.assertEqual(self.try_as('far@x'), rules.AMEND_NOT_COLLEAGUE, 'not in the project, whatever its field')
+        self.assertEqual(self.try_as('mate@x')['code'], 'done')
 
     def test_the_rule_alone(self):
         rule = rules.amend_refusal

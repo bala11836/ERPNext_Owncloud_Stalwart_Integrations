@@ -613,27 +613,52 @@ def _department(user):
     return user and frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'}, 'department')
 
 
+def _project_fields(doctype):
+    return [field.get('fieldname') for field in frappe.get_meta(doctype).fields
+            if field.get('fieldtype') == 'Link' and field.get('options') == 'Project']
+
+
 def _projects(doc):
-    """Every project the document names: in its header and in its lines."""
-    found = {doc.get('project')}
-    for value in doc.as_dict().values():
-        if isinstance(value, list):
-            found.update(row.get('project') for row in value if isinstance(row, dict))
+    """Every project the document names: each Link to Project in its header and in its lines, whatever the field is
+    called (`project`, `parent_project`, ...), so a type an admin adds is not let through for a field we did not
+    expect."""
+    found = {doc.get(name) for name in _project_fields(doc.doctype)}
+    for field in frappe.get_meta(doc.doctype).fields:
+        if field.get('fieldtype') in TABLES and field.get('options'):
+            names = _project_fields(field.get('options'))
+            for row in doc.get(field.get('fieldname')) or []:
+                found.update(row.get(name) for name in names)
     return {project for project in found if project}
 
 
+def _approved_by(doc):
+    """Who approved the document or any earlier version it was amended from (as `owners_of` walks them): everyone who
+    moved a version's workflow state (ERPNext's workflow comments) other than that version's maker, and the people
+    Frappe HR's approver fields name on it."""
+    meta = frappe.get_meta(doc.doctype)
+    approver_fields = [field for field in rules.APPROVER_FIELDS if meta.has_field(field)]
+    people, version, seen = set(), doc, set()
+    while version and version.get('name') not in seen and len(seen) <= AMENDED_DEPTH:
+        seen.add(version.get('name'))
+        found = {row.get('owner') for row in frappe.get_all(
+            'Comment', filters={'reference_doctype': doc.doctype, 'reference_name': version.get('name'),
+                                'comment_type': 'Workflow'}, fields=['owner'])}
+        found.update(version.get(field) for field in approver_fields)
+        found.discard(version.get('owner'))
+        people |= found
+        previous = version.get('amended_from')
+        version = previous and frappe.db.get_value(doc.doctype, previous,
+                                                   ['name', 'owner', 'amended_from', *approver_fields], as_dict=True)
+    return {person for person in people if person}
+
+
 def _who_amends(doc, user):
-    """`rules.amend_refusal` for this document and person. Who approved it: everyone who moved its workflow state
-    (ERPNext's workflow comments) other than its maker, and the people Frappe HR's approver fields name. A person is
-    in a project when the project's Users table lists them."""
+    """`rules.amend_refusal` for this document and person (`_approved_by`, `_projects`). A person is in a project
+    when the project's Users table lists them."""
     maker = doc.get('owner')
     if user == maker:
         return None
-    approved_by = {row.get('owner') for row in frappe.get_all(
-        'Comment', filters={'reference_doctype': doc.doctype, 'reference_name': doc.name, 'comment_type': 'Workflow'},
-        fields=['owner'])}
-    approved_by.update(doc.get(field) for field in rules.APPROVER_FIELDS)
-    approved_by.discard(maker)
+    approved_by = _approved_by(doc)
     workflow = workflow_of(doc.doctype)
     in_projects = all(frappe.db.exists('Project User', {'parent': project, 'user': user}) for project in _projects(doc))
     return rules.amend_refusal(user, maker, approved_by, frappe.get_roles(user),

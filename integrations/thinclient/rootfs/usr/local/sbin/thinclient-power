@@ -43,8 +43,8 @@ def log(text):
 class System:
     """What the service does to the machine; the tests replace it."""
 
-    def __init__(self):
-        self.sway = tcwindow.Sway()
+    def __init__(self, compositor=None):
+        self.compositor = compositor or tcwindow.Sway()
 
     def presence(self):
         try:
@@ -71,7 +71,7 @@ class System:
 
     def sway(self, command):
         try:
-            self.sway.command(command)
+            self.compositor.command(command)
             return True
         except tcwindow.IpcError:
             return False
@@ -147,7 +147,7 @@ def main(argv):
             try:
                 power.round()
             except Exception as exc:   # one bad round never ends the service
-                log(f'round failed: {type(exc).__name__}')
+                log(f'round failed: {type(exc).__name__}: {str(exc)[:120]}')
             time.sleep(ROUND_SECONDS)
     if command == 'status':
         system = System()

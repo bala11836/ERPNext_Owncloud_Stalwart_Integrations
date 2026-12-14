@@ -287,6 +287,24 @@ class Service(unittest.TestCase):
         self.assertEqual((self.system.commands, self.system.powered_off), ([], 0))
 
 
+class RealSystem(unittest.TestCase):
+    def test_sway_commands_reach_the_compositor(self):
+        # the virtual PC, 14 December 2026: the connection was stored as "sway" and hid the method of that name, so
+        # every command failed with a TypeError
+        sent = []
+
+        class Fake:
+            def command(self, text):
+                sent.append(text)
+
+        class Down:
+            def command(self, text):
+                raise power_mod.tcwindow.IpcError('sway does not answer')
+        self.assertTrue(power_mod.System(Fake()).sway('output * power off'))
+        self.assertEqual(sent, ['output * power off'])
+        self.assertFalse(power_mod.System(Down()).sway('output * power on'))
+
+
 class NoticeBar(unittest.TestCase):
     def test_blocks(self):
         self.assertEqual(bar_mod.blocks(None, 100), [])

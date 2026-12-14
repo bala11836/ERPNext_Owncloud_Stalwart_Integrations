@@ -583,7 +583,8 @@ class ServerFilesTest {
     @Test
     fun df24ATextFileIsShownInsideTheAppAndGoesOnClose() {
         bytes = "Bar,Length\nT12,6.0\n".toByteArray()
-        openFile("bbs.csv", details("bbs.csv", "text/csv", bytes.size.toLong()))
+        // The folder row is the listed one; `details` says what it is: a CSV.
+        openFile("bbs.xlsx", details("bbs.csv", "text/csv", bytes.size.toLong()))
         tap("Open")
         shown("T12,6.0")
         assertEquals(1, kept().size)

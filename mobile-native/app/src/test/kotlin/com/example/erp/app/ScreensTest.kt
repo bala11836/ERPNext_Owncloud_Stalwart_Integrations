@@ -260,7 +260,7 @@ class ScreensTest {
         tap("Received")
         tap("Project manager")
         // Walk F12: an attachment that cannot open says so on its row and is no silent button.
-        shown("This file cannot be opened on the phone yet.")
+        shown(com.example.erp.core.DriveFiles.NOT_SHOWN)
         assertEquals(0, compose.onAllNodes(hasText("pour-checklist.pdf") and hasClickAction()).fetchSemanticsNodes().size)
         reach(compose.onNode(hasText("Reply") and hasClickAction())).assertIsDisplayed()
     }

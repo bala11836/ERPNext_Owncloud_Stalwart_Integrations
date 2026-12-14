@@ -3303,6 +3303,28 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **Tests:** `tests/test_thinclient_sdboot.py` (with an emulation of systemd-boot's order and count); the virtual-PC
   run is in the pull request.
 
+### THINCLIENT-15 Delta updates rely on squashfs compressing each block as its own zstd frame, and on nginx's byte ranges
+
+- **What and why (P240, owner, 13 December 2026: "yes", to delta updates with the full download as the fall-back):**
+  the piece index cuts `filesystem.squashfs` where a compressed block starts, found by the zstd frame marker
+  (`28 b5 2f fd`) that squashfs-tools' zstd compressor writes at the start of every block, and by the compressor id in
+  the superblock (offset 20). It relies on mksquashfs writing the same compressed bytes for an unchanged file (the same
+  options, the build's `SOURCE_DATE_EPOCH`, files in name order), so an unchanged file gives the same pieces in the next
+  build. The thin client fetches the missing pieces as single byte ranges (`Range: bytes=a-b`) of the published image,
+  which the settings server's nginx answers itself for static files (206 with `Content-Range`).
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py`,
+  `rootfs/usr/local/sbin/thinclient-stick` (`fetch_file`, `delta_download`), `integrations/headscale/settings-nginx.conf`
+  (the index's path). Made against squashfs-tools 4.6.1 (trixie) and nginx 1.30.9-alpine (our pin).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes squashfs-tools or zstd, and at a change of
+  the image's `compression` or block size: `python3 tcchunks.py measure` between the last release and the new build
+  (record the share fetched in the release record; a jump towards 100% means the layout no longer repeats). **Re-check**
+  at an nginx pin move: a range of an update file answers 206. **Silent** if mksquashfs stops repeating its layout (the
+  update still works, it only fetches more: the support report's `this slot's update:` line and the release record
+  show it); **loud** if the server stops answering ranges (the journal says "does not answer byte ranges" and the
+  full download takes over).
+- **Retire:** none planned.
+- **Tests:** `tests/test_thinclient_delta.py`; the virtual-PC run is in the pull request.
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

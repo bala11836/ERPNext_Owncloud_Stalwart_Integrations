@@ -184,7 +184,7 @@ object ApprovalDocument {
     }
 
     /** D3b, D4: a currency that is only hidden characters is a missing one, never an empty code. */
-    private fun code(text: String?): String? = text?.let(Inbox::short)?.ifEmpty { null }
+    private fun code(text: String?): String? = text?.let(Inbox::short)?.trim()?.ifEmpty { null }
 
     private class Column(val field: String, val label: String, val type: String?)
 

@@ -47,7 +47,8 @@ discussion that led to a decision is not repeated here.
 - **The owner's answers (14 December 2026, "yes, go to all, as recommended"):**
   - An admin may block an owner's account (`person_block` as before), and every owner gets an immediate notice: an
     ERP notification (a push to the phone, no names) and a mail (`admin_tools._tell_owners_blocked`, through
-    `app_settings.tell_owners`). Also in the guide's block section and the SOP `docs/sop/block-a-person-now.md`.
+    `app_settings.tell_owners`). When no owner could be told, a critical admin alert and "owners not told" in the
+    Activity Log row. Also in the guide's block section and the SOP `docs/sop/block-a-person-now.md`.
   - "Switch off" turns off ERP access only, not the person's sign-in: the app calls it "ERP access off" and points to
     Block for a full cut-off.
   - The HR Head (HR Manager) does not manage people from the phone (`admin_phone.MAY` stays System Manager), and HR

@@ -176,7 +176,8 @@ every application, as the kill switch does, but the phone too). One failing step
 says `done`, `nothing_to_do` or `failed` with a code for each, and a failure is alerted as critical. Never for
 oneself. Another admin is blocked only while a second admin with an enrolled phone key is left (`last_admin`), and a
 sign-in service that cannot be read refuses rather than guess. An admin may block one of the owner's accounts; every
-owner is then told at once in their ERP notifications (a push, no names) and by mail (P242, owner, 14 December 2026). Lifting stays as before. The lists are for the admin
+owner is then told at once in their ERP notifications (a push, no names) and by mail (P242, owner, 14 December 2026);
+when no owner could be told, a critical alert says so and the Activity Log row reads "owners not told". Lifting stays as before. The lists are for the admin
 only (the face phones list also for the HR Head, who already removes and lifts a face phone; NP-14, 10 December
 2026) and from the key phone only (an Apple sign-in never counts), capped at 500, no names in any push. A tablet list
 that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do

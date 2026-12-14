@@ -557,12 +557,14 @@ HELD_SEEN = 'custom_hr_settings_held'  # the held keys the owner was last told a
 
 def tell_owners(title, detail):
     """A notice to every owner named on the server (`custom_hr_owners`): in their ERP notifications and by mail, so
-    an admin who changed a security setting around the page cannot be the only one who hears of it."""
+    an admin who changed a security setting around the page cannot be the only one who hears of it. Answers how many
+    owners were told (0: none is named, none is enabled, or every notice failed)."""
     import frappe
     from erpnext_drive_integrations.custom_hr.access import OWNERS_KEY
     owners = frappe.conf.get(OWNERS_KEY) or []
     users = sorted({e.get('user') for e in owners if isinstance(e, dict) and e.get('user')}) \
         if isinstance(owners, (list, tuple)) else []
+    told = 0
     for user in users:
         if not frappe.db.get_value('User', user, 'enabled'):
             continue
@@ -570,8 +572,10 @@ def tell_owners(title, detail):
             frappe.get_doc({'doctype': 'Notification Log', 'subject': title, 'email_content': detail,
                             'for_user': user, 'type': 'Alert'}).insert(ignore_permissions=True)
             frappe.sendmail(recipients=[user], subject=title, message=detail, delayed=True)
+            told += 1
         except Exception:  # noqa: BLE001 - the admin alert stands even when a notice fails
             frappe.log_error(title='The owner could not be told about a security setting')
+    return told
 
 
 def check_settings():

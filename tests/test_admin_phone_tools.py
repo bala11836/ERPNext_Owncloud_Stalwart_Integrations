@@ -227,13 +227,33 @@ class AdminTools(gates.Site):
         told = []
         try:
             with mock.patch.object(access, 'is_owner', side_effect=lambda user=None: False), \
-                    mock.patch.object(app_settings, 'tell_owners', side_effect=lambda title, detail: told.append((title, detail))):
+                    mock.patch.object(app_settings, 'tell_owners', side_effect=lambda title, detail: told.append((title, detail)) or 1):
                 self.assertEqual(admin_tools.block_person(PERSON, 'phone lost, person left')['code'], 'done')
                 self.assertEqual(told, [], 'not an owner: nobody told')
                 self.assertEqual(admin_tools.block_person(ADMIN2, 'account taken over')['code'], 'done')
             self.assertEqual(len(told), 1)
             self.assertNotIn('boss', str(told).lower())
             self.assertNotIn('taken over', str(told), 'no reason in the notice either')
+        finally:
+            fake.conf.custom_hr_owners = before
+
+    def test_a_block_of_an_owners_account_that_reaches_no_owner_is_a_critical_alert(self):
+        # P242 review: a missing owner notice is seen beyond the Error Log: a critical alert, and the Activity Log says so.
+        self.as_admin()
+        before = getattr(fake.conf, 'custom_hr_owners', None)
+        fake.conf.custom_hr_owners = [{'user': 'Boss@X', 'sub': 's-1'}]
+        try:
+            for outcome in (lambda title, detail: 0, mock.Mock(side_effect=RuntimeError('mail down'))):
+                self.alerts.clear()
+                self.records.clear()
+                with mock.patch.object(app_settings, 'tell_owners', side_effect=outcome):
+                    self.assertEqual(admin_tools.block_person(ADMIN2, 'account taken over')['code'], 'done')
+                critical = [(k, text) for k, s, text in self.alerts if s == 'critical']
+                self.assertEqual(len(critical), 1)
+                self.assertIn('no owner was told', critical[0][1])
+                self.assertNotIn('boss', critical[0][1].lower())
+                logged = [r for r in self.records if r.get('doctype') == 'Activity Log']
+                self.assertIn('owners not told', logged[0]['content'])
         finally:
             fake.conf.custom_hr_owners = before
 

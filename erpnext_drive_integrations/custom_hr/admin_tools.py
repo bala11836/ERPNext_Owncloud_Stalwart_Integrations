@@ -224,9 +224,9 @@ def block_person(user, reason):
              'phone_key': _step(lambda: _suspend_key(user, reason)),
              'sessions': _step(lambda: _end_sessions(user, reason))}
     failed = sorted(name for name, step in steps.items() if step['outcome'] == FAILED)
-    record(admin, user, steps, reason, failed)
-    if _an_owner(user):
-        _tell_owners_blocked()
+    # P242: the owners first, so the Activity Log row says when none was told.
+    told = _tell_owners_blocked() if _an_owner(user) else True
+    record(admin, user, steps, reason, failed, owners_told=told)
     return {'code': 'partly' if failed else 'done', 'user': user, 'steps': steps}
 
 
@@ -241,19 +241,35 @@ def _an_owner(user):
 def _tell_owners_blocked():
     """P242 (owner, 14 December 2026): every owner hears at once that an owner's account was blocked, in their ERP
     notifications (a push to their phone) and by mail. No name in it (the notification rule): who blocked whom and why
-    is in the Activity Log (`block-person`). It never stops the block."""
+    is in the Activity Log (`block-person`). It never stops the block. When no owner could be told (none named or
+    enabled, or every notice failed), a critical admin alert says so (P242 review), and the answer is False."""
     from erpnext_drive_integrations.custom_hr import app_settings
+    told = 0
     try:
-        app_settings.tell_owners(_("An owner's account was blocked"),
-                                 _("An admin blocked one of the owner's accounts from the phone just now. Who, whom and "
-                                   "why are in the Activity Log (block-person). If this was not expected, act at once."))
+        told = app_settings.tell_owners(_("An owner's account was blocked"),
+                                        _("An admin blocked one of the owner's accounts from the phone just now. Who, "
+                                          "whom and why are in the Activity Log (block-person). If this was not "
+                                          "expected, act at once."))
     except Exception:  # noqa: BLE001 - the block stands; the failure is logged
         frappe.log_error(title="The owners could not be told of a block")
+    if not told:
+        try:
+            stamp = frappe.utils.now_datetime().strftime('%Y%m%d%H%M%S')
+            app_settings.alert(f'{RECORD}-owners-{stamp}', "An owner's account was blocked and no owner was told",
+                               'The notice to the owners could not be sent (no enabled owner, or it failed). Tell the '
+                               'owner yourself; who and why is in the Activity Log (subject "' + RECORD + '").',
+                               severity='critical')
+        except Exception:  # noqa: BLE001
+            frappe.log_error(title="The owners could not be told of a block")
+    return bool(told)
 
 
-def record(admin, user, steps, reason, failed):
-    """The Activity Log entry and the admin's alert (no names in the alert). Neither stops the block."""
+def record(admin, user, steps, reason, failed, owners_told=True):
+    """The Activity Log entry and the admin's alert (no names in the alert). Neither stops the block. `owners_told`
+    False (an owner's account, and no owner could be told): the row says "owners not told"."""
     summary = ', '.join(f'{name}: {step["outcome"]}' for name, step in steps.items())
+    if not owners_told:
+        summary += ', owners not told'
     try:
         frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: {user} blocked'[:140],
                         'content': f'{summary}. {reason}'[:2000], 'operation': '', 'status': 'Success',

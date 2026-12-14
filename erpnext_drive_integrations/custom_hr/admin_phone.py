@@ -187,8 +187,9 @@ def _no_new_rights(doc, actor, before=frozenset()):
     from erpnext_drive_integrations.custom_hr import access
     gained = sorted(_beyond(doc) - set(before))
     if gained and not access.is_owner(actor):
-        _refuse(_('This would give the account roles that only the owner gives ({0}). Only the owner can do this, '
-                  'on a computer signed in as the owner.').format(', '.join(gained)), 'owner_only', frappe.PermissionError)
+        _refuse(_('This would give the account roles that only the owner gives ({0}). Only the owner can do this. It '
+                  'touches the owner\'s account or rights only the owner gives.').format(', '.join(gained)), 'owner_only',
+                frappe.PermissionError)
 
 
 def _plain_sentence(text):
@@ -233,8 +234,9 @@ def set_enabled(user, enabled, reason):
     # role the admin may not give on the phone (System Manager, at least) is switched on by the owner only.
     beyond = sorted(_beyond(doc))
     if enabled and beyond and not access.is_owner(actor):
-        _refuse(_('This account holds roles that only the owner gives ({0}): only the owner switches it on again, on '
-                  'a computer signed in as the owner.').format(', '.join(beyond)), 'owner_only', frappe.PermissionError)
+        _refuse(_('This account holds roles that only the owner gives ({0}). Only the owner can do this. It touches the '
+                  'owner\'s account or rights only the owner gives.').format(', '.join(beyond)), 'owner_only',
+                frappe.PermissionError)
     if not enabled and 'System Manager' in {r.role for r in doc.get('roles') or []} and not _another_admin(user):
         _refuse(_('This is the last admin. Switching them off would leave nobody to manage the system.'), 'last_admin')
     doc.enabled = int(enabled)

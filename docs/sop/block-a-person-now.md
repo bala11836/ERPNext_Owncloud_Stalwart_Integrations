@@ -44,7 +44,9 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
 ## What is recorded
 
 The Activity Log entry `block-person` (who blocked whom, each step's outcome, the reason) and an alert in the admin
-inbox without names; for an owner's account also a notice to every owner (no names).
+inbox without names; for an owner's account also a notice to every owner (no names). When no owner could be told
+(none enabled, or the notice failed), a critical alert says so and the Activity Log entry reads "owners not told":
+tell the owner yourself.
 
 ## Lifting the block
 

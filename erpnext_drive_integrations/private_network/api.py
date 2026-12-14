@@ -174,6 +174,10 @@ def one_time_key(tag, hours, confirm):
         # P241: a phone's key comes only from the app (`pn_join`); one made here would have no key-id record, so its
         # node would name nobody and never be removed.
         frappe.throw('A phone joins from its app, not with a key made here.')
+    if tag == rules.ERP_TAG:
+        # P241: only the ERP's node carries tag:erp (phones reach it alone); it is given on the control server, never
+        # with a key made here, even when the site config's tags list names it.
+        frappe.throw('This tag is given only to the ERP, on the control server.')
     lifetime = rules.key_hours(hours, settings)
     if not lifetime:
         low, high, _ = rules.KEY_HOURS

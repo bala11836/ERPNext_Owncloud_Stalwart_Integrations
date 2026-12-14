@@ -263,7 +263,8 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    frame. On the test site, check that the service's error text never holds a key.
 5. **What a phone may reach (owner, 14 December 2026: the ERP only; built).** `policy.hujson` lets `tag:phone` reach
    only `tag:erp:443`, and `phones.server_address` is held to :443. At switch-on: give the ERP's node `tag:erp` (beside
-   its `tag:server`), no other node, and set `server_address` to that node's address.
+   its `tag:server`), no other node, and set `server_address` to that node's address. The Devices page never makes a
+   key with `tag:erp` (nor `tag:phone`), even when the site config's tags list names it.
 6. **3a, Headscale 0.29.8 field checks:** `preAuthKey.id` in the create answer and on nodes, the `preauthkey/expire`
    body, and that error text has no key.
 7. 3c/3d: ephemeral phone nodes and the daily limit (agreed: 10-minute single-use keys, 6 joins a day, with Headscale's

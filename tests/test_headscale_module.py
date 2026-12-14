@@ -37,6 +37,7 @@ class HeadscaleModuleTest(unittest.TestCase):
         self.assertEqual(client_rules, [{"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]}],
                          "P241: phones reach the ERP only, on 443")
         self.assertEqual([r for r in policy["acls"] if r["src"] == ["tag:thinclient"]][0]["dst"], ["tag:server:443"])
+        self.assertEqual(policy["tagOwners"]["tag:erp"], ["group:admins"])
         for tag in ("tag:admin", "tag:phone", "tag:thinclient", "tag:server", "tag:erp"):
             self.assertIn(tag, policy["tagOwners"])
 

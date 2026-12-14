@@ -435,6 +435,9 @@ class Page(unittest.TestCase):
         api = self.load()  # tag:phone is among the default tags, and still never made by hand (P241)
         with self.assertRaises(Refused):
             api.one_time_key('tag:phone', 1, 'tag:phone')
+        api = self.load(conf=dict(RAW, tags=['tag:thinclient', 'tag:erp']))  # named in the site config: still refused
+        with self.assertRaises(Refused):
+            api.one_time_key('tag:erp', 1, 'tag:erp')
         self.assertEqual([c for c in self.server.calls if c[1].endswith('preauthkey')], [])
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.logged))
 

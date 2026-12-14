@@ -17,6 +17,7 @@ DEFAULT_USER = 'admin'                      # the Headscale user that owns tagge
 DEFAULT_TAGS = ('tag:thinclient', 'tag:phone', 'tag:server', 'tag:admin')
 APPROVE_TAG = 'tag:thinclient'              # an approved stick is always a thin client
 PHONE_TAG = 'tag:phone'                     # a phone's join key (P241) always carries this tag (policy.hujson)
+ERP_TAG = 'tag:erp'                         # only the ERP's node: the one server phones may reach (P241, policy.hujson)
 PHONE_RANGE = ipaddress.ip_network('100.64.0.0/10')  # the private network's addresses, as the phone app checks them
 KEY_HOURS = (1, 24, 1)                      # one-time key lifetime: minimum, maximum, default
 EXPIRY_DAYS = (1, 365, 30)                  # a thin client's time on the network before it needs approval again

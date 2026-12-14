@@ -156,6 +156,7 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): from a stick, lists the PC's internal disks (never the stick, never a removable or USB disk) with what is on them, looked at read-only; quick or full erase; ERASE typed; writes a fresh, unapproved thin client with `thinclient-make-stick`'s writer (the stick's layout, so it starts the UEFI and the BIOS way and updates as a stick); a firmware boot entry first on UEFI PCs; the stick taken out before the restart; each run noted in the stick's `make-stick.log`. |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; refuses the disk it started from, fixed, small, read-only and mounted disks; ERASE typed; read back; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
 | `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
+| `rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`, `tcpower-bar` | P251: the monitor off after `power.screen_off_minutes` without input, and the PC off after `power.poweroff_minutes` at the sign-in page only, with a notice in the last minute (see "The monitor and the power-off when idle"). |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -251,6 +252,8 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `personal.offer_wait_seconds` | `20` | 0 to 60: how long the start page waits for the ERP's answer on Personal ("Getting your options") before it goes on to Work; a later offer still brings the choice while nobody has signed in (single update, 13 December 2026). |
 | `touchpad.tap` | `true` | P247 (owner, 14 December 2026): `true`: a tap on a laptop's touchpad clicks, as on Windows (a two-finger tap is a right click); `false`: only pressing the pad clicks. Touchpads only: mice keep libinput's own behaviour. The touchpad is always ignored while typing (not a setting). In the signed file; a running thin client sets it at once in sway (`tctouchpad`), without a restart. Left out of the file at its default, so older images still take it. |
 | `touchpad.scroll` | `natural` | `natural`: two fingers move the page the way they move, as on Windows; `traditional`: the other way (libinput's own default, which felt reversed on a laptop). Touchpads only. In the signed file, applied at once like `touchpad.tap`. |
+| `power.screen_off_minutes` | `10` | 0 to 120; 0 = never (P251, in the signed file): minutes with no key, mouse or touchpad input before the monitor goes off (DPMS), on the sign-in page and in a session alike. Any input brings it back at once and the session carries on. Applied within seconds of a new signed file, without restarting the kiosk. |
+| `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -694,6 +697,32 @@ sway), `no-answer` (503: the ERP did not take the start; Personal never opens wi
 
 Extra policy files for the personal browser (a deployment's own CA, for example) go in
 `/etc/thinclient-personal/policy.d/*.json`; they are copied into each session's policy folder.
+
+## The monitor and the power-off when idle (P251, owner, 14 December 2026)
+
+The owner: "let the thinclient switchoff the monitor and also power down if the wait is longer". Two signed settings,
+`power.screen_off_minutes` (default 10) and `power.poweroff_minutes` (default 60), in minutes with no key, mouse or
+touchpad input; 0 turns either off. The guide is `docs/guides/thin-clients.md` ("The monitor and the power-off").
+
+- **Idle time:** sway's `swayidle` (already in the image for the Web app and Personal) tells `thinclient-profile-ctl`
+  when the seat has had no input for 30 seconds and when it is used again; `thinclient-profile-ctl presence` answers
+  whether someone is signed in and for how long the seat has been idle.
+- **Monitor off:** `thinclient-power` (root, `thinclient-power.service`) turns every output off over sway's IPC socket
+  (`output * power off`) once the idle time passes `screen_off_minutes`. The first input runs swayidle's resume hook,
+  which turns the outputs on before anything else (`swaymsg "output * power on"`), so the screen is back at once and the
+  page or the session is exactly as it was.
+- **Power-off:** only when nobody is signed in: no Work or Personal session open in the session log (P236), and the
+  Desk has not reported in since its last sign-out or the last kiosk start (the Desk asks for the session status at
+  every load, and only a signed-in person gets the Desk page, so a Desk whose session ticket failed still counts as
+  signed in). Never while `thinclient-stick` (update, boot files, install drive, good mark), `thinclient-install`,
+  `thinclient-erase-install` or `thinclient-make-stick` runs. In the last 60 seconds the monitor comes on and sway's
+  `power` bar shows over the page ("This PC turns off in N s — move the mouse to keep it on", `tcpower-bar`); input
+  hides it. Just before `systemctl poweroff` the service asks again. When `thinclient-profile-ctl` does not answer,
+  nothing happens: any doubt keeps the PC on.
+- **Live:** `thinclient-settings` writes `/etc/thinclient/power.json` (group `power`, nothing restarted);
+  `thinclient-power` reads it every two seconds.
+- **Waking up again:** a powered-off thin client starts again with its power button (or the PC's own wake settings
+  in its firmware); nothing on the thin client switches it on.
 
 ## Build, try and roll out
 

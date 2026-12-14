@@ -31,6 +31,13 @@ through thinclient-web-helper (127.0.0.1:8768), the "Personal" bar directly.
     thinclient-profile-ctl kiosk-start    at every kiosk start (root): open sessions end as "restart", Personal is wiped
     thinclient-profile-ctl stop           at shutdown (root): the same, and one more try to send the log
     thinclient-profile-ctl seat idle SECONDS | seat active    swayidle's hooks
+    thinclient-profile-ctl call presence  P251: whether someone is signed in, and how long the seat has been idle
+
+P251 (owner, 14 December 2026): thinclient-power asks "presence" to know whether the PC may power off. Someone counts as
+signed in while a Work or Personal session is open in the log, and also from the moment the Desk asked for the session
+status (it does so at every load, and only a signed-in person gets the Desk page) until its sign-out or the next kiosk
+start, so a Desk whose ticket did not come through still counts. When this service starts again with sessions open,
+they count as signed in until the next kiosk start. Any doubt keeps the PC on.
     thinclient-profile-ctl call VERB [JSON]   one request
 
 Written with AI assistance (Claude).
@@ -200,6 +207,7 @@ class Ctl:
         self.late = False           # the start page went on to Work before that answer (it waited long enough)
         self.next_send, self.send_failures = 0, 0
         self.seat_idle, self.last_input = False, clock()
+        self.desk_seen = False      # P251: a signed-in Desk asked for the status since its last sign-out or kiosk start
         self.personal = None        # {'sid', 'ends_at', 'end_reason', 'warn', 'idle', 'warned', 'sandbox'}
         self.next_id = tcsession.new_id()
         # sending the log happens beside the request that caused it (the tests run it at once)
@@ -254,13 +262,23 @@ class Ctl:
 
     # ---------- status and choice ----------
 
-    def status(self):
+    def status(self, desk=False):
         with self.lock:
+            if desk:
+                self.desk_seen = True
             sid, entry = self.log_.current()
             current = {'session_id': sid, 'profile': entry['profile'], 'user': entry.get('user', '')} if sid else None
             return {'available': True, 'device': self.device, 'tz': self.zone, 'chosen': self.chosen,
                     'offered': self.offered_now(), 'current': current, 'next_id': self.next_id,
                     'personal': self._personal_state()}
+
+    def presence(self):
+        """P251: for thinclient-power. signed_in: a session is open, or a signed-in Desk is on the screen; idle_seconds:
+        how long nobody has touched a key, the mouse or the touchpad (0 while the seat is in use)."""
+        with self.lock:
+            signed_in = bool(self.personal) or self.log_.current()[0] is not None or self.desk_seen
+            idle = max(0, int(self.clock() - self.last_input)) if self.seat_idle else 0
+            return {'signed_in': signed_in, 'idle_seconds': idle}
 
     def _personal_state(self):
         if not self.personal:
@@ -431,6 +449,7 @@ class Ctl:
             sid, _entry = self.log_.current('work')
             ended = bool(sid) and self.log_.end(sid, reason)
             self.chosen = 'work'
+            self.desk_seen = False          # P251: the Desk signed out; its sign-in page follows
         self.spawn(self.send)
         if ended and self.offered_now():
             # The start screen comes back after a Work sign-out while Personal is offered, so the next person can
@@ -473,6 +492,7 @@ class Ctl:
             else:
                 self.wipe(None, restart=False)
             self.log_.end_all('restart')
+            self.desk_seen = False          # P251: the start screen and the sign-in page follow
             self.chosen = 'work'
             self.next_id = tcsession.new_id()
             self.answered, self.late = False, False   # this start page waits for a new answer
@@ -559,7 +579,9 @@ class Ctl:
         if verb in ROOT_ONLY and uid != 0:
             raise CtlError('not-allowed', 'root only', 403)
         if verb == 'status':
-            return self.status()
+            return self.status(args.get('desk') is True)
+        if verb == 'presence':
+            return self.presence()
         if verb == 'choose':
             return self.choose(args.get('profile'), args.get('late') is True)
         if verb == 'begin':
@@ -614,6 +636,9 @@ def serve(ctl, system):
         pass
     ctl.wipe(None, restart=False)       # nothing of a personal session from before this start
     ctl._write_sign(False, ctl.checked_sign)   # no answer yet for this start
+    # P251: sessions still open mean someone may still be signed in (this service restarted under them); they count as
+    # signed in until the next kiosk start, so the PC never powers off under them.
+    ctl.desk_seen = bool(ctl.log_.open)
     ctl.log_.left_open()                # sessions open when the power went: "unknown", at their last beat
 
     class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

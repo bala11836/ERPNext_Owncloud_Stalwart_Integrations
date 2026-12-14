@@ -9630,3 +9630,34 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/stick_manifest.py`, `build_stick.sh`, `rootfs/usr/local/sbin/thinclient-stick`
   (`status`, `mounted`, `mount_point`); tests `tests/test_thinclient_install.py`; guide `docs/guides/thin-clients.md`
   (the code table), SOP `docs/sop/thin-client-image.md` (the release's stick image). AI-assisted by Claude Code.
+
+### Thin client: the monitor goes off, and the PC powers off at the sign-in page, when nobody uses it — P251 (owner, 14 December 2026)
+
+- **Owner (14 December 2026):** "let the thinclient switchoff the monitor and also power down if the wait is longer";
+  for the next image.
+- **Decision:**
+  - **Two signed settings** (`tcsettings.DEFAULTS['power']`, the one place for the defaults; ranges checked by
+    `tcsettings.check`, the build profile check and `sign_settings.py`): `power.screen_off_minutes`, default 10, 0 to
+    120, and `power.poweroff_minutes`, default 60, 0 to 1440; 0 = never. Minutes with no key, mouse or touchpad input.
+    Both stay out of the signed file at their defaults, so images built before P251 take the file; images since P222
+    leave out a group they do not know.
+  - **Monitor off on the sign-in page and in a session alike** (DPMS, sway's `output * power off`). Any input turns it on
+    at once (swayidle's resume hook runs `swaymsg "output * power on"` first) and the page or session carries on.
+  - **Power-off at the sign-in page only** (`systemctl poweroff`): never while a Work or Personal session is open in
+    the session log (P236), never after the Desk reported in until its sign-out or the next kiosk start (a signed-in
+    Desk whose session ticket failed still counts), never while an update, an install or a new stick is being written.
+    The last 60 seconds show "This PC turns off in 60 s — move the mouse to keep it on" over the page; input cancels
+    it. When anything is in doubt (the session service does not answer), the PC stays on.
+  - **Live:** a new signed file applies within seconds; the kiosk is not restarted.
+- **Why this way:** the idle time already reaches `thinclient-profile-ctl` through swayidle (P219, P236), and that
+  service already knows who is signed in, so one small root service (`thinclient-power`) asks it and acts; no second
+  idle counter and no logind idle action (which could not tell the sign-in page from a session, and needs a restart of
+  logind to change).
+- **Alternatives:** logind's `IdleAction=poweroff` with swayidle's idle hint (set aside: no sign-in check, no notice,
+  no live change); a separate swayidle per setting restarted on each change (set aside: the root service applies a
+  change without restarting anything in the kiosk).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`,
+  `tcpower-bar`, `tcsettings.py`, `thinclient-profile-ctl` (`presence`), `thinclient-web-helper`, the sway configuration,
+  `thinclient-power.service`, `customize.sh`, `thinclient.py`; tests `tests/test_thinclient_power.py`,
+  `tests/test_thinclient_personal.py`, `tests/test_thinclient_sway.py`; guide `docs/guides/thin-clients.md` (section 9).
+  AI-assisted by Claude Code.

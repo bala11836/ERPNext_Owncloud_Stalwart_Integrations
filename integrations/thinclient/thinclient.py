@@ -157,6 +157,8 @@ DEFAULTS = {
     # P251: the monitor goes off after screen_off_minutes without input (0 to 120; 0 = never), and the PC powers off
     # after poweroff_minutes at the sign-in page with nobody signed in (0 to 1440; 0 = never). Defaults in tcsettings.
     'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
+    # P258: "Later" on the update notice hides it for update.remind_hours (1 to 24). Defaults in tcsettings.
+    'update': copy.deepcopy(tcsettings.DEFAULTS['update']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -259,7 +261,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power'):
+                   'touchpad', 'power', 'update'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -552,6 +554,7 @@ def operational(s):
         'personal': copy.deepcopy(s['personal']),
         'touchpad': dict(s['touchpad']),
         'power': dict(s['power']),
+        'update': dict(s['update']),
     }
 
 
@@ -717,6 +720,14 @@ def leave_out_defaults(out):
             out['power'] = power
         else:
             del out['power']
+    # The update notice's reminder (P258, 15 December 2026): the same, so images built before P258 (and before P222,
+    # which refuse names they do not know) still take the file while it holds its default.
+    if 'update' in out:
+        update = {k: v for k, v in out['update'].items() if v != tcsettings.DEFAULTS['update'][k]}
+        if update:
+            out['update'] = update
+        else:
+            del out['update']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

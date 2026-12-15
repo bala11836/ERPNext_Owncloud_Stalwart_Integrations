@@ -1342,3 +1342,82 @@ and no input for N min: powering off") are in the support report (`thinclient-po
 2. `sign_settings.py` and publish (SOP [The thin-client image](../sop/thin-client-image.md)).
 3. On one thin client: leave it at the sign-in page and check that the monitor goes dark, comes back with the mouse,
    and that the PC powers off after the notice; sign in and check that it does not.
+
+## 10. The restart notice after an update (P258)
+
+The owner, 15 December 2026: "when a delta is installed, can we give a small popup asking them to reboot to get new
+updates?", then "go, include it into this delta".
+
+### Workflow
+
+- **Day one (the company's administrator):** nothing to do for the default (the notice comes back 4 hours after
+  **Later**). Another time goes into the company's settings profile (`"update": {"remind_hours": 8}`, 1 to 24) and is
+  signed with `sign_settings.py` as any other setting (SOP [The thin-client image](../sop/thin-client-image.md)).
+- **When an update arrives (office staff):** the thin client fetches a new version in the background, as before, and
+  writes it into its spare slot. From then on a small notice sits in the bottom-left corner of the screen, over the
+  Desk or the sign-in page: "An update is ready. Restart to finish it.", with two buttons. Work goes on as usual: the
+  notice never takes the keyboard (typing stays where it was) and covers only its corner.
+  - **Restart now** on the Desk: the Desk's usual sign-out runs. Web downloads not saved yet are offered first (Save to
+    my Drive, Delete them, Stay signed in), then unsaved work in the applications ("Sign out anyway" or "Stay signed
+    in"). Once the person has signed out, the PC restarts a few seconds later and comes back on the new version. On the
+    sign-in page or the enrolment page (nobody signed in) the PC restarts at once.
+  - **Later:** the notice goes away and comes back after `update.remind_hours`.
+- **Exceptions:**
+  - **"Stay signed in"** in the sign-out: nothing restarts. The notice comes back after 5 minutes. (A sign-out within
+    those 5 minutes still restarts, because the person asked for it.)
+  - **Something is being written** (another update, an install, a new stick): "An update is being written. Try again in
+    a minute."; nothing restarts.
+  - **The Web window is in front:** it covers the Desk's corner, so the notice shows again when the Desk is in front.
+    The personal profile (P236) shows no notice; it appears again on the Desk or the sign-in page.
+  - **Nobody answers it:** the PC keeps running the old version until it is restarted in any way (switched off at the
+    evening, the idle power-off of P251, a power cut). The PC never restarts by itself.
+
+### Logic
+
+- **A notice the person answers, never an automatic restart** (owner, 15 December 2026): a restart under someone's
+  work loses it; a person who sees the notice chooses the moment.
+- **Restart now goes through the Desk's own sign-out** (owner's go for P258, 15 December 2026): the sign-out's save
+  step for Web downloads (P219, owner, 10 December 2026: "at the logoff, let the user get a notice saying his files in
+  memory need to be stored") and its "Unsaved work" question are never bypassed. The thin client restarts only after
+  the Desk told it the sign-out went ahead, and only once nobody has been signed in for 8 seconds, so the Desk's own
+  sign-out requests (the sign-in service, the applications) go out first.
+- **Never while something is being written** (as P251's power-off): the update, boot files, install drive, an install
+  or erase, a new stick.
+- **The setting:**
+
+  | Setting | Default | Range | Who may change it |
+  |:--|:--|:--|:--|
+  | `update.remind_hours` | 4 | 1 to 24 | the company's administrator, in the signed settings |
+
+  4 hours: about half a working day, so a person who chose Later in the morning sees it again after lunch.
+- **Older images:** the setting stays out of the signed file at its default, so images built before P258 (and before
+  P222, which refuse names they do not know) take the file; images since P222 leave out a group they do not know.
+- **What it replaced:** before P258 nothing said an update was waiting; it started at the next restart, whenever that
+  came.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/sbin/thinclient-stick` (`update`) | After the new version is in the spare slot and marked for the next start: `/run/thinclient/update-ready.json` (version and slot) |
+| `rootfs/usr/local/lib/thinclient/tcupdate.py` (`Notice`, `settings`, `read_ready`, `write_ready`) | The notice's logic: shown, Later, Restart now, the wait for the sign-out (5 minutes), the 8 seconds after it |
+| `rootfs/usr/local/sbin/thinclient-profile-ctl` (`update`, `update-later`, `update-restart`, `update_tick`) | The kiosk user's requests; every 5 seconds, the restart (`systemctl reboot`) once due; a Work sign-out while a restart waits does not bring the start screen back first |
+| `rootfs/usr/local/sbin/thinclient-consent-host` (`update_answer`) | The extension's helper: `update-status`, `update-later`, `update-restart` to the service, answers back |
+| `rootfs/usr/share/thinclient/consent-extension/background.js`, `update-notice.js`, `manifest.json` | Asks every 30 seconds, sends the state to every page; draws the notice (closed shadow root, `tabIndex` -1, a press keeps the focus, `isTrusted` clicks only); on the Desk presses `#ph-signout` |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['update']`, `LIMITS['update.remind_hours']`, `check`, `files`), `thinclient.py` (`leave_out_defaults`) | The setting, its range and `/etc/thinclient/update-notice.json` (group `update`: nothing restarts) |
+
+Refusals of `update-restart` (HTTP 409 on the service's socket, shown on the notice): `no-update` (no update is
+waiting), `busy` (something is being written), `signed-in` (someone is signed in and the page has no Desk sign-out).
+Log lines of `thinclient-profile-ctl`: "restart asked for on the update notice: now | after-sign-out", "restarting
+for the update (Restart now on the notice)". Tests: `tests/test_thinclient_update_notice.py`.
+`THINCLIENT_UPDATE_REMIND_SECONDS` (in the service's environment) replaces the hours by seconds for a virtual PC's
+test; it is never set on a thin client.
+
+### Setup checklist
+
+1. Decide whether 4 hours suits the company; if not, put the `update` group in the company's settings profile, sign
+   and publish it.
+2. Publish an update (SOP [The thin-client image](../sop/thin-client-image.md)).
+3. On one thin client: wait for the notice (or run `thinclient-stick update` from support), press Later and check that
+   it goes; then press Restart now on the Desk and check that the sign-out runs and the PC comes back on the new
+   version (`thinclient-stick status`).

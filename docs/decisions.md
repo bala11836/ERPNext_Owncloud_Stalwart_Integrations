@@ -10085,3 +10085,34 @@ check themselves in keep their existing workflows.
   `deployment/stacks/mounts.json`, `tools/runtime_mounts.py`, `tools/prepare_runtime.py`; register OFFICE-9; tests
   `tests/test_onlyoffice_visiblecells.py`, `tests/onlyoffice_visiblecells.test.js`; guide `docs/guides/visible-cells.md`
   (linked from `docs/guides/office-editor.md`). AI-assisted by Claude Code.
+
+### Thin client: "An update is ready. Restart to finish it." — P258 (owner, 15 December 2026)
+
+- **Owner (15 December 2026):** "when a delta is installed, can we give a small popup asking them to reboot to get new
+  updates?", then "go, include it into this delta".
+- **Decision:**
+  - **When an update is written into the spare slot** (a stick or an office desktop: both use `thinclient-stick
+    update`), the kiosk shows a small notice in the bottom-left corner of its page (the Desk, the sign-in page, the
+    enrolment page): "An update is ready. Restart to finish it.", with **Restart now** and **Later**. It never takes
+    the keyboard focus and covers only its corner.
+  - **Restart now** on the Desk runs the Desk's own sign-out first (its notice for Web downloads not saved yet and its
+    "Unsaved work" question are not bypassed); the PC restarts a few seconds after the person has signed out. "Stay
+    signed in" restarts nothing; the request lapses after five minutes and the notice comes back. With nobody signed
+    in, the PC restarts at once. Never while an update or an install is being written.
+  - **Later** hides the notice for `update.remind_hours`, a new signed setting: default 4, 1 to 24. It stays out of the
+    signed file at its default, so images built before P258 (and before P222, which refuse names they do not know)
+    take the file.
+  - **The PC never restarts by itself.**
+  - **Only the thin client changes;** the Desk's page is not changed: the notice presses the Desk's own sign-out
+    button.
+- **Why this way:** the kiosk's own extension already draws the support banner over every page and talks to the
+  thin client through its helper; the Desk's sign-out already tells the thin client when it goes ahead
+  (`/session/end`), and `thinclient-profile-ctl` already knows who is signed in. A sway bar was set aside: in its
+  "overlay" mode it takes no clicks, and docked it is a strip across the whole screen.
+- **Alternatives:** a sway bar with buttons (set aside, above); restarting at the next idle power-off (P251) instead of
+  asking (set aside: the owner asked for a notice the person answers).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcupdate.py`, `thinclient-stick` (the marker
+  `/run/thinclient/update-ready.json`), `thinclient-profile-ctl` (`update`, `update-later`, `update-restart`, the
+  restart), `thinclient-consent-host`, the consent extension (`background.js`, `update-notice.js`, `manifest.json`),
+  `tcsettings.py`, `thinclient.py`; tests `tests/test_thinclient_update_notice.py`, `tests/test_thinclient_consent.py`;
+  guide `docs/guides/thin-clients.md` (section 10). AI-assisted by Claude Code.

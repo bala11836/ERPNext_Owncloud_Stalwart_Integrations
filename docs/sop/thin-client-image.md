@@ -429,7 +429,8 @@ stick of 8 GB or more; everything on that stick is erased. The screen texts are 
    size against the stick in your hand, then type **YES** and Enter (Enter alone goes back to the start). With several
    sticks in, type the number of the one to make, then YES.
 4. "Making the new stick… about 5 minutes. Don't remove any stick." Wait.
-5. "Done. Remove the new stick and press Enter to restart the PC." Take out the new stick and press Enter. Start a
+5. "Done. Remove the new stick and press Enter to restart the PC." Take out the new stick and press Enter (with the
+   new stick still in, Enter only shows the same screen again: the PC does not restart until it is out). Start a
    PC from the new stick: it shows an approval code. Approve it as for any new stick (step 8 of "A USB stick that
    joins the private network"), and record the stick with the device record.
 

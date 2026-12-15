@@ -423,8 +423,10 @@ removed (it is known again by its serial, or its table's ID and size, if it is t
 PC's own disks, the floppy and CD drives are never shown; a stick that is read-only, mounted or has sectors other
 than 512 bytes is not shown either (the reason goes to the support report). Sizes are shown rounded down to one
 decimal (a stick just short of 8 GB is never shown as "8 GB"). Every failure, even one never expected, ends on
-"Failed"; device paths, labels, serials, the step reached and the error go to `make-stick.log` only. After Done (or
-Q) the PC restarts: with the stick it started from still in, through systemd; with it gone, through the kernel
+"Failed"; device paths, labels, serials, the step reached and the error go to `make-stick.log` only. Enter on Done
+restarts only once the new stick is out (with it still in, Done shows again: two sticks with the same partition names
+at a start can mix their systems and boot files), and a stick whose write failed is wiped again if it is still in.
+After Done (or Q) the PC restarts: with the stick it started from still in, through systemd; with it gone, through the kernel
 (`kernel_restart` writes bytes with `os.write`, so it needs nothing more from the missing stick: the HP of
 15 December 2026 stopped there with "LookupError: unknown encoding: ascii").
 

@@ -85,7 +85,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   administrator starts any thin client's stick holding Space, or holds Space while an office desktop starts (its menu
   is hidden too since P249) and picks "Make a new stick". The screen asks to plug in a USB stick of at least 8 GB,
   shows only the sticks it can write (maker, model, size) and writes the chosen one after YES is typed; it ends on
-  "Done. Remove the new stick and press Enter to restart the PC." (P264: the agreed texts, in the module README). At
+  "Done. Remove the new stick and press Enter to restart the PC." (P264: the agreed texts, in the module README); the
+  PC restarts only once the new stick is out (Enter with it still in shows Done again). At
   its first start the new stick shows its own approval code; a Universal Client shows its enrolment page first (SOP
   "Make a new stick").
 - **An old PC turned into a thin client only** (P233, owner 13 December 2026): an operator backs up what the PC's last

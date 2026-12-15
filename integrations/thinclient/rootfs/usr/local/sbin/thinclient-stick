@@ -90,6 +90,7 @@ import tcsdboot  # noqa: E402  (P223: systemd-boot's menu)
 import tcseal  # noqa: E402  P224: the vault's seal to what started
 import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
 import tcfwentry  # noqa: E402  the firmware boot entry named "Thin Client" (15 December 2026)
+import tcothers  # noqa: E402  P265/P266: the other systems on the PC, for the start menu
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -261,6 +262,8 @@ def good():
     slot = my_slot()
     if not slot:
         return 0   # not started from a stick
+    with mounted(state_label(), rw=False) as efi:
+        pending = trial_pending(read_state(state_path(efi)), slot)
     with mounted(state_label()) as efi:
         state = read_state(state_path(efi))
         if state.get('trial') == slot and os.path.exists(ENROL_NEEDED) and os.path.exists(NOT_MIGRATED):
@@ -268,7 +271,15 @@ def good():
                   'page is shown): not marked good. It is marked good once enrolled; else the PC goes back to the '
                   'version before after its tries', file=sys.stderr)
             return 0
-        if state.get('slot') != slot or state.get('trial'):
+        if pending and state.get('trial') == pending:
+            # P259: an update started by hand before this mark wrote the other slot and made it the next start's trial;
+            # that trial is left alone (it was cleared here before, and the PC never tried that version).
+            if state.get('slot') != slot:
+                state['slot'] = slot
+                write_state(state_path(efi), state)
+                print(f'slot {slot} is now the good slot')
+            print(f'slot {pending} stays the next start\'s trial (an update written during this start)')
+        elif state.get('slot') != slot or state.get('trial'):
             state.update(slot=slot, trial='', tries='0')
             write_state(state_path(efi), state)
             print(f'slot {slot} is now the good slot')
@@ -299,6 +310,10 @@ def good():
         sd_sync()   # P223: systemd-boot's entries follow the new state (the trial's entry goes, the good one stays)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
         print(f'systemd-boot entries not written: {exc}', file=sys.stderr)
+    try:   # P265/P266: GRUB's menus show what applies to how this PC started
+        grub_menu_files()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'start menu files not written: {exc}', file=sys.stderr)
     try:   # 15 December 2026: the PC's firmware boot entry named "Thin Client", once
         firmware_name()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
@@ -313,6 +328,29 @@ def good():
         except (OSError, subprocess.SubprocessError) as exc:   # never stops the good mark; the next start wipes it
             print(f'the weak PC\'s old vault not wiped yet: {exc}', file=sys.stderr)
     return 0
+
+
+UNTRIED = 'untried'   # P259: grubenv: the slot whose new version was written but whose trial was cleared unstarted
+
+
+def trial_pending(state, slot):
+    """P259: the other slot when it is on trial and has not been started yet (an update written during this start,
+    before the good mark), else ''. GRUB counts a trial's tries down at each start (update writes 2); systemd-boot
+    counts in its entry's name (+2-0 until it is started), so on a PC systemd-boot started the entry is looked at too.
+    A trial that was started and did not come up (systemd-boot went back to this slot) is not pending: it is cleared,
+    as before. When it cannot be told, it is cleared as before."""
+    trial = state.get('trial') or ''
+    if trial not in ('A', 'B') or trial == slot or state.get('tries') != str(tcsdboot.TRIES):
+        return ''
+    if loader_running() != 'sdboot':
+        return trial
+    try:
+        with boot_esp() as (esp, kind), sd_entries(esp, kind) as folder:
+            name = tcsdboot.existing(folder).get(f'tc-z2-trial-{trial}', '')
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f'the trial\'s line could not be read ({exc}): the trial is cleared', file=sys.stderr)
+        return ''
+    return trial if name == f'tc-z2-trial-{trial}+{tcsdboot.TRIES}-0.conf' else ''
 
 
 def throttled(response, kbps):
@@ -696,82 +734,94 @@ def update(conf=None):
         idle = 'B' if good_slot == 'A' else 'A'
         if state.get('trial') or state.get('boot_trial'):
             return 0   # a trial (of a slot or of boot files) is still running: one at a time
-        if version in (state.get('version_a'), state.get('version_b')):
+        # P259: a version written into the idle slot whose trial was cleared before it was ever started (the vault
+        # could not be sealed for it) is tried again, without fetching it again when the slot still holds it whole.
+        again = state.get(UNTRIED) == idle and state.get(f'version_{idle.lower()}') == version
+        if version in (state.get('version_a'), state.get('version_b')) and not again:
             return 0   # already on it
-        with slot_folder(idle) as target:
-            need = sum(int(files[f]['size']) for f in FILES) + (int(bundle['size']) if bundle else 0) + \
-                (int(boot_set['size']) if boot_set else 0)
-            if shutil.disk_usage(target).free + used(target) < need * 1.05:
-                print('update skipped: the idle slot is too small', file=sys.stderr)
-                return 4
-            wanted = [(name, file_path(target, name), files[name]) for name in FILES]
-            if bundle:   # P218: kept in the slot; TC_INSTALL is refreshed from it once this version has started well
-                wanted.append((INSTALL_TAR, os.path.join(target, INSTALL_TAR), bundle))
-            if boot_set:   # P222: kept in the slot; the boot files are taken from it once this version started well
-                wanted.append((BOOT_TAR, os.path.join(target, BOOT_TAR), boot_set))
-            # P225: a download that broke off is continued, not started again, while the slot still holds the same
-            # version and the same checksums; anything else in the idle slot (an older version, another try) goes.
-            key = {'version': version, 'files': {name: expect['sha256'] for name, _, expect in wanted}}
-            partial = read_partial(target)
-            if {k: partial.get(k) for k in key} != key:
-                clear(target)
-                partial = dict(key, done=[])
-                write_partial(target, partial)
-            if not desktop():
-                os.makedirs(os.path.join(target, 'live'), exist_ok=True)
-            # P240: what the running slot already holds is copied or reused, not fetched; the tally is kept across
-            # tries in .download.json, so the note at the end counts every byte this update took from the network.
-            tally = {'fetched': int(partial.get('fetched', 0)), 'kept': int(partial.get('kept', 0))}
-            ways = dict(partial.get('ways', {}))
-            with running_files(target) as running:
-                for name, dest, expect in wanted:
-                    if name in partial.get('done', []) and os.path.exists(dest):
-                        continue
-                    try:
-                        if copy_unchanged(running(name), dest, expect, tally):
-                            ways[name] = 'kept'
-                        else:
-                            ways[name] = fetch_file(base, version, target, name, dest, expect, chunks,
-                                                    running(name), kbps, tally)
-                    except ValueError:
-                        print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
-                        clear(target)
-                        return 3
-                    except Broken as exc:
+        if again:
+            with slot_folder(idle) as target:
+                held = read_or_empty(os.path.join(target, 'version')).decode('ascii', 'replace').strip()
+                again = held == version and slot_matches(target, info)
+            if again:
+                print(f'version {version} is still whole in slot {idle}: tried again without fetching it')
+        if not again:
+            with slot_folder(idle) as target:
+                need = sum(int(files[f]['size']) for f in FILES) + (int(bundle['size']) if bundle else 0) + \
+                    (int(boot_set['size']) if boot_set else 0)
+                if shutil.disk_usage(target).free + used(target) < need * 1.05:
+                    print('update skipped: the idle slot is too small', file=sys.stderr)
+                    return 4
+                wanted = [(name, file_path(target, name), files[name]) for name in FILES]
+                if bundle:   # P218: kept in the slot; TC_INSTALL is refreshed from it once this version has started well
+                    wanted.append((INSTALL_TAR, os.path.join(target, INSTALL_TAR), bundle))
+                if boot_set:   # P222: kept in the slot; the boot files are taken from it once this version started well
+                    wanted.append((BOOT_TAR, os.path.join(target, BOOT_TAR), boot_set))
+                # P225: a download that broke off is continued, not started again, while the slot still holds the same
+                # version and the same checksums; anything else in the idle slot (an older version, another try) goes.
+                key = {'version': version, 'files': {name: expect['sha256'] for name, _, expect in wanted}}
+                partial = read_partial(target)
+                if {k: partial.get(k) for k in key} != key:
+                    clear(target)
+                    partial = dict(key, done=[])
+                    write_partial(target, partial)
+                if not desktop():
+                    os.makedirs(os.path.join(target, 'live'), exist_ok=True)
+                # P240: what the running slot already holds is copied or reused, not fetched; the tally is kept across
+                # tries in .download.json, so the note at the end counts every byte this update took from the network.
+                tally = {'fetched': int(partial.get('fetched', 0)), 'kept': int(partial.get('kept', 0))}
+                ways = dict(partial.get('ways', {}))
+                with running_files(target) as running:
+                    for name, dest, expect in wanted:
+                        if name in partial.get('done', []) and os.path.exists(dest):
+                            continue
+                        try:
+                            if copy_unchanged(running(name), dest, expect, tally):
+                                ways[name] = 'kept'
+                            else:
+                                ways[name] = fetch_file(base, version, target, name, dest, expect, chunks,
+                                                        running(name), kbps, tally)
+                        except ValueError:
+                            print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
+                            clear(target)
+                            return 3
+                        except Broken as exc:
+                            partial.update(fetched=tally['fetched'], kept=tally['kept'], ways=ways)
+                            write_partial(target, partial)
+                            print(f'update paused: {name}: {exc}; it continues at the next try', file=sys.stderr)
+                            return 5
+                        os.replace(dest + PART, dest)
+                        partial.setdefault('done', []).append(name)
                         partial.update(fetched=tally['fetched'], kept=tally['kept'], ways=ways)
                         write_partial(target, partial)
-                        print(f'update paused: {name}: {exc}; it continues at the next try', file=sys.stderr)
-                        return 5
-                    os.replace(dest + PART, dest)
-                    partial.setdefault('done', []).append(name)
-                    partial.update(fetched=tally['fetched'], kept=tally['kept'], ways=ways)
-                    write_partial(target, partial)
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(os.path.join(target, CHUNKS_KEPT))
-            whole = sum(int(expect['size']) for _, _, expect in wanted)
-            write_fetched(target, {'version': version, 'size': whole, 'fetched': tally['fetched'],
-                                   'kept': tally['kept'], 'ways': ways})
-            print(f'update {version}: fetched {megabytes(tally["fetched"])} of {megabytes(whole)} '
-                  f'({100 * tally["fetched"] / max(whole, 1):.0f}%), {megabytes(tally["kept"])} from the running '
-                  'system; ' + ', '.join(f'{n} {w}' for n, w in ways.items()))
-            for name, path in zip(LIST_NAMES, (manifest, signature)):   # P221: checked again at every start
-                shutil.copyfile(path, os.path.join(target, name))
-            if release_stick():   # a release stick stays one: the slot it updates carries the mark too
-                with open(os.path.join(target, RELEASE_MARK), 'w', encoding='utf-8') as handle:
-                    handle.write(f'release stick, updated to {version}\n')
-            with open(os.path.join(target, 'version'), 'w', encoding='utf-8') as handle:
-                handle.write(version + '\n')
-            os.unlink(os.path.join(target, PARTIAL))
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(os.path.join(target, CHUNKS_KEPT))
+                whole = sum(int(expect['size']) for _, _, expect in wanted)
+                write_fetched(target, {'version': version, 'size': whole, 'fetched': tally['fetched'],
+                                       'kept': tally['kept'], 'ways': ways})
+                print(f'update {version}: fetched {megabytes(tally["fetched"])} of {megabytes(whole)} '
+                      f'({100 * tally["fetched"] / max(whole, 1):.0f}%), {megabytes(tally["kept"])} from the running '
+                      'system; ' + ', '.join(f'{n} {w}' for n, w in ways.items()))
+                for name, path in zip(LIST_NAMES, (manifest, signature)):   # P221: checked again at every start
+                    shutil.copyfile(path, os.path.join(target, name))
+                if release_stick():   # a release stick stays one: the slot it updates carries the mark too
+                    with open(os.path.join(target, RELEASE_MARK), 'w', encoding='utf-8') as handle:
+                        handle.write(f'release stick, updated to {version}\n')
+                with open(os.path.join(target, 'version'), 'w', encoding='utf-8') as handle:
+                    handle.write(version + '\n')
+                os.unlink(os.path.join(target, PARTIAL))
         with mounted(state_label()) as efi:
             state = read_state(state_path(efi))
             state.update(trial=idle, tries='2')
             state[f'version_{idle.lower()}'] = version
+            state.pop(UNTRIED, None)
             write_state(state_path(efi), state)
         sd_sync()   # P223: the trial's entry (and, on a stick, its kernel copied to TC_EFI)
         if not sealed_for_next('update'):   # P224: after sd_sync, so the trial's entry and kernel are there to seal
             with mounted(state_label()) as efi:
                 state = read_state(state_path(efi))
                 state.update(trial='', tries='0')
+                state[UNTRIED] = idle   # P259: never started, so the next update check tries it again
                 write_state(state_path(efi), state)
             sd_sync()
             print(f'update held: version {version} is in slot {idle}, but the vault could not be sealed for its start; '
@@ -1959,6 +2009,114 @@ def apply_plan(folder, wanted):
                 os.unlink(os.path.join(folder, file_name))
 
 
+# ---------- what the start menu shows, by how the PC started (P265, P266) ----------
+
+MENU_EXTRA = 'menu-extra.cfg'   # a desktop's TC_DATA: GRUB's "Remove" lines (desktop-grub.cfg sources it)
+CASE_KEY = 'tc_case'            # a stick's grubenv: "disk" on the PC's own disk (thin client only); stick-grub.cfg
+_found = {}                     # what was found once in this run (the disks do not change within one run)
+
+
+def running_disk():
+    """The whole disk the running system started from: live-boot's medium's disk, else the running slot's."""
+    source = run(['findmnt', '-nvo', 'SOURCE', MEDIUM], check=False).stdout.strip()
+    if source.startswith('/dev/'):
+        parent = run(['lsblk', '-ndo', 'PKNAME', source], check=False).stdout.strip()
+        if parent:
+            return '/dev/' + parent
+    return stick_disk(my_slot())
+
+
+def boot_case():
+    """P265: 'desktop' (the thin client next to another system, or after it was removed), 'disk' (the stick's layout
+    on the PC's own disk: "Erase this PC and install the thin client only") or 'stick'. A disk that cannot be told is
+    a stick: its menu is the fuller one, and install, erase and remove refuse the disk the PC started from anyway."""
+    if desktop():
+        return 'desktop'
+    if 'case' not in _found:
+        try:
+            _found['case'] = 'disk' if fixed_disk(running_disk()) else 'stick'
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            _found['case'] = 'stick'
+    return _found['case']
+
+
+def installed_here():
+    """P265, a stick: the thin client is installed on this PC (a firmware entry starts \\EFI\\thinclient\\shimx64.efi from
+    a partition on the PC's own disk), so the stick's menu offers "Remove the thin client from this PC". The menu is
+    written while the stick runs, so it shows what the PC the stick last started on has. Unknown (a PC started the BIOS
+    way, efibootmgr failing): the line is shown, as before; the remove screen then says when there is nothing."""
+    if 'installed' in _found:
+        return _found['installed']
+    answer = True
+    if os.path.isdir(EFIVARS):
+        try:
+            answer = False
+            for entry in tcfwentry.parse(efibootmgr(['-v'])):
+                if entry['path'].lower() == tcfwentry.DESKTOP_LOADER.lower():
+                    disk = partuuid_disk(entry['uuid'])
+                    if disk and fixed_disk(disk):
+                        answer = True
+                        break
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            answer = True
+    _found['installed'] = answer
+    return answer
+
+
+def other_systems():
+    """P266, a desktop: the other systems on the PC (tcothers.find), each once per run; [] when they cannot be looked
+    at (then no "Remove" line is offered: never one for a system not really found)."""
+    if 'others' not in _found:
+        if hasattr(os, 'geteuid') and os.geteuid() != 0:   # the look mounts partitions: root only (the good mark is)
+            _found['others'] = []
+            return _found['others']
+        try:
+            devices = json.loads(run(tcothers.LSBLK).stdout)['blockdevices']
+            _found['others'] = tcothers.find(devices, run)
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f'the other systems on this PC could not be looked at: {exc}', file=sys.stderr)
+            _found['others'] = []
+    return _found['others']
+
+
+def grub_extra(systems):
+    """P265/P266: a desktop's GRUB lines for "Remove" (desktop-grub.cfg defines the two functions): none on a
+    thin-client-only PC."""
+    lines = ['# thinclient-desktop: the start menu\'s "Remove" lines (P265, P266), written by thinclient-stick at each',
+             '# good start from the other systems found on this PC. Written with AI assistance (Claude Code).']
+    if systems:
+        lines.append('tc_remove_tc')
+        for system in systems:
+            title = tcothers.line_title(system['name']).replace('"', '')
+            lines.append(f'tc_remove_os "{title}" {system["key"]}')
+    return ('\n'.join(lines) + '\n').encode()
+
+
+def grub_menu_files():
+    """P265/P266: what GRUB's menus read besides the boot files: a stick's tc_case in its grubenv ("disk" on the PC's
+    own disk), a desktop's menu-extra.cfg on TC_DATA. Written when they differ; GRUB menus from before ignore them."""
+    if not my_slot():
+        return 0
+    if desktop():
+        blob = grub_extra(other_systems())
+        with mounted('TC_DATA') as data:
+            path = os.path.join(data, MENU_EXTRA)
+            if read_or_empty(path) != blob:
+                safe_write(path, blob)
+        return 0
+    case = boot_case()
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        if (state.get(CASE_KEY) or 'stick') != case:
+            if case == 'stick':
+                state.pop(CASE_KEY, None)
+            else:
+                state[CASE_KEY] = case
+            write_state(state_path(folder), state)
+            print('start menu: written for ' + ("the PC's own disk (thin client only)" if case == 'disk' else 'a stick'))
+    return 0
+
+
 def sd_wanted(state, kind, data_uuid=''):
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
@@ -1971,12 +2129,15 @@ def sd_wanted(state, kind, data_uuid=''):
             name = slot_name
     fallback = state.get('sdboot') == 'trial'
     if kind == 'stick':
-        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback)
+        case = boot_case()
+        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=case,
+                                         installed_here=case == 'stick' and installed_here())
         if fallback:   # the first start through systemd-boot is a trial too
             good_id = f'tc-z1-good-{good}'
             entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
         return slots, entries, {}
-    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions)
+    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions,
+                                       [(system['name'], system['key']) for system in other_systems()])
     if fallback:
         good_id = f'tc-z1-good-{good}'
         entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])

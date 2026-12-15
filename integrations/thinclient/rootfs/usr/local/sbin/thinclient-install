@@ -37,6 +37,15 @@ one internal disk and writes the thin client onto it with the stick's own layout
 included).
 Reset this thin client (P235 follow-up, owner, 15 December 2026; tc_mode=reset): handed to thinclient-reset, which
 asks for RESET typed and leaves a mark on TC_DATA; then the PC restarts and the company is removed at that start.
+Remove Windows from this PC (P266, owner 15 December 2026; tc_mode=remove with tc_os=<the system partition's ID>, a
+line of the menu of a PC with the thin client next to Windows or Linux): handed to thinclient-remove-system, which asks
+for ERASE typed twice. When it failed ("Enter: back to the menu") the PC restarts into its start menu.
+Remove the thin client from this PC, from the office desktop's own menu (P265; tc_mode=remove on a desktop,
+tc_route=desktop): the same remove screen as from a stick, for this PC's own setup only (the one whose TC_DATA started
+this), with the uninstaller the image carries (/usr/local/share/thinclient/linux). Refused when no other system is on
+the PC: a thin-client-only PC would start nothing (it goes back to Windows only through Windows' own installer).
+Install, erase and remove never offer the disk the PC started from (a stick, or the PC's own disk written by "Erase
+this PC and install the thin client only"); the desktop's own removal above is the one exception, by design.
 Written with AI assistance (Claude Code).
 """
 import json
@@ -47,6 +56,9 @@ import subprocess
 import sys
 import tempfile
 import time
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcothers  # noqa: E402  P265: the other systems on the PC (a desktop's own removal needs one left)
 
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 RUN = '/run/thinclient-install'
@@ -64,6 +76,9 @@ GO = {'install': 'INSTALL', 'remove': 'REMOVE'}
 MAKE_STICK = os.environ.get('THINCLIENT_MAKE_STICK', '/usr/local/sbin/thinclient-make-stick')   # P226
 ERASE_INSTALL = os.environ.get('THINCLIENT_ERASE_INSTALL', '/usr/local/sbin/thinclient-erase-install')   # P233
 RESET = os.environ.get('THINCLIENT_RESET', '/usr/local/sbin/thinclient-reset')   # P235 follow-up
+REMOVE_SYSTEM = os.environ.get('THINCLIENT_REMOVE_SYSTEM', '/usr/local/sbin/thinclient-remove-system')   # P266
+SELF_BUNDLE = os.environ.get('THINCLIENT_SELF_BUNDLE', '/usr/local/share/thinclient')   # P265: linux/uninstall-...
+MENU_WAIT = 30              # P266: seconds the start menu waits after a failed removal ("back to the menu")
 SYSRQ = os.environ.get('THINCLIENT_SYSRQ', '/proc/sysrq-trigger')   # the kernel's restart (P226 fix, as P233)
 REBOOT_WAIT = 90            # seconds systemd's reboot may take before the kernel restarts the PC instead
 
@@ -72,6 +87,15 @@ def mode():
     try:
         with open(CMDLINE, encoding='utf-8') as handle:
             match = re.search(r'(?:^| )tc_mode=(install|remove|makestick|erase|reset)(?: |$)', handle.read().strip())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def kernel_value(key):
+    try:
+        with open(CMDLINE, encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
     except OSError:
         return ''
     return match.group(1) if match else ''
@@ -443,6 +467,12 @@ def choose(found, bundle):
     if answer != '2':
         say('Stopped. Nothing was changed.')
         return 1
+    return remove_setup(found, bundle)
+
+
+def remove_setup(found, bundle):
+    """The remove screen for one setup (from choose(), and from a desktop's own menu, P265)."""
+    record = found['record']
     say('This removes the thin client\'s boot entry (the PC\'s own system starts first again), its boot files and menu, '
         'and TC_DATA (wiped, then deleted; its space stays unallocated). Nothing else changes.')
     if found['origin'] == 'windows':
@@ -538,6 +568,23 @@ def do_remove(devices, medium, bundle):
     return choose(next(s for s in setups if s['disk'] is dev), bundle)
 
 
+def do_remove_self(devices, bundle):
+    """P265: "Remove the thin client from this PC" on the office desktop's own menu: only the setup whose TC_DATA
+    started this, and only when another system is on the PC to start instead."""
+    uuid = kernel_value('tc_data').lower()
+    setups = [s for s in find_setups(devices, '') if uuid and (s['record'].get('data_uuid') or '').lower() == uuid]
+    if not setups:
+        say('The thin client was not found on this PC. Nothing was changed.')
+        return 1
+    if not tcothers.find(devices, run):
+        say('This PC has no other system to start: the thin client stays. Nothing was changed.')
+        return 1
+    found = setups[0]
+    if found['bitlocker'] or found['part'] is None:
+        return choose(found, bundle)   # its own words for both (nothing is changed from here)
+    return remove_setup(found, bundle)
+
+
 def kernel_restart():
     """Restart through the kernel: sync (s), every file system read-only (u), reset (b). /proc/sysrq-trigger works
     whatever kernel.sysrq says. P233 found that systemd cannot restart a PC whose start medium was taken out.
@@ -556,7 +603,7 @@ def kernel_restart():
         time.sleep(pause)
 
 
-def restart_after(medium):
+def restart_after(medium, menu=False):
     """The restart after "Make a new stick" (P226; fixed 13 December 2026 with P233's finding): the person was asked to
     take out the stick this started from. Once it is gone, "systemctl reboot" hangs (its reboot target and units are
     read from the stick's system image: input/output errors), so the kernel restarts the PC. With the medium still
@@ -565,8 +612,11 @@ def restart_after(medium):
     if medium and not os.path.exists(medium):
         kernel_restart()
         return
+    command = ['systemctl', 'reboot'] + ([f'--boot-loader-menu={MENU_WAIT}'] if menu else [])
     try:
-        code = subprocess.run(['systemctl', 'reboot'], timeout=60).returncode
+        code = subprocess.run(command, timeout=60).returncode
+        if code != 0 and menu:   # a PC that GRUB starts: thinclient-remove-system asked it for the menu (menu_once)
+            code = subprocess.run(['systemctl', 'reboot'], timeout=60).returncode
     except (OSError, subprocess.SubprocessError):
         code = 1
     if code == 0:
@@ -608,6 +658,23 @@ def main():
         if code != 0:
             ask('Press Enter to restart the PC. ')
         restart_after(medium)   # the stick may have been taken out meanwhile: then the kernel restarts the PC
+        return code
+    if which == 'remove' and kernel_value('tc_os'):   # P266: "Remove Windows from this PC", its own program
+        code = subprocess.run([REMOVE_SYSTEM]).returncode
+        restart_after(None, menu=code == 3)
+        return code
+    if which == 'remove' and kernel_value('tc_route') == 'desktop':   # P265: the desktop's own menu
+        say('\033[2J\033[H' + 'Remove the thin client from this PC')
+        say('=' * 60)
+        try:
+            code = do_remove_self(block_devices(), SELF_BUNDLE)
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+            say(f'Stopped: {exc}')
+            code = 1
+        say()
+        say('Done.' if code == 0 else 'Not done (see above).')
+        ask('Press Enter to restart the PC. ')
+        restart_after(None)
         return code
     say('\033[2J\033[H' + ('Install the thin client on this PC (or upgrade or remove it)' if which == 'install' else
                            'Remove or upgrade the thin client on this PC'))

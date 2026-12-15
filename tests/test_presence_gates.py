@@ -851,7 +851,8 @@ class WhereItIsChecked(unittest.TestCase):
         'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
         # P2xx (R29): HR's writes for other people from the key phone
         'custom_hr/hr_writes.py': {'leave_apply': 'approve', 'leave_cancel': 'approve', 'attendance_mark': 'approve',
-                                   'attendance_correct': 'approve', 'contact_save': 'approve'},
+                                   'attendance_correct': 'approve', 'contact_save': 'approve',
+                                   'leave_allocate': 'approve', 'allocation_decide': 'approve'},
         # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
         'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
                                      'site_change': 'approve'},
@@ -862,7 +863,9 @@ class WhereItIsChecked(unittest.TestCase):
         'attendance_exception_record_day', 'team_request_decide',
         'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide',
         # needs 8, 9, 10 on #225 (admin_phone; save_site and create_shifts only on the key phone's path)
-        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts')} | {
+        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts',
+        # Q5 on #383: the second HR manager's decision on leave days (hr_writes.allocation_decide)
+        'hr_leave_allocation_decide')} | {
         ('notifications/api.py', 'approval_decide')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 

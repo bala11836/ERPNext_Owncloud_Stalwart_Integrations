@@ -347,6 +347,35 @@ class StickMove(unittest.TestCase):
         self.assertFalse(self.env().get('boot_trial'), 'those boot files failed here')
         self.assertFalse((self.efi / 'EFI/thinclient/boot/current/version').read_text().startswith('v3'))
 
+    def test_a_pc_started_by_systemd_boot_with_no_sdboot_value_still_gets_its_trial_line(self):
+        # 15 December 2026, the test VM: a boot state with no sdboot value on a PC systemd-boot started; the update's
+        # trial went into grubenv only and the PC kept starting the version before.
+        self.moved()
+        started(self.entries, picked(self.entries))
+        self.cmdline('current', 'sdboot')
+        self.mod.good()
+        state = self.env()
+        state.update(sdboot='', trial='B', tries='2', version_b='v3')
+        self.mod.write_state(str(self.state), state)
+        (self.parts['TC_B'] / 'version').write_text('v3\n', encoding='utf-8')
+        self.assertEqual(self.mod.sd_sync(), 0)
+        self.assertEqual(self.env().get('sdboot'), 'on', 'noted, so the next calls need no guess')
+        self.assertEqual(picked(self.entries), 'tc-z2-trial-B+2-0.conf')
+
+    def test_failed_or_unsupported_is_never_overridden_by_the_command_line(self):
+        self.moved()
+        started(self.entries, picked(self.entries))
+        self.cmdline('current', 'sdboot')
+        self.mod.good()
+        before = sorted(os.listdir(self.entries))
+        for value in ('failed', 'unsupported'):
+            state = self.env()
+            state.update(sdboot=value, trial='B', tries='2', version_b='v3')
+            self.mod.write_state(str(self.state), state)
+            self.assertEqual(self.mod.sd_sync(), 0)
+            self.assertEqual(self.env().get('sdboot'), value)
+            self.assertEqual(sorted(os.listdir(self.entries)), before, 'no trial line written')
+
     def test_nothing_is_written_on_a_stick_that_does_not_use_systemd_boot(self):
         self.cmdline('current', 'grub-efi')
         self.assertEqual(self.mod.sd_sync(), 0)

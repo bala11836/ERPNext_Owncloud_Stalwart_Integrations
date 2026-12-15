@@ -2060,9 +2060,8 @@ def sd_sync():
     if not my_slot():
         return 0
     try:
-        with mounted(state_label(), rw=False) as folder:
-            if read_state(state_path(folder)).get('sdboot') not in ('on', 'trial'):
-                return 0
+        if not sd_in_use():
+            return 0
         with boot_esp() as (esp, kind):
             if sdboot_live(esp, kind):
                 sd_write(esp, kind)
@@ -2070,6 +2069,27 @@ def sd_sync():
         print(f'systemd-boot\'s menu not refreshed: {error}', file=sys.stderr)
         return 1
     return 0
+
+
+def sd_in_use():
+    """grubenv says systemd-boot starts this PC (sdboot on or trial). 15 December 2026 (P235 follow-up, found on the
+    test VM): a boot state with no sdboot value at all, on a PC that systemd-boot did start (tc_loader=sdboot), is
+    noted as "on" here. Without it an update wrote its slot and its trial into grubenv only, systemd-boot never saw a
+    trial line and the PC kept starting the version before. "failed" and "unsupported" are never overridden."""
+    with mounted(state_label(), rw=False) as folder:
+        value = read_state(state_path(folder)).get('sdboot') or ''
+    if value in ('on', 'trial'):
+        return True
+    if value or loader_running() != 'sdboot':
+        return False
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        if state.get('sdboot'):
+            return state['sdboot'] in ('on', 'trial')
+        state['sdboot'] = 'on'
+        write_state(state_path(folder), state)
+    print('systemd-boot started this PC but its boot state did not say so: noted (sdboot=on)')
+    return True
 
 
 def sd_write(esp, kind):

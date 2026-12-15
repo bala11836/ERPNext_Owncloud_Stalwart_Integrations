@@ -728,6 +728,11 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
     Boot files that carry GRUB never replace a systemd-boot in use. A desktop set up inside Linux before P223 (TC_DATA
     in ext4, which systemd-boot cannot read) keeps GRUB (`sdboot=unsupported`). The Windows and Linux installers'
     upgrade moves a GRUB setup the same way.
+  - **A boot state with no `sdboot` value** (15 December 2026): when systemd-boot started the PC (`tc_loader=sdboot`)
+    but the boot state names no `sdboot` value at all, the PC notes `sdboot=on` and writes systemd-boot's lines, so an
+    update's trial line reaches the menu. Before, such a PC kept its update in grubenv only and went on starting the
+    version before (safe, but never updated). `failed` and `unsupported` are never overridden. Every installer writes
+    `sdboot=on` (or `trial`), so this covers only a boot state written by hand or by a tool outside ours.
   - **Its limit:** the trial covers systemd-boot's menu and the start of the kernel, not systemd-boot itself failing to
     run: a systemd-boot that shim refuses or that stops at once leaves the stick unable to start, as a bad shim would.
     The boot-file checks (Debian's key, SBAT, and on Secure Boot PCs the firmware's db and dbx) run before it goes in,

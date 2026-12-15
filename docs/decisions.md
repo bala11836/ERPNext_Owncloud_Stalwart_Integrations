@@ -10176,3 +10176,18 @@ check themselves in keep their existing workflows.
   `windows/install-thinclient.ps1`, `linux/README.txt`, `windows/README.txt`; tests `tests/test_thinclient_fwentry.py`,
   `tests/test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` ("The boot entries say 'Thin Client'"); the
   module README (`brand_name`). AI-assisted by Claude Code.
+
+### Thin client: a PC that systemd-boot started notes `sdboot=on` when its boot state says nothing (15 December 2026)
+
+- **Why:** the combined test of the one-code update (P235 follow-up) on the test VM: an installed desktop whose boot
+  state (`grubenv` on TC_DATA) had no `sdboot` value took the update, wrote slot B and its trial into `grubenv`, and
+  started the version before again: `sd_sync()` wrote systemd-boot's lines only when the boot state said `on` or
+  `trial`, so systemd-boot never saw a trial line. The test's hand-made desktop disk had no `grubenv` (the installers
+  all write `sdboot=on`), so no installed PC is known to be affected; the failure was safe (the PC kept starting).
+- **Decision (built here):** `sd_in_use()` in `thinclient-stick`: a boot state with no `sdboot` value on a PC started
+  by systemd-boot (`tc_loader=sdboot`) is noted as `sdboot=on` and the lines are written. `failed` and `unsupported`
+  stay as they are. The test harness's desktop disk now carries the boot state the Linux installer writes.
+- **Alternatives set aside:** trusting only `grubenv` (leaves such a PC unable to take any update, silently).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`sd_in_use`, `sd_sync`); tests
+  `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
+  value"). AI-assisted by Claude Code.

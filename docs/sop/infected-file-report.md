@@ -36,7 +36,9 @@ Drive, a mailbox or a chat room, or a person keeps resending a file that will ne
    mailbox, then the retention steps; chat: remove the message, the admin's quarantine of the media). If it is not
    found but still looks harmful, remove it anyway and send a sample to the scanner's maker only on the owner's word.
 3. **After the alert resolves:** check what came in while the scanner was down. Drive held its uploads and checks
-   them on its own; mail was deferred (or, with `accept`, taken unscanned: rescan the mailboxes' new attachments of
+   them on its own once the scanner answers, but uploads whose retries ran out (or that waited across a Drive
+   restart) stay "processing": the operator lists them with `ocis storage-users uploads sessions --processing` and
+   restarts them with `ocis storage-users uploads sessions --processing --restart` (inside the oCIS container); mail was deferred (or, with `accept`, taken unscanned: rescan the mailboxes' new attachments of
    that window); chat and documents refused (nothing to do). Signatures were old: rescan what came in during that
    window in Drive and mail.
 4. Tell the owner of any infected file that reached a person.

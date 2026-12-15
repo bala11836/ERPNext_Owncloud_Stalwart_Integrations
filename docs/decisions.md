@@ -31,7 +31,9 @@ discussion that led to a decision is not repeated here.
   the upstream watch.
 - **Memory choices:** `ConcurrentDatabaseReload no` (during a signature reload scans wait about half a minute rather
   than the daemon holding two copies) and `TestDatabases no` (freshclam does not load a second copy to test it). Both
-  keep the scanner under 2 GiB; measured on the test site (PR record).
+  keep the scanner under 2 GiB. Measured on the test site (16 December 2026): about 1.05 GB with the signatures
+  loaded, peak 1.17 GB during the first download and during a reload; a reload took 19 s and a scan sent during it
+  waited for it (about 28 s).
 - **Mail detail:** the mail server resolves a filter's host name only when it loads its settings and leaves the filter
   out when the name does not resolve (Stalwart 1.2.4), which a stopped scanner would cause and which would let mail
   through unscanned. So the scanner has a fixed address on its network and the mail filter is set to that address.

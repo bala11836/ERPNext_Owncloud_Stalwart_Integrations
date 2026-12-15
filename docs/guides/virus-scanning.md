@@ -33,7 +33,16 @@ scanner is set up and watched (P273, owner, 15 and 16 December 2026).
 | **Drive** (every space: personal, project, shared) | after the upload, before the file can be used | **deleted** by Drive | the upload waits as "processing" and is checked again with back-off; usable once the scanner answers | the uploader, by Drive's own notification (oCIS's text) |
 | **Mail** (everything arriving over SMTP) | at the end of the message, before it is accepted | **refused** (5xx): the sender's server returns it to the sender with our refusal text | **deferred** (4xx, `tempfail`, the default): the sender's server tries again later; with `accept`, taken unscanned | the sender, by the bounce; nobody here receives it |
 | **Chat** (every upload, in every room) | before the file is stored | **refused**: the person's app shows the upload as failed | **refused** too (fail closed); the person tries again later | the person who uploaded, by their app's failed upload |
-| **Documents** (upload, consume folder) | before the document is read | **not imported**: the task fails with "Virus found: <name>. The document was not imported." | **not imported**: "Virus check could not be done (…). The document was not imported; try again later." | the uploader, in the documents app's task list |
+| **Documents** (upload, consume folder) | before the document is read | **not imported**: the task fails (exit 1) | **not imported** (exit 2); upload again later | the uploader, in the documents app's task list: Paperless's own text "Error while executing pre-consume script: Command '['/opt/cloud-extension/virus_scan.py']' returned non-zero exit status 1." (2 when not scanned); our plain line ("Virus found: <name>. The document was not imported." or "Virus check could not be done …") is in Paperless's log |
+
+**After a long scanner outage, or a Drive restart while uploads waited,** some Drive uploads can stay "processing"
+for good (their retries ran out or were lost; seen on the test site, 16 December 2026). The operator lists them with
+`ocis storage-users uploads sessions --processing` (inside the oCIS container) and restarts their scan with
+`ocis storage-users uploads sessions --processing --restart` ([SOP](../sop/infected-file-report.md), step 3).
+
+**Measured on the test site (16 December 2026):** the scanner uses about 1.05 GB of memory with its signatures loaded
+(peak 1.17 GB, during the first download and during a reload), well under its 2 GiB limit; a reload took 19 s, and a
+scan sent during it was answered after it (about 28 s). Starting with signatures already downloaded took 18 to 28 s.
 
 The administrator is not told of each refused file (the apps' own logs record it); the administrator is told when
 the **scanner** is down or its signatures are old (alert key `virus-scanner`, critical, through the alert inbox and
@@ -65,7 +74,7 @@ its attachments come from Drive or from mail that was scanned when it arrived.
 | `deployment/stacks/scanner.compose.json`, `integrations/scanner/start.sh` | the scanner (ClamAV 1.5.5): updater, daemon (TCP 3310 on the scanner network) and mail filter (7357) |
 | `deployment/stacks/drive.compose.json` | oCIS's antivirus service and the `virusscan` processing step |
 | `integrations/mail/stalwart_bootstrap.py` (`virus_scan_filter`) | the mail filter in Stalwart |
-| `integrations/chat/configure.py` (`COMPANY_RULES`, `check_media_file_for_spam`) | chat uploads; refusal: HTTP 400 "Bad content", errcode `M_FORBIDDEN` |
+| `integrations/chat/configure.py` (`COMPANY_RULES`, `check_media_file_for_spam`) | chat uploads; the module answers `M_FORBIDDEN`, Synapse turns it into HTTP 400 `{"errcode": "M_UNKNOWN", "error": "Bad content"}` (seen on the test site) |
 | `integrations/dms/virus_scan.py` | documents' pre-consume script; exit 1 infected, 2 not scanned |
 | `integrations/monitoring/scanner_probe.py`, `cloud-scanner-monitor.*` | the monitor; alert key `virus-scanner` |
 | `tools/prepare_runtime.py` (`check_scanner_settings`, `SCANNER_MEMBERS`) | the settings' ranges; only the four apps may join the scanner network |

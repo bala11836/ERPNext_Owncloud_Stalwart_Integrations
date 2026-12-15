@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /*
  * HR's requests for other people on the key phone (Q6 on #383; MD, 13 December 2026: everything in the app). The
- * owner's API.md "HR's requests for other people" (contract 4580f05d8420): HR asks, for another employee, for a day off
+ * owner's API.md "HR's requests for other people" (contract dc5d92087e8c): HR asks, for another employee, for a day off
  * for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) or a shift (Shift
  * Assignment) with `hr_request_make`, as a draft; another HR person approves or rejects it (`hr_request_decide`); HR
  * withdraws a draft or cancels a decided one (`hr_request_cancel`). Every write is a signed decision (one fingerprint,
@@ -27,14 +27,16 @@ import java.time.LocalDate
  * |      | home                  | within                                                     |                                                      |
  * | HQ5  | a shift               | the shift, a first day, an optional last day               | no shift, last before first: not sent                |
  * | HQ6  | a person's requests   | each kind of that employee, newest first; Waiting,         | a row of another employee, without its days, or a    |
- * |      |                       | Approved or Cancelled with its icon kind                   | `docstatus` not 0, 1 or 2: unreadable                |
+ * |      |                       | Approved or Closed with its icon kind                      | `docstatus` not 0, 1 or 2: unreadable                |
  * | HQ7  | waiting for a decision| drafts of each kind, never the ones [me] made              | a row that is no draft: unreadable                   |
- * | HQ8  | a row's step          | a draft: Withdraw; approved: Cancel                        | cancelled: none                                      |
+ * | HQ8  | a row's step          | a draft: Withdraw; approved: Cancel                        | closed: none                                         |
  * | HQ9  | withdraw, cancel,     | kind, name, the `modified` read, the reason                | no `modified` read, a reason problem: not sent       |
  * |      | approve, reject       |                                                            |                                                      |
  * | HQ10 | refusals              | each code of API.md its sentence; Frappe HR's own          | an unknown code: the signature's or request ID's     |
  * |      |                       | (`refused`, `not_allowed`): the server's sentence          | words, else the server's sentence                    |
  * | HQ11 | answers               | each write's answer in words (`already` on a cancel)       | an answer without its fields: not done               |
+ * | HQ12 | a closed request      | `hr_request_outcome`: Rejected, Withdrawn or Cancelled     | another state or no text: unreadable; a closed one   |
+ * |      | (after the research)  | with HR's reason (the draft is kept, never deleted)        | without a reason line: Closed                        |
  */
 
 /** The three kinds of request, with their words for people who are not in IT. */
@@ -44,12 +46,18 @@ enum class HrKind(val doctype: String, val words: String, val ask: String, val f
     SHIFT("Shift Assignment", "Shift", "Give a shift", "start_date", "end_date"),
 }
 
-/** Where a request stands, shown as an icon and words (never colour alone). */
+/** Where a request stands, shown as an icon and words (never colour alone). A list row says [CLOSED]; its page reads which (HQ12). */
 enum class HrRequestState(val words: String) {
     WAITING("Waiting for a decision"),
     APPROVED("Approved"),
+    CLOSED("Closed"),
+    REJECTED("Rejected"),
+    WITHDRAWN("Withdrawn"),
     CANCELLED("Cancelled"),
 }
+
+/** HQ12: a closed request's state and the reason HR gave (`hr_request_outcome`). */
+data class HrOutcome(val state: HrRequestState, val reason: String?)
 
 /** A request HR asks for: [choice] is the kind of leave (HQ3), On Duty or Work From Home (HQ4), or the shift (HQ5). */
 data class HrRequestForm(
@@ -62,12 +70,13 @@ object HrRequests {
     const val MAKE = API + "hr_request_make"
     const val DECIDE = API + "hr_request_decide"
     const val CANCEL = API + "hr_request_cancel"
+    const val OUTCOME = API + "hr_request_outcome"
 
     /** HQ2: the signed writes (SignedDecision.METHODS). */
     val CHANGES = setOf(MAKE, DECIDE, CANCEL)
 
-    /** HQ1: the contracts with these calls: `4580f05d8420` (Q6, sh-hr-requests on the owner's main 144dda54, 15 Dec 2026). */
-    val CONTRACTS = setOf("4580f05d8420")
+    /** HQ1: the contracts with these calls: `dc5d92087e8c` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
+    val CONTRACTS = setOf("dc5d92087e8c")
 
     /** HQ1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -145,8 +154,22 @@ object HrRequests {
     fun state(row: ListRow): HrRequestState? = when (row.facts["docstatus"]) {
         "0" -> HrRequestState.WAITING
         "1" -> HrRequestState.APPROVED
-        "2" -> HrRequestState.CANCELLED
+        "2" -> HrRequestState.CLOSED
         else -> null
+    }
+
+    /** HQ12: `hr_request_outcome`'s answer; null when it cannot be read. */
+    fun outcome(fields: Map<String, String?>): HrOutcome? {
+        val state = when (fields["state"]) {
+            "waiting" -> HrRequestState.WAITING
+            "approved" -> HrRequestState.APPROVED
+            "rejected" -> HrRequestState.REJECTED
+            "withdrawn" -> HrRequestState.WITHDRAWN
+            "cancelled" -> HrRequestState.CANCELLED
+            "closed" -> HrRequestState.CLOSED
+            else -> return null
+        }
+        return HrOutcome(state, fields["reason"]?.let { HrRead.plain(it) }?.trim()?.takeIf { it.isNotEmpty() && it != "None" && it != "null" })
     }
 
     private fun fields(kind: HrKind) = listOf("name", "employee", "employee_name", kind.first, kind.last, "docstatus", "modified", "owner") + when (kind) {
@@ -176,7 +199,7 @@ object HrRequests {
             else -> Format.date(from)
         }
         val facts = listOfNotNull("doctype" to kind.doctype, "docstatus" to status.toString(), row.text("modified")?.let { "modified" to it }, row.text("owner")?.let { "owner" to it }).toMap()
-        val state = HrRequestState.values()[status]
+        val state = listOf(HrRequestState.WAITING, HrRequestState.APPROVED, HrRequestState.CLOSED)[status]
         val who = if (employee == null) "${Inbox.short(row.text("employee_name") ?: id)}: " else ""
         return ListRow(name, who + title, listOf(days, state.words).joinToString(" · "), facts)
     }
@@ -201,7 +224,7 @@ object HrRequests {
         CANCEL("Cancel this request"),
     }
 
-    /** HQ8: a draft may be withdrawn, an approved one cancelled; a cancelled one nothing. */
+    /** HQ8: a draft may be withdrawn, an approved one cancelled; a closed one nothing. */
     fun step(row: ListRow): Step? = when (state(row)) {
         HrRequestState.WAITING -> Step.WITHDRAW
         HrRequestState.APPROVED -> Step.CANCEL
@@ -258,13 +281,13 @@ object HrRequests {
         MAKE -> (fields["name"] != null) to "Request made. Another HR person approves or rejects it."
         DECIDE -> when (fields["decision"]) {
             "approve" -> true to "Request approved."
-            "reject" -> true to "Request rejected. Nothing was given."
+            "reject" -> true to "Request rejected. It is kept with your reason."
             else -> false to "The answer could not be read. Read the list again to see where it stands."
         }
         CANCEL -> when {
             fields["already"] == "true" -> true to "It was cancelled already. Nothing changed."
-            fields["docstatus"] == "2" -> true to "Request cancelled."
-            fields["already"] == "false" -> true to "Request withdrawn."
+            fields["outcome"] == "cancelled" -> true to "Request cancelled. It is kept with your reason."
+            fields["outcome"] == "withdrawn" -> true to "Request withdrawn. It is kept with your reason."
             else -> false to "The answer could not be read. Read the person again to see where it stands."
         }
         else -> false to "The answer could not be read."

@@ -59,9 +59,12 @@ keys after the development").
 - **HR's requests for other people** (Q6 on #383, 15 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
   with the fingerprint and a reason; another HR person approves or rejects it under "Requests waiting for a decision";
-  the one who asked never decides it (on the Desk either). HR withdraws a request not decided yet, or cancels a decided
-  one. Never on one's own or the owner's record, never twice for the same days, never on days payroll is done, no
-  attendance request for a field worker, work from home only on approved work-from-home days. Calls: `custom_hr/API.md`
+  the one who asked never decides it (and never submits a day off or an attendance request on the Desk either). A
+  rejected request is kept, with the reason (the person reads it on their day off or attendance request; on a shift,
+  only with the Employee role, else HR reads it). The one who asked, or an HR manager, withdraws a request
+  not decided yet; a decided one is cancelled. Never on one's own or the owner's record, never twice for the same days,
+  no attendance request or shift on days payroll is done (a day off for holiday work is allowed), no attendance request
+  for a field worker, work from home only on approved work-from-home days. Calls: `custom_hr/API.md`
   "HR's requests for other people".
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.

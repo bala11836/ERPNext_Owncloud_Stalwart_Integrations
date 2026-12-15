@@ -12,6 +12,10 @@ import androidx.compose.runtime.setValue
 import com.example.erp.core.DocList
 import com.example.erp.core.DocLists
 import com.example.erp.core.HrKind
+import com.example.erp.core.HrOutcome
+import com.example.erp.core.HrRead
+import com.example.erp.core.HrRequests
+import com.example.erp.core.Reply
 import com.example.erp.core.Inbox
 import com.example.erp.core.ListPage
 import com.example.erp.core.ListRow
@@ -97,6 +101,13 @@ class ServerHrPeople(
 ) {
     fun read(list: DocList, start: Int): Part<ListPage> = readList(reader, list, start)
 
+    /** HQ12: where a closed request stands and HR's reason, read as HR. */
+    fun outcome(row: ListRow): Part<HrOutcome> {
+        val reply = reader.call(HrRequests.OUTCOME, mapOf("doctype" to row.facts["doctype"], "name" to row.name), java.util.UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        return HrRequests.outcome((reply as Reply.Answer).fields)?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+    }
+
     /** The names of a short list (the kinds of leave, the shifts), read as HR. */
     fun names(list: DocList): Part<List<String>> = when (val page = read(list, 0)) {
         is Part.Shown -> Part.Shown(page.value.rows.map { it.name })
@@ -141,7 +152,7 @@ internal fun HrPeopleScreen(
         val fresh: () -> Unit = { job = null; personRound++ }
         if (open != null && writes != null) return when (open) {
             is PersonJob.Ask -> AskRequestPage(server, writes, sign, chosen, open.kind, onBack = { job = null }, onFresh = fresh)
-            is PersonJob.Open -> RequestPage(writes, sign, open.row, decide = false, onBack = { job = null }, onFresh = fresh)
+            is PersonJob.Open -> RequestPage(server, writes, sign, open.row, decide = false, onBack = { job = null }, onFresh = fresh)
         }
         AdminPage({ person = null; job = null }, chosen.title) {
             Text(chosen.line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)

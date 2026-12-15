@@ -1266,9 +1266,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 ### HRMS-10 HR's requests for other people from the phone (Q6 on #383, 15 December 2026)
 
 - **What and why:** HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another
-  employee from the key phone, as a draft another HR person submits or deletes; HR withdraws or cancels one (calls
-  `hr_request_make`, `hr_request_decide`, `hr_request_cancel`). The maker of a request made on the phone never submits
-  it, on the Desk either. No change to ERPNext or HRMS: our calls run as the signed-in HR person, and one `doc_events`
+  employee from the key phone, as a draft another HR person submits or rejects (kept with Frappe's Discard, the reason
+  a Comment); HR withdraws or cancels one (calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`,
+  `hr_request_outcome`). The maker of a Compensatory Leave Request or an Attendance Request never submits it on any
+  path; of a Shift Assignment, only when made on the phone. No change to ERPNext or HRMS: our calls run as the signed-in HR person, and one `doc_events`
   hook of our app.
 - **Relies on:** the three doctypes being submittable, with no status workflow of their own (a draft is a request, a
   submit its approval, a deleted draft its rejection, Frappe's Cancel takes it back); their fields: Compensatory Leave
@@ -1281,10 +1282,15 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   Activity Log (`reference_doctype`, `reference_name`, `subject`); HR Settings `allow_multiple_shift_assignments`
   (HRMS's `validate_same_date_multiple_shifts`; on: our duplicate rule leaves overlapping shifts to HRMS).
 - **How:** `custom_hr/hr_requests.py`, the calls in `custom_hr/api.py`; `maker_never_submits` on the three doctypes'
-  `before_submit` in `custom_hr/hooks.py` (only for a request with our Activity Log line `hr-phone: request made`).
+  `before_submit` in `custom_hr/hooks.py` (every submit path calls `Document.submit`, so `before_submit` runs for the
+  Desk's form, Frappe's bulk `submit_cancel_or_update_docs` and its job, `frappe.client.submit` and imports; Shift
+  Assignments only with our Activity Log line `hr-phone: request made`). Relies on Frappe v16's `Document.discard`
+  (draft only, Write permission, `before_discard` / `on_discard`, `docstatus` 2) and `Document.add_comment`.
 - **Upgrade:** **re-check** on test: as HR make each kind for someone on the phone; the maker cannot submit it on the
-  Desk (`raised_by_you`), another HR person can; a Desk-made request is submitted as before; a Shift Request's approval
-  still makes and submits its Shift Assignment. **Loud** if HRMS adds a status workflow to these doctypes, renames those
+  Desk (`raised_by_you`), another HR person can; a Compensatory Leave Request or Attendance Request made on the Desk
+  cannot be submitted by its maker, also with the list's bulk Submit; a Desk-made shift and the Shift Assignment Tool
+  work as before; a rejected request stays (discarded) with its Comment; a Shift Request's approval
+  still makes and submits its Shift Assignment. **Loud** if Frappe drops `discard`, or HRMS adds a status workflow to these doctypes, renames those
   fields or `allow_multiple_shift_assignments`, or approves one without a submit.
 - **Tests:** `tests/test_custom_hr_hr_requests.py`.
 

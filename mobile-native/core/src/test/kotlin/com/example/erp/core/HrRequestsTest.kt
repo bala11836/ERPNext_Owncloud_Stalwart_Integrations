@@ -21,12 +21,12 @@ class HrRequestsTest {
 
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
-        assertTrue(HrRequests.server("4580f05d8420") && "4580f05d8420" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(HrRequests.server("dc5d92087e8c") && "dc5d92087e8c" in SignIn.KNOWN_CONTRACTS)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))
         // The new contract keeps everything of the main it is built on.
-        for (served in listOf(AdminPhone.server("4580f05d8420"), LeaveSend.served("4580f05d8420"), BoundaryWalk.takesSeq("4580f05d8420"), Zones.zonesServer("4580f05d8420"))) assertTrue(served)
+        for (served in listOf(AdminPhone.server("dc5d92087e8c"), LeaveSend.served("dc5d92087e8c"), BoundaryWalk.takesSeq("dc5d92087e8c"), Zones.zonesServer("dc5d92087e8c"))) assertTrue(served)
     }
 
     @Test
@@ -83,7 +83,7 @@ class HrRequestsTest {
             assertTrue(waiting.line.endsWith("Waiting for a decision"))
             assertEquals(mapOf("doctype" to kind.doctype, "docstatus" to "0", "modified" to "2026-12-10 10:00:00", "owner" to "hr@x"), waiting.facts)
             assertEquals(HrRequestState.APPROVED, HrRequests.state(list.parse(row(kind, 1))!!))
-            assertEquals(HrRequestState.CANCELLED, HrRequests.state(list.parse(row(kind, 2.0))!!))
+            assertEquals(HrRequestState.CLOSED, HrRequests.state(list.parse(row(kind, 2.0))!!))
             assertNull(list.parse(row(kind, 3)))
             assertNull(list.parse(row(kind, 0, "employee" to "EMP-2")))
             assertNull(list.parse(row(kind, 0, kind.first to null)))
@@ -140,11 +140,24 @@ class HrRequestsTest {
         assertTrue(HrRequests.result(HrRequests.MAKE, mapOf("name" to "R-1")).first)
         assertFalse(HrRequests.result(HrRequests.MAKE, emptyMap()).first)
         assertEquals(true to "Request approved.", HrRequests.result(HrRequests.DECIDE, mapOf("decision" to "approve")))
-        assertEquals(true to "Request rejected. Nothing was given.", HrRequests.result(HrRequests.DECIDE, mapOf("decision" to "reject")))
+        assertEquals(true to "Request rejected. It is kept with your reason.", HrRequests.result(HrRequests.DECIDE, mapOf("decision" to "reject")))
         assertFalse(HrRequests.result(HrRequests.DECIDE, emptyMap()).first)
         assertEquals(true to "It was cancelled already. Nothing changed.", HrRequests.result(HrRequests.CANCEL, mapOf("already" to "true")))
-        assertEquals(true to "Request cancelled.", HrRequests.result(HrRequests.CANCEL, mapOf("already" to "false", "docstatus" to "2")))
-        assertEquals(true to "Request withdrawn.", HrRequests.result(HrRequests.CANCEL, mapOf("already" to "false")))
+        assertEquals(true to "Request cancelled. It is kept with your reason.", HrRequests.result(HrRequests.CANCEL, mapOf("already" to "false", "docstatus" to "2", "outcome" to "cancelled")))
+        assertEquals(true to "Request withdrawn. It is kept with your reason.", HrRequests.result(HrRequests.CANCEL, mapOf("already" to "false", "docstatus" to "2", "outcome" to "withdrawn")))
+        assertFalse(HrRequests.result(HrRequests.CANCEL, mapOf("docstatus" to "2")).first)
         assertFalse(HrRequests.result(HrRequests.CANCEL, emptyMap()).first)
+    }
+
+    @Test
+    fun hq12_aClosedRequestSaysWhyWithHrsReason() {
+        assertEquals(HrOutcome(HrRequestState.REJECTED, "Not on duty that day"), HrRequests.outcome(mapOf("state" to "rejected", "reason" to " Not on duty that day ")))
+        assertEquals(HrOutcome(HrRequestState.WITHDRAWN, "Entered twice"), HrRequests.outcome(mapOf("state" to "withdrawn", "reason" to "Entered twice")))
+        assertEquals(HrOutcome(HrRequestState.CANCELLED, "Shift not needed"), HrRequests.outcome(mapOf("state" to "cancelled", "reason" to "Shift not needed")))
+        assertEquals(HrOutcome(HrRequestState.CLOSED, null), HrRequests.outcome(mapOf("state" to "closed", "reason" to null)))
+        assertEquals("Rejected", HrRequestState.REJECTED.words)
+        assertNull(HrRequests.outcome(mapOf("state" to "deleted")))
+        assertNull(HrRequests.outcome(emptyMap()))
+        assertTrue(HrRequests.OUTCOME !in SignedDecision.METHODS) // a read, never signed
     }
 }

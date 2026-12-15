@@ -189,7 +189,7 @@ class Site:
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
                                           get_single_value=lambda doctype, field: self.single.get((doctype, field)))
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x'}]}
-        frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None: [
+        frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None, order_by=None: [
             row.get(pluck) if pluck else {f: row.get(f) for f in fields} for row in self.rows(doctype)
             if _match(row, filters or {})]
         frappe.flags = types.SimpleNamespace(get=lambda key: test.flags.get(key))
@@ -267,7 +267,15 @@ class Site:
                 self.stored(docstatus=2)
 
             def delete(self):
-                site.docs.pop((self.doctype, self.name))
+                raise AssertionError('a request is never deleted: rejected and withdrawn ones are kept')
+
+            def discard(self):
+                self.stored(docstatus=2)
+
+            def add_comment(self, comment_type, text):
+                site.put(doctype='Comment', name=f'COM-{len(site.rows("Comment")) + 1}', comment_type=comment_type,
+                         reference_doctype=self.doctype, reference_name=self.name, content=text,
+                         owner=site.frappe.session.user)
 
             def reload(self):
                 dict.update(self, site.docs[(self.doctype, self.name)])
@@ -295,6 +303,8 @@ class Calls(unittest.TestCase):
         site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x')
         self.me = ['hr@x']
         self.decided, self.wfh = [], set()
+        self.roles = {'boss@x': ['HR Manager']}
+        site.frappe.get_roles = lambda user: self.roles.get(user, ['HR User'])
 
         def stop(message, code='refused', exc=None):
             site.frappe.local.response['code'] = code
@@ -320,7 +330,7 @@ class Calls(unittest.TestCase):
                 work_from_home=types.SimpleNamespace(
                     same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr-alt@x'), require_user=lambda: self.me[0],
+                is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr-alt@x', 'boss@x'), require_user=lambda: self.me[0],
                 OWNERS_KEY='custom_hr_owners'),
         }
         patch = mock.patch.dict(sys.modules, modules)
@@ -425,7 +435,17 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.r.cancel, ATT, 'A-2', '2026-12-10 10:00:00', 'Not needed'), 'payroll_done')
         self.assertTrue(self.made(SHIFT)['name'])  # a shift from next year is not paid
         # Withdrawing or rejecting a draft changes no paid day.
+        self.as_user('hr2@x')
         self.assertFalse(self.r.cancel(ATT, 'A-1', '2026-12-10 10:00:00', 'Not needed')['already'])
+
+    def test_a_day_off_for_holiday_work_is_not_refused_after_payroll(self):
+        # It adds leave from after the worked days and changes no paid day; Frappe HR needs submitted attendance anyway.
+        self.site.put(doctype='Salary Slip', name='SS-1', employee='EMP-1', docstatus=1, start_date='2026-12-01', end_date='2026-12-31')
+        name = self.made(COMP)['name']
+        self.as_user('hr2@x')
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Worked on Sunday')['docstatus'], 1)
+        self.assertEqual(self.r.cancel(COMP, name, '2026-12-14 09:30:00', 'Entered twice')['docstatus'], 2)
+        self.assertEqual(self.refused(self.made, ATT), 'payroll_done')  # an attendance request still is
 
     def test_a_field_worker_gets_no_attendance_request(self):
         self.site.put(doctype='Field Worker Assignment', name='FWA-1', employee='EMP-1')
@@ -471,13 +491,24 @@ class Calls(unittest.TestCase):
         self.site.put(doctype=ATT, name='A-2', employee='EMP-1', from_date='2026-12-10', to_date='2026-12-11', owner='worker@x', docstatus=1)
         self.assertEqual(self.refused(self.r.decide, ATT, 'A-1', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'duplicate')
 
-    def test_a_rejected_request_is_deleted_and_logged(self):
+    def test_a_rejected_request_is_kept_with_its_reason_for_the_employee(self):
         name = self.made(ATT)['name']
         self.as_user('hr2@x')
+        self.assertEqual(self.r.outcome(ATT, name)['state'], 'waiting')
         got = self.r.decide(ATT, name, 'reject', '2026-12-14 09:00:00', 'Not on duty that day')
-        self.assertEqual(got['decision'], 'reject')
-        self.assertNotIn((ATT, name), self.site.docs)
-        self.assertIn('Not on duty that day', self.site.logs[-1]['content'])
+        self.assertEqual((got['decision'], got['docstatus']), ('reject', 2))
+        self.assertEqual(self.site.docs[(ATT, name)]['docstatus'], 2)  # kept: Frappe's Discard
+        comment = self.site.rows('Comment')[-1]
+        self.assertEqual((comment['reference_name'], comment['comment_type'], comment['content']),
+                         (name, 'Comment', 'Rejected by HR. Reason: Not on duty that day'))
+        self.assertEqual(self.site.logs[-1]['subject'], f'hr-phone: request rejected {name}')
+        self.assertEqual({k: self.r.outcome(ATT, name)[k] for k in ('state', 'reason')},
+                         {'state': 'rejected', 'reason': 'Not on duty that day'})
+        # A look-alike comment by someone who is not HR is never read as the outcome.
+        self.site.put(doctype='Comment', name='COM-X', comment_type='Comment', reference_doctype=ATT, reference_name=name,
+                      content='Withdrawn by HR. Reason: fake', owner='worker@x')
+        self.assertEqual(self.r.outcome(ATT, name)['state'], 'rejected')
+        self.assertEqual(self.refused(self.r.decide, ATT, name, 'approve', got['modified'], 'Checked it'), 'not_pending')
 
     # -- cancelling --
 
@@ -485,30 +516,63 @@ class Calls(unittest.TestCase):
         name = self.made(COMP)['name']
         self.assertEqual(self.refused(self.r.cancel, COMP, name, 'old', 'Not needed'), 'changed')
         got = self.r.cancel(COMP, name, '2026-12-14 09:00:00', 'Not needed')
-        self.assertEqual((got['already'], got['docstatus']), (False, None))
-        self.assertNotIn((COMP, name), self.site.docs)
+        self.assertEqual((got['already'], got['docstatus']), (False, 2))
+        self.assertEqual(self.r.outcome(COMP, name)['state'], 'withdrawn')
+        self.assertTrue(self.r.cancel(COMP, name, 'any', 'Not needed')['already'])
         self.site.put(doctype=SHIFT, name='S-1', employee='EMP-1', start_date='2027-01-01', owner='hr2@x', docstatus=1)
         got = self.r.cancel(SHIFT, 'S-1', '2026-12-10 10:00:00', 'Shift not needed')
         self.assertEqual((got['already'], got['docstatus']), (False, 2))
+        self.assertEqual({k: self.r.outcome(SHIFT, 'S-1')[k] for k in ('state', 'reason')},
+                         {'state': 'cancelled', 'reason': 'Shift not needed'})
         self.assertTrue(self.r.cancel(SHIFT, 'S-1', 'any', 'Shift not needed')['already'])
         self.assertEqual(self.refused(self.r.cancel, SHIFT, 'S-9', 'any', 'Shift not needed'), 'not_found')
 
-    # -- the Desk --
+    def test_only_the_one_who_asked_or_an_hr_manager_withdraws(self):
+        name = self.made(SHIFT)['name']
+        self.as_user('hr2@x')  # another HR User: not allowed, and told what to do instead
+        self.assertEqual(self.refused(self.r.cancel, SHIFT, name, '2026-12-14 09:00:00', 'Not needed'), 'not_allowed')
+        self.assertEqual(self.site.docs[(SHIFT, name)]['docstatus'], 0)
+        self.as_user('hr-alt@x')  # the one who asked, under another account
+        self.assertEqual(self.r.cancel(SHIFT, name, '2026-12-14 09:00:00', 'Not needed')['docstatus'], 2)
+        self.as_user('hr@x')
+        other = self.made(SHIFT, json.dumps(dict(shift_type='Day', start_date='2027-01-01', end_date='2027-01-02')))['name']
+        self.as_user('boss@x')  # an HR Manager
+        self.assertEqual(self.r.cancel(SHIFT, other, '2026-12-14 09:00:00', 'Not needed')['docstatus'], 2)
+        self.assertIn('Not needed', self.site.logs[-1]['content'])
 
-    def test_a_request_made_here_is_never_submitted_by_its_maker_on_the_desk(self):
-        name = self.made(COMP)['name']
-        doc = self.site.get_doc(COMP, name)
-        self.assertEqual(self.refused(self.r.maker_never_submits, doc), 'raised_by_you')
-        self.as_user('hr-alt@x')
+    # -- the Desk and the bulk paths --
+
+    def test_the_maker_never_submits_a_comp_off_or_attendance_request_on_any_path(self):
+        # The Desk's form, the list's bulk Submit (submit_cancel_or_update_docs) and an import all call doc.submit(),
+        # so this before_submit hook runs for each; made on the phone or on the Desk alike.
+        self.site.put(doctype=COMP, name='C-DESK', employee='EMP-1', owner='hr@x')
+        self.site.put(doctype=ATT, name='A-DESK', employee='EMP-1', owner='hr@x')
+        phone = self.site.get_doc(ATT, self.made(ATT)['name'])
+        for doc in (self.site.get_doc(COMP, 'C-DESK'), self.site.get_doc(ATT, 'A-DESK'), phone):
+            for user in ('hr@x', 'hr-alt@x'):  # the maker under any account
+                self.as_user(user)
+                self.assertEqual(self.refused(self.r.maker_never_submits, doc), 'raised_by_you', (doc.name, user))
+            self.as_user('hr2@x')
+            self.r.maker_never_submits(doc)  # another HR person
+        # The employee's own request, submitted by HR, passes; setup work and the Administrator are not people deciding.
+        self.site.put(doctype=ATT, name='A-OWN', employee='EMP-1', owner='worker@x')
+        self.r.maker_never_submits(self.site.get_doc(ATT, 'A-OWN'))
+        self.as_user('hr@x')
+        self.flags['in_patch'] = True
+        self.r.maker_never_submits(self.site.get_doc(COMP, 'C-DESK'))
+        self.flags.clear()
+        self.as_user('Administrator')
+        self.r.maker_never_submits(self.site.get_doc(COMP, 'C-DESK'))
+
+    def test_a_shift_made_here_is_never_submitted_by_its_maker_desk_shifts_follow_frappe(self):
+        doc = self.site.get_doc(SHIFT, self.made(SHIFT)['name'])
         self.assertEqual(self.refused(self.r.maker_never_submits, doc), 'raised_by_you')
         self.as_user('hr2@x')
-        self.r.maker_never_submits(doc)  # another HR person
-        # A request made on the Desk keeps the Desk's ways; setup work is not a person deciding.
-        self.as_user('hr@x')
-        self.site.put(doctype=COMP, name='C-DESK', employee='EMP-1', owner='hr@x')
-        self.r.maker_never_submits(self.site.get_doc(COMP, 'C-DESK'))
-        self.flags['in_patch'] = True
         self.r.maker_never_submits(doc)
+        # The Desk's own shift and the Shift Assignment Tool's (made and submitted by the same HR person) pass.
+        self.as_user('hr@x')
+        self.site.put(doctype=SHIFT, name='S-TOOL', employee='EMP-1', owner='hr@x')
+        self.r.maker_never_submits(self.site.get_doc(SHIFT, 'S-TOOL'))
 
 
 if __name__ == '__main__':

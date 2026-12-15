@@ -8,17 +8,37 @@ discussion that led to a decision is not repeated here.
 
 - **Decision (Q6 on #383; the owner's agent agreed it as its own pull request after #383):** HR makes a Compensatory
   Leave Request, an Attendance Request (on duty, or work from home) or a Shift Assignment for another employee on the
-  key phone, as a draft; another HR person approves it (Frappe's Submit) or rejects it (the draft deleted); HR
-  withdraws a draft or cancels a submitted one. New calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`.
+  key phone, as a draft; another HR person approves it (Frappe's Submit) or rejects it (kept, see below); HR
+  withdraws a draft or cancels a submitted one. New calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`,
+  `hr_request_outcome`.
 - **The rules of HR's work for others (the MD's answers on #383) hold on every call:** a signed decision on the key
   phone with a reason, one request ID, the `modified` check, and the phone's own resend for 24 hours; never one's own
   record under any account (both ways) and never an owner's; the maker never approves or rejects their own request
-  (`raised_by_you`), and a request made on the phone is never submitted by its maker on the Desk either (Desk-made
-  requests keep the Desk's ways); no duplicate (the same employee, kind and days, not cancelled: `duplicate`, at the
-  make and again at the approve; shifts follow HR Settings `allow_multiple_shift_assignments`, Frappe HR's own switch); nothing on days a submitted salary slip covers (`payroll_done`; a draft slip does not
-  block); no Attendance Request for a field worker (`field_managed`); Work From Home only on days of an approved
+  (`raised_by_you`; on the Desk too, see below); no duplicate (the same employee, kind and days, not cancelled:
+  `duplicate`, at the make and again at the approve; shifts follow HR Settings `allow_multiple_shift_assignments`,
+  Frappe HR's own switch); no Attendance Request or Shift Assignment on days a submitted salary slip covers
+  (`payroll_done`; a draft slip does not block; a day off for holiday work, see below); no Attendance Request for a field worker (`field_managed`); Work From Home only on days of an approved
   work-from-home request (`wfh_not_approved`, as Q4). ERPNext's permissions and Frappe HR's own rules decide every save.
 - **Compensatory leave has no second-approver limit:** the holidays worked cap it (Frappe HR checks them at the save).
+- **After the research of 15 December 2026 (common practice and our rules):**
+  - **A rejected request is kept**, as every HR system with a reject step keeps it: Frappe's own Discard (v16) keeps
+    the draft (`docstatus` 2; Compensatory Leave Request and Attendance Request have no Rejected status), the reason is
+    a Comment on the document, plus the Activity Log line (a Comment is read as far as its document is: the employee
+    can read why on a Compensatory Leave Request and an Attendance Request, which the roles Employee and Employee Self
+    Service read; on a Shift Assignment only with the role Employee, else HR can read why; no permission widened); the phone shows "Rejected" with the reason
+    (`hr_request_outcome`). A withdrawn draft is kept the same way. Nothing is deleted.
+  - **Withdrawing** a waiting request: only the HR person who asked for it (under any account) or an HR Manager, as
+    the market's "the raiser or the admin"; another HR User rejects it instead (`not_allowed`).
+  - **A day off for holiday work is allowed after payroll:** it adds leave valid from after the worked days, so it
+    changes no paid day; Frappe HR allows it and already needs submitted attendance on those days; no HR system blocks
+    a comp-off credit. Attendance Requests stay refused after payroll (the MD's Q9: they make attendance, which changes
+    pay); Shift Assignments as before.
+  - **Maker-checker on the Desk too** (the MD's rule that the app and the web work the same; Q11): the one who made a
+    Compensatory Leave Request or an Attendance Request never submits it, on any path (the Desk's form, the list's bulk
+    Submit, an import), whether it was made on the phone or the Desk. **Shift Assignments keep the narrower rule**: only
+    a shift made on the phone is refused to its maker; the Desk's own shifts and the Shift Assignment Tool follow
+    Frappe, because shifts change no pay directly and bulk shift tools have no approval step anywhere. **The owner's
+    choice:** tighten shifts to the same rule (the Shift Assignment Tool would then need a second HR person to submit).
 - **Why:** the MD's rule of 13 December 2026, everything in the app; HR does these for people without a phone or away.
 - **Where:** `erpnext_drive_integrations/custom_hr/hr_requests.py`, `custom_hr/api.py`, `custom_hr/hooks.py`
   (`maker_never_submits`), `custom_hr/API.md` "HR's requests for other people", `docs/upstream-customizations.md`

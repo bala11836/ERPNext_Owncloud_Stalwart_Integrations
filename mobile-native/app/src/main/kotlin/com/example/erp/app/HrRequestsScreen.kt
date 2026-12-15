@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.erp.core.Format
 import com.example.erp.core.HrKind
+import com.example.erp.core.HrOutcome
 import com.example.erp.core.HrRequestForm
 import com.example.erp.core.HrRequestState
 import com.example.erp.core.HrRequests
@@ -31,14 +32,16 @@ import java.time.LocalDate
 
 private typealias RequestSign = (String, (Boolean, String?) -> Unit) -> Unit
 
+/** HQ6, HQ12: a state as its mark and words. */
+private fun look(state: HrRequestState): Pair<StatusKind, String> = when (state) {
+    HrRequestState.WAITING -> StatusKind.WAIT
+    HrRequestState.APPROVED -> StatusKind.OK
+    HrRequestState.REJECTED -> StatusKind.BAD
+    HrRequestState.CLOSED, HrRequestState.WITHDRAWN, HrRequestState.CANCELLED -> StatusKind.NONE
+} to state.words
+
 /** HQ6: a request's state as its pill. */
-private fun pill(row: ListRow): Pair<StatusKind, String>? = HrRequests.state(row)?.let {
-    when (it) {
-        HrRequestState.WAITING -> StatusKind.WAIT
-        HrRequestState.APPROVED -> StatusKind.OK
-        HrRequestState.CANCELLED -> StatusKind.NONE
-    } to it.words
-}
+private fun pill(row: ListRow): Pair<StatusKind, String>? = HrRequests.state(row)?.let(::look)
 
 private fun icon(kind: HrKind) = when (kind) {
     HrKind.COMP_OFF -> R.drawable.ic_receipt
@@ -143,14 +146,32 @@ internal fun AskRequestPage(server: ServerHrPeople, writes: ServerAdminLists, si
 
 /** HQ8, HQ9: one request: its state as icon and words; withdraw or cancel it ([decide] false), or approve or reject a waiting one ([decide] true). */
 @Composable
-internal fun RequestPage(writes: ServerAdminLists, sign: RequestSign, row: ListRow, decide: Boolean, onBack: () -> Unit, onFresh: () -> Unit) {
+internal fun RequestPage(server: ServerHrPeople, writes: ServerAdminLists, sign: RequestSign, row: ListRow, decide: Boolean, onBack: () -> Unit, onFresh: () -> Unit) {
     var reason by remember(row) { mutableStateOf("") }
     val step = HrRequests.step(row)
     val method = if (decide) HrRequests.DECIDE else HrRequests.CANCEL
     if (!decide && step == null || decide && HrRequests.state(row) != HrRequestState.WAITING) {
+        // HQ12: a closed request says whether it was rejected, withdrawn or cancelled, with HR's reason.
+        var round by remember(row) { mutableIntStateOf(0) }
+        var outcome by remember(row) { mutableStateOf<Part<HrOutcome>?>(null) }
+        LaunchedEffect(row, round) {
+            outcome = null
+            outcome = if (HrRequests.state(row) == HrRequestState.CLOSED) OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.outcome(row) } else null
+        }
         AdminPage(onBack, row.title) {
             Text(row.line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-            pill(row)?.let { (kind, words) -> Status(kind, words) }
+            when (val got = outcome) {
+                is Part.Shown -> {
+                    val (kind, words) = look(got.value.state)
+                    Status(kind, words)
+                    got.value.reason?.let { Text("Reason: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+                }
+                is Part.Missing -> {
+                    pill(row)?.let { (kind, words) -> Status(kind, words) }
+                    MissingRead(got.why, again = { round++ })
+                }
+                null -> pill(row)?.let { (kind, words) -> Status(kind, words) }
+            }
             Notice(StatusKind.INFO, "Nothing can be changed on this request here.")
         }
         return
@@ -178,7 +199,7 @@ internal fun WaitingRequestsScreen(server: ServerHrPeople, writes: ServerAdminLi
     var round by remember { mutableIntStateOf(0) }
     var opened by remember { mutableStateOf<ListRow?>(null) }
     val row = opened
-    if (row != null) return RequestPage(writes, sign, row, decide = true, onBack = { opened = null }, onFresh = { opened = null; round++ })
+    if (row != null) return RequestPage(server, writes, sign, row, decide = true, onBack = { opened = null }, onFresh = { opened = null; round++ })
     AdminPage(onBack, "Requests waiting for a decision") {
         Text(HrRequests.NOT_MINE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         for (kind in HrKind.values()) {

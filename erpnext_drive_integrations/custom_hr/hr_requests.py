@@ -2,7 +2,8 @@
 
 HR (HR Manager, HR User) makes, for another employee, a Compensatory Leave Request (a day off for holiday work), an
 Attendance Request (on duty, or work from home on approved days) or a Shift Assignment, as a draft; another HR person
-approves it (Frappe's Submit) or rejects it (the draft deleted); HR withdraws a draft or cancels a submitted one. Every
+approves it (Frappe's Submit) or rejects it (the draft kept, discarded with Frappe's Discard, the reason a Comment on
+it); HR withdraws a draft (the one who asked for it, or an HR Manager) or cancels a submitted one. Every
 call runs as the signed-in HR person (no `ignore_permissions` on the business document), so Frappe HR's own
 permissions and rules (holidays worked, overlaps, the shift's limits) decide again, exactly as on the Desk. What these
 calls add, the rules of #383 for HR's work for others:
@@ -14,11 +15,21 @@ calls add, the rules of #383 for HR's work for others:
 - **once per request ID** (`request_log.once`, in custom_hr/api.py); a lost answer is resent by the phone for 24 hours;
 - **never over newer data**: deciding or cancelling sends the `modified` it showed (`changed`);
 - **the maker never decides** (`raised_by_you`): the person who made a request, under any account (both ways), never
-  approves or rejects it; a request made here is never submitted by its maker on the Desk either;
+  approves or rejects it; a Compensatory Leave Request or an Attendance Request is never submitted by its maker on any
+  path (the Desk, the list's bulk Submit, an import); a Shift Assignment made here is never submitted by its maker
+  (the Desk's own shifts and the Shift Assignment Tool follow Frappe: the owner's choice to tighten);
+- **rejected, withdrawn and cancelled requests are kept** with their reason (a Comment on the document and the
+  Activity Log line); `hr_request_outcome` reads it back. A Comment is read as far as its document is (Frappe's
+  `Comment.has_permission`): the employee can read why on a Compensatory Leave Request and an Attendance Request (the
+  roles Employee and Employee Self Service read their own); on a Shift Assignment only with the role Employee
+  (Employee Self Service has no read on it), else HR can read why. No permission is widened;
+- **withdrawing** a waiting request: only the one who asked for it (under any account) or an HR Manager (`not_allowed`);
 - **no duplication** (`duplicate`): one employee's request of a kind that overlaps another one not cancelled is refused;
   shifts follow Frappe HR's own HR Settings `allow_multiple_shift_assignments` (on: several shifts on one date allowed);
-- **payroll done, fail closed** (`payroll_done`): nothing made, approved or cancelled on days a submitted Salary Slip
-  covers (withdrawing or rejecting a draft changes no paid day);
+- **payroll done, fail closed** (`payroll_done`): no Attendance Request or Shift Assignment made, approved or cancelled
+  on days a submitted Salary Slip covers (withdrawing or rejecting a draft changes no paid day). A day off for holiday
+  work is not checked: it adds leave from after the worked days and changes no paid day (Frappe HR needs submitted
+  attendance on those days anyway);
 - **field workers stay with the site's marking** (`field_managed`): no Attendance Request for them;
 - **work from home only on approved days** (`wfh_not_approved`, Q4 of #383): an Attendance Request "Work From Home" only
   when every day is a day of an approved work-from-home request.
@@ -158,8 +169,9 @@ def overlaps(one, other):
 
 
 def step(docstatus):
-    """What cancelling does: 'withdraw' a draft (deleted, Frappe's delete permission decides), 'cancel' a submitted one
-    (Frappe's Cancel), 'already' when it was cancelled already (answered as done, so a lost answer's resend is no error)."""
+    """What cancelling does: 'withdraw' a draft (kept: Frappe's Discard, its Write permission decides), 'cancel' a
+    submitted one (Frappe's Cancel), 'already' when it was closed already (answered as done, so a lost answer's resend is
+    no error)."""
     return {0: 'withdraw', 1: 'cancel'}.get(docstatus, 'already')
 
 
@@ -239,15 +251,25 @@ def is_maker(doc, user):
                for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': other}, pluck='name'))
 
 
+# The Comment each closing leaves on the document (read as far as the document is: see the module's notes); `outcome`
+# reads it back.
+OUTCOMES = {'rejected': 'Rejected by HR. Reason: ', 'withdrawn': 'Withdrawn by HR. Reason: ',
+            'cancelled': 'Cancelled by HR. Reason: '}
+HR_MANAGER = 'HR Manager'
+NOT_YOURS = Invalid('Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it '
+                    'instead.', 'not_allowed')
 RAISED_BY_YOU = Invalid('You made this request, so another HR person decides it.', 'raised_by_you')
 PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip covers them), so they are not changed '
                        'here. Ask the owner.', 'payroll_done')
 
 
-def not_paid(employee, first, last):
+def not_paid(employee, first, last, doctype=None):
     """A submitted Salary Slip of the employee covers a day from [first] to [last] (money: fail closed; a draft slip
-    does not block, Q9 and Q14 of #383)."""
+    does not block, Q9 and Q14 of #383). A day off for holiday work ([doctype] COMP_OFF) is not checked: it adds leave
+    from after the worked days and changes no paid day."""
     # after #383 merges: use hr_writes.not_paid
+    if doctype == COMP_OFF:
+        return
     if frappe.db.exists('Salary Slip', {'employee': employee, 'docstatus': 1,
                                         'start_date': ['<=', str(last)], 'end_date': ['>=', str(first)]}):
         stop(PAYROLL_DONE)
@@ -349,7 +371,7 @@ def make(employee, doctype, payload, reason):
     values = checked(fields_of, doctype, parsed(payload), frappe.utils.nowdate())
     why = checked(reason_of, reason)
     first, last = span(doctype, values)
-    not_paid(employee, first, last)
+    not_paid(employee, first, last, doctype)
     if doctype == ATTENDANCE_REQUEST:
         if field_managed(employee):
             stop(Invalid('This worker\'s attendance comes from the site\'s marking. Use Attendance exceptions.',
@@ -369,8 +391,8 @@ def make(employee, doctype, payload, reason):
 
 
 def decide(doctype, name, decision, modified, reason):
-    """Another HR person approves (Frappe's Submit) or rejects (the draft deleted) a waiting request; never its maker
-    under any account, never one's own or an owner's record."""
+    """Another HR person approves (Frappe's Submit) or rejects (the draft kept, discarded, with the reason as a Comment)
+    a waiting request; never its maker under any account, never one's own or an owner's record."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
@@ -387,41 +409,73 @@ def decide(doctype, name, decision, modified, reason):
     unchanged(modified, doc.get('modified'))
     if decision == 'approve':
         first, last = span(doctype, doc)
-        not_paid(doc.get('employee'), first, last)
+        not_paid(doc.get('employee'), first, last, doctype)
         from erpnext_drive_integrations.custom_hr import service
         service.lock_employee(doc.get('employee'))
         no_duplicate(doctype, doc.get('employee'), doc, exclude=doc.name)
         saved(doc.submit)  # as HR: Frappe's Submit permission and Frappe HR's rules decide
         log(user, doctype, doc.name, 'request approved', why)
         return answer(doc, decision=decision)
-    log(user, doctype, doc.name, 'request rejected', why)
-    saved(doc.delete)  # a draft: Frappe's delete permission decides
-    return {'name': name, 'doctype': doctype, 'decision': decision, 'docstatus': None}
+    closed(doc, 'rejected', user, why)
+    return answer(doc, decision=decision)
 
 
 def cancel(doctype, name, modified, reason):
-    """HR withdraws a draft (deleted) or cancels a submitted request (Frappe's Cancel); `already` when it was."""
+    """HR withdraws a draft (kept, discarded; only the one who asked for it or an HR Manager) or cancels a submitted
+    request (Frappe's Cancel); `already` when it was. The reason stays on the document as a Comment."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
     user = require_hr()
-    doc = found(doctype, name)  # a withdrawn draft is gone: a lost answer's resend gets the first answer (request ID)
+    doc = found(doctype, name)
     not_own(doc.get('employee'), user)
     why = checked(reason_of, reason)
     what = step(doc.get('docstatus'))
     if what == 'already':
         return answer(doc, already=True)
     unchanged(modified, doc.get('modified'))
-    if what == 'withdraw':  # a draft never counted for pay: deleting it changes no paid day
-        log(user, doctype, doc.name, 'request withdrawn', why)
-        saved(doc.delete)
-        return {'name': name, 'doctype': doctype, 'docstatus': None, 'already': False}
+    if what == 'withdraw':  # a draft never counted for pay: withdrawing it changes no paid day
+        if not (is_maker(doc, user) or HR_MANAGER in frappe.get_roles(user)):
+            stop(NOT_YOURS, frappe.PermissionError)
+        closed(doc, 'withdrawn', user, why)
+        return answer(doc, already=False, outcome='withdrawn')
     first, last = span(doctype, doc)
-    not_paid(doc.get('employee'), first, last)
+    not_paid(doc.get('employee'), first, last, doctype)
     saved(doc.cancel)
     doc.reload()
-    log(user, doctype, doc.name, 'request cancelled', why)
-    return answer(doc, already=False)
+    closed(doc, 'cancelled', user, why, discard=False)
+    return answer(doc, already=False, outcome='cancelled')
+
+
+def closed(doc, outcome, user, why, discard=True):
+    """A request rejected or withdrawn (its draft kept: Frappe's Discard, docstatus 2, Write permission decides) or
+    cancelled: the reason as a Comment on the document (whoever reads the document reads it) and the Activity Log line."""
+    if discard:
+        saved(doc.discard)
+        doc.reload()
+    doc.add_comment('Comment', text=OUTCOMES[outcome] + why)
+    log(user, doc.doctype, doc.name, f'request {outcome}', why)
+
+
+def outcome(doctype, name):
+    """Where a request stands, read as HR: `waiting`, `approved`, or for a closed one `rejected`, `withdrawn`,
+    `cancelled` with its `reason` (the newest closing Comment by an HR person), else `closed`."""
+    from erpnext_drive_integrations.custom_hr.access import is_hr
+    require_hr()
+    doc = found(doctype, name)
+    status = doc.get('docstatus')
+    out = {'name': doc.name, 'doctype': doctype, 'docstatus': status, 'modified': str(doc.get('modified')),
+           'state': {0: 'waiting', 1: 'approved'}.get(status, 'closed'), 'reason': None}
+    if status != 2:
+        return out
+    for row in frappe.get_all('Comment', filters={'reference_doctype': doctype, 'reference_name': doc.name,
+                                                  'comment_type': 'Comment'},
+                              fields=['content', 'owner'], order_by='creation desc'):
+        text = str(row.get('content') or '')
+        state = next((key for key, prefix in OUTCOMES.items() if text.startswith(prefix)), None)
+        if state and is_hr(row.get('owner')):  # an HR person's own closing line, never anyone's look-alike
+            return dict(out, state=state, reason=text[len(OUTCOMES[state]):])
+    return out
 
 
 # ---------- every path (doc events) ----------
@@ -434,11 +488,21 @@ def _setup_work():
                 or frappe.session.user in ('Administrator', None))
 
 
+MAKER_CHECKED = (COMP_OFF, ATTENDANCE_REQUEST)
+
+
 def maker_never_submits(doc, method=None):
-    """Compensatory Leave Request, Attendance Request, Shift Assignment, before submit: a request made here (its
-    Activity Log line) is never submitted by its maker, on the Desk either (`raised_by_you`). Requests made on the
-    Desk keep the Desk's ways."""
+    """Compensatory Leave Request, Attendance Request, Shift Assignment, before submit (every `submit`: the Desk's form,
+    the list's bulk Submit `submit_cancel_or_update_docs` and its background job, `frappe.client.submit`, a workflow,
+    an import that submits): a Compensatory Leave Request or an Attendance Request is never submitted by the one who
+    made it, under any account (`raised_by_you`; the MD's rule that the app and the web work the same, Q11). A Shift
+    Assignment only when it was made here (its Activity Log line): the Desk's own and the Shift Assignment Tool's
+    follow Frappe (the owner's choice to tighten). Setup work and the Administrator are not people deciding."""
     if _setup_work() or not doc.get('name'):
+        return
+    if doc.doctype in MAKER_CHECKED:
+        if is_maker(doc, frappe.session.user):
+            stop(RAISED_BY_YOU, frappe.PermissionError)
         return
     made_here = frappe.db.exists('Activity Log', {'reference_doctype': doc.doctype, 'reference_name': doc.name,
                                                   'subject': ['like', f'{ACTIVITY}: {MADE} %']})

@@ -1260,10 +1260,17 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 
 For HR (HR Manager, HR User: `hr` of `bootstrap`), on the key phone: a **Compensatory Leave Request** (a day off for
 holiday work), an **Attendance Request** (on duty, or work from home) or a **Shift Assignment** for another employee.
-HR makes it as a draft; **another** HR person approves it (Frappe's Submit) or rejects it (the draft deleted); HR
-withdraws a draft (deleted) or cancels a submitted one (Frappe's Cancel). Every call runs as the signed-in HR person, so
-Frappe HR's own permissions and rules decide again, as on the Desk (a compensatory leave needs holidays the person
-worked; overlaps; the shift's limits; Submit, Cancel and Delete permissions). Code: `custom_hr/hr_requests.py`.
+HR makes it as a draft; **another** HR person approves it (Frappe's Submit) or rejects it; HR withdraws a draft or
+cancels a submitted one (Frappe's Cancel). **Nothing is deleted** (after the research of 15 December 2026: every HR
+system keeps a rejected request): a rejected or withdrawn draft is kept with Frappe's own Discard (v16, `docstatus` 2,
+its Write permission decides; these doctypes have no Rejected status), and every closing leaves its reason on the
+document as a Comment ("Rejected by HR. Reason: ...", "Withdrawn by HR. ...", "Cancelled by HR. ..."), beside the
+Activity Log line. A Comment is read as far as its document is: **the employee can read why** on a Compensatory Leave
+Request and an Attendance Request (Frappe HR's roles Employee and Employee Self Service read their own); on a Shift
+Assignment only with the role Employee (Employee Self Service has no read on it), **else HR can read why**. No
+permission is widened. Every call runs as the signed-in HR person, so Frappe HR's own permissions and
+rules decide again, as on the Desk (a compensatory leave needs holidays the person worked with submitted attendance;
+overlaps; the shift's limits; Submit, Cancel and Write permissions). Code: `custom_hr/hr_requests.py`.
 
 The rules of HR's work for others hold on every call:
 
@@ -1273,16 +1280,23 @@ The rules of HR's work for others hold on every call:
 - **never one's own record** under any account (`own_record`, 403: the linked user, or a record matched by mail or
   mobile, both ways), **never an owner's** (`owner_record`, 403, the site config `custom_hr_owners`);
 - **the maker never decides** (`raised_by_you`, 403): the person who made a request, under any account, neither approves
-  nor rejects it, and never submits it on the Desk either (`hr_requests.maker_never_submits`, before submit, for a
-  request made here: its Activity Log line `hr-phone: request made <name>`; requests made on the Desk keep the Desk's
-  ways; installs, migrations, patches and the Administrator are not people deciding);
+  nor rejects it. On every path (`hr_requests.maker_never_submits`, before submit: the Desk's form, the list's bulk
+  Submit `submit_cancel_or_update_docs` and its background job, `frappe.client.submit`, a workflow, an import that
+  submits): a **Compensatory Leave Request** or an **Attendance Request** is never submitted by the one who made it,
+  whether made on the phone or the Desk (the MD's rule that the app and the web work the same; Q11). A **Shift
+  Assignment** only when made on the phone (its Activity Log line `hr-phone: request made <name>`); the Desk's own and
+  the Shift Assignment Tool's follow Frappe (shifts change no pay directly and bulk shift tools have no approval step
+  anywhere; the owner may tighten it). Installs, migrations, patches and the Administrator are not people deciding;
+- **withdrawing** a waiting request: only the one who asked for it (under any account) or an HR Manager; another HR
+  User is refused `not_allowed` ("... You can reject it instead.");
 - **no duplicate** (`duplicate`): another request of the same kind for the same employee, not cancelled, that shares a
   day is refused at the make and again at the approve (an open-ended shift runs on). Shift Assignments follow Frappe
   HR's own HR Settings `allow_multiple_shift_assignments`: while it is on, overlapping shifts are not refused here and
   Frappe HR's own rules decide (overlapping timings stay refused there);
-- **payroll done, fail closed** (`payroll_done`): nothing on days a submitted Salary Slip covers (a draft one does not
-  block), at the make, the approve and the cancel of a submitted request (a draft withdrawn or rejected changes no paid
-  day);
+- **payroll done, fail closed** (`payroll_done`): no Attendance Request or Shift Assignment on days a submitted Salary
+  Slip covers (a draft one does not block), at the make, the approve and the cancel of a submitted one (a draft
+  withdrawn or rejected changes no paid day). A **day off for holiday work is not refused**: it adds leave valid from
+  after the worked days, changes no paid day, and Frappe HR already needs submitted attendance on those days;
 - **never over newer data**: deciding and cancelling send the `modified` they showed (`changed`, `TimestampMismatchError`).
   A late resend (past `decision_signature_seconds`) is judged against it; a make overwrites nothing and is answered once
   by its request ID.
@@ -1315,18 +1329,26 @@ cannot be read).
 ### `hr_request_decide` (POST)
 
 Takes `doctype`, `name`, `decision` (`approve` or `reject`), `modified` (as the list gave it), `reason`, `request_id`.
-Approve submits the draft as the caller; reject deletes it. Answers `name`, `doctype`, `decision`, `docstatus` (1 after
-an approve, none after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `raised_by_you`, `own_record`,
+Approve submits the draft as the caller; reject keeps it (Frappe's Discard) with the reason as a Comment. Answers
+`name`, `doctype`, `decision`, `docstatus` (1 after an approve, 2 after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `raised_by_you`, `own_record`,
 `owner_record`, `not_found`, `not_pending` (not a draft any more), `decision_unknown`, `changed`, `duplicate`,
 `payroll_done`, `reason_needed`, `reason_too_long`, `refused`.
 
 ### `hr_request_cancel` (POST)
 
-Takes `doctype`, `name`, `modified`, `reason`, `request_id`. A draft is withdrawn (deleted; Frappe's Delete permission
-decides), a submitted request cancelled (Frappe's Cancel: Frappe HR takes back the days or the attendance it gave).
-Answers `name`, `doctype`, `docstatus` (2, or none for a withdrawn draft), `already` (true when it was cancelled
-already). Refusals: `kind_unknown`, `not_allowed`, `own_record`, `owner_record`, `not_found`, `changed`,
-`payroll_done`, `reason_needed`, `reason_too_long`, `refused`.
+Takes `doctype`, `name`, `modified`, `reason`, `request_id`. A draft is withdrawn (kept, Frappe's Discard; only the one
+who asked for it or an HR Manager), a submitted request cancelled (Frappe's Cancel: Frappe HR takes back the days or
+the attendance it gave); either way the reason is a Comment on the document. Answers `name`, `doctype`, `docstatus`
+(2), `outcome` (`withdrawn` or `cancelled`), `already` (true when it was closed already). Refusals: `kind_unknown`,
+`not_allowed` (withdrawing someone else's request as an HR User), `own_record`, `owner_record`, `not_found`,
+`changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`.
+
+### `hr_request_outcome` (GET)
+
+Takes `doctype`, `name`; read as HR (Frappe's read permission on the request decides). Answers `name`, `doctype`,
+`docstatus`, `modified`, `state` (`waiting`, `approved`, or for a closed one `rejected`, `withdrawn`, `cancelled` from
+the newest closing Comment written by an HR person, else `closed`) and `reason` (that Comment's reason, or none).
+Refusals: `kind_unknown`, `not_allowed`, `not_found`.
 
 ## Face attendance
 

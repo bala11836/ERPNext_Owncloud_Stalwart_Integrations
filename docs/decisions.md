@@ -15,7 +15,7 @@ discussion that led to a decision is not repeated here.
   record under any account (both ways) and never an owner's; the maker never approves or rejects their own request
   (`raised_by_you`), and a request made on the phone is never submitted by its maker on the Desk either (Desk-made
   requests keep the Desk's ways); no duplicate (the same employee, kind and days, not cancelled: `duplicate`, at the
-  make and again at the approve); nothing on days a submitted salary slip covers (`payroll_done`; a draft slip does not
+  make and again at the approve; shifts follow HR Settings `allow_multiple_shift_assignments`, Frappe HR's own switch); nothing on days a submitted salary slip covers (`payroll_done`; a draft slip does not
   block); no Attendance Request for a field worker (`field_managed`); Work From Home only on days of an approved
   work-from-home request (`wfh_not_approved`, as Q4). ERPNext's permissions and Frappe HR's own rules decide every save.
 - **Compensatory leave has no second-approver limit:** the holidays worked cap it (Frappe HR checks them at the save).

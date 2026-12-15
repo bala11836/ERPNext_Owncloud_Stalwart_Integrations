@@ -16,6 +16,7 @@ calls add, the rules of #383 for HR's work for others:
 - **the maker never decides** (`raised_by_you`): the person who made a request, under any account (both ways), never
   approves or rejects it; a request made here is never submitted by its maker on the Desk either;
 - **no duplication** (`duplicate`): one employee's request of a kind that overlaps another one not cancelled is refused;
+  shifts follow Frappe HR's own HR Settings `allow_multiple_shift_assignments` (on: several shifts on one date allowed);
 - **payroll done, fail closed** (`payroll_done`): nothing made, approved or cancelled on days a submitted Salary Slip
   covers (withdrawing or rejecting a draft changes no paid day);
 - **field workers stay with the site's marking** (`field_managed`): no Attendance Request for them;
@@ -271,8 +272,15 @@ def wfh_days(employee, first, last):
         one += timedelta(days=1)
 
 
+MULTIPLE_SHIFTS = 'allow_multiple_shift_assignments'  # HR Settings (HRMS's `validate_same_date_multiple_shifts`)
+
+
 def no_duplicate(doctype, employee, values, exclude=None):
-    """No other request of this kind for the employee, not cancelled, that shares a day (`duplicate`)."""
+    """No other request of this kind for the employee, not cancelled, that shares a day (`duplicate`). Shift
+    Assignments follow Frappe HR's own setting: while HR Settings allows several shifts on one date, overlapping ones
+    are left to Frappe HR's own rules (overlapping timings are still refused there)."""
+    if doctype == SHIFT and frappe.db.get_single_value('HR Settings', MULTIPLE_SHIFTS) in (1, '1', True):
+        return
     first, last = SPAN[doctype]
     mine = span(doctype, values)
     for row in frappe.get_all(doctype, filters={'employee': employee, 'docstatus': ['<', 2]},

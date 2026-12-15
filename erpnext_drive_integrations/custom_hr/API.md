@@ -1277,7 +1277,9 @@ The rules of HR's work for others hold on every call:
   request made here: its Activity Log line `hr-phone: request made <name>`; requests made on the Desk keep the Desk's
   ways; installs, migrations, patches and the Administrator are not people deciding);
 - **no duplicate** (`duplicate`): another request of the same kind for the same employee, not cancelled, that shares a
-  day is refused at the make and again at the approve (an open-ended shift runs on);
+  day is refused at the make and again at the approve (an open-ended shift runs on). Shift Assignments follow Frappe
+  HR's own HR Settings `allow_multiple_shift_assignments`: while it is on, overlapping shifts are not refused here and
+  Frappe HR's own rules decide (overlapping timings stay refused there);
 - **payroll done, fail closed** (`payroll_done`): nothing on days a submitted Salary Slip covers (a draft one does not
   block), at the make, the approve and the cancel of a submitted request (a draft withdrawn or rejected changes no paid
   day);

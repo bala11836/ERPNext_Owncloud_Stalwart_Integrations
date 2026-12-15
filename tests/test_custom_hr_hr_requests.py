@@ -185,7 +185,9 @@ class Site:
         frappe.parse_json = json.loads
         frappe.clear_messages = lambda: None
         frappe.utils = types.SimpleNamespace(nowdate=lambda: TODAY)
-        frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists)
+        self.single = {}
+        frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
+                                          get_single_value=lambda doctype, field: self.single.get((doctype, field)))
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x'}]}
         frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None: [
             row.get(pluck) if pluck else {f: row.get(f) for f in fields} for row in self.rows(doctype)
@@ -394,6 +396,22 @@ class Calls(unittest.TestCase):
         self.assertTrue(self.made(COMP, None, 'EMP-2')['name'])
         self.site.docs[(COMP, 'NEW-1')]['docstatus'] = 2
         self.assertTrue(self.made(COMP)['name'])
+
+    def test_several_shifts_on_one_date_follow_frappe_hrs_own_setting(self):
+        later = json.dumps(dict(shift_type='Day', start_date='2027-03-01'))
+        first = self.made(SHIFT)['name']  # open-ended
+        self.assertEqual(self.refused(self.made, SHIFT, later), 'duplicate')  # setting off (or unset): refused
+        self.site.single[('HR Settings', 'allow_multiple_shift_assignments')] = 1
+        second = self.made(SHIFT, later)['name']  # on: left to Frappe HR's own rules
+        self.as_user('hr2@x')
+        self.assertEqual(self.r.decide(SHIFT, second, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+        self.site.single[('HR Settings', 'allow_multiple_shift_assignments')] = 0
+        self.assertEqual(self.refused(self.r.decide, SHIFT, first, 'approve', '2026-12-14 09:00:00', 'Checked it'), 'duplicate')
+        # Other kinds never follow it.
+        self.site.single[('HR Settings', 'allow_multiple_shift_assignments')] = 1
+        self.as_user('hr@x')
+        self.made(COMP)
+        self.assertEqual(self.refused(self.made, COMP), 'duplicate')
 
     def test_payroll_done_is_refused_for_every_write_on_those_days(self):
         self.site.put(doctype=ATT, name='A-1', employee='EMP-1', from_date='2026-12-02', to_date='2026-12-02', owner='hr2@x')

@@ -1278,13 +1278,14 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `start_date`, `end_date`, `status` (`Active`); `owner` (who made it); HRMS's own checks at the save and the submit
   (holidays worked and their attendance for compensatory leave, overlapping requests, the shift's limits), refused as
   `ValidationError` or `PermissionError`; the Salary Slip's `employee`, `docstatus`, `start_date`, `end_date`; Frappe's
-  Activity Log (`reference_doctype`, `reference_name`, `subject`).
+  Activity Log (`reference_doctype`, `reference_name`, `subject`); HR Settings `allow_multiple_shift_assignments`
+  (HRMS's `validate_same_date_multiple_shifts`; on: our duplicate rule leaves overlapping shifts to HRMS).
 - **How:** `custom_hr/hr_requests.py`, the calls in `custom_hr/api.py`; `maker_never_submits` on the three doctypes'
   `before_submit` in `custom_hr/hooks.py` (only for a request with our Activity Log line `hr-phone: request made`).
 - **Upgrade:** **re-check** on test: as HR make each kind for someone on the phone; the maker cannot submit it on the
   Desk (`raised_by_you`), another HR person can; a Desk-made request is submitted as before; a Shift Request's approval
   still makes and submits its Shift Assignment. **Loud** if HRMS adds a status workflow to these doctypes, renames those
-  fields, or approves one without a submit.
+  fields or `allow_multiple_shift_assignments`, or approves one without a submit.
 - **Tests:** `tests/test_custom_hr_hr_requests.py`.
 
 ## India Compliance

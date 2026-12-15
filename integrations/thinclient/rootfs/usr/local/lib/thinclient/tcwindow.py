@@ -478,11 +478,16 @@ class Sway(Compositor):
         strip_area = area
         if area and front and row:
             strip_area = (area[0], area[1], row)
-        cmds += self._web_commands(strip[0], self.shown, strip_area)
+        if self.shown or strip[0]['workspace'] != SCRATCH:
+            cmds += self._web_commands(strip[0], self.shown, strip_area)
         site_area = (area[0] + row, area[1], area[2] - row) if area else None
         for view in web:
-            if view['id'] != self.strip:
-                cmds += self._web_commands(view, self.shown and view in front, site_area)
+            if view['id'] == self.strip:
+                continue
+            show = self.shown and view in front
+            if not show and view['workspace'] == SCRATCH:
+                continue        # already waiting (sway refuses any change to a hidden scratchpad window)
+            cmds += self._web_commands(view, show, site_area)
         if self.shown and focus:
             target = front[-1] if front else strip[0]
             cmds.append(f"[con_id={target['id']}] focus")
@@ -530,7 +535,10 @@ class Sway(Compositor):
                 before = self.active
                 site = self._strip_title(str(con.get('name') or ''))
                 if self.shown:
-                    self._apply(focus=self.active != before or site is not None)
+                    try:
+                        self._apply(focus=self.active != before or site is not None)
+                    except IpcError:
+                        pass            # the site to open is handed on all the same
                 return site
             if change == 'focus' and cid == self.strip and self.active and self.shown:
                 # the person clicked the strip while a site is in front: the site keeps the keyboard and stays on top

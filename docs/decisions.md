@@ -4,6 +4,38 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin client: the Web app's tabs, one window per open site (P257, 15 December 2026)
+
+- **Decision:** P257 (owner, 15 December 2026: "the browser is working but its a bit inconvenient to switch between
+  websites while keeping them all active. we've navigate through drop down. can you keep the tabbed view so a user can
+  switch tabs? pl add this in your next delta"). The Web window gets a row of tabs at its top, styled like the Desk
+  bar: **Sites** (the tiles) and one tab per open site with its icon, its name and an ×. A click switches; every open
+  site stays loaded (no reload, a half-filled form stays); the × closes the site; a tile or the Desk's Web menu opens
+  a site as a new tab, or brings its tab to the front when it is open; signing out closes every tab, as before.
+  **Replaces** P219's "one window; the Desk's menu opens a site in it", where each switch reloaded the one window.
+- **Why this way:** sites refuse to be shown inside another page, so each open site must be a browser window of its
+  own; Chromium's own tab bar comes only with its address bar, which the Web app must not have. So the tab strip is our
+  own page (in the Web app's extension, the Web browser's first window), each site is an app window that
+  `thinclient-web-ctl` opens (`chromium --app=<site>`), and `tcwindow` shows the site in front under the strip and
+  keeps the others in sway's scratchpad with their pages, as P231 already does for the whole Web app. The strip tells
+  `tcwindow` what to show through its window title (`tcweb-tabs ACTIVE HEIGHT OPEN`), which `tcwindow` believes only
+  from the strip's own window (its app id comes from the extension's address; no site can have it).
+- **Thin client only, no Desk change:** the Desk's calls and menu stay as they are (`POST /web/show {"site"}` now brings
+  the site's tab to the front, or opens it), so the change ships in the next thin-client delta update and works with
+  the Desk in production; a Desk that is older or newer works the same.
+- **Considered and set aside:** the Desk drawing the tabs under its bar (needs its own ERP release and a new call, and
+  thin clients with today's Desk would still need the thin-client half); sway's own tabbed layout (no × on a tab, the
+  tab text is the page's title, and a floating group of tabbed windows is not something sway's IPC builds reliably); a
+  sway bar (only at the screen's top or bottom edge, above the Desk bar, text only, no icons).
+- **Where:** [thin clients](guides/thin-clients.md), section 7; [the Web app](guides/thin-client-web.md);
+  `integrations/thinclient/README.md` ("The Web app": "Tabs");
+  `integrations/thinclient/rootfs/usr/share/thinclient/web-extension/` (`background.js`, `tabs.html`, `tabs.js`,
+  `tabs.css`), `rootfs/usr/local/lib/thinclient/tcwindow.py`, `rootfs/usr/local/sbin/thinclient-web-ctl`,
+  `rootfs/usr/local/bin/thinclient-web-browser`, `rootfs/usr/local/lib/thinclient/tcsettings.py` (`WEB_STRIP`, the
+  policy's allow entry for the strip, the sites in the extension's `sites.json`), `rootfs/usr/share/thinclient/sway/config`
+  (`floating_minimum_size`); tests `tests/test_thinclient_sway.py` (`TabStrip`), `tests/test_thinclient_web.py`
+  (`WebExtensionWindows`, `StripPage`, `RootService`).
+
 ### Thin clients: touchpads behave as on Windows, tap and scroll direction in the signed settings (P247, 14 December 2026)
 
 - **Decision:** P247 (owner, 14 December 2026: yes). Every thin client's touchpad clicks on a tap, scrolls the

@@ -22,6 +22,9 @@ focus_follows_mouse no
 mouse_warping none
 floating_modifier none
 tiling_drag disable
+# P257: the Web app's tab strip is a floating window only its row high (40 CSS pixels); sway's default smallest floating
+# window (75 x 50) would make it taller than the row.
+floating_minimum_size 75 x 20
 
 # The first workspace on every screen is the Desk's.
 workspace desk output *

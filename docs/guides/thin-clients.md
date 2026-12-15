@@ -994,9 +994,14 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   sites"). Every thin client needs an image with P219 first: an older image refuses a file with sites and keeps its
   last good one.
 - **Daily use:** anyone signed in on a thin client presses "Web" on the Desk bar. The Web window opens below the Desk
-  bar, like any other app, on the tiles page (or the site the Desk asked for); it has no bar or buttons of its own. The
+  bar, like any other app; it has no bar or buttons of its own. The
   Desk bar stays visible and clickable: another app hides the Web window, which keeps its pages, and "Web" shows it
-  again as it was. "Web" pressed while the Web window is in front opens the Desk's Web menu (the sites, "Add a file
+  again as it was.
+- **Tabs (P257):** the top of the Web window is a row of tabs, like the Desk bar: **Sites** (the tiles of every allowed
+  site), then one tab per open site with its icon and name and an ×. A tile, or a site in the Desk's Web menu, opens
+  the site as a new tab, or brings its tab to the front when it is already open. A click on a tab switches to it; every
+  open site keeps running with its page as it was (a half-filled form, a signed-in page), with no reload. The × (or a
+  middle click on the tab) closes that site; the next tab comes to the front. Signing out closes every tab, as before. "Web" pressed while the Web window is in front opens the Desk's Web menu (the sites, "Add a file
   from Drive"); while a Desk menu or dialog is open the Web window is hidden. A file from Drive ("Use in the web
   browser") lands in the Web app's folder, where the site's upload dialog finds it; a download from a site is saved to
   the person's Drive (Personal, Downloads) by the Desk.
@@ -1032,12 +1037,22 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   office networks or the private network (its firewall rule; the sandbox's address filter is a second layer) (design).
 - Thin clients never reach SMB shares or the office network: files reach them through Drive, where people already have
   their department's space (owner, 11 December 2026).
-- One window, never a tab; a site may open one second window, only to an allowed address (payment pages); it shows
-  over the first, in the same place, and closing it goes back to the first (owner, 10 December 2026). A page cannot go
-  full screen, so the Desk bar stays reachable (design).
+- One window per open site, switched with our own tab strip; never a tab of Chromium's own (no address bar, no
+  Chromium tab bar); a site may open one second window, only to an allowed address (payment pages); it shows over its
+  site's window, in the same place, belongs to that site's tab, and closing it goes back to the site (owner,
+  10 December 2026; tabs: owner, 15 December 2026, P257: "can you keep the tabbed view so a user can switch tabs?").
+  **Replaces** "one window; the Desk's Web menu opens a site in it" (P219, 10 December 2026), where switching sites
+  reloaded the one window. A page cannot go full screen, so the Desk bar stays reachable (design).
+- Switching tabs never reloads: each site is its own window, and the ones behind wait in sway's scratchpad with their
+  pages, as the whole Web app does behind another Desk app (design, P257). The strip shows the sites' names and icons
+  from the signed settings; the × closes the site's window and its second window (design, P257: the owner asked for an
+  × on each tab).
+- The tabs need no change on the Desk: its Web menu still lists the sites, and asking for an open site brings its tab
+  to the front (design, P257: the change ships in a thin-client update alone, and works with the Desk as it is).
 - Any other new window or tab is closed at once: one that no page opened (Ctrl+N, Ctrl+Shift+N, Ctrl+T), from whichever
   window is in front, the site's second window included; only the windows a site opens itself stay, within the rule
-  above (owner, 11 December 2026: "block it"). An address the Desk asks for from outside loads in the first window.
+  above (owner, 11 December 2026: "block it"). A site the Desk asks for from outside opens as its tab (P257; until
+  P257 it loaded in the first window).
 - Our own extensions (the Web browser's window rules, the kiosk's consent prompt and the Desk's token) load from the
   image's folders; no extension comes from outside the image (`BlockExternalExtensions`), and the Web Store and the
   extensions page are behind the URL filter. There is no "block every extension" entry, because Chromium then refuses
@@ -1076,7 +1091,9 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 | `rootfs/usr/share/thinclient/consent-extension/background.js` | A keyboard window (Ctrl+N) beside the Desk is closed whatever the Desk window's type |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` | A support request brings the Desk to the front first, so the consent prompt is seen |
 | `rootfs/etc/systemd/system/thinclient-web.service`, `rootfs/usr/local/bin/thinclient-web-browser` | The sandbox (user `tcweb`, its own policy folder, only the session's folders, no home, no printers, no settings) |
-| `rootfs/usr/share/thinclient/web-extension/` | One window, one second window to an allowed address, blocked pages go back |
+| `rootfs/usr/share/thinclient/web-extension/` (`background.js`, `tabs.html`, `tabs.js`, `tabs.css`) | P257: the tab strip (the Web browser's first window: Sites and one tab per open site, its title `tcweb-tabs ACTIVE HEIGHT OPEN` for tcwindow); one app window per open site, one second window to an allowed address per site, any other window closed, blocked pages go back; closing the strip ends the Web browser |
+| `rootfs/usr/local/lib/thinclient/tcwindow.py` (P257: `activate`, `expect`, `is_open`, `reset_tabs`, `on_open`, `STRIP_APP`, `STRIP_TITLE`, `STRIP_MIN` 24 and `STRIP_MAX` 200 screen pixels) | The strip under the Desk bar (its row high while a site is in front), the site in front under the row, the other sites in the scratchpad; the strip believed only from its own window (its app id); a new site window belongs to the site just opened, or to the site with the same app id, or to the site in front |
+| `rootfs/usr/local/sbin/thinclient-web-ctl` (P257: `open_site`, `open_from_strip`), `rootfs/usr/local/bin/thinclient-web-browser` | The Web browser starts on the strip (`#open=SITE` for the Desk's site); a site's window is `chromium --app=<its address>`; an open site comes to the front instead of opening again |
 | `rootfs/usr/share/thinclient/consent-extension/` (`web-token.js`), `thinclient-consent-host` | The token to the Desk's page only |
 | `templates/thinclient-browser.template`, `thinclient-kiosk.service` (`kiosk-start`) | The Desk's start address with `thinclient=1`; the wipe at every kiosk start |
 
@@ -1096,6 +1113,8 @@ Settings (in the signed file; who changes them: the operator, with the owner's a
 3. `web.sites` in the private profile, `thinclient.py check`, sign and publish (SOP).
 4. On one thin client: the "Web" button, each tile, a blocked page, a download saved to Drive, a file from Drive in an
    upload dialog, another app and "Web" again (the page kept), sign-out with an unsaved download.
+5. P257: three sites open as tabs, switched with the tabs (a typed text stays), one closed with its × and opened again
+   from the Desk's menu, sign-out (every tab gone).
 
 **Tried in the virtual PC for P231 (12 December 2026):** see the pull request and the private release record.
 

@@ -983,7 +983,7 @@ function world(store, tabs, types) {
   tabs.forEach((t) => add(t, (types || {})[t.windowId]));
   const open = (t, type) => { add(t, type); chrome.tabs.onCreated.fire(Object.assign({}, t, {pendingUrl: t.url})); };
   const say = (msg) => new Promise((r) => chrome.runtime.onMessage.fire(msg, {id: 'x'}, r));
-  const ctx = {chrome, fetch: async () => ({json: async () => SITES}), URL, setImmediate, Date, Map, Set, Promise, JSON};
+  const ctx = {chrome, fetch: async () => ({json: async () => SITES}), URL, setImmediate, setTimeout, Date, Map, Set, Promise, JSON};
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
   return {chrome, T, W, removed, closedWins, open, store, say};

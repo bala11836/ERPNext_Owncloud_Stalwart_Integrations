@@ -56,14 +56,23 @@ function save() { chrome.storage.session.set({st}); }
 const ready = loaded.then(() => new Promise((resolve) => {
   chrome.storage.session.get(['st'], (got) => {
     if (got && got.st) st = Object.assign(st, got.st);
-    if (st.strip) { resolve(); return; }
     chrome.tabs.query({}, (tabs) => {
       const strip = (tabs || []).find((t) => (t.url || t.pendingUrl || '').startsWith(stripUrl()));
       if (strip && !st.strip) { st.strip = {win: strip.windowId, tab: strip.id}; save(); }
+      // The Web browser opens the strip before this extension is loaded, and Chromium refuses the page then
+      // (ERR_BLOCKED_BY_CLIENT; Chromium 156 in the virtual PC, 15 December 2026): loaded once more from here.
+      if (strip && !/^tcweb-tabs /.test(strip.title || '')) reloadStrip(strip);
       resolve();
     });
   });
 }));
+
+let stripLoads = 0;
+function reloadStrip(tab) {
+  if (stripLoads >= 5) return;      // at most five times per start of this worker
+  stripLoads += 1;
+  chrome.tabs.update(tab.id, {url: tab.url || tab.pendingUrl || stripUrl()}, () => void chrome.runtime.lastError);
+}
 
 function closeTab(id) {
   waiting.delete(id);
@@ -223,7 +232,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 // any other window closes. At most three times a minute, so a site that keeps leading to a refused page never loops.
 const backs = new Map();
 chrome.webNavigation.onErrorOccurred.addListener((e) => ready.then(() => {
-  if (e.frameId !== 0 || e.error !== 'net::ERR_BLOCKED_BY_ADMINISTRATOR') return;
+  if (e.frameId !== 0) return;
+  if (st.strip && e.tabId === st.strip.tab) {     // the strip is never closed here; refused at the start: again
+    if (e.error === 'net::ERR_BLOCKED_BY_CLIENT') setTimeout(() => reloadStrip({id: e.tabId, url: e.url}), 300);
+    return;
+  }
+  if (e.error !== 'net::ERR_BLOCKED_BY_ADMINISTRATOR') return;
   const entry = st.tabs.find((t) => t.tab === e.tabId);
   if (!entry) { closeTab(e.tabId); return; }
   const now = Date.now();

@@ -753,6 +753,11 @@ class Calls(unittest.TestCase):
     YEAR = ('2027-01-01', '2027-12-31')
 
     def ledger(self, allocation, leaves, employee='EMP-1', leave_type='Casual Leave', kind='Leave Allocation', **more):
+        # Its dates: those of its allocation as stored (a Leave Adjustment's through its leave_allocation), else the year.
+        link = allocation if kind == 'Leave Allocation' else (self.site.find('Leave Adjustment', allocation) or {}).get('leave_allocation')
+        stored = self.site.find('Leave Allocation', link) or {} if link else {}
+        more.setdefault('from_date', stored.get('from_date') or self.YEAR[0])
+        more.setdefault('to_date', stored.get('to_date') or self.YEAR[1])
         return self.site.new(dict(doctype='Leave Ledger Entry', transaction_type=kind, transaction_name=allocation,
                                   leaves=leaves, docstatus=1, employee=employee, leave_type=leave_type, **more))
 
@@ -1025,18 +1030,33 @@ class Calls(unittest.TestCase):
         self.w.keep_second_mark(doc)
 
     def test_q5_short_periods_one_after_another_are_added_up(self):
-        # Sixth Opus recheck of #383, 3: a rolling 12 months ending at the allocation's last day, never its own dates.
-        # Monthly 30 with a limit of 30: from the second month on; a yearly one does not pick up last year's.
+        # Sixth and seventh Opus rechecks of #383, 3 and 1: every 12 months that touch the allocation, never its own
+        # dates. Monthly 30 with a limit of 30: from the second month on; a yearly one does not pick up last year's.
         self.settings['leave_allocation_second_approver_days'] = 30
         self.submit(self.allocation('LAL-JAN', 30, period=('2027-01-01', '2027-01-31')), 30.0)
         feb = self.allocation('LAL-FEB', 30, period=('2027-02-01', '2027-02-28'))
         self.assertEqual(self.refused(self.w.second_approver_only, feb), 'raised_by_you')
-        self.assertEqual(self.w.window('2027-02-01', '2027-02-28'), ('2026-03-01', '2027-02-28'))
+        self.assertEqual(self.w.window('2027-02-01', '2027-02-28'), ('2026-03-01', '2028-01-31'))
         self.assertEqual(self.w.window('2028-01-01', '2028-12-31'), ('2028-01-01', '2028-12-31'))
         self.assertEqual(self.w.window('2026-07-01', '2028-06-30'), ('2026-07-01', '2028-06-30'))  # longer: all of it
-        self.assertEqual(self.w.window('2028-02-29', '2028-02-29'), ('2027-03-01', '2028-02-29'))
+        self.assertEqual(self.w.window('2028-02-29', '2028-02-29'), ('2027-03-01', '2029-02-28'))
         self.assertEqual(self.w.counted('EMP-1', '2028-01-01', '2028-12-31'), 0.0)  # next leave year: a fresh count
         self.w.second_approver_only(self.allocation('LAL-2028', 30, period=('2028-01-01', '2028-12-31')))
+
+    def test_q5_monthly_allocations_made_latest_first_add_up(self):
+        # Seventh Opus recheck of #383, 1: December first, then November: the second needs the second approver.
+        self.settings['leave_allocation_second_approver_days'] = 30
+        self.submit(self.allocation('LAL-DEC', 30, period=('2027-12-01', '2027-12-31')), 30.0)
+        nov = self.allocation('LAL-NOV', 30, period=('2027-11-01', '2027-11-30'))
+        self.assertEqual(self.refused(self.w.second_approver_only, nov), 'raised_by_you')
+
+    def test_q5_an_allocation_without_dates_is_left_to_frappe(self):
+        # Seventh Opus recheck of #383, 3: no date, no count: Frappe reports the missing field in its own words.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.assertEqual((self.w.counted('EMP-1', None, '2027-12-31'), self.w.counted('EMP-1', '2027-01-01', '')), (0.0, 0.0))
+        doc = self.allocation('LAL-ND', 50, period=('', '2027-12-31'))
+        self.assertFalse(self.w.over(doc))
+        self.w.second_approver_only(doc)
 
     def assignment(self, name='LPA-1', owner='hr@x'):
         self.site.put(doctype='Leave Policy Detail', name=f'{name}-D1', parent='POL-1', parenttype='Leave Policy', annual_allocation=12.0)
@@ -1120,15 +1140,18 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.w.counted('EMP-1', *self.YEAR), 8.0)
 
     def test_q5_an_approved_assignments_earned_leave_retry_passes(self):
-        # Sixth Opus recheck of #383, 2: Frappe HR's retry_failed_allocations, only up to the failed rows not allocated,
-        # only for an earned-leave kind of a submitted assignment; the failed rows are counted.
+        # Sixth and seventh Opus rechecks of #383, 2: only Frappe HR's retry_failed_allocations request, only for an
+        # earned-leave kind of a submitted assignment, and never above the amount its schedule rows approved.
         self.settings['leave_allocation_second_approver_days'] = 10
-        self.earned(given=10.0, schedule=[(2.5, 1, True), (2.5, 1, False), (2.5, 0)])
+        self.earned(given=10.0, schedule=[(10.0, 1, False), (2.5, 1, True), (2.5, 0)])  # 15 approved; 10 given
         self.assertEqual(self.w.counted('EMP-1', *self.YEAR), 15.0)  # 10 given + 2.5 failed + 2.5 to come
-        self.w.ledger_rule(self.ledger('LAL-EL', 2.5, leave_type='Earned Leave'))  # the failed row's retry
+        retry = self.ledger('LAL-EL', 2.5, leave_type='Earned Leave')
+        self.assertEqual(self.refused(self.w.ledger_rule, retry), 'not_allowed')  # not the retry request
+        self.site.frappe.form_dict = {'cmd': 'run_doc_method', 'method': 'retry_failed_allocations', 'docs': '{}'}
+        self.w.ledger_rule(retry)  # 10 + 2.5 + 2.5 to come = 15: the failed row's retry
         self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-EL', 3.0, leave_type='Earned Leave')), 'not_allowed')
         self.site.docs[('Leave Policy Assignment', 'LPA-1')]['docstatus'] = 0  # not submitted: no pass
-        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-EL', 2.5, leave_type='Earned Leave')), 'not_allowed')
+        self.assertEqual(self.refused(self.w.ledger_rule, retry), 'not_allowed')
         # An ordinary kind from a submitted assignment: a top-up has no allowance.
         self.site.docs[('Leave Policy Assignment', 'LPA-1')]['docstatus'] = 1
         self.allocation('LAL-CAS', 12, leave_policy='POL-E', leave_policy_assignment='LPA-1')
@@ -1138,6 +1161,14 @@ class Calls(unittest.TestCase):
         with self.assertRaises(Refused) as refused:
             self.w.ledger_rule(self.ledger('LAL-CAS', 1.0))
         self.assertIn('Cancel the assignment and make a new one.', str(refused.exception))
+
+    def test_q5_a_failed_row_is_never_given_twice(self):
+        # Seventh Opus recheck of #383, 2: "Allocate leaves" gives the failed Yearly row's 30, then the retry: refused.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.earned(given=0.0, schedule=[(30.0, 1, True)])
+        self.given('LAL-EL', 30.0)  # "Allocate leaves" for 30 (passed as setup work, say)
+        self.site.frappe.form_dict = {'cmd': 'run_doc_method', 'method': 'retry_failed_allocations', 'docs': '{}'}
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-EL', 30.0, leave_type='Earned Leave')), 'not_allowed')
 
     def test_q5_the_entry_matches_its_allocation(self):
         # Sixth Opus recheck of #383, 1: before any pass, the entry's employee and kind are its allocation's own.
@@ -1152,6 +1183,8 @@ class Calls(unittest.TestCase):
         self.w.comp_off_starts(request)  # a comp-off of the forged employee: no pass either
         self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-F', 1.0, employee='EMP-OWN')), 'not_allowed')
         self.w.comp_off_done(request)
+        for dates in (dict(from_date='2026-12-31'), dict(to_date='2028-01-01')):  # outside its allocation's dates
+            self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-F', 1.0, **dates)), 'not_allowed', dates)
         self.site.locks.clear()
         self.w.ledger_rule(self.ledger('LAL-F', 2.0))  # its own employee and kind
         self.assertEqual(self.site.locks, ['EMP-1'])  # the allocation's employee, as stored

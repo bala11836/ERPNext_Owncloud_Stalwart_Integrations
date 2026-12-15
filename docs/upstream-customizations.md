@@ -1296,8 +1296,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `is_allocated`) and the Leave
   Type's `is_earned_leave` (earned leave still to come); the allocation's `leave_policy_assignment`, `leave_policy` and
   `earned_leave_schedule` (`assignment_links` on Leave Allocation `before_insert` and `validate`; tried on the test
-  ERPNext); `assignment_draft` on Leave Policy Assignment `validate`; HRMS's `retry_failed_allocations` (passes up to the
-  failed rows not allocated); a document method call (`run_doc_method` with `docs`) builds the allocation from the
+  ERPNext); `assignment_draft` on Leave Policy Assignment `validate`; HRMS's `retry_failed_allocations` (recognised by the
+  form's `run_doc_method` request with `method` `retry_failed_allocations`; passes while given + entry + rows not
+  attempted stay within all the schedule rows); a document method call (`run_doc_method` with `docs`) builds the allocation from the
   browser's copy, so `ledger_rule` compares the entry's `employee` and `leave_type` with the stored allocation (tried
   on the test ERPNext with `allocate_leaves_manually`); the Leave Control Panel's `allocate_leave` request (`dt` / `docs`) for its own
   sentence; every positive entry counts, whatever its type; the employee's row is locked

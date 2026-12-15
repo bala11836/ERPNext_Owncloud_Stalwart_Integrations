@@ -84,7 +84,14 @@ discussion that led to a decision is not repeated here.
   unused days Frappe HR would carry forward (its `get_carry_forwarded_leaves`). An amended allocation that came from
   an assignment, or a top-up of one, is refused with "This allocation came from a leave policy assignment. Cancel the
   assignment and make a new one." For the owner: allocations linked to an assignment while the setting was 0 keep
-  being trusted as they are (their earned leave and retries follow the rules above from now on). A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  being trusted as they are (their earned leave and retries follow the rules above from now on). After the seventh
+  Opus recheck: the window is every 12 months that touch the allocation (from the earlier of its first day and its
+  last day less a year plus a day, to the later of its last day and its first day plus a year less a day), so
+  monthly allocations add up in whatever order they are made, and a yearly one starting on its leave year's first
+  day still gets a fresh count. The retry allowance holds only for Frappe HR's "Retry failed allocations" request
+  and only while what was given, the entry and the rows still to come stay within all the schedule rows (the amount
+  approved at the assignment), so a failed row is never given twice. An entry dated outside its allocation's dates
+  is refused like one with another employee. No date, no count: Frappe reports the missing date itself. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

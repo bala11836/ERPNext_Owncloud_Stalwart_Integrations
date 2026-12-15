@@ -69,6 +69,7 @@ private companion.
 | B13 | Enrolling a company's thin clients: the enrolment code and sheet, a Universal Client's first start (P235) | admin, IT or the person at the PC | once per company; every new PC | designed | [thin-client enrolment](thin-client-enrolment.md) (draft) | yes |
 | B14 | Personal on thin clients: a site off or on, restricted hours and short sessions, taking the role from a person, a misuse report (P236) | admin, owner decides | weak connection; owner decides; a misuse report | designed | [Personal on thin clients](thin-client-personal.md) | yes |
 | B15 | Approving a waiting thin client: the person at the PC phones the admin and reads the code; the admin finds it on the page "Thin clients waiting", types its last six characters and approves; refusing an entry nobody expected and checking for a lost stick; the typed-code command as the fallback; installing the approval service and rotating its secret and key (P234) | person at the PC, admin, operator | a new or moved PC, 30 days passed | designed | [approving a thin client](thin-client-approval.md) | yes |
+| B16 | Sign a phone app release with the owner's key: making the key once, building the release from `main`, signing on the owner's computer, the yearly backup check (P228) | owner | once; each release; yearly | designed | [app signing](app-signing.md) | yes |
 
 ### C. Attendance and HR
 

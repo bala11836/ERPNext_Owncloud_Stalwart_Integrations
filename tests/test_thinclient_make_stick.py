@@ -503,7 +503,7 @@ class TheAgreedScreens(unittest.TestCase):
         self.new = dict(disk('/dev/sdb'), vendor='SanDisk', model='Cruzer', serial='NEW1')
         self.src = {'kind': 'stick', 'slot': 'A', 'dir': '/run/live/medium', 'disk': '/dev/sda', 'data': '/dev/sda4'}
         self.info = {'version': 'v9', 'install_mb': 512, 'boot': {}, 'verified': True}
-        self.notes, self.out, self.written = [], [], []
+        self.notes, self.out, self.written, self.ran = [], [], [], []
 
     def screens(self, answers, devices, write=None, check=None):
         answers = list(answers)
@@ -528,6 +528,7 @@ class TheAgreedScreens(unittest.TestCase):
                 mock.patch.object(self.mod, 'check_source', check or (lambda src: self.info)), \
                 mock.patch.object(self.mod, 'start_code', return_value=b'x'), \
                 mock.patch.object(self.mod, 'write_stick', write_stick), \
+                mock.patch.object(self.mod, 'run', lambda command, check=True: self.ran.append(command)), \
                 mock.patch.object(self.mod, 'note', lambda src, text: self.notes.append(text)):
             return self.mod.make(self.src, {'/dev/sda'}, started, {'/dev/sda'}, True)
 
@@ -547,7 +548,8 @@ class TheAgreedScreens(unittest.TestCase):
 
     def test_one_stick_found_written_after_yes_and_done_in_two_lines(self):
         everything = [self.started_stick, self.own, self.floppy, self.new]
-        self.assertEqual(self.screens(['', 'YES', ''], [everything]), 0)
+        new_out = [self.started_stick, self.own, self.floppy]
+        self.assertEqual(self.screens(['', 'YES', ''], [everything, everything, new_out]), 0)
         self.assertEqual(self.written, ['/dev/sdb'])
         shown = self.shown()
         for name in ('start', 'one', 'writing', 'done'):
@@ -557,6 +559,19 @@ class TheAgreedScreens(unittest.TestCase):
         self.assertTrue(shown.rstrip().endswith(self.AGREED['done']), 'Done is the last text')
         self.assertIn('/dev/sdb', self.notes[-1], 'the device goes to the support report')
         self.assertIn('NEW1', self.notes[-1])
+        self.assertEqual(self.ran, [], 'nothing wiped after a stick that was made')
+
+    def test_done_waits_until_the_new_stick_is_out(self):
+        """16 December 2026, virtual PC: the new stick left in at the restart, the PC found two sticks with the same
+        partition names, started from a mix of the two and wrote its boot state on the new one. Enter with the new
+        stick still in shows the same Done screen again; the PC restarts once it is out."""
+        everything = [self.started_stick, self.new]
+        self.assertEqual(self.screens(['', 'YES', '', '', ''], [everything, everything, everything, everything,
+                                                                [self.started_stick]]), 0)
+        shown = self.shown()
+        self.assertEqual(shown.count(self.AGREED['done']), 3, 'Done again for each Enter while the stick is in')
+        self.assertTrue(shown.rstrip().endswith(self.AGREED['done']))
+        self.assertEqual([t for k, t in self.out if k == 'ask'][-1].strip(), 'Enter: restart')
 
     def test_only_the_started_from_stick_and_own_disks_in_means_no_stick_found(self):
         self.assertEqual(self.screens(['', '', 'q', 'q'], [[self.started_stick, self.own, self.floppy]]), 1)
@@ -576,7 +591,8 @@ class TheAgreedScreens(unittest.TestCase):
 
     def test_several_found_by_number_then_confirmed(self):
         other = dict(disk('/dev/sdc', size=32 * GB), vendor='Kingston', model='DT', serial='NEW2')
-        self.assertEqual(self.screens(['', '2', 'YES', ''], [[self.started_stick, self.new, other]]), 0)
+        both = [self.started_stick, self.new, other]
+        self.assertEqual(self.screens(['', '2', 'YES', ''], [both, both, [self.started_stick, self.new]]), 0)
         shown = self.shown()
         self.assertIn(self.AGREED['several'], shown)
         self.assertIn('1. SanDisk Cruzer, 16 GB', shown)
@@ -599,6 +615,18 @@ class TheAgreedScreens(unittest.TestCase):
         self.assertNotIn('Traceback', shown)
         self.assertIn('Input/output error', self.notes[-1])
         self.assertIn('/dev/sdb', self.notes[-1])
+        # the unfinished stick, still in, loses what was written (no second set of TC_* names at the next start)
+        self.assertIn(['wipefs', '-a', '/dev/sdb'], self.ran)
+        self.assertIn(['sgdisk', '--zap-all', '/dev/sdb'], self.ran)
+        self.assertFalse([c for c in self.ran if '/dev/sda' in ' '.join(c)], 'never the started-from stick')
+
+    def test_a_failed_stick_that_was_pulled_is_not_looked_for(self):
+        def broken():
+            raise OSError(5, 'Input/output error')
+        self.screens(['', 'YES', '', 'q'], [[self.started_stick, self.new], [self.started_stick, self.new],
+                                             [self.started_stick]], write=broken)
+        self.assertIn(self.AGREED['failed'], self.shown())
+        self.assertEqual(self.ran, [])
 
     def test_any_error_ends_on_failed_even_one_never_expected(self):
         def broken():
@@ -621,6 +649,7 @@ class TheAgreedScreens(unittest.TestCase):
                                              [self.started_stick]])
         self.assertEqual(self.written, [])
         self.assertIn(self.AGREED['failed'], self.shown())
+        self.assertEqual(self.ran, [], 'a stick swapped in is never wiped')
 
     def test_writing_fails_when_the_started_from_stick_was_taken_out(self):
         folder = Path(tempfile.mkdtemp())

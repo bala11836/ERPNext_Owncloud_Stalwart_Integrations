@@ -25,6 +25,11 @@ discussion that led to a decision is not repeated here.
   "8 GB". Before writing, the chosen stick is looked up again and the started-from stick must still be there. The
   kernel restart writes bytes with `os.open`/`os.write`, needing no codec, and skips a key that fails. "Erase this PC"
   (which uses the same writer) still shows its progress lines.
+- **Added 16 December 2026 (virtual-PC test of the update):** Enter on "Done" restarts the PC only once the new stick is
+  out; with it still in, the same Done screen shows again. A stick whose write failed and is still in is wiped again
+  (signatures and partition table). **Why:** the new stick left in at the restart carries the same partition names as
+  the stick the PC runs from (TC_EFI, TC_A, TC_B...): the PC started the kernel of one with the system of the other and
+  wrote its boot state on the new stick. The texts are unchanged.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick`, `thinclient-install`
   (`kernel_restart`, the `makestick` branch); [thin clients](guides/thin-clients.md); SOP
   [thin-client image](sop/thin-client-image.md) ("Make a new stick"); tests `tests/test_thinclient_make_stick.py`

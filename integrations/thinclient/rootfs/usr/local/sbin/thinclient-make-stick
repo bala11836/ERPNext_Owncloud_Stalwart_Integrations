@@ -685,6 +685,26 @@ def still_there(dev, sources, started, at_start, need, stick_start):
     return again
 
 
+def same_stick(dev):
+    """The stick DEV as it is now, if it is still plugged in (the same path, size and serial); else None."""
+    return next((d for d in block_devices() if d.get('path') == dev.get('path') and d.get('size') == dev.get('size')
+                 and (d.get('serial') or '') == (dev.get('serial') or '')), None)
+
+
+def clear_unfinished(dev, sources, started):
+    """After a failed write, a stick that is still in loses what was written on it (its partition names are the same
+    as this thin client's: TC_EFI, TC_A...; left in at a restart, the PC could start from a mix of the two sticks and
+    write its boot state on the wrong one, 16 December 2026). Best effort; never the started-from stick."""
+    with contextlib.suppress(Exception):
+        again = same_stick(dev)
+        if again is None or again.get('path') in sources or again.get('path') in started:
+            return
+        for child in again.get('children') or []:
+            run(['wipefs', '-a', child['path']], check=False)
+        run(['wipefs', '-a', again['path']], check=False)
+        run(['sgdisk', '--zap-all', again['path']], check=False)
+
+
 def make(src, sources, started, at_start, stick_start):
     """The screens, from Start to Done. 0: a new stick was made; 1: the person went back (Q) with nothing changed."""
     info = None
@@ -734,12 +754,18 @@ def make(src, sources, started, at_start, stick_start):
             except Exception as exc:   # noqa: BLE001 - any failure ends on "Failed" (P264), the reason in the report
                 note(src, f'version {info["version"]} -> {target}: failed at "{(STEPS or ["the start"])[-1]}": '
                           f'{type(exc).__name__}: {exc}')
+                clear_unfinished(chosen, sources, started)
                 show('failed')
                 state = 'start'
                 continue
             note(src, f'version {info["version"]} -> {target}: written; image check on it: {line}'
                       + ('' if code else '; no BIOS start code: UEFI PCs only'))
             show('done')
+            # the restart waits until the new stick is out: with it still in, the PC would find two sticks with the
+            # same partition names and could start from a mix of the two, writing its boot state on the new one
+            # (virtual-PC test, 16 December 2026). Enter with it still in shows the same Done screen again.
+            while same_stick(dev) is not None:
+                show('done')
             return 0
 
 

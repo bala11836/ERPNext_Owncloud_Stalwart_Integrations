@@ -10289,3 +10289,75 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`sd_in_use`, `sd_sync`); tests
   `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
   value"). AI-assisted by Claude Code.
+
+### Desk: the Web button is there at sign-in, not only after a click (P263, 15 December 2026)
+
+- **Why:** on thin clients the Web (globe) button was missing after sign-in and appeared only after clicking some
+  icons (owner, 15 December 2026, with photos). Cause found in the Desk page: the first question to the thin client
+  ("is the Web app available?", `/web/status`) went out before the thin client's browser extension had handed the
+  page its token; the thin client's helper refuses a call without it, the button stayed hidden, and the next question
+  came only 30 seconds later or when the Desk window got the focus back (a click on the bar after an app had it).
+- **Decision (built here):** the first question waits for the token (at most five seconds, as the session ticket's
+  call already did); the token's arrival asks at once; until the first answer the Desk asks every five seconds for a
+  minute, then every 30 seconds as before. The bar's arrows are worked out again whenever a button in it appears or
+  disappears, so a button that appears past the right edge of a full bar gets its arrow.
+- **Alternatives set aside:** drawing the button always and hiding it on a refusal (a button that may vanish under
+  the person's finger, and shown on thin clients without the Web app); asking the helper without the token (the
+  helper's rule, P219).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P219": `tokenReady`, `tick`; the strip's
+  `edges`); tests `tests/test_desk_web_app.py` (`WebButtonAtSignIn`); guide `docs/guides/desk-portal.md` ("The Web
+  app on thin clients"). AI-assisted by Claude Code.
+
+### Drive: spaces open in table view (P267, 15 December 2026)
+
+- **Why:** owner, 15 December 2026, with a photo from a thin client: "need the spaces to start in table view in
+  default. this setting sticks in normal PC but thinclient defaults to tile. chnge this to table". A thin client
+  starts every session with a clean browser, so Drive's remembered view is gone and it falls back to tiles.
+- **Decision (built here):** inside the Desk, Drive's spaces page is switched to the table whenever the person has
+  not chosen a view since signing in. A person who presses the tiles button keeps tiles until sign-out: the choice is
+  kept in the browser tab with the sign-in's sign-out mark, so the next sign-in starts with the table again. A narrow
+  screen always shows the table (P111) and gives the person's choice back when it is wide again. The view buttons are
+  found by Drive's own classes and their pressed state (labels only as a fallback). No setting: the owner chose the
+  default.
+- **Alternatives set aside:** writing Drive's own stored view before it starts (Drive reads it before our script
+  runs, and its storage name follows its route names); keeping the person's choice across sign-outs (a thin client
+  forgets it anyway, and the owner asked for table at each start).
+- **Where:** `integrations/drive/workspace.js` ("Spaces open in Drive's table view", `viewChosen`); test
+  `tests/test_desk_top_bar.py`; register DRIVE entry ("The owner's look, 29 November 2026"); guide
+  `docs/guides/drive-and-work-photos.md`. AI-assisted by Claude Code.
+
+### Desk: the chat address is taken with or without its last slash (15 December 2026)
+
+- **Why:** the Desk showed Chat only when `cloud_chat_web_url` was exactly `https://<host>/`; the same address
+  without the slash at the end hid the application without any message (discussed with the owner,
+  15 December 2026).
+- **Decision (built here):** `chat_address()` in the Desk page's code takes `https://` and a host name, with or
+  without the slash, in any letter case and with spaces around, and gives the address with the slash; anything else
+  (another scheme, a path, a port) still gives no entry.
+- **Where:** `erpnext_drive_integrations/www/place_holder.py` (`chat_address`); test `tests/test_chat_stack.py`;
+  guide `docs/guides/chat.md` (set-up step 7, settings). AI-assisted by Claude Code.
+
+### The ERP's mail check sees mail that silently stops, and reports to the alert inbox (P261, 15 December 2026)
+
+- **Why:** production lost its outgoing mail for about a month without anyone noticing: a release dropped the ERP
+  containers' route to the mail server. The hourly check only told the System Managers' bell, and did not look at
+  two other ways mail stops: sending suspended or muted, and mail that stays queued.
+- **Decision (built here):**
+  - The hourly check (production only) also reports sending suspended (Frappe's `suspend_email_queue`) or muted
+    (`mute_emails`), and mail still "Not Sent" after `stuck_after_minutes` (mail waiting for a later send time does
+    not count).
+  - It keeps one critical alert `erp-mail:outgoing` in the admin alert inbox, open while anything is wrong and
+    resolved when mail works again, besides the bell. A broken inbox never stops the bell.
+  - Two settings on the new screen **Mail Check Settings** (System Manager, changes tracked): `stuck_after_minutes`
+    60 (15 to 1440: an hour is the owner's "after an hour"; under 15 minutes ordinary queue delays would alert) and
+    `bell_repeat_hours` 6 (1 to 24; the earlier fixed six hours). Refusals `mail_check_setting_out_of_range`,
+    `mail_check_setting_not_a_number`.
+  - **After every ERP release** `tools/check_erp_mail.py` runs the sender check (`release_checks.outgoing_mail`: TLS
+    session and NOOP, no message) in every role that sends mail; one failing or missing role fails the step.
+- **Alternatives set aside:** a test message to a mailbox (a real send every hour, and a mailbox to watch); checking
+  only the backend container (the workers send the queued mail; a route can be missing in one role only).
+- **Where:** `erpnext_drive_integrations/onboarding/monitor.py`, `onboarding/doctype/mail_check_settings/`,
+  `operations/release_checks.py`, `tools/check_erp_mail.py`; tests `tests/onboarding/test_monitor.py`,
+  `tests/test_check_erp_mail.py`; register FRAPPE-21; SOP `docs/sop/production-release.md` (step 8); guides
+  `docs/guides/operations-monitoring-and-alerts.md`, `docs/guides/operations-release-and-promotion.md`; module README.
+  AI-assisted by Claude Code.

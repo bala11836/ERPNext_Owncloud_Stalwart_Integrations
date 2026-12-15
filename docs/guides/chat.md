@@ -42,7 +42,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 6. **ERP side** (site config, private): `chat_rooms` with `url` (Synapse inside the private network),
    `server_name` and `token` (the stack's bot token). Optionally `chat_spaces`, the company's list of spaces and
    rooms. Run `bench migrate`.
-7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address, so a "Chat" entry opens it.
+7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address (`https://<host>/`; the slash at the end
+   may be left out, the Desk adds it), so a "Chat" entry opens it.
 8. **Phone alerts (optional):** place Google's service-account key as `fcm-key.json` in the stack's root-only key
    folder and start with `COMPOSE_PROFILES=alerts`.
 9. **Backups:** both PostgreSQL databases and the volumes `synapse-data` and `mas-config`.
@@ -140,7 +141,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | `CI_CHAT_CONFIGURE_NETWORK_SUBNET` | `172.30.250.0/24` | deployment, where that range is taken |
 | `chat_rooms` (`url`, `server_name`, `token`) | none: the module does nothing without them | admin, site config |
 | `chat_spaces` | none | admin, site config (private list) |
-| `cloud_chat_web_url` | none: no Desk entry | admin, site config |
+| `cloud_chat_web_url` | none: no Desk entry; `https://` and a host name, with or without the `/` at the end (anything else: no entry) | admin, site config |
 | `cloud_features.chat_rooms` | on | admin |
 | Thread archive | 72 hours after the last message | the phone app |
 

@@ -114,6 +114,12 @@ tested.
   word; it is recorded as an incident the same day.** Owner, 1 December 2026 (decision "The owner's answers to the open points of the SOPs" (1 December 2026)); the same holds for the
   GitHub approval once P71 is built.
 
+- **Every ERP role must reach the outgoing mail server after a release** (P261; 15 December 2026, after a release
+  dropped the ERP containers' route to the mail server and production lost its mail for about a month). Right after
+  the migrate and restart, `tools/check_erp_mail.py` runs `release_checks.outgoing_mail()` (the noreply sender's own
+  TLS session and a NOOP; no message is sent) in each role that sends mail (backend, queue-short, queue-long,
+  scheduler); one failing or missing role fails the release step ([SOP](../sop/production-release.md), step 8).
+
 - **Proxy version** (P163): Coolify's proxy runs the Traefik pinned in `deployment/coolify-proxy.json` (3.8.0); a change
   is applied with `tools/coolify_proxy_image.py --restart` and verified with `--check`.
 
@@ -126,6 +132,7 @@ tested.
 | Drift states | each stack: clean, **behind**, **not on main**, **unknown**; each mount: equal, **behind**, **changed by hand**, not compared |
 | Outside work | `tools/check_foreign_commits.py`, `.github/our-authors.txt` |
 | Logs | `tools/archive_container_logs.py` |
+| Mail after a release | `tools/check_erp_mail.py --site SITE --suffix STACK` (exit 1: a role cannot reach the mail server or is missing), `erpnext_drive_integrations/operations/release_checks.py` (`outgoing_mail`); test `tests/test_check_erp_mail.py` |
 | Tests | `tests/test_promotion_plan.py`, `tests/test_drift_mounts.py`, `tests/test_foreign_commits.py` |
 
 **Settings:**

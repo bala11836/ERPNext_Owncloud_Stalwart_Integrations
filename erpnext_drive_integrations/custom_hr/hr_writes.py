@@ -938,8 +938,8 @@ def refresh_pending(doc, method=None):
 
 
 def recount_drafts(employee):
-    """The employee's drafts counted again (`refresh_pending`'s job, in the background): each under its own row's lock
-    with a fresh count, committed one by one, never holding the Employee row while writing to other drafts."""
+    """The employee's drafts counted again (`refresh_pending`'s job, in the background, one transaction that the job
+    commits): each under its own row's lock with a fresh count, never taking the Employee row."""
     if not (rule_limit() and migrated()):
         return
     for name in frappe.get_all(ALLOCATION, filters={'employee': employee, 'docstatus': 0}, pluck='name'):
@@ -949,7 +949,6 @@ def recount_drafts(employee):
             now = int(over(row))
             if now != int(row.get(PENDING) or 0):
                 frappe.db.set_value(ALLOCATION, name, PENDING, now, update_modified=False)
-        frappe.db.commit()  # a background job: each draft on its own
 
 
 def carry_second_mark(doc, method=None):

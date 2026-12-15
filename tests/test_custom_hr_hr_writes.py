@@ -1153,12 +1153,12 @@ class Calls(unittest.TestCase):
         submitted = self.site.new(dict(draft, docstatus=1))
         self.w.keep_second_mark(submitted)  # submitted: no lock, nothing counted
         self.assertEqual((order, submitted[self.w.PENDING]), ([], 0))
-        # The background recount: each draft under its own row's lock, committed one by one, never the Employee.
+        # The background recount: each draft under its own row's lock, one transaction, never the Employee.
         self.allocation('LAL-K2', 11)
         self.site.locks.clear()
         self.w.recount_drafts('EMP-1')
         self.assertEqual(order, [('allocation', 'LAL-K'), ('allocation', 'LAL-K2')])
-        self.assertEqual(self.site.locks, ['commit', 'commit'])
+        self.assertEqual(self.site.locks, [])  # no Employee lock, no commit of its own
         self.assertEqual(self.site.docs[('Leave Allocation', 'LAL-K2')][self.w.PENDING], 1)  # 11 over 10
 
     def test_q5_a_clash_reads_plainly_on_the_desk_and_stays_an_error_on_the_phone(self):

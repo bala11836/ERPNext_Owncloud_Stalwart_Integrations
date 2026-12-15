@@ -586,9 +586,6 @@ class Review(unittest.TestCase):
         jobs |= {('presence.py', name) for name in ('end_sessions_job', 'record_incident_job')}
         # P217 (S10): the live check of commit and rollback callbacks, `bench execute` on a test site, never a request.
         jobs |= {('signed_decision_integration_tests.py', 'run')}
-        # #383 (Q5): the background recount of an employee's leave drafts, queued with enqueue_after_commit=True from a
-        # Leave Ledger Entry hook, commits each draft on its own so it never holds the Employee row; never a request.
-        jobs |= {('hr_writes.py', 'recount_drafts')}
         import ast
         for path in files:
             if path.exists():

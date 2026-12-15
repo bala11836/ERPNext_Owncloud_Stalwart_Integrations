@@ -53,7 +53,20 @@ discussion that led to a decision is not repeated here.
   and of the maker against the approver's). Deployed before migrate, the phone refuses to give days rather than make
   an unmarked one, and the ledger refuses only entries above the setting (`second_approver_not_ready`); the app shows
   the waiting list (drafts counted above the setting, `custom_second_approver_pending`, counted again whenever days
-  are given and when one is decided) only to an HR Manager and never the rows they asked for. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  are given and when one is decided) only to an HR Manager and never the rows they asked for.
+  After the fourth Opus recheck: the total is counted over a fixed window, the active Leave Period that contains the
+  allocation's first day (else the Fiscal Year, else the calendar year), never the allocation's own dates, so monthly
+  allocations of 30 under a limit of 30 need the second approver from the second month on. While the setting is on,
+  nobody but a draft's owner changes its days, kind, period, employee or carry-forward (setup work exempt). A Leave
+  Policy Assignment is judged as a whole when it is submitted: every policy detail's annual allocation (an
+  earned-leave kind at its full annual amount) plus the counted days; above the setting it is saved by one HR manager
+  and submitted by another ("Save the assignment; another HR manager submits it."). The allocations Frappe HR makes
+  inside that submit then pass, and the scheduler's later earned-leave additions are exempt because their full annual
+  amount was approved at the assignment (the scheduler runs as Administrator, which is setup work). The Leave Control
+  Panel submits assignments (judged the same way) or makes allocations directly (judged by the allocation rule). For
+  the owner: a Compensatory Leave Request stays exempt because its days are capped by the holidays actually worked,
+  and the Administrator account stays exempt (installs, migrations, the scheduler), so it must not be shared with
+  people who do HR work. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

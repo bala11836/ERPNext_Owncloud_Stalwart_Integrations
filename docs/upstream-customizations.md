@@ -1286,8 +1286,15 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   days passes (HRMS writes a ledger entry for a submit, for `allocate_leaves_manually`, which itself saves with
   `db_set`, for an update after submit, and for a Leave Adjustment, `transaction_type` "Leave Adjustment" with its
   allocation in `leave_allocation`), and `refresh_pending` on its `after_insert` (the employee's drafts counted
-  again); every positive entry counts, whatever its type; the employee's row is locked (`SELECT ... FOR UPDATE`)
-  before counting; relying on the ledger entry's `transaction_type`,
+  again, deferred with `frappe.enqueue(..., enqueue_after_commit=True)` to `recount_drafts`); `assignment_rule` /
+  `assignment_done` on Leave Policy Assignment `before_submit` / `on_submit` (HRMS makes and submits the allocations,
+  with `leave_policy_assignment` set, inside the assignment's `on_submit`; the Leave Control Panel submits
+  assignments or makes allocations; the earned-leave scheduler `allocate_earned_leaves` adds entries with
+  `create_additional_leave_ledger_entry` as Administrator); the window from the Leave Period (`from_date`, `to_date`,
+  `is_active`) or ERPNext's Fiscal Year (`year_start_date`, `year_end_date`, `disabled`); the Leave Policy Detail's
+  `annual_allocation`; every positive entry counts, whatever its type; the employee's row is locked
+  (`SELECT ... FOR UPDATE`) before counting, before the allocation row; relying on the ledger entry's
+  `transaction_type`,
   `transaction_name`, `employee`, `leave_type`, `from_date`, `to_date`, `leaves` and `docstatus`, HRMS deleting a
   cancelled allocation's entries, the allocation's `new_leaves_allocated`, `unused_leaves`, `from_date`, `to_date`,
   and a draft allocation being deletable), registered in

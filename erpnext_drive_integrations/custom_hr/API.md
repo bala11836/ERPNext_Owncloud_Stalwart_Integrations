@@ -1312,7 +1312,13 @@ payroll (an allocation changes no paid day). Answers `name`, `docstatus`, `leave
 setting is above 0 is marked `custom_waits_second_approver` (read-only, copied into an amendment). The setting is
 compared with the employee's **counted total**: every positive Leave Ledger Entry of that employee, whatever its
 `transaction_type` (a Leave Allocation, a Leave Adjustment, anything else that gives days), of every kind of leave,
-whose period overlaps the allocation's `from_date`..`to_date` (carried-forward days too), plus the new days. The rule
+whose period overlaps a fixed window (the active Leave Period containing the allocation's first day, to the one
+containing its last; else the Fiscal Year, else the calendar year; never the allocation's own dates), carried-forward
+days too, plus the new days. A Leave Policy Assignment is judged when it is submitted: every policy detail's
+`annual_allocation` plus the counted days; above the setting it needs a second approver ("Save the assignment;
+another HR manager submits it.", `raised_by_you`), and the allocations made inside that submit pass. While the
+setting is on, nobody but a draft allocation's owner changes its days, kind, period, employee or carry-forward
+(`not_allowed`). The rule
 is applied everywhere, on the phone and on the Desk; the setting 0 turns it off. One whose total is above the setting
 is only inserted (`docstatus` 0, `pending_second` true, `custom_second_approver_pending` 1, counted again at every
 save of a draft, whenever days are given to the employee, and when it is decided), one within it is submitted at once.

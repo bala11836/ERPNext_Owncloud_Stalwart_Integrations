@@ -17,27 +17,48 @@ decide again, exactly as on the Desk. What these calls add:
 - **payroll done, fail closed** (money): a day a submitted Salary Slip covers is never marked, corrected, asked for or
   cancelled here (`payroll_done`) until the owner says otherwise;
 - **what was saved is what was asked**: a day Frappe HR saved with another status is refused (`status_changed`);
-- **safe fields only** on the Employee: CONTACT_FIELDS. Never bank, pay, salary, role, user, status or the mobile
-  number (`cell_number` and the personal mail match a phone sign-up to its employee; OWNER-AGENT).
+- **safe fields only** on the Employee: CONTACT_FIELDS. Never bank, pay, salary, role, user or status. The mobile
+  number and the personal mail (owner's answers Q3 and Q13 on #383, 15 December 2026): HR may change them; a mobile
+  another active Employee already has is refused (`mobile_taken`: one number, one person, compared by its last ten
+  digits as `work_from_home.same_human` does), and a changed mobile is no longer verified (the number check compares
+  the number on record, `phone_app.number_check.verified`), so the person verifies the new number at once;
+- **never the owner's records** (Q10): an employee who is one of the owners named in `custom_hr_owners` (by
+  `same_human`) is refused (`owner_record`);
+- **HR's attendance marking is the owner's switch** (Q4): `hr_attendance_on_phone`, no by default (`hr_attendance_off`);
+  Work From Home only on a day of an approved work-from-home request (P174, `wfh_not_approved`);
+- **leave balances** (Q5): `leave_allocate` makes and submits a Leave Allocation as HR; Frappe HR's own rules decide
+  (overlap, the leave type's limits);
+- **made offline** (Q8): a write the phone sent late (its fingerprint older than `decision_signature_seconds`) says
+  "made offline at <time>" in its Activity Log line and its answer (`made_offline_at`).
 
-The rules that need no Frappe (`leave_fields`, `day`, `status_of`, `reason_of`, `contact_changes`, `leave_step`) are
-tested on their own (tests/test_custom_hr_hr_writes.py).
+The rules that need no Frappe (`leave_fields`, `allocation_fields`, `day`, `status_of`, `reason_of`, `contact_changes`,
+`tail`, `leave_step`) are tested on their own (tests/test_custom_hr_hr_writes.py).
 """
+import re
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 import frappe
 
 LEAVE = 'Leave Application'
+ALLOCATION = 'Leave Allocation'
 ATTENDANCE = 'Attendance'
 EMPLOYEE = 'Employee'
 OPEN, CANCELLED = 'Open', 'Cancelled'
 REASON_MIN, REASON_MAX = 5, 1000
 DESCRIPTION_MAX = 2000
-# OWNER-AGENT: the statuses HR may mark for an office employee. On Leave comes only from an approved leave.
+# The statuses HR may mark for an office employee (owner's answer Q4 on #383): On Leave comes only from an approved
+# leave; Work From Home only on an approved work-from-home day (`wfh_approved`).
 STATUSES = ('Present', 'Absent', 'Half Day', 'Work From Home')
-# The Employee fields HR may change from the phone, with their longest value.
+WFH = 'Work From Home'
+# The Employee fields HR may change from the phone, with their longest value. The mobile and the personal mail: the
+# owner's answer Q3 on #383 (15 December 2026).
 CONTACT_FIELDS = {'person_to_be_contacted': 140, 'emergency_phone_number': 140, 'relation': 140,
-                  'current_address': 1000, 'permanent_address': 1000}
+                  'current_address': 1000, 'permanent_address': 1000, 'cell_number': 20, 'personal_email': 140}
+MOBILE, MAIL = 'cell_number', 'personal_email'
+# The owner-only switch for HR marking and correcting days from the phone (Q4), no by default.
+MARK_SWITCH = 'hr_attendance_on_phone'
+ALLOCATION_MAX_DAYS = 366
 ACTIVITY = 'hr-phone'
 
 
@@ -137,9 +158,43 @@ def contact_changes(values, current):
         value = value.strip()
         if len(value) > CONTACT_FIELDS[name]:
             raise Invalid(f'The field {name} is longer than {CONTACT_FIELDS[name]} characters.', 'too_long')
+        if name == MOBILE and value and not (re.fullmatch(r'[+0-9 ()-]+', value)
+                                             and 10 <= sum(ch.isdigit() for ch in value) <= 15):
+            raise Invalid('The mobile number needs 10 to 15 digits.', 'mobile_invalid')
+        if name == MAIL and value and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', value):
+            raise Invalid('The mail address cannot be used. Check it.', 'email_invalid')
         if value != (current.get(name) or '').strip():
             out[name] = value
     return out
+
+
+def tail(number):
+    """A mobile number's last ten digits, the rule `work_from_home._tail` matches people by; None under ten digits."""
+    digits = ''.join(ch for ch in str(number or '') if ch.isdigit())
+    return digits[-10:] if len(digits) >= 10 else None
+
+
+def allocation_fields(payload):
+    """The Leave Allocation fields HR sets (Q5): the kind of leave, the period (first and last day), the days given
+    (more than 0, at most ALLOCATION_MAX_DAYS, halves allowed). Frappe HR checks the rest (overlap, the kind's limit)."""
+    if not isinstance(payload, dict):
+        raise Invalid('The request cannot be read. Update the app.')
+    kind = payload.get('leave_type')
+    if not isinstance(kind, str) or not kind.strip():
+        raise Invalid('Choose the kind of leave.', 'leave_type_needed')
+    start, end = _date(payload.get('from_date'), 'from_date'), _date(payload.get('to_date'), 'to_date')
+    if not start or not end:
+        raise Invalid('Choose the first and the last day of the period.', 'leave_dates_needed')
+    if end < start:
+        raise Invalid('The last day is before the first day.', 'leave_dates_invalid')
+    given = payload.get('new_leaves_allocated')
+    try:
+        days = Decimal(str(given)) if not isinstance(given, bool) and given not in (None, '') else None
+    except InvalidOperation:
+        days = None
+    if days is None or not days.is_finite() or days <= 0 or days > ALLOCATION_MAX_DAYS or (days * 2) % 1:
+        raise Invalid(f'Give between half a day and {ALLOCATION_MAX_DAYS} days, in halves.', 'days_invalid')
+    return {'leave_type': kind.strip(), 'from_date': start, 'to_date': end, 'new_leaves_allocated': float(days)}
 
 
 def leave_step(docstatus, status):
@@ -221,7 +276,23 @@ def saved(write):
         stop(Invalid(str(error) or 'Frappe HR did not accept this.', 'refused'))
 
 
+def offline_at():
+    """Q8: when the phone made this write, if it was sent late (its fingerprint older than the signature window), else
+    None (`presence.made_offline_at`)."""
+    from erpnext_drive_integrations.custom_hr import presence
+    return presence.made_offline_at()
+
+
+def answered(values):
+    """A write's answer, with `made_offline_at` when the phone sent it late (Q8)."""
+    late = offline_at()
+    return dict(values, made_offline_at=late) if late else values
+
+
 def log(user, doctype, name, what, reason):
+    late = offline_at()
+    if late:
+        what = f'{what} (made offline at {late})'
     frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{ACTIVITY}: {what} {name}'[:140],
                     'content': f'{what} {doctype} {name} by {user}: {reason}'[:2000], 'operation': '',
                     'status': 'Success', 'user': user, 'reference_doctype': doctype,
@@ -231,15 +302,52 @@ def log(user, doctype, name, what, reason):
 def own(employee, user):
     """HR's own record under any account (`work_from_home.same_human`: the linked user, or a record matched by mail or
     mobile), so an unlinked or second record of HR's own is refused too."""
-    # OWNER-AGENT: should a mobile match alone count as one's own record?
+    # Owner's answer Q13 on #383: a mobile match alone counts; a mobile is one person's (`mobile_taken`).
     from erpnext_drive_integrations.custom_hr import work_from_home
     return bool(user and employee and work_from_home.same_human(user, employee))
+
+
+def owners_record(employee):
+    """Q10: the employee is one of the owners named in the site config `custom_hr_owners` (any of their accounts, by
+    `work_from_home.same_human`)."""
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    from erpnext_drive_integrations.custom_hr.access import OWNERS_KEY
+    owners = frappe.conf.get(OWNERS_KEY) or []
+    return bool(employee) and any(isinstance(entry, dict) and entry.get('user')
+                                  and work_from_home.same_human(entry['user'], employee)
+                                  for entry in (owners if isinstance(owners, (list, tuple)) else ()))
 
 
 def not_own(employee, user):
     if own(employee, user):
         stop(Invalid('This is your own record, or the record shares your mobile or mail. Another HR person can do this.',
                      'own_record'), frappe.PermissionError)
+    if owners_record(employee):
+        stop(Invalid('This is the owner\'s record. HR does not change it.', 'owner_record'), frappe.PermissionError)
+
+
+def mobile_taken(employee, number):
+    """Q13: another active Employee has this mobile (its last ten digits): one number belongs to one person."""
+    # ponytail: reads every active employee's mobile; a cell_number index (or a stored tail) when there are many thousands.
+    mine = tail(number)
+    return bool(mine) and any(tail(other.get(MOBILE)) == mine for other in frappe.get_all(
+        EMPLOYEE, filters={'status': 'Active', 'name': ['!=', employee]}, fields=['name', MOBILE]))
+
+
+def marking_on():
+    """Q4: the owner's switch for HR marking and correcting days from the phone (no by default)."""
+    from erpnext_drive_integrations.custom_hr import presence
+    if presence.setting(MARK_SWITCH) != 'yes':
+        stop(Invalid('Marking days on the phone is switched off by the owner. Use the Attendance screen on the computer.',
+                     'hr_attendance_off'), frappe.PermissionError)
+
+
+def wfh_approved(employee, day_, status):
+    """Q4: Work From Home only on a day of an approved work-from-home request (P174's records)."""
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    if status == WFH and not work_from_home.approved_day(employee, day_):
+        stop(Invalid('This day has no approved work-from-home request, so it cannot be marked Work From Home.',
+                     'wfh_not_approved'))
 
 
 PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip covers them), so they are not changed '
@@ -248,8 +356,8 @@ PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip 
 
 def payroll_done(employee, first, last=None):
     """A submitted Salary Slip of the employee covers a day from [first] to [last] (money: fail closed)."""
-    # OWNER-AGENT: may HR change days after payroll (and how is the pay put right)? Until the owner answers: refused.
-    # OWNER-AGENT: should a draft Salary Slip also block? Today only a submitted one does.
+    # Owner's answers Q9 and Q14 on #383: refused once a submitted slip covers the day (the pay is put right in the next
+    # payroll); a draft slip does not block.
     return bool(frappe.db.exists('Salary Slip', {'employee': employee, 'docstatus': 1,
                                                  'start_date': ['<=', str(last or first)], 'end_date': ['>=', str(first)]}))
 
@@ -281,7 +389,7 @@ def parsed(value):
 # document's `modified` the phone sent (`presence.decides` without a field: `stale_check` compares `modified`). A
 # create overwrites no document: it is named `protective` so its late resend passes; `request_log.once` answers a
 # repeat with the first answer, and Frappe HR's own rules (overlap, a day recorded already) decide again at the insert.
-# OWNER-AGENT: confirm a create may be resent late on this rule.
+# Owner's answers Q8 and Q12 on #383: confirmed (24 hours, the same request ID, never two).
 
 def leave_apply(employee, payload, reason):
     from erpnext_drive_integrations.custom_hr import presence
@@ -306,8 +414,28 @@ def leave_apply(employee, payload, reason):
     doc = frappe.get_doc(dict(values, doctype=LEAVE, employee=employee, company=company, status=OPEN))
     saved(doc.insert)  # as HR: Frappe HR's permissions and rules (balance, overlap, blocked days) decide
     log(user, LEAVE, doc.name, 'leave asked for', why)
-    return {'name': doc.name, 'status': doc.get('status'), 'docstatus': doc.get('docstatus'),
-            'modified': str(doc.get('modified')), 'total_leave_days': doc.get('total_leave_days')}
+    return answered({'name': doc.name, 'status': doc.get('status'), 'docstatus': doc.get('docstatus'),
+                     'modified': str(doc.get('modified')), 'total_leave_days': doc.get('total_leave_days')})
+
+
+def leave_allocate(employee, payload, reason):
+    """Q5: HR gives an employee days of a kind of leave for a period: a Leave Allocation made and submitted as HR, so
+    Frappe HR's permissions and rules (an overlapping allocation, the kind's limits) decide. Not checked against payroll:
+    an allocation changes no day a salary slip paid (owner's answer Q5 on #383)."""
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(EMPLOYEE, employee, protective=True)
+    presence.guard('approve')
+    user = require_hr()
+    employee, company = other_employee(employee, user)
+    values = checked(allocation_fields, parsed(payload))
+    why = checked(reason_of, reason)
+    doc = frappe.get_doc(dict(values, doctype=ALLOCATION, employee=employee, company=company))
+    saved(doc.insert)  # as HR: Frappe HR's permissions and rules decide
+    saved(doc.submit)
+    log(user, ALLOCATION, doc.name, f'leave given: {values["new_leaves_allocated"]:g} days of {values["leave_type"]}', why)
+    return answered({'name': doc.name, 'docstatus': doc.get('docstatus'), 'leave_type': values['leave_type'],
+                     'new_leaves_allocated': doc.get('new_leaves_allocated'),
+                     'from_date': values['from_date'], 'to_date': values['to_date']})
 
 
 def leave_cancel(name, modified, reason):
@@ -328,14 +456,15 @@ def leave_cancel(name, modified, reason):
         saved(doc.discard if step == 'withdraw' else doc.cancel)
         doc.reload()
         log(user, LEAVE, doc.name, 'leave withdrawn' if step == 'withdraw' else 'leave cancelled', why)
-    return {'name': doc.name, 'status': doc.get('status'), 'docstatus': doc.get('docstatus'),
-            'modified': str(doc.get('modified')), 'already': step == 'already'}
+    return answered({'name': doc.name, 'status': doc.get('status'), 'docstatus': doc.get('docstatus'),
+                     'modified': str(doc.get('modified')), 'already': step == 'already'})
 
 
 def attendance_mark(employee, attendance_date, status, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
+    marking_on()
     user = require_hr()
     employee, company = other_employee(employee, user)
     when = checked(day, attendance_date, frappe.utils.nowdate())
@@ -344,6 +473,7 @@ def attendance_mark(employee, attendance_date, status, reason):
     if field_managed(employee):
         stop(FIELD_MANAGED, frappe.PermissionError)
     not_paid(employee, when)
+    wfh_approved(employee, when, status)
     from erpnext_drive_integrations.custom_hr import service
     service.lock_employee(employee)  # two HR people at once wait here
     existing = frappe.db.get_value(ATTENDANCE, {'employee': employee, 'attendance_date': when, 'docstatus': ['<', 2]},
@@ -357,13 +487,14 @@ def attendance_mark(employee, attendance_date, status, reason):
     saved(doc.submit)
     kept = kept_status(doc, status)
     log(user, ATTENDANCE, doc.name, f'day marked {kept}', why)
-    return {'name': doc.name, 'status': kept, 'attendance_date': when, 'docstatus': doc.get('docstatus')}
+    return answered({'name': doc.name, 'status': kept, 'attendance_date': when, 'docstatus': doc.get('docstatus')})
 
 
 def attendance_correct(name, status, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(ATTENDANCE, name)
     presence.guard('approve')
+    marking_on()
     user = require_hr()
     if not (isinstance(name, str) and name and frappe.db.exists(ATTENDANCE, name)):
         stop(Invalid('This attendance day is not found.', 'not_found'), frappe.DoesNotExistError)
@@ -380,6 +511,7 @@ def attendance_correct(name, status, modified, reason):
     not_paid(old.employee, old.get('attendance_date'))
     if old.status == status:
         stop(Invalid('This day already has this status.', 'nothing_to_do'))
+    wfh_approved(old.employee, old.get('attendance_date'), status)
     saved(old.cancel)  # Frappe's own correction: cancel, then the amended copy
     new = frappe.copy_doc(old)
     new.amended_from, new.status = old.name, status
@@ -387,7 +519,7 @@ def attendance_correct(name, status, modified, reason):
     saved(new.submit)
     kept = kept_status(new, status)
     log(user, ATTENDANCE, new.name, f'day corrected {old.status} to {kept}', why)
-    return {'name': new.name, 'amended_from': old.name, 'status': kept, 'docstatus': new.get('docstatus')}
+    return answered({'name': new.name, 'amended_from': old.name, 'status': kept, 'docstatus': new.get('docstatus')})
 
 
 def contact(employee):
@@ -399,7 +531,7 @@ def contact(employee):
     doc.check_permission('read')
     return dict({f: doc.get(f) or '' for f in CONTACT_FIELDS}, employee=doc.name,
                 employee_name=doc.get('employee_name'), modified=str(doc.get('modified')),
-                own=own(doc.name, user))
+                own=own(doc.name, user), owner_record=owners_record(doc.name))
 
 
 def contact_save(employee, modified, values, reason):
@@ -415,7 +547,15 @@ def contact_save(employee, modified, values, reason):
                       {f: doc.get(f) for f in CONTACT_FIELDS})
     if not changes:
         stop(Invalid('Nothing changed.', 'nothing_to_do'))
+    if changes.get(MOBILE) and mobile_taken(employee, changes[MOBILE]):
+        stop(Invalid('Another active employee has this mobile number. One number belongs to one person.',
+                     'mobile_taken'))
     doc.update(changes)
     saved(doc.save)  # as HR: Frappe's write permission decides
+    if MOBILE in changes or MAIL in changes:
+        not_own(employee, user)  # the new mobile or mail must not make it HR's own or the owner's record (rolls back)
     log(user, EMPLOYEE, doc.name, 'contact changed: ' + ', '.join(sorted(changes)), why)
-    return {'employee': doc.name, 'modified': str(doc.get('modified')), 'changed': sorted(changes)}
+    # Q3: a changed mobile is not verified any more (number_check.verified compares the number on record): the person
+    # verifies the new one with the number check.
+    return answered({'employee': doc.name, 'modified': str(doc.get('modified')), 'changed': sorted(changes),
+                     'number_check_needed': MOBILE in changes and bool(changes[MOBILE])})

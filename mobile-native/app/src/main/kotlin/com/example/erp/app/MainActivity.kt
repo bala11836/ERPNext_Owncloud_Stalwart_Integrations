@@ -181,7 +181,7 @@ class MainActivity : FragmentActivity() {
 
     private val serverCockpit by lazy { ServerCockpit(keptReader) }
     /** R29: HR's area, read live as the person (never kept). */
-    private val serverHrPeople by lazy { ServerHrPeople(account.reader, serverAdminLists, writesOn = { com.example.erp.core.HrWrites.server((account.door as? Door.In)?.contract) }) }
+    private val serverHrPeople by lazy { ServerHrPeople(account.reader, serverAdminLists, writesOn = { com.example.erp.core.HrWrites.server((account.door as? Door.In)?.contract) }, markOn = { com.example.erp.core.HrWrites.mayMark(SettingsInUse.now) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
     /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */

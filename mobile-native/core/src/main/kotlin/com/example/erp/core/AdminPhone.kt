@@ -112,8 +112,8 @@ object AdminPhone {
 
     /** AP1: the contracts with the admin's phone calls: `fa6ff30a58d0` (needs 8, 9, 10 after the Opus review, 14 Dec 2026),
      *  and the owner's main after merging #362 `215c6c8cbc7d` (14 Dec 2026; #364's and #360's main did not have them),
-     *  and #383 `75e736c8345b` (HR's writes on that main, 15 Dec 2026). */
-    val ADMIN_CONTRACTS = setOf("fa6ff30a58d0", "215c6c8cbc7d", "75e736c8345b")
+     *  and #383 `5fc08c9617a6` (HR's writes on that main, 15 Dec 2026). */
+    val ADMIN_CONTRACTS = setOf("fa6ff30a58d0", "215c6c8cbc7d", "5fc08c9617a6")
 
     /** AP1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ADMIN_CONTRACTS

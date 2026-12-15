@@ -248,6 +248,7 @@ object Outbox {
         Route("C61", HrWrites.MARK, null, SendClass.NEVER, false, "a signed decision (HR marks an office employee's day): SD6 as C57"),
         Route("C62", HrWrites.CORRECT, null, SendClass.NEVER, false, "a signed decision (HR corrects a submitted day, with the `modified` read): SD6 as C57"),
         Route("C63", HrWrites.CONTACT_SAVE, null, SendClass.NEVER, false, "a signed decision (HR changes an employee's emergency contact and addresses, with the `modified` read): SD6 as C57"),
+        Route("C64", HrWrites.ALLOCATE, null, SendClass.NEVER, false, "a signed decision (HR gives an employee leave days, a Leave Allocation; Q5 on #383): SD6 as C57"),
     )
 
     /**
@@ -419,14 +420,17 @@ object Outbox {
     }
 
     /** I4: what `request_status` said `done` means. */
-    fun doneWords(item: Pending): String = if (item.decision != null) SignedDecision.SENT else if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
+    fun doneWords(item: Pending): String = if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
+
+    /** SD6: a kept decision carried out; an HR write for someone says when it was made offline (core HrWrites HW17). */
+    private fun decisionSent(item: Pending): String = if (item.method in HrWrites.CHANGES) HrWrites.sent(item) else SignedDecision.SENT
 
     /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
-        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) SignedDecision.SENT else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
+        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)

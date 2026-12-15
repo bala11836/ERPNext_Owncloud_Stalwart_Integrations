@@ -1,13 +1,18 @@
 package com.example.erp.core
 
+import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /*
  * HR's work for other people on the key phone (R29 writes, builder P-G; MD, 13 December 2026: everything in the app).
- * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 75e736c8345b): ask for leave
+ * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 5fc08c9617a6): ask for leave
  * for an employee (`hr_leave_apply`), withdraw or cancel it (`hr_leave_cancel`), mark an office employee's day
- * (`hr_attendance_mark`), correct a submitted day (`hr_attendance_correct`), and change the emergency contact and the
- * addresses (`hr_employee_contact`, `hr_employee_contact_save`). Every write is a signed decision (one fingerprint,
+ * (`hr_attendance_mark`), correct a submitted day (`hr_attendance_correct`), change the emergency contact, the
+ * addresses, the mobile and the personal mail (`hr_employee_contact`, `hr_employee_contact_save`), and give leave days
+ * (`hr_leave_allocate`). Every write is a signed decision (one fingerprint,
  * `X-Signed-Decision`) with a reason of 5 to 1,000 characters and one request ID; a lost answer is kept and sent again
  * by itself (SignedDecision SD6). The server runs each as the HR person (Frappe HR's permissions decide), never on
  * HR's own record, and never gives a field worker attendance (the site's marking and the exceptions stay the way).
@@ -20,7 +25,7 @@ import java.time.LocalDate
  * | HW1  | the server has them   | a contract in [CONTRACTS], or one this app does not know   | a known contract without them, or none: nothing      |
  * |      |                       | (newer)                                                    | offered (People in HR stays read only)               |
  * | HW2  | signed                | every write signed and sent again by itself (SD6); the     | the read (`hr_employee_contact`) is not signed       |
- * |      |                       | outbox rows C59 to C63                                     |                                                      |
+ * |      |                       | outbox rows C59 to C64                                     |                                                      |
  * | HW3  | leave for someone     | employee, `payload` (kind, days, half day within, the      | no kind, no days, last before first, a half day      |
  * |      |                       | leave's own reason), HR's reason trimmed                   | outside, a reason problem: not sent, with its words   |
  * | HW4  | a leave row's step    | Open draft: Withdraw; submitted, not cancelled: Cancel     | cancelled, or a decided draft: none                  |
@@ -34,10 +39,29 @@ import java.time.LocalDate
  * |      |                       | (`refused`, `not_allowed`): the server's sentence          | words, else the server's sentence                    |
  * | HW11 | answers               | each write's answer in words (`already` on a cancel)       |                                                      |
  * | HW12 | one's own record      | `own` true: no write offered ("Use My HR")                 |                                                      |
+ *
+ * The owner's answers on #383 (15 December 2026):
+ *
+ * | HW13 | marking days (Q4)     | the owner's `hr_attendance_on_phone` (B75) yes: "Mark a    | no (default): neither offered; the server refuses    |
+ * |      |                       | day" and "Correct this day"                                | `hr_attendance_off`; Work From Home off an approved  |
+ * |      |                       |                                                            | work-from-home day: `wfh_not_approved`               |
+ * | HW14 | leave days (Q5)       | `hr_leave_allocate`: kind, period, days (more than 0, at   | no kind, no period, last before first, days not in   |
+ * |      |                       | most 366, in halves), HR's reason; signed, C64             | halves or out of range: not sent, with its words     |
+ * | HW15 | the owner's record    | `owner_record` true: no write offered (Q10)                | `owner_record` missing or no true/false: unreadable  |
+ * | HW16 | mobile and mail (Q3,  | 10 to 15 digits (+, spaces, -, brackets); a mail with one  | otherwise not sent; `mobile_taken` (one number, one  |
+ * |      | Q13)                  | @ and a dot; a new mobile: "ask them to verify it"         | person) in words                                     |
+ * | HW17 | made offline (Q8)     | a kept write says when it was made; the server's           |                                                      |
+ * |      |                       | `made_offline_at` and the outbox's sent line say it too    |                                                      |
  */
 
-/** An employee's contact fields as `hr_employee_contact` reads them. [own]: the HR person's own record. */
-data class HrContact(val employee: String, val name: String?, val modified: String, val values: Map<String, String>, val own: Boolean)
+/** An employee's contact fields as `hr_employee_contact` reads them. [own]: the HR person's own record; [ownerRecord]: an owner's (HW15). */
+data class HrContact(val employee: String, val name: String?, val modified: String, val values: Map<String, String>, val own: Boolean, val ownerRecord: Boolean = false) {
+    /** HW12, HW15: no write is offered. */
+    val closed: Boolean get() = own || ownerRecord
+}
+
+/** HW14: the leave days HR gives (a Leave Allocation): kind, period, days as typed. */
+data class HrAllocation(val type: String? = null, val from: LocalDate? = null, val to: LocalDate? = null, val days: String = "")
 
 /** A write HR may do on one leave row or one attendance row. */
 enum class HrStep(val button: String) {
@@ -54,15 +78,17 @@ object HrWrites {
     const val CORRECT = API + "hr_attendance_correct"
     const val CONTACT = API + "hr_employee_contact"
     const val CONTACT_SAVE = API + "hr_employee_contact_save"
+    const val ALLOCATE = API + "hr_leave_allocate"
 
     /** HW2: the signed writes (SignedDecision.METHODS). */
-    val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE)
+    val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE, ALLOCATE)
 
     /**
-     * HW1: the contracts with these calls: `75e736c8345b` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
-     * with `payroll_done` and `status_changed`). b117's earlier `56a8fce8a43e` and `664b93eadcd8` were never merged.
+     * HW1: the contracts with these calls: `5fc08c9617a6` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
+     * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13). The earlier `56a8fce8a43e`,
+     * `664b93eadcd8` and `75e736c8345b` were never merged.
      */
-    val CONTRACTS = setOf("75e736c8345b")
+    val CONTRACTS = setOf("5fc08c9617a6")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -77,7 +103,14 @@ object HrWrites {
         "relation" to ("Emergency contact: relation" to 140),
         "current_address" to ("Address now" to 1000),
         "permanent_address" to ("Permanent address" to 1000),
+        "cell_number" to ("Mobile number" to 20),
+        "personal_email" to ("Personal mail" to 140),
     )
+    const val MOBILE = "cell_number"
+    const val MAIL = "personal_email"
+
+    /** HW14: the most days one allocation gives. */
+    val MAX_DAYS = BigDecimal(366)
 
     /** The kinds of leave HR may choose from: Frappe HR's Leave Type list, read as HR (one page). */
     // ponytail: one page of DocLists.PAGE kinds; a company with more kinds than that needs "Show more" here.
@@ -86,6 +119,8 @@ object HrWrites {
     })
 
     const val OWN = "This is your own record. Use My HR for your own."
+    const val OWNER = "This is the owner's record. HR does not change it."
+    const val NOT_VERIFIED = "The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone."
     const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance exceptions."
 
     // ---------- leave ----------
@@ -144,6 +179,9 @@ object HrWrites {
         return mapOf("employee" to employee, "attendance_date" to day.toString(), "status" to status, "reason" to reason.trim())
     }
 
+    /** HW13: "Mark a day" and "Correct this day" only while the owner's B75 is yes (the server refuses either way). */
+    fun mayMark(settings: AppSettings): Boolean = settings.hrAttendanceOnPhone
+
     /** HW7: the statuses a day may be corrected to (not the one it has). */
     fun corrections(row: ListRow): List<String> = STATUSES.filter { it != row.facts["status"] }
 
@@ -169,7 +207,12 @@ object HrWrites {
         }
         val values = CONTACT_FIELDS.keys.associateWith { key -> (fields[key] as? String ?: return null).trim() }
         val name = fields["employee_name"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() }
-        return HrContact(employee, name, modified, values, own)
+        val ownerRecord = when (fields["owner_record"]) {
+            true, "true", "1", 1 -> true
+            false, "false", "0", 0 -> false
+            else -> return null
+        }
+        return HrContact(employee, name, modified, values, own, ownerRecord)
     }
 
     /** HW9: what changed, within each field's length; null when a value is too long. */
@@ -178,17 +221,75 @@ object HrWrites {
         return changed.takeIf { it.all { (key, value) -> value.length <= CONTACT_FIELDS.getValue(key).second } }
     }
 
-    /** HW9: the first problem of a contact change, or null. */
+    /** HW16: a mobile number as the server takes it: 10 to 15 digits, with +, spaces, - and brackets; empty clears it. */
+    fun mobileOk(value: String): Boolean = value.isEmpty() ||
+        (value.all { it.isDigit() || it in "+ ()-" } && value.count { it.isDigit() } in 10..15)
+
+    /** HW16: a mail address as the server takes it: one @, something before it, a dot after it, no spaces. */
+    fun mailOk(value: String): Boolean {
+        if (value.isEmpty()) return true
+        val parts = value.split('@')
+        if (parts.size != 2 || value.any { it.isWhitespace() } || parts[0].isEmpty()) return false
+        val domain = parts[1].split('.')
+        return domain.size >= 2 && domain.first().isNotEmpty() && domain.last().isNotEmpty()
+    }
+
+    /** HW9, HW16: the first problem of a contact change, or null. */
     fun contactProblem(now: HrContact, typed: Map<String, String>, reason: String): String? {
         val changes = contactChanges(now, typed) ?: return "One of the values is too long."
-        return if (changes.isEmpty()) "Nothing was changed." else Presence.reasonProblem(reason)
+        return when {
+            changes.isEmpty() -> "Nothing was changed."
+            changes[MOBILE]?.let { !mobileOk(it) } == true -> "The mobile number needs 10 to 15 digits."
+            changes[MAIL]?.let { !mailOk(it) } == true -> "This mail address cannot be used. Check it."
+            else -> Presence.reasonProblem(reason)
+        }
     }
 
     /** HW9: `hr_employee_contact_save`'s arguments, or null. */
     fun contactArgs(now: HrContact, typed: Map<String, String>, reason: String): Map<String, String?>? {
-        if (contactProblem(now, typed, reason) != null || now.own) return null
+        if (contactProblem(now, typed, reason) != null || now.closed) return null
         return mapOf("employee" to now.employee, "modified" to now.modified, "values" to Attendance.json(contactChanges(now, typed)!!), "reason" to reason.trim())
     }
+
+    // ---------- leave days (HW14) ----------
+
+    /** HW14: the days as typed, or null: more than 0, at most [MAX_DAYS], whole or half days. */
+    fun days(typed: String): BigDecimal? = typed.trim().toBigDecimalOrNull()?.takeIf {
+        it.signum() > 0 && it <= MAX_DAYS && it.multiply(BigDecimal(2)).stripTrailingZeros().scale() <= 0
+    }
+
+    /** HW14: the first problem of leave days HR gives, or null. */
+    fun allocationProblem(form: HrAllocation, reason: String): String? {
+        val from = form.from
+        val to = form.to
+        return when {
+            form.type.isNullOrBlank() -> "Choose the kind of leave."
+            from == null || to == null -> "Choose the first and the last day of the period."
+            to.isBefore(from) -> "The last day is before the first day."
+            days(form.days) == null -> "Give between half a day and 366 days, in whole or half days."
+            else -> Presence.reasonProblem(reason)
+        }
+    }
+
+    /** HW14: `hr_leave_allocate`'s arguments (without `request_id`), or null when it may not be sent. */
+    fun allocationArgs(employee: String, form: HrAllocation, reason: String): Map<String, String?>? {
+        if (allocationProblem(form, reason) != null) return null
+        val doc = linkedMapOf<String, Any?>(
+            "leave_type" to form.type!!.trim(), "from_date" to form.from.toString(), "to_date" to form.to.toString(),
+            "new_leaves_allocated" to days(form.days)!!.stripTrailingZeros().toPlainString(),
+        )
+        return mapOf("employee" to employee, "payload" to Attendance.json(doc), "reason" to reason.trim())
+    }
+
+    // ---------- made offline (HW17) ----------
+
+    private fun at(madeAtMs: Long): String = Format.dayTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(madeAtMs), ZoneId.systemDefault()))
+
+    /** HW17: the kept-notice of an HR write the phone could not send yet, with when it was made. */
+    fun kept(madeAtMs: Long): String = "Saved on this phone, made offline at ${at(madeAtMs)}. It will send by itself, marked as made offline."
+
+    /** HW17: the outbox's line once a kept HR write was sent. */
+    fun sent(item: Pending): String = "Sent: ${item.what}, made offline at ${at(item.madeAt)}."
 
     /** One request ID per change: the same act with the same reason is the same request. */
     fun key(method: String, args: Map<String, String?>): String = (listOf("hr", method) + args.toSortedMap().map { (k, v) -> "$k=$v" }).joinToString("\n")
@@ -212,7 +313,14 @@ object HrWrites {
         "leave_approver_invalid" -> "This person's leave approver is not set up rightly. Set their leave approver first."
         "day_invalid" -> "Choose today or an earlier day."
         "status_unknown" -> "Choose Present, Absent, Half Day or Work From Home."
-        "field_not_allowed" -> "Only the emergency contact and the addresses can be changed here."
+        "field_not_allowed" -> "Only the emergency contact, the addresses, the mobile number and the personal mail can be changed here."
+        "owner_record" -> OWNER
+        "hr_attendance_off" -> "Marking days on the phone is switched off by the owner. Mark it on the computer's Attendance screen."
+        "wfh_not_approved" -> "This day has no approved work-from-home request, so it cannot be Work From Home."
+        "days_invalid" -> "Give between half a day and 366 days, in whole or half days."
+        "mobile_invalid" -> "The mobile number needs 10 to 15 digits."
+        "email_invalid" -> "This mail address cannot be used. Check it."
+        "mobile_taken" -> "Another employee already has this mobile number. One number belongs to one person."
         "too_long" -> "One of the values is too long."
         "reason_needed" -> Presence.REASON_SHORT
         "reason_too_long" -> "Keep the reason under 1,000 characters."
@@ -222,8 +330,11 @@ object HrWrites {
         else -> SignedDecision.sentence(code) ?: Requests.sentence(code)
     }
 
-    /** HW11: a write's answer in words; [ok] false when it cannot be read as done. */
-    fun result(method: String, fields: Map<String, String?>): Pair<Boolean, String> = when (method) {
+    /** HW11, HW17: a write's answer in words, with "Made offline at ..." when the server says so; [ok] false when it cannot be read as done. */
+    fun result(method: String, fields: Map<String, String?>): Pair<Boolean, String> =
+        done(method, fields).let { (ok, words) -> ok to (fields["made_offline_at"]?.let { "$words Made offline at $it." } ?: words) }
+
+    private fun done(method: String, fields: Map<String, String?>): Pair<Boolean, String> = when (method) {
         LEAVE_APPLY -> (fields["name"] != null) to "Leave request made. It waits for their leave approver."
         LEAVE_CANCEL -> when {
             fields["already"] == "true" -> true to "It was cancelled already. Nothing changed."
@@ -233,7 +344,8 @@ object HrWrites {
         }
         MARK -> (fields["name"] != null) to "Day marked: ${fields["status"] ?: "as chosen"}."
         CORRECT -> (fields["name"] != null) to "Day corrected to ${fields["status"] ?: "the new status"}."
-        CONTACT_SAVE -> (fields["employee"] != null) to "Contact details saved."
+        CONTACT_SAVE -> (fields["employee"] != null) to if (fields["number_check_needed"] == "true") "Contact details saved. $NOT_VERIFIED" else "Contact details saved."
+        ALLOCATE -> (fields["name"] != null) to "Leave days given: ${fields["new_leaves_allocated"]?.removeSuffix(".0") ?: "as asked"} days of ${fields["leave_type"] ?: "the kind chosen"}."
         else -> false to "The answer could not be read."
     }
 }

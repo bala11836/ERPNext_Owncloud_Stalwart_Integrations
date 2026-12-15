@@ -401,6 +401,18 @@ def body_digest(body):
     return hashlib.sha256(body or b'').hexdigest()
 
 
+def signed_moment(document, zone=None):
+    """When the phone signed the decision, on the server's clock: `signed_at + clock_offset_s` (as `decision_problem`
+    reads it); None when it cannot be read."""
+    from erpnext_drive_integrations.custom_hr import late_save
+    from erpnext_drive_integrations.custom_hr.domain import RuleError as TimeError
+    try:
+        return late_save.parse(document.get('signed_at'), zone) + datetime.timedelta(
+            seconds=late_save.offset(document.get('clock_offset_s'), 1))
+    except TimeError:
+        return None
+
+
 def decision_problem(document, sent, now, window_seconds, zone=None, resend_seconds=0):
     """Why a signed decision is refused, as (code, field), or None. `document`: what the phone signed; `sent`: the
     same four values as this request has them (DECISION_SIGNED); `now`: the server's clock. The time it was signed,
@@ -412,14 +424,9 @@ def decision_problem(document, sent, now, window_seconds, zone=None, resend_seco
         value = document.get(key)
         if not isinstance(value, str) or not value or value != sent.get(key):
             return 'signature_mismatch', key
-    from erpnext_drive_integrations.custom_hr import late_save
-    from erpnext_drive_integrations.custom_hr.domain import RuleError as TimeError
-    try:
-        signed_at = late_save.parse(document.get('signed_at'), zone)
-        offset = late_save.offset(document.get('clock_offset_s'), 1)
-    except TimeError:
+    corrected = signed_moment(document, zone)
+    if corrected is None:
         return 'signature_invalid', 'signed_at'
-    corrected = signed_at + datetime.timedelta(seconds=offset)
     age = (now - corrected).total_seconds()
     if age < -int(window_seconds) or age > max(int(window_seconds), int(resend_seconds or 0)):
         return 'signature_expired', 'signed_at'

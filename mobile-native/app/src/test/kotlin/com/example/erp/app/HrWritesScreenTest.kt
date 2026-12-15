@@ -57,13 +57,20 @@ class HrWritesScreenTest {
     @Volatile
     private var own = false
 
+    @Volatile
+    private var ownerRecord = false
+
+    @Volatile
+    private var marking = true
+
     private val reader = Transport { method, args, _ ->
         when {
             method == HrWrites.CONTACT -> Reply.Answer(
                 200,
                 fields = mapOf(
-                    "employee" to args["employee"], "employee_name" to "Worker 01", "modified" to "2026-12-10 10:00:00", "own" to own.toString(),
+                    "employee" to args["employee"], "employee_name" to "Worker 01", "modified" to "2026-12-10 10:00:00", "own" to own.toString(), "owner_record" to ownerRecord.toString(),
                     "person_to_be_contacted" to "Parent One", "emergency_phone_number" to "", "relation" to "Mother", "current_address" to "Street 1", "permanent_address" to "",
+                    "cell_number" to "9000000001", "personal_email" to "",
                 ),
             )
             method != DocLists.LIST -> Reply.Answer(404)
@@ -81,7 +88,7 @@ class HrWritesScreenTest {
 
     @Volatile
     private var on = true
-    private val server = ServerHrPeople(reader, ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }), writesOn = { on })
+    private val server = ServerHrPeople(reader, ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }), writesOn = { on }, markOn = { marking })
     private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; done(true, null) }
     private var view: android.view.View? = null
 
@@ -176,7 +183,7 @@ class HrWritesScreenTest {
     fun contactDetails_onlyWhatChanged() {
         openPerson()
         tap("Change contact details")
-        shown("The mobile number, bank and pay are not changed here.")
+        shown("Bank and pay are not changed here.")
         reach(compose.onNode(hasSetTextAction() and hasText("Address now", substring = true))).performTextReplacement("Street 2")
         compose.waitForIdle()
         type("Your reason", "Moved house")
@@ -205,6 +212,69 @@ class HrWritesScreenTest {
         openPerson()
         shown(HrWrites.OWN)
         absent("Mark a day")
+        absent("Change contact details")
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test
+    fun markingSwitchedOffByTheOwner_hidesMarkAndCorrect() {
+        marking = false
+        openPerson()
+        shown("Give leave days")
+        absent("Mark a day")
+        shown("Present")
+        assertEquals("an attendance row opens nothing while the switch is off", 0, compose.onAllNodes(hasText("Present", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
+        assertTrue(writes().isEmpty())
+    }
+
+    @Test
+    fun leaveDays_signedWithKindPeriodAndDays() {
+        answers += Reply.Answer(200, fields = mapOf("name" to "LAL-1", "new_leaves_allocated" to "12.0", "leave_type" to "Sick Leave", "made_offline_at" to "2026-12-14 08:05"))
+        openPerson()
+        tap("Give leave days")
+        tap("Sick Leave")
+        type("Days to give", "12")
+        type("Your reason", "New year balance")
+        tap("Give with your fingerprint")
+        shown("Leave days given: 12 days of Sick Leave. Made offline at 2026-12-14 08:05.")
+        val give = writes().single()
+        assertEquals(HrWrites.ALLOCATE, give.method)
+        assertTrue(give.args["payload"]!!.startsWith("""{"leave_type":"Sick Leave","from_date":""""))
+        assertTrue(give.args["payload"]!!.endsWith(""""new_leaves_allocated":"12"}"""))
+        assertTrue(signed.single().startsWith("Give 12 days of Sick Leave"))
+    }
+
+    @Test
+    fun aNewMobile_saysTheNumberCheckIsNeeded() {
+        answers += Reply.Answer(200, fields = mapOf("employee" to "HR-EMP-0001", "number_check_needed" to "true"))
+        openPerson()
+        tap("Change contact details")
+        reach(compose.onNode(hasSetTextAction() and hasText("Mobile number", substring = true))).performTextReplacement("+91 98765 43210")
+        compose.waitForIdle()
+        type("Your reason", "New phone")
+        tap("Save with your fingerprint")
+        shown("Verify my number")
+        assertEquals("""{"cell_number":"+91 98765 43210"}""", writes().single().args["values"])
+    }
+
+    @Test
+    fun aTakenMobile_isRefusedInWords() {
+        answers += Reply.Answer(417, fields = mapOf("code" to "mobile_taken"))
+        openPerson()
+        tap("Change contact details")
+        reach(compose.onNode(hasSetTextAction() and hasText("Mobile number", substring = true))).performTextReplacement("9000000009")
+        compose.waitForIdle()
+        type("Your reason", "New phone")
+        tap("Save with your fingerprint")
+        shown("One number belongs to one person.")
+    }
+
+    @Test
+    fun theOwnersRecord_offersNoWrite() {
+        ownerRecord = true
+        openPerson()
+        shown(HrWrites.OWNER)
+        absent("Give leave days")
         absent("Change contact details")
         assertTrue(writes().isEmpty())
     }

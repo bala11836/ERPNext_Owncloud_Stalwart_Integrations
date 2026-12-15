@@ -25,23 +25,24 @@ class HrWritesTest {
     )!!.rows.single()
 
     private fun contactAnswer(vararg more: Pair<String, Any?>) = mapOf<String, Any?>(
-        "employee" to "HR-EMP-1", "employee_name" to "Worker One", "modified" to "2026-12-10 10:00:00", "own" to false,
+        "employee" to "HR-EMP-1", "employee_name" to "Worker One", "modified" to "2026-12-10 10:00:00", "own" to false, "owner_record" to false,
         "person_to_be_contacted" to "Parent One", "emergency_phone_number" to "", "relation" to "Mother", "current_address" to "Street 1", "permanent_address" to "",
+        "cell_number" to "9000000001", "personal_email" to "",
     ) + more
 
     private val contact = HrWrites.contact(contactAnswer())!!
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("75e736c8345b"))
-        assertFalse("never merged: unknown, so tried", "56a8fce8a43e" in SignIn.KNOWN_CONTRACTS || "664b93eadcd8" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(HrWrites.server("5fc08c9617a6"))
+        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b").any { it in SignIn.KNOWN_CONTRACTS })
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "75e736c8345b"
+        val pr383 = "5fc08c9617a6"
         assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
         assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
         assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
@@ -55,7 +56,7 @@ class HrWritesTest {
             assertEquals(method, SendClass.NEVER, Outbox.classOf(method))
         }
         assertFalse(SignedDecision.signs(HrWrites.CONTACT))
-        assertEquals(listOf("C59", "C60", "C61", "C62", "C63"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
+        assertEquals(listOf("C59", "C60", "C61", "C62", "C63", "C64"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
     }
 
     @Test
@@ -123,10 +124,11 @@ class HrWritesTest {
         assertEquals("Mother", contact.values["relation"])
         assertEquals(HrWrites.CONTACT_FIELDS.keys, contact.values.keys)
         assertFalse(contact.own)
-        for (bad in listOf(contactAnswer("modified" to null), contactAnswer("relation" to null), contactAnswer("relation" to 5), contactAnswer("own" to "maybe"), contactAnswer("employee" to ""))) {
+        for (bad in listOf(contactAnswer("modified" to null), contactAnswer("relation" to null), contactAnswer("relation" to 5), contactAnswer("own" to "maybe"), contactAnswer("employee" to ""), contactAnswer("owner_record" to null), contactAnswer("cell_number" to null))) {
             assertNull(bad.toString(), HrWrites.contact(bad))
         }
-        for (field in listOf("cell_number", "personal_email", "bank_ac_no", "ctc", "user_id")) assertFalse(field, field in HrWrites.CONTACT_FIELDS)
+        for (field in listOf("bank_ac_no", "ctc", "user_id", "status")) assertFalse(field, field in HrWrites.CONTACT_FIELDS)
+        assertEquals("9000000001", contact.values["cell_number"])
     }
 
     @Test
@@ -146,7 +148,8 @@ class HrWritesTest {
         assertTrue(HrWrites.refusal("field_managed")!!.contains("Attendance exceptions"))
         assertNull("Frappe HR's own sentence", HrWrites.refusal("refused"))
         assertNull(HrWrites.refusal("not_allowed"))
-        for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found", "payroll_done", "status_changed")) {
+        for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found", "payroll_done", "status_changed",
+                "owner_record", "hr_attendance_off", "wfh_not_approved", "days_invalid", "mobile_invalid", "email_invalid", "mobile_taken")) {
             assertNotNull(code, HrWrites.refusal(code))
         }
         assertEquals(SignedDecision.sentence("signature_needed"), HrWrites.refusal("signature_needed"))
@@ -172,6 +175,65 @@ class HrWritesTest {
         val own = HrWrites.contact(contactAnswer("own" to true))!!
         assertTrue(own.own)
         assertNull(HrWrites.contactArgs(own, own.values + ("relation" to "Father"), reason))
+    }
+
+    @Test
+    fun hw13MarkingFollowsTheOwnersSwitch() {
+        assertFalse("off by default", HrWrites.mayMark(AppSettings.DEFAULTS))
+        assertTrue(HrWrites.mayMark(AppSettings.parse(mapOf("hr_attendance_on_phone" to "yes")).settings))
+        assertTrue(HrWrites.refusal("hr_attendance_off")!!.contains("switched off"))
+        assertTrue(HrWrites.refusal("wfh_not_approved")!!.contains("work-from-home"))
+    }
+
+    private val allocation = HrAllocation("Casual Leave", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 12, 31), "12")
+
+    @Test
+    fun hw14LeaveDays() {
+        val args = HrWrites.allocationArgs("HR-EMP-1", allocation, reason)!!
+        assertEquals("""{"leave_type":"Casual Leave","from_date":"2027-01-01","to_date":"2027-12-31","new_leaves_allocated":"12"}""", args["payload"])
+        assertEquals(setOf("employee", "payload", "reason"), args.keys)
+        assertTrue(HrWrites.allocationArgs("HR-EMP-1", allocation.copy(days = "1.50"), reason)!!["payload"]!!.contains(""""new_leaves_allocated":"1.5""""))
+        for (bad in listOf("", "0", "-1", "0.3", "367", "many")) assertEquals(bad, "Give between half a day and 366 days, in whole or half days.", HrWrites.allocationProblem(allocation.copy(days = bad), reason))
+        assertEquals("Choose the kind of leave.", HrWrites.allocationProblem(allocation.copy(type = " "), reason))
+        assertEquals("Choose the first and the last day of the period.", HrWrites.allocationProblem(allocation.copy(to = null), reason))
+        assertEquals("The last day is before the first day.", HrWrites.allocationProblem(allocation.copy(to = LocalDate.of(2026, 12, 31)), reason))
+        assertNull(HrWrites.allocationArgs("HR-EMP-1", allocation, "no"))
+        assertTrue(HrWrites.ALLOCATE in HrWrites.CHANGES)
+        assertEquals(true to "Leave days given: 12 days of Casual Leave.", HrWrites.result(HrWrites.ALLOCATE, mapOf("name" to "LAL-1", "new_leaves_allocated" to "12.0", "leave_type" to "Casual Leave")))
+        assertFalse(HrWrites.result(HrWrites.ALLOCATE, emptyMap()).first)
+    }
+
+    @Test
+    fun hw15TheOwnersRecord() {
+        val owner = HrWrites.contact(contactAnswer("owner_record" to true))!!
+        assertTrue(owner.ownerRecord && owner.closed)
+        assertNull(HrWrites.contactArgs(owner, owner.values + ("relation" to "Father"), reason))
+        assertEquals(HrWrites.OWNER, HrWrites.refusal("owner_record"))
+    }
+
+    @Test
+    fun hw16MobileAndMail() {
+        val args = HrWrites.contactArgs(contact, contact.values + mapOf("cell_number" to "+91 98765-43210", "personal_email" to "w@home.in"), reason)!!
+        assertEquals("""{"cell_number":"+91 98765-43210","personal_email":"w@home.in"}""", args["values"])
+        assertNotNull("clearing is allowed", HrWrites.contactArgs(contact, contact.values + ("cell_number" to ""), reason))
+        for (bad in listOf("12345", "98765x43210", "1".repeat(16))) assertEquals(bad, "The mobile number needs 10 to 15 digits.", HrWrites.contactProblem(contact, contact.values + ("cell_number" to bad), reason))
+        for (bad in listOf("a@b", "a b@c.in", "nobody", "@b.in", "a@b.")) assertEquals(bad, "This mail address cannot be used. Check it.", HrWrites.contactProblem(contact, contact.values + ("personal_email" to bad), reason))
+        assertEquals(true to "Contact details saved. ${HrWrites.NOT_VERIFIED}", HrWrites.result(HrWrites.CONTACT_SAVE, mapOf("employee" to "HR-EMP-1", "number_check_needed" to "true")))
+        assertEquals(true to "Contact details saved.", HrWrites.result(HrWrites.CONTACT_SAVE, mapOf("employee" to "HR-EMP-1", "number_check_needed" to "false")))
+        assertTrue(HrWrites.refusal("mobile_taken")!!.contains("One number belongs to one person"))
+    }
+
+    @Test
+    fun hw17MadeOffline() {
+        assertEquals(true to "Day marked: Absent. Made offline at 2026-12-14 08:05.", HrWrites.result(HrWrites.MARK, mapOf("name" to "ATT-2", "status" to "Absent", "made_offline_at" to "2026-12-14 08:05")))
+        val made = java.time.ZonedDateTime.of(2026, 12, 14, 8, 5, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val shown = Format.dayTime(java.time.LocalDateTime.of(2026, 12, 14, 8, 5))
+        assertEquals("Saved on this phone, made offline at $shown. It will send by itself, marked as made offline.", HrWrites.kept(made))
+        val item = Pending("o1", HrWrites.MARK, mapOf("employee" to "HR-EMP-1"), "Mark a day", "doc", "key", "hr@x", made, decision = "signed.sig")
+        val saved = SaveResult(Outcome.SAVED, "x", Trace("t", "a", 0L, emptyList()))
+        assertEquals("Sent: Mark a day, made offline at $shown.", (Outbox.settle(item, saved, null) as Settled.Done).told.sentence)
+        assertEquals("Sent: Mark a day, made offline at $shown.", Outbox.doneWords(item))
+        assertEquals(SignedDecision.SENT, Outbox.doneWords(item.copy(method = OtherApprovals.DECIDE)))
     }
 
     @Test

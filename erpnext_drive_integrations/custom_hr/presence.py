@@ -506,7 +506,19 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     once_only(signature, user, sent['request_id'], window, resend, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
+        _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+MADE_OFFLINE_LOCAL = 'p217_made_offline'
+
+
+def made_offline_at():
+    """Q8 (owner's answer on #383): when the phone made the decision of this request, as `YYYY-MM-DD HH:MM` in the
+    site's time, if the app sent it late (kept without signal or after a lost answer, its fingerprint older than
+    `decision_signature_seconds`); else None."""
+    moment = _local(MADE_OFFLINE_LOCAL)
+    return moment.strftime('%Y-%m-%d %H:%M') if moment else None
 
 
 NO_RELEASE_LOCAL = 'p217_no_release'

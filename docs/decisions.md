@@ -4,6 +4,32 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P2xx, 15 December 2026)
+
+- **Decision (the MD's answers on #383, 15 December 2026, as proposals for the owner to accept):** every HR write for
+  another person stays a signed decision with a reason (Q1); cancelling an approved leave follows Frappe's Cancel
+  permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
+  longer verified at once (the number check compares the number on record), so the person verifies the new number.
+  One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
+  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
+  phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
+  hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
+  deciding; a second person approving large changes is left as an option for the owner. The owner's records
+  (`custom_hr_owners`) are refused for HR writes (Q10, `owner_record`). The HR person who made a leave for someone
+  cannot decide it (Q11, `raised_by_you` in `approval_decide`; `own_document` already covers every other path). Late
+  resends stay 24 hours under the same request ID (Q8, Q12), and a write sent late is marked "made offline at
+  <time>" in its Activity Log line and its answer (`made_offline_at`). Days after payroll stay refused, the pay put
+  right in the next payroll (Q9); a draft slip does not block (Q14). No work from home on a leave HR makes (Q7).
+  Compensatory leave, attendance requests and shift assignments (Q6) come in their own pull request.
+- **Why:** checked against Frappe HR, Odoo, Zoho People, Keka, greytHR, SuccessFactors and Workday: where ours is
+  stricter (the signature, the switch, one number per person, the maker never deciding) it is because the phone can
+  be lost and the mobile is how a person is matched and verified.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/presence.py` (`made_offline_at`), `custom_hr/app_settings.py`
+  (`hr_attendance_on_phone`), `notifications/approvals.py` (`raised_for_someone`), `custom_hr/API.md` "HR's work for
+  other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guide
+  [phone app](guides/phone-app.md).
+
 ### HR does its work for other people on the key phone, each act a signed decision (P2xx, 14 December 2026)
 
 - **Decision (developer, for the owner's review; R29 of the developer's web-only gaps):** HR (HR Manager, HR User)

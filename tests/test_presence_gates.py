@@ -1455,6 +1455,20 @@ class SignedDecisions(Site):
         presence.decides('Phone Sign-up Request', 'PSU-1')
         self.refused('stale_decision', presence.require_signed_decision, 'approve')
 
+    def test_a_late_resend_says_when_it_was_made_offline_Q8(self):
+        # Owner's answer Q8 on #383: a decision sent past the window carries the moment the phone made it.
+        self.stored({'modified': datetime.datetime(2026, 12, 2, 14, 0)})
+        fake.local.p217_made_offline = None
+        self.late()
+        presence.decides('Employee', 'EMP-1', protective=True)
+        presence.require_signed_decision('approve')
+        self.assertEqual(presence.made_offline_at(), '2026-12-02 10:59')  # signed at 10:59:30
+        fake.local.p217_made_offline = None
+        NOW[0] = datetime.datetime(2026, 12, 2, 11, 0)
+        self.app_request(header=self.header())  # within the window: not made offline
+        presence.require_signed_decision('approve')
+        self.assertIsNone(presence.made_offline_at())
+
     def test_every_call_in_the_late_resend_table_names_its_document_fifth_review_6(self):
         # Sixth review, 3: per call, the document it names and the field it is compared on, as the table says.
         import re

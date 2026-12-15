@@ -88,8 +88,24 @@ class Contact(unittest.TestCase):
         self.assertEqual(w.contact_changes({'current_address': ''}, self.NOW), {'current_address': ''})
         self.assertEqual(w.contact_changes({'relation': 'Brother'}, self.NOW), {})
 
+    def test_the_mobile_and_the_personal_mail_are_checked(self):
+        # Q3 (owner's answer on #383): HR may change them; the mobile has 10 to 15 digits, the mail one @ and a dot.
+        self.assertEqual(w.contact_changes({'cell_number': '+91 98765-43210', 'personal_email': 'a@b.in'}, {}),
+                         {'cell_number': '+91 98765-43210', 'personal_email': 'a@b.in'})
+        self.assertEqual(w.contact_changes({'cell_number': ''}, {'cell_number': '9876543210'}), {'cell_number': ''})
+        for bad in ('12345', '98765x43210', '1' * 16):
+            self.assertEqual(code(w.contact_changes, {'cell_number': bad}, {}), 'mobile_invalid', bad)
+        for bad in ('a@b', 'a b@c.in', 'nobody'):
+            self.assertEqual(code(w.contact_changes, {'personal_email': bad}, {}), 'email_invalid', bad)
+
+    def test_the_tail_is_the_last_ten_digits(self):
+        self.assertEqual(w.tail('+91 98765 43210'), '9876543210')
+        self.assertEqual(w.tail('09876543210'), '9876543210')
+        self.assertIsNone(w.tail('12345'))
+        self.assertIsNone(w.tail(None))
+
     def test_never_money_identity_or_access(self):
-        for field in ('cell_number', 'personal_email', 'bank_ac_no', 'ctc', 'user_id', 'status', 'company',
+        for field in ('bank_ac_no', 'ctc', 'user_id', 'status', 'company',
                       'department', 'leave_approver', 'date_of_joining'):
             self.assertNotIn(field, w.CONTACT_FIELDS)
             self.assertEqual(code(w.contact_changes, {field: 'x'}, {}), 'field_not_allowed')
@@ -98,6 +114,26 @@ class Contact(unittest.TestCase):
         self.assertEqual(code(w.contact_changes, {}, {}), 'hr_invalid')
         self.assertEqual(code(w.contact_changes, {'relation': 5}, {}), 'hr_invalid')
         self.assertEqual(code(w.contact_changes, {'relation': 'x' * 141}, {}), 'too_long')
+
+
+class Allocation(unittest.TestCase):
+    def sent(self, **extra):
+        return dict(dict(leave_type=' Casual Leave ', from_date='2027-01-01', to_date='2027-12-31',
+                         new_leaves_allocated='12'), **extra)
+
+    def test_kind_period_and_days_in_halves(self):
+        self.assertEqual(w.allocation_fields(self.sent(employee='X', carry_forward=1)),
+                         {'leave_type': 'Casual Leave', 'from_date': '2027-01-01', 'to_date': '2027-12-31',
+                          'new_leaves_allocated': 12.0})
+        self.assertEqual(w.allocation_fields(self.sent(new_leaves_allocated=1.5))['new_leaves_allocated'], 1.5)
+
+    def test_bad_values_are_refused_with_their_code(self):
+        self.assertEqual(code(w.allocation_fields, self.sent(leave_type='')), 'leave_type_needed')
+        self.assertEqual(code(w.allocation_fields, self.sent(to_date='')), 'leave_dates_needed')
+        self.assertEqual(code(w.allocation_fields, self.sent(to_date='2026-12-31')), 'leave_dates_invalid')
+        for bad in (0, -1, '0.3', 367, 'NaN', 'Infinity', 'many', None, True):
+            self.assertEqual(code(w.allocation_fields, self.sent(new_leaves_allocated=bad)), 'days_invalid', bad)
+        self.assertEqual(code(w.allocation_fields, 'x'), 'hr_invalid')
 
 
 class LeaveStep(unittest.TestCase):
@@ -111,7 +147,7 @@ class LeaveStep(unittest.TestCase):
 
 
 class Shape(unittest.TestCase):
-    WRITES = ('leave_apply', 'leave_cancel', 'attendance_mark', 'attendance_correct', 'contact_save')
+    WRITES = ('leave_apply', 'leave_allocate', 'leave_cancel', 'attendance_mark', 'attendance_correct', 'contact_save')
 
     def test_every_write_is_a_signed_decision_guarded_first(self):
         tree = ast.parse((HR / 'hr_writes.py').read_text(encoding='utf-8'))
@@ -131,7 +167,7 @@ class Shape(unittest.TestCase):
     def test_reads_with_get_writes_with_post_once_per_request_id(self):
         source = (HR / 'api.py').read_text(encoding='utf-8')
         self.assertIn("@frappe.whitelist(methods=['GET'])\ndef hr_employee_contact(", source)
-        for name in ('hr_leave_apply', 'hr_leave_cancel', 'hr_attendance_mark', 'hr_attendance_correct',
+        for name in ('hr_leave_apply', 'hr_leave_allocate', 'hr_leave_cancel', 'hr_attendance_mark', 'hr_attendance_correct',
                      'hr_employee_contact_save'):
             self.assertIn(f"@frappe.whitelist(methods=['POST'])\ndef {name}(", source)
             self.assertIn(f"request_log.once('{name}', request_id,", source)
@@ -170,7 +206,7 @@ def _match(row, filters):
         have = row.get(key)
         if isinstance(want, list):
             op, value = want
-            ok = {'<': lambda: have is not None and have < value, '<=': lambda: have is not None and str(have) <= value,
+            ok = {'!=': lambda: have != value, '<': lambda: have is not None and have < value, '<=': lambda: have is not None and str(have) <= value,
                   '>=': lambda: have is not None and str(have) >= value, 'in': lambda: have in value}[op]()
             if not ok:
                 return False
@@ -194,6 +230,9 @@ class Site:
         frappe.clear_messages = lambda: None
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists)
+        frappe.conf = {'custom_hr_owners': [{'user': 'owner@x', 'sub': 's-1'}]}
+        frappe.get_all = lambda doctype, filters=None, fields=None: [
+            {f: r.get(f) for f in fields} for r in self.rows(doctype) if _match(r, filters or {})]
         frappe.get_doc = self.get_doc
         frappe.copy_doc = lambda doc: self.new(dict((k, v) for k, v in doc.items() if k not in ('name', 'docstatus', 'modified')))
         self.frappe = frappe
@@ -291,7 +330,11 @@ class Calls(unittest.TestCase):
         site.put(doctype='Employee', name='EMP-HR2', company='Co', status='Active', user_id=None,
                  personal_email='hr@x')
         site.put(doctype='Employee', name='EMP-HR3', company='Co', status='Active', user_id=None, cell_number='+91 90000 00009')
+        site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x', cell_number='9000000077')
         self.decided = []
+        self.settings = {'hr_attendance_on_phone': 'yes'}
+        self.late = None
+        self.wfh_days = set()
 
         def stop(message, code='refused', exc=None):
             site.frappe.local.response['code'] = code
@@ -305,15 +348,17 @@ class Calls(unittest.TestCase):
         presence = types.SimpleNamespace(
             guard=lambda action: self.decided.append(action),
             decides=lambda doctype, name, field=None, protective=False: self.decided.append((doctype, name, field, protective)),
-            same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current))
+            same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current),
+            setting=lambda key: self.settings[key], made_offline_at=lambda: self.late)
         modules = {
             'frappe': site.frappe,
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: None),
-                work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: ['boss@x'])),
+                work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: ['boss@x'],
+                                                     approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh_days else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user == 'hr@x', require_user=lambda: 'hr@x'),
+                is_hr=lambda user: user == 'hr@x', require_user=lambda: 'hr@x', OWNERS_KEY='custom_hr_owners'),
         }
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
@@ -412,8 +457,83 @@ class Calls(unittest.TestCase):
         self.assertEqual(got['changed'], ['current_address'])
         self.assertEqual(self.site.docs[('Employee', 'EMP-1')]['current_address'], 'Street 2')
         self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-10 10:00:00', '{"cell_number": "1"}', 'Moved house'), 'changed')
-        self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-14 09:30:00', '{"cell_number": "1"}', 'Moved house'), 'field_not_allowed')
+        self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-14 09:30:00', '{"bank_ac_no": "1"}', 'Moved house'), 'field_not_allowed')
         self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-14 09:30:00', '{"relation": "Mother"}', 'Moved house'), 'nothing_to_do')
+
+    # ---------- the owner's answers on #383 (15 December 2026) ----------
+
+    def test_q3_a_new_mobile_and_mail_are_saved_and_the_number_check_is_needed(self):
+        got = self.w.contact_save('EMP-1', '2026-12-10 10:00:00', '{"cell_number": "+91 98765 43210", "personal_email": "w@home.in"}', 'New phone')
+        self.assertEqual((got['changed'], got['number_check_needed']), (['cell_number', 'personal_email'], True))
+        self.assertEqual(self.site.docs[('Employee', 'EMP-1')]['cell_number'], '+91 98765 43210')
+        got = self.w.contact_save('EMP-1', '2026-12-14 09:30:00', '{"personal_email": "w2@home.in"}', 'New mail')
+        self.assertFalse(got['number_check_needed'])
+
+    def test_q13_a_mobile_another_active_employee_has_is_refused(self):
+        # EMP-HR3 has +91 90000 00009: the same last ten digits in another form.
+        self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-10 10:00:00', '{"cell_number": "0 9000000009"}', 'New phone'), 'mobile_taken')
+        self.assertEqual(self.site.docs[('Employee', 'EMP-1')]['cell_number'], '9000000001')
+        # An employee who left does not hold the number any more.
+        self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-10 10:00:00', '{"cell_number": "+919000000077"}', 'New phone'), 'mobile_taken')
+        self.site.docs[('Employee', 'EMP-OWN')]['status'] = 'Left'
+        self.assertTrue(self.w.contact_save('EMP-1', '2026-12-10 10:00:00', '{"cell_number": "+919000000077"}', 'New phone')['number_check_needed'])
+
+    def test_q13_a_mobile_that_makes_it_hrs_own_record_is_refused_after_the_save(self):
+        # HR's own mobile (on no active record now): the saved record would be HR's own (same_human), so it rolls back.
+        self.site.docs[('Employee', 'EMP-HR3')]['status'] = 'Left'
+        self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-10 10:00:00', '{"cell_number": "9000000009"}', 'New phone'), 'own_record')
+
+    def test_q10_the_owners_record_is_refused_for_every_write(self):
+        self.assertEqual(self.refused(self.w.leave_apply, 'EMP-OWN', self.LEAVE, 'Asked at the office'), 'owner_record')
+        self.assertEqual(self.refused(self.w.leave_allocate, 'EMP-OWN', self.ALLOCATE, 'New year'), 'owner_record')
+        self.assertEqual(self.refused(self.w.attendance_mark, 'EMP-OWN', '2026-12-14', 'Present', 'Came in'), 'owner_record')
+        self.assertEqual(self.refused(self.w.contact_save, 'EMP-OWN', '2026-12-10 10:00:00', '{"relation": "Son"}', 'Moved house'), 'owner_record')
+        self.site.put(doctype='Attendance', name='ATT-O', employee='EMP-OWN', attendance_date='2026-12-03', status='Present', docstatus=1)
+        self.assertEqual(self.refused(self.w.attendance_correct, 'ATT-O', 'Absent', '2026-12-10 10:00:00', 'Was away'), 'owner_record')
+        self.site.put(doctype='Leave Application', name='LA-O', employee='EMP-OWN', status='Open', docstatus=0)
+        self.assertEqual(self.refused(self.w.leave_cancel, 'LA-O', '2026-12-10 10:00:00', 'Not needed'), 'owner_record')
+        self.assertTrue(self.w.contact('EMP-OWN')['owner_record'])
+        self.assertFalse(self.w.contact('EMP-1')['owner_record'])
+
+    def test_q4_marking_and_correcting_follow_the_owners_switch(self):
+        self.settings['hr_attendance_on_phone'] = 'no'
+        self.assertEqual(self.refused(self.w.attendance_mark, 'EMP-1', '2026-12-14', 'Present', 'Came in'), 'hr_attendance_off')
+        self.site.put(doctype='Attendance', name='ATT-1', employee='EMP-1', attendance_date='2026-12-03', status='Present', docstatus=1)
+        self.assertEqual(self.refused(self.w.attendance_correct, 'ATT-1', 'Absent', '2026-12-10 10:00:00', 'Was away'), 'hr_attendance_off')
+        self.assertEqual(self.site.rows('Activity Log'), [])
+
+    def test_q4_work_from_home_only_on_an_approved_work_from_home_day(self):
+        self.assertEqual(self.refused(self.w.attendance_mark, 'EMP-1', '2026-12-14', 'Work From Home', 'At home'), 'wfh_not_approved')
+        self.site.put(doctype='Attendance', name='ATT-1', employee='EMP-1', attendance_date='2026-12-03', status='Present', docstatus=1)
+        self.assertEqual(self.refused(self.w.attendance_correct, 'ATT-1', 'Work From Home', '2026-12-10 10:00:00', 'At home'), 'wfh_not_approved')
+        self.wfh_days |= {('EMP-1', '2026-12-14'), ('EMP-1', '2026-12-03')}
+        self.assertEqual(self.w.attendance_mark('EMP-1', '2026-12-14', 'Work From Home', 'At home')['status'], 'Work From Home')
+        self.assertEqual(self.w.attendance_correct('ATT-1', 'Work From Home', '2026-12-10 10:00:00', 'At home')['status'], 'Work From Home')
+
+    ALLOCATE = '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 12}'
+
+    def test_q5_leave_days_are_given_submitted_and_logged(self):
+        got = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')
+        doc = self.site.docs[('Leave Allocation', got['name'])]
+        self.assertEqual((doc['employee'], doc['company'], doc['leave_type'], doc['new_leaves_allocated'], doc['docstatus']),
+                         ('EMP-1', 'Co', 'Casual Leave', 12.0, 1))
+        self.assertEqual(self.decided[:2], [('Employee', 'EMP-1', None, True), 'approve'])
+        self.assertIn('leave given: 12 days of Casual Leave', self.site.logs[-1]['subject'])
+        self.assertNotIn('made_offline_at', got)
+        self.site.refuse_insert = 'Overlapping allocation'
+        self.assertEqual(self.refused(self.w.leave_allocate, 'EMP-1', self.ALLOCATE, 'New year balance'), 'refused')
+        self.assertEqual(self.refused(self.w.leave_allocate, 'EMP-HR', self.ALLOCATE, 'New year balance'), 'own_record')
+
+    def test_q5_no_payroll_check_on_an_allocation(self):
+        self.site.put(doctype='Salary Slip', name='SS-1', employee='EMP-1', docstatus=1, start_date='2027-01-01', end_date='2027-01-31')
+        self.assertTrue(self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['name'])
+
+    def test_q8_a_write_sent_late_says_made_offline_in_the_log_and_the_answer(self):
+        self.late = '2026-12-14 08:05'
+        got = self.w.leave_apply('EMP-1', self.LEAVE, 'Asked at the office')
+        self.assertEqual(got['made_offline_at'], '2026-12-14 08:05')
+        self.assertIn('(made offline at 2026-12-14 08:05)', self.site.logs[-1]['subject'])
+        self.assertIn('(made offline at 2026-12-14 08:05)', self.site.logs[-1]['content'])
 
 
 if __name__ == '__main__':

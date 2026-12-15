@@ -564,6 +564,17 @@ class Deciding(unittest.TestCase):
             self.assertEqual(code(), 'own_document', name)
         self.assertEqual(site.applied, [], 'even when the workflow would let them')
 
+    def test_hr_who_asked_for_a_leave_for_someone_does_not_decide_it(self):
+        # Q11 (owner's answer on #383): HR made HR-LAP-1 for EMP-PM; its own plain code.
+        site = Site()
+        site.readable.add(('hr@x', 'HR-LAP-1'))
+        fake.session.user, fake.local.response = 'hr@x', {}
+        with self.assertRaises(fake.PermissionError):
+            decide(doctype='Leave Application', name='HR-LAP-1', request_id='tHRLAP1raised'.ljust(20, 'x'))
+        self.assertEqual(code(), 'raised_by_you')
+        self.assertEqual(site.applied, [])
+        self.assertFalse(approvals.raised_for_someone(site.docs[('Leave Application', 'HR-LAP-1')], 'pm@x'))
+
     def test_whoever_made_an_earlier_amended_version_does_not_decide_it_either(self):
         site = Site()
         site.docs[('Purchase Order', 'PO-0')] = po(name='PO-0', owner='pm@x', amended_from=None)

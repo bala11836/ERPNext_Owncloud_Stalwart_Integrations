@@ -365,6 +365,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `late_save_max_days` | whole number | 1 to 30 | `7` |
 | `face_approve_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `exception_record_day_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `hr_attendance_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
 | `key_unused_days` | whole number | 1 to 90 | `7` |
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
@@ -1102,6 +1103,7 @@ locked while it is decided, so a second approver waits for the first.
 | `busy` (409, `DuplicateEntryError`) | another approver is deciding it at this moment (the database refused the wait); refresh, then the answer is `decided` or the decision can be made |
 | `changed` (`TimestampMismatchError`) | the document changed since it was opened (`version` differs), in the same state; also carries `now` |
 | `own_document` (403) | the person's own document |
+| `raised_by_you` (403) | a Leave Application the person made for someone else (HR asking on their behalf): someone else decides it (owner's answer Q11 on #383) |
 | `not_through_workflow` (403) | (from Frappe's own calls and the REST routes) a submit or cancel beside the workflow |
 | `not_allowed` (403) | an action the workflow does not give this person now, or a document they may not read |
 | `refused` | ERPNext refused the action; the sentence is ERPNext's own (a budget check, a missing field) |
@@ -1265,7 +1267,19 @@ person's own path). Every write is a **signed decision** (P217: the key phone, `
 Activity Log) and a `request_id` (kept once, `request_status` answers it). A change of an existing document sends the
 `modified` it showed; another one is refused `changed` (`TimestampMismatchError`). A late resend of a change (past
 `decision_signature_seconds`) is judged against that `modified` (`stale_decision`); a create (`hr_leave_apply`,
-`hr_attendance_mark`) overwrites nothing and is answered once by its request ID. Code: `custom_hr/hr_writes.py`.
+`hr_leave_allocate`, `hr_attendance_mark`) overwrites nothing and is answered once by its request ID. Code:
+`custom_hr/hr_writes.py`.
+
+The owner's answers on #383 (15 December 2026):
+
+- **Never the owner's records** (Q10): an employee who is one of the owners in the site config `custom_hr_owners`
+  (under any account, matched as `own_record`) is refused `owner_record` (403) on every write.
+- **Made offline** (Q8): a write the app sent late (kept without signal or after a lost answer; its fingerprint older
+  than `decision_signature_seconds`, within `decision_resend_hours`) answers `made_offline_at` (`YYYY-MM-DD HH:MM`,
+  the site's time, when the phone made it) beside its own fields, and its Activity Log line says
+  "(made offline at <time>)". A write sent at once has no `made_offline_at`.
+- **The maker does not decide** (Q11): the HR person who asked for a leave for someone (who made it) is refused when
+  deciding it through `approval_decide` (`raised_by_you`, 403; `own_document` covers it on every other path).
 
 **Field workers stay with the site's marking** (owner, 1 December 2026): an employee with a team on a site or
 `custom_field_attendance_required` gets no attendance from these calls (`field_managed`, 403); a rejected field day is
@@ -1281,6 +1295,15 @@ a sent one only when it is one of the employee's approvers on record (`leave_app
 own when it is on record, else none. Its approval is the approver's, as any leave. Answers `name`, `status`,
 `docstatus`, `modified`, `total_leave_days`.
 
+### `hr_leave_allocate` (POST)
+
+Q5 (owner's answer on #383). Takes `employee`, `payload` (JSON: `leave_type`, `from_date`, `to_date` as YYYY-MM-DD, the
+period; `new_leaves_allocated`, the days given, more than 0 and at most 366, in halves), `reason`, `request_id`. Makes
+and submits a Leave Allocation for that active employee and their company, as HR: Frappe HR's permissions and rules
+decide (an overlapping allocation of the kind, the kind's own limits: `refused` with its sentence). Not checked against
+payroll (an allocation changes no paid day). Answers `name`, `docstatus`, `leave_type`, `new_leaves_allocated`,
+`from_date`, `to_date`.
+
 ### `hr_leave_cancel` (POST)
 
 Takes `name`, `modified`, `reason`, `request_id`. An Open draft is withdrawn (Frappe HR's discard: status Cancelled);
@@ -1289,26 +1312,42 @@ already answers `already: true` with nothing changed. Answers `name`, `status`, 
 
 ### `hr_attendance_mark` (POST)
 
-Takes `employee`, `attendance_date` (today or earlier), `status` (`Present`, `Absent`, `Half Day`, `Work From Home`;
-`On Leave` comes only from an approved leave), `reason`, `request_id`. Inserts and submits an Attendance for that
-office employee. A day with an Attendance already (draft or submitted) is refused `attendance_exists`, with its name
+Only while the owner's setting `hr_attendance_on_phone` is `yes` (`no` by default; Q4): else refused
+`hr_attendance_off` (403) before anything else, and the app offers no "Mark a day" or "Correct this day". Takes
+`employee`, `attendance_date` (today or earlier), `status` (`Present`, `Absent`, `Half Day`, `Work From Home`;
+`On Leave` comes only from an approved leave; `Work From Home` only on a day of an approved work-from-home request,
+P174, else `wfh_not_approved`), `reason`, `request_id`. Inserts and submits an Attendance for that office employee. A day with an Attendance already (draft or submitted) is refused `attendance_exists`, with its name
 in `attendance_record`. Answers `name`, `status`, `attendance_date`, `docstatus`.
 
 ### `hr_attendance_correct` (POST)
 
-Takes `name` (a submitted Attendance), `status`, `modified`, `reason`, `request_id`. Frappe's own correction in one
+Only while `hr_attendance_on_phone` is `yes` (`hr_attendance_off`); `Work From Home` as for marking
+(`wfh_not_approved`). Takes `name` (a submitted Attendance), `status`, `modified`, `reason`, `request_id`. Frappe's own
+correction in one
 transaction: the day is cancelled and its amended copy with the new status submitted. Answers `name` (the amended
 copy), `amended_from`, `status`, `docstatus`.
 
 ### `hr_employee_contact` (GET) and `hr_employee_contact_save` (POST)
 
-`hr_employee_contact` takes `employee`; answers `employee`, `employee_name`, `modified`, `own` and the five fields HR
-may change from the phone: `person_to_be_contacted`, `emergency_phone_number`, `relation` (140 characters each),
-`current_address`, `permanent_address` (1,000 each). Nothing else: never bank, pay, salary, role, user, status, or
-the mobile number and personal mail (a phone sign-up is matched to its employee by them).
+`hr_employee_contact` takes `employee`; answers `employee`, `employee_name`, `modified`, `own`, `owner_record` (Q10:
+true for an owner's record, no write offered) and the seven fields HR may change from the phone:
+`person_to_be_contacted`, `emergency_phone_number`, `relation` (140 characters each), `current_address`,
+`permanent_address` (1,000 each), `cell_number` (the mobile, 20) and `personal_email` (140). Nothing else: never bank,
+pay, salary, role, user or status.
 
 `hr_employee_contact_save` takes `employee`, `modified`, `values` (JSON of only those fields; empty clears one),
-`reason`, `request_id`. Writes only what changed. Answers `employee`, `modified`, `changed` (the field names).
+`reason`, `request_id`. Writes only what changed. Answers `employee`, `modified`, `changed` (the field names) and
+`number_check_needed` (true when a new mobile was saved). The mobile and the personal mail (Q3, Q13):
+
+- a mobile has 10 to 15 digits (`+`, spaces, `-` and brackets allowed; `mobile_invalid`); a mail one `@` and a dot
+  (`email_invalid`);
+- **one mobile number belongs to one person**: a mobile another active Employee already has, compared by its last ten
+  digits (the rule `own_record` matches people by), is refused `mobile_taken`, never saying whose it is;
+- a mobile or mail that would make the record the HR person's own or the owner's is refused after the save (`own_record`,
+  `owner_record`; nothing is kept);
+- a changed mobile is no longer verified at once: the number check compares the number on record
+  (`number_check_status` answers `number_verified: false`), so the person verifies the new number with "Verify my
+  number" (`number_check_start`), as a new person does.
 
 Refusals (417 unless said otherwise), with `code`:
 
@@ -1316,6 +1355,12 @@ Refusals (417 unless said otherwise), with `code`:
 |---|---|
 | `not_allowed` (403) | not HR; or Frappe HR's permission refused the save (its sentence) |
 | `own_record` (403) | the employee is the HR person's own, or the record shares their mobile or mail; another HR person can do it |
+| `owner_record` (403) | the employee is one of the owners (`custom_hr_owners`): HR does not change it (Q10) |
+| `hr_attendance_off` (403) | marking or correcting a day: the owner's `hr_attendance_on_phone` is `no` (Q4) |
+| `wfh_not_approved` | Work From Home on a day without an approved work-from-home request (Q4) |
+| `days_invalid` | an allocation's days: not more than 0 and at most 366, in halves (Q5) |
+| `mobile_invalid`, `email_invalid` | a mobile without 10 to 15 digits; a mail address that cannot be used (Q3) |
+| `mobile_taken` | another active employee has this mobile: one number, one person (Q13) |
 | `not_found` (404) | no such employee (or not active), leave request or attendance day |
 | `field_managed` (403) | a field worker: attendance comes from the site's marking (Attendance exceptions) |
 | `attendance_exists` | the day has an attendance record already (`attendance_record`) |
@@ -1325,10 +1370,10 @@ Refusals (417 unless said otherwise), with `code`:
 | `leave_decided` | a draft that is no longer Open (decided, not submitted) |
 | `leave_type_needed`, `leave_dates_needed`, `leave_dates_invalid`, `leave_approver_invalid` | as the person's own leave |
 | `day_invalid`, `status_unknown` | no day, a future day; a status outside the four |
-| `field_not_allowed`, `too_long` | a field outside the five; a value over its length |
+| `field_not_allowed`, `too_long` | a field outside the seven; a value over its length |
 | `reason_needed`, `reason_too_long` | the reason under 5 or over 1,000 characters |
 | `refused` | Frappe HR's own rule refused the save (overlap, balance, blocked days, ...), its sentence kept |
-| `payroll_done` | a submitted Salary Slip of the employee covers the day (or a day of the leave): not changed here until the owner decides |
+| `payroll_done` | a submitted Salary Slip of the employee covers the day (or a day of the leave): not changed here; the pay is put right in the next payroll (Q9; a draft slip does not block, Q14) |
 | `status_changed` | Frappe HR saved the day with another status than asked (for example On Leave): nothing is changed |
 | `hr_invalid` | the request cannot be read |
 
@@ -2695,6 +2740,7 @@ names another document or field than the table says.
 | `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
 | `custom_hr.hr_writes.leave_apply` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
 | `custom_hr.hr_writes.attendance_mark` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
+| `custom_hr.hr_writes.leave_allocate` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
 | `custom_hr.hr_writes.leave_cancel` | Leave Application | `modified` | `modified` (as the leave list gives it) |
 | `custom_hr.hr_writes.attendance_correct` | Attendance | `modified` | `modified` (as the attendance list gives it) |
 | `custom_hr.hr_writes.contact_save` | Employee | `modified` | `modified` (as `hr_employee_contact` gives it) |

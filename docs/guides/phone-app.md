@@ -60,7 +60,13 @@ keys after the development").
   cancels it, marks or corrects an office employee's day, and changes an employee's emergency contact and addresses,
   each as a signed decision on the key phone with a reason, never on their own record, and never for a field worker's
   attendance (the site's marking and the exception path stay the only way). Calls: `custom_hr/API.md` "HR's work for
-  other people".
+  other people". The owner's answers on #383 (15 December 2026): HR also gives leave days (Leave Allocation) and changes
+  an employee's mobile and personal mail; a mobile another active employee has is refused (one number, one person),
+  and after a new mobile the person verifies it with "Verify my number" in More. Marking and correcting days on the
+  phone waits for the owner's switch `hr_attendance_on_phone` (off by default: HR marks days on the computer's
+  Attendance screen); Work From Home only on an approved work-from-home day. The owner's records are never changed
+  from the phone. The HR person who asked for a leave for someone never approves it. A write made without signal and
+  sent later is marked "made offline at <time>" in the Activity Log.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on

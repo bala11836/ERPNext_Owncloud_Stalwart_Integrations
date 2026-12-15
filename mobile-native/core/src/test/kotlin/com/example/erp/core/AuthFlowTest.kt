@@ -308,6 +308,21 @@ class AuthFlowTest {
     }
 
     @Test
+    fun fl19_aBodyless302IsFollowedOnlyToTheSameExecutor() {
+        val base = "${WEB}$host"
+        val at = "$base/api/v3/flows/executor/erp-mobile-enrollment/?query=itoken%3Dabc"
+        // authentik's stage_ok: redirect_with_qs to the executor, relative, the same query.
+        assertEquals(at, AuthFlow.executorRedirect(at, "/api/v3/flows/executor/erp-mobile-enrollment/?query=itoken%3Dabc", base))
+        assertEquals(at, AuthFlow.executorRedirect(at, at, base))
+        for (bad in listOf(null, "/if/user/", "/api/v3/flows/executor/other/?query=x", "${WEB}evil.example.com/api/v3/flows/executor/erp-mobile-enrollment/",
+            "${PLAIN}$host/api/v3/flows/executor/erp-mobile-enrollment/", "${WEB}$host:8443/api/v3/flows/executor/erp-mobile-enrollment/",
+            "${WEB}x@$host/api/v3/flows/executor/erp-mobile-enrollment/", "/api/v3/flows/executor/erp-mobile-enrollment/#f", "${WEB}[bad")) {
+            assertNull(bad, AuthFlow.executorRedirect(at, bad, base))
+        }
+        assertNull("only from an executor", AuthFlow.executorRedirect("$base/if/flow/x/", "/if/flow/x/", base))
+    }
+
+    @Test
     fun fl18_theSameSessionsStagesAfterALostConnectionAreReadAsUsual() {
         // The executor asked again answers the stage it is at: each is read as the first time (the app acts in KeyFlow).
         assertEquals(Stage.Prompt, AuthFlow.stage(mapOf("component" to "ak-stage-prompt", "fields" to listOf(mapOf("field_key" to "app_key_attestation_object"), mapOf("field_key" to "app_key_client_data")))))

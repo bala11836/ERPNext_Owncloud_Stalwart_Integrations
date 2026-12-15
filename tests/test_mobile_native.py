@@ -664,9 +664,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('"X-authentik-CSRF"', hop)
         self.assertNotIn('X-App-Version', hop)
         self.assertNotIn('Authorization', hop)
-        # b119: one exception, the unreadable registration's field name and shape (core AuthFlow builds it, never a value).
-        one = '                stage.why?.let { android.util.Log.w("KeyFlow", it) }\n'
+        # b119: one exception, the one helper for every unknown-step stop (branch, status, body yes/no, component, the
+        # field's shape; never a value); its line is built and tested in KeyFlow.unknownLine.
+        one = '        android.util.Log.w("KeyFlow", unknownLine(branch, last, why))\n'
         self.assertEqual(flow.count(one), 1)
+        self.assertNotIn('Step.Stop(AuthFlow.UNKNOWN_STEP)', flow.replace('        return Step.Stop(AuthFlow.UNKNOWN_STEP)\n', '', 1))
         for name in ('KeyFlow.kt', 'SignUp.kt'):
             self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8').replace(one, ''), r'\bLog\.|println|HttpURLConnection', name)
         # The browser sign-in is a test-build part only.

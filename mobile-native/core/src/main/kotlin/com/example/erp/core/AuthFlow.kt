@@ -50,6 +50,9 @@ import java.util.Base64
  * | FL16 | more than [AuthFlow.MOST_HOPS] steps                      | stop                                                            |
  * | FL17 | `ak-stage-consent` in the provider's flow (the app never  | answered with its token, the flow run on to `xak-flow-redirect` |
  * |      | asks for consent; the owner, b1b67a5)                           | (only on the app's own sign-in, never in the enrolment)         |
+ * | FL19 | a 3xx with no body from the executor (authentik's `stage_ok`    | followed with a GET only to the same executor path on the      |
+ * |      | answers a passed stage with a plain 302 to the executor)  | sign-in host (same scheme and authority, no user info, no       |
+ * |      |                                                           | fragment), within [AuthFlow.MOST_HOPS]; anywhere else: stop     |
  * | FL18 | the enrolment's connection lost after step 1 (the owner,        | the executor asked again in the same session: the prompt is     |
  * |      | b1b67a5)                                                  | resent with the same bytes; a new registration makes a new key  |
  * |      |                                                           | (the unsent one deleted); `xak-flow-redirect` after the key was |
@@ -379,6 +382,29 @@ object AuthFlow {
             return Hop.Flow(slug, to.rawQuery.orEmpty())
         }
         return Hop.Go(address)
+    }
+
+    /**
+     * FL19: where a bodyless 3xx of the executor at [from] may lead: the same executor path on the sign-in host, or null.
+     * authentik 2026.8 (flows/views/executor.py, `stage_ok`) answers a stage that passed, such as the invitation, with
+     * `redirect_with_qs("authentik_api:flow-executor", ...)`, a plain 302 that a browser's fetch follows by itself.
+     */
+    fun executorRedirect(from: String, location: String?, signInBase: String): String? {
+        location ?: return null
+        val to = try {
+            URI(from).resolve(location.trim())
+        } catch (e: URISyntaxException) {
+            return null
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        val path = try {
+            URI(from).rawPath
+        } catch (e: URISyntaxException) {
+            return null
+        }
+        if (to.rawUserInfo != null || to.rawFragment != null || !same(to, signInBase) || to.rawPath != path || !path.startsWith("/api/v3/flows/executor/")) return null
+        return to.toString()
     }
 
     private fun same(to: URI, base: String): Boolean = try {

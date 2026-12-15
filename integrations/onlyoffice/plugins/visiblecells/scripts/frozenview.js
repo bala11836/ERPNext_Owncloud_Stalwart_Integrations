@@ -73,8 +73,13 @@
                 if (!value || typeof value !== 'object') {
                     return;
                 }
-                if (typeof value.r1 === 'number' && typeof value.c1 === 'number' && typeof value.r2 === 'number') {
-                    top = { row: value.r1 + 1, col: value.c1 + 1 }; // the view's top-left cell, 0-based
+                if (typeof value.r1 === 'number' && typeof value.r2 === 'number' && value.state === undefined) {
+                    // the view's top-left cell, 0-based. r1 and r2 keep their names in the built editor; the
+                    // column (c1) is renamed, but a range is built as c1, r1, c2, r2: c1 is the key before r1
+                    var names = Object.keys(value);
+                    var c1 = names[names.indexOf('r1') - 1];
+                    var col = typeof value[c1] === 'number' ? value[c1] + 1 : 1;
+                    top = { row: value.r1 + 1, col: col };
                 } else if (value.state === 'frozen') {
                     Object.keys(value).forEach(function (k) {
                         if (typeof value[k] === 'string' && parseCell(value[k])) {

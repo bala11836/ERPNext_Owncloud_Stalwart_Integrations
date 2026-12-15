@@ -145,7 +145,7 @@ class AttendanceScreensTest {
         /** b97: true: the key's question stays open until the page closes it. */
         var holdKey = false
         /** b107: whether this phone holds the person's sign-in key (`SignupStore.enrolled`). */
-        var keyHeld = true
+        var keyHeld by mutableStateOf(true)
         var keyClosed = 0
         /** b97: true: the key signs a late document with the save's fingerprint; false: it cannot (the plain question). */
         var lateKey = false
@@ -173,6 +173,8 @@ class AttendanceScreensTest {
         var refreshed = 0
         val more = mutableListOf<String>()
         var settingsOpened = 0
+        /** b120: taps of "Open This phone". */
+        var phoneOpened = 0
         var holding = false
         var held: (() -> Unit)? = null
         val pages = mutableMapOf<String, EntryPage>()
@@ -226,6 +228,7 @@ class AttendanceScreensTest {
             ),
             status = if (!asks) null else { key -> asked += key; status },
             outbox = outbox,
+            toPhone = { phoneOpened++ },
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
         val photoEntries = mutableSetOf<String>()
@@ -2838,8 +2841,10 @@ class AttendanceScreensTest {
     }
 
     /**
-     * b107 (MD, Samsung, 12 Dec): a phone without the person's sign-in key refuses the own check-in and check-out at the
-     * tap, with and without signal: no server step, no camera, no fingerprint, nothing sent, nothing kept.
+     * b107 (MD, Samsung, 12 Dec): a phone without the person's sign-in key takes nothing for the own check-in and
+     * check-out, with and without signal: no server step, no camera, no fingerprint, nothing sent, nothing kept.
+     * b120 (Samsung, 15 Dec): it says so as soon as the screen opens, with no check-in or check-out button: only the one
+     * plain way on, This phone.
      */
     private fun noKeyRefuses(online: Boolean) {
         Session.open(ByteArray(32) { 5 })
@@ -2847,13 +2852,17 @@ class AttendanceScreensTest {
         try {
             val script = Script(checkedIn, signing = true, outbox = box).apply { keyHeld = false }
             showOwn(script, me.copy(days = if (online) emptyList() else null, online = online), settings = fingerprintOn)
-            tap(if (online) "Take a selfie and check in, with your fingerprint" else "Take a selfie and check in without signal, with your fingerprint")
+            compose.waitForIdle()
             shown(NO_KEY_HERE_IN)
+            assertEquals("no check-in button", 0, compose.onAllNodes(hasText("check in", substring = true, ignoreCase = true) and hasClickAction()).fetchSemanticsNodes().size)
+            tap(OPEN_THIS_PHONE)
+            assertEquals(1, script.phoneOpened)
             // The same screen, now with an open check-in: the check-out is refused the same way.
             ownFacts = me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = online)
             compose.waitForIdle()
-            tap(if (online) "Check out, with your fingerprint" else "Check out without signal, with your fingerprint")
             shown(NO_KEY_HERE_OUT)
+            assertEquals("no check-out button", 0, compose.onAllNodes(hasText("Check out", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
+            reach(compose.onNode(hasText(OPEN_THIS_PHONE) and hasClickAction())).assertIsDisplayed()
             assertEquals("no server step", 0, script.cuesAsked)
             assertEquals("no camera", 0, script.photos)
             assertTrue("no fingerprint", script.keySigned.isEmpty() && signed.isEmpty())
@@ -2863,6 +2872,20 @@ class AttendanceScreensTest {
             box.forget()
             Session.lock()
         }
+    }
+
+    /** b120: the key comes back (made from This phone): the buttons are offered again, with no refusal left over. */
+    @Test
+    fun b120_withTheKeyBackTheCheckInIsOfferedAgain() {
+        val script = Script(checkedIn, signing = true).apply { keyHeld = false }
+        showOwn(script, me)
+        compose.waitForIdle()
+        shown(NO_KEY_HERE_IN)
+        compose.runOnIdle { script.keyHeld = true }
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(NO_KEY_HERE_IN).fetchSemanticsNodes().size)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
     }
 
     @Test

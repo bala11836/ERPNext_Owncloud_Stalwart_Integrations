@@ -158,18 +158,22 @@ class Reading<T>(val done: Boolean = false, val value: T? = null)
  * overwrites a newer one; a reading that never answers (its screen went) blocks nothing (review of 460c9ba). Main
  * thread only.
  */
-class ReadOrder<T>(private val use: (T?) -> Unit) {
+class ReadOrder<T>(
+    /** b120: a reading answered without a connection (a kept copy): the bar keeps its last number, as Cockpit does. */
+    private val offline: () -> Unit = {},
+    private val use: (T?) -> Unit,
+) {
     private var started = 0
     private var used = 0
 
     /** A reading begins: its ticket. */
     fun start(): Int = ++started
 
-    /** A reading's answer; null: not all of it could be read (no number). */
-    fun answer(ticket: Int, n: T?) {
+    /** A reading's answer; null: not all of it could be read (no number). [noConnection]: [offline] in place of [use]. */
+    fun answer(ticket: Int, n: T?, noConnection: Boolean = false) {
         if (ticket <= used) return
         used = ticket
-        use(n)
+        if (noConnection) offline() else use(n)
     }
 }
 
@@ -526,7 +530,9 @@ fun AppFrame(
     // Kept for one sign-in only: with another server's Inbox (sign-out, another person) the list, its order and the
     // number start empty. (Locked or signed out, the frame itself is not drawn, so nothing kept is on screen.)
     var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }
-    val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }
+    val inboxOrder = remember(state.inbox) {
+        ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null) }) { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size }
+    }
     var firstRead by remember(state.inbox) { mutableStateOf(true) }
     // Inbox was open and is left: its own reading may never answer (a decision, then away at once), so the frame reads again.
     val onInbox = place == Place.INBOX
@@ -561,8 +567,15 @@ fun AppFrame(
         firstRead = false
         val ticket = inboxOrder.start()
         // b58: the bar's numbers are background reads (lane 3, core `Lanes`).
-        val (items, failed) = OfflineReads.background { OfflineReads.within({ null to true }) { server.list() } }
-        inboxOrder.answer(ticket, items?.takeIf { !failed })
+        // b120: read as Inbox reads it, so an answer from the kept copy (no connection) keeps the bar's last number;
+        // still inside the frame's own time limit, so a reading that never answers ends Cockpit's wait as before (b55).
+        val read = OfflineReads.background {
+            OfflineReads.within({ KeptRead<Pair<List<WaitingItem>?, Boolean>>(null to true, null) }) {
+                kotlinx.coroutines.runBlocking { OfflineReads.read({ (list, failed): Pair<List<WaitingItem>?, Boolean> -> list != null && !failed }) { server.list() } }
+            }
+        }
+        val (items, failed) = read.value
+        inboxOrder.answer(ticket, items?.takeIf { !failed && read.asOf == null }, noConnection = read.asOf != null)
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
     LaunchedEffect(settings.tasksCount) { if (state.testBuild && state.tasks == null) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
@@ -974,7 +987,8 @@ private fun MoreScreen(
     }
     if (tool == Tool.ATTENDANCE) {
         val server = state.attendance
-        if (server != null) ServerAttendanceScreen(server, sign, onLeave = { onTool(null) }, settings = settings, keys = keys)
+        // b120: a phone without the sign-in key is led to This phone (its key row and Sign out).
+        if (server != null) ServerAttendanceScreen(server, sign, onLeave = { onTool(null) }, settings = settings, keys = keys, onPhone = { onTool(Tool.PHONE) }.takeIf { Tool.PHONE in shown })
         else TestParts.Attendance(sign, onLeave = { onTool(null) }, settings = settings)
         return
     }

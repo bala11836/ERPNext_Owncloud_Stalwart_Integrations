@@ -446,6 +446,9 @@ class ServerHrTest {
         replies[LeaveSend.APPLY] = Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true)
         show(settings = applyOn)
         fillAndSend()
+        // b120 (slower build machine): the send goes off the main thread; the reply changes only once the first answer
+        // is on screen, or the first send could already get the second reply.
+        waitFor("Try again")
         replies[LeaveSend.APPLY] = applied
         tap("Try again")
         shown(ServerHr.SENT)

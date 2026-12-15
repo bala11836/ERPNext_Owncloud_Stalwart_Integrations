@@ -422,7 +422,7 @@ class RemoveSystem(unittest.TestCase):
                 mock.patch.object(self.mod, 'say', lambda text='': self.said.append(text)), \
                 mock.patch.object(self.mod, 'ask', return_value=''):
             self.assertEqual(self.mod.main(), self.mod.FAILED)
-        self.assertIn('the other system on this PC could not be removed. The thin client still works.', self.said)
+        self.assertIn('The other system on this PC could not be removed. The thin client still works.', self.said)
         self.assertEqual(self.mod.MENU_ONCE, [1], 'back to the menu at the next start')
 
     def test_a_partition_that_changed_since_it_was_found_stops_before_anything(self):

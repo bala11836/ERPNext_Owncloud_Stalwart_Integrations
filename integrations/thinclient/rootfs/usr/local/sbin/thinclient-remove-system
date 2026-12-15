@@ -180,7 +180,7 @@ def done(name):
 def failed(name):
     MENU_ONCE.append(1)
     say()
-    say(f'{name} could not be removed. The thin client still works.')
+    say(f'{name[:1].upper()}{name[1:]} could not be removed. The thin client still works.')
     ask('Enter: back to the menu  ')
 
 

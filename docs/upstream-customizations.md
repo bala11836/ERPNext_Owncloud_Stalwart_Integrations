@@ -1282,9 +1282,12 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `keep_second_mark` on `validate`, `second_approver_only` on `before_submit` (sets a request flag for that
   allocation's own ledger entries) and `submitted` on `on_submit` (clears it), `comp_off_starts` / `comp_off_done` on
   Compensatory Leave Request `before_submit` / `on_submit` (HRMS's `create_additional_leave_ledger_entry` marks
-  nothing on the entry), and `ledger_rule` on Leave Ledger Entry `before_insert`, the one place every way of giving
+  nothing on the entry), `ledger_rule` on Leave Ledger Entry `before_insert`, the one place every way of giving
   days passes (HRMS writes a ledger entry for a submit, for `allocate_leaves_manually`, which itself saves with
-  `db_set`, and for an update after submit); relying on the ledger entry's `transaction_type` "Leave Allocation",
+  `db_set`, for an update after submit, and for a Leave Adjustment, `transaction_type` "Leave Adjustment" with its
+  allocation in `leave_allocation`), and `refresh_pending` on its `after_insert` (the employee's drafts counted
+  again); every positive entry counts, whatever its type; the employee's row is locked (`SELECT ... FOR UPDATE`)
+  before counting; relying on the ledger entry's `transaction_type`,
   `transaction_name`, `employee`, `leave_type`, `from_date`, `to_date`, `leaves` and `docstatus`, HRMS deleting a
   cancelled allocation's entries, the allocation's `new_leaves_allocated`, `unused_leaves`, `from_date`, `to_date`,
   and a draft allocation being deletable), registered in
@@ -1294,7 +1297,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `mobile_taken`); as HR, make a leave for someone and try to approve it on the Desk (refused `raised_by_you`); with
   the setting on, a phone allocation above it cannot be submitted or topped up with "Allocate leaves" by its maker,
   and a Leave Policy Assignment still makes and submits its allocations; "Allocate leaves" above the setting is
-  refused for every HR manager; a Compensatory Leave Request still adds its days. The deploy order: migrate before
+  refused for every HR manager, and so is a Leave Adjustment (Allocate) above it; a Desk allocation above the
+  setting waits for a second HR manager (and shows on the phone's list); a Compensatory Leave Request still adds its
+  days. **Loud** if HRMS renames the Leave Adjustment's `leave_allocation` (its entries are then refused
+  `not_found`). The deploy order: migrate before
   the setting is raised above 0; until migrate makes the two fields, the ledger refuses only entries above the setting
   (`second_approver_not_ready`) and lets everything else through. **Loud** if HRMS stops writing a Leave Ledger Entry
   for each allocation and top-up, or renames its `transaction_type`, `transaction_name` or `leaves`. **Silent** if

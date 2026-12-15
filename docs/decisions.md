@@ -36,20 +36,24 @@ discussion that led to a decision is not repeated here.
   review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
   (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
   while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
-  second Opus recheck: the limit counts the employee's total, not one allocation: every positive allocation entry in
-  the Leave Ledger, of every kind of leave, whose period overlaps the new allocation's, marked or not (so 10 + 10 + 10
-  in separate windows, or Casual 10 + Sick 10 + Privilege 10, need the second approver from the point the total is
-  above the setting); the phone decides "wait for a second HR manager" from the same total. A ledger top-up ("Allocate
-  leaves" by the Desk or the REST route, an update after submit, of any allocation) that takes the total above the
-  setting is refused for everyone (`not_allowed`): larger amounts go through cancel and amend, so a second HR manager
-  approves them. Only the entries of an allocation's own submit pass, once its `before_submit` check has passed (for a
-  marked one: its second approver), and those of a Compensatory Leave Request. The maker is matched both ways
-  (`same_human` of the approver against the maker's employee, and of the maker against the approver's). For the owner
-  to decide: the rule covers allocations made on the phone and every ledger top-up; a brand-new allocation made on the
-  Desk, by a Leave Policy Assignment or the Leave Control Panel is counted in the total but not held for approval.
-  Deployed before migrate, the phone refuses to give days rather than make an unmarked one, and the ledger refuses
-  only entries above the setting (`second_approver_not_ready`); the app shows the waiting list (drafts counted above
-  the setting, `custom_second_approver_pending`) only to an HR Manager and never the rows they asked for. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
+  Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every
+  kind of leave, whose period overlaps the new allocation's (so 10 + 10 + 10 in separate windows, or Casual 10 + Sick
+  10 + Privilege 10, need the second approver from the point the total is above the setting); the phone decides "wait
+  for a second HR manager" from the same total. The rule is applied everywhere, on the phone and on the Desk alike
+  (the owner's standing rule: the app and the web work the same); the setting 0 turns it off. Every allocation a person
+  submits whose total is above the setting needs the second approver, the Desk's own and a Leave Policy Assignment's
+  included (within the setting they pass); installs, migrations, patches, the scheduler and Administrator are exempt.
+  Any other entry that gives days ("Allocate leaves" by the Desk or the REST route, an update after submit, a Leave
+  Adjustment) and takes the total above the setting is refused for everyone (`not_allowed`): larger amounts go through
+  cancel and amend, so a second HR manager approves them. Only the entries of an allocation's own approved submit and
+  those of a Compensatory Leave Request pass; an entry whose allocation does not exist is refused. On a waiting draft
+  nobody but its owner changes the days, kind, period, employee or carry-forward. Two people at the same moment wait
+  on the employee's row. The maker is matched both ways (`same_human` of the approver against the maker's employee,
+  and of the maker against the approver's). Deployed before migrate, the phone refuses to give days rather than make
+  an unmarked one, and the ledger refuses only entries above the setting (`second_approver_not_ready`); the app shows
+  the waiting list (drafts counted above the setting, `custom_second_approver_pending`, counted again whenever days
+  are given and when one is decided) only to an HR Manager and never the rows they asked for. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

@@ -239,7 +239,10 @@ class Site:
         frappe.parse_json = __import__('json').loads
         frappe.clear_messages = lambda: None
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
-        frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists)
+        self.locks, self.set_values = [], []
+        frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
+                                          sql=lambda query, values: self.locks.append(values[0]),
+                                          set_value=self.set_value)
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x', 'sub': 's-1'}]}
         frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None: [
             r.get(pluck) if pluck else {f: r.get(f) for f in fields} for r in self.rows(doctype)
@@ -259,6 +262,10 @@ class Site:
         values.setdefault('docstatus', 0)
         values.setdefault('modified', '2026-12-10 10:00:00')
         self.docs[(values['doctype'], values['name'])] = dict(values)
+
+    def set_value(self, doctype, name, field, value, update_modified=True):
+        self.set_values.append((doctype, name, field, value))
+        self.docs[(doctype, name)][field] = value
 
     def rows(self, doctype):
         return [d for (t, _), d in self.docs.items() if t == doctype]
@@ -382,7 +389,7 @@ class Calls(unittest.TestCase):
             'frappe': site.frappe,
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
-                presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: None),
+                presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: site.locks.append(e)),
                 work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
                                                      approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh_days else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
@@ -743,9 +750,9 @@ class Calls(unittest.TestCase):
 
     YEAR = ('2027-01-01', '2027-12-31')
 
-    def ledger(self, allocation, leaves, employee='EMP-1', leave_type='Casual Leave'):
-        return self.site.new(dict(doctype='Leave Ledger Entry', transaction_type='Leave Allocation', transaction_name=allocation,
-                                  leaves=leaves, docstatus=1, employee=employee, leave_type=leave_type))
+    def ledger(self, allocation, leaves, employee='EMP-1', leave_type='Casual Leave', kind='Leave Allocation', **more):
+        return self.site.new(dict(doctype='Leave Ledger Entry', transaction_type=kind, transaction_name=allocation,
+                                  leaves=leaves, docstatus=1, employee=employee, leave_type=leave_type, **more))
 
     def given(self, allocation, leaves, period=YEAR, employee='EMP-1'):
         self.site.count += 1
@@ -769,14 +776,105 @@ class Calls(unittest.TestCase):
             self.given(doc['name'], leaves, (doc['from_date'], doc['to_date']))
         self.w.submitted(doc)
 
-    def test_q5_allocations_made_elsewhere_are_counted_not_held(self):
-        # Leave Policy Assignment, the Leave Control Panel and the Desk make unmarked allocations: their submit passes
-        # (point 6 of the Opus recheck: counted in the total, not held), but a top-up above the setting does not.
+    def test_q5_desk_allocations_follow_the_rule_too(self):
+        # Second Opus recheck of #383, 2: the same rule on the Desk. Within the setting, a Leave Policy Assignment's or the
+        # Desk's allocation passes; above it, every allocation a person submits needs the second approver.
         self.settings['leave_allocation_second_approver_days'] = 10
-        self.submit(self.allocation('LAL-P', 24, leave_policy_assignment='LPA-1'), 24.0)
+        self.submit(self.allocation('LAL-P', 8, leave_policy_assignment='LPA-1'), 8.0)
+        desk = self.allocation('LAL-D', 6)
+        self.w.keep_second_mark(desk)
+        self.assertEqual(desk[self.w.PENDING], 1)  # 14, unmarked: on the phone's waiting list too
+        self.assertEqual(self.refused(self.w.second_approver_only, desk), 'raised_by_you')
+        self.assertIsNone(self.site.frappe.flags.hr_phone_allocation_submitting)
         self.as_user('hrm@x', 'HR Manager')
-        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-P', 6.0)), 'not_allowed')
-        self.assertEqual(self.refused(self.w.allocation_decide, 'LAL-P', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'not_pending')
+        self.site.docs[('Leave Allocation', 'LAL-D')][self.w.PENDING] = 1
+        self.assertEqual(self.w.allocation_decide('LAL-D', 'approve', '2026-12-10 10:00:00', 'Checked it')['decision'], 'approve')
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-P', 6.0)), 'not_allowed')  # top-up of any
+        # Setup work stays exempt: migrations, patches, the scheduler (Administrator).
+        self.site.frappe.session.user = 'Administrator'
+        self.w.second_approver_only(self.allocation('LAL-S', 30))
+        self.w.ledger_rule(self.ledger('LAL-P', 6.0))
+
+    def test_q5_a_leave_adjustment_gives_days_too(self):
+        # Frappe HR's Leave Adjustment (Allocate) writes a positive entry with transaction_type "Leave Adjustment"; its
+        # allocation is its leave_allocation. Counted, and refused above the setting like any top-up.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.submit(self.allocation('LAL-1', 8), 8.0)
+        self.site.put(doctype='Leave Adjustment', name='LADJ-1', leave_allocation='LAL-1', employee='EMP-1')
+        self.w.ledger_rule(self.ledger('LADJ-1', 2.0, kind='Leave Adjustment'))  # 10: within
+        self.site.count += 1
+        self.site.put(doctype='Leave Ledger Entry', name='LLE-ADJ', transaction_type='Leave Adjustment', transaction_name='LADJ-1',
+                      leaves=2.0, docstatus=1, employee='EMP-1', from_date='2027-03-01', to_date='2027-12-31')
+        self.assertEqual(self.w.counted('EMP-1', *self.YEAR), 10.0)  # every positive entry counts, whatever its kind
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LADJ-1', 1.0, kind='Leave Adjustment')), 'not_allowed')
+        # Even while LAL-1 itself is being submitted: only the allocation's own entries pass.
+        self.site.frappe.flags.hr_phone_allocation_submitting = 'LAL-1'
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LADJ-1', 1.0, kind='Leave Adjustment')), 'not_allowed')
+        self.w.ledger_rule(self.ledger('LADJ-1', -3.0, kind='Leave Adjustment'))  # Reduce: takes days away
+        # Any other kind of entry that gives days: its own period.
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('X-1', 1.0, kind='Something New',
+                                                                         from_date='2027-01-01', to_date='2027-12-31')), 'not_allowed')
+        self.w.ledger_rule(self.ledger('X-1', 1.0, kind='Something New', from_date='2028-01-01', to_date='2028-12-31'))
+
+    def test_q5_an_entry_for_no_allocation_is_refused(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-GONE', 1.0)), 'not_found')
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LADJ-GONE', 1.0, kind='Leave Adjustment')), 'not_found')
+        self.site.frappe.session.user = 'Administrator'  # setup work: as before
+        self.w.ledger_rule(self.ledger('LAL-GONE', 1.0))
+
+    def test_q5_a_waiting_draft_is_changed_only_by_its_owner(self):
+        name, _ = self.held()  # 12 days by hr@x
+        before = dict(self.site.docs[('Leave Allocation', name)])
+        self.as_user('hrm@x', 'HR Manager')
+        for key, value in (('new_leaves_allocated', 20.0), ('leave_type', 'Sick Leave'), ('from_date', '2027-02-01'),
+                           ('to_date', '2027-06-30'), ('employee', 'EMP-OWN'), ('carry_forward', 1)):
+            doc = self.site.new(dict(before, **{key: value}))
+            doc.get_doc_before_save = lambda: before
+            self.assertEqual(self.refused(self.w.keep_second_mark, doc), 'not_allowed', key)
+        doc = self.site.new(dict(before, description='A note'))  # other fields: as Frappe allows
+        doc.get_doc_before_save = lambda: before
+        self.w.keep_second_mark(doc)
+        self.as_user('hr@x', 'HR Manager')  # its owner may
+        doc = self.site.new(dict(before, new_leaves_allocated=11.0))
+        doc.get_doc_before_save = lambda: before
+        self.w.keep_second_mark(doc)
+
+    def test_q5_two_at_the_same_moment_wait_for_the_employee(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')
+        self.assertEqual(self.site.locks, ['EMP-1'])  # service.lock_employee before counting
+        self.site.locks.clear()
+        self.w.second_approver_only(self.allocation('LAL-L', 2))
+        self.w.ledger_rule(self.ledger('LAL-L', 2.0))
+        self.assertEqual(self.site.locks, ['EMP-1', 'EMP-1'])
+
+    def test_q5_a_stale_or_other_flag_never_lets_days_through(self):
+        # An allocation's submit that failed after its before_submit leaves its flag; the next before_submit clears it,
+        # also when that one is refused.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.submit(self.allocation('LAL-A', 10), 10.0)
+        self.site.frappe.flags.hr_phone_allocation_submitting = 'LAL-A'  # left behind by an error
+        self.assertEqual(self.refused(self.w.second_approver_only, self.allocation('LAL-B', 5)), 'raised_by_you')
+        self.assertIsNone(self.site.frappe.flags.hr_phone_allocation_submitting)
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-A', 5.0)), 'not_allowed')
+        self.site.frappe.flags.hr_phone_allocation_submitting = 'LAL-B'  # another allocation's flag
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-A', 5.0)), 'not_allowed')
+
+    def test_q5_a_stale_waiting_mark_is_counted_again(self):
+        # Opus recheck of #383, 5: a draft that went above the setting later is listed (refresh_pending) and decided.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        draft = self.allocation('LAL-W', 6)
+        self.w.keep_second_mark(draft)
+        self.site.docs[('Leave Allocation', 'LAL-W')][self.w.PENDING] = draft[self.w.PENDING]
+        self.assertEqual(draft[self.w.PENDING], 0)
+        self.as_user('hrm@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.allocation_decide, 'LAL-W', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'not_pending')
+        self.submit(self.allocation('LAL-O', 8, owner='boss@x'), 8.0)  # another allocation: 14 now
+        self.w.refresh_pending(self.ledger('LAL-O', 8.0))
+        self.assertEqual(self.site.docs[('Leave Allocation', 'LAL-W')][self.w.PENDING], 1)
+        self.site.docs[('Leave Allocation', 'LAL-W')][self.w.PENDING] = 0  # stale the other way: decide counts again
+        self.assertEqual(self.w.allocation_decide('LAL-W', 'approve', '2026-12-10 10:00:00', 'Checked it')['decision'], 'approve')
 
     def test_q5_splitting_ten_and_ten_and_ten_with_a_limit_of_ten(self):
         # Every later day that takes the total above the setting is refused for everyone, whatever path gives it (a
@@ -794,7 +892,7 @@ class Calls(unittest.TestCase):
             with self.assertRaises(Refused) as refused:
                 self.w.ledger_rule(self.ledger(name, 10.0))  # 20: nobody tops up alone, not even another HR Manager
             self.assertEqual(self.site.frappe.local.response['code'], 'not_allowed', user)
-            self.assertIn('Cancel and amend it, so a second HR manager approves', str(refused.exception))
+            self.assertIn('Cancel the allocation and amend it with the larger amount, so a second HR manager', str(refused.exception))
         self.assertEqual(self.refused(self.w.ledger_rule, self.ledger(name, 0.5)), 'not_allowed')
         self.w.ledger_rule(self.ledger(name, -5.0))  # an expiry or a cancellation takes days away: no check
         self.site.frappe.flags.hr_phone_allocation_submitting = 'LAL-OTHER'  # another allocation's submit: no pass
@@ -860,7 +958,10 @@ class Calls(unittest.TestCase):
         request = self.site.new(dict(doctype='Compensatory Leave Request', employee='EMP-1', leave_type='Compensatory Off'))
         self.w.comp_off_starts(request)
         self.w.ledger_rule(self.ledger('LAL-C', 2.0, leave_type='Compensatory Off'))
+        self.w.second_approver_only(self.allocation('LAL-C2', 4, leave_type='Compensatory Off'))  # a new one it makes
         self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-C', 2.0, leave_type='Casual Leave')), 'not_allowed')
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-C', 11.0, employee='EMP-HR', leave_type='Compensatory Off')),
+                         'not_allowed')  # another employee: not this request's days
         self.w.comp_off_done(request)
         self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-C', 2.0, leave_type='Compensatory Off')), 'not_allowed')
 
@@ -873,7 +974,6 @@ class Calls(unittest.TestCase):
         self.allocation('LAL-M', 8)
         self.w.ledger_rule(self.ledger('LAL-M', 8.0))
         self.given('LAL-M', 8.0)
-        self.w.second_approver_only(self.site.get_doc('Leave Allocation', 'LAL-M'))  # even its own submit
         self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-M', 3.0)), 'second_approver_not_ready')
         self.settings['leave_allocation_second_approver_days'] = 0
         self.assertEqual(self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['docstatus'], 1)  # off: as before
@@ -925,7 +1025,8 @@ class Calls(unittest.TestCase):
                                      ('Leave Allocation', 'on_submit', 'submitted'),
                                      ('Compensatory Leave Request', 'before_submit', 'comp_off_starts'),
                                      ('Compensatory Leave Request', 'on_submit', 'comp_off_done'),
-                                     ('Leave Ledger Entry', 'before_insert', 'ledger_rule')):
+                                     ('Leave Ledger Entry', 'before_insert', 'ledger_rule'),
+                                     ('Leave Ledger Entry', 'after_insert', 'refresh_pending')):
             line = next(l for l in hooks.splitlines() if l.strip().startswith(f'"{doctype}":'))
             self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.hr_writes.{name}"', line)
         self.assertNotIn('manual_addition', (ROOT / 'erpnext_drive_integrations/notifications/entry_points.py').read_text(encoding='utf-8'))

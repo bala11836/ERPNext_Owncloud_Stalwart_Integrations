@@ -1310,20 +1310,26 @@ payroll (an allocation changes no paid day). Answers `name`, `docstatus`, `leave
 **A second approver for large allocations** (the owner's agent on #383, 15 December 2026): with the owner-only setting
 `leave_allocation_second_approver_days` above 0 (0, off, by default), every allocation made on the phone while the
 setting is above 0 is marked `custom_waits_second_approver` (read-only, copied into an amendment). The setting is
-compared with the employee's **counted total**: every positive Leave Ledger Entry of a Leave Allocation of that
-employee, of every kind of leave, whose period overlaps the allocation's `from_date`..`to_date` (marked or not,
-carried-forward days too), plus the new days. One whose total is above the setting is only inserted (`docstatus` 0,
-`pending_second` true, `custom_second_approver_pending` 1, counted again at every save of the draft), one within it
-is submitted at once. Its submit (by the call or on the Desk) needs the second approver: an HR Manager
+compared with the employee's **counted total**: every positive Leave Ledger Entry of that employee, whatever its
+`transaction_type` (a Leave Allocation, a Leave Adjustment, anything else that gives days), of every kind of leave,
+whose period overlaps the allocation's `from_date`..`to_date` (carried-forward days too), plus the new days. The rule
+is applied everywhere, on the phone and on the Desk; the setting 0 turns it off. One whose total is above the setting
+is only inserted (`docstatus` 0, `pending_second` true, `custom_second_approver_pending` 1, counted again at every
+save of a draft, whenever days are given to the employee, and when it is decided), one within it is submitted at once.
+The submit of any allocation whose total is above the setting (by the call or on the Desk, the Desk's own and a Leave
+Policy Assignment's included; installs, migrations, patches, the scheduler and Administrator exempt) needs the second
+approver: an HR Manager
 (`not_allowed`) who is not its maker under any account (`raised_by_you`: the owner; an employee of either whom
 `same_human` matches with the other; a sign-in sharing the owner's mail or mobile) and not the employee (`own_record`,
-`owner_record`). Every other Leave Ledger Entry that gives days to any allocation (Frappe HR's "Allocate leaves" by
-the Desk or the REST method route, an update after submit) and takes the counted total above the setting is refused
-for everyone (`not_allowed`): larger amounts go through cancel and amend, so a second HR manager approves them. So
-10 + 10 + 10, in one allocation or in several, of one kind or several, needs the second approver from the point the
-total is above the setting. A Compensatory Leave Request's days are not refused. The mark is never taken off. A
-brand-new allocation without the mark (the Desk's own, Leave Policy Assignment, the Leave Control Panel) is counted
-in the total but not held for approval; the owner decides whether to hold those too. With the setting on and the
+`owner_record`). Every other positive Leave Ledger Entry (Frappe HR's "Allocate leaves" by the Desk or the REST
+method route, an update after submit, a Leave Adjustment, whose period is its `leave_allocation`'s) that takes the
+counted total above the setting is refused for everyone (`not_allowed`): larger amounts go through cancel and amend,
+so a second HR manager approves them. An entry whose allocation does not exist is refused (`not_found`). So 10 + 10 +
+10, in one allocation or in several, of one kind or several, needs the second approver from the point the total is
+above the setting. A Compensatory Leave Request's days are not refused. On a waiting draft nobody but its owner
+changes `new_leaves_allocated`, `leave_type`, `from_date`, `to_date`, `employee` or `carry_forward` (`not_allowed`).
+Two people at the same moment wait on the employee's row before counting. The mark is never taken off. With the
+setting on and the
 fields not made yet (deployed before migrate), the phone refuses to give days and the ledger refuses entries above the
 setting (`second_approver_not_ready`); within the setting everything passes. Off: submitted at once, as before. The
 held one is decided with `hr_leave_allocation_decide`, or submitted on the Desk by its second approver; the app lists

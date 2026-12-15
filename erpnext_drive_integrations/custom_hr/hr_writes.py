@@ -42,6 +42,7 @@ import frappe
 
 LEAVE = 'Leave Application'
 ALLOCATION = 'Leave Allocation'
+ADJUSTMENT = 'Leave Adjustment'
 ATTENDANCE = 'Attendance'
 EMPLOYEE = 'Employee'
 OPEN, CANCELLED = 'Open', 'Cancelled'
@@ -533,7 +534,9 @@ def leave_allocate(employee, payload, reason):
     marked = bool(rule_limit())  # every phone allocation while the rule is on: its later days are held to it too
     if marked and not migrated():
         stop(NOT_READY)  # deployed before migrate: fail closed, never an allocation outside the rule
-    # The same counted total as the ledger rule: every allocation of the employee in this period, every kind.
+    from erpnext_drive_integrations.custom_hr import service
+    service.lock_employee(employee)  # two HR people at once wait here, so both never count the same total
+    # The same counted total as the ledger rule: every day given to the employee in this period, every kind.
     pending = needs_second(counted(employee, values['from_date'], values['to_date']) + values['new_leaves_allocated'])
     doc = frappe.get_doc(dict(values, doctype=ALLOCATION, employee=employee, company=company,
                               **({WAITS: 1, PENDING: int(pending)} if marked else {WAITS: 0})))
@@ -566,15 +569,28 @@ def needs_second(days):
 
 
 def counted(employee, from_date, to_date):
-    """The employee's days given so far that count towards the limit (Opus recheck of #383, 2): every positive Leave
-    Ledger Entry of a Leave Allocation, of every kind of leave, whose period overlaps `from_date`..`to_date`, marked
-    allocations or not (carried-forward days too: on the safe side). So 10 + 10 + 10 in separate windows of one
-    period, or Casual 10 + Sick 10 + Privilege 10, need the second approver from the point the total is above the
-    setting. A cancelled allocation's entries are deleted by Frappe HR, so they no longer count."""
+    """The employee's days given so far that count towards the limit (Opus rechecks of #383): every positive Leave
+    Ledger Entry, whatever its `transaction_type` (an allocation, a Leave Adjustment that allocates, anything Frappe
+    HR adds later), of every kind of leave, whose period overlaps `from_date`..`to_date` (carried-forward days too: on
+    the safe side). So 10 + 10 + 10 in separate windows of one period, or Casual 10 + Sick 10 + Privilege 10, need the
+    second approver from the point the total is above the setting. Frappe HR deletes a cancelled document's entries,
+    so they no longer count."""
     rows = frappe.get_all('Leave Ledger Entry', filters={
-        'employee': employee, 'transaction_type': ALLOCATION, 'docstatus': 1,
+        'employee': employee, 'docstatus': 1,
         'from_date': ['<=', str(to_date)], 'to_date': ['>=', str(from_date)]}, fields=['leaves'])
     return sum(float(row.get('leaves') or 0) for row in rows if float(row.get('leaves') or 0) > 0)
+
+
+def _lock(employee):
+    """Two people at the same moment wait here (Opus recheck of #383, 4), so both never count the same total. The
+    hooks' lock: the Employee row only, never refusing a former employee (`service.lock_employee` on the phone)."""
+    if employee:
+        frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', (employee,))
+
+
+def over(doc):
+    """Whether an allocation's days take its employee's counted total above the setting."""
+    return needs_second(counted(doc.get('employee'), doc.get('from_date'), doc.get('to_date')) + _given(doc))
 
 
 def _given(doc):
@@ -582,10 +598,9 @@ def _given(doc):
     return float(doc.get('new_leaves_allocated') or 0) + float(doc.get('unused_leaves') or 0)
 
 
-# The mark of an allocation made on the phone while the rule is on (review of #383, 2): only such allocations are
-# held to the rule, so Leave Policy Assignment, the Leave Control Panel and Compensatory Leave Request (no mark) keep
-# working. One above the setting is held as a draft for its second approver; one within it is submitted at once, and
-# any later days that take its total above the setting need that approver (`ledger_rule`). Copied into an amendment.
+# The mark of an allocation made on the phone while the rule is on (review of #383, 2), copied into an amendment and
+# never taken off. Since the third Opus recheck the rule holds for every allocation, marked or not (the Desk works as
+# the phone does); the mark stays as the record of where it was made.
 WAITS = 'custom_waits_second_approver'
 # A draft under the rule whose counted total is above the setting: the phone's waiting list reads only these (Opus
 # recheck of #383, 5), so a draft amendment within the setting is not shown. Counted again at every save of a draft.
@@ -594,8 +609,14 @@ ALLOCATION_FIELDS = [dict(fieldname=WAITS, label='Made on the phone under the se
                           read_only=1, insert_after='new_leaves_allocated'),
                      dict(fieldname=PENDING, label='Waits for a second HR manager', fieldtype='Check', read_only=1,
                           no_copy=1, insert_after=WAITS)]
-TOP_UP = Invalid('Leave days above the limit are not added to a given allocation. Cancel and amend it, so a second '
-                 'HR manager approves the larger amount.', 'not_allowed')
+TOP_UP = Invalid('Leave days above the limit are not added to a given allocation, by "Allocate leaves" or a Leave '
+                 'Adjustment. Cancel the allocation and amend it with the larger amount, so a second HR manager '
+                 'approves it.', 'not_allowed')
+NO_ALLOCATION = Invalid('These leave days belong to no leave allocation.', 'not_found')
+LOCKED_DRAFT = Invalid('These leave days wait for a second HR manager. Only the one who asked changes them; the second '
+                       'HR manager approves or rejects them.', 'not_allowed')
+# What decides the days of an allocation: nobody but its owner changes them on a waiting draft (recheck of #383, 3).
+DECIDING = ('new_leaves_allocated', 'leave_type', 'from_date', 'to_date', 'employee', 'carry_forward')
 # Set by an allocation's before_submit once its own check passed, cleared by its on_submit: the entries of that submit
 # pass the ledger rule. Set by a Compensatory Leave Request's before_submit for its employee and kind (Frappe HR's
 # `create_additional_leave_ledger_entry` marks nothing on the entry), cleared by its on_submit.
@@ -652,14 +673,16 @@ def second_approver(doc, user):
 
 
 def second_approver_only(doc, method=None):
-    """Leave Allocation, before submit: a marked allocation whose counted total (`counted`) with its days is above the
-    setting is submitted only by its second approver, on the Desk too; installs, migrations, patches and the
-    Administrator excepted. Then the ledger entries of this submit pass the ledger rule (`SUBMITTING`): an unmarked
-    allocation (the Desk's own, Leave Policy Assignment) is counted but not held."""
-    if _setup_work():
+    """Leave Allocation, before submit: any allocation whose counted total (`counted`) with its days is above the
+    setting is submitted only by its second approver, on the phone and on the Desk alike (the Desk's own and a Leave
+    Policy Assignment's included; within the setting they pass); installs, migrations, patches, the scheduler and the
+    Administrator excepted, and a Compensatory Leave Request's own. Then the ledger entries of this submit pass the
+    ledger rule (`SUBMITTING`)."""
+    setattr(frappe.flags, SUBMITTING, None)  # a flag left by an earlier submit that failed never carries over
+    if _setup_work() or not rule_limit() or _comp_off(doc):
         return
-    if doc.get(WAITS) and needs_second(counted(doc.get('employee'), doc.get('from_date'), doc.get('to_date'))
-                                       + _given(doc)):
+    _lock(doc.get('employee'))
+    if over(doc):
         second_approver(doc, frappe.session.user)
     setattr(frappe.flags, SUBMITTING, doc.get('name'))
 
@@ -667,6 +690,11 @@ def second_approver_only(doc, method=None):
 def submitted(doc, method=None):
     """Leave Allocation, on submit: its entries are written; the next entry is judged again."""
     setattr(frappe.flags, SUBMITTING, None)
+
+
+def _comp_off(doc):
+    """Whether Frappe HR is writing a Compensatory Leave Request's days for this employee and kind right now."""
+    return getattr(frappe.flags, COMP_OFF, None) == (doc.get('employee'), doc.get('leave_type'))
 
 
 def comp_off_starts(doc, method=None):
@@ -685,9 +713,26 @@ def keep_second_mark(doc, method=None):
     before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
     if before and before.get(WAITS) and not doc.get(WAITS) and not _setup_work():
         stop(Invalid('This leave allocation is under the second-approver rule.', 'not_allowed'), frappe.PermissionError)
-    if doc.get(WAITS):
-        doc.set(PENDING, int(doc.get('docstatus') == 0 and needs_second(
-            counted(doc.get('employee'), doc.get('from_date'), doc.get('to_date')) + _given(doc))))
+    if (before and before.get('docstatus') == 0 and not _setup_work() and frappe.session.user != doc.get('owner')
+            and (before.get(PENDING) or over(before))
+            and any(str(before.get(key) or '') != str(doc.get(key) or '') for key in DECIDING)):
+        stop(LOCKED_DRAFT, frappe.PermissionError)
+    if rule_limit():  # every draft, the Desk's too: the phone's waiting list reads it
+        doc.set(PENDING, int(doc.get('docstatus') == 0 and over(doc)))
+
+
+def refresh_pending(doc, method=None):
+    """Leave Ledger Entry, after insert: the employee's drafts are counted again, so one that went above the setting
+    later is on the waiting list (Opus recheck of #383, 5). A cancelled document's entries are deleted without hooks:
+    a draft may then stay listed, and `allocation_decide` counts again."""
+    if not (rule_limit() and float(doc.get('leaves') or 0) > 0 and migrated()):
+        return
+    for row in frappe.get_all(ALLOCATION, filters={'employee': doc.get('employee'), 'docstatus': 0},
+                              fields=['name', 'employee', 'from_date', 'to_date', 'new_leaves_allocated',
+                                      'unused_leaves', PENDING]):
+        now = int(over(row))
+        if now != int(row.get(PENDING) or 0):
+            frappe.db.set_value(ALLOCATION, row.get('name'), PENDING, now, update_modified=False)
 
 
 def carry_second_mark(doc, method=None):
@@ -698,27 +743,36 @@ def carry_second_mark(doc, method=None):
 
 def ledger_rule(doc, method=None):
     """Leave Ledger Entry, before insert: the one place every way of giving days passes (a submit, Frappe HR's "Allocate
-    leaves" by the Desk or the REST method route, an update after submit). An entry that takes the employee's counted
-    total (`counted`, over the allocation's period) above the setting is refused for everyone (`not_allowed`: larger
-    amounts go through cancel and amend, so a second HR manager approves them), unless it is written by the submit of
-    an allocation whose before_submit has just passed (`second_approver_only`: its second approver for a marked one)
-    or by a Compensatory Leave Request. Only positive entries of a Leave Allocation; expiries and cancellations take
-    days away. Before migrate: only an entry above the setting is refused (`second_approver_not_ready`)."""
-    if (doc.get('transaction_type') != ALLOCATION or float(doc.get('leaves') or 0) <= 0 or _setup_work()
-            or not rule_limit()):
+    leaves" by the Desk or the REST method route, an update after submit, a Leave Adjustment). Every positive entry,
+    whatever its `transaction_type`, that takes the employee's counted total (`counted`, over its allocation's period:
+    a Leave Adjustment's through its `leave_allocation`; another kind's own period) above the setting is refused for
+    everyone (`not_allowed`: larger amounts go through cancel and amend, so a second HR manager approves them), unless
+    it is written by the submit of an allocation whose before_submit has just passed (`second_approver_only`) or by a
+    Compensatory Leave Request. An entry whose allocation does not exist is refused (`not_found`). Expiries,
+    reductions and cancellations take days away. Before migrate: only an entry above the setting is refused
+    (`second_approver_not_ready`)."""
+    if float(doc.get('leaves') or 0) <= 0 or _setup_work() or not rule_limit():
         return
-    if getattr(frappe.flags, COMP_OFF, None) == (doc.get('employee'), doc.get('leave_type')):
+    if _comp_off(doc):
         return
-    allocation = frappe.db.get_value(ALLOCATION, doc.get('transaction_name'), ['name', 'employee', 'from_date',
-                                                                               'to_date'], as_dict=True)
-    if not allocation:
-        return
-    if not needs_second(counted(allocation.get('employee'), allocation.get('from_date'), allocation.get('to_date'))
+    kind, name = doc.get('transaction_type'), doc.get('transaction_name')
+    if kind == ALLOCATION:
+        link = name
+    elif kind == ADJUSTMENT:  # Frappe HR's Leave Adjustment: its allocation is its `leave_allocation`
+        link = frappe.db.get_value(ADJUSTMENT, name, 'leave_allocation') if name else None
+    else:  # anything else that gives days: its own period
+        link = None
+    period = frappe.db.get_value(ALLOCATION, link, ['name', 'from_date', 'to_date'], as_dict=True) if link else (
+        None if kind in (ALLOCATION, ADJUSTMENT) else {'from_date': doc.get('from_date'), 'to_date': doc.get('to_date')})
+    if not period:
+        stop(NO_ALLOCATION, frappe.PermissionError)
+    _lock(doc.get('employee'))
+    if not needs_second(counted(doc.get('employee'), period.get('from_date'), period.get('to_date'))
                         + float(doc.get('leaves') or 0)):
         return
     if not migrated():
         stop(NOT_READY)
-    if getattr(frappe.flags, SUBMITTING, None) != allocation.get('name'):
+    if kind != ALLOCATION or getattr(frappe.flags, SUBMITTING, None) != link:
         stop(TOP_UP, frappe.PermissionError)
 
 
@@ -737,7 +791,12 @@ def allocation_decide(name, decision, modified, reason):
     doc = frappe.get_doc(ALLOCATION, name, for_update=True)
     doc.check_permission('read')
     why = checked(reason_of, reason)
-    if doc.get('docstatus') != 0 or not doc.get(WAITS):
+    if doc.get('docstatus') == 0:
+        _lock(doc.get('employee'))
+        waiting = over(doc)  # counted again: the stored mark may be stale either way
+        if migrated() and int(waiting) != int(doc.get(PENDING) or 0):
+            frappe.db.set_value(ALLOCATION, name, PENDING, int(waiting), update_modified=False)
+    if doc.get('docstatus') != 0 or not waiting:
         stop(Invalid('This leave allocation is not waiting for a second HR manager.', 'not_pending'))
     second_approver(doc, user)
     unchanged(modified, doc.get('modified'))

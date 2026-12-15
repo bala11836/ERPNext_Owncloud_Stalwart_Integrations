@@ -150,7 +150,7 @@ class HrWritesTest {
         assertNull(HrWrites.refusal("not_allowed"))
         for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found", "payroll_done", "status_changed",
                 "owner_record", "hr_attendance_off", "wfh_not_approved", "days_invalid", "mobile_invalid", "email_invalid", "mobile_taken",
-                "mail_taken", "you_are_their_approver", "raised_by_you")) {
+                "you_are_their_approver", "raised_by_you")) {
             assertNotNull(code, HrWrites.refusal(code))
         }
         assertEquals(SignedDecision.sentence("signature_needed"), HrWrites.refusal("signature_needed"))
@@ -233,7 +233,7 @@ class HrWritesTest {
         assertFalse("made offline only from the server's answer", HrWrites.kept(made).contains("offline"))
         assertEquals("You are their leave approver. Ask another approver to be set first, or let the person ask themselves.", HrWrites.refusal("you_are_their_approver"))
         assertEquals(HrWrites.RAISED_BY_YOU, HrWrites.refusal("raised_by_you"))
-        assertTrue(HrWrites.refusal("mail_taken")!!.contains("One address belongs to one person"))
+        assertNull("the server's own sentence (another employee's, or a sign-in to link first)", HrWrites.refusal("mail_taken"))
         val item = Pending("o1", HrWrites.MARK, mapOf("employee" to "HR-EMP-1"), "Mark a day", "doc", "key", "hr@x", made, decision = "signed.sig")
         val saved = SaveResult(Outcome.SAVED, "x", Trace("t", "a", 0L, emptyList()))
         assertEquals("Sent: Mark a day, made at $shown.", (Outbox.settle(item, saved, null) as Settled.Done).told.sentence)
@@ -260,6 +260,13 @@ class HrWritesTest {
         assertEquals(true to "Leave days rejected. Nothing was given.", HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "reject")))
         assertFalse(HrWrites.result(HrWrites.DECIDE_ALLOCATION, emptyMap()).first)
         for (code in listOf("not_pending", "decision_unknown")) assertNotNull(code, HrWrites.refusal(code))
+        assertEquals("You asked for these leave days, so another HR manager approves them.", HrWrites.decideRefusal("raised_by_you"))
+        assertEquals(HrWrites.refusal("not_pending"), HrWrites.decideRefusal("not_pending"))
+        // Only an HR manager sees the section, and never the rows they asked for themself.
+        val mine = row.copy(name = "LAL-3", facts = row.facts + ("owner" to "Me@X"))
+        assertEquals(listOf(row), HrWrites.waitingFor(listOf(row, mine), hrHead = true, me = "me@x"))
+        assertEquals(emptyList<ListRow>(), HrWrites.waitingFor(listOf(row), hrHead = false, me = "me@x"))
+        assertTrue(HrWrites.PENDING_ALLOCATIONS.filters.toString().contains("custom_waits_second_approver"))
     }
 
     @Test

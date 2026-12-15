@@ -257,6 +257,12 @@ def run_doc_method(method, docs=None, dt=None, dn=None, arg=None, args=None):
         else:
             check_named(dt, dn, target)
     _parsed = _parse(docs)
+    if str(method or '') == 'allocate_leaves_manually':
+        # Q5 on #383: days added to a leave allocation the phone held for a second HR manager need that approver.
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        named = _parsed if isinstance(_parsed, dict) else {'doctype': dt, 'name': dn}
+        if named.get('doctype') == hr_writes.ALLOCATION:
+            hr_writes.manual_addition(named.get('name'), args or arg)
     from erpnext_drive_integrations.custom_hr import presence
     presence.check_queueing(_parsed.get('doctype') if isinstance(_parsed, dict) else dt, method)  # P172
     docs, dt, dn, args, switched = _switch_off(method, docs, dt, dn, args or arg)

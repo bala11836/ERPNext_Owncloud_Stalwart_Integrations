@@ -181,7 +181,6 @@ class Shape(unittest.TestCase):
         for event, name in (('validate', 'maker_never_approves'), ('before_submit', 'maker_never_approves'),
                             ('validate', 'not_their_approver')):
             self.assertRegex(leave, rf'"{event}": \[[^\]]*"erpnext_drive_integrations\.custom_hr\.hr_writes\.{name}"')
-        self.assertIn('"Leave Allocation": {"before_submit": "erpnext_drive_integrations.custom_hr.hr_writes.second_approver_only"}', hooks)
 
     def test_the_fingerprint_is_renewed(self):
         spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
@@ -381,7 +380,7 @@ class Calls(unittest.TestCase):
                 work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
                                                      approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh_days else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user in ('hr@x', 'hrm@x'), require_user=lambda: self.me[0], OWNERS_KEY='custom_hr_owners'),
+                is_hr=lambda user: user == 'hr@x' or bool(self.roles.get(user)), require_user=lambda: self.me[0], OWNERS_KEY='custom_hr_owners'),
         }
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
@@ -676,46 +675,142 @@ class Calls(unittest.TestCase):
                                       'Asked at the office'), 'you_are_their_approver')
         self.assertEqual(self.site.rows('Leave Application'), [])
 
-    # ---------- Q5's second approver (the owner's agent on #383, 15 December 2026) ----------
+    # ---------- Q5's second approver (the owner's agent on #383, 15 December 2026; its Opus review) ----------
+
+    def held(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        got = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')  # 12 days, made by hr@x
+        self.assertEqual((got['docstatus'], got['pending_second']), (0, True))
+        self.assertEqual(self.site.docs[('Leave Allocation', got['name'])][self.w.WAITS], 1)
+        return got['name'], got['modified']
+
+    def as_user(self, user, *roles):
+        self.site.frappe.session.user = self.me[0] = user
+        self.roles[user] = list(roles)
 
     def test_q5_off_by_default_an_allocation_is_submitted_at_once(self):
         got = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')
         self.assertEqual((got['docstatus'], got['pending_second']), (1, False))
+        self.assertEqual(self.site.docs[('Leave Allocation', got['name'])][self.w.WAITS], 0)
 
     def test_q5_above_the_setting_it_waits_for_a_second_hr_manager(self):
-        self.settings['leave_allocation_second_approver_days'] = 10
-        got = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')  # 12 days
-        self.assertEqual((got['docstatus'], got['pending_second']), (0, True))
+        name, modified = self.held()
         self.assertIn('waiting for a second HR manager', self.site.logs[-1]['subject'])
-        name, modified = got['name'], got['modified']
-        # The maker never approves it, by the call or on the Desk, even as an HR Manager.
+        # The maker never approves it, even as an HR Manager, by the call or on the Desk.
         self.roles['hr@x'] = ['HR Manager']
         self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
-        doc = self.site.get_doc('Leave Allocation', name)
-        self.assertEqual(self.refused(self.w.second_approver_only, doc), 'raised_by_you')
-        # Another HR Manager: an HR User only is refused; the manager approves with their own signed decision.
-        self.site.frappe.session.user = self.me[0] = 'hrm@x'
-        self.roles['hrm@x'] = ['HR User']
+        self.assertEqual(self.refused(self.w.second_approver_only, self.site.get_doc('Leave Allocation', name)), 'raised_by_you')
+        # An HR User only: refused on the phone and on the Desk.
+        self.as_user('hrm@x', 'HR User')
         self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'not_allowed')
-        self.roles['hrm@x'] = ['HR Manager']
+        self.assertEqual(self.refused(self.w.second_approver_only, self.site.get_doc('Leave Allocation', name)), 'not_allowed')
+        self.as_user('hrm@x', 'HR Manager')
         self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', 'old', 'Checked it'), 'changed')
         self.assertEqual(self.refused(self.w.allocation_decide, name, 'maybe', modified, 'Checked it'), 'decision_unknown')
-        self.w.second_approver_only(doc)  # someone else may submit it
+        self.w.second_approver_only(self.site.get_doc('Leave Allocation', name))  # the second approver may submit it
         got = self.w.allocation_decide(name, 'approve', modified, 'Checked it')
         self.assertEqual((got['decision'], self.site.docs[('Leave Allocation', name)]['docstatus']), ('approve', 1))
-        self.assertIn('leave days approved: 12 days of Casual Leave', self.site.logs[-1]['subject'])
+        self.assertIn('leave days approved: 12 days of Casual Leave for EMP-1', self.site.logs[-1]['subject'])
         self.assertIn(('Leave Allocation', name, None, False), self.decided)
         self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', '2026-12-14 09:30:00', 'Again'), 'not_pending')
 
+    def test_q5_a_second_account_of_the_maker_or_the_employee_never_approves(self):
+        name, modified = self.held()
+        self.site.docs[('Employee', 'EMP-HR')]['personal_email'] = 'hrb@x'  # hrb@x is the maker under another account
+        self.as_user('hrb@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
+        self.assertEqual(self.refused(self.w.second_approver_only, self.site.get_doc('Leave Allocation', name)), 'raised_by_you')
+        # B approving days for themself: the employee's own user.
+        self.as_user('worker@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'own_record')
+        self.assertEqual(self.refused(self.w.second_approver_only, self.site.get_doc('Leave Allocation', name)), 'own_record')
+
     def test_q5_a_second_hr_manager_may_reject_and_small_allocations_pass(self):
-        self.settings['leave_allocation_second_approver_days'] = 10
-        name = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['name']
-        self.site.frappe.session.user = self.me[0] = 'hrm@x'
-        self.roles['hrm@x'] = ['HR Manager']
-        self.assertEqual(self.w.allocation_decide(name, 'reject', '2026-12-14 09:00:00', 'Too many days')['decision'], 'reject')
+        name, modified = self.held()
+        self.as_user('hrm@x', 'HR Manager')
+        self.assertEqual(self.w.allocation_decide(name, 'reject', modified, 'Too many days')['decision'], 'reject')
         self.assertNotIn(('Leave Allocation', name), self.site.docs)
+        self.assertIn('leave days rejected: 12 days of Casual Leave for EMP-1', self.site.logs[-1]['subject'])
+        self.as_user('hr@x', 'HR User')
         small = '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 10}'
         self.assertEqual(self.w.leave_allocate('EMP-1', small, 'New year balance')['docstatus'], 1)
+
+    def test_q5_allocations_made_elsewhere_are_untouched(self):
+        # Leave Policy Assignment, the Leave Control Panel and Compensatory Leave Request make unmarked allocations.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.site.put(doctype='Leave Allocation', name='LAL-P', employee='EMP-1', leave_type='Casual Leave', owner='hr@x',
+                      new_leaves_allocated=24.0, leave_policy_assignment='LPA-1')
+        doc = self.site.get_doc('Leave Allocation', 'LAL-P')
+        self.w.second_approver_only(doc)  # its maker submits it, as today
+        self.w.manual_addition('LAL-P', '{"new_leaves": 30}')
+        self.as_user('hrm@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.allocation_decide, 'LAL-P', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'not_pending')
+
+    def test_q5_the_mark_is_never_taken_off(self):
+        name, _ = self.held()
+        doc = self.site.get_doc('Leave Allocation', name)
+        before = dict(doc)
+        doc[self.w.WAITS] = 0
+        doc.get_doc_before_save = lambda: before
+        self.assertEqual(self.refused(self.w.keep_second_mark, doc), 'not_allowed')
+
+    def test_q5_days_added_later_need_the_second_approver_too(self):
+        name, modified = self.held()
+        self.as_user('hrm@x', 'HR Manager')
+        self.w.allocation_decide(name, 'approve', modified, 'Checked it')
+        # Frappe HR's "Allocate leaves" button (db_set: checked where the request names it).
+        self.as_user('hr@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.manual_addition, name, '{"new_leaves": 11}'), 'raised_by_you')
+        self.w.manual_addition(name, '{"new_leaves": 10}')  # within the setting
+        self.as_user('hrm@x', 'HR Manager')
+        self.w.manual_addition(name, '{"new_leaves": 11}')
+        # An update after submit that adds days.
+        doc = self.site.get_doc('Leave Allocation', name)
+        before = dict(doc)
+        doc['new_leaves_allocated'] = 24.0
+        doc.get_doc_before_save = lambda: before
+        self.as_user('hr@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.added_days, doc), 'raised_by_you')
+        self.as_user('hrm@x', 'HR User')
+        self.assertEqual(self.refused(self.w.added_days, doc), 'not_allowed')
+        self.as_user('hrm@x', 'HR Manager')
+        self.w.added_days(doc)
+
+    def test_q5_the_hooks_and_the_button_check_are_registered(self):
+        hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
+        for event, name in (('validate', 'keep_second_mark'), ('before_submit', 'second_approver_only'),
+                            ('before_update_after_submit', 'added_days')):
+            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.hr_writes.{name}"', hooks)
+        entry = (ROOT / 'erpnext_drive_integrations/notifications/entry_points.py').read_text(encoding='utf-8')
+        self.assertIn("if str(method or '') == 'allocate_leaves_manually':", entry)
+        self.assertIn('hr_writes.manual_addition(', entry)
+        self.assertIn('hr_writes.install()', (HR / 'setup.py').read_text(encoding='utf-8'))
+        self.assertEqual([(f['fieldname'], f['read_only'], f['no_copy']) for f in self.w.ALLOCATION_FIELDS],
+                         [(self.w.WAITS, 1, 1)])
+
+    def test_contact_notice_skips_setup_and_never_stops_the_save(self):
+        self.site.frappe.session = types.SimpleNamespace(user='hr@x')
+        changed = lambda: self.employee({'personal_email': 'old@home.in'}, personal_email='new@home.in')  # noqa: E731
+        for flag in ('in_install', 'in_migrate', 'in_patch'):
+            self.site.frappe.flags = types.SimpleNamespace(get=lambda key, flag=flag: key == flag)
+            self.w.tell_contact_changed(changed())
+        self.assertEqual(self.site.mails, [])
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: False)
+        self.w.tell_contact_changed(changed())
+        self.assertIs(self.site.mails[-1]['delayed'], True)
+        errors = []
+        self.site.frappe.log_error = lambda **kw: errors.append(kw)
+        self.site.frappe.sendmail = lambda **mail: (_ for _ in ()).throw(OSError('no mail queue'))
+        self.w.tell_contact_changed(changed())  # no exception: the save goes on
+        self.assertEqual(errors[0]['title'], 'hr-phone: contact change notice not queued')
+
+    def test_a_mail_of_an_unlinked_sign_in_is_refused_with_its_own_sentence(self):
+        self.site.put(doctype='User', name='other@co.in', email='other@co.in')
+        with self.assertRaises(Refused) as refused:
+            self.w.contact_save('EMP-1', '2026-12-10 10:00:00', '{"personal_email": "other@co.in"}', 'New mail')
+        self.assertEqual(self.site.frappe.local.response['code'], 'mail_taken')
+        self.assertIn('link that sign-in to the employee first', str(refused.exception))
+
 
 if __name__ == '__main__':
     unittest.main()

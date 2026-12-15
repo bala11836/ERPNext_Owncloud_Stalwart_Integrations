@@ -389,7 +389,8 @@
    "label": "Leave days above which a second HR manager approves an allocation",
    "fieldtype": "Int",
    "default": "0",
-   "description": "Default 0; allowed 0 to 366. 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it."
+   "description": "Default 0; allowed 0 to 366. Owner only. 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it.",
+   "permlevel": 1
   },
   {
    "fieldname": "send_wake_after_minutes",

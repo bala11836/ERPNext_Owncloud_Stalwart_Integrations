@@ -106,6 +106,9 @@ class ServerHrPeople(
     private val reader: Transport, val writes: ServerAdminLists? = null, val writesOn: () -> Boolean = { false },
     /** HW13: the owner's `hr_attendance_on_phone` (B75): "Mark a day" and "Correct this day" only while yes. */
     val markOn: () -> Boolean = { false },
+    /** HW18: `bootstrap` `hr_head` (HR Manager) and the signed-in user: who sees leave days waiting for a second approver. */
+    val hrHead: () -> Boolean = { false },
+    val me: () -> String? = { null },
 ) {
     fun read(list: DocList, start: Int): Part<ListPage> = readList(reader, list, start)
 
@@ -171,9 +174,11 @@ internal fun HrPeopleScreen(
     AdminPage(onLeave, "People in HR") {
         if (onInbox != null) OutlineButton("Approvals waiting for HR: Inbox", onInbox)
         if (onExceptions != null) OutlineButton("Attendance exceptions", onExceptions)
-        if (writes != null && pending.rows.isNotEmpty()) {
+        val waitingRows = HrWrites.waitingFor(pending.rows, server.hrHead(), server.me())
+        if (writes != null && waitingRows.isNotEmpty()) {
             SectionHeader("Leave days waiting for a second HR manager")
-            PagedRows(pending, R.drawable.ic_receipt, "", onOpen = { allocation = it })
+            for (row in waitingRows) RowCard(R.drawable.ic_receipt, row.title, row.line, chevron = true, onClick = { allocation = row })
+            if (pending.next != null && !pending.reading) OutlineButton("Show more", { pending.asked++ })
         }
         Field("Search by name or ID", search, { search = it.take(DocLists.SEARCH_MAX) })
         MainButton("Search", { asked = search; round++ })
@@ -238,7 +243,7 @@ private fun AllocationDecidePage(writes: ServerAdminLists, sign: (String, (Boole
     }
     ChangePage(
         writes, sign, "Leave days to approve", heldAt != null, onBack, onFresh,
-        result = { HrWrites.result(method, it) }, refusal = { code, sentence -> HrWrites.refusal(code) ?: sentence },
+        result = { HrWrites.result(method, it) }, refusal = { code, sentence -> HrWrites.decideRefusal(code) ?: sentence },
         keptWords = { HrWrites.kept(heldAt ?: System.currentTimeMillis()) },
     ) { submit ->
         Text(row.title, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)

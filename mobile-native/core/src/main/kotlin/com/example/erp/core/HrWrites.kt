@@ -126,6 +126,7 @@ object HrWrites {
     const val OWNER = "This is the owner's record. HR does not change it."
     const val RAISED_BY_YOU = "You asked for this leave for them, so someone else decides it."
     const val WAITS_SECOND = "Another HR manager approves them before they count."
+    const val ALLOCATION_RAISED = "You asked for these leave days, so another HR manager approves them."
     const val NOT_VERIFIED = "The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone."
     const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance exceptions."
 
@@ -296,7 +297,7 @@ object HrWrites {
      */
     val PENDING_ALLOCATIONS = DocList(
         "Leave Allocation", listOf("name", "employee", "employee_name", "leave_type", "new_leaves_allocated", "from_date", "to_date", "owner", "modified", "docstatus"),
-        listOf(listOf("Leave Allocation", "docstatus", "=", 0)), "modified desc, name desc", { row ->
+        listOf(listOf("Leave Allocation", "docstatus", "=", 0), listOf("Leave Allocation", "custom_waits_second_approver", "=", 1)), "modified desc, name desc", { row ->
             fun text(key: String) = (row[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
             if (row["docstatus"]?.toString()?.substringBefore('.') != "0") return@DocList null
             val name = text("name") ?: return@DocList null
@@ -313,6 +314,13 @@ object HrWrites {
             )
         },
     )
+
+    /** HW18: the waiting section only for an HR manager (`bootstrap` `hr_head`), never with the rows [me] asked for. */
+    fun waitingFor(rows: List<ListRow>, hrHead: Boolean, me: String?): List<ListRow> =
+        if (!hrHead) emptyList() else rows.filter { me == null || !it.facts["owner"].equals(me, ignoreCase = true) }
+
+    /** HW18: a refusal on the second approver's page; `raised_by_you` in this page's own words. */
+    fun decideRefusal(code: String?): String? = if (code == "raised_by_you") ALLOCATION_RAISED else refusal(code)
 
     /** HW18: `hr_leave_allocation_decide`'s arguments (without `request_id`), or null when it may not be sent. */
     fun decideArgs(row: ListRow, approve: Boolean, reason: String): Map<String, String?>? {
@@ -361,7 +369,7 @@ object HrWrites {
         "mobile_invalid" -> "The mobile number needs 10 to 15 digits."
         "email_invalid" -> "This mail address cannot be used. Check it."
         "mobile_taken" -> "Another employee already has this mobile number. One number belongs to one person."
-        "mail_taken" -> "Another employee or user already has this mail address. One address belongs to one person."
+        "mail_taken" -> null // the server's own sentence: another employee's, or an unlinked sign-in's ("link that sign-in first")
         "you_are_their_approver" -> "You are their leave approver. Ask another approver to be set first, or let the person ask themselves."
         "raised_by_you" -> RAISED_BY_YOU
         "not_pending" -> "These leave days were decided meanwhile. Read the list again."

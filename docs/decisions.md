@@ -32,7 +32,13 @@ discussion that led to a decision is not repeated here.
 - **The owner's agent agreed all 14 answers (15 December 2026), with one addition for Q5:** an admin setting
   `leave_allocation_second_approver_days` (0, off, by default). Above it, a leave allocation made on the phone stays a
   draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
-  its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`).
+  its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
+  review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
+  (`same_human`) nor the employee; only allocations the phone held carry the mark (`custom_waits_second_approver`), so
+  Leave Policy Assignment, the Leave Control Panel and Compensatory Leave Request keep working; days added later to a
+  marked allocation above the setting need the same approver; the app shows the waiting list only to an HR Manager
+  and never the rows they asked for. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);
   a personal mail another active employee or another user has is refused (`mail_taken`, the no-duplication rule); a

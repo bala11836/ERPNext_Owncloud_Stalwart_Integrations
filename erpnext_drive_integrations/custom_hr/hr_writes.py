@@ -339,6 +339,7 @@ MOBILE_TAKEN = Invalid('Another active employee has this mobile number. One numb
 
 MAIL_TAKEN = Invalid('Another employee or user already has this mail address. One address belongs to one person.',
                     'mail_taken')
+SIGN_IN_MAIL = Invalid('This mail belongs to an existing sign-in; link that sign-in to the employee first.', 'mail_taken')
 CHANGED_NOTICE = ('Your contact details were changed',
                   'Your contact details in the company system were changed by HR. If you did not ask for this, tell HR '
                   'at once.')
@@ -346,7 +347,7 @@ CHANGED_NOTICE = ('Your contact details were changed',
 
 def mail_taken(employee, user, mail):
     """M2 (the MD's no-duplication rule): another active Employee has this address as its personal or company mail,
-    or a User other than the employee's own has it; compared without case."""
+    or a User other than the employee's own has it ('sign_in': link that sign-in first); compared without case."""
     # ponytail: reads every active employee's mails, as mobile_taken.
     mine = str(mail or '').strip().lower()
     if not mine:
@@ -355,7 +356,9 @@ def mail_taken(employee, user, mail):
                                 fields=['name', MAIL, 'company_email']):
         if mine in {str(other.get(f) or '').strip().lower() for f in (MAIL, 'company_email')}:
             return True
-    return any(name != user for name in frappe.get_all('User', filters={'email': mine}, pluck='name'))
+    if any(name != user for name in frappe.get_all('User', filters={'email': mine}, pluck='name')):
+        return 'sign_in'
+    return False
 
 
 def one_number_one_person(doc, method=None):
@@ -371,8 +374,9 @@ def one_number_one_person(doc, method=None):
     if number and active and (revived or doc.has_value_changed(MOBILE)) and mobile_taken(doc.name, number):
         stop(MOBILE_TAKEN)
     mail = doc.get(MAIL)
-    if mail and active and (revived or doc.has_value_changed(MAIL)) and mail_taken(doc.name, doc.get('user_id'), mail):
-        stop(MAIL_TAKEN)
+    taken = mail and active and (revived or doc.has_value_changed(MAIL)) and mail_taken(doc.name, doc.get('user_id'), mail)
+    if taken:
+        stop(SIGN_IN_MAIL if taken == 'sign_in' else MAIL_TAKEN)
 
 
 def tell_contact_changed(doc, method=None):
@@ -390,7 +394,10 @@ def tell_contact_changed(doc, method=None):
                                             doc.get('user_id') and frappe.db.get_value('User', doc.get('user_id'), 'email'))
           if m and '@' in str(m)}
     if to:
-        frappe.sendmail(recipients=sorted(to), subject=CHANGED_NOTICE[0], message=CHANGED_NOTICE[1], delayed=True)
+        try:
+            frappe.sendmail(recipients=sorted(to), subject=CHANGED_NOTICE[0], message=CHANGED_NOTICE[1], delayed=True)
+        except Exception:  # noqa: BLE001 - the notice never stops the save (review of #383, 6); the error is logged
+            frappe.log_error(title='hr-phone: contact change notice not queued')
 
 
 def maker_never_approves(doc, method=None):
@@ -523,9 +530,9 @@ def leave_allocate(employee, payload, reason):
     employee, company = other_employee(employee, user)
     values = checked(allocation_fields, parsed(payload))
     why = checked(reason_of, reason)
-    doc = frappe.get_doc(dict(values, doctype=ALLOCATION, employee=employee, company=company))
-    saved(doc.insert)  # as HR: Frappe HR's permissions and rules decide
     pending = needs_second(values['new_leaves_allocated'])
+    doc = frappe.get_doc(dict(values, doctype=ALLOCATION, employee=employee, company=company, **{WAITS: int(pending)}))
+    saved(doc.insert)  # as HR: Frappe HR's permissions and rules decide
     if not pending:
         saved(doc.submit)
     what = f'leave given: {values["new_leaves_allocated"]:g} days of {values["leave_type"]}'
@@ -547,39 +554,101 @@ def needs_second(days):
     return bool(limit) and float(days or 0) > limit
 
 
+# Only an allocation the phone made and held is touched (review of #383, 2): Leave Policy Assignment, the Leave Control
+# Panel and Compensatory Leave Request make allocations without this mark and keep working as before.
+WAITS = 'custom_waits_second_approver'
+ALLOCATION_FIELDS = [dict(fieldname=WAITS, label='Held for a second HR manager (made on the phone)', fieldtype='Check',
+                          read_only=1, no_copy=1, insert_after='new_leaves_allocated')]
+MAKER_APPROVES = Invalid('You asked for these leave days, so another HR manager approves them.', 'raised_by_you')
+
+
+def install():
+    """The Leave Allocation's mark (on install and every migrate); nothing when Frappe HR is not installed."""
+    if not frappe.db.exists('DocType', ALLOCATION):
+        return
+    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+    create_custom_fields({ALLOCATION: ALLOCATION_FIELDS}, update=True)
+
+
+def is_maker(doc, user):
+    """The one who made the allocation under any account: its owner, or a user who is the owner's employee
+    (`work_from_home.same_human`), so a second account of the maker is the maker too."""
+    owner = doc.get('owner')
+    if not user or not owner or user == owner:
+        return bool(user and user == owner)
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    theirs = frappe.db.get_value(EMPLOYEE, {'user_id': owner}, 'name')
+    return bool(theirs and work_from_home.same_human(user, theirs))
+
+
+def second_approver(doc, user):
+    """A marked allocation's second approver: an HR Manager who is not its maker (`raised_by_you`) and not the employee
+    it gives days to, nor the owner's (`own_record`, `owner_record`)."""
+    if is_maker(doc, user):
+        stop(MAKER_APPROVES, frappe.PermissionError)
+    if HR_MANAGER not in frappe.get_roles(user):
+        stop(Invalid('Only an HR manager approves leave days.', 'not_allowed'), frappe.PermissionError)
+    not_own(doc.get('employee'), user)
+
+
 def second_approver_only(doc, method=None):
-    """Leave Allocation, before submit: an allocation above the setting is never submitted by the one who made it,
-    on the Desk either (`raised_by_you`); installs, migrations, patches and the Administrator excepted."""
-    if (not _setup_work() and doc.get('owner') == frappe.session.user
-            and needs_second(doc.get('new_leaves_allocated'))):
-        stop(Invalid('You made this leave allocation, so another HR manager approves it.', 'raised_by_you'),
-             frappe.PermissionError)
+    """Leave Allocation, before submit: a marked allocation is submitted only by its second approver, on the Desk too;
+    installs, migrations, patches and the Administrator excepted."""
+    if doc.get(WAITS) and not _setup_work():
+        second_approver(doc, frappe.session.user)
+
+
+def keep_second_mark(doc, method=None):
+    """Leave Allocation, validate: the mark is never taken off (it would let the maker submit it)."""
+    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
+    if before and before.get(WAITS) and not doc.get(WAITS) and not _setup_work():
+        stop(Invalid('This leave allocation waits for a second HR manager.', 'not_allowed'), frappe.PermissionError)
+
+
+def added_days(doc, method=None):
+    """Leave Allocation, before update after submit (review of #383, 3): days added to a marked allocation above the
+    setting need its second approver, as the allocation did."""
+    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
+    added = float(doc.get('new_leaves_allocated') or 0) - float((before or {}).get('new_leaves_allocated') or 0)
+    if doc.get(WAITS) and added > 0 and needs_second(added) and not _setup_work():
+        second_approver(doc, frappe.session.user)
+
+
+def manual_addition(name, args):
+    """Frappe HR's "Allocate leaves" button (`allocate_leaves_manually`, a document method that writes with db_set, so
+    no hook sees it), checked where the request names it (notifications.entry_points.run_doc_method): days added to a
+    marked allocation above the setting need its second approver."""
+    if _setup_work() or not (isinstance(name, str) and frappe.db.exists(ALLOCATION, name)):
+        return
+    doc = frappe.get_doc(ALLOCATION, name)
+    try:
+        given = frappe.parse_json(args) if isinstance(args, str) else (args or {})
+    except ValueError:
+        given = {}
+    if doc.get(WAITS) and needs_second(given.get('new_leaves') if isinstance(given, dict) else 0):
+        second_approver(doc, frappe.session.user)
 
 
 def allocation_decide(name, decision, modified, reason):
-    """Q5: a second HR Manager approves (submits) or rejects (deletes the draft) a leave allocation waiting for them,
-    as a signed decision with a reason; never its maker (`raised_by_you`), never one's own or the owner's record."""
+    """Q5: a second HR Manager approves (submits) or rejects (deletes the draft) a leave allocation the phone held for
+    them (WAITS), as a signed decision with a reason; never its maker under any account (`raised_by_you`), never one's
+    own or the owner's record."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(ALLOCATION, name)
     presence.guard('approve')
     user = require_hr()
-    if HR_MANAGER not in frappe.get_roles(user):
-        stop(Invalid('Only an HR manager approves leave days.', 'not_allowed'), frappe.PermissionError)
     if decision not in ('approve', 'reject'):
         stop(Invalid('Choose approve or reject. Update the app.', 'decision_unknown'))
     if not (isinstance(name, str) and name and frappe.db.exists(ALLOCATION, name)):
         stop(Invalid('This leave allocation is not found.', 'not_found'), frappe.DoesNotExistError)
     doc = frappe.get_doc(ALLOCATION, name, for_update=True)
     doc.check_permission('read')
-    not_own(doc.get('employee'), user)
     why = checked(reason_of, reason)
-    if doc.get('docstatus') != 0:
-        stop(Invalid('This leave allocation is not waiting any more.', 'not_pending'))
-    if doc.get('owner') == user:
-        stop(Invalid('You made this leave allocation, so another HR manager approves it.', 'raised_by_you'),
-             frappe.PermissionError)
+    if doc.get('docstatus') != 0 or not doc.get(WAITS):
+        stop(Invalid('This leave allocation is not waiting for a second HR manager.', 'not_pending'))
+    second_approver(doc, user)
     unchanged(modified, doc.get('modified'))
-    what = f'{doc.get("new_leaves_allocated"):g} days of {doc.get("leave_type")}'
+    what = f'{doc.get("new_leaves_allocated"):g} days of {doc.get("leave_type")} for {doc.get("employee")}'
     if decision == 'approve':
         saved(doc.submit)
         log(user, ALLOCATION, doc.name, f'leave days approved: {what}', why)
@@ -700,8 +769,9 @@ def contact_save(employee, modified, values, reason):
         stop(Invalid('Nothing changed.', 'nothing_to_do'))
     if changes.get(MOBILE) and mobile_taken(employee, changes[MOBILE]):
         stop(MOBILE_TAKEN)  # before the save, in its own words; one_number_one_person decides on every other path
-    if changes.get(MAIL) and mail_taken(employee, doc.get('user_id'), changes[MAIL]):
-        stop(MAIL_TAKEN)
+    taken = changes.get(MAIL) and mail_taken(employee, doc.get('user_id'), changes[MAIL])
+    if taken:
+        stop(SIGN_IN_MAIL if taken == 'sign_in' else MAIL_TAKEN)
     doc.update(changes)
     saved(doc.save)  # as HR: Frappe's write permission decides
     if MOBILE in changes or MAIL in changes:

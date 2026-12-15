@@ -66,6 +66,9 @@ class HrWritesScreenTest {
     @Volatile
     private var waitingDays = false
 
+    @Volatile
+    private var hrHead = true
+
     private val reader = Transport { method, args, _ ->
         when {
             method == HrWrites.CONTACT -> Reply.Answer(
@@ -93,7 +96,7 @@ class HrWritesScreenTest {
 
     @Volatile
     private var on = true
-    private val server = ServerHrPeople(reader, ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }), writesOn = { on }, markOn = { marking })
+    private val server = ServerHrPeople(reader, ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }), writesOn = { on }, markOn = { marking }, hrHead = { hrHead }, me = { "hr2@x" })
     private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; done(true, null) }
     private var view: android.view.View? = null
 
@@ -300,6 +303,26 @@ class HrWritesScreenTest {
         assertEquals(HrWrites.DECIDE_ALLOCATION, decide.method)
         assertEquals(mapOf("name" to "LAL-1", "decision" to "approve", "modified" to "2026-12-14 09:00:00", "reason" to "Checked the balance", "request_id" to decide.id), decide.args)
         assertTrue(signed.single().startsWith("Approve Worker 02: 12 days of Casual Leave"))
+    }
+
+    @Test
+    fun leaveDaysWaiting_onlyForAnHrManager() {
+        waitingDays = true
+        hrHead = false
+        show()
+        shown("Worker 01")
+        absent("Leave days waiting for a second HR manager")
+    }
+
+    @Test
+    fun leaveDaysWaiting_theMakerIsToldInThisPagesWords() {
+        waitingDays = true
+        answers += Reply.Answer(403, fields = mapOf("code" to "raised_by_you"))
+        show()
+        tap("Worker 02: 12 days of Casual Leave")
+        type("Your reason", "Checked the balance")
+        tap("Approve with your fingerprint")
+        shown("You asked for these leave days, so another HR manager approves them.")
     }
 
     @Test

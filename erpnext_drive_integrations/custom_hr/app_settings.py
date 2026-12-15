@@ -143,7 +143,8 @@ SETTINGS = (
     # second, different HR Manager (hr_writes.allocation_approve); 0: off, submitted at once as before.
     Setting('leave_allocation_second_approver_days', 0, 'number', 'Leave days above which a second HR manager approves '
             'an allocation', '0 is off; above it, a leave allocation made on the phone stays a draft until another HR '
-            'Manager approves it with their own signed decision; its maker never approves it', 0, 366, phone=False),
+            'Manager approves it with their own signed decision; its maker never approves it', 0, 366, owner_only=True,
+            phone=False),
     Setting('hr_attendance_on_phone', 'no', 'yes_no', 'HR may mark and correct an employee\'s day on the key phone',
             'while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app '
             'offers neither; HR marks days in its Attendance screen', owner_only=True),

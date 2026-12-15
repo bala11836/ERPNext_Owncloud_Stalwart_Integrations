@@ -22,7 +22,7 @@ doc_events = {
     "Attendance": {"before_cancel": "erpnext_drive_integrations.custom_hr.guards.before_cancel_attendance", "validate": "erpnext_drive_integrations.custom_hr.guards.validate_attendance"},
     # P174: work from home is asked and decided with Frappe HR's leave application; never for a supervisor; a
     # supervisor's work on a day of approved leave is flagged and the project manager told.
-    "Leave Allocation": {"before_submit": "erpnext_drive_integrations.custom_hr.hr_writes.second_approver_only"},
+    "Leave Allocation": {"validate": "erpnext_drive_integrations.custom_hr.hr_writes.keep_second_mark", "before_submit": "erpnext_drive_integrations.custom_hr.hr_writes.second_approver_only", "before_update_after_submit": "erpnext_drive_integrations.custom_hr.hr_writes.added_days"},
     "Leave Application": {"validate": ["erpnext_drive_integrations.custom_hr.work_from_home.validate_leave", "erpnext_drive_integrations.custom_hr.hr_writes.maker_never_approves", "erpnext_drive_integrations.custom_hr.hr_writes.not_their_approver"], "before_submit": ["erpnext_drive_integrations.custom_hr.work_from_home.before_submit_leave", "erpnext_drive_integrations.custom_hr.hr_writes.maker_never_approves"], "on_submit": "erpnext_drive_integrations.custom_hr.work_from_home.on_submit_leave", "on_cancel": "erpnext_drive_integrations.custom_hr.work_from_home.on_cancel_leave"},
     "Attendance Request": {"validate": "erpnext_drive_integrations.custom_hr.work_from_home.validate_attendance_request"},
     "Field Attendance Entry": {"before_insert": "erpnext_drive_integrations.custom_hr.work_from_home.flag_entry", "after_insert": "erpnext_drive_integrations.custom_hr.work_from_home.tell_project_managers"},

@@ -1307,19 +1307,24 @@ decide (an overlapping allocation of the kind, the kind's own limits: `refused` 
 payroll (an allocation changes no paid day). Answers `name`, `docstatus`, `leave_type`, `new_leaves_allocated`,
 `pending_second`, `modified`, `from_date`, `to_date`.
 
-**A second approver for large allocations** (the owner's agent on #383, 15 December 2026): with the admin setting
-`leave_allocation_second_approver_days` above 0 (0, off, by default), an allocation of more days is only inserted:
-`docstatus` 0 and `pending_second` true. Another HR Manager decides it with `hr_leave_allocation_decide`; its maker
-never does, by that call or by submitting it on the Desk (`raised_by_you`, a Leave Allocation `before_submit` hook).
-Off: submitted at once, as before.
+**A second approver for large allocations** (the owner's agent on #383, 15 December 2026): with the owner-only
+setting `leave_allocation_second_approver_days` above 0 (0, off, by default), an allocation of more days is only
+inserted, marked `custom_waits_second_approver` (read-only): `docstatus` 0 and `pending_second` true. Only an HR
+Manager who is not its maker under any account (`raised_by_you`, matched as `own_record` is) and not the employee it
+gives days to (`own_record`, `owner_record`) submits it: by `hr_leave_allocation_decide`, or on the Desk (a Leave
+Allocation `before_submit` hook). The mark is never taken off (`validate`), and days added later to a marked
+allocation above the setting (Frappe HR's "Allocate leaves" button, `allocate_leaves_manually`, checked where the
+request names it; an update after submit) need the same second approver. Allocations without the mark (Leave Policy
+Assignment, the Leave Control Panel, Compensatory Leave Request, the Desk's own) are untouched. Off: submitted at
+once, as before.
 
 ### `hr_leave_allocation_decide` (POST)
 
-Takes `name` (a Leave Allocation waiting, `docstatus` 0), `decision` (`approve` or `reject`), `modified` (as read),
+Takes `name` (a marked Leave Allocation waiting, `docstatus` 0), `decision` (`approve` or `reject`), `modified` (as read),
 `reason`, `request_id`. A signed decision of an HR Manager who did not make it: `approve` submits it, `reject` deletes
 the draft (Frappe's permissions decide both). Answers `name`, `decision`, `docstatus` (1 when approved). Refusals:
 `not_allowed` (not an HR Manager), `raised_by_you`, `own_record`, `owner_record`, `not_found`, `not_pending` (decided
-already), `decision_unknown`, `changed`, `reason_needed`, `reason_too_long`, `refused`.
+already, or not held by the phone), `decision_unknown`, `changed`, `reason_needed`, `reason_too_long`, `refused`.
 
 ### `hr_leave_cancel` (POST)
 
@@ -1365,7 +1370,8 @@ pay, salary, role, user or status.
   employee (personal or company mail) or another user already has, `mail_taken` (`hr_writes.one_number_one_person`);
 - a changed mobile or personal mail is told to the person at their old addresses (old personal mail, company mail,
   their user's mail): "Your contact details in the company system were changed by HR. If you did not ask for this,
-  tell HR at once." (no new value, no name, no reason; not for their own change; `hr_writes.tell_contact_changed`);
+  tell HR at once." (no new value, no name, no reason; not for their own change, nor at install, migrate or patch;
+  queued with `delayed`; a mail that cannot be queued is logged and never stops the save; `hr_writes.tell_contact_changed`);
 - a mobile or mail that would make the record the HR person's own or the owner's is refused after the save (`own_record`,
   `owner_record`; nothing is kept);
 - a changed mobile is no longer verified at once: the number check compares the number on record
@@ -1384,7 +1390,7 @@ Refusals (417 unless said otherwise), with `code`:
 | `days_invalid` | an allocation's days: not more than 0 and at most 366, in halves (Q5) |
 | `mobile_invalid`, `email_invalid` | a mobile without 10 to 15 digits; a mail address that cannot be used (Q3) |
 | `mobile_taken` | another active employee has this mobile: one number, one person (Q13) |
-| `mail_taken` | another active employee or another user already has this mail address |
+| `mail_taken` | another active employee already has this mail address; or an existing sign-in not linked to this employee has it ("link that sign-in to the employee first") |
 | `not_pending`, `decision_unknown` | a leave allocation decided already; a decision other than approve or reject |
 | `you_are_their_approver` (403) | the caller is the employee's leave approver: another approver is set first, or the person asks |
 | `not_found` (404) | no such employee (or not active), leave request or attendance day |

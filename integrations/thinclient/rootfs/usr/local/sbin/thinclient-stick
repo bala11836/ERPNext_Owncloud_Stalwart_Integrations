@@ -89,7 +89,6 @@ sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient')
 import tcsdboot  # noqa: E402  (P223: systemd-boot's menu)
 import tcseal  # noqa: E402  P224: the vault's seal to what started
 import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
-import tcupdate  # noqa: E402  P258: the "restart to finish the update" notice
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -775,6 +774,7 @@ def update(conf=None):
             return 5
         try:   # P258: the kiosk now shows "An update is ready. Restart to finish it." (never stops the update)
             if os.path.isdir(os.path.dirname(UPDATE_READY)):   # made by the thin client's services at every start
+                import tcupdate   # (imported here: the notice is not needed for anything else in this helper)
                 tcupdate.write_ready(version, idle, UPDATE_READY)
         except OSError as exc:
             print(f'the restart notice not shown: {exc.__class__.__name__}', file=sys.stderr)

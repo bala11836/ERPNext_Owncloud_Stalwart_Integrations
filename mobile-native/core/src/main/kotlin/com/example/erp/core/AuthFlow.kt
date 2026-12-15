@@ -390,7 +390,7 @@ object AuthFlow {
      * `redirect_with_qs("authentik_api:flow-executor", ...)`, a plain 302 that a browser's fetch follows by itself.
      */
     fun executorRedirect(from: String, location: String?, signInBase: String): String? {
-        location ?: return null
+        if (location.isNullOrBlank()) return null
         val to = try {
             URI(from).resolve(location.trim())
         } catch (e: URISyntaxException) {

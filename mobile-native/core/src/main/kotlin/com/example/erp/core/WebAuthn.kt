@@ -215,6 +215,13 @@ class ClientData private constructor(val json: ByteArray?, val hash: ByteArray) 
         /** PK2, PK3, PK6: the app writes it (it signs in for itself). */
         internal fun own(type: String, rpId: String, origin: String, challenge: ByteArray, challengeText: String = WebAuthn.b64url(challenge)): ClientData? {
             if (!WebAuthn.ownOriginOk(origin, rpId) || challenge.size !in 16..1024) return null
+            // FL2: the text sent back must be the challenge itself (base64url, padded or not).
+            val same = try {
+                java.util.Base64.getUrlDecoder().decode(challengeText).contentEquals(challenge)
+            } catch (e: IllegalArgumentException) {
+                false
+            }
+            if (!same) return null
             return WebAuthn.clientData(type, challenge, origin, challengeText).let { ClientData(it, WebAuthn.sha256(it)) }
         }
 

@@ -316,9 +316,16 @@ class AuthFlowTest {
         assertEquals(at, AuthFlow.executorRedirect(at, at, base))
         for (bad in listOf(null, "/if/user/", "/api/v3/flows/executor/other/?query=x", "${WEB}evil.example.com/api/v3/flows/executor/erp-mobile-enrollment/",
             "${PLAIN}$host/api/v3/flows/executor/erp-mobile-enrollment/", "${WEB}$host:8443/api/v3/flows/executor/erp-mobile-enrollment/",
-            "${WEB}x@$host/api/v3/flows/executor/erp-mobile-enrollment/", "/api/v3/flows/executor/erp-mobile-enrollment/#f", "${WEB}[bad")) {
+            "${WEB}x@$host/api/v3/flows/executor/erp-mobile-enrollment/", "/api/v3/flows/executor/erp-mobile-enrollment/#f", "${WEB}[bad",
+            "", "   ", "//evil.example/api/v3/flows/executor/erp-mobile-enrollment/",
+            "/api/v3/flows/executor/%2e%2e/", "/api/v3/flows/executor/erp-mobile-enrollment%2F", "/api/v3/flows/executor/erp%2Fmobile-enrollment/",
+            "${WEB}$host/api/v3/flows/executor/x/../erp-mobile-enrollment/", "${WEB}$host/api/v3/flows/executor/erp-mobile-enrollment/../erp-mobile-enrollment/",
+            "${WEB}${host.uppercase()}/api/v3/flows/executor/erp-mobile-enrollment/", "/api/v3/flows/executor\\erp-mobile-enrollment/",
+            "${WEB}$host:443/api/v3/flows/executor/erp-mobile-enrollment/")) {
             assertNull(bad, AuthFlow.executorRedirect(at, bad, base))
         }
+        assertEquals("a relative ../ that resolves back to the same path is followed", "$base/api/v3/flows/executor/erp-mobile-enrollment/",
+            AuthFlow.executorRedirect(at, "../erp-mobile-enrollment/", base))
         assertNull("only from an executor", AuthFlow.executorRedirect("$base/if/flow/x/", "/if/flow/x/", base))
     }
 

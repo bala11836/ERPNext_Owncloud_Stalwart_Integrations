@@ -55,5 +55,7 @@ If something goes wrong
 - The PC goes straight to Windows: Secure Boot may refuse the boot files. In the PC's firmware setup allow
   "Microsoft 3rd-party UEFI CA" (sometimes "Allow Microsoft UEFI CA"), or use a stick.
 - The setup stopped part-way (power cut, crash): start Windows and run .\uninstall-thinclient.ps1; it undoes only
-  what was made.
+  what was made. If its note (C:\ProgramData\ThinClient\install.json) is empty or damaged, install.cmd says "An
+  earlier setup stopped part-way", lists what it left, and offers 1 Clean up and start again or 2 Remove it; the
+  uninstaller then removes what it finds on the disk (the damaged note is kept as install.json.damaged).
 - After a Windows update the PC starts Windows again: start Windows once; a task puts the thin client first again.

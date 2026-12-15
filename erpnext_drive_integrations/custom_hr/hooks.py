@@ -26,7 +26,7 @@ doc_events = {
     "Attendance Request": {"validate": ["erpnext_drive_integrations.custom_hr.work_from_home.validate_attendance_request", "erpnext_drive_integrations.custom_hr.hr_requests.owner_only_edits"], "before_submit": ["erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits", "erpnext_drive_integrations.custom_hr.hr_requests.submit_rules"]},
     # Q6 on #383: a request HR made on the phone for someone is never submitted by its maker, on the Desk either.
     "Compensatory Leave Request": {"validate": "erpnext_drive_integrations.custom_hr.hr_requests.owner_only_edits", "before_submit": ["erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits", "erpnext_drive_integrations.custom_hr.hr_requests.submit_rules"]},
-    "Shift Assignment": {"before_submit": "erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits"},
+    "Shift Assignment": {"validate": "erpnext_drive_integrations.custom_hr.hr_requests.owner_only_edits", "before_submit": "erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits"},
     "Field Attendance Entry": {"before_insert": "erpnext_drive_integrations.custom_hr.work_from_home.flag_entry", "after_insert": "erpnext_drive_integrations.custom_hr.work_from_home.tell_project_managers"},
 }
 permission_query_conditions = {

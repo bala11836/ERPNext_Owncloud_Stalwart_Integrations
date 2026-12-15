@@ -269,41 +269,45 @@ def same_person(user, other):
                for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': two}, pluck='name'))
 
 
+def made_by(doc):
+    """Who made the request on the phone, from our own server-written Activity Log line (`hr-phone: request made
+    <name>`): kept even when someone rewrites the document's `owner` (Opus recheck of Q6, 1)."""
+    if not doc.get('name'):
+        return None
+    return frappe.db.get_value('Activity Log', {'reference_doctype': doc.doctype, 'reference_name': doc.name,
+                                                'subject': f'{ACTIVITY}: {MADE} {doc.name}'[:140]}, 'user')
+
+
 def is_maker(doc, user):
-    """The one who made the request under any account: its owner (`same_person`). Who may withdraw it."""
+    """The one who made the request under any account: its owner, and the one our Activity Log names as its maker
+    (`same_person`). Who may withdraw it."""
     # after #383 merges: use hr_writes.is_maker
-    return same_person(user, doc.get('owner'))
+    return same_person(user, doc.get('owner')) or same_person(user, made_by(doc))
 
 
-# What decides a request: changed on a waiting draft only by its owner (`owner_only_edits`); whoever changed one
-# shaped the request, so they never submit it (`shaped_by`).
+# What decides a request (and so its pay): changed on a waiting draft only by its owner (`owner_only_edits`; `owner`
+# itself never changes on a draft). `shift`: HRMS's own `validate_shifts` fills it in on an Attendance Request, so
+# it is left out of that comparison (FILLED_BY_FRAPPE) but still counts in `editors` like every field.
 DECIDING = {COMP_OFF: ('employee', 'work_from_date', 'work_end_date', 'half_day', 'half_day_date', 'leave_type',
                        'reason'),
             ATTENDANCE_REQUEST: ('employee', 'from_date', 'to_date', 'half_day', 'half_day_date', 'reason',
-                                 'explanation'),
-            SHIFT: ('employee', 'shift_type', 'start_date', 'end_date', 'status')}
+                                 'explanation', 'include_holidays', 'shift'),
+            SHIFT: ('employee', 'shift_type', 'start_date', 'end_date', 'status', 'overtime_type', 'shift_location')}
+FILLED_BY_FRAPPE = ('shift',)
 
 
 def editors(doc):
-    """Everyone but the owner who shaped a request, as stored (never the save under way): who changed a deciding field
-    in its Version log, and who saved it last (`modified_by`) when that is not its owner."""
-    import json
+    """Everyone but the owner who shaped a request, as stored (never the save under way): whoever wrote any row of its
+    Version log, whatever field it changed (Opus recheck of Q6, 2: a field that shapes pay may not be in DECIDING), and
+    who saved it last (`modified_by`) when that is not its owner."""
     if not doc.get('name'):
         return set()
-    fields = set(DECIDING.get(doc.doctype, ()))
-    found = set()
-    for row in frappe.get_all('Version', filters={'ref_doctype': doc.doctype, 'docname': doc.name},
-                              fields=['owner', 'data']):
-        try:
-            data = json.loads(row.get('data') or '{}')
-        except ValueError:
-            data = {}
-        if any(isinstance(change, (list, tuple)) and change and change[0] in fields for change in data.get('changed') or ()):
-            found.add(row.get('owner'))
+    found = {row.get('owner') for row in frappe.get_all('Version', filters={'ref_doctype': doc.doctype,
+                                                                            'docname': doc.name}, fields=['owner'])}
     last = frappe.db.get_value(doc.doctype, doc.name, 'modified_by')
     if last and last != doc.get('owner'):
         found.add(last)
-    return {who for who in found if who}
+    return {who for who in found if who and who != doc.get('owner')}
 
 
 def shaped_by(doc, user):
@@ -565,13 +569,29 @@ FIELD_MANAGED = Invalid('This worker\'s attendance comes from the site\'s markin
 FUTURE = Invalid('Days in the future cannot be asked for here.', 'day_invalid')
 
 
+def _before(doc):
+    return doc.get_doc_before_save() if callable(getattr(doc, 'get_doc_before_save', None)) else None
+
+
+def _differs(before, doc, keys):
+    return any(str(before.get(key) or '') != str(doc.get(key) or '') for key in keys)
+
+
 def owner_only_edits(doc, method=None):
-    """Compensatory Leave Request, Attendance Request, validate (Opus review of Q6, as #383's allocations): on a waiting
-    draft, nobody but its owner changes what decides it (DECIDING). Setup work and the Administrator excepted."""
-    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
-    if (before and before.get('docstatus') == 0 and doc.doctype in MAKER_CHECKED and not _setup_work()
-            and frappe.session.user != doc.get('owner')
-            and any(str(before.get(key) or '') != str(doc.get(key) or '') for key in DECIDING[doc.doctype])):
+    """Compensatory Leave Request, Attendance Request, Shift Assignment, validate (Opus review of Q6, as #383's
+    allocations): on a waiting draft nobody rewrites its `owner` (Frappe 16 lets a client send it, and no Version row
+    records it), and nobody but its owner changes what decides it (DECIDING, without the fields Frappe HR fills in
+    itself). A Shift Assignment only when it was made on the phone: the Desk's own follow Frappe. Setup work and the
+    Administrator excepted."""
+    before = _before(doc)
+    if not before or before.get('docstatus') != 0 or doc.doctype not in DECIDING or _setup_work():
+        return
+    if doc.doctype == SHIFT and not made_by(doc):
+        return
+    if str(before.get('owner') or '') != str(doc.get('owner') or ''):
+        stop(OWNER_ONLY, frappe.PermissionError)
+    keys = [key for key in DECIDING[doc.doctype] if key not in FILLED_BY_FRAPPE]
+    if frappe.session.user != doc.get('owner') and _differs(before, doc, keys):
         stop(OWNER_ONLY, frappe.PermissionError)
 
 
@@ -604,6 +624,10 @@ def maker_never_submits(doc, method=None):
     follow Frappe (the owner's choice to tighten). Setup work and the Administrator are not people deciding."""
     if _setup_work() or not doc.get('name'):
         return
+    # Opus recheck of Q6, 3: a change made in the submit itself (one Desk call) makes the submitter its maker.
+    before = _before(doc)
+    if before and before.get('docstatus') == 0 and _changed_in_submit(before, doc):
+        stop(RAISED_BY_YOU, frappe.PermissionError)
     if doc.doctype in MAKER_CHECKED:
         from erpnext_drive_integrations.custom_hr import work_from_home
         if work_from_home.same_human(frappe.session.user, doc.get('employee')):
@@ -611,7 +635,26 @@ def maker_never_submits(doc, method=None):
         if shaped_by(doc, frappe.session.user):
             stop(RAISED_BY_YOU, frappe.PermissionError)
         return
-    made_here = frappe.db.exists('Activity Log', {'reference_doctype': doc.doctype, 'reference_name': doc.name,
-                                                  'subject': ['like', f'{ACTIVITY}: {MADE} %']})
-    if made_here and shaped_by(doc, frappe.session.user):
-        stop(RAISED_BY_YOU, frappe.PermissionError)
+    if made_by(doc):
+        owner_only_edits(doc)
+        if shaped_by(doc, frappe.session.user):
+            stop(RAISED_BY_YOU, frappe.PermissionError)
+
+
+SUBMIT_SETS = {'docstatus', 'modified', 'modified_by', 'creation', 'idx', '_user_tags', '_comments', '_assign',
+               '_liked_by', '_seen'}
+
+
+def _changed_in_submit(before, doc):
+    """Whether this submit carries a change of a field (anything but what Frappe itself sets at a submit, and what
+    Frappe HR fills in itself)."""
+    old, new = _values(before), _values(doc)
+    names = {key for key in set(old) | set(new)
+             if not key.startswith('__') and key not in SUBMIT_SETS and key not in FILLED_BY_FRAPPE
+             and not isinstance(new.get(key, old.get(key)), (list, dict)) and not callable(new.get(key, old.get(key)))}
+    return _differs(old, new, names)
+
+
+def _values(doc):
+    """A document's fields as a dict (a Frappe Document's `as_dict`)."""
+    return doc.as_dict() if callable(getattr(doc, 'as_dict', None)) else dict(doc)

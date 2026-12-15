@@ -1287,7 +1287,12 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   Assignments only with our Activity Log line `hr-phone: request made`); `submit_rules` on the Compensatory Leave
   Request's and Attendance Request's `before_submit`, `owner_only_edits` on their `validate` (Frappe's
   `get_doc_before_save`); the Version log (`ref_doctype`, `docname`, `owner`, `data` `changed`) and `modified_by` for
-  who shaped a request; `frappe.has_permission` on the Employee; `DocumentLockedError` as the busy answer. Relies on Frappe v16's `Document.discard`
+  who shaped a request; `frappe.has_permission` on the Employee; `DocumentLockedError` as the busy answer;
+  `owner_only_edits` on the Shift Assignment's `validate` too; `get_doc_before_save` and `as_dict` at `before_submit`
+  (a change carried by the submit itself); HRMS's Attendance Request `validate_shifts` filling `shift` (left out of the
+  draft comparison); the Attendance Request's `include_holidays`, the Shift Assignment's `overtime_type` and
+  `shift_location`. **Silent** if Frappe stops loading the document before save at a submit (every submit would then be
+  judged unchanged). Relies on Frappe v16's `Document.discard`
   (draft only, Write permission, `before_discard` / `on_discard`, `docstatus` 2) and `Document.add_comment`.
 - **Upgrade:** **re-check** on test: as HR make each kind for someone on the phone; the maker cannot submit it on the
   Desk (`raised_by_you`), another HR person can; a Compensatory Leave Request or Attendance Request made on the Desk

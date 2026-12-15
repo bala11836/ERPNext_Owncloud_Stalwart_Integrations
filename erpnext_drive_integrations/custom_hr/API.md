@@ -1289,13 +1289,17 @@ The rules of HR's work for others hold on every call:
   anywhere; the owner may tighten it). Installs, migrations, patches and the Administrator are not people deciding;
 - **withdrawing** a waiting request: only the one who asked for it (under any account) or an HR Manager; another HR
   User is refused `not_allowed` ("... You can reject it instead.");
-- **who shaped it never decides it** (Opus review of Q6): besides its owner, anyone who changed what a request asks for
-  (its Version log: employee, dates, half day, kind of leave, on duty or work from home, explanation, the shift) or
-  saved it last (`modified_by`, when not its owner), under any account, is refused `raised_by_you` at the phone's
-  decide and at every submit; the person a Compensatory Leave Request or Attendance Request is for never submits it
-  (`own_record`, any account). On a waiting draft of those two, only its owner changes what it asks for
-  (`hr_requests.owner_only_edits`, validate: `not_allowed`, "Only the person who made this request changes what it
-  asks for."); installs, migrations, patches and the Administrator excepted;
+- **who shaped it never decides it** (Opus review and recheck of Q6): besides its owner and the maker our own Activity
+  Log line names (`hr-phone: request made <name>`, kept if someone rewrites `owner`), anyone who wrote any row of its
+  Version log (whatever field) or saved it last (`modified_by`, when not its owner), under any account, is refused
+  `raised_by_you` at the phone's decide and at every submit; so is a submit that itself changes any field (a change and
+  a submit in one call). The person a Compensatory Leave Request or Attendance Request is for never submits it
+  (`own_record`, any account). On a waiting draft (`hr_requests.owner_only_edits`, validate: `not_allowed`, "Only the
+  person who made this request changes what it asks for."): nobody rewrites `owner`, and only its owner changes what it
+  asks for: employee, dates, half day, kind of leave, on duty or work from home, explanation, `include_holidays`; a
+  shift's type, dates, status, `overtime_type`, `shift_location` (the `shift` Frappe HR fills in on an Attendance
+  Request itself is left out of this comparison). Shift Assignments only when made on the phone. Installs, migrations,
+  patches and the Administrator excepted;
 - **the rules of making one hold at every submit** (`hr_requests.submit_rules`, before submit: the Desk, the bulk
   Submit, a workflow, an import, the phone's decide): an Attendance Request is never a field worker's
   (`field_managed`), Work From Home only on approved work-from-home days (`wfh_not_approved`), no future day

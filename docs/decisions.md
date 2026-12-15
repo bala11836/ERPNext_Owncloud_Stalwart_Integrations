@@ -52,6 +52,16 @@ discussion that led to a decision is not repeated here.
   - **A locked document is a busy answer** (`in_progress`): the phone keeps the request and sends it again by itself.
   - **Read permission first:** `hr_request_make` checks Frappe's read permission on the Employee before anything that
     could tell whether a person exists, is active or has payroll done.
+  - **After the Opus recheck:** a draft's `owner` is never rewritten (Frappe 16 lets a client send it and no Version row
+    records it), and the maker named in our own Activity Log line counts whatever `owner` says; every Version row by
+    someone else counts, whatever field (a field that shapes pay may be missing from our list), and
+    `include_holidays`, a shift's `overtime_type` and `shift_location` are part of what a request asks for; a change
+    made in the submit itself makes the submitter its maker; phone-made shifts follow the same draft rules.
+  - **What this means on the Desk, plainly (the MD's rules, kept as they are):** HR submitting an Attendance Request on
+    the Desk is now refused for a future day, for Work From Home on a day without an approved work-from-home request,
+    for a field worker and on days payroll is done; a Compensatory Leave Request for a future worked day. These are the
+    rules of making one on the phone (the MD: the app and the web work the same; Q4), so a Desk habit that relied on
+    them being missing stops. The owner may ask to loosen any of them.
   - **For the owner (no code change):** two accounts of one person without Employee records cannot be matched as one
     human; the key-phone rule (one phone, one fingerprint per person) is what limits that. A draft discarded or deleted
     on the Desk follows Frappe's own Write and Delete permissions; our calls never delete.

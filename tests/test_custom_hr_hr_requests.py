@@ -126,6 +126,7 @@ class Shape(unittest.TestCase):
             self.assertIn(f'"before_submit": ["{h}maker_never_submits", "{h}submit_rules"]', line[doctype], doctype)
             self.assertRegex(line[doctype], rf'"validate": (\[[^\]]*)?"{h}owner_only_edits"')
         self.assertIn(f'"before_submit": "{h}maker_never_submits"', line[SHIFT])
+        self.assertIn(f'"validate": "{h}owner_only_edits"', line[SHIFT])
 
     def test_the_fingerprint_is_renewed(self):
         spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
@@ -343,7 +344,7 @@ class Calls(unittest.TestCase):
                 work_from_home=types.SimpleNamespace(
                     same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr-alt@x', 'boss@x'), require_user=lambda: self.me[0],
+                is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr3@x', 'hr-alt@x', 'boss@x'), require_user=lambda: self.me[0],
                 OWNERS_KEY='custom_hr_owners'),
         }
         patch = mock.patch.dict(sys.modules, modules)
@@ -599,11 +600,11 @@ class Calls(unittest.TestCase):
         # Whoever changed what a request asks for shaped it: they never submit it, on the Desk or on the phone.
         name = self.made(COMP)['name']  # hr@x made it
         self.version(COMP, name, 'hr2@x', 'work_from_date')
-        self.version(COMP, name, 'boss@x', 'description')  # not a deciding field
-        for user in ('hr2@x', 'hr@x'):
+        self.version(COMP, name, 'boss@x', 'description')  # any field counts: one that shapes pay may not be listed
+        for user in ('hr2@x', 'hr@x', 'boss@x'):
             self.as_user(user)
             self.assertEqual(self.refused(self.r.maker_never_submits, self.site.get_doc(COMP, name)), 'raised_by_you', user)
-        self.as_user('boss@x')
+        self.as_user('hr3@x')
         self.r.maker_never_submits(self.site.get_doc(COMP, name))
         # Who saved it last counts too, when that is not its owner.
         other = self.made(ATT)['name']
@@ -642,9 +643,10 @@ class Calls(unittest.TestCase):
             return doc
         self.as_user('hr2@x')
         for change in ({'from_date': '2026-12-09'}, {'employee': 'EMP-HR2'}, {'reason': 'Work From Home'},
-                       {'explanation': 'Other words'}, {'half_day': 1}):
+                       {'explanation': 'Other words'}, {'half_day': 1}, {'owner': 'hr2@x'}):
             self.assertEqual(self.refused(self.r.owner_only_edits, saving(**change)), 'not_allowed', change)
         self.r.owner_only_edits(saving(description='a note'))  # not what it asks for
+        self.r.owner_only_edits(saving(shift='Day'))  # Frappe HR's validate_shifts fills it in itself
         self.as_user('hr@x')
         self.r.owner_only_edits(saving(from_date='2026-12-09'))  # its owner
         self.as_user('hr2@x')
@@ -653,6 +655,58 @@ class Calls(unittest.TestCase):
         before['docstatus'] = 0
         self.as_user('Administrator')
         self.r.owner_only_edits(saving(from_date='2026-12-09'))
+
+    def test_a_non_owner_turning_on_include_holidays_is_refused(self):
+        # It shapes pay (the holidays become attendance days), so it is part of what the request asks for.
+        name = self.made(ATT)['name']
+        doc = self.site.get_doc(ATT, name)
+        before = self.site.get_doc(ATT, name)
+        doc.update(include_holidays=1)
+        doc['get_doc_before_save'] = lambda: before
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.owner_only_edits, doc), 'not_allowed')
+
+    def test_an_owner_rewrite_then_the_maker_submitting_is_refused(self):
+        name = self.made(COMP)['name']  # hr@x made it on the phone; our Activity Log line names hr@x
+        before = self.site.get_doc(COMP, name)
+        rewrite = self.site.get_doc(COMP, name)
+        rewrite.update(owner='hr3@x')
+        rewrite['get_doc_before_save'] = lambda: before
+        self.assertEqual(self.refused(self.r.owner_only_edits, rewrite), 'not_allowed')  # even by its owner
+        # Had it slipped through (no Version row records an owner change), the maker still never submits it.
+        self.site.docs[(COMP, name)]['owner'] = 'hr3@x'
+        self.assertEqual(self.refused(self.r.maker_never_submits, self.site.get_doc(COMP, name)), 'raised_by_you')
+        self.assertTrue(self.r.is_maker(self.site.get_doc(COMP, name), 'hr-alt@x'))  # under any account
+        # Shifts made on the phone are guarded the same way; the Desk's own follow Frappe.
+        shift = self.made(SHIFT)['name']
+        before = self.site.get_doc(SHIFT, shift)
+        moved = self.site.get_doc(SHIFT, shift)
+        moved.update(owner='hr3@x')
+        moved['get_doc_before_save'] = lambda: before
+        self.assertEqual(self.refused(self.r.owner_only_edits, moved), 'not_allowed')
+        self.site.put(doctype=SHIFT, name='S-DESK', employee='EMP-1', start_date='2027-02-01', owner='hr@x')
+        desk = self.site.get_doc(SHIFT, 'S-DESK')
+        desk.update(owner='hr3@x')
+        desk['get_doc_before_save'] = lambda: self.site.get_doc(SHIFT, 'S-DESK')
+        self.r.owner_only_edits(desk)
+
+    def test_change_and_submit_in_one_desk_call_on_a_phone_made_shift(self):
+        name = self.made(SHIFT)['name']
+        self.as_user('hr2@x')
+        changed = self.site.get_doc(SHIFT, name)
+        changed.update(shift_type='Day', docstatus=1)
+        changed['get_doc_before_save'] = lambda: self.site.get_doc(SHIFT, name)
+        self.assertEqual(self.refused(self.r.maker_never_submits, changed), 'raised_by_you')
+        same = self.site.get_doc(SHIFT, name)
+        same.update(docstatus=1, modified='2026-12-14 10:00:00', modified_by='hr2@x')  # what Frappe sets at a submit
+        same['get_doc_before_save'] = lambda: self.site.get_doc(SHIFT, name)
+        self.r.maker_never_submits(same)
+        # A comp-off or attendance request changed in its submit too.
+        att = self.made(ATT)['name']
+        both = self.site.get_doc(ATT, att)
+        both.update(to_date='2026-12-12')
+        both['get_doc_before_save'] = lambda: self.site.get_doc(ATT, att)
+        self.assertEqual(self.refused(self.r.maker_never_submits, both), 'raised_by_you')
 
     def test_approving_a_desk_made_draft_follows_the_rules_of_making_one(self):
         def draft(name, doctype=ATT, **values):

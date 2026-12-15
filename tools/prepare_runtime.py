@@ -156,6 +156,13 @@ def check_scanner_settings(values):
     if 'virusscan' not in steps or not set(steps)<=POSTPROCESSING_STEPS:
         raise ValueError('CI_DRIVE_OCIS_POSTPROCESSING_STEPS must include virusscan (owner, 16 December 2026) and '
                          'name only '+', '.join(sorted(POSTPROCESSING_STEPS)))
+    gateway=str(values.get('CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL',''))
+    if not re.fullmatch(r'https?://localhost:[0-9]{1,5}/data',gateway):
+        raise ValueError('CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL must be http(s)://localhost:<port>/data')
+    tls=str(values.get('CI_DRIVE_OCIS_PROXY_TLS','false')).lower()=='true'
+    if gateway.startswith('https://')!=tls:
+        raise ValueError('CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL must use https exactly when CI_DRIVE_OCIS_PROXY_TLS '
+                         'is true (P273: Drive\'s virus scan fetches uploads there)')
     if str(values.get('CI_CHAT_CONFIGURE_VIRUS_SCAN','on')).lower() not in ('on','off'):
         raise ValueError('CI_CHAT_CONFIGURE_VIRUS_SCAN must be on or off')
 

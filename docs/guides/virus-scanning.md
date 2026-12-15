@@ -81,6 +81,7 @@ the ranges are checked when the stacks are rendered):
 | `CI_SCANNER_CLAMAV_SUBNET` | `172.30.252.0/24` | a private network, /16 to /28 | the scanner network |
 | `CI_SCANNER_CLAMAV_ADDRESS` | `172.30.252.10` | a host address inside the subnet | the scanner's fixed address (the mail server needs one) |
 | `CI_DRIVE_OCIS_ANTIVIRUS_MAX_SCAN_SIZE` | `100MB` | 1 MiB up to the scanner's limit | how much of a Drive file is scanned |
+| `CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL` | `http://localhost:9200/data` | `http://` or `https://localhost:<port>/data`, matching `PROXY_TLS` and `PROXY_HTTP_ADDR` | where Drive's antivirus service fetches an upload to scan it; wrong, every upload waits for ever |
 | `CI_DRIVE_OCIS_POSTPROCESSING_STEPS` | `virusscan` | must include `virusscan`; may add `policies`, `delay` | Drive's processing steps |
 | `CI_CHAT_CONFIGURE_VIRUS_SCAN` | `on` | `on`, `off` | `off` only for a deployment without the scanner stack |
 | mail profile `virus_scan` | `{"host": "172.30.252.10", "port": 7357, "when_down": "tempfail"}` | host an IPv4 address; `when_down` as above; `{"enabled": false}` removes the filter | the mail filter in Stalwart |

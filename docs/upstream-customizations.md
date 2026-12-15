@@ -2276,6 +2276,11 @@ re-checked on the test site from main before that release, and again for the fin
   `ANTIVIRUS_INFECTED_FILE_HANDLING` (`delete` removes the upload) and oCIS's own "virus found" notification to the
   uploader; a scanner error → outcome `retry`, so the upload stays "processing" and postprocessing tries again with
   back-off (`POSTPROCESSING_MAX_RETRIES`, `POSTPROCESSING_RETRY_BACKOFF_DURATION`, upstream defaults).
+- **The download address:** the antivirus service fetches each upload from the address in its event, built from
+  `STORAGE_USERS_DATA_GATEWAY_URL` (upstream default `https://localhost:9200/data`). Our oCIS serves plain HTTP behind
+  the proxy (`PROXY_TLS=false`), so that default fails ("server gave HTTP response to HTTPS client", seen on the test
+  site, 16 December 2026) and every upload waits for ever. Set to `http://localhost:9200/data` (setting
+  `CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL`, which must follow `PROXY_TLS` and `PROXY_HTTP_ADDR`).
 - **How:** `deployment/stacks/drive.compose.json`, `deployment/stacks/inputs.json`; ranges checked by
   `tools/prepare_runtime.py` (`check_scanner_settings`).
 - **Upgrade:** **re-check** on the test site with the EICAR test file: refused and deleted, the uploader told, a clean

@@ -347,7 +347,9 @@ class Settings(unittest.TestCase):
                        {'CI_DRIVE_OCIS_ANTIVIRUS_MAX_SCAN_SIZE': '2GB'},
                        {'CI_DRIVE_OCIS_ANTIVIRUS_MAX_SCAN_SIZE': 'lots'},
                        {'CI_DRIVE_OCIS_POSTPROCESSING_STEPS': 'policies'},
-                       {'CI_CHAT_CONFIGURE_VIRUS_SCAN': 'maybe'}):
+                       {'CI_CHAT_CONFIGURE_VIRUS_SCAN': 'maybe'},
+                       {'CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL': 'https://localhost:9200/data'},
+                       {'CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL': 'http://drive.example.com/data'}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 pr.check_scanner_settings(self.defaults(**change))
 

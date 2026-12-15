@@ -102,7 +102,11 @@ discussion that led to a decision is not repeated here.
   the phone's own calls it stays the server error the phone resends by itself. Polish after the last review: a rejected
   allocation draft is kept (Frappe's Discard, `docstatus` 2) with the reason as a Comment HR can read on the allocation (only HR reads allocations) and in
   the Activity Log, never deleted; a lock wait timeout reads plainly on the Desk too; the recount never runs or rolls
-  back during a migration, a patch or an install. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  back during a migration, a patch or an install. After the Q6 review (Frappe 16 lets an update rewrite `owner`, and
+  no Version records it): while the rule is on, a draft allocation's or assignment's `owner` is never changed
+  (`not_allowed`; setup work and the Administrator exempt), and the maker who may not approve is everyone who had a
+  hand in the draft: its owner, the stored owner and `modified_by`, every user with a Version row on it, and the user
+  on our own "leave given" Activity Log line for one made on the phone. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

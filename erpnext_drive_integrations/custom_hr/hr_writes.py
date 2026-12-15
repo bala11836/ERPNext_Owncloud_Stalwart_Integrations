@@ -748,6 +748,7 @@ FROM_ASSIGNMENT = Invalid('This allocation came from a leave policy assignment. 
                           'one.', 'not_allowed')
 FORGED = Invalid('These leave days do not match their leave allocation (employee, kind of leave or dates). Open the '
                  'allocation again and retry.', 'not_allowed')
+OWNER_CHANGED = Invalid('Who made this draft cannot be changed.', 'not_allowed')
 ASSIGNMENT_DRAFT = Invalid('Only the HR person who made this assignment changes its policy, employee or dates. Submit it '
                            'as it is, or ask them.', 'not_allowed')
 ASSIGNMENT_DECIDING = ('leave_policy', 'employee', 'assignment_based_on', 'leave_period', 'effective_from',
@@ -776,11 +777,31 @@ def migrated():
     return meta.has_field(WAITS) and meta.has_field(PENDING)
 
 
+def makers(doc):
+    """Everyone who had a hand in a draft (Q6 review on #383: Frappe 16 lets an update rewrite `owner`, and no Version
+    records it): its `owner`, and the stored `owner` and `modified_by`; every user with a Version row on it, whatever
+    field they changed; and the user on our own server-written Activity Log line for an allocation made on the phone."""
+    doctype, name = doc.get('doctype') or ALLOCATION, doc.get('name')
+    found = {doc.get('owner')}
+    if name:
+        stored = frappe.db.get_value(doctype, name, ['owner', 'modified_by'], as_dict=True) or {}
+        found |= {stored.get('owner'), stored.get('modified_by')}
+        found |= set(frappe.get_all('Version', filters={'ref_doctype': doctype, 'docname': name}, pluck='owner'))
+        found |= {row.get('user') for row in frappe.get_all(
+            'Activity Log', filters={'reference_doctype': doctype, 'reference_name': name}, fields=['user', 'subject'])
+            if str(row.get('subject') or '').startswith(f'{ACTIVITY}: leave given')}
+    return {user for user in found if user and user not in ('Administrator', 'Guest')}
+
+
 def is_maker(doc, user):
-    """The one who made the allocation under any account: its owner; a user who is an employee of the owner, or whose
-    employee the owner is (`work_from_home.same_human`, both ways: a sign-in without an employee record whose mail is
-    on the other's employee record); or a user whose sign-in shares the owner's mail or mobile."""
-    owner = doc.get('owner')
+    """Whether `user` had a hand in the draft under any account (`makers`): one of them; a user who is an employee of
+    one of them, or whose employee one of them is (`work_from_home.same_human`, both ways: a sign-in without an
+    employee record whose mail is on the other's employee record); or a user whose sign-in shares one's mail or
+    mobile."""
+    return bool(user) and any(_same_person(maker, user) for maker in makers(doc))
+
+
+def _same_person(owner, user):
     if not user or not owner or user == owner:
         return bool(user and user == owner)
     from erpnext_drive_integrations.custom_hr import work_from_home
@@ -861,10 +882,19 @@ def assignment_draft(doc, method=None):
     """Leave Policy Assignment, validate (fifth Opus recheck of #383, 3): while the rule is on, nobody but a draft's
     owner changes what decides its days; setup work exempt."""
     before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
+    _owner_kept(before, doc)
     if (before and before.get('docstatus') == 0 and rule_limit() and not _setup_work()
             and frappe.session.user != doc.get('owner')
             and any(str(before.get(key) or '') != str(doc.get(key) or '') for key in ASSIGNMENT_DECIDING)):
         stop(ASSIGNMENT_DRAFT, frappe.PermissionError)
+
+
+def _owner_kept(before, doc):
+    """While the rule is on, a draft's `owner` is never changed (Frappe 16's update writes it, unrecorded); setup work
+    and the Administrator exempt."""
+    if (before and before.get('docstatus') == 0 and rule_limit() and not _setup_work()
+            and str(before.get('owner') or '') != str(doc.get('owner') or '')):
+        stop(OWNER_CHANGED, frappe.PermissionError)
 
 
 def _schedule(doc):
@@ -924,6 +954,7 @@ def keep_second_mark(doc, method=None):
     before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
     if before and before.get(WAITS) and not doc.get(WAITS) and not _setup_work():
         stop(Invalid('This leave allocation is under the second-approver rule.', 'not_allowed'), frappe.PermissionError)
+    _owner_kept(before, doc)
     if (before and before.get('docstatus') == 0 and rule_limit() and not _setup_work()
             and frappe.session.user != doc.get('owner')
             and any(str(before.get(key) or '') != str(doc.get(key) or '') for key in DECIDING)):

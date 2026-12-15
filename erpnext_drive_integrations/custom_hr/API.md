@@ -1340,7 +1340,9 @@ Policy Assignment's included; installs, migrations, patches, the scheduler and A
 approver: an HR Manager
 (`not_allowed`) who is not its maker under any account (`raised_by_you`: the owner; an employee of either whom
 `same_human` matches with the other; a sign-in sharing the owner's mail or mobile) and not the employee (`own_record`,
-`owner_record`). Every other positive Leave Ledger Entry (Frappe HR's "Allocate leaves" by the Desk or the REST
+`owner_record`); "its maker" is everyone who had a hand in the draft (its owner, the stored owner and `modified_by`,
+every Version row's user, our "leave given" Activity Log line's user), and a draft's `owner` is never changed while
+the setting is on (`not_allowed`). Every other positive Leave Ledger Entry (Frappe HR's "Allocate leaves" by the Desk or the REST
 method route, an update after submit, a Leave Adjustment, whose period is its `leave_allocation`'s) that takes the
 counted total above the setting is refused for everyone (`not_allowed`): larger amounts go through cancel and amend,
 so a second HR manager approves them. An entry whose allocation does not exist is refused (`not_found`). So 10 + 10 +

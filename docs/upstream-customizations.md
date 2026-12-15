@@ -1310,7 +1310,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   error on the phone's calls (it resends by itself); the background recount locks each draft's row, never the Employee, in the job's one transaction; a deadlock
   or a lock wait timeout is still possible (two requests at once, MariaDB's snapshot isolation) and is handled by a
   rollback: the Desk shows that sentence, the phone (`X-App-Version`) answers busy or resends, and the recount queues
-  itself again, at most twice; never during a migration, a patch or an install (it re-raises); a rejected draft is
+  itself again, at most twice; never during a migration, a patch or an install (it re-raises); Frappe 16 lets an update
+  write `owner` without a Version, so the maker check also reads the stored `owner` and `modified_by`, the Version
+  rows (`ref_doctype`, `docname`, `owner`) and our Activity Log line (`reference_doctype`, `reference_name`, `user`),
+  and a draft's `owner` change is refused; a rejected draft is
   kept with Frappe's `Document.discard` (v16: `docstatus` 2 by `db_set`, `before_discard` / `on_discard` hooks; Leave
   Allocation has none) and a Comment; relying on the ledger entry's
   `transaction_type`,

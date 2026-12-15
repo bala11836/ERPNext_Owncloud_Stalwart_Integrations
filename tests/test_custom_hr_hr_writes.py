@@ -335,6 +335,7 @@ class Site:
             def insert(self, ignore_permissions=False):
                 if self.doctype == 'Activity Log':
                     site.logs.append(dict(self))
+                    site.docs[('Activity Log', f'LOG-{len(site.logs)}')] = dict(self, name=f'LOG-{len(site.logs)}')
                     return
                 if site.refuse_insert:
                     raise Refused(site.refuse_insert)
@@ -1496,6 +1497,42 @@ class Calls(unittest.TestCase):
             self.w.assignment_links(doc, 'before_insert')
         self.assertIn('This allocation came from a leave policy assignment. Cancel the assignment and make a new one.',
                       str(refused.exception))
+
+    def test_q5_the_owner_of_a_draft_is_never_rewritten(self):
+        # Q6 review on #383: Frappe 16's update writes `owner` unrecorded; while the rule is on, a draft's is kept.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        for hook, before in ((self.w.keep_second_mark, dict(self.allocation('LAL-O', 5))),
+                             (self.w.assignment_draft, dict(self.assignment('LPA-O')))):
+            doc = self.site.new(dict(before, owner='boss@x'))  # the maker hands it to someone else
+            doc.get_doc_before_save = lambda before=before: before
+            self.site.frappe.local.response = {}
+            with self.assertRaises(Refused) as refused:
+                hook(doc)
+            self.assertEqual((str(refused.exception), self.site.frappe.local.response['code']),
+                             ('Who made this draft cannot be changed.', 'not_allowed'), hook.__name__)
+            self.site.frappe.session.user = 'Administrator'  # setup work: as Frappe allows
+            hook(doc)
+            self.as_user('hr@x', 'HR Manager')
+
+    def test_q5_anyone_who_had_a_hand_in_the_draft_cannot_approve_it(self):
+        # Q6 review on #383: every user with a Version row, the stored modified_by, and our Activity Log's maker.
+        name, modified = self.held()  # made by hr@x on the phone: our "leave given" line names hr@x
+        self.as_user('hrm@x', 'HR Manager')
+        self.site.put(doctype='Version', name='VER-1', ref_doctype='Leave Allocation', docname=name, owner='hrm@x')
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
+        del self.site.docs[('Version', 'VER-1')]
+        self.site.docs[('Leave Allocation', name)]['modified_by'] = 'hrm@x'  # saved it last (a description, say)
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
+        self.site.docs[('Leave Allocation', name)]['modified_by'] = 'hr@x'
+        # The owner rewritten in the database (to hrm@x): the Activity Log still names hr@x, so hr@x never approves.
+        self.site.docs[('Leave Allocation', name)]['owner'] = 'hrm@x'
+        self.as_user('hr@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
+        self.assertEqual(self.w.makers(self.site.get_doc('Leave Allocation', name)), {'hr@x', 'hrm@x'})
+        # The two-person path: someone who had no hand in it approves.
+        self.site.docs[('Leave Allocation', name)]['owner'] = 'hr@x'
+        self.as_user('boss@x', 'HR Manager')
+        self.assertEqual(self.w.allocation_decide(name, 'approve', modified, 'Checked it')['decision'], 'approve')
 
     def test_q5_the_mark_is_never_taken_off_and_an_amendment_keeps_it(self):
         name, _ = self.held()

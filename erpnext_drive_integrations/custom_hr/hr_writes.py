@@ -334,6 +334,31 @@ def mobile_taken(employee, number):
         EMPLOYEE, filters={'status': 'Active', 'name': ['!=', employee]}, fields=['name', MOBILE]))
 
 
+MOBILE_TAKEN = Invalid('Another active employee has this mobile number. One number belongs to one person.', 'mobile_taken')
+
+
+def one_number_one_person(doc, method=None):
+    """Employee, validate (MD's rule "no duplication allowed", Q13 on #383): every path (the Desk, an import, the phone)
+    refuses a mobile another active Employee has, by its last ten digits; checked only when the mobile changes, so
+    older records are not blocked on other edits."""
+    number = doc.get(MOBILE)
+    if number and doc.has_value_changed(MOBILE) and mobile_taken(doc.name, number):
+        stop(MOBILE_TAKEN)
+
+
+def maker_never_approves(doc, method=None):
+    """Leave Application, validate and before submit (Q11 on #383): the person who made a leave for someone else
+    never approves it, on the Desk either (the phone's `approval_decide` refuses it first). Only a move to Approved
+    (or submitting it Approved) by the document's owner who is not the employee's own user."""
+    from erpnext_drive_integrations.notifications import approvals
+    if (doc.get('status') != 'Approved' or (method != 'before_submit' and not doc.has_value_changed('status'))
+            or approvals._system_work()):  # installs, migrations, patches, imports, Administrator: as guard_own_approval
+        return
+    if approvals.raised_for_someone(doc, frappe.session.user):
+        stop(Invalid('You asked for this leave for them, so someone else approves it.', 'raised_by_you'),
+             frappe.PermissionError)
+
+
 def marking_on():
     """Q4: the owner's switch for HR marking and correcting days from the phone (no by default)."""
     from erpnext_drive_integrations.custom_hr import presence
@@ -548,8 +573,7 @@ def contact_save(employee, modified, values, reason):
     if not changes:
         stop(Invalid('Nothing changed.', 'nothing_to_do'))
     if changes.get(MOBILE) and mobile_taken(employee, changes[MOBILE]):
-        stop(Invalid('Another active employee has this mobile number. One number belongs to one person.',
-                     'mobile_taken'))
+        stop(MOBILE_TAKEN)  # before the save, in its own words; one_number_one_person decides on every other path
     doc.update(changes)
     saved(doc.save)  # as HR: Frappe's write permission decides
     if MOBILE in changes or MAIL in changes:

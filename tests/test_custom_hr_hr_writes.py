@@ -172,6 +172,15 @@ class Shape(unittest.TestCase):
             self.assertIn(f"@frappe.whitelist(methods=['POST'])\ndef {name}(", source)
             self.assertIn(f"request_log.once('{name}', request_id,", source)
 
+    def test_every_path_hooks_are_registered(self):
+        hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
+        employee = next(line for line in hooks.splitlines() if line.strip().startswith('"Employee":'))
+        leave = next(line for line in hooks.splitlines() if line.strip().startswith('"Leave Application":'))
+        self.assertIn('"validate": ["erpnext_drive_integrations.custom_hr.guards.validate_employee", '
+                      '"erpnext_drive_integrations.custom_hr.hr_writes.one_number_one_person"]', employee)
+        for event in ('validate', 'before_submit'):
+            self.assertRegex(leave, rf'"{event}": \[[^\]]*"erpnext_drive_integrations\.custom_hr\.hr_writes\.maker_never_approves"\]')
+
     def test_the_fingerprint_is_renewed(self):
         spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
         contract = importlib.util.module_from_spec(spec)
@@ -535,6 +544,42 @@ class Calls(unittest.TestCase):
         self.assertIn('(made offline at 2026-12-14 08:05)', self.site.logs[-1]['subject'])
         self.assertIn('(made offline at 2026-12-14 08:05)', self.site.logs[-1]['content'])
 
+    # ---------- every path (coordinator, 15 December 2026: the MD's "no duplication allowed"; Q11 on the Desk) ----------
+
+    def employee(self, before=None, **values):
+        doc = self.site.new(dict(dict(doctype='Employee', name='EMP-1', status='Active'), **values))
+        doc.has_value_changed = lambda field: (before or {}).get(field) != doc.get(field)
+        return doc
+
+    def test_every_save_of_a_taken_mobile_is_refused(self):
+        hook = self.w.one_number_one_person
+        self.assertEqual(self.refused(hook, self.employee(cell_number='+91 9000000077')), 'mobile_taken')
+        self.assertEqual(self.refused(hook, self.employee({'cell_number': '1'}, cell_number='09000000077')), 'mobile_taken')
+        hook(self.employee({'cell_number': '9000000077'}, cell_number='9000000077'))  # unchanged: older records not blocked
+        hook(self.employee(cell_number='9000000055'))  # nobody else has it
+        hook(self.employee(cell_number=''))
+        hook(self.employee(name='EMP-OWN', cell_number='9000000077'))  # its own number
+
+    def leave(self, owner='hr@x', status='Approved', before='Open', employee='EMP-1'):
+        doc = self.site.new(dict(doctype='Leave Application', name='LA-1', owner=owner, status=status, employee=employee))
+        doc.has_value_changed = lambda field: field == 'status' and before != status
+        return doc
+
+    def test_the_maker_never_approves_on_the_desk_either(self):
+        approvals = types.SimpleNamespace(
+            raised_for_someone=lambda doc, user: doc.get('owner') == user and (self.site.find('Employee', doc.get('employee')) or {}).get('user_id') != user,
+            _system_work=lambda: False)
+        self.site.frappe.session = types.SimpleNamespace(user='hr@x')
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.notifications': types.SimpleNamespace(approvals=approvals)}):
+            hook = self.w.maker_never_approves
+            self.assertEqual(self.refused(hook, self.leave()), 'raised_by_you')
+            self.assertEqual(self.refused(hook, self.leave(before='Approved'), 'before_submit'), 'raised_by_you')
+            hook(self.leave(before='Approved'), 'validate')    # no move to Approved
+            hook(self.leave(status='Rejected'))                # a rejection is not an approval
+            hook(self.leave(owner='boss@x'))                   # someone else made it
+            hook(self.leave(employee='EMP-HR'))                # HR's own leave: Frappe HR's self-approval rule
+            approvals._system_work = lambda: True
+            hook(self.leave())                                 # installs, imports, Administrator
 
 if __name__ == '__main__':
     unittest.main()

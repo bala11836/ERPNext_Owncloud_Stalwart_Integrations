@@ -1263,6 +1263,23 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
+### HRMS-9 One mobile number per person, and the maker of a leave never approves it (#383, 15 December 2026)
+
+- **What and why:** the MD's rule "no duplication allowed" (Q13 on #383): a person is matched and their number
+  verified by the Employee's mobile, so one number belongs to one person on every path; and the person who made a
+  leave for someone else (HR on their behalf) never approves it (Q11), on the Desk as on the phone. No change to
+  ERPNext or HRMS: two `doc_events` hooks of our app.
+- **Relies on:** the Employee field `cell_number` and `status` (`Active`); Frappe's `Document.has_value_changed`
+  (compared with the document before the save; a new document counts as changed); the Leave Application's `owner`
+  (who made it), `employee`, `status` (`Approved`) and the Employee's `user_id`; HRMS approving a leave by saving it
+  with status Approved and submitting it (`validate`, then `before_submit`).
+- **How:** `custom_hr/hr_writes.py` (`one_number_one_person` on Employee `validate`; `maker_never_approves` on Leave
+  Application `validate` and `before_submit`), registered in `custom_hr/hooks.py`.
+- **Upgrade:** **re-check** on test: save an Employee with another active employee's mobile on the Desk (refused
+  `mobile_taken`); as HR, make a leave for someone and try to approve it on the Desk (refused `raised_by_you`).
+  **Loud** if HRMS renames those fields or approves a leave without saving its status.
+- **Tests:** `tests/test_custom_hr_hr_writes.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**

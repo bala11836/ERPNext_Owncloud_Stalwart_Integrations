@@ -22,12 +22,19 @@ discussion that led to a decision is not repeated here.
   <time>" in its Activity Log line and its answer (`made_offline_at`). Days after payroll stay refused, the pay put
   right in the next payroll (Q9); a draft slip does not block (Q14). No work from home on a leave HR makes (Q7).
   Compensatory leave, attendance requests and shift assignments (Q6) come in their own pull request.
+- **On every path, not only the phone (the MD's "no duplication allowed", 15 December 2026):** an Employee
+  `validate` hook (`hr_writes.one_number_one_person`) refuses a mobile another active Employee has (last ten digits),
+  on the Desk, an import or the phone, only when the mobile changes (older records are not blocked on other edits);
+  a Leave Application `validate` and `before_submit` hook (`hr_writes.maker_never_approves`) refuses a move to
+  Approved by the person who made the leave for someone else (`raised_by_you`), on the Desk too (installs,
+  migrations, imports and Administrator excepted, as `guard_own_approval`). Odoo-style second approval of large
+  allocations (Q5) stays an option for the owner, not built.
 - **Why:** checked against Frappe HR, Odoo, Zoho People, Keka, greytHR, SuccessFactors and Workday: where ours is
   stricter (the signature, the switch, one number per person, the maker never deciding) it is because the phone can
   be lost and the mobile is how a person is matched and verified.
 - **Where:** `custom_hr/hr_writes.py`, `custom_hr/presence.py` (`made_offline_at`), `custom_hr/app_settings.py`
-  (`hr_attendance_on_phone`), `notifications/approvals.py` (`raised_for_someone`), `custom_hr/API.md` "HR's work for
-  other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guide
+  (`hr_attendance_on_phone`), `notifications/approvals.py` (`raised_for_someone`), `custom_hr/hooks.py`, register
+  HRMS-9 in `docs/upstream-customizations.md`, `custom_hr/API.md` "HR's work for other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guide
   [phone app](guides/phone-app.md).
 
 ### HR does its work for other people on the key phone, each act a signed decision (P2xx, 14 December 2026)

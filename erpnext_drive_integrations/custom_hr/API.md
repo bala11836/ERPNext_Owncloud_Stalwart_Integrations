@@ -1279,7 +1279,8 @@ The owner's answers on #383 (15 December 2026):
   the site's time, when the phone made it) beside its own fields, and its Activity Log line says
   "(made offline at <time>)". A write sent at once has no `made_offline_at`.
 - **The maker does not decide** (Q11): the HR person who asked for a leave for someone (who made it) is refused when
-  deciding it through `approval_decide` (`raised_by_you`, 403; `own_document` covers it on every other path).
+  deciding it through `approval_decide` (`raised_by_you`, 403), and on the Desk too: a save or submit that moves the
+  leave to Approved by its maker is refused `raised_by_you` (`hr_writes.maker_never_approves`).
 
 **Field workers stay with the site's marking** (owner, 1 December 2026): an employee with a team on a site or
 `custom_field_attendance_required` gets no attendance from these calls (`field_managed`, 403); a rejected field day is
@@ -1343,6 +1344,8 @@ pay, salary, role, user or status.
   (`email_invalid`);
 - **one mobile number belongs to one person**: a mobile another active Employee already has, compared by its last ten
   digits (the rule `own_record` matches people by), is refused `mobile_taken`, never saying whose it is;
+- the same rule holds on every path (the Desk, an import): an Employee save whose mobile changed to one another active
+  Employee has is refused `mobile_taken` (`hr_writes.one_number_one_person`);
 - a mobile or mail that would make the record the HR person's own or the owner's is refused after the save (`own_record`,
   `owner_record`; nothing is kept);
 - a changed mobile is no longer verified at once: the number check compares the number on record

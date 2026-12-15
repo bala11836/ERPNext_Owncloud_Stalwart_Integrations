@@ -820,8 +820,9 @@ class DeskPage(unittest.TestCase):
         self.assertIn('<script id="ph-tc-data" type="application/json">{{ (thinclient_sessions or {}) | tojson }}'
                       '</script>', PAGE)
         self.assertIn("context.thinclient_sessions = {'user': frappe.session.user, 'csrf': get_csrf_token()}", CODE)
-        self.assertIn("'Your time here is recorded under your name.'", BLOCK)
-        self.assertIn("'Personal is starting. Nothing is saved. Your time here is recorded under your name.'", BLOCK)
+        # P236 follow-up (owner, 15 December 2026): no "your time is recorded" notice; the record itself goes on
+        self.assertNotIn('Your time here is recorded', BLOCK.split('*/', 1)[1])
+        self.assertIn("'Personal is starting. Nothing is saved.'", BLOCK)
         self.assertIn("credentials:'omit'", BLOCK)                   # no cookies to the thin client's helper
         self.assertIn('sessions_desk.entries()', CODE)
 
@@ -838,7 +839,7 @@ class DeskPage(unittest.TestCase):
             ['/session/status', None],
             ['api.ticket', {'profile': 'work', 'session_id': sid, 'device': 'thinclient-a1b2c3', 'tz': 'Asia/Kolkata'}],
             ['/session/begin', {'session_id': sid, 'ticket': 'TK', 'profile': 'work', 'user': 'ann@example.com'}]])
-        self.assertEqual(out['work']['note'], ['Your time here is recorded under your name.'])
+        self.assertEqual(out['work']['note'], [], 'P236 follow-up: Work starts without a notice')
         self.assertEqual(out['work']['headers'][0], {'X-Thinclient-Web-Token': 'T0'})
         self.assertEqual(out['work']['headers'][1]['X-Frappe-CSRF-Token'], 'tok')
         self.assertEqual(out['work']['finished'], 0)

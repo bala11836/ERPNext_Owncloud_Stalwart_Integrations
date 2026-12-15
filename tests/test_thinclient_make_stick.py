@@ -106,11 +106,46 @@ class Targets(unittest.TestCase):
         self.assertIn('in use', self.why(mounted))
         self.assertIn('4096 bytes', self.why(disk('/dev/sdb', log_sec=4096)))
 
-    def test_a_thin_client_stick_in_at_the_start_must_be_plugged_in_again(self):
+    def test_a_thin_client_stick_in_at_the_start_is_not_shown_on_a_stick_start_only(self):
         old = disk('/dev/sdb', children=['TC_EFI', 'TC_A', 'TC_B'])
-        self.assertIn('plug it in again', self.why(old, at_start={'/dev/sdb'}))
+        self.assertIn('in at the start', self.why(old, at_start={'/dev/sdb'}))
         self.assertEqual(self.why(old, at_start=set()), '', 'plugged in after the screen started: may be rewritten')
         self.assertEqual(self.why(disk('/dev/sdb'), at_start={'/dev/sdb'}), '', 'a plain stick may be in from the start')
+        self.assertEqual(self.mod.refusal(old, {'/dev/sda'}, {'/dev/sdb'}, self.need, stick_start=False), '',
+                         'a PC started from its own disk: a thin-client stick in from the start may be rewritten')
+
+    def test_the_stick_it_started_from_is_known_again_after_it_is_plugged_back_in(self):
+        # P264, the HP of 15 December 2026: the stick the PC started from was taken out, came back as /dev/sdc and was
+        # offered as choice 1.
+        first = disk('/dev/sdb', children=['TC_EFI', 'TC_A'])
+        started = self.mod.started_from([first, disk('/dev/sdc')], {'/dev/sdb'})
+        back = dict(first, path='/dev/sdd')
+        self.assertIn('started from', self.mod.refusal(back, {'/dev/sdb'}, set(), self.need, started))
+        no_serial = dict(first, serial='', ptuuid='AB-CD')
+        started = self.mod.started_from([no_serial], {'/dev/sdb'})
+        self.assertIn('started from', self.mod.refusal(dict(no_serial, path='/dev/sde'), set(), set(), self.need,
+                                                       started))
+        self.assertEqual(self.mod.refusal(dict(no_serial, path='/dev/sde', size=32 * GB), set(), set(), self.need,
+                                          started), '', 'another size: another stick')
+        self.assertEqual(self.mod.refusal(disk('/dev/sdf'), set(), set(), self.need, {('serial', 'OTHER', 16 * GB)}),
+                         '')
+
+    def test_the_floppy_and_cd_drives_are_never_candidates(self):
+        for path in ('/dev/fd0', '/dev/sr0', '/dev/loop0', '/dev/zram0'):
+            self.assertIn('never shown', self.why(disk(path)), path)
+        self.assertIn('never shown', self.why(dict(disk('/dev/sdb'), type='rom')))
+
+    def test_sizes_are_shown_rounded_down_and_names_have_no_path_or_serial(self):
+        self.assertEqual(self.mod.gb(16 * GB), '16 GB')
+        self.assertEqual(self.mod.gb(7_990_000_000), '7.9 GB', 'never "8 GB" for a stick just short of it')
+        self.assertEqual(self.mod.gb(15_518_924_800), '15.5 GB')
+        dev = dict(disk('/dev/sdb'), vendor='SanDisk ', model='Cruzer Blade')
+        self.assertEqual(self.mod.name_of(dev), 'SanDisk Cruzer Blade, 16 GB')
+        self.assertEqual(self.mod.name_of(dict(dev, vendor='Kingston', model='Kingston DataTraveler')),
+                         'Kingston DataTraveler, 16 GB')
+        self.assertEqual(self.mod.name_of(dict(dev, vendor='', model='')), 'USB stick, 16 GB')
+        self.assertNotIn('/dev/', self.mod.name_of(dev))
+        self.assertNotIn('S1', self.mod.name_of(dev))
 
     def test_the_stick_fits_an_8_gb_stick_as_build_stick_sh_allows(self):
         self.assertEqual(self.mod.install_mb_for(200 * 1048576), 320)
@@ -333,12 +368,18 @@ class TheRestart(unittest.TestCase):
     def fake_run(self, rc_reboot=0, rc_other=0):
         def run(command, **kwargs):
             self.calls.append(list(command))
+            if list(command) == [self.mod.MAKE_STICK] and self.take_out and self.medium.exists():
+                self.medium.unlink()   # taken out while the screen ran (the HP of 15 December 2026)
             return mock.Mock(returncode=rc_reboot if command[:2] == ['systemctl', 'reboot'] else rc_other)
         return run
 
     def main(self, take_out, rc_reboot=0, rc_other=0):
+        self.take_out = take_out
+        self.asked = []
+
         def ask(prompt):
-            if take_out:
+            self.asked.append(prompt)
+            if take_out and self.medium.exists():
                 self.medium.unlink()
             return ''
         sysrq = self.folder / 'sysrq-trigger'
@@ -354,6 +395,7 @@ class TheRestart(unittest.TestCase):
 
     def test_with_the_stick_out_the_kernel_restarts_the_pc_not_systemd(self):
         self.assertEqual(self.main(take_out=True), 0)
+        self.assertEqual(self.asked, [], 'P264: nothing asks for the stick it started from to be taken out')
         self.assertEqual(self.calls, [[self.mod.MAKE_STICK]], 'systemctl is never asked once the stick is gone')
         self.assertEqual(self.keys, ['s', 'u', 'b'])
         self.assertEqual((self.folder / 'sysrq-trigger').read_text(encoding='ascii'), 'b')
@@ -427,9 +469,195 @@ class WhatComesNext(unittest.TestCase):
         self.assertEqual(mod.first_start_text('it', False), 'At its first start it shows its own approval code.')
 
     def test_the_erase_and_make_stick_screens_use_it(self):
-        for name, uses in (('thinclient-erase-install', 2), ('thinclient-make-stick', 2)):
+        # P264: the make-stick screen shows only the agreed texts; the function stays for "Erase this PC"
+        for name, uses in (('thinclient-erase-install', 2), ('thinclient-make-stick', 1)):
             text = (SBIN / name).read_text(encoding='utf-8')
-            self.assertEqual(text.count('first_start_text('), uses + (1 if name == 'thinclient-make-stick' else 0),
-                             name)
+            self.assertEqual(text.count('first_start_text('), uses, name)
             self.assertNotIn("asks for its own approval code at its first start.')", text)
             self.assertNotIn("say('At its first start it shows its own approval code.')", text)
+
+
+class TheAgreedScreens(unittest.TestCase):
+    """P264 (owner, 15 December 2026: "ok, agreed. add it to next update"): only the agreed texts, one per situation;
+    the stick the PC started from is never listed, counted, written or asked to be taken out; the PC's own disks and
+    the floppy are never shown; any failure ends on "Failed", never a traceback; paths and serials only in the report."""
+
+    AGREED = {
+        'start': 'Make a new thin-client stick. Plug in the USB stick you want to make (at least 8 GB). Everything on it '
+                 'will be erased.',
+        'none': 'No new USB stick found. Plug one in and press Enter.',
+        'small': 'This stick is too small (4 GB). Plug in one with at least 8 GB and press Enter.',
+        'one': 'Found: SanDisk Cruzer, 16 GB. Make the new stick on it? Everything on it will be erased.',
+        'several': 'Which stick should become the new one?',
+        'writing': "Making the new stick… about 5 minutes. Don't remove any stick.",
+        'done': 'Done. Remove the new stick and press Enter to restart the PC.',
+        'failed': 'The new stick could not be made. Nothing on this PC was changed. Try another stick.',
+    }
+
+    def setUp(self):
+        self.mod = load('boot=live tc_mode=makestick systemd.unit=thinclient-install.target\n')
+        self.mod.ECHO_STEPS = False
+        self.started_stick = dict(disk('/dev/sda', children=['TC_EFI', 'TC_A', 'TC_B']), serial='BOOT')
+        self.own = disk('/dev/nvme0n1', rm=False, tran='nvme', size=512 * GB)
+        self.floppy = dict(disk('/dev/fd0', size=1474560, tran=None), model='', serial='')
+        self.new = dict(disk('/dev/sdb'), vendor='SanDisk', model='Cruzer', serial='NEW1')
+        self.src = {'kind': 'stick', 'slot': 'A', 'dir': '/run/live/medium', 'disk': '/dev/sda', 'data': '/dev/sda4'}
+        self.info = {'version': 'v9', 'install_mb': 512, 'boot': {}, 'verified': True}
+        self.notes, self.out, self.written = [], [], []
+
+    def screens(self, answers, devices, write=None, check=None):
+        answers = list(answers)
+        devices = list(devices)
+
+        def ask(prompt):
+            self.out.append(('ask', prompt))
+            return answers.pop(0) if answers else 'q'
+
+        def block_devices(path=None):
+            return devices[0] if len(devices) == 1 else devices.pop(0)
+
+        def write_stick(path, info, src, code):
+            self.written.append(path)
+            if write:
+                write()
+            return 'verified'
+        started = self.mod.started_from([self.started_stick], {'/dev/sda'})
+        with mock.patch.object(self.mod, 'ask', ask), \
+                mock.patch.object(self.mod, 'say', lambda text='': self.out.append(('say', text))), \
+                mock.patch.object(self.mod, 'block_devices', block_devices), \
+                mock.patch.object(self.mod, 'check_source', check or (lambda src: self.info)), \
+                mock.patch.object(self.mod, 'start_code', return_value=b'x'), \
+                mock.patch.object(self.mod, 'write_stick', write_stick), \
+                mock.patch.object(self.mod, 'note', lambda src, text: self.notes.append(text)):
+            return self.mod.make(self.src, {'/dev/sda'}, started, {'/dev/sda'}, True)
+
+    def shown(self):
+        plain = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', '\n'.join(t for k, t in self.out if k == 'say'))
+        return plain
+
+    def test_every_text_is_the_agreed_one(self):
+        for name, text in self.AGREED.items():
+            template, _ = self.mod.TEXTS[name]
+            got = re.sub(r'\x1b\[[0-9;]*m', '', template).format(name='SanDisk Cruzer, 16 GB', size='4 GB')
+            self.assertEqual(got, text, name)
+        self.assertEqual([self.mod.TEXTS[n][1] for n in ('start', 'none', 'small', 'one', 'several', 'done', 'failed')],
+                         ['Enter: look for it · Q: back', 'Enter: look again · Q: back', 'Enter: look again · Q: back',
+                          'YES: go ahead · Enter: stop', 'number · Q: back', 'Enter: restart',
+                          'Enter: back to the start'])
+
+    def test_one_stick_found_written_after_yes_and_done_in_two_lines(self):
+        everything = [self.started_stick, self.own, self.floppy, self.new]
+        self.assertEqual(self.screens(['', 'YES', ''], [everything]), 0)
+        self.assertEqual(self.written, ['/dev/sdb'])
+        shown = self.shown()
+        for name in ('start', 'one', 'writing', 'done'):
+            self.assertIn(self.AGREED[name], shown, name)
+        for never in ('/dev/', 'nvme', 'fd0', 'BOOT', 'NEW1', 'serial', 'take out', 'Take out', 'Traceback'):
+            self.assertNotIn(never, shown, never)
+        self.assertTrue(shown.rstrip().endswith(self.AGREED['done']), 'Done is the last text')
+        self.assertIn('/dev/sdb', self.notes[-1], 'the device goes to the support report')
+        self.assertIn('NEW1', self.notes[-1])
+
+    def test_only_the_started_from_stick_and_own_disks_in_means_no_stick_found(self):
+        self.assertEqual(self.screens(['', '', 'q', 'q'], [[self.started_stick, self.own, self.floppy]]), 1)
+        self.assertIn(self.AGREED['none'], self.shown())
+        self.assertEqual(self.written, [])
+
+    def test_the_started_from_stick_plugged_back_in_is_never_offered(self):
+        back = dict(self.started_stick, path='/dev/sdc')
+        self.assertEqual(self.screens(['', 'q', 'q'], [[back, self.own]]), 1)
+        self.assertIn(self.AGREED['none'], self.shown())
+        self.assertNotIn('Found:', self.shown())
+
+    def test_too_small(self):
+        small = dict(self.new, size=4 * GB + 10)
+        self.assertEqual(self.screens(['', 'q', 'q'], [[self.started_stick, small]]), 1)
+        self.assertIn(self.AGREED['small'], self.shown())
+
+    def test_several_found_by_number_then_confirmed(self):
+        other = dict(disk('/dev/sdc', size=32 * GB), vendor='Kingston', model='DT', serial='NEW2')
+        self.assertEqual(self.screens(['', '2', 'YES', ''], [[self.started_stick, self.new, other]]), 0)
+        shown = self.shown()
+        self.assertIn(self.AGREED['several'], shown)
+        self.assertIn('1. SanDisk Cruzer, 16 GB', shown)
+        self.assertIn('2. Kingston DT, 32 GB', shown)
+        self.assertIn('Found: Kingston DT, 32 GB.', shown)
+        self.assertEqual(self.written, ['/dev/sdc'])
+
+    def test_enter_at_found_stops_with_nothing_written(self):
+        self.assertEqual(self.screens(['', '', 'q'], [[self.started_stick, self.new]]), 1)
+        self.assertEqual(self.written, [])
+
+    def test_a_write_failure_ends_on_failed_and_back_to_the_start(self):
+        def broken():
+            raise OSError(5, 'Input/output error')
+        self.assertEqual(self.screens(['', 'YES', '', 'q'], [[self.started_stick, self.new]], write=broken), 1)
+        shown = self.shown()
+        self.assertIn(self.AGREED['failed'], shown)
+        self.assertGreater(shown.rindex(self.AGREED['start']), shown.index(self.AGREED['failed']), 'back to the start')
+        self.assertNotIn('Input/output', shown)
+        self.assertNotIn('Traceback', shown)
+        self.assertIn('Input/output error', self.notes[-1])
+        self.assertIn('/dev/sdb', self.notes[-1])
+
+    def test_any_error_ends_on_failed_even_one_never_expected(self):
+        def broken():
+            raise LookupError('unknown encoding: ascii')
+        self.screens(['', 'YES', '', 'q'], [[self.started_stick, self.new]], write=broken)
+        self.assertIn(self.AGREED['failed'], self.shown())
+        self.assertIn('LookupError', self.notes[-1])
+
+    def test_a_source_that_cannot_be_copied_ends_on_failed(self):
+        def refused(src):
+            raise self.mod.Refused('the running slot has no version file')
+        self.assertEqual(self.screens(['', '', 'q'], [[self.started_stick, self.new]], check=refused), 1)
+        self.assertIn(self.AGREED['failed'], self.shown())
+        self.assertNotIn('version file', self.shown())
+        self.assertEqual(self.written, [])
+
+    def test_the_stick_swapped_after_it_was_chosen_is_not_written(self):
+        swapped = dict(self.new, serial='OTHER')
+        self.screens(['', 'YES', '', 'q'], [[self.started_stick, self.new], [self.started_stick, swapped],
+                                             [self.started_stick]])
+        self.assertEqual(self.written, [])
+        self.assertIn(self.AGREED['failed'], self.shown())
+
+    def test_writing_fails_when_the_started_from_stick_was_taken_out(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        src = dict(self.src, disk=str(folder / 'gone'))
+        with self.assertRaisesRegex(self.mod.Refused, 'taken out'):
+            self.mod.write_stick('/dev/sdb', self.info, src, None)
+
+
+class TheKernelRestartNeedsNoCodec(unittest.TestCase):
+    """P264: the HP of 15 December 2026 crashed in kernel_restart with "LookupError: unknown encoding: ascii" once the
+    stick the system runs from was taken out (no codec could be loaded from it). It now writes bytes with os.write."""
+
+    def test_no_text_file_is_opened(self):
+        mod = load_install('boot=live tc_mode=makestick systemd.unit=thinclient-install.target\n')
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        sysrq = folder / 'sysrq-trigger'
+        keys = []
+
+        def no_codec(*args, **kwargs):
+            raise LookupError('unknown encoding: ascii')
+
+        def sleep(_):
+            keys.append(sysrq.read_bytes())
+        with mock.patch('builtins.open', no_codec), mock.patch.object(mod, 'SYSRQ', str(sysrq)), \
+                mock.patch.object(mod.time, 'sleep', sleep):
+            mod.kernel_restart()
+        self.assertEqual(keys, [b's', b'u', b'b'])
+
+    def test_a_key_that_fails_is_skipped_and_the_reset_still_tried(self):
+        mod = load_install('boot=live tc_mode=makestick systemd.unit=thinclient-install.target\n')
+        tried = []
+
+        def fake_open(path, flags, mode=0o777):
+            tried.append(path)
+            raise OSError(5, 'Input/output error')
+        with mock.patch.object(mod.os, 'open', fake_open), mock.patch.object(mod.time, 'sleep'):
+            mod.kernel_restart()
+        self.assertEqual(len(tried), 3)

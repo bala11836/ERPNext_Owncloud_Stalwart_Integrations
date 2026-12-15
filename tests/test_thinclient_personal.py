@@ -114,8 +114,9 @@ class StartPage(unittest.TestCase):
         self.assertIn("location.replace(answered ? next : WORK_LATE); return;", self.PAGE)   # otherwise on to Work
         self.assertIn('href="http://127.0.0.1:8768/choose?profile=work"', self.PAGE)
         self.assertIn('href="http://127.0.0.1:8768/choose?profile=personal"', self.PAGE)
-        self.assertEqual(self.PAGE.count('Your time here is recorded under your name.'), 1)
-        self.assertIn('Nothing is saved. Your time here is', self.PAGE)
+        # P236 follow-up (owner, 15 December 2026): the time-record notice is no longer shown; the record goes on
+        self.assertNotIn('recorded', self.PAGE)
+        self.assertIn('<br>Nothing is saved.</small>', self.PAGE)
         self.assertIn('.choose{display:none', self.PAGE)
         # an offer that ends while the choice is on screen: straight on to the Desk
         self.assertIn("setInterval(async () => { if (!(await sign('personal-offered.js'))) location.replace(next); }, 5000);",
@@ -137,8 +138,8 @@ class StartPage(unittest.TestCase):
 
     def test_the_personal_notice_page(self):
         page = (RFS / 'usr/share/thinclient/personal/start.html').read_text(encoding='utf-8')
-        self.assertIn('Nothing is saved. Your time here is recorded under your name.', page)
-        self.assertIn('never the sites you visit or what you type', page)
+        self.assertIn('<strong>Nothing is saved.</strong>', page)
+        self.assertNotIn('recorded', page, 'P236 follow-up: no notice that time or use is recorded')
 
 
 # ---------- the session log ----------
@@ -969,7 +970,7 @@ class Bar(unittest.TestCase):
     def test_blocks_and_clicks(self):
         blocks = bar_mod.blocks({'warning': False, 'left': None})
         self.assertEqual([b['name'] for b in blocks], ['title', 'notice', 'end'])
-        self.assertEqual(blocks[1]['full_text'], 'Nothing is saved. Your time here is recorded under your name.')
+        self.assertEqual(blocks[1]['full_text'], 'Nothing is saved.')
         self.assertEqual(bar_mod.clicked('[\n'), None)
         self.assertEqual(bar_mod.clicked(',{"name": "end", "button": 1}'), 'end')
         self.assertEqual(bar_mod.clicked('{"name": "notice"}'), 'notice')

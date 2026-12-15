@@ -9,9 +9,16 @@
   A setup already removed from the stick (P218, 11 December 2026: the stick renamed the record
   install.json.removed-from-stick): only what Windows has to do itself is left, and done here: the boot entry's copy
   in Windows' store and the scheduled task removed, C: grown back, Fast startup as it was.
+  A record that is empty or damaged (P271, 15 December 2026: an earlier try stopped and left install.json empty, and
+  ConvertFrom-Json stopped the installer): what the earlier setup left is found on the disk instead (Find-Leftovers:
+  a TC_DATA partition after C:, room taken from C:, our boot files on the EFI partition, our firmware entry), written
+  as a new record (the damaged one is kept as install.json.damaged), and undone as usual. Fast startup stays as it is
+  then: the record of how it was is lost.
+.PARAMETER Survey
+  Change nothing: return what an earlier setup left on this PC (used by install-thinclient.ps1 to show it).
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param()
+param([switch]$Survey)
 $ErrorActionPreference = 'Stop'
 $stateDir = Join-Path $env:ProgramData 'ThinClient'
 $state = Join-Path $stateDir 'install.json'
@@ -25,8 +32,82 @@ if ((-not (Test-Path $state)) -and (Test-Path "$state.removed-from-stick")) {
   $state = "$state.removed-from-stick"; $fromStick = $true
   Say 'The thin client was removed from this PC with the stick: finishing what Windows has to do itself'
 }
+$xbootldrType = '{bc13c2ff-59e6-4262-a352-b275fd6f7172}'
+$sdMark = '# thinclient-sdboot'
+
+# The record, read safely (P271): $null when it is missing, empty, not JSON, or not one of our records (no disk).
+function Read-Record($path) {
+  try { $raw = [IO.File]::ReadAllText($path) } catch { return $null }
+  if (-not $raw -or -not $raw.Trim()) { return $null }
+  try { $r = $raw | ConvertFrom-Json } catch { return $null }
+  if ($r -isnot [pscustomobject] -or -not $r.PSObject.Properties['disk']) { return $null }
+  return $r
+}
+
+# What an earlier setup left on this PC, found on the disk (P271): a record to undo, as install-thinclient.ps1 writes
+# one, with "found" listing what is there in words for the screen. Only what is certainly ours counts: a partition
+# labelled TC_DATA or of systemd-boot's XBOOTLDR type after C: on C:'s disk, our marked boot files on the EFI partition,
+# a firmware entry that starts \EFI\thinclient\shimx64.efi. C: grows back only over a TC_DATA right after it, or over
+# unallocated room right after it of the size a setup takes (1 to 8 GB). Reads only; never throws.
+function Find-Leftovers {
+  $c = Get-Partition -DriveLetter C
+  $r = [ordered]@{ stage = 'started'; disk = $c.DiskNumber; c_size_before = [int64]$c.Size; leftovers = $true
+                   found = @() }
+  $order = @('started', 'shrunk', 'partition', 'efi', 'entry')
+  function Up($to) { if ($order.IndexOf($to) -gt $order.IndexOf($r.stage)) { $r.stage = $to } }
+  $cEnd = [int64][math]::Ceiling(($c.Offset + $c.Size) / 1MB) * 1MB
+  try {
+    $tc = Get-Partition -DiskNumber $c.DiskNumber | Where-Object { $_.Offset -ge $cEnd } | Where-Object {
+      $_.GptType -eq $xbootldrType -or (Get-Volume -Partition $_ -ErrorAction SilentlyContinue).FileSystemLabel -eq 'TC_DATA'
+    } | Select-Object -First 1
+  } catch { $tc = $null }
+  if ($tc) {
+    Up 'partition'
+    $r.partition_offset = [int64]$tc.Offset
+    $r.found += "partition|$([math]::Round($tc.Size / 1GB, 1))"
+    if ($tc.Offset -eq $cEnd) { $r.c_size_before = [int64]($tc.Offset + $tc.Size - $c.Offset) }
+  } else {
+    try {
+      $gap = [int64](Get-PartitionSupportedSize -DriveLetter C).SizeMax - [int64]$c.Size
+      if ($gap -ge 1023MB -and $gap -le 8193MB) {
+        Up 'shrunk'
+        $r.c_size_before = [int64]$c.Size + $gap
+        $r.found += "shrunk|$([math]::Round($gap / 1GB, 1))"
+      }
+    } catch { }
+  }
+  $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1)
+  if ($letter) {
+    & mountvol "$($letter):" /S 2>$null | Out-Null
+    try {
+      $e = "$($letter):"
+      $ours = (Test-Path "$e\EFI\thinclient") -or (Test-Path "$e\EFI\thinclient-record") -or
+              ((Test-Path "$e\EFI\debian\grub.cfg") -and ((Get-Content "$e\EFI\debian\grub.cfg" -TotalCount 1) -like "$marker*")) -or
+              ((Test-Path "$e\loader\loader.conf") -and ((Get-Content "$e\loader\loader.conf" -TotalCount 1) -like "$sdMark*"))
+      if ($ours) { Up 'efi'; $r.found += 'efi|' }
+    } catch { } finally {
+      & mountvol "$($letter):" /D 2>$null | Out-Null
+    }
+  }
+  try {
+    $blocks = ((& bcdedit /enum firmware /v) -join "`n") -split "`n\s*`n"
+    $entry = $blocks | Where-Object { $_ -match '\\EFI\\thinclient\\shimx64\.efi' } | Select-Object -First 1
+    if ($entry -and $entry -match '\{[0-9a-fA-F-]{36}\}') { Up 'entry'; $r.entry = $Matches[0]; $r.found += 'entry|' }
+  } catch { }
+  [pscustomobject]$r
+}
+
+if ($Survey) { return Find-Leftovers }
 if (-not (Test-Path $state)) { throw "No thin client set up by install-thinclient.ps1 on this PC ($state is missing)." }
-$s = Get-Content $state -Raw | ConvertFrom-Json
+$s = Read-Record $state
+if (-not $s) {
+  # P271: the record of an earlier setup is empty or damaged. What it left is found on the disk and undone.
+  Say 'The note of an earlier setup is damaged: removing what that setup left on this PC'
+  $s = Find-Leftovers
+  if ($fromStick) { $s.stage = 'started' }   # removed with the stick: only Windows' part is left
+  Copy-Item -Force $state "$(Join-Path $stateDir 'install.json').damaged"
+  $s | ConvertTo-Json | Set-Content $state
+}
 # A record from before the stages is a finished setup. A setup that stopped part-way has a stage, and only what that
 # stage reached is undone: started (nothing on the disk), shrunk, partition, efi, entry, done.
 $stage = if ($s.stage) { $s.stage } else { 'done' }

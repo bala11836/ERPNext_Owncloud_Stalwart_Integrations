@@ -156,7 +156,7 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `rootfs/usr/local/lib/thinclient/tcchunks.py` | P240: the system image cut into pieces for delta updates (the index's format, the cut, the running image's pieces); `measure OLD NEW` says what an update between two images fetches. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. Hands `tc_mode=makestick` to `thinclient-make-stick` and `tc_mode=erase` to `thinclient-erase-install`. |
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): from a stick, lists the PC's internal disks (never the stick, never a removable or USB disk) with what is on them, looked at read-only; quick or full erase; ERASE typed; writes a fresh, unapproved thin client with `thinclient-make-stick`'s writer (the stick's layout, so it starts the UEFI and the BIOS way and updates as a stick); a firmware boot entry first on UEFI PCs; the stick taken out before the restart; each run noted in the stick's `make-stick.log`. |
-| `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; refuses the disk it started from, fixed, small, read-only and mounted disks; ERASE typed; read back; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
+| `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; shows only the agreed texts (P264, below) and only the sticks it can write; never the stick the PC started from (known again by its serial if re-plugged), the PC's own disks or the floppy; YES typed; read back; any failure ends on "Failed"; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
 | `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
 | `rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`, `tcpower-bar` | P251: the monitor off after `power.screen_off_minutes` without input, and the PC off after `power.poweroff_minutes` at the sign-in page only, with a notice in the last minute (see "The monitor and the power-off when idle"). |
 | `rootfs/usr/local/lib/thinclient/tcupdate.py`, `rootfs/usr/share/thinclient/consent-extension/update-notice.js` | P258: "An update is ready. Restart to finish it." once an update is in the spare slot, with Restart now (after the Desk's own sign-out) and Later (see "The restart notice after an update"). |
@@ -403,6 +403,31 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   Space shows it). Debian's Microsoft-signed shim and grub stay the loader (Secure Boot on); Limine and rEFInd were set
   aside because they are not Microsoft-signed.
 
+### "Make a new stick": what the screen says (P264, owner, 15 December 2026: "ok, agreed. add it to next update")
+
+| Situation | Text | Choices |
+|---|---|---|
+| Start | **Make a new thin-client stick.** Plug in the USB stick you want to make (at least 8 GB). Everything on it will be erased. | Enter: look for it · Q: back |
+| No stick found | No new USB stick found. Plug one in and press Enter. | Enter: look again · Q: back |
+| Stick too small | This stick is too small (N GB). Plug in one with at least 8 GB and press Enter. | Enter: look again · Q: back |
+| One stick found | Found: **<maker model>, N GB.** Make the new stick on it? Everything on it will be erased. | YES: go ahead · Enter: stop |
+| Several found | Which stick should become the new one? **1. <maker model>, N GB** · **2. …** | number · Q: back |
+| Writing | Making the new stick… about 5 minutes. Don't remove any stick. | wait |
+| Done | **Done.** Remove the new stick and press Enter to restart the PC. | Enter: restart |
+| Failed | The new stick could not be made. Nothing on this PC was changed. Try another stick. | Enter: back to the start |
+
+How the choices work: Q on the Start screen leaves and restarts the PC (nothing changed); Q or Enter on any other
+screen goes back to Start. A number under "Several found" leads to "One stick found" for that stick, so YES is always
+typed before a stick is erased. The stick the PC started from is never listed, counted, written or asked to be
+removed (it is known again by its serial, or its table's ID and size, if it is taken out and plugged back in); the
+PC's own disks, the floppy and CD drives are never shown; a stick that is read-only, mounted or has sectors other
+than 512 bytes is not shown either (the reason goes to the support report). Sizes are shown rounded down to one
+decimal (a stick just short of 8 GB is never shown as "8 GB"). Every failure, even one never expected, ends on
+"Failed"; device paths, labels, serials, the step reached and the error go to `make-stick.log` only. After Done (or
+Q) the PC restarts: with the stick it started from still in, through systemd; with it gone, through the kernel
+(`kernel_restart` writes bytes with `os.write`, so it needs nothing more from the missing stick: the HP of
+15 December 2026 stopped there with "LookupError: unknown encoding: ascii").
+
 ## The private network and the support screen (P194, owner, 7 December 2026)
 
 Every image carries the private-network client (Tailscale's static build, pinned by version and SHA-256 in
@@ -555,7 +580,8 @@ SMB share or the office network.
   `IPAddressDeny` is a second layer.
 - **Tabs** (P257; owner, 15 December 2026, replacing "one window, the Desk's menu switches sites"): the Web browser's
   first window is our **tab strip** (`tabs.html` in the extension; started with
-  `--app=chrome-extension://<extension id>/tabs.html`): a row like the Desk bar with **Sites** and one tab per open
+  `--app=chrome-extension://<extension id>/tabs.html`): a row like the Desk bar with the tiles' grid icon (no word since
+  15 December 2026; its name "Sites" stays as the tooltip and for screen readers) and one tab per open
   site (its icon or first letter, its name, and an × that closes it; a middle click closes it too), and below the row
   the sites' tiles. Each open site is an app window of its own (`chromium --app=<site address>`, opened by
   `thinclient-web-ctl`), so switching tabs never reloads a page: the site in front is shown under the row, the others

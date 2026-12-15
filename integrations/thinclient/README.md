@@ -159,6 +159,7 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; refuses the disk it started from, fixed, small, read-only and mounted disks; ERASE typed; read back; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
 | `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
 | `rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`, `tcpower-bar` | P251: the monitor off after `power.screen_off_minutes` without input, and the PC off after `power.poweroff_minutes` at the sign-in page only, with a notice in the last minute (see "The monitor and the power-off when idle"). |
+| `rootfs/usr/local/lib/thinclient/tcupdate.py`, `rootfs/usr/share/thinclient/consent-extension/update-notice.js` | P258: "An update is ready. Restart to finish it." once an update is in the spare slot, with Restart now (after the Desk's own sign-out) and Later (see "The restart notice after an update"). |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -256,6 +257,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `touchpad.scroll` | `natural` | `natural`: two fingers move the page the way they move, as on Windows; `traditional`: the other way (libinput's own default, which felt reversed on a laptop). Touchpads only. In the signed file, applied at once like `touchpad.tap`. |
 | `power.screen_off_minutes` | `10` | 0 to 120; 0 = never (P251, in the signed file): minutes with no key, mouse or touchpad input before the monitor goes off (DPMS), on the sign-in page and in a session alike. Any input brings it back at once and the session carries on. Applied within seconds of a new signed file, without restarting the kiosk. |
 | `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
+| `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -755,6 +757,28 @@ touchpad input; 0 turns either off. The guide is `docs/guides/thin-clients.md` (
   `thinclient-power` reads it every two seconds.
 - **Waking up again:** a powered-off thin client starts again with its power button (or the PC's own wake settings
   in its firmware); nothing on the thin client switches it on.
+
+## The restart notice after an update (P258, owner, 15 December 2026)
+
+The owner: "when a delta is installed, can we give a small popup asking them to reboot to get new updates?". The guide
+is `docs/guides/thin-clients.md` ("The restart notice after an update").
+
+- **The sign:** `thinclient-stick update` (a stick and an office desktop alike) writes
+  `/run/thinclient/update-ready.json` (the version and the slot) once the new version is in the spare slot and marked
+  for the next start. It is in memory: the restart clears it.
+- **The notice:** the kiosk's extension asks `thinclient-profile-ctl` every 30 seconds, through its helper
+  (`thinclient-consent-host`, verbs `update`, `update-later`, `update-restart`), and `update-notice.js` draws the notice
+  in the bottom-left corner of the kiosk's top page, in a closed shadow root: no focus taken, a press on it keeps the
+  focus where it was, only real clicks count.
+- **Restart now:** on the Desk (the page has `#ph-signout`), the thin client is told to restart after a sign-out, then
+  the notice presses the Desk's own sign-out, with its notices (Web downloads not saved yet, unsaved work). When the
+  Desk tells the thin client the sign-out went ahead (`/session/end`) and nobody has been signed in for 8 seconds,
+  `thinclient-profile-ctl` runs `systemctl reboot`. Without a Desk session it restarts at once. Refused (409) with
+  `no-update`, `busy` (an update or install is being written) or `signed-in` (someone is signed in and the page has no
+  sign-out). A restart asked for lapses after 5 minutes ("Stay signed in").
+- **Later:** hidden for `update.remind_hours` (`/etc/thinclient/update-notice.json`, group `update`, nothing
+  restarted). `THINCLIENT_UPDATE_REMIND_SECONDS` in `thinclient-profile-ctl`'s environment sets seconds instead, for a
+  virtual PC's test only.
 
 ## Build, try and roll out
 

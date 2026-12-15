@@ -125,6 +125,7 @@ RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 # system after its two starts, unless someone enrols it first (enrolling asks for the good mark again).
 ENROL_NEEDED = os.path.join(RUN, 'enrol-needed')
 NOT_MIGRATED = os.path.join(RUN, 'earlier-company-not-taken')
+UPDATE_READY = os.environ.get('THINCLIENT_UPDATE_READY', os.path.join(RUN, 'update-ready.json'))   # P258
 MEDIUM = os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium')   # live-boot's mount of the running slot (a stick)
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
 
@@ -776,6 +777,12 @@ def update(conf=None):
             print(f'update held: version {version} is in slot {idle}, but the vault could not be sealed for its start; '
                   'tried again at the next update check', file=sys.stderr)
             return 5
+        try:   # P258: the kiosk now shows "An update is ready. Restart to finish it." (never stops the update)
+            if os.path.isdir(os.path.dirname(UPDATE_READY)):   # made by the thin client's services at every start
+                import tcupdate   # (imported here: the notice is not needed for anything else in this helper)
+                tcupdate.write_ready(version, idle, UPDATE_READY)
+        except OSError as exc:
+            print(f'the restart notice not shown: {exc.__class__.__name__}', file=sys.stderr)
         print(f'version {version} written to slot {idle}; it starts at the next restart')
     return 0
 

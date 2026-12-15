@@ -4,6 +4,15 @@
 let port = null;
 let last = null;   // the latest request or banner, so a page opened meanwhile shows it too
 const tokenWaiters = [];   // P219: Desk pages waiting for the Web app's token
+// P258: the update notice ("An update is ready. Restart to finish it."): its state from thinclient-profile-ctl, asked
+// every 30 seconds through the helper and sent to every page (update-notice.js draws it); "Restart now" waits for its
+// answer here.
+let update = null;
+const restartWaiters = [];
+function askUpdate() { if (port) port.postMessage({type: 'update-status'}); }
+function tellTabs(msg) {
+  chrome.tabs.query({}, (tabs) => tabs.forEach((t) => chrome.tabs.sendMessage(t.id, msg, () => void chrome.runtime.lastError)));
+}
 
 function connect() {
   port = chrome.runtime.connectNative('in.unformat.thinclient_consent');
@@ -13,6 +22,18 @@ function connect() {
       waiting.forEach((reply) => reply(typeof msg.token === 'string' && msg.token ? {token: msg.token} : null));
       return;
     }
+    if (msg && msg.type === 'update') {   // P258: the notice's state, for update-notice.js in every page
+      const changed = JSON.stringify(msg) !== JSON.stringify(update);
+      update = msg;
+      if (changed) tellTabs(msg);
+      return;
+    }
+    if (msg && msg.type === 'update-restart') {   // P258: the answer to "Restart now"
+      const reply = restartWaiters.shift();
+      if (reply) reply(msg);
+      if (msg.ok) askUpdate();
+      return;
+    }
     last = (msg.type === 'ended' || msg.type === 'withdrawn') ? null : msg;
     chrome.tabs.query({}, (tabs) => tabs.forEach((t) => chrome.tabs.sendMessage(t.id, msg, () => void chrome.runtime.lastError)));
   });
@@ -20,6 +41,7 @@ function connect() {
     port = null;
     last = null;
     tokenWaiters.splice(0).forEach((reply) => reply(null));
+    restartWaiters.splice(0).forEach((reply) => reply(null));
     setTimeout(connect, 5000);
   });
 }
@@ -27,6 +49,14 @@ function connect() {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!sender.tab || sender.id !== chrome.runtime.id) return;
   if (msg && msg.type === 'hello') { reply(last); return; }
+  if (msg && msg.type === 'update-hello') { reply(update); askUpdate(); return; }   // P258
+  if (msg && msg.type === 'update-later') { if (port) port.postMessage({type: 'update-later'}); return; }
+  if (msg && msg.type === 'update-restart') {
+    if (!port) { reply(null); return; }
+    restartWaiters.push(reply);
+    port.postMessage({type: 'update-restart', signout: msg.signout === true});
+    return true;   // the answer comes later
+  }
   if (msg && msg.type === 'web-token') {
     // P219: the Web app's token, for the Desk's own page only (its origin, as the browser reports it). The helper
     // reads it from the token file only the kiosk user can read.
@@ -41,6 +71,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 connect();
+askUpdate();
+setInterval(askUpdate, 30000);   // P258
 
 // A page the thin client may not open (owner, 7 December 2026): the website a sign-out ends on, or an outside link.
 // Instead of "This page is blocked", the tab goes back to the Desk, which shows the sign-in page when nobody is signed

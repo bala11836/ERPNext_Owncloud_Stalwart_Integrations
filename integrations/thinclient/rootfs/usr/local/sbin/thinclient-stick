@@ -2141,7 +2141,7 @@ def sd_wanted(state, kind, data_uuid=''):
     if fallback:
         good_id = f'tc-z1-good-{good}'
         entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
-    return slots, entries, ({'tc-z0-grub': (0, tcsdboot._efi_entry(f'{name} (GRUB)', '/' + GRUB_KEPT))}
+    return slots, entries, ({'tc-z0-grub': (0, tcsdboot._efi_entry(name, '/' + GRUB_KEPT))}
                             if fallback else {})
 
 

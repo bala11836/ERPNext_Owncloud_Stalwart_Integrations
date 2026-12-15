@@ -223,7 +223,7 @@ object HrWrites {
 
     /** HW16: a mobile number as the server takes it: 10 to 15 digits, with +, spaces, - and brackets; empty clears it. */
     fun mobileOk(value: String): Boolean = value.isEmpty() ||
-        (value.all { it.isDigit() || it in "+ ()-" } && value.count { it.isDigit() } in 10..15)
+        (value.all { it in '0'..'9' || it in "+ ()-" } && value.count { it in '0'..'9' } in 10..15)
 
     /** HW16: a mail address as the server takes it: one @, something before it, a dot after it, no spaces. */
     fun mailOk(value: String): Boolean {

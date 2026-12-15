@@ -245,7 +245,7 @@ class Site:
         frappe.parse_json = __import__('json').loads
         frappe.clear_messages = lambda: None
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
-        self.locks, self.set_values = [], []
+        self.locks, self.set_values, self.before_submit = [], [], []
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
                                           sql=self.sql, commit=lambda: self.locks.append('commit'),
                                           set_value=self.set_value)
@@ -349,6 +349,8 @@ class Site:
                 site.docs[(self.doctype, self.name)] = dict(self)
 
             def submit(self):
+                for hook in site.before_submit:  # Frappe's before_submit hooks, where a test registers them
+                    hook(self)
                 self.stored(docstatus=1, status=site.turn_status or self.status)
 
             def cancel(self):
@@ -392,6 +394,7 @@ class Calls(unittest.TestCase):
         self.me, self.roles = ['hr@x'], {}
         site.frappe.get_roles = lambda user: self.roles.get(user, ['HR User'])
         self.late = None
+        self.native = False  # a call from the phone app (X-App-Version)
         self.wfh_days = set()
         self.on_record = {}
 
@@ -414,6 +417,7 @@ class Calls(unittest.TestCase):
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: site.locks.append(e)),
+                request_log=types.SimpleNamespace(native=lambda: self.native, _busy=lambda: (Clash,)),
                 work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
                                                      approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh_days else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
@@ -1163,6 +1167,8 @@ class Calls(unittest.TestCase):
 
     def test_q5_a_clash_reads_plainly_on_the_desk_and_stays_an_error_on_the_phone(self):
         self.settings['leave_allocation_second_approver_days'] = 10
+        counted = self.w.counted
+
         def clash(*args):
             raise Clash('Record has changed since last read')
         self.w.counted = clash
@@ -1174,12 +1180,55 @@ class Calls(unittest.TestCase):
                 hook(doc)
             self.assertEqual((str(refused.exception), self.site.frappe.local.response['code']),
                              ("This employee's leave changed at the same moment. Try again.", 'try_again'), hook.__name__)
-        self.site.frappe.flags.hr_phone_allocation_call = True  # inside the phone's own call: the error stays
-        for hook, doc in ((self.w.keep_second_mark, draft), (self.w.ledger_rule, self.ledger('LAL-Q', 2.0))):
-            with self.assertRaises(Clash):
-                hook(doc)
+        self.w.counted = counted
+        # From the phone app (X-App-Version), the clash only inside a hook during the submit: the raw error stays.
+        self.native = True
+        self.site.before_submit.append(self.w.second_approver_only)
+        over, calls = self.w.over, []
+
+        def over_in_the_hook(doc):
+            calls.append(doc.get('name'))
+            if len(calls) > self.calm:
+                raise Clash('Record has changed since last read')
+            return over(doc)
+        self.w.over = over_in_the_hook
+        self.calm = 0  # leave_allocate counts with `counted` itself; only the hook's `over` clashes
         with self.assertRaises(Clash):
-            self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')  # sets the flag itself
+            self.w.leave_allocate('EMP-1', '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 5}', 'New year balance')
+        self.assertEqual(len(calls), 1)
+        self.w.over = over
+        name, modified = self.held()  # 12 days, waiting
+        self.w.over, calls[:], self.calm = over_in_the_hook, [], 1  # allocation_decide's own count; then the hook's
+        self.as_user('hrm@x', 'HR Manager')
+        with self.assertRaises(Clash):
+            self.w.allocation_decide(name, 'approve', modified, 'Checked it')
+        self.assertEqual(calls, [name, name])
+        self.native = False  # the same submit from the Desk: the sentence
+        calls[:] = []
+        self.site.frappe.local.response = {}
+        with self.assertRaises(Refused):
+            self.w.allocation_decide(name, 'approve', modified, 'Checked it')
+        self.assertEqual(self.site.frappe.local.response['code'], 'try_again')
+
+    def test_q5_the_recount_tries_again_after_a_clash(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.allocation('LAL-R1', 11)
+        rolled = []
+        self.site.frappe.db.rollback = lambda: rolled.append(True)
+
+        def clash(*args):
+            raise Clash('Deadlock found when trying to get lock')
+        over, self.w.over = self.w.over, clash
+        for attempt in (1, 2, 3):
+            self.site.queued.clear()
+            self.w.recount_drafts('EMP-1', attempt)
+            self.assertEqual(len(rolled), attempt)
+            self.assertEqual(self.site.queued, [] if attempt == 3 else [(
+                'erpnext_drive_integrations.custom_hr.hr_writes.recount_drafts',
+                {'employee': 'EMP-1', 'attempt': attempt + 1, 'enqueue_after_commit': True})])
+        self.w.over = over
+        self.w.recount_drafts('EMP-1', 2)
+        self.assertEqual(self.site.docs[('Leave Allocation', 'LAL-R1')][self.w.PENDING], 1)
 
     def test_q5_locked_reads_take_known_operators_and_keywords_only(self):
         self.assertEqual(self.w._locked('Leave Ledger Entry', {'employee': 'EMP-1'}, ['leaves'], parent_doctype='X'), [])

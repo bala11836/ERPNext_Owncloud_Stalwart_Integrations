@@ -552,6 +552,24 @@ class Deciding(unittest.TestCase):
             self.assertEqual(code(), 'busy')
         self.assertEqual(site.applied, [])
 
+    def test_a_leave_rule_clash_inside_the_workflow_stays_busy_on_the_phone(self):
+        # #383 follow-up: a Q5 hook (hr_writes.desk_words) clashing inside apply_workflow. From the phone app
+        # (X-App-Version) it keeps the raw error, which approval_decide answers "busy", never a final refusal.
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        site = Site()
+
+        def hook(doc, method=None):
+            raise fake.QueryDeadlockError('Record has changed since last read')
+        guarded = hr_writes.desk_words(hook)
+        workflow_module.apply_workflow = lambda doc, action: guarded(doc)
+        fake.get_request_header = lambda name: '2.0.0' if name == 'X-App-Version' else None
+        self.addCleanup(lambda: delattr(fake, 'get_request_header'))
+        fake.local.response = {}
+        with self.assertRaises(fake.DuplicateEntryError):
+            decide()
+        self.assertEqual(code(), 'busy')
+        self.assertEqual(site.applied, [])
+
     def test_nobody_approves_their_own_document(self):
         site = Site()
         cases = (('Leave Application', 'HR-LAP-1', 'pm@x'),   # their own leave

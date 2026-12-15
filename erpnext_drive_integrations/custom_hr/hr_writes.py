@@ -527,7 +527,6 @@ def leave_allocate(employee, payload, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
-    setattr(frappe.flags, PHONE_CALL, True)  # a clash at the same moment stays the 500 the phone resends by itself
     user = require_hr()
     employee, company = other_employee(employee, user)
     values = checked(allocation_fields, parsed(payload))
@@ -553,19 +552,21 @@ def leave_allocate(employee, payload, reason):
 
 
 SECOND_SWITCH = 'leave_allocation_second_approver_days'
-PHONE_CALL = 'hr_phone_allocation_call'
 BUSY = Invalid("This employee's leave changed at the same moment. Try again.", 'try_again')
 
 
 def desk_words(hook):
     """A Desk-facing hook (Opus review of #383, follow-up): a clash with another request at the same moment (MariaDB's
     deadlock or "Record has changed since last read", Frappe's QueryDeadlockError) reaches a person on the Desk as a
-    plain sentence. On the phone's own calls (`PHONE_CALL`) it stays the server error, so the phone resends by itself."""
+    plain sentence. On every call from the phone app (`request_log.native`: it sends `X-App-Version`; the signed
+    decisions, `approval_decide` through `apply_workflow` included) it stays the raw error, so the phone's call answers
+    "busy" or resends by itself, never a final refusal."""
     def wrapped(doc, method=None):
+        from erpnext_drive_integrations.custom_hr import request_log
         try:
             return hook(doc, method)
         except getattr(frappe, 'QueryDeadlockError', ()):
-            if getattr(frappe.flags, PHONE_CALL, None):
+            if request_log.native():
                 raise
             stop(BUSY)
     wrapped.__name__, wrapped.__doc__, wrapped.__wrapped__ = hook.__name__, hook.__doc__, hook
@@ -932,14 +933,29 @@ def refresh_pending(doc, method=None):
     a draft may then stay listed, and `allocation_decide` counts again."""
     if not (rule_limit() and float(doc.get('leaves') or 0) > 0 and migrated()):
         return
-    # After the commit, in the background: never holding other drafts' rows inside the writer's transaction (deadlock).
+    # After the commit, in the background: never holding other drafts' rows inside the writer's transaction.
     frappe.enqueue('erpnext_drive_integrations.custom_hr.hr_writes.recount_drafts', employee=doc.get('employee'),
                    enqueue_after_commit=True)
 
 
-def recount_drafts(employee):
+RECOUNT_TRIES = 3
+
+
+def recount_drafts(employee, attempt=1):
     """The employee's drafts counted again (`refresh_pending`'s job, in the background, one transaction that the job
-    commits): each under its own row's lock with a fresh count, never taking the Employee row."""
+    commits): each under its own row's lock with a fresh count, never taking the Employee row. A deadlock or a lock
+    wait timeout rolls it back and queues it again after the rollback, at most twice more (`attempt`)."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        _recount(employee)
+    except request_log._busy():
+        frappe.db.rollback()
+        if attempt < RECOUNT_TRIES:
+            frappe.enqueue('erpnext_drive_integrations.custom_hr.hr_writes.recount_drafts', employee=employee,
+                           attempt=attempt + 1, enqueue_after_commit=True)
+
+
+def _recount(employee):
     if not (rule_limit() and migrated()):
         return
     for name in frappe.get_all(ALLOCATION, filters={'employee': employee, 'docstatus': 0}, pluck='name'):
@@ -1041,7 +1057,6 @@ def allocation_decide(name, decision, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(ALLOCATION, name)
     presence.guard('approve')
-    setattr(frappe.flags, PHONE_CALL, True)  # a clash at the same moment stays the 500 the phone resends by itself
     user = require_hr()
     if decision not in ('approve', 'reject'):
         stop(Invalid('Choose approve or reject. Update the app.', 'decision_unknown'))

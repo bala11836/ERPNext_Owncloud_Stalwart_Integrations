@@ -96,12 +96,11 @@ say "Removing the thin client (setup stage: $stage)"
 entry=$(get entry)
 path_is_ours() { efibootmgr -v | grep -i "^Boot$1" | grep -qi 'EFI\\thinclient\\shimx64\.efi'; }
 remove=''
-if [ -n "$entry" ] && command -v efibootmgr >/dev/null 2>&1; then
-  if efibootmgr | grep -qi "^Boot$entry"; then
-    path_is_ours "$entry" || die "Boot entry $entry does not point at \\EFI\\thinclient\\shimx64.efi: not removed."
-    remove=$entry
-  fi
+if [ -n "$entry" ] && command -v efibootmgr >/dev/null 2>&1 && efibootmgr | grep -qi "^Boot$entry"; then
+  path_is_ours "$entry" || die "Boot entry $entry does not point at \\EFI\\thinclient\\shimx64.efi: not removed."
+  remove=$entry
 elif reached entry && command -v efibootmgr >/dev/null 2>&1; then
+  # Also a recorded entry that is gone: the thin client renamed it "Thin Client" under a new number (15 December 2026).
   # The setup stopped between making the entry and recording its number: it is the one pointing at our loader.
   remove=$(efibootmgr -v | grep -i 'EFI\\thinclient\\shimx64\.efi' | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | paste -sd' ' - || true)
 fi

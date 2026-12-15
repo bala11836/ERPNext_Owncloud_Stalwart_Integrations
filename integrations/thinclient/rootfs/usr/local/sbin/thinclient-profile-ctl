@@ -40,6 +40,11 @@ start, so a Desk whose ticket did not come through still counts. When this servi
 they count as signed in until the next kiosk start. Any doubt keeps the PC on.
     thinclient-profile-ctl call VERB [JSON]   one request
 
+P258 (owner, 15 December 2026): the "restart to finish the update" notice (tcupdate). The kiosk's extension asks
+"update" (is an update waiting, is the notice shown), "update-later" (hide it for update.remind_hours) and
+"update-restart" ({"signout": true} on the Desk, whose own sign-out then runs). The PC restarts (systemctl reboot) only
+after that: once nobody is signed in for a few seconds and nothing is being written; at the sign-in page at once.
+
 Written with AI assistance (Claude).
 """
 import glob
@@ -56,8 +61,10 @@ import time
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True
 import tcpersonal  # noqa: E402
+import tcpower  # noqa: E402  P258: what writes an update (never restart under it)
 import tcsession  # noqa: E402
 import tcsettings  # noqa: E402
+import tcupdate  # noqa: E402  P258
 import tcweb  # noqa: E402
 import tcwindow  # noqa: E402
 from tcweb import CtlError  # noqa: E402
@@ -183,6 +190,17 @@ class System:
                 pass
         return out
 
+    def units_active(self, units):
+        return subprocess.run(['systemctl', 'is-active', '--quiet', *units], capture_output=True).returncode == 0
+
+    def busy(self):
+        """P258: an update or an install is being written."""
+        return tcpower.busy(self.units_active)
+
+    def reboot(self):
+        """P258: "Restart now" on the update notice, after the sign-out (a second later, so the answer goes out)."""
+        threading.Timer(1, lambda: self.run(['systemctl', 'reboot'])).start()
+
     def restart_kiosk(self, delay=0):
         if delay:
             threading.Timer(delay, lambda: self.run(['systemctl', 'restart', '--no-block', KIOSK_UNIT])).start()
@@ -192,7 +210,8 @@ class System:
 
 class Ctl:
     def __init__(self, system, window, sessions, clock=time.time, post=None, offer=None, base=BASE,
-                 settings_path=SETTINGS, company_path=COMPANY_HOSTS, offer_sign=OFFER_SIGN, device=None, zone=None):
+                 settings_path=SETTINGS, company_path=COMPANY_HOSTS, offer_sign=OFFER_SIGN, device=None, zone=None,
+                 update=None):
         self.system, self.window, self.log_, self.clock = system, window, sessions, clock
         self.post = post or (lambda event: tcsession.post_event(tcsession.desk_origin(), event))
         self.get_offer = offer or (lambda: tcsession.get_offer(tcsession.desk_origin(), self.device, self.zone))
@@ -210,6 +229,7 @@ class Ctl:
         self.desk_seen = False      # P251: a signed-in Desk asked for the status since its last sign-out or kiosk start
         self.personal = None        # {'sid', 'ends_at', 'end_reason', 'warn', 'idle', 'warned', 'sandbox'}
         self.next_id = tcsession.new_id()
+        self.update = update or tcupdate.Notice(clock)     # P258: the update notice
         # sending the log happens beside the request that caused it (the tests run it at once)
         self.spawn = lambda call: threading.Thread(target=call, daemon=True).start()
 
@@ -451,7 +471,7 @@ class Ctl:
             self.chosen = 'work'
             self.desk_seen = False          # P251: the Desk signed out; its sign-in page follows
         self.spawn(self.send)
-        if ended and self.offered_now():
+        if ended and self.offered_now() and not self.update.pending():   # P258: a restart follows instead
             # The start screen comes back after a Work sign-out while Personal is offered, so the next person can
             # choose; without Personal, the kiosk is exactly as before (the Desk's sign-in page).
             self.system.restart_kiosk(RESTART_AFTER_SIGNOUT)
@@ -542,6 +562,30 @@ class Ctl:
                 if now - entry.get('beat', 0) >= tcsession.BEAT_SECONDS:
                     self.log_.beat(sid)
 
+    # ---------- P258: the update notice ----------
+
+    def update_restart(self, signout):
+        with self.lock:
+            signed_in = self.presence()['signed_in']
+            try:
+                answer = self.update.restart(signout is True, signed_in, self.system.busy())
+            except tcupdate.Refused as exc:
+                raise CtlError(exc.code, exc.message, 409) from None
+            log('restart asked for on the update notice: ' + answer['restart'])
+        self.update_tick()
+        return answer
+
+    def update_tick(self):
+        """Restart when "Restart now" was pressed and the sign-out went ahead (or nobody was signed in)."""
+        with self.lock:
+            if not self.update.pending_until:
+                return False
+            due = self.update.due(self.presence()['signed_in'], self.system.busy)
+        if due:
+            log('restarting for the update (Restart now on the notice)')
+            self.system.reboot()
+        return due
+
     def send(self, force=False):
         """Send what waits, unless the last try failed a moment ago (the wait grows to five minutes)."""
         with self.lock:
@@ -594,6 +638,12 @@ class Ctl:
                     return {'ended': False}
                 self.wipe('sign-out')
             return {'ended': True}
+        if verb == 'update':                # P258: the notice's state (the kiosk's extension asks)
+            return self.update.status()
+        if verb == 'update-later':
+            return self.update.later()
+        if verb == 'update-restart':
+            return self.update_restart(args.get('signout'))
         if verb == 'seat':
             return self.seat(args.get('idle'), args.get('seconds', 0))
         if verb == 'kiosk-start':
@@ -655,6 +705,7 @@ def serve(ctl, system):
                     last_offer = time.time()
                     ctl.refresh_offer()
                 ctl.tick()
+                ctl.update_tick()           # P258
                 if ctl.log_.queue:
                     ctl.send()
             except Exception as exc:

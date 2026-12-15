@@ -18,6 +18,8 @@ the right one:
   tc-m3-erase                   (a stick, P233) "Erase this PC and install the thin client only", never the default
   tc-m2-install, tc-m1-remove   (a stick) the install program's two lines, never the default
   tc-m0-makestick               (a stick and a desktop, P226) "Make a new stick", never the default
+  tc-l0-reset                   (a stick and a desktop, P235 follow-up) "Reset this thin client", the last line, never
+                                the default
 
 systemd-boot sorts entries without a sort key by name, highest first, and puts entries with no tries left last.
 "+2-0" is its boot counting: each start of the entry renames it (+1-1, then +0-2); one with +0 left is never
@@ -51,6 +53,11 @@ NAME = re.compile(r'^tc-[a-z0-9]+(?:-[A-Za-z0-9]+)*$')
 COUNTED = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\+(?P<left>\d+)(?:-(?P<done>\d+))?\.conf$')
 PLAIN = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\.conf$')
 TRIES = 2
+# The name of the thin client's lines (owner, 15 December 2026: "its not <company> until its enrolled"): always this,
+# whatever the image's brand or company. Replaces P206's brand name on the boot menus (10 December 2026).
+BOOT_NAME = 'Thin Client'
+# P235 follow-up (owner, 15 December 2026): back to the first start, the company removed (thinclient-install, reset)
+RESET_TITLE = 'Reset this thin client'
 # Keys a start adds to the command line; the rest is the version's own line (boot.tar's cmdline, or the running one).
 OWN_KEYS = ('panic', 'live-media', 'live-media-path', 'tc_slot', 'tc_boot', 'tc_loader', 'tc_mode', 'tc_route',
             'tc_data', 'systemd.unit', 'vt.global_cursor_default', 'BOOT_IMAGE', 'initrd')
@@ -115,6 +122,7 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False):
     out['tc-m2-install'] = (0, tool('install', 'Install on this PC'))
     out['tc-m1-remove'] = (0, tool('remove', 'Remove from this PC'))
     out['tc-m0-makestick'] = (0, tool('makestick', 'Make a new stick'))   # P226
+    out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
     return out
 
 
@@ -146,6 +154,7 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None):
     if state.get('boot_trial'):
         out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', f'{name} (new boot files)'))
     out['tc-m0-makestick'] = (0, tool('makestick', 'Make a new stick'))   # P226
+    out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
     return out
 
 

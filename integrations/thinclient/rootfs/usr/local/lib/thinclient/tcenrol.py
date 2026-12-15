@@ -19,6 +19,24 @@ The trust design (decision log, "Universal Client"):
   - A typing mistake is caught by the check character before anything is fetched.
   - The bundle, its signature and the code are kept together and checked again at every start.
 
+One code (P235 follow-up; owner, 15 December 2026: "ONE code"): the first-start page asks for the company's server
+address only; the enrolment code and its QR code are no longer typed. Trust comes from the administrator's approval:
+  - The PC fetches the bundle from the address typed (https, the system's certificate check) and reads only where to
+    ask for its approval: the private-network server, which must be the address typed itself (same host and port;
+    'other-login-server' otherwise), so the server that approves the PC and the server that gives it the key are one.
+    Nothing is kept and no settings are used before the approval (the bundle waits in memory, 'pending').
+  - The PC asks that server to join and shows its one approval code; the company's administrator approves it.
+  - Only once the PC has joined that server's private network (an administrator approved it) does it fetch the bundle
+    again, check that its key is the one it saw before the approval ('key-changed' otherwise) and that it is signed by
+    that key, and keep it: the company's settings key is pinned from then on, as an enrolled PC's always was.
+  - A wrong address that is not a company's server is refused (no bundle, not https, another private-network server);
+    another real company's address waits for an approval that company's administrator does not give; a server whose
+    certificate is not valid for the address typed is never asked. A device enrolled before (with a code, or migrated)
+    keeps its company and its pinned key unchanged: its kept enrolment is read exactly as before.
+  The code functions stay: kept enrolments carry the keyring's fingerprint as their code, sign_settings.py still prints
+  the code for sticks written from images that ask for it (20261214 and earlier, until they update), and migration
+  writes it.
+
 Every limit is in this module (the owner's rule: defaults and ranges in one place). Written with AI assistance
 (Claude).
 """
@@ -71,6 +89,11 @@ REFUSALS = {
     'no-place': 'This device has nowhere to keep its enrolment.',
     # P248: checked before the server is asked; the page names the cable, the Wi-Fi page or the adapter without a driver
     'no-network': 'No network. Connect a network cable, or choose a Wi-Fi network.',
+    # One code (P235 follow-up, 15 December 2026)
+    'other-login-server': 'This server sends its PCs to another private-network server, so it is not the company\'s '
+                          'server. Type the address of your company\'s private-network server (such as vpn.example.com).',
+    'key-changed': 'The company\'s settings key changed while this PC waited for its approval. Nothing was kept. '
+                   'Type the address again.',
 }
 
 
@@ -271,6 +294,64 @@ def verify(data, signature, code, workdir, signed=True):
 def logo_ok(blob, bundle):
     return bool(bundle['logo']) and blob is not None and len(blob) <= LOGO_MAX and \
         hashlib.sha256(blob).hexdigest() == bundle['logo_sha256']
+
+
+# ---------- one code: trust from the approval (P235 follow-up, owner, 15 December 2026) ----------
+
+PENDING_NAME = 'enrol-pending.json'   # in memory (/run/thinclient): the address typed, until the approval
+REFUSED_NAME = 'enrol-refused.json'   # in memory: why the last approved join was not kept, for the page
+NODE_NAME = 'enrolment-node.json'     # with the saved state: which private-network server the node state belongs to
+APPROVED = 'approved'                 # the source of an enrolment kept after an administrator's approval
+
+
+def verify_signed(data, signature, workdir):
+    """The bundle from its bytes, or EnrolError: it must read, and gpgv must accept its signature with the keyring in
+    it. This proves only that whoever published it holds that key; what makes the key trusted is the approval."""
+    if len(data) > BUNDLE_MAX:
+        raise EnrolError('too-large')
+    try:
+        bundle = check_bundle(json.loads(data.decode('utf-8')))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise EnrolError('bad-bundle', 'not JSON') from None
+    if not (signature and gpgv_ok(data, signature, keyring_of(bundle), workdir)):
+        raise EnrolError('bad-signature')
+    return bundle
+
+
+def keyring_sha256(bundle):
+    return hashlib.sha256(keyring_of(bundle)).hexdigest()
+
+
+def login_server_for(server, bundle):
+    """The private-network server this PC asks to join: the address typed itself. A bundle that names another one
+    is refused, so the server that approves the PC is the server that gives it the company's key."""
+    server = normalise_server(server)
+    named = bundle.get('login_server') or ''
+    if named:
+        try:
+            same = normalise_server(named) == server
+        except EnrolError:
+            same = False
+        if not same:
+            raise EnrolError('other-login-server')
+    return 'https://' + server
+
+
+def pending_record(server, bundle, login_server, desk='', when=''):
+    """What the PC keeps in memory while it waits for the approval: never trusted for the settings."""
+    return {'server': normalise_server(server), 'login_server': login_server, 'keyring_sha256': keyring_sha256(bundle),
+            'name': bundle['name'], 'desk': desk, 'at': when}
+
+
+def check_after_approval(server, data, signature, pending, workdir):
+    """The bundle fetched again once the PC has joined: signed by its own key, the same key the PC saw before the
+    approval, and the same private-network server. Returns (bundle, code) or raises EnrolError."""
+    bundle = verify_signed(data, signature, workdir)
+    if keyring_sha256(bundle) != pending.get('keyring_sha256'):
+        raise EnrolError('key-changed')
+    if login_server_for(server, bundle) != pending.get('login_server'):
+        raise EnrolError('other-login-server')
+    return bundle, code_for(keyring_of(bundle))
 
 
 # ---------- kept with the saved state ----------

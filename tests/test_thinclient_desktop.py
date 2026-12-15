@@ -15,6 +15,8 @@ MODULE = ROOT / 'integrations' / 'thinclient'
 WIN = MODULE / 'windows'
 sys.path.insert(0, str(MODULE))
 import thinclient as tc  # noqa: E402
+sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
+import tcsdboot  # noqa: E402
 
 
 class Bundle(unittest.TestCase):
@@ -52,8 +54,9 @@ class Bundle(unittest.TestCase):
         self.assertIn('if [ "$menu_default" = other ]; then', cfg)
         self.assertIn('-z "$trial"', cfg.split('if [ "$menu_default" = other ]')[1], 'never while a trial is pending')
 
-    def test_the_boot_name_comes_from_the_profile_everywhere_a_person_sees_it(self):
-        # P206 (owner, 10 December 2026): the boot showed the thin client's own name; it shows the deployment's brand
+    def test_the_boot_name_is_thin_client_everywhere_a_person_sees_it(self):
+        # P206 (owner, 10 December 2026) named the boot by the deployment's brand; replaced 15 December 2026 (owner:
+        # "its not <company> until its enrolled"): always "Thin Client", whatever the profile says
         for name in ('desktop-grub.cfg', 'stick-grub.cfg'):
             cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
             self.assertRegex(cfg, r'menuentry "@NAME@" (--id thinclient )?\{')
@@ -70,14 +73,20 @@ class Bundle(unittest.TestCase):
         self.assertIn('bcdedit /set $upgrade.entry description $bootName', install)
         self.assertNotIn("/d 'Thin client'", install)
         linux = (MODULE / 'linux' / 'install-thinclient.sh').read_bytes().decode('utf-8')
-        self.assertIn('entry_label=$(head -n1 "$bundle/boot-name"', linux)
+        self.assertIn("entry_label='Thin Client'", linux)
+        self.assertIn("$bootName = 'Thin Client'", install)
+        for text in (desktop, stick):
+            self.assertIn("boot_name='Thin Client'", text)
+            self.assertNotIn('boot_name=$(head', text)
+        self.assertEqual(tc.BOOT_NAME, 'Thin Client')
+        self.assertEqual(tcsdboot.BOOT_NAME, tc.BOOT_NAME)
         # one rule for the name in the profile check, the builders and both installers
         rule = "^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$"
-        for text in (desktop, stick, install, linux):
+        for text in (desktop, stick, linux):
             self.assertIn(rule, text)
         self.assertEqual(tc.BRAND_NAME.pattern, rule)
 
-    def test_the_profile_checks_the_boot_name_and_defaults_to_our_brand(self):
+    def test_the_profile_checks_the_brand_name_but_the_boot_name_is_always_thin_client(self):
         brand = json.loads((ROOT / 'branding/unformat/brand.json').read_text(encoding='utf-8'))
         self.assertEqual(tc.DEFAULTS['brand_name'], brand['name'])
         example = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
@@ -88,7 +97,7 @@ class Bundle(unittest.TestCase):
                 tc.check_profile(example | {'brand_name': bad})
         with tempfile.TemporaryDirectory() as out:
             tc.render(tc.check_profile(example | {'brand_name': 'Acme'}), Path(out), 'v1')
-            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Acme\n')
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Thin Client\n')
 
     def test_two_slots_with_a_trial_that_falls_back(self):
         # Updates for desktops (owner, 10 December 2026): slot A is /live, slot B /live-b, as the stick's slots.

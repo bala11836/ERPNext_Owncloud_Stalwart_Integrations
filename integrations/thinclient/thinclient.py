@@ -8,7 +8,7 @@
   rootfs/     files copied over the Debian system before it is packed (kiosk, browser policy, printers, network)
   build.env   the shell variables build.sh reads (suite, mirrors, packages, compression); values are shell-quoted
   stick-cmdline.txt   the kernel command line of the stick and the desktop option
-  boot-name.txt       the name on the boot menu and the PC's boot list (brand_name)
+  boot-name.txt       the name on the boot menu and the PC's boot list (always "Thin Client", 15 December 2026)
 
 Every setting has a default (DEFAULTS) and a checked range (check_profile). Addresses and the Desk address come
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
@@ -157,6 +157,8 @@ DEFAULTS = {
     # P251: the monitor goes off after screen_off_minutes without input (0 to 120; 0 = never), and the PC powers off
     # after poweroff_minutes at the sign-in page with nobody signed in (0 to 1440; 0 = never). Defaults in tcsettings.
     'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
+    # P258: "Later" on the update notice hides it for update.remind_hours (1 to 24). Defaults in tcsettings.
+    'update': copy.deepcopy(tcsettings.DEFAULTS['update']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -240,7 +242,10 @@ KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel
                     'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
 
 
-UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name on the boot menu and the PC's boot list
+UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name (brand_name) for the Universal profile
+# The boot menus' and the PC's boot entry's name (owner, 15 December 2026: "its not <company> until its enrolled"):
+# the same on every image, whatever brand_name says. Replaces P206's brand-named boot entries (10 December 2026).
+BOOT_NAME = 'Thin Client'
 # What a company profile sets and a Universal Client image must not carry (P235): each comes from the enrolment.
 UNIVERSAL_REFUSED = ('update_url', 'printers', 'default_printer', 'allowed_hosts')
 
@@ -259,7 +264,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power'):
+                   'touchpad', 'power', 'update'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -552,6 +557,7 @@ def operational(s):
         'personal': copy.deepcopy(s['personal']),
         'touchpad': dict(s['touchpad']),
         'power': dict(s['power']),
+        'update': dict(s['update']),
     }
 
 
@@ -717,6 +723,14 @@ def leave_out_defaults(out):
             out['power'] = power
         else:
             del out['power']
+    # The update notice's reminder (P258, 15 December 2026): the same, so images built before P258 (and before P222,
+    # which refuse names they do not know) still take the file while it holds its default.
+    if 'update' in out:
+        update = {k: v for k, v in out['update'].items() if v != tcsettings.DEFAULTS['update'][k]}
+        if update:
+            out['update'] = update
+        else:
+            del out['update']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}
@@ -762,7 +776,8 @@ def render(s, out, version, logo=None):
         (pages / 'logo.js').write_text(tcsettings.logo_script(name), encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
-    (out / 'boot-name.txt').write_text(s['brand_name'] + '\n', encoding='utf-8', newline='\n')   # the boot menus (P206)
+    # The boot menus and the PC's boot entry: always BOOT_NAME (15 December 2026; P206 named them by brand_name).
+    (out / 'boot-name.txt').write_text(BOOT_NAME + '\n', encoding='utf-8', newline='\n')
 
 
 def main(argv=None):

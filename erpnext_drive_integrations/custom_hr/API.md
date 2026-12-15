@@ -1312,15 +1312,18 @@ payroll (an allocation changes no paid day). Answers `name`, `docstatus`, `leave
 setting is above 0 is marked `custom_waits_second_approver` (read-only, copied into an amendment). The setting is
 compared with the employee's **counted total**: every positive Leave Ledger Entry of that employee, whatever its
 `transaction_type` (a Leave Allocation, a Leave Adjustment, anything else that gives days), of every kind of leave,
-whose period overlaps a fixed window (the active Leave Period containing the allocation's first day, to the one
-containing its last; else the Fiscal Year, else the calendar year; never the allocation's own dates), carried-forward
-days too, plus earned leave still to come (Earned Leave Schedule rows not attempted; without a schedule, the policy's
-annual amount minus what was given), plus the new days. The window is the widest span of every Leave Period
-containing the day (active or not) and the Fiscal Year containing it, so editing a Leave Period never shrinks it. An
+whose period overlaps the rolling 12 months ending at the allocation's last day (from the earlier of its first day
+and that day less a year plus a day; nobody can edit it), carried-forward days too, plus earned leave still to come
+(Earned Leave Schedule rows not attempted, and failed ones not allocated; without a schedule, the policy's annual
+amount minus what was given), plus the new days. A ledger entry whose employee or kind of leave differs from its
+allocation's stored ones is refused (`not_allowed`) before anything else. An
 allocation that sets `leave_policy_assignment`, `leave_policy` or `earned_leave_schedule` rows is refused
 (`not_allowed`) unless made inside that assignment's own approved submit; a draft assignment's policy, employee,
 basis, period, dates and carry-forward are changed only by its owner (`not_allowed`); an approved assignment's
-earned-leave retry passes within its policy's annual amount. A Leave Policy Assignment is judged when it is submitted: every policy detail's
+earned-leave retry passes up to its schedule rows that failed and are not allocated (an earned-leave kind only); a
+top-up or amendment of an assignment's allocation is refused with "This allocation came from a leave policy
+assignment. Cancel the assignment and make a new one." An assignment's projection adds the days it would carry
+forward. A Leave Policy Assignment is judged when it is submitted: every policy detail's
 `annual_allocation` plus the counted days; above the setting it needs a second approver ("Save the assignment;
 another HR manager submits it.", `raised_by_you`), and the allocations made inside that submit pass. While the
 setting is on, nobody but a draft allocation's owner changes its days, kind, period, employee or carry-forward

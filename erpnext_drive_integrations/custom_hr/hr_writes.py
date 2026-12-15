@@ -35,7 +35,7 @@ The rules that need no Frappe (`leave_fields`, `allocation_fields`, `day`, `stat
 `tail`, `leave_step`) are tested on their own (tests/test_custom_hr_hr_writes.py).
 """
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 import frappe
@@ -568,30 +568,27 @@ def needs_second(days):
     return bool(limit) and float(days or 0) > limit
 
 
-def window(day):
-    """The fixed window the limit is counted in (fourth and fifth Opus rechecks of #383): the widest span of every Leave
-    Period that contains `day`, active or not, and every Fiscal Year that contains it; the calendar year when there is
-    none. Never the allocation's own dates, so short periods one after another are added up; and data HR can edit (a
-    Leave Period made shorter, another one added) only ever widens it."""
-    day = str(day)[:10]
-    spans = []
-    for doctype, start, end in (('Leave Period', 'from_date', 'to_date'), ('Fiscal Year', 'year_start_date', 'year_end_date')):
-        if frappe.db.exists('DocType', doctype):
-            spans += [(str(r.get(start))[:10], str(r.get(end))[:10]) for r in frappe.get_all(
-                doctype, filters={start: ['<=', day], end: ['>=', day]}, fields=[start, end])]
-    if not spans:
-        return f'{day[:4]}-01-01', f'{day[:4]}-12-31'
-    return min(a for a, _ in spans), max(b for _, b in spans)
+def window(from_date, to_date):
+    """The window the limit is counted in (sixth Opus recheck of #383, 3): the rolling 12 months ending at the
+    allocation's last day, from the earlier of its first day and that last day less a year plus a day. Chosen because
+    nobody can edit it (a Leave Period or a Fiscal Year can be) and it does not count two leave years: a yearly
+    allocation does not pick up last year's, and monthly ones add up over the past 12 months."""
+    first, last = date.fromisoformat(str(from_date)[:10]), date.fromisoformat(str(to_date or from_date)[:10])
+    try:
+        year_before = last.replace(year=last.year - 1)
+    except ValueError:  # 29 February
+        year_before = last.replace(year=last.year - 1, day=28)
+    return str(min(first, year_before + timedelta(days=1))), str(last)
 
 
 def counted(employee, from_date, to_date):
     """The employee's days given so far that count towards the limit (Opus rechecks of #383): every positive Leave
     Ledger Entry, whatever its `transaction_type` (an allocation, a Leave Adjustment that allocates, anything Frappe
-    HR adds later), of every kind of leave, whose period overlaps the window (`window`) from the one containing
-    `from_date` to the one containing `to_date` (carried-forward days too: on the safe side). So 10 + 10 + 10 in
+    HR adds later), of every kind of leave, whose period overlaps the rolling window (`window`) ending at `to_date`
+    (carried-forward days too: on the safe side), and earned leave still to come. So 10 + 10 + 10 in
     separate short periods, or Casual 10 + Sick 10 + Privilege 10, need the second approver from the point the total
     is above the setting. Frappe HR deletes a cancelled document's entries, so they no longer count."""
-    start, end = window(from_date)[0], window(to_date or from_date)[1]
+    start, end = window(from_date, to_date)
     rows = frappe.get_all('Leave Ledger Entry', filters={
         'employee': employee, 'docstatus': 1,
         'from_date': ['<=', end], 'to_date': ['>=', start]}, fields=['leaves'])
@@ -617,16 +614,19 @@ def _annual(policy, leave_type):
 
 def earned_to_come(employee, start, end):
     """Earned leave not given yet (fifth Opus recheck of #383, 1), for every submitted allocation of the employee that
-    overlaps the window: its Earned Leave Schedule rows not attempted yet; without a schedule, an earned-leave kind's
-    policy `annual_allocation` minus what it has been given (Frappe HR's scheduler caps it there too)."""
+    overlaps the window: its Earned Leave Schedule rows not attempted yet, and the failed ones not allocated yet (a
+    retry gives them later); without a schedule, an earned-leave kind's policy `annual_allocation` minus what it has
+    been given (Frappe HR's scheduler caps it there too)."""
     total = 0.0
     for row in frappe.get_all(ALLOCATION, filters={'employee': employee, 'docstatus': 1, 'from_date': ['<=', end],
                                                    'to_date': ['>=', start]},
                               fields=['name', 'leave_type', 'leave_policy']):
         schedule = frappe.get_all('Earned Leave Schedule', filters={'parent': row.get('name'), 'parenttype': ALLOCATION},
-                                  fields=['number_of_leaves', 'attempted'], parent_doctype=ALLOCATION)
+                                  fields=['number_of_leaves', 'attempted', 'failed', 'is_allocated'],
+                                  parent_doctype=ALLOCATION)
         if schedule:
-            total += sum(float(r.get('number_of_leaves') or 0) for r in schedule if not r.get('attempted'))
+            total += sum(float(r.get('number_of_leaves') or 0) for r in schedule
+                         if not r.get('attempted') or (r.get('failed') and not r.get('is_allocated')))
         elif row.get('leave_policy') and frappe.db.get_value('Leave Type', row.get('leave_type'), 'is_earned_leave'):
             total += max(_annual(row.get('leave_policy'), row.get('leave_type')) - _given_to(row.get('name')), 0)
     return total
@@ -683,6 +683,10 @@ PANEL_MAKER = Invalid('These leave days are above the limit. Create this assignm
                       'manager submits it.', 'raised_by_you')
 LINKED = Invalid('A leave allocation is linked to a leave policy assignment only by that assignment. Leave the policy, '
                  'the assignment and the earned-leave schedule empty.', 'not_allowed')
+FROM_ASSIGNMENT = Invalid('This allocation came from a leave policy assignment. Cancel the assignment and make a new '
+                          'one.', 'not_allowed')
+FORGED = Invalid('These leave days do not match their leave allocation (employee or kind of leave). Open the allocation '
+                 'again and retry.', 'not_allowed')
 ASSIGNMENT_DRAFT = Invalid('Only the HR person who made this assignment changes its policy, employee or dates. Submit it '
                            'as it is, or ask them.', 'not_allowed')
 ASSIGNMENT_DECIDING = ('leave_policy', 'employee', 'assignment_based_on', 'leave_period', 'effective_from',
@@ -766,12 +770,22 @@ def assignment_rule(doc, method=None):
     if _setup_work() or not rule_limit():
         return
     _lock(doc.get('employee'))
-    projected = sum(float(row.get('annual_allocation') or 0) for row in frappe.get_all(
-        'Leave Policy Detail', filters={'parent': doc.get('leave_policy'), 'parenttype': 'Leave Policy'},
-        fields=['annual_allocation'], parent_doctype='Leave Policy'))
+    projected = 0.0
+    for row in frappe.get_all('Leave Policy Detail', filters={'parent': doc.get('leave_policy'), 'parenttype': 'Leave Policy'},
+                              fields=['annual_allocation', 'leave_type'], parent_doctype='Leave Policy'):
+        projected += float(row.get('annual_allocation') or 0)
+        if doc.get('carry_forward') and frappe.db.get_value('Leave Type', row.get('leave_type'), 'is_carry_forward'):
+            projected += _carried(doc.get('employee'), row.get('leave_type'), doc.get('effective_from'))
     if needs_second(counted(doc.get('employee'), doc.get('effective_from'), doc.get('effective_to')) + projected):
         second_approver(doc, frappe.session.user, PANEL_MAKER if _from_panel() else ASSIGNMENT_MAKER)
     setattr(frappe.flags, ASSIGNMENT, doc.get('name'))
+
+
+def _carried(employee, leave_type, day):
+    """The unused days Frappe HR would carry forward into an allocation from `day` (its own
+    `get_carry_forwarded_leaves`, as the allocation's `set_total_leaves_allocated` uses)."""
+    from hrms.hr.doctype.leave_allocation.leave_allocation import get_carry_forwarded_leaves
+    return float(get_carry_forwarded_leaves(employee, leave_type, day, carry_forward=1) or 0)
 
 
 def _from_panel():
@@ -810,7 +824,8 @@ def assignment_links(doc, method=None):
         doc.get('leave_policy_assignment') or doc.get('leave_policy') or doc.get('earned_leave_schedule'))
     if changed and not (doc.get('leave_policy_assignment')
                         and getattr(frappe.flags, ASSIGNMENT, None) == doc.get('leave_policy_assignment')):
-        stop(LINKED, frappe.PermissionError)
+        stop(FROM_ASSIGNMENT if doc.get('leave_policy_assignment') and doc.get('amended_from') else LINKED,
+             frappe.PermissionError)
 
 
 def assignment_done(doc, method=None):
@@ -894,8 +909,6 @@ def ledger_rule(doc, method=None):
     (`second_approver_not_ready`)."""
     if float(doc.get('leaves') or 0) <= 0 or _setup_work() or not rule_limit():
         return
-    if _comp_off(doc):
-        return
     kind, name = doc.get('transaction_type'), doc.get('transaction_name')
     if kind == ALLOCATION:
         link = name
@@ -903,12 +916,22 @@ def ledger_rule(doc, method=None):
         link = frappe.db.get_value(ADJUSTMENT, name, 'leave_allocation') if name else None
     else:  # anything else that gives days: its own period
         link = None
-    period = frappe.db.get_value(ALLOCATION, link, ['name', 'from_date', 'to_date'], as_dict=True) if link else (
-        None if kind in (ALLOCATION, ADJUSTMENT) else {'from_date': doc.get('from_date'), 'to_date': doc.get('to_date')})
+    period = frappe.db.get_value(ALLOCATION, link, ['name', 'employee', 'leave_type', 'from_date', 'to_date',
+                                                    'leave_policy_assignment'], as_dict=True) if link else (
+        None if kind in (ALLOCATION, ADJUSTMENT) else {'employee': doc.get('employee'), 'leave_type': doc.get('leave_type'),
+                                                       'from_date': doc.get('from_date'), 'to_date': doc.get('to_date')})
     if not period:
         stop(NO_ALLOCATION, frappe.PermissionError)
-    _lock(doc.get('employee'))
-    if not needs_second(counted(doc.get('employee'), period.get('from_date'), period.get('to_date'))
+    # Before any pass (sixth Opus recheck of #383, 1): the entry's employee and kind are its allocation's own, as stored
+    # (a document method call sends the document from the browser, so `employee` could be another one's).
+    if (str(doc.get('employee') or '') != str(period.get('employee') or '')
+            or str(doc.get('leave_type') or '') != str(period.get('leave_type') or '')):
+        stop(FORGED, frappe.PermissionError)
+    employee = period.get('employee')
+    _lock(employee)
+    if _comp_off(doc):
+        return
+    if not needs_second(counted(employee, period.get('from_date'), period.get('to_date'))
                         + float(doc.get('leaves') or 0)):
         return
     if not migrated():
@@ -917,19 +940,23 @@ def ledger_rule(doc, method=None):
         return
     if kind == ALLOCATION and _approved_earned(link, float(doc.get('leaves') or 0)):
         return
-    stop(TOP_UP, frappe.PermissionError)
+    stop(FROM_ASSIGNMENT if period.get('leave_policy_assignment') else TOP_UP, frappe.PermissionError)
 
 
 def _approved_earned(allocation, leaves):
-    """Days of an allocation made by a submitted Leave Policy Assignment that stay within that policy's annual amount
-    for its kind: approved at the assignment (Frappe HR's earned-leave retry, `retry_failed_allocations`)."""
-    row = frappe.db.get_value(ALLOCATION, allocation, ['leave_policy_assignment', 'leave_policy', 'leave_type'],
-                              as_dict=True) or {}
+    """Frappe HR's earned-leave retry (`retry_failed_allocations`) of an allocation made by a submitted Leave Policy
+    Assignment, of an earned-leave kind: up to its Earned Leave Schedule rows that failed and are not allocated yet (the
+    days `earned_to_come` counts, approved at the assignment)."""
+    row = frappe.db.get_value(ALLOCATION, allocation, ['leave_policy_assignment', 'leave_type'], as_dict=True) or {}
     if not (row.get('leave_policy_assignment')
-            and frappe.db.get_value(POLICY_ASSIGNMENT, row.get('leave_policy_assignment'), 'docstatus') == 1):
+            and frappe.db.get_value(POLICY_ASSIGNMENT, row.get('leave_policy_assignment'), 'docstatus') == 1
+            and frappe.db.get_value('Leave Type', row.get('leave_type'), 'is_earned_leave')):
         return False
-    annual = _annual(row.get('leave_policy'), row.get('leave_type'))
-    return bool(annual) and _given_to(allocation) + leaves <= annual
+    failed = sum(float(r.get('number_of_leaves') or 0) for r in frappe.get_all(
+        'Earned Leave Schedule', filters={'parent': allocation, 'parenttype': ALLOCATION},
+        fields=['number_of_leaves', 'failed', 'is_allocated'], parent_doctype=ALLOCATION)
+        if r.get('failed') and not r.get('is_allocated'))
+    return 0 < leaves <= failed
 
 
 def allocation_decide(name, decision, modified, reason):

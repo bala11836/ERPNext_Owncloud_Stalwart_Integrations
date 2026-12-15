@@ -54,8 +54,7 @@ discussion that led to a decision is not repeated here.
   an unmarked one, and the ledger refuses only entries above the setting (`second_approver_not_ready`); the app shows
   the waiting list (drafts counted above the setting, `custom_second_approver_pending`, counted again whenever days
   are given and when one is decided) only to an HR Manager and never the rows they asked for.
-  After the fourth Opus recheck: the total is counted over a fixed window, the active Leave Period that contains the
-  allocation's first day (else the Fiscal Year, else the calendar year), never the allocation's own dates, so monthly
+  After the fourth Opus recheck: the total is counted over a fixed window, never the allocation's own dates, so monthly
   allocations of 30 under a limit of 30 need the second approver from the second month on. While the setting is on,
   nobody but a draft's owner changes its days, kind, period, employee or carry-forward (setup work exempt). A Leave
   Policy Assignment is judged as a whole when it is submitted: every policy detail's annual allocation (an
@@ -69,14 +68,23 @@ discussion that led to a decision is not repeated here.
   people who do HR work. After the fifth Opus recheck: the total also counts earned leave still to come (each
   submitted allocation's Earned Leave Schedule rows not attempted yet; without a schedule, an earned-leave kind's
   policy annual amount minus what it has been given), so an earned-leave assignment of 30 under a limit of 30 leaves no
-  room for 27 more days in April. The window is the widest span of every Leave Period containing the day (active or
-  not) and the Fiscal Year containing it (else the calendar year), so editing a Leave Period only ever widens it. An
+  room for 27 more days in April. An
   allocation that sets a leave policy assignment, a leave policy or earned-leave schedule rows is refused unless it is
   made inside that assignment's own approved submit (nobody borrows an approved assignment's pass). On a draft Leave
   Policy Assignment nobody but its owner changes the policy, employee, basis, period, dates or carry-forward. Frappe
   HR's earned-leave retry on the Desk passes while an approved assignment's allocation stays within its policy's annual
   amount. The Leave Control Panel's refusal says "Create this assignment by hand and save it; another HR manager
-  submits it." A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  submits it." (it is the error Frappe HR logs for that employee). After the sixth Opus recheck: the window is the
+  rolling 12 months ending at the allocation's end; chosen because it cannot be edited and does not count two leave
+  years (it starts at the earlier of the allocation's first day and its last day less a year plus a day; Leave
+  Periods and Fiscal Years play no part). Before any pass, a ledger entry's employee and kind must be its allocation's own as stored (a
+  document method call sends the document from the browser), and the lock is taken on that employee. The
+  earned-leave retry allowance covers only an earned-leave kind of a submitted assignment, up to its schedule rows
+  that failed and are not allocated yet, which are counted as still to come. An assignment's projection adds the
+  unused days Frappe HR would carry forward (its `get_carry_forwarded_leaves`). An amended allocation that came from
+  an assignment, or a top-up of one, is refused with "This allocation came from a leave policy assignment. Cancel the
+  assignment and make a new one." For the owner: allocations linked to an assignment while the setting was 0 keep
+  being trusted as they are (their earned leave and retries follow the rules above from now on). A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

@@ -406,6 +406,8 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.r.decide, ATT, 'A-1', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'payroll_done')
         self.assertEqual(self.refused(self.r.cancel, ATT, 'A-2', '2026-12-10 10:00:00', 'Not needed'), 'payroll_done')
         self.assertTrue(self.made(SHIFT)['name'])  # a shift from next year is not paid
+        # Withdrawing or rejecting a draft changes no paid day.
+        self.assertFalse(self.r.cancel(ATT, 'A-1', '2026-12-10 10:00:00', 'Not needed')['already'])
 
     def test_a_field_worker_gets_no_attendance_request(self):
         self.site.put(doctype='Field Worker Assignment', name='FWA-1', employee='EMP-1')

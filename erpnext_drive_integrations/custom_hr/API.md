@@ -1279,7 +1279,8 @@ The rules of HR's work for others hold on every call:
 - **no duplicate** (`duplicate`): another request of the same kind for the same employee, not cancelled, that shares a
   day is refused at the make and again at the approve (an open-ended shift runs on);
 - **payroll done, fail closed** (`payroll_done`): nothing on days a submitted Salary Slip covers (a draft one does not
-  block), at the make, the approve and the cancel;
+  block), at the make, the approve and the cancel of a submitted request (a draft withdrawn or rejected changes no paid
+  day);
 - **never over newer data**: deciding and cancelling send the `modified` they showed (`changed`, `TimestampMismatchError`).
   A late resend (past `decision_signature_seconds`) is judged against it; a make overwrites nothing and is answered once
   by its request ID.

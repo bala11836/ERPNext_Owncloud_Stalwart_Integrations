@@ -16,7 +16,8 @@ calls add, the rules of #383 for HR's work for others:
 - **the maker never decides** (`raised_by_you`): the person who made a request, under any account (both ways), never
   approves or rejects it; a request made here is never submitted by its maker on the Desk either;
 - **no duplication** (`duplicate`): one employee's request of a kind that overlaps another one not cancelled is refused;
-- **payroll done, fail closed** (`payroll_done`): nothing on days a submitted Salary Slip covers;
+- **payroll done, fail closed** (`payroll_done`): nothing made, approved or cancelled on days a submitted Salary Slip
+  covers (withdrawing or rejecting a draft changes no paid day);
 - **field workers stay with the site's marking** (`field_managed`): no Attendance Request for them;
 - **work from home only on approved days** (`wfh_not_approved`, Q4 of #383): an Attendance Request "Work From Home" only
   when every day is a day of an approved work-from-home request.
@@ -403,12 +404,12 @@ def cancel(doctype, name, modified, reason):
     if what == 'already':
         return answer(doc, already=True)
     unchanged(modified, doc.get('modified'))
-    first, last = span(doctype, doc)
-    not_paid(doc.get('employee'), first, last)
-    if what == 'withdraw':
+    if what == 'withdraw':  # a draft never counted for pay: deleting it changes no paid day
         log(user, doctype, doc.name, 'request withdrawn', why)
         saved(doc.delete)
         return {'name': name, 'doctype': doctype, 'docstatus': None, 'already': False}
+    first, last = span(doctype, doc)
+    not_paid(doc.get('employee'), first, last)
     saved(doc.cancel)
     doc.reload()
     log(user, doctype, doc.name, 'request cancelled', why)

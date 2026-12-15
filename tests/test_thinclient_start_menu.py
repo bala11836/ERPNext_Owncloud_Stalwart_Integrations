@@ -273,6 +273,16 @@ class RunningSystem(unittest.TestCase):
             _slots, entries, _ = mod.sd_wanted(state, 'stick')
         self.assertEqual(sorted(entries), ['tc-l0-reset', 'tc-m0-makestick', 'tc-z1-good-A'])
 
+    def test_a_desktop_moving_from_grub_calls_its_way_back_thin_client(self):
+        # P266: every line that starts the thin client says "Thin Client"; the desktop's GRUB way back too (it said
+        # "Thin Client (GRUB)" until the 16 December 2026 integration round).
+        mod = self.stick()
+        with mock.patch.object(mod, 'slot_info', return_value=('v1', 'boot=live', SD.BOOT_NAME)), \
+                mock.patch.object(mod, 'other_systems', return_value=[]):
+            _slots, _entries, esp = mod.sd_wanted({'slot': 'A', 'sdboot': 'trial'}, 'desktop', 'ABCD-1234')
+        self.assertIn('\ntitle Thin Client\n', esp['tc-z0-grub'][1])
+        self.assertNotIn('(GRUB)', esp['tc-z0-grub'][1])
+
     def test_a_stick_keeps_its_menu_and_no_case_key(self):
         mod = self.stick()
         with mock.patch.object(mod, 'running_disk', return_value='/dev/sdb'), \

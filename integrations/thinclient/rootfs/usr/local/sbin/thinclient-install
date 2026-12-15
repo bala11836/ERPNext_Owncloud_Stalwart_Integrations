@@ -568,6 +568,13 @@ def do_remove(devices, medium, bundle):
     return choose(next(s for s in setups if s['disk'] is dev), bundle)
 
 
+def other_devices():
+    """The disks as tcothers needs them (with PARTUUID, RM and MOUNTPOINTS: block_devices() has none of them, so
+    tcothers.find() skipped every partition and a desktop next to Windows was told it had no other system; virtual-PC
+    test, 16 December 2026)."""
+    return json.loads(run(tcothers.LSBLK).stdout)['blockdevices']
+
+
 def do_remove_self(devices, bundle):
     """P265: "Remove the thin client from this PC" on the office desktop's own menu: only the setup whose TC_DATA
     started this, and only when another system is on the PC to start instead."""
@@ -576,7 +583,7 @@ def do_remove_self(devices, bundle):
     if not setups:
         say('The thin client was not found on this PC. Nothing was changed.')
         return 1
-    if not tcothers.find(devices, run):
+    if not tcothers.find(other_devices(), run):
         say('This PC has no other system to start: the thin client stays. Nothing was changed.')
         return 1
     found = setups[0]

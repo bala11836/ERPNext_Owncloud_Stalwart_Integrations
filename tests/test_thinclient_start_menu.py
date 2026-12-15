@@ -468,14 +468,42 @@ class InstallHandsOver(unittest.TestCase):
         setup = {'record': {'data_uuid': 'abcd-1234'}, 'bitlocker': False, 'part': {}, 'disk': {}}
         other = {'record': {'data_uuid': 'ffff-0000'}}
         with mock.patch.object(mod, 'find_setups', return_value=[other, setup]) as setups, \
+                mock.patch.object(mod, 'other_devices', return_value=[]), \
                 mock.patch.object(mod.tcothers, 'find', return_value=[]), \
                 mock.patch.object(mod, 'remove_setup', side_effect=AssertionError('not removed')):
             self.assertEqual(mod.do_remove_self([], '/b'), 1)
         self.assertEqual(setups.call_args[0][1], '', 'the started-from disk is looked at here')
         with mock.patch.object(mod, 'find_setups', return_value=[other, setup]), \
+                mock.patch.object(mod, 'other_devices', return_value=[]), \
                 mock.patch.object(mod.tcothers, 'find', return_value=[{'name': 'Windows'}]), \
                 mock.patch.object(mod, 'remove_setup', return_value=0) as removed:
             self.assertEqual(mod.do_remove_self([], '/b'), 0)
+        self.assertIs(removed.call_args[0][0], setup)
+
+    def test_a_desktop_looks_for_the_other_system_with_the_columns_tcothers_needs(self):
+        """16 December 2026, virtual PC: thinclient-install's own lsblk columns have no PARTUUID, so tcothers.find()
+        skipped every partition and the desktop next to Windows said "This PC has no other system to start"."""
+        mod = load('thinclient-install', 'boot=live tc_mode=remove tc_route=desktop tc_data=ABCD-1234\n')
+        setup = {'record': {'data_uuid': 'abcd-1234'}, 'bitlocker': False, 'part': {}, 'disk': {}}
+        asked = []
+
+        class Out:
+            stdout = '{"blockdevices": [{"path": "/dev/nvme0n1"}]}'
+
+        def run(command, check=True):
+            asked.append(command)
+            return Out()
+
+        def find(devices, run_):
+            self.assertEqual(devices, [{'path': '/dev/nvme0n1'}])
+            return [{'name': 'Windows'}]
+        with mock.patch.object(mod, 'run', run), mock.patch.object(mod, 'find_setups', return_value=[setup]), \
+                mock.patch.object(mod.tcothers, 'find', find), \
+                mock.patch.object(mod, 'remove_setup', return_value=0) as removed:
+            self.assertEqual(mod.do_remove_self([{'path': '/dev/nvme0n1', 'children': []}], '/b'), 0)
+        self.assertEqual(asked, [tcothers.LSBLK])
+        for column in ('PARTUUID', 'RM', 'MOUNTPOINTS'):
+            self.assertIn(column, tcothers.LSBLK[-1])
         self.assertIs(removed.call_args[0][0], setup)
 
     def test_install_and_remove_never_offer_the_disk_the_pc_started_from(self):

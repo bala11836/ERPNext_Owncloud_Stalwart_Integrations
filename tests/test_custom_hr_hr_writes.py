@@ -246,6 +246,9 @@ class Site:
             if _match({k: (str(v).lower() if k == 'email' else v) for k, v in r.items()}, filters or {})]
         self.mails = []
         frappe.flags = types.SimpleNamespace(get=lambda key: False)
+        self.fields = {}
+        frappe.get_meta = lambda doctype: types.SimpleNamespace(
+            has_field=lambda field: field in self.fields.get(doctype, {'custom_waits_second_approver'}))
         frappe.session = types.SimpleNamespace(user='hr@x')
         frappe.sendmail = lambda **mail: self.mails.append(mail)
         frappe.get_doc = self.get_doc
@@ -319,6 +322,9 @@ class Site:
 
             def cancel(self):
                 self.stored(docstatus=2)
+
+            def set(self, key, value):
+                self[key] = value
 
             def delete(self):
                 site.docs.pop((self.doctype, self.name))
@@ -735,58 +741,101 @@ class Calls(unittest.TestCase):
         small = '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 10}'
         self.assertEqual(self.w.leave_allocate('EMP-1', small, 'New year balance')['docstatus'], 1)
 
+    def ledger(self, allocation, leaves):
+        return self.site.new(dict(doctype='Leave Ledger Entry', transaction_type='Leave Allocation', transaction_name=allocation,
+                                  leaves=leaves, docstatus=1))
+
+    def given(self, allocation, leaves):
+        self.site.count += 1
+        self.site.put(doctype='Leave Ledger Entry', name=f'LLE-{self.site.count}', transaction_type='Leave Allocation',
+                      transaction_name=allocation, leaves=leaves, docstatus=1)
+
     def test_q5_allocations_made_elsewhere_are_untouched(self):
         # Leave Policy Assignment, the Leave Control Panel and Compensatory Leave Request make unmarked allocations.
         self.settings['leave_allocation_second_approver_days'] = 10
         self.site.put(doctype='Leave Allocation', name='LAL-P', employee='EMP-1', leave_type='Casual Leave', owner='hr@x',
                       new_leaves_allocated=24.0, leave_policy_assignment='LPA-1')
-        doc = self.site.get_doc('Leave Allocation', 'LAL-P')
-        self.w.second_approver_only(doc)  # its maker submits it, as today
-        self.w.manual_addition('LAL-P', '{"new_leaves": 30}')
+        self.w.second_approver_only(self.site.get_doc('Leave Allocation', 'LAL-P'))  # its maker submits it, as today
+        self.w.ledger_rule(self.ledger('LAL-P', 24.0))
+        self.given('LAL-P', 24.0)
+        self.w.ledger_rule(self.ledger('LAL-P', 30.0))  # and tops it up
         self.as_user('hrm@x', 'HR Manager')
         self.assertEqual(self.refused(self.w.allocation_decide, 'LAL-P', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'not_pending')
 
-    def test_q5_the_mark_is_never_taken_off(self):
+    def test_q5_the_mark_is_never_taken_off_and_an_amendment_keeps_it(self):
         name, _ = self.held()
         doc = self.site.get_doc('Leave Allocation', name)
         before = dict(doc)
         doc[self.w.WAITS] = 0
         doc.get_doc_before_save = lambda: before
         self.assertEqual(self.refused(self.w.keep_second_mark, doc), 'not_allowed')
+        # Cancel and amend: the amendment is marked too (and the field is copied, no_copy off).
+        amended = self.site.new(dict(doctype='Leave Allocation', amended_from=name, employee='EMP-1'))
+        self.w.carry_second_mark(amended)
+        self.assertEqual(amended[self.w.WAITS], 1)
+        plain = self.site.new(dict(doctype='Leave Allocation', employee='EMP-1'))
+        self.w.carry_second_mark(plain)
+        self.assertNotIn(self.w.WAITS, plain)
 
-    def test_q5_days_added_later_need_the_second_approver_too(self):
-        name, modified = self.held()
-        self.as_user('hrm@x', 'HR Manager')
-        self.w.allocation_decide(name, 'approve', modified, 'Checked it')
-        # Frappe HR's "Allocate leaves" button (db_set: checked where the request names it).
-        self.as_user('hr@x', 'HR Manager')
-        self.assertEqual(self.refused(self.w.manual_addition, name, '{"new_leaves": 11}'), 'raised_by_you')
-        self.w.manual_addition(name, '{"new_leaves": 10}')  # within the setting
-        self.as_user('hrm@x', 'HR Manager')
-        self.w.manual_addition(name, '{"new_leaves": 11}')
-        # An update after submit that adds days.
-        doc = self.site.get_doc('Leave Allocation', name)
-        before = dict(doc)
-        doc['new_leaves_allocated'] = 24.0
-        doc.get_doc_before_save = lambda: before
-        self.as_user('hr@x', 'HR Manager')
-        self.assertEqual(self.refused(self.w.added_days, doc), 'raised_by_you')
+    def test_q5_splitting_ten_and_ten_and_ten_with_a_limit_of_ten(self):
+        # A phone allocation within the setting is marked and submitted at once; every later day that takes its total
+        # above the setting needs the second approver, whatever path gives it: a submit, Frappe HR's "Allocate
+        # leaves" on the Desk or through the REST method route (/api/v2/method/...), an update after submit; all of
+        # them insert a Leave Ledger Entry, where this rule stands.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        ten = '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 10}'
+        got = self.w.leave_allocate('EMP-1', ten, 'New year balance')
+        self.assertEqual((got['docstatus'], self.site.docs[('Leave Allocation', got['name'])][self.w.WAITS]), (1, 1))
+        name = got['name']
+        self.w.ledger_rule(self.ledger(name, 10.0))  # its own submit: 10, within the setting
+        self.given(name, 10.0)
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger(name, 10.0)), 'raised_by_you')  # 20: the maker
         self.as_user('hrm@x', 'HR User')
-        self.assertEqual(self.refused(self.w.added_days, doc), 'not_allowed')
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger(name, 10.0)), 'not_allowed')
+        self.as_user('worker@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger(name, 10.0)), 'own_record')  # the employee
         self.as_user('hrm@x', 'HR Manager')
-        self.w.added_days(doc)
+        self.w.ledger_rule(self.ledger(name, 10.0))
+        self.given(name, 10.0)
+        self.w.ledger_rule(self.ledger(name, 10.0))  # 30, by the second approver
+        self.as_user('hr@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger(name, 0.5)), 'raised_by_you')
+        self.w.ledger_rule(self.ledger(name, -5.0))  # an expiry or a cancellation takes days away: no check
+        self.settings['leave_allocation_second_approver_days'] = 0
+        self.w.ledger_rule(self.ledger(name, 10.0))  # the rule off: as before
 
-    def test_q5_the_hooks_and_the_button_check_are_registered(self):
+    def test_q5_fail_closed_before_migrate(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.site.fields[self.w.ALLOCATION] = set()
+        self.assertEqual(self.refused(self.w.leave_allocate, 'EMP-1', self.ALLOCATE, 'New year balance'), 'second_approver_not_ready')
+        self.assertEqual(self.site.rows('Leave Allocation'), [])
+        self.settings['leave_allocation_second_approver_days'] = 0
+        self.assertEqual(self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['docstatus'], 1)  # off: as before
+
+    def test_q5_a_maker_without_an_employee_record_is_matched_by_their_sign_in(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.site.put(doctype='User', name='hrx@x', email='same@co.in', mobile_no='+91 90000 00042')
+        self.site.put(doctype='User', name='hry@x', email='other@co.in', mobile_no='9000000042')
+        self.site.put(doctype='User', name='hrz@x', email='SAME@co.in')
+        self.as_user('hrx@x', 'HR Manager')
+        name = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['name']
+        modified = self.site.docs[('Leave Allocation', name)]['modified']
+        for other in ('hry@x', 'hrz@x'):  # the maker's mobile; the maker's mail
+            self.as_user(other, 'HR Manager')
+            self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you', other)
+
+    def test_q5_the_hooks_are_registered(self):
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
-        for event, name in (('validate', 'keep_second_mark'), ('before_submit', 'second_approver_only'),
-                            ('before_update_after_submit', 'added_days')):
-            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.hr_writes.{name}"', hooks)
-        entry = (ROOT / 'erpnext_drive_integrations/notifications/entry_points.py').read_text(encoding='utf-8')
-        self.assertIn("if str(method or '') == 'allocate_leaves_manually':", entry)
-        self.assertIn('hr_writes.manual_addition(', entry)
+        for doctype, event, name in (('Leave Allocation', 'before_insert', 'carry_second_mark'),
+                                     ('Leave Allocation', 'validate', 'keep_second_mark'),
+                                     ('Leave Allocation', 'before_submit', 'second_approver_only'),
+                                     ('Leave Ledger Entry', 'before_insert', 'ledger_rule')):
+            line = next(l for l in hooks.splitlines() if l.strip().startswith(f'"{doctype}":'))
+            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.hr_writes.{name}"', line)
+        self.assertNotIn('manual_addition', (ROOT / 'erpnext_drive_integrations/notifications/entry_points.py').read_text(encoding='utf-8'))
         self.assertIn('hr_writes.install()', (HR / 'setup.py').read_text(encoding='utf-8'))
-        self.assertEqual([(f['fieldname'], f['read_only'], f['no_copy']) for f in self.w.ALLOCATION_FIELDS],
-                         [(self.w.WAITS, 1, 1)])
+        [field] = self.w.ALLOCATION_FIELDS
+        self.assertEqual((field['fieldname'], field['read_only'], field.get('no_copy', 0)), (self.w.WAITS, 1, 0))
 
     def test_contact_notice_skips_setup_and_never_stops_the_save(self):
         self.site.frappe.session = types.SimpleNamespace(user='hr@x')

@@ -166,7 +166,7 @@ internal fun HrPeopleScreen(
     var person by remember { mutableStateOf<ListRow?>(null) }
     var allocation by remember { mutableStateOf<ListRow?>(null) }
     val writes = server.writes?.takeIf { server.writesOn() }
-    val pending = rememberPaged(round to (writes != null)) { start -> if (writes != null) server.read(HrWrites.PENDING_ALLOCATIONS, start) else Part.Shown(ListPage(emptyList(), false)) }
+    val pending = rememberPaged(round to (writes != null)) { start -> if (writes != null) server.read(HrWrites.pendingAllocations(server.me()), start) else Part.Shown(ListPage(emptyList(), false)) }
     val chosen = person
     if (chosen != null) return HrPerson(server, chosen, sign, onBack = { person = null })
     val waiting = allocation
@@ -178,7 +178,10 @@ internal fun HrPeopleScreen(
         if (writes != null && waitingRows.isNotEmpty()) {
             SectionHeader("Leave days waiting for a second HR manager")
             for (row in waitingRows) RowCard(R.drawable.ic_receipt, row.title, row.line, chevron = true, onClick = { allocation = row })
-            if (pending.next != null && !pending.reading) OutlineButton("Show more", { pending.asked++ })
+        }
+        if (writes != null && server.hrHead() && pending.next != null && !pending.reading) {
+            if (waitingRows.isEmpty()) SectionHeader("Leave days waiting for a second HR manager")
+            OutlineButton("Show more", { pending.asked++ })
         }
         Field("Search by name or ID", search, { search = it.take(DocLists.SEARCH_MAX) })
         MainButton("Search", { asked = search; round++ })

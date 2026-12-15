@@ -1012,9 +1012,9 @@ def hr_leave_apply(employee, payload, reason=None, request_id=None):
 def hr_leave_allocate(employee, payload, reason=None, request_id=None):
     """HR gives an employee days of a kind of leave for a period (a submitted Leave Allocation; owner's answer Q5 on
     #383); above `leave_allocation_second_approver_days` (0: off) it stays a draft for a second HR Manager
-    (`pending_second` true, `hr_leave_allocation_decide`). Refusals: not_allowed, own_record, owner_record, not_found, leave_type_needed, leave_dates_needed,
-    leave_dates_invalid, days_invalid, reason_needed, reason_too_long, refused (Frappe HR's own sentence), the
-    signature's."""
+    (`pending_second` true, `hr_leave_allocation_decide`). Refusals: second_approver_not_ready, not_allowed, own_record,
+    owner_record, not_found, leave_type_needed, leave_dates_needed, leave_dates_invalid, days_invalid, reason_needed,
+    reason_too_long, refused (Frappe HR's own sentence), the signature's."""
     return request_log.once('hr_leave_allocate', request_id, lambda: hr_writes.leave_allocate(employee, payload, reason),
                             content=dict(employee=employee, payload=payload, reason=reason))
 

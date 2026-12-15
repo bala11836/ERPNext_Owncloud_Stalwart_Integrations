@@ -531,7 +531,10 @@ def leave_allocate(employee, payload, reason):
     values = checked(allocation_fields, parsed(payload))
     why = checked(reason_of, reason)
     pending = needs_second(values['new_leaves_allocated'])
-    doc = frappe.get_doc(dict(values, doctype=ALLOCATION, employee=employee, company=company, **{WAITS: int(pending)}))
+    marked = bool(rule_limit())  # every phone allocation while the rule is on: its later days are held to it too
+    if marked and not frappe.get_meta(ALLOCATION).has_field(WAITS):
+        stop(NOT_READY)  # deployed before migrate: fail closed, never an allocation outside the rule
+    doc = frappe.get_doc(dict(values, doctype=ALLOCATION, employee=employee, company=company, **{WAITS: int(marked)}))
     saved(doc.insert)  # as HR: Frappe HR's permissions and rules decide
     if not pending:
         saved(doc.submit)
@@ -546,20 +549,29 @@ SECOND_SWITCH = 'leave_allocation_second_approver_days'
 HR_MANAGER = 'HR Manager'
 
 
-def needs_second(days):
-    """Q5 (the owner's agent on #383): an allocation of more days than `leave_allocation_second_approver_days` (0: off)
-    waits for a second, different HR Manager."""
+def rule_limit():
+    """The owner's `leave_allocation_second_approver_days`; 0: off."""
     from erpnext_drive_integrations.custom_hr import presence
-    limit = int(presence.setting(SECOND_SWITCH) or 0)
+    return int(presence.setting(SECOND_SWITCH) or 0)
+
+
+def needs_second(days):
+    """Q5 (the owner's agent on #383): more days than `leave_allocation_second_approver_days` (0: off) need a second,
+    different HR Manager."""
+    limit = rule_limit()
     return bool(limit) and float(days or 0) > limit
 
 
-# Only an allocation the phone made and held is touched (review of #383, 2): Leave Policy Assignment, the Leave Control
-# Panel and Compensatory Leave Request make allocations without this mark and keep working as before.
+# The mark of an allocation made on the phone while the rule is on (review of #383, 2): only such allocations are
+# held to the rule, so Leave Policy Assignment, the Leave Control Panel and Compensatory Leave Request (no mark) keep
+# working. One above the setting is held as a draft for its second approver; one within it is submitted at once, and
+# any later days that take its total above the setting need that approver (`ledger_rule`). Copied into an amendment.
 WAITS = 'custom_waits_second_approver'
-ALLOCATION_FIELDS = [dict(fieldname=WAITS, label='Held for a second HR manager (made on the phone)', fieldtype='Check',
-                          read_only=1, no_copy=1, insert_after='new_leaves_allocated')]
+ALLOCATION_FIELDS = [dict(fieldname=WAITS, label='Made on the phone under the second-approver rule', fieldtype='Check',
+                          read_only=1, insert_after='new_leaves_allocated')]
 MAKER_APPROVES = Invalid('You asked for these leave days, so another HR manager approves them.', 'raised_by_you')
+NOT_READY = Invalid('Leave days cannot be given on the phone until the company system is updated. Ask the admin.',
+                    'second_approver_not_ready')
 
 
 def install():
@@ -570,15 +582,24 @@ def install():
     create_custom_fields({ALLOCATION: ALLOCATION_FIELDS}, update=True)
 
 
+def _account(user):
+    row = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
+    return str(row.get('email') or '').strip().lower(), tail(row.get('mobile_no'))
+
+
 def is_maker(doc, user):
-    """The one who made the allocation under any account: its owner, or a user who is the owner's employee
-    (`work_from_home.same_human`), so a second account of the maker is the maker too."""
+    """The one who made the allocation under any account: its owner; a user who is the owner's employee
+    (`work_from_home.same_human`); or a user whose sign-in shares the owner's mail or mobile (a maker without an
+    employee record too)."""
     owner = doc.get('owner')
     if not user or not owner or user == owner:
         return bool(user and user == owner)
     from erpnext_drive_integrations.custom_hr import work_from_home
     theirs = frappe.db.get_value(EMPLOYEE, {'user_id': owner}, 'name')
-    return bool(theirs and work_from_home.same_human(user, theirs))
+    if theirs and work_from_home.same_human(user, theirs):
+        return True
+    (mail, mobile), (other_mail, other_mobile) = _account(owner), _account(user)
+    return bool((mail and mail == other_mail) or (mobile and mobile == other_mobile))
 
 
 def second_approver(doc, user):
@@ -592,41 +613,42 @@ def second_approver(doc, user):
 
 
 def second_approver_only(doc, method=None):
-    """Leave Allocation, before submit: a marked allocation is submitted only by its second approver, on the Desk too;
-    installs, migrations, patches and the Administrator excepted."""
-    if doc.get(WAITS) and not _setup_work():
+    """Leave Allocation, before submit: a marked allocation above the setting is submitted only by its second approver,
+    on the Desk too (the ledger rule decides again); installs, migrations, patches and the Administrator excepted."""
+    if doc.get(WAITS) and needs_second(doc.get('new_leaves_allocated')) and not _setup_work():
         second_approver(doc, frappe.session.user)
 
 
 def keep_second_mark(doc, method=None):
-    """Leave Allocation, validate: the mark is never taken off (it would let the maker submit it)."""
+    """Leave Allocation, validate: the mark is never taken off (it would let the maker add days)."""
     before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
     if before and before.get(WAITS) and not doc.get(WAITS) and not _setup_work():
-        stop(Invalid('This leave allocation waits for a second HR manager.', 'not_allowed'), frappe.PermissionError)
+        stop(Invalid('This leave allocation is under the second-approver rule.', 'not_allowed'), frappe.PermissionError)
 
 
-def added_days(doc, method=None):
-    """Leave Allocation, before update after submit (review of #383, 3): days added to a marked allocation above the
-    setting need its second approver, as the allocation did."""
-    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
-    added = float(doc.get('new_leaves_allocated') or 0) - float((before or {}).get('new_leaves_allocated') or 0)
-    if doc.get(WAITS) and added > 0 and needs_second(added) and not _setup_work():
-        second_approver(doc, frappe.session.user)
+def carry_second_mark(doc, method=None):
+    """Leave Allocation, before insert: an amendment of a marked allocation is marked too (cancel and amend)."""
+    if doc.get('amended_from') and frappe.db.get_value(ALLOCATION, doc.get('amended_from'), WAITS):
+        doc.set(WAITS, 1)
 
 
-def manual_addition(name, args):
-    """Frappe HR's "Allocate leaves" button (`allocate_leaves_manually`, a document method that writes with db_set, so
-    no hook sees it), checked where the request names it (notifications.entry_points.run_doc_method): days added to a
-    marked allocation above the setting need its second approver."""
-    if _setup_work() or not (isinstance(name, str) and frappe.db.exists(ALLOCATION, name)):
+def ledger_rule(doc, method=None):
+    """Leave Ledger Entry, before insert: the one place every way of giving days passes (a submit, Frappe HR's "Allocate
+    leaves" by the Desk or the REST method route, an update after submit). Days given to a marked allocation that take
+    its total above the setting need its second approver: an HR Manager, not the maker under any account, not the
+    employee. Only positive entries of a Leave Allocation; expiries and cancellations take days away."""
+    if (doc.get('transaction_type') != ALLOCATION or float(doc.get('leaves') or 0) <= 0 or _setup_work()
+            or not rule_limit()):
         return
-    doc = frappe.get_doc(ALLOCATION, name)
-    try:
-        given = frappe.parse_json(args) if isinstance(args, str) else (args or {})
-    except ValueError:
-        given = {}
-    if doc.get(WAITS) and needs_second(given.get('new_leaves') if isinstance(given, dict) else 0):
-        second_approver(doc, frappe.session.user)
+    allocation = frappe.db.get_value(ALLOCATION, doc.get('transaction_name'), ['name', 'owner', 'employee', WAITS],
+                                     as_dict=True)
+    if not allocation or not allocation.get(WAITS):
+        return
+    given = sum(float(row.get('leaves') or 0) for row in frappe.get_all(
+        'Leave Ledger Entry', filters={'transaction_type': ALLOCATION, 'transaction_name': allocation.get('name'),
+                                       'docstatus': 1}, fields=['leaves']) if float(row.get('leaves') or 0) > 0)
+    if needs_second(given + float(doc.get('leaves') or 0)):
+        second_approver(allocation, frappe.session.user)
 
 
 def allocation_decide(name, decision, modified, reason):

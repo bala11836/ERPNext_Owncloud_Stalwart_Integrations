@@ -1277,18 +1277,20 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   a taken mobile or personal mail refused, a change mailed to the old addresses through Frappe's `sendmail`;
   `maker_never_approves` on Leave Application `validate` and `before_submit`; `not_their_approver` on Leave
   Application `validate`: a new leave whose `leave_approver` is the one making it for someone else;
-  `second_approver_only` on Leave Allocation `before_submit`, `keep_second_mark` on `validate` and `added_days` on
-  `before_update_after_submit`, for allocations marked `custom_waits_second_approver` (our custom field, made at
-  migrate) only; `manual_addition` from `notifications/entry_points.run_doc_method` for HRMS's document method
-  `allocate_leaves_manually` and its argument `new_leaves` (it writes with `db_set`, so no hook sees it); relying on
-  `new_leaves_allocated` and a draft allocation being deletable), registered in
+  for allocations marked `custom_waits_second_approver` (our custom field, made at migrate) only:
+  `carry_second_mark` on Leave Allocation `before_insert` (an amendment keeps the mark), `keep_second_mark` on
+  `validate`, `second_approver_only` on `before_submit`, and `ledger_rule` on Leave Ledger Entry `before_insert`, the
+  one place every way of giving days passes (HRMS writes a ledger entry for a submit, for `allocate_leaves_manually`,
+  which itself saves with `db_set`, and for an update after submit); relying on the ledger entry's `transaction_type`
+  "Leave Allocation", `transaction_name`, `leaves` and `docstatus`, `new_leaves_allocated` and a draft allocation
+  being deletable), registered in
   `custom_hr/hooks.py`. Also relies on `Document.get_doc_before_save`, `is_new`, the Employee's `personal_email` and
   `company_email`, and the User's `email`.
 - **Upgrade:** **re-check** on test: save an Employee with another active employee's mobile on the Desk (refused
   `mobile_taken`); as HR, make a leave for someone and try to approve it on the Desk (refused `raised_by_you`); with
   the setting on, a phone allocation above it cannot be submitted or topped up with "Allocate leaves" by its maker,
-  and a Leave Policy Assignment still makes and submits its allocations. **Loud** if HRMS renames
-  `allocate_leaves_manually` or `new_leaves`.
+  and a Leave Policy Assignment still makes and submits its allocations. **Loud** if HRMS stops writing a Leave Ledger
+  Entry for each allocation and top-up, or renames its `transaction_type`, `transaction_name` or `leaves`.
   **Loud** if HRMS renames those fields or approves a leave without saving its status.
 - **Tests:** `tests/test_custom_hr_hr_writes.py`.
 

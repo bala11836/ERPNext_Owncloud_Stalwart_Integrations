@@ -34,15 +34,15 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("a55aac3de641"))
-        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2").any { it in SignIn.KNOWN_CONTRACTS })
+        assertTrue(HrWrites.server("6ca52315dac9"))
+        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2", "a55aac3de641").any { it in SignIn.KNOWN_CONTRACTS })
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "a55aac3de641"
+        val pr383 = "6ca52315dac9"
         assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
         assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
         assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
@@ -245,13 +245,13 @@ class HrWritesTest {
     fun hw18ASecondHrManager() {
         assertEquals(true to "Leave days asked: 12 days of Casual Leave. ${HrWrites.WAITS_SECOND}",
             HrWrites.result(HrWrites.ALLOCATE, mapOf("name" to "LAL-1", "new_leaves_allocated" to "12.0", "leave_type" to "Casual Leave", "pending_second" to "true", "docstatus" to "0")))
-        val row = HrWrites.PENDING_ALLOCATIONS.parse(mapOf(
+        val row = HrWrites.pendingAllocations("me@x").parse(mapOf(
             "name" to "LAL-1", "employee" to "HR-EMP-1", "employee_name" to "Worker One", "leave_type" to "Casual Leave", "new_leaves_allocated" to 12.0,
             "from_date" to "2027-01-01", "to_date" to "2027-12-31", "owner" to "hr@x", "modified" to "2026-12-14 09:00:00", "docstatus" to 0,
         ))!!
         assertEquals("Worker One: 12 days of Casual Leave", row.title)
         assertTrue(row.line.endsWith("asked by hr@x"))
-        assertNull("a submitted one is not waiting", HrWrites.PENDING_ALLOCATIONS.parse(mapOf("name" to "LAL-2", "docstatus" to 1)))
+        assertNull("a submitted one is not waiting", HrWrites.pendingAllocations("me@x").parse(mapOf("name" to "LAL-2", "docstatus" to 1)))
         assertEquals(mapOf("name" to "LAL-1", "decision" to "approve", "modified" to "2026-12-14 09:00:00", "reason" to "Asked by phone, no app"), HrWrites.decideArgs(row, true, reason))
         assertEquals("reject", HrWrites.decideArgs(row, false, reason)!!["decision"])
         assertNull(HrWrites.decideArgs(row, true, "no"))
@@ -259,14 +259,16 @@ class HrWritesTest {
         assertEquals(true to "Leave days approved. They count now.", HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "approve")))
         assertEquals(true to "Leave days rejected. Nothing was given.", HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "reject")))
         assertFalse(HrWrites.result(HrWrites.DECIDE_ALLOCATION, emptyMap()).first)
-        for (code in listOf("not_pending", "decision_unknown")) assertNotNull(code, HrWrites.refusal(code))
+        for (code in listOf("not_pending", "decision_unknown", "second_approver_not_ready")) assertNotNull(code, HrWrites.refusal(code))
         assertEquals("You asked for these leave days, so another HR manager approves them.", HrWrites.decideRefusal("raised_by_you"))
         assertEquals(HrWrites.refusal("not_pending"), HrWrites.decideRefusal("not_pending"))
         // Only an HR manager sees the section, and never the rows they asked for themself.
         val mine = row.copy(name = "LAL-3", facts = row.facts + ("owner" to "Me@X"))
         assertEquals(listOf(row), HrWrites.waitingFor(listOf(row, mine), hrHead = true, me = "me@x"))
         assertEquals(emptyList<ListRow>(), HrWrites.waitingFor(listOf(row), hrHead = false, me = "me@x"))
-        assertTrue(HrWrites.PENDING_ALLOCATIONS.filters.toString().contains("custom_waits_second_approver"))
+        val filters = HrWrites.pendingAllocations("me@x").filters.toString()
+        assertTrue(filters.contains("custom_waits_second_approver") && filters.contains("[Leave Allocation, owner, !=, me@x]"))
+        assertFalse(HrWrites.pendingAllocations(null).filters.toString().contains("owner"))
     }
 
     @Test

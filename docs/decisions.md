@@ -34,9 +34,13 @@ discussion that led to a decision is not repeated here.
   draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
   its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
   review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
-  (`same_human`) nor the employee; only allocations the phone held carry the mark (`custom_waits_second_approver`), so
-  Leave Policy Assignment, the Leave Control Panel and Compensatory Leave Request keep working; days added later to a
-  marked allocation above the setting need the same approver; the app shows the waiting list only to an HR Manager
+  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend), and for a
+  marked allocation every Leave Ledger Entry that takes its total given days above the setting (a submit, "Allocate
+  leaves" by the Desk or the REST route, an update after submit) needs that approver, so splitting 10 + 10 + 10 under
+  a limit of 10 does not get round it; unmarked allocations (Leave Policy Assignment, the Leave Control Panel,
+  Compensatory Leave Request) keep working; deployed before migrate, the phone refuses to give days rather than make
+  an unmarked one; the app shows the waiting list only to an HR Manager
   and never the rows they asked for. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are

@@ -1307,16 +1307,20 @@ decide (an overlapping allocation of the kind, the kind's own limits: `refused` 
 payroll (an allocation changes no paid day). Answers `name`, `docstatus`, `leave_type`, `new_leaves_allocated`,
 `pending_second`, `modified`, `from_date`, `to_date`.
 
-**A second approver for large allocations** (the owner's agent on #383, 15 December 2026): with the owner-only
-setting `leave_allocation_second_approver_days` above 0 (0, off, by default), an allocation of more days is only
-inserted, marked `custom_waits_second_approver` (read-only): `docstatus` 0 and `pending_second` true. Only an HR
-Manager who is not its maker under any account (`raised_by_you`, matched as `own_record` is) and not the employee it
-gives days to (`own_record`, `owner_record`) submits it: by `hr_leave_allocation_decide`, or on the Desk (a Leave
-Allocation `before_submit` hook). The mark is never taken off (`validate`), and days added later to a marked
-allocation above the setting (Frappe HR's "Allocate leaves" button, `allocate_leaves_manually`, checked where the
-request names it; an update after submit) need the same second approver. Allocations without the mark (Leave Policy
-Assignment, the Leave Control Panel, Compensatory Leave Request, the Desk's own) are untouched. Off: submitted at
-once, as before.
+**A second approver for large allocations** (the owner's agent on #383, 15 December 2026): with the owner-only setting
+`leave_allocation_second_approver_days` above 0 (0, off, by default), every allocation made on the phone while the
+setting is above 0 is marked `custom_waits_second_approver` (read-only, copied into an amendment); one above the
+setting is only inserted (`docstatus` 0, `pending_second` true), one within it is submitted at once. For a marked
+allocation, every Leave Ledger Entry that gives days (a submit, Frappe HR's "Allocate leaves" by the Desk or the REST
+method route, an update after submit) is checked as it is inserted: when the allocation's total given days, this entry
+included, are above the setting, the person must be its second approver, an HR Manager (`not_allowed`) who is not its
+maker under any account (`raised_by_you`: the owner, the owner's employee by `same_human`, or a sign-in sharing the
+owner's mail or mobile) and not the employee (`own_record`, `owner_record`). So splitting 10 + 10 + 10 with a limit of
+10 needs the second approver from the second 10 on. The mark is never taken off. Allocations without the mark (Leave
+Policy Assignment, the Leave Control Panel, Compensatory Leave Request, the Desk's own) are untouched. With the
+setting on and the mark's field not made yet (deployed before migrate), the phone refuses to give days
+(`second_approver_not_ready`). Off: submitted at once, as before. The held one is decided with
+`hr_leave_allocation_decide`, or submitted on the Desk by its second approver.
 
 ### `hr_leave_allocation_decide` (POST)
 
@@ -1391,6 +1395,7 @@ Refusals (417 unless said otherwise), with `code`:
 | `mobile_invalid`, `email_invalid` | a mobile without 10 to 15 digits; a mail address that cannot be used (Q3) |
 | `mobile_taken` | another active employee has this mobile: one number, one person (Q13) |
 | `mail_taken` | another active employee already has this mail address; or an existing sign-in not linked to this employee has it ("link that sign-in to the employee first") |
+| `second_approver_not_ready` | giving leave days: the second-approver rule is on but the site is not migrated yet; nothing was made |
 | `not_pending`, `decision_unknown` | a leave allocation decided already; a decision other than approve or reject |
 | `you_are_their_approver` (403) | the caller is the employee's leave approver: another approver is set first, or the person asks |
 | `not_found` (404) | no such employee (or not active), leave request or attendance day |

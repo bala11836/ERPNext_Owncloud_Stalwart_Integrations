@@ -56,6 +56,13 @@ keys after the development").
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
 - **Sign-in** (owner, 30 November 2026; P134): the app's OAuth client is made by code, public, PKCE S256 required;
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
+- **HR's requests for other people** (Q6 on #383, 15 December 2026): in "People in HR", HR asks for a day off for
+  holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
+  with the fingerprint and a reason; another HR person approves or rejects it under "Requests waiting for a decision";
+  the one who asked never decides it (on the Desk either). HR withdraws a request not decided yet, or cancels a decided
+  one. Never on one's own or the owner's record, never twice for the same days, never on days payroll is done, no
+  attendance request for a field worker, work from home only on approved work-from-home days. Calls: `custom_hr/API.md`
+  "HR's requests for other people".
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on

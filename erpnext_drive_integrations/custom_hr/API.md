@@ -1256,6 +1256,75 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | no such Attendance; it is cancelled; it is not for the rejected entry's employee and date |
 | `correction_not_for_kind` | a supervisor review has no attendance to link |
 
+## HR's requests for other people (Q6 on #383)
+
+For HR (HR Manager, HR User: `hr` of `bootstrap`), on the key phone: a **Compensatory Leave Request** (a day off for
+holiday work), an **Attendance Request** (on duty, or work from home) or a **Shift Assignment** for another employee.
+HR makes it as a draft; **another** HR person approves it (Frappe's Submit) or rejects it (the draft deleted); HR
+withdraws a draft (deleted) or cancels a submitted one (Frappe's Cancel). Every call runs as the signed-in HR person, so
+Frappe HR's own permissions and rules decide again, as on the Desk (a compensatory leave needs holidays the person
+worked; overlaps; the shift's limits; Submit, Cancel and Delete permissions). Code: `custom_hr/hr_requests.py`.
+
+The rules of HR's work for others hold on every call:
+
+- **a signed decision** (P217: the key phone, `X-Signed-Decision`, the refusals of "Refusals of every verify, approve
+  and pay"), a `reason` (5 to 1,000 characters, written with the act in the Activity Log) and a `request_id` (kept
+  once; the app sends a request whose answer was lost again by itself, for `decision_resend_hours`, 24);
+- **never one's own record** under any account (`own_record`, 403: the linked user, or a record matched by mail or
+  mobile, both ways), **never an owner's** (`owner_record`, 403, the site config `custom_hr_owners`);
+- **the maker never decides** (`raised_by_you`, 403): the person who made a request, under any account, neither approves
+  nor rejects it, and never submits it on the Desk either (`hr_requests.maker_never_submits`, before submit, for a
+  request made here: its Activity Log line `hr-phone: request made <name>`; requests made on the Desk keep the Desk's
+  ways; installs, migrations, patches and the Administrator are not people deciding);
+- **no duplicate** (`duplicate`): another request of the same kind for the same employee, not cancelled, that shares a
+  day is refused at the make and again at the approve (an open-ended shift runs on);
+- **payroll done, fail closed** (`payroll_done`): nothing on days a submitted Salary Slip covers (a draft one does not
+  block), at the make, the approve and the cancel;
+- **never over newer data**: deciding and cancelling send the `modified` they showed (`changed`, `TimestampMismatchError`).
+  A late resend (past `decision_signature_seconds`) is judged against it; a make overwrites nothing and is answered once
+  by its request ID.
+- **Field workers** (a team on a site, or `custom_field_attendance_required`) get no Attendance Request (`field_managed`,
+  403): their days come from the site's marking. **Work From Home** only when every day is a day of an approved
+  work-from-home request (`wfh_not_approved`; Q4 of #383).
+
+Compensatory leave has no second-approver limit: the holidays worked cap it.
+
+The lists are Frappe's own, read as HR (`frappe.client.get_list`): a person's requests of each kind by `employee`; the
+ones waiting by `docstatus` 0.
+
+### `hr_request_make` (POST)
+
+Takes `employee`, `doctype` (`Compensatory Leave Request`, `Attendance Request` or `Shift Assignment`; else
+`kind_unknown`), `payload` (JSON), `reason`, `request_id`. The payload by kind:
+
+| Kind | Payload | Set on the document |
+|:--|:--|:--|
+| Compensatory Leave Request | `leave_type`, `work_from_date`, `work_end_date` (not after today), `half_day`, `half_day_date` within | the same, `reason` = HR's reason |
+| Attendance Request | `kind` (`On Duty` or `Work From Home`), `from_date`, `to_date` (not after today), `half_day`, `half_day_date` within | `reason` = `kind`, `explanation` = HR's reason, `include_holidays` 0 |
+| Shift Assignment | `shift_type`, `start_date`, optional `end_date` | the same, `status` Active |
+
+Every other field sent is left out. Answers `name`, `doctype`, `docstatus` (0), `modified`. Refusals: `kind_unknown`,
+`not_allowed`, `own_record`, `owner_record`, `not_found` (no such active employee), `leave_type_needed`,
+`shift_type_needed`, `dates_needed`, `dates_invalid`, `day_invalid`, `field_managed`, `wfh_not_approved`, `duplicate`,
+`payroll_done`, `reason_needed`, `reason_too_long`, `refused` (Frappe HR's own sentence), `hr_invalid` (a value that
+cannot be read).
+
+### `hr_request_decide` (POST)
+
+Takes `doctype`, `name`, `decision` (`approve` or `reject`), `modified` (as the list gave it), `reason`, `request_id`.
+Approve submits the draft as the caller; reject deletes it. Answers `name`, `doctype`, `decision`, `docstatus` (1 after
+an approve, none after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `raised_by_you`, `own_record`,
+`owner_record`, `not_found`, `not_pending` (not a draft any more), `decision_unknown`, `changed`, `duplicate`,
+`payroll_done`, `reason_needed`, `reason_too_long`, `refused`.
+
+### `hr_request_cancel` (POST)
+
+Takes `doctype`, `name`, `modified`, `reason`, `request_id`. A draft is withdrawn (deleted; Frappe's Delete permission
+decides), a submitted request cancelled (Frappe's Cancel: Frappe HR takes back the days or the attendance it gave).
+Answers `name`, `doctype`, `docstatus` (2, or none for a withdrawn draft), `already` (true when it was cancelled
+already). Refusals: `kind_unknown`, `not_allowed`, `own_record`, `owner_record`, `not_found`, `changed`,
+`payroll_done`, `reason_needed`, `reason_too_long`, `refused`.
+
 ## Face attendance
 
 Face attendance is always on (owner, 1 December 2026, after the legal opinion): there is no server-wide switch, and
@@ -2617,6 +2686,9 @@ names another document or field than the table says.
 | `onboarding.amendment.approve` | KYC Amendment | `modified` | `modified` (the Desk form sends it) |
 | `notifications.approvals.decide` | the named document | `modified` | `version` as the approvals list gives it |
 | `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
+| `custom_hr.hr_requests.make` | Employee | never stale | nothing: a make overwrites nothing; a repeat gets the first answer (request ID) |
+| `custom_hr.hr_requests.decide` | the named request | `modified` | `modified` (as the list gives it) |
+| `custom_hr.hr_requests.cancel` | the named request | `modified` | `modified` (as the list gives it) |
 
 No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face
 lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay.

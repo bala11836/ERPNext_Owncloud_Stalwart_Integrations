@@ -1263,6 +1263,30 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
+### HRMS-10 HR's requests for other people from the phone (Q6 on #383, 15 December 2026)
+
+- **What and why:** HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another
+  employee from the key phone, as a draft another HR person submits or deletes; HR withdraws or cancels one (calls
+  `hr_request_make`, `hr_request_decide`, `hr_request_cancel`). The maker of a request made on the phone never submits
+  it, on the Desk either. No change to ERPNext or HRMS: our calls run as the signed-in HR person, and one `doc_events`
+  hook of our app.
+- **Relies on:** the three doctypes being submittable, with no status workflow of their own (a draft is a request, a
+  submit its approval, a deleted draft its rejection, Frappe's Cancel takes it back); their fields: Compensatory Leave
+  Request `employee`, `leave_type`, `work_from_date`, `work_end_date`, `half_day`, `half_day_date`, `reason`;
+  Attendance Request `employee`, `company`, `from_date`, `to_date`, `half_day`, `half_day_date`, `include_holidays`,
+  `reason` (`On Duty` or `Work From Home`), `explanation`; Shift Assignment `employee`, `company`, `shift_type`,
+  `start_date`, `end_date`, `status` (`Active`); `owner` (who made it); HRMS's own checks at the save and the submit
+  (holidays worked and their attendance for compensatory leave, overlapping requests, the shift's limits), refused as
+  `ValidationError` or `PermissionError`; the Salary Slip's `employee`, `docstatus`, `start_date`, `end_date`; Frappe's
+  Activity Log (`reference_doctype`, `reference_name`, `subject`).
+- **How:** `custom_hr/hr_requests.py`, the calls in `custom_hr/api.py`; `maker_never_submits` on the three doctypes'
+  `before_submit` in `custom_hr/hooks.py` (only for a request with our Activity Log line `hr-phone: request made`).
+- **Upgrade:** **re-check** on test: as HR make each kind for someone on the phone; the maker cannot submit it on the
+  Desk (`raised_by_you`), another HR person can; a Desk-made request is submitted as before; a Shift Request's approval
+  still makes and submits its Shift Assignment. **Loud** if HRMS adds a status workflow to these doctypes, renames those
+  fields, or approves one without a submit.
+- **Tests:** `tests/test_custom_hr_hr_requests.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**

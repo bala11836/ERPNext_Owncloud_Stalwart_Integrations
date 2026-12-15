@@ -4,6 +4,27 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### HR's requests for other people: compensatory leave, attendance requests and shifts on the phone (Q6 on #383, 15 December 2026)
+
+- **Decision (Q6 on #383; the owner's agent agreed it as its own pull request after #383):** HR makes a Compensatory
+  Leave Request, an Attendance Request (on duty, or work from home) or a Shift Assignment for another employee on the
+  key phone, as a draft; another HR person approves it (Frappe's Submit) or rejects it (the draft deleted); HR
+  withdraws a draft or cancels a submitted one. New calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`.
+- **The rules of HR's work for others (the MD's answers on #383) hold on every call:** a signed decision on the key
+  phone with a reason, one request ID, the `modified` check, and the phone's own resend for 24 hours; never one's own
+  record under any account (both ways) and never an owner's; the maker never approves or rejects their own request
+  (`raised_by_you`), and a request made on the phone is never submitted by its maker on the Desk either (Desk-made
+  requests keep the Desk's ways); no duplicate (the same employee, kind and days, not cancelled: `duplicate`, at the
+  make and again at the approve); nothing on days a submitted salary slip covers (`payroll_done`; a draft slip does not
+  block); no Attendance Request for a field worker (`field_managed`); Work From Home only on days of an approved
+  work-from-home request (`wfh_not_approved`, as Q4). ERPNext's permissions and Frappe HR's own rules decide every save.
+- **Compensatory leave has no second-approver limit:** the holidays worked cap it (Frappe HR checks them at the save).
+- **Why:** the MD's rule of 13 December 2026, everything in the app; HR does these for people without a phone or away.
+- **Where:** `erpnext_drive_integrations/custom_hr/hr_requests.py`, `custom_hr/api.py`, `custom_hr/hooks.py`
+  (`maker_never_submits`), `custom_hr/API.md` "HR's requests for other people", `docs/upstream-customizations.md`
+  HRMS-10, the app's `HrRequests.kt` and `HrRequestsScreen.kt`; the workflow in [the phone app guide](guides/phone-app.md);
+  tests `tests/test_custom_hr_hr_requests.py`.
+
 ### Thin clients: touchpads behave as on Windows, tap and scroll direction in the signed settings (P247, 14 December 2026)
 
 - **Decision:** P247 (owner, 14 December 2026: yes). Every thin client's touchpad clicks on a tap, scrolls the

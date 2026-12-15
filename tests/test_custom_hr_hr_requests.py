@@ -1,0 +1,495 @@
+"""HR's requests for other people from the key phone (Q6 on #383; custom_hr/hr_requests.py).
+
+The rules without Frappe: the fields of a Compensatory Leave Request, an Attendance Request and a Shift Assignment, the
+reason, what cancelling does, when two requests share a day. Then the calls' shape (each write a signed decision
+guarded first, POST, once per request ID, the hooks, the contract) and the calls as they run over a small fake Frappe,
+one test per rule: HR only, never one's own record (under any account) nor an owner's, the maker never decides, no
+duplicate, payroll done, field workers, work from home only on approved days, the `modified` check. The live part
+(Frappe HR's own permissions and rules) runs on the test site.
+"""
+import ast
+import importlib.util
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
+sys.path.insert(0, str(ROOT))
+
+sys.modules.setdefault('frappe', types.ModuleType('frappe'))
+_spec = importlib.util.spec_from_file_location('hr_requests_rules', HR / 'hr_requests.py')
+r = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(r)
+
+COMP, ATT, SHIFT = r.COMP_OFF, r.ATTENDANCE_REQUEST, r.SHIFT
+TODAY = '2026-12-14'
+
+
+def code(fn, *args):
+    try:
+        fn(*args)
+    except r.Invalid as error:
+        return error.code
+    raise AssertionError('not refused')
+
+
+class Fields(unittest.TestCase):
+    def test_comp_off_takes_the_kind_the_worked_days_and_a_half_day_within(self):
+        got = r.fields_of(COMP, dict(leave_type=' Comp Off ', work_from_date='2026-12-06', work_end_date='2026-12-07',
+                                     employee='X', docstatus=1), TODAY)
+        self.assertEqual(got, dict(leave_type='Comp Off', work_from_date='2026-12-06', work_end_date='2026-12-07',
+                                   half_day=0))
+        one = dict(leave_type='Comp Off', work_from_date='2026-12-06', work_end_date='2026-12-06', half_day=1)
+        self.assertEqual(r.fields_of(COMP, one, TODAY)['half_day_date'], '2026-12-06')
+        self.assertEqual(code(r.fields_of, COMP, dict(one, leave_type=''), TODAY), 'leave_type_needed')
+        self.assertEqual(code(r.fields_of, COMP, dict(one, work_end_date='2026-12-15'), TODAY), 'day_invalid')
+        self.assertEqual(code(r.fields_of, COMP, dict(one, work_end_date='2026-12-05'), TODAY), 'dates_invalid')
+        self.assertEqual(code(r.fields_of, COMP, dict(one, work_end_date='2026-12-08'), TODAY), 'dates_invalid')
+        self.assertEqual(code(r.fields_of, COMP, dict(one, work_from_date=None), TODAY), 'dates_needed')
+
+    def test_an_attendance_request_is_on_duty_or_work_from_home_never_in_the_future(self):
+        sent = dict(kind='On Duty', from_date='2026-12-10', to_date='2026-12-11', include_holidays=1, shift='Night')
+        self.assertEqual(r.fields_of(ATT, sent, TODAY), dict(reason='On Duty', from_date='2026-12-10',
+                                                              to_date='2026-12-11', include_holidays=0, half_day=0))
+        self.assertEqual(r.fields_of(ATT, dict(sent, kind='Work From Home'), TODAY)['reason'], 'Work From Home')
+        self.assertEqual(code(r.fields_of, ATT, dict(sent, kind='Holiday'), TODAY), 'kind_unknown')
+        self.assertEqual(code(r.fields_of, ATT, dict(sent, to_date='2026-12-15'), TODAY), 'day_invalid')
+        self.assertEqual(code(r.fields_of, ATT, dict(sent, half_day=1), TODAY), 'dates_invalid')
+
+    def test_a_shift_takes_its_type_a_start_and_an_optional_end(self):
+        got = r.fields_of(SHIFT, dict(shift_type='Night', start_date='2027-01-01'), TODAY)
+        self.assertEqual(got, dict(shift_type='Night', start_date='2027-01-01', end_date=None, status='Active'))
+        self.assertEqual(code(r.fields_of, SHIFT, dict(start_date='2027-01-01'), TODAY), 'shift_type_needed')
+        self.assertEqual(code(r.fields_of, SHIFT, dict(shift_type='Night', start_date='2027-01-02',
+                                                       end_date='2027-01-01'), TODAY), 'dates_invalid')
+        self.assertEqual(code(r.fields_of, SHIFT, dict(shift_type=5, start_date='2027-01-01'), TODAY), 'hr_invalid')
+
+    def test_another_kind_or_no_dict_is_refused(self):
+        self.assertEqual(code(r.fields_of, 'Salary Slip', {}, TODAY), 'kind_unknown')
+        self.assertEqual(code(r.fields_of, COMP, ['x'], TODAY), 'hr_invalid')
+        self.assertEqual(code(r.fields_of, ATT, dict(kind='On Duty', from_date='12/10/2026', to_date='2026-12-11'),
+                              TODAY), 'hr_invalid')
+
+
+class Rules(unittest.TestCase):
+    def test_the_reason_is_five_to_a_thousand_characters(self):
+        self.assertEqual(r.reason_of('  worked Sunday  '), 'worked Sunday')
+        self.assertEqual(code(r.reason_of, 'abc'), 'reason_needed')
+        self.assertEqual(code(r.reason_of, None), 'reason_needed')
+        self.assertEqual(code(r.reason_of, 'x' * 1001), 'reason_too_long')
+        self.assertEqual(code(r.reason_of, 12345), 'hr_invalid')
+
+    def test_what_cancelling_does(self):
+        self.assertEqual([r.step(s) for s in (0, 1, 2)], ['withdraw', 'cancel', 'already'])
+
+    def test_two_spans_overlap_when_they_share_a_day_and_an_open_shift_runs_on(self):
+        self.assertTrue(r.overlaps(('2026-12-01', '2026-12-05'), ('2026-12-05', '2026-12-09')))
+        self.assertFalse(r.overlaps(('2026-12-01', '2026-12-04'), ('2026-12-05', '2026-12-09')))
+        self.assertEqual(r.span(SHIFT, {'start_date': '2027-01-01', 'end_date': None}), ('2027-01-01', r.OPEN_END))
+        self.assertEqual(r.span(ATT, {'from_date': '2026-12-01', 'to_date': None}), ('2026-12-01', '2026-12-01'))
+
+
+class Shape(unittest.TestCase):
+    WRITES = ('make', 'decide', 'cancel')
+    CALLS = ('hr_request_make', 'hr_request_decide', 'hr_request_cancel')
+
+    def test_every_write_is_a_signed_decision_guarded_first(self):
+        tree = ast.parse((HR / 'hr_requests.py').read_text(encoding='utf-8'))
+        found = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        for name in self.WRITES:
+            body = [ast.unparse(s) for s in found[name].body]
+            self.assertIn("presence.guard('approve')", body[:4], name)
+            self.assertTrue(body[2].startswith('presence.decides('), name)
+            self.assertLess(body.index("presence.guard('approve')"),
+                            next(i for i, s in enumerate(body) if 'require_hr' in s), name)
+
+    def test_no_business_document_skips_permissions(self):
+        source = (HR / 'hr_requests.py').read_text(encoding='utf-8')
+        self.assertEqual(source.count('ignore_permissions=True'), 1)  # only the Activity Log line
+        self.assertIn("'doctype': 'Activity Log'", source)
+
+    def test_writes_with_post_once_per_request_id(self):
+        source = (HR / 'api.py').read_text(encoding='utf-8')
+        for name in self.CALLS:
+            self.assertIn(f"@frappe.whitelist(methods=['POST'])\ndef {name}(", source)
+            self.assertIn(f"request_log.once('{name}', request_id,", source)
+
+    def test_the_desk_hooks_are_registered(self):
+        hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
+        for doctype in (COMP, ATT, SHIFT):
+            line = next(line for line in hooks.splitlines() if line.strip().startswith(f'"{doctype}":'))
+            self.assertIn('"before_submit": "erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits"',
+                          line, doctype)
+
+    def test_the_fingerprint_is_renewed(self):
+        spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
+        contract = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(contract)
+        self.assertEqual(contract.compute(), contract.FINGERPRINT)
+
+
+# ---------- the real calls over a small fake Frappe ----------
+
+class Refused(Exception):
+    http_status_code = 417
+
+
+class Denied(Refused):
+    http_status_code = 403
+
+
+class Changed(Refused):
+    pass
+
+
+class Locked(Refused):
+    pass
+
+
+class Missing(Refused):
+    http_status_code = 404
+
+
+def _match(row, filters):
+    for key, want in filters.items():
+        have = row.get(key)
+        if isinstance(want, list):
+            op, value = want
+            if op == 'like':
+                if not str(have or '').startswith(value.rstrip('%')):
+                    return False
+                continue
+            ok = {'<': lambda: have is not None and have < value, '<=': lambda: have is not None and str(have) <= value,
+                  '>=': lambda: have is not None and str(have) >= value}[op]()
+            if not ok:
+                return False
+        elif have != want:
+            return False
+    return True
+
+
+class Site:
+    """One fake site's documents and the Frappe calls hr_requests makes on them."""
+
+    def __init__(self, test):
+        self.docs, self.logs, self.count, self.locks = {}, [], 0, []
+        self.refuse = None  # a Frappe HR rule refusing the save
+        frappe = types.ModuleType('frappe')
+        frappe.ValidationError, frappe.PermissionError, frappe.TimestampMismatchError = Refused, Denied, Changed
+        frappe.DocumentLockedError, frappe.DoesNotExistError = Locked, Missing
+        frappe.local = types.SimpleNamespace(response={})
+        frappe.parse_json = json.loads
+        frappe.clear_messages = lambda: None
+        frappe.utils = types.SimpleNamespace(nowdate=lambda: TODAY)
+        frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists)
+        frappe.conf = {'custom_hr_owners': [{'user': 'owner@x'}]}
+        frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None: [
+            row.get(pluck) if pluck else {f: row.get(f) for f in fields} for row in self.rows(doctype)
+            if _match(row, filters or {})]
+        frappe.flags = types.SimpleNamespace(get=lambda key: test.flags.get(key))
+        frappe.session = types.SimpleNamespace(user='hr@x')
+        frappe.get_doc = self.get_doc
+        self.frappe = frappe
+
+    def put(self, **values):
+        values.setdefault('docstatus', 0)
+        values.setdefault('modified', '2026-12-10 10:00:00')
+        self.docs[(values['doctype'], values['name'])] = dict(values)
+
+    def rows(self, doctype):
+        return [d for (t, _), d in self.docs.items() if t == doctype]
+
+    def find(self, doctype, which):
+        if isinstance(which, dict):
+            return next((row for row in self.rows(doctype) if _match(row, which)), None)
+        return self.docs.get((doctype, which))
+
+    def exists(self, doctype, which=None):
+        row = self.find(doctype, which)
+        return row and row['name']
+
+    def get_value(self, doctype, which, fields='name', as_dict=False):
+        row = self.find(doctype, which)
+        if not row:
+            return None
+        return {f: row.get(f) for f in fields} if isinstance(fields, list) else row.get(fields)
+
+    def get_doc(self, first, name=None, for_update=False):
+        if isinstance(first, dict):
+            return self.new(first)
+        row = self.docs.get((first, name))
+        if not row:
+            raise Missing(name)
+        return self.new(dict(row))
+
+    def new(self, values):
+        site = self
+
+        class Doc(dict):
+            def __getattr__(self, key):
+                return self.get(key)
+
+            def __setattr__(self, key, value):
+                self[key] = value
+
+            def check_permission(self, ptype):
+                pass
+
+            def insert(self, ignore_permissions=False):
+                if self.doctype == 'Activity Log':
+                    site.logs.append(dict(self))
+                    site.put(name=f'LOG-{len(site.logs)}', **dict(self))
+                    return
+                if site.refuse:
+                    raise Refused(site.refuse)
+                site.count += 1
+                self.name = f'NEW-{site.count}'
+                self.docstatus, self.modified = 0, '2026-12-14 09:00:00'
+                self.owner = site.frappe.session.user
+                site.docs[(self.doctype, self.name)] = dict(self)
+
+            def stored(self, **values):
+                if site.refuse:
+                    raise Refused(site.refuse)
+                self.update(values, modified='2026-12-14 09:30:00')
+                site.docs[(self.doctype, self.name)] = dict(self)
+
+            def submit(self):
+                self.stored(docstatus=1)
+
+            def cancel(self):
+                self.stored(docstatus=2)
+
+            def delete(self):
+                site.docs.pop((self.doctype, self.name))
+
+            def reload(self):
+                dict.update(self, site.docs[(self.doctype, self.name)])
+
+        return Doc(values)
+
+
+class Calls(unittest.TestCase):
+    """make, decide and cancel as they run; hr@x and hr2@x are HR, worker@x is EMP-1."""
+
+    COMP_JSON = json.dumps(dict(leave_type='Comp Off', work_from_date='2026-12-06', work_end_date='2026-12-06'))
+    ATT_JSON = json.dumps(dict(kind='On Duty', from_date='2026-12-10', to_date='2026-12-11'))
+    SHIFT_JSON = json.dumps(dict(shift_type='Night', start_date='2027-01-01'))
+
+    def setUp(self):
+        self.flags = {}
+        self.site = site = Site(self)
+        site.put(doctype='Employee', name='EMP-1', company='Co', status='Active', user_id='worker@x')
+        site.put(doctype='Employee', name='EMP-HR', company='Co', status='Active', user_id='hr@x')
+        site.put(doctype='Employee', name='EMP-HR-MAIL', company='Co', status='Active', personal_email='hr@x')
+        site.put(doctype='Employee', name='EMP-HR-PHONE', company='Co', status='Active', cell_number='9000000009')
+        site.put(doctype='Employee', name='EMP-HR2', company='Co', status='Active', user_id='hr2@x')
+        site.put(doctype='Employee', name='EMP-HR-ALT', company='Co', status='Active', user_id='hr-alt@x',
+                 personal_email='hr@x')
+        site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x')
+        self.me = ['hr@x']
+        self.decided, self.wfh = [], set()
+
+        def stop(message, code='refused', exc=None):
+            site.frappe.local.response['code'] = code
+            raise (exc or Refused)(message)
+
+        def same_human(user, employee):
+            row = site.find('Employee', employee) or {}
+            return (row.get('user_id') == user or user in (row.get('personal_email'),)
+                    or (user == 'hr@x' and row.get('cell_number') == '9000000009'))
+
+        def lock_employee(employee):
+            site.locks.append(employee)
+
+        presence = types.SimpleNamespace(
+            guard=lambda action: self.decided.append(action),
+            decides=lambda doctype, name, field=None, protective=False: self.decided.append((doctype, name, protective)),
+            same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current))
+        modules = {
+            'frappe': site.frappe,
+            'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
+            'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
+                presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lock_employee),
+                work_from_home=types.SimpleNamespace(
+                    same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None)),
+            'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
+                is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr-alt@x'), require_user=lambda: self.me[0],
+                OWNERS_KEY='custom_hr_owners'),
+        }
+        patch = mock.patch.dict(sys.modules, modules)
+        patch.start()
+        self.addCleanup(patch.stop)
+        spec = importlib.util.spec_from_file_location('hr_requests_site', HR / 'hr_requests.py')
+        self.r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.r)
+
+    def as_user(self, user):
+        self.me[0] = user
+        self.site.frappe.session.user = user
+
+    def refused(self, fn, *args):
+        self.site.frappe.local.response = {}
+        with self.assertRaises(Refused):
+            fn(*args)
+        return self.site.frappe.local.response.get('code')
+
+    def made(self, doctype=COMP, payload=None, employee='EMP-1'):
+        return self.r.make(employee, doctype, payload or {COMP: self.COMP_JSON, ATT: self.ATT_JSON, SHIFT: self.SHIFT_JSON}[doctype],
+                           'Asked at the office')
+
+    # -- making --
+
+    def test_each_kind_is_made_as_a_draft_for_the_other_employee_and_logged(self):
+        for doctype in (COMP, ATT, SHIFT):
+            got = self.made(doctype)
+            doc = self.site.docs[(doctype, got['name'])]
+            self.assertEqual((doc['employee'], doc['company'], doc['docstatus'], doc['owner']), ('EMP-1', 'Co', 0, 'hr@x'))
+            self.assertEqual(self.site.logs[-1]['subject'], f'hr-phone: request made {got["name"]}')
+            self.assertIn('Asked at the office', self.site.logs[-1]['content'])
+        self.assertEqual(self.site.docs[(COMP, 'NEW-1')]['reason'], 'Asked at the office')
+        self.assertEqual(self.site.docs[(ATT, 'NEW-2')]['explanation'], 'Asked at the office')
+        self.assertEqual(self.decided[:2], [('Employee', 'EMP-1', True), 'approve'])
+        self.assertIn('EMP-1', self.site.locks)
+
+    def test_only_hr_makes_decides_or_cancels(self):
+        self.as_user('worker2@x')
+        self.assertEqual(self.refused(self.made), 'not_allowed')
+        self.site.put(doctype=COMP, name='C-1', employee='EMP-1', work_from_date='2026-12-06', owner='hr2@x')
+        self.assertEqual(self.refused(self.r.decide, COMP, 'C-1', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'not_allowed')
+        self.assertEqual(self.refused(self.r.cancel, COMP, 'C-1', '2026-12-10 10:00:00', 'Not needed'), 'not_allowed')
+
+    def test_another_kind_is_refused(self):
+        self.assertEqual(self.refused(self.r.make, 'EMP-1', 'Salary Slip', '{}', 'Asked at the office'), 'kind_unknown')
+        self.assertEqual(self.refused(self.r.cancel, 'Salary Slip', 'SS-1', 'x', 'Not needed'), 'kind_unknown')
+
+    def test_own_record_under_any_account_is_refused_both_ways(self):
+        self.site.put(doctype=SHIFT, name='S-OWN', employee='EMP-HR', start_date='2027-01-01', owner='hr2@x')
+        for employee in ('EMP-HR', 'EMP-HR-MAIL', 'EMP-HR-PHONE'):
+            self.assertEqual(self.refused(self.made, COMP, None, employee), 'own_record', employee)
+        self.assertEqual(self.refused(self.r.decide, SHIFT, 'S-OWN', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'own_record')
+        self.assertEqual(self.refused(self.r.cancel, SHIFT, 'S-OWN', '2026-12-10 10:00:00', 'Not needed'), 'own_record')
+
+    def test_the_owners_record_is_refused_for_every_write(self):
+        self.assertEqual(self.refused(self.made, SHIFT, None, 'EMP-OWN'), 'owner_record')
+        self.site.put(doctype=SHIFT, name='S-O', employee='EMP-OWN', start_date='2027-01-01', owner='hr2@x')
+        self.assertEqual(self.refused(self.r.decide, SHIFT, 'S-O', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'owner_record')
+        self.assertEqual(self.refused(self.r.cancel, SHIFT, 'S-O', '2026-12-10 10:00:00', 'Not needed'), 'owner_record')
+
+    def test_no_duplicate_same_employee_and_days(self):
+        self.made(COMP)
+        self.assertEqual(self.refused(self.made, COMP), 'duplicate')
+        self.made(ATT)
+        self.assertEqual(self.refused(self.made, ATT, json.dumps(dict(kind='On Duty', from_date='2026-12-11',
+                                                                      to_date='2026-12-12'))), 'duplicate')
+        self.made(SHIFT)  # open-ended: a later shift shares its days
+        self.assertEqual(self.refused(self.made, SHIFT, json.dumps(dict(shift_type='Day', start_date='2027-03-01'))),
+                         'duplicate')
+        # Another employee, other days, or a cancelled one do not count.
+        self.site.put(doctype='Employee', name='EMP-2', company='Co', status='Active', user_id='worker2@x')
+        self.assertTrue(self.made(COMP, None, 'EMP-2')['name'])
+        self.site.docs[(COMP, 'NEW-1')]['docstatus'] = 2
+        self.assertTrue(self.made(COMP)['name'])
+
+    def test_payroll_done_is_refused_for_every_write_on_those_days(self):
+        self.site.put(doctype=ATT, name='A-1', employee='EMP-1', from_date='2026-12-02', to_date='2026-12-02', owner='hr2@x')
+        self.site.put(doctype=ATT, name='A-2', employee='EMP-1', from_date='2026-12-03', to_date='2026-12-03', owner='hr2@x', docstatus=1)
+        self.site.put(doctype='Salary Slip', name='SS-0', employee='EMP-1', docstatus=0, start_date='2026-12-01', end_date='2026-12-31')
+        self.assertTrue(self.made(ATT)['name'])  # a draft slip does not block
+        self.site.docs.pop((ATT, 'NEW-1'))
+        self.site.put(doctype='Salary Slip', name='SS-1', employee='EMP-1', docstatus=1, start_date='2026-12-01', end_date='2026-12-31')
+        self.assertEqual(self.refused(self.made, ATT), 'payroll_done')
+        self.assertEqual(self.refused(self.r.decide, ATT, 'A-1', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'payroll_done')
+        self.assertEqual(self.refused(self.r.cancel, ATT, 'A-2', '2026-12-10 10:00:00', 'Not needed'), 'payroll_done')
+        self.assertTrue(self.made(SHIFT)['name'])  # a shift from next year is not paid
+
+    def test_a_field_worker_gets_no_attendance_request(self):
+        self.site.put(doctype='Field Worker Assignment', name='FWA-1', employee='EMP-1')
+        self.assertEqual(self.refused(self.made, ATT), 'field_managed')
+        self.assertTrue(self.made(SHIFT)['name'])
+
+    def test_work_from_home_only_on_approved_work_from_home_days(self):
+        wfh = json.dumps(dict(kind='Work From Home', from_date='2026-12-10', to_date='2026-12-11'))
+        self.wfh.add(('EMP-1', '2026-12-10'))
+        self.assertEqual(self.refused(self.made, ATT, wfh), 'wfh_not_approved')
+        self.wfh.add(('EMP-1', '2026-12-11'))
+        self.assertEqual(self.site.docs[(ATT, self.made(ATT, wfh)['name'])]['reason'], 'Work From Home')
+
+    def test_frappe_hrs_refusal_comes_with_its_code_and_sentence(self):
+        self.site.refuse = 'No holiday on these days'
+        self.assertEqual(self.refused(self.made, COMP), 'refused')
+        self.assertEqual(self.site.logs, [])
+
+    # -- deciding --
+
+    def test_the_maker_never_decides_under_any_account(self):
+        name = self.made(COMP)['name']
+        for user in ('hr@x', 'hr-alt@x'):  # hr-alt@x's employee record carries hr@x's mail
+            self.as_user(user)
+            for decision in ('approve', 'reject'):
+                self.assertEqual(self.refused(self.r.decide, COMP, name, decision, '2026-12-14 09:00:00', 'Checked it'),
+                                 'raised_by_you', (user, decision))
+        self.assertEqual(self.site.docs[(COMP, name)]['docstatus'], 0)
+
+    def test_another_hr_person_approves_once_with_the_modified_they_saw(self):
+        name = self.made(SHIFT)['name']
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.decide, SHIFT, name, 'approve', '2026-12-13 09:00:00', 'Checked it'), 'changed')
+        self.assertEqual(self.refused(self.r.decide, SHIFT, name, 'maybe', '2026-12-14 09:00:00', 'Checked it'), 'decision_unknown')
+        got = self.r.decide(SHIFT, name, 'approve', '2026-12-14 09:00:00', 'Checked it')
+        self.assertEqual((got['decision'], got['docstatus']), ('approve', 1))
+        self.assertEqual(self.site.logs[-1]['subject'], f'hr-phone: request approved {name}')
+        self.assertIn((SHIFT, name, False), self.decided)
+        self.assertEqual(self.refused(self.r.decide, SHIFT, name, 'approve', got['modified'], 'Checked it'), 'not_pending')
+
+    def test_approving_checks_for_a_duplicate_again(self):
+        self.site.put(doctype=ATT, name='A-1', employee='EMP-1', from_date='2026-12-10', to_date='2026-12-10', owner='worker@x')
+        self.site.put(doctype=ATT, name='A-2', employee='EMP-1', from_date='2026-12-10', to_date='2026-12-11', owner='worker@x', docstatus=1)
+        self.assertEqual(self.refused(self.r.decide, ATT, 'A-1', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'duplicate')
+
+    def test_a_rejected_request_is_deleted_and_logged(self):
+        name = self.made(ATT)['name']
+        self.as_user('hr2@x')
+        got = self.r.decide(ATT, name, 'reject', '2026-12-14 09:00:00', 'Not on duty that day')
+        self.assertEqual(got['decision'], 'reject')
+        self.assertNotIn((ATT, name), self.site.docs)
+        self.assertIn('Not on duty that day', self.site.logs[-1]['content'])
+
+    # -- cancelling --
+
+    def test_a_draft_is_withdrawn_and_a_submitted_one_cancelled_once(self):
+        name = self.made(COMP)['name']
+        self.assertEqual(self.refused(self.r.cancel, COMP, name, 'old', 'Not needed'), 'changed')
+        got = self.r.cancel(COMP, name, '2026-12-14 09:00:00', 'Not needed')
+        self.assertEqual((got['already'], got['docstatus']), (False, None))
+        self.assertNotIn((COMP, name), self.site.docs)
+        self.site.put(doctype=SHIFT, name='S-1', employee='EMP-1', start_date='2027-01-01', owner='hr2@x', docstatus=1)
+        got = self.r.cancel(SHIFT, 'S-1', '2026-12-10 10:00:00', 'Shift not needed')
+        self.assertEqual((got['already'], got['docstatus']), (False, 2))
+        self.assertTrue(self.r.cancel(SHIFT, 'S-1', 'any', 'Shift not needed')['already'])
+        self.assertEqual(self.refused(self.r.cancel, SHIFT, 'S-9', 'any', 'Shift not needed'), 'not_found')
+
+    # -- the Desk --
+
+    def test_a_request_made_here_is_never_submitted_by_its_maker_on_the_desk(self):
+        name = self.made(COMP)['name']
+        doc = self.site.get_doc(COMP, name)
+        self.assertEqual(self.refused(self.r.maker_never_submits, doc), 'raised_by_you')
+        self.as_user('hr-alt@x')
+        self.assertEqual(self.refused(self.r.maker_never_submits, doc), 'raised_by_you')
+        self.as_user('hr2@x')
+        self.r.maker_never_submits(doc)  # another HR person
+        # A request made on the Desk keeps the Desk's ways; setup work is not a person deciding.
+        self.as_user('hr@x')
+        self.site.put(doctype=COMP, name='C-DESK', employee='EMP-1', owner='hr@x')
+        self.r.maker_never_submits(self.site.get_doc(COMP, 'C-DESK'))
+        self.flags['in_patch'] = True
+        self.r.maker_never_submits(doc)
+
+
+if __name__ == '__main__':
+    unittest.main()

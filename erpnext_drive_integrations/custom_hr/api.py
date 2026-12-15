@@ -993,3 +993,43 @@ def presence_incident_decide(name, decision, reason, version=None, request_id=No
     return request_log.once('presence_incident_decide', request_id,
                             lambda: presence.decide_incident(name, decision, reason, version), name,
                             content=dict(name=name, decision=decision, reason=reason, version=version))
+
+
+# ---------- HR's requests for other people from the key phone (Q6 on #383; custom_hr/hr_requests.py) ----------
+# Every write: HR only, never one's own or an owner's record, a signed decision, a reason, once per `request_id`.
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
+    """HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another employee, as a
+    draft another HR person decides. Refusals: kind_unknown, not_allowed, own_record, owner_record, not_found,
+    leave_type_needed, shift_type_needed, dates_needed, dates_invalid, day_invalid, field_managed, wfh_not_approved,
+    duplicate, payroll_done, reason_needed, reason_too_long, refused (Frappe HR's own sentence), the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_make', request_id,
+                            lambda: hr_requests.make(employee, doctype, payload, reason),
+                            lambda answer: answer.get('name'), reference_doctype=doctype,
+                            content=dict(employee=employee, doctype=doctype, payload=payload, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_decide(doctype, name, decision, modified=None, reason=None, request_id=None):
+    """Another HR person approves (submits) or rejects (deletes the draft) a waiting request. Refusals: kind_unknown,
+    not_allowed, raised_by_you, own_record, owner_record, not_found, not_pending, decision_unknown, changed, duplicate,
+    payroll_done, reason_needed, reason_too_long, refused, the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_decide', request_id,
+                            lambda: hr_requests.decide(doctype, name, decision, modified, reason),
+                            name, reference_doctype=doctype,
+                            content=dict(doctype=doctype, name=name, decision=decision, modified=modified, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_cancel(doctype, name, modified=None, reason=None, request_id=None):
+    """HR withdraws a draft request (deleted) or cancels a submitted one (Frappe's Cancel permission decides); answers
+    `already` true when it was cancelled already. Refusals: kind_unknown, not_allowed, own_record, owner_record,
+    not_found, changed, payroll_done, reason_needed, reason_too_long, refused, the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_cancel', request_id,
+                            lambda: hr_requests.cancel(doctype, name, modified, reason),
+                            name, reference_doctype=doctype,
+                            content=dict(doctype=doctype, name=name, modified=modified, reason=reason))

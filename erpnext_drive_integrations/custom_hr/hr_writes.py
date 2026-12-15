@@ -748,6 +748,7 @@ FROM_ASSIGNMENT = Invalid('This allocation came from a leave policy assignment. 
                           'one.', 'not_allowed')
 FORGED = Invalid('These leave days do not match their leave allocation (employee, kind of leave or dates). Open the '
                  'allocation again and retry.', 'not_allowed')
+CHANGED_IT = Invalid('You changed this draft, so another HR manager approves it.', 'raised_by_you')
 OWNER_CHANGED = Invalid('Who made this draft cannot be changed.', 'not_allowed')
 ASSIGNMENT_DRAFT = Invalid('Only the HR person who made this assignment changes its policy, employee or dates. Submit it '
                            'as it is, or ask them.', 'not_allowed')
@@ -781,16 +782,25 @@ def makers(doc):
     """Everyone who had a hand in a draft (Q6 review on #383: Frappe 16 lets an update rewrite `owner`, and no Version
     records it): its `owner`, and the stored `owner` and `modified_by`; every user with a Version row on it, whatever
     field they changed; and the user on our own server-written Activity Log line for an allocation made on the phone."""
+    made, changed = _hands(doc)
+    return made | changed
+
+
+def _hands(doc):
+    """`makers` in two parts: who made the draft (its owner, the stored owner, our Activity Log line's user) and who
+    changed it (the stored `modified_by`, every Version row's user)."""
     doctype, name = doc.get('doctype') or ALLOCATION, doc.get('name')
-    found = {doc.get('owner')}
+    made, changed = {doc.get('owner')}, set()
     if name:
         stored = frappe.db.get_value(doctype, name, ['owner', 'modified_by'], as_dict=True) or {}
-        found |= {stored.get('owner'), stored.get('modified_by')}
-        found |= set(frappe.get_all('Version', filters={'ref_doctype': doctype, 'docname': name}, pluck='owner'))
-        found |= {row.get('user') for row in frappe.get_all(
+        made.add(stored.get('owner'))
+        changed.add(stored.get('modified_by'))
+        changed |= set(frappe.get_all('Version', filters={'ref_doctype': doctype, 'docname': name}, pluck='owner'))
+        made |= {row.get('user') for row in frappe.get_all(
             'Activity Log', filters={'reference_doctype': doctype, 'reference_name': name}, fields=['user', 'subject'])
             if str(row.get('subject') or '').startswith(f'{ACTIVITY}: leave given')}
-    return {user for user in found if user and user not in ('Administrator', 'Guest')}
+    keep = lambda users: {user for user in users if user and user not in ('Administrator', 'Guest')}  # noqa: E731
+    return keep(made), keep(changed)
 
 
 def is_maker(doc, user):
@@ -816,8 +826,11 @@ def _same_person(owner, user):
 def second_approver(doc, user, maker=MAKER_APPROVES):
     """An allocation's (or a Leave Policy Assignment's) second approver: an HR Manager who is not its maker
     (`raised_by_you`) and not the employee it gives days to, nor the owner's (`own_record`, `owner_record`)."""
-    if is_maker(doc, user):
+    made, changed = _hands(doc)
+    if user and any(_same_person(one, user) for one in made):
         stop(maker, frappe.PermissionError)
+    if user and any(_same_person(one, user) for one in changed):
+        stop(CHANGED_IT, frappe.PermissionError)  # changed it only: in its own words, the same code
     if HR_MANAGER not in frappe.get_roles(user):
         stop(Invalid('Only an HR manager approves leave days.', 'not_allowed'), frappe.PermissionError)
     not_own(doc.get('employee'), user)
@@ -890,9 +903,9 @@ def assignment_draft(doc, method=None):
 
 
 def _owner_kept(before, doc):
-    """While the rule is on, a draft's `owner` is never changed (Frappe 16's update writes it, unrecorded); setup work
-    and the Administrator exempt."""
-    if (before and before.get('docstatus') == 0 and rule_limit() and not _setup_work()
+    """A draft's `owner` is never changed (Frappe 16's update writes it, unrecorded), also while the setting is 0, so
+    the rule cannot be sidestepped before it is turned on; setup work and the Administrator exempt."""
+    if (before and before.get('docstatus') == 0 and not _setup_work()
             and str(before.get('owner') or '') != str(doc.get('owner') or '')):
         stop(OWNER_CHANGED, frappe.PermissionError)
 

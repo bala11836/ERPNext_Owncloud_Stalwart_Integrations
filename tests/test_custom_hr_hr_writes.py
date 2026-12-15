@@ -1513,25 +1513,43 @@ class Calls(unittest.TestCase):
             self.site.frappe.session.user = 'Administrator'  # setup work: as Frappe allows
             hook(doc)
             self.as_user('hr@x', 'HR Manager')
+        # Also while the setting is 0: the rule cannot be sidestepped before someone turns it on.
+        self.settings['leave_allocation_second_approver_days'] = 0
+        for hook, before in ((self.w.keep_second_mark, dict(self.allocation('LAL-O0', 5))),
+                             (self.w.assignment_draft, dict(self.assignment('LPA-O0')))):
+            doc = self.site.new(dict(before, owner='boss@x'))
+            doc.get_doc_before_save = lambda before=before: before
+            self.assertEqual(self.refused(hook, doc), 'not_allowed', hook.__name__)
+            same = self.site.new(dict(before, description='A note'))  # any other change: as Frappe allows
+            same.get_doc_before_save = lambda before=before: before
+            hook(same)
 
     def test_q5_anyone_who_had_a_hand_in_the_draft_cannot_approve_it(self):
         # Q6 review on #383: every user with a Version row, the stored modified_by, and our Activity Log's maker.
         name, modified = self.held()  # made by hr@x on the phone: our "leave given" line names hr@x
         self.as_user('hrm@x', 'HR Manager')
         self.site.put(doctype='Version', name='VER-1', ref_doctype='Leave Allocation', docname=name, owner='hrm@x')
-        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
+        self.site.frappe.local.response = {}
+        with self.assertRaises(Refused) as refused:  # changed it only: in its own words, the same code
+            self.w.allocation_decide(name, 'approve', modified, 'Checked it')
+        self.assertEqual((str(refused.exception), self.site.frappe.local.response['code']),
+                         ('You changed this draft, so another HR manager approves it.', 'raised_by_you'))
         del self.site.docs[('Version', 'VER-1')]
         self.site.docs[('Leave Allocation', name)]['modified_by'] = 'hrm@x'  # saved it last (a description, say)
         self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
-        self.site.docs[('Leave Allocation', name)]['modified_by'] = 'hr@x'
-        # The owner rewritten in the database (to hrm@x): the Activity Log still names hr@x, so hr@x never approves.
-        self.site.docs[('Leave Allocation', name)]['owner'] = 'hrm@x'
+        # The owner rewritten in the database (to hrm@x) and modified_by a third user: only the Activity Log line still
+        # names hr@x, so hr@x never approves, and in the maker's own words.
+        self.site.docs[('Leave Allocation', name)].update(owner='hrm@x', modified_by='boss@x')
         self.as_user('hr@x', 'HR Manager')
-        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
-        self.assertEqual(self.w.makers(self.site.get_doc('Leave Allocation', name)), {'hr@x', 'hrm@x'})
+        self.site.frappe.local.response = {}
+        with self.assertRaises(Refused) as refused:
+            self.w.allocation_decide(name, 'approve', modified, 'Checked it')
+        self.assertEqual((str(refused.exception), self.site.frappe.local.response['code']),
+                         (str(self.w.MAKER_APPROVES), 'raised_by_you'))
+        self.assertEqual(self.w.makers(self.site.get_doc('Leave Allocation', name)), {'hr@x', 'hrm@x', 'boss@x'})
         # The two-person path: someone who had no hand in it approves.
-        self.site.docs[('Leave Allocation', name)]['owner'] = 'hr@x'
-        self.as_user('boss@x', 'HR Manager')
+        self.site.docs[('Leave Allocation', name)].update(owner='hr@x', modified_by='hr@x')
+        self.as_user('hrn@x', 'HR Manager')
         self.assertEqual(self.w.allocation_decide(name, 'approve', modified, 'Checked it')['decision'], 'approve')
 
     def test_q5_the_mark_is_never_taken_off_and_an_amendment_keeps_it(self):

@@ -245,7 +245,7 @@ class Site:
         frappe.parse_json = __import__('json').loads
         frappe.clear_messages = lambda: None
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
-        self.locks, self.set_values, self.before_submit = [], [], []
+        self.locks, self.set_values, self.before_submit, self.comments = [], [], [], []
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
                                           sql=self.sql, commit=lambda: self.locks.append('commit'),
                                           set_value=self.set_value)
@@ -364,6 +364,9 @@ class Site:
 
             def discard(self):
                 self.stored(docstatus=2, status='Cancelled')
+
+            def add_comment(self, comment_type, text):
+                site.comments.append((self.doctype, self.name, comment_type, text))
 
             def save(self):
                 self.stored()
@@ -769,9 +772,14 @@ class Calls(unittest.TestCase):
     def test_q5_a_second_hr_manager_may_reject_and_small_allocations_pass(self):
         name, modified = self.held()
         self.as_user('hrm@x', 'HR Manager')
-        self.assertEqual(self.w.allocation_decide(name, 'reject', modified, 'Too many days')['decision'], 'reject')
-        self.assertNotIn(('Leave Allocation', name), self.site.docs)
+        got = self.w.allocation_decide(name, 'reject', modified, 'Too many days')
+        self.assertEqual((got['decision'], got['docstatus'], got['reason']), ('reject', 2, 'Too many days'))
+        kept = self.site.docs[('Leave Allocation', name)]  # kept, not deleted: Frappe's Discard
+        self.assertEqual((kept['docstatus'], kept[self.w.PENDING]), (2, 0))  # off the waiting list (docstatus 0 only)
+        self.assertEqual(self.site.comments, [('Leave Allocation', name, 'Comment', 'Rejected: Too many days')])
         self.assertIn('leave days rejected: 12 days of Casual Leave for EMP-1', self.site.logs[-1]['subject'])
+        self.assertIn('Too many days', self.site.logs[-1]['content'])
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', kept['modified'], 'Again'), 'not_pending')
         self.as_user('hr@x', 'HR User')
         small = '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 10}'
         self.assertEqual(self.w.leave_allocate('EMP-1', small, 'New year balance')['docstatus'], 1)
@@ -1210,22 +1218,48 @@ class Calls(unittest.TestCase):
             self.w.allocation_decide(name, 'approve', modified, 'Checked it')
         self.assertEqual(self.site.frappe.local.response['code'], 'try_again')
 
+    def test_q5_a_lock_wait_timeout_reads_plainly_on_the_desk_too(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+
+        class Timeout(Exception):
+            """Frappe's QueryTimeoutError (innodb_lock_wait_timeout)."""
+        sys.modules['erpnext_drive_integrations.custom_hr'].request_log._busy = lambda: (Clash, Timeout)
+
+        def wait(*args):
+            raise Timeout('Lock wait timeout exceeded')
+        self.w.over = wait
+        draft = self.allocation('LAL-T', 2)
+        self.site.frappe.local.response = {}
+        with self.assertRaises(Refused):
+            self.w.second_approver_only(draft)
+        self.assertEqual(self.site.frappe.local.response['code'], 'try_again')
+        self.native = True  # the phone keeps the raw error
+        with self.assertRaises(Timeout):
+            self.w.second_approver_only(draft)
+
     def test_q5_the_recount_tries_again_after_a_clash(self):
         self.settings['leave_allocation_second_approver_days'] = 10
         self.allocation('LAL-R1', 11)
-        rolled = []
-        self.site.frappe.db.rollback = lambda: rolled.append(True)
+        steps = []  # rollback and enqueue in one list: the rollback comes first
+        self.site.frappe.db.rollback = lambda: steps.append('rollback')
+        self.site.frappe.enqueue = lambda method, **kw: steps.append(('enqueue', kw.get('attempt'), kw.get('enqueue_after_commit')))
 
         def clash(*args):
             raise Clash('Deadlock found when trying to get lock')
         over, self.w.over = self.w.over, clash
         for attempt in (1, 2, 3):
-            self.site.queued.clear()
+            steps.clear()
             self.w.recount_drafts('EMP-1', attempt)
-            self.assertEqual(len(rolled), attempt)
-            self.assertEqual(self.site.queued, [] if attempt == 3 else [(
-                'erpnext_drive_integrations.custom_hr.hr_writes.recount_drafts',
-                {'employee': 'EMP-1', 'attempt': attempt + 1, 'enqueue_after_commit': True})])
+            self.assertEqual(steps, ['rollback'] if attempt == 3 else ['rollback', ('enqueue', attempt + 1, True)])
+        # During a migration, a patch or an install: re-raised, never rolled back (the migration's writes stay).
+        steps.clear()
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: key == 'in_migrate')
+        with self.assertRaises(Clash):
+            self.w.recount_drafts('EMP-1', 1)
+        self.assertEqual(steps, [])
+        self.w.refresh_pending(self.ledger('LAL-R1', 1.0))  # and nothing is queued then
+        self.assertEqual(steps, [])
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: False)
         self.w.over = over
         self.w.recount_drafts('EMP-1', 2)
         self.assertEqual(self.site.docs[('Leave Allocation', 'LAL-R1')][self.w.PENDING], 1)

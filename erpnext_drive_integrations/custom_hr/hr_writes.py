@@ -557,7 +557,8 @@ BUSY = Invalid("This employee's leave changed at the same moment. Try again.", '
 
 def desk_words(hook):
     """A Desk-facing hook (Opus review of #383, follow-up): a clash with another request at the same moment (MariaDB's
-    deadlock or "Record has changed since last read", Frappe's QueryDeadlockError) reaches a person on the Desk as a
+    deadlock or "Record has changed since last read", Frappe's QueryDeadlockError; or a lock wait timeout, its
+    QueryTimeoutError: `request_log._busy`) reaches a person on the Desk as a
     plain sentence. On every call from the phone app (`request_log.native`: it sends `X-App-Version`; the signed
     decisions, `approval_decide` through `apply_workflow` included) it stays the raw error, so the phone's call answers
     "busy" or resends by itself, never a final refusal."""
@@ -565,12 +566,14 @@ def desk_words(hook):
         from erpnext_drive_integrations.custom_hr import request_log
         try:
             return hook(doc, method)
-        except getattr(frappe, 'QueryDeadlockError', ()):
+        except request_log._busy():
             if request_log.native():
                 raise
             stop(BUSY)
     wrapped.__name__, wrapped.__doc__, wrapped.__wrapped__ = hook.__name__, hook.__doc__, hook
     return wrapped
+
+
 HR_MANAGER = 'HR Manager'
 
 
@@ -931,8 +934,8 @@ def refresh_pending(doc, method=None):
     """Leave Ledger Entry, after insert: the employee's drafts are counted again, so one that went above the setting
     later is on the waiting list (Opus recheck of #383, 5). A cancelled document's entries are deleted without hooks:
     a draft may then stay listed, and `allocation_decide` counts again."""
-    if not (rule_limit() and float(doc.get('leaves') or 0) > 0 and migrated()):
-        return
+    if _setup_work() or not (rule_limit() and float(doc.get('leaves') or 0) > 0 and migrated()):
+        return  # a migration, a patch, an install or the Administrator: nothing queued
     # After the commit, in the background: never holding other drafts' rows inside the writer's transaction.
     frappe.enqueue('erpnext_drive_integrations.custom_hr.hr_writes.recount_drafts', employee=doc.get('employee'),
                    enqueue_after_commit=True)
@@ -944,11 +947,14 @@ RECOUNT_TRIES = 3
 def recount_drafts(employee, attempt=1):
     """The employee's drafts counted again (`refresh_pending`'s job, in the background, one transaction that the job
     commits): each under its own row's lock with a fresh count, never taking the Employee row. A deadlock or a lock
-    wait timeout rolls it back and queues it again after the rollback, at most twice more (`attempt`)."""
+    wait timeout rolls it back and queues it again after the rollback, at most twice more (`attempt`); never during a
+    migration, a patch or an install (it re-raises: a migration's own writes are never undone here)."""
     from erpnext_drive_integrations.custom_hr import request_log
     try:
         _recount(employee)
     except request_log._busy():
+        if _setup_work():
+            raise
         frappe.db.rollback()
         if attempt < RECOUNT_TRIES:
             frappe.enqueue('erpnext_drive_integrations.custom_hr.hr_writes.recount_drafts', employee=employee,
@@ -1051,7 +1057,8 @@ def _approved_earned(allocation, leaves):
 
 
 def allocation_decide(name, decision, modified, reason):
-    """Q5: a second HR Manager approves (submits) or rejects (deletes the draft) a leave allocation the phone held for
+    """Q5: a second HR Manager approves (submits) or rejects (Frappe's Discard: the draft is kept, cancelled, with the
+    reason as a comment the employee can read) a leave allocation held for
     them (WAITS), as a signed decision with a reason; never its maker under any account (`raised_by_you`), never one's
     own or the owner's record."""
     from erpnext_drive_integrations.custom_hr import presence
@@ -1080,8 +1087,11 @@ def allocation_decide(name, decision, modified, reason):
         log(user, ALLOCATION, doc.name, f'leave days approved: {what}', why)
     else:
         log(user, ALLOCATION, doc.name, f'leave days rejected: {what}', why)
-        saved(doc.delete)  # a draft: Frappe's delete permission decides
-    return answered({'name': name, 'decision': decision, 'docstatus': 1 if decision == 'approve' else None})
+        saved(doc.discard)  # kept, not deleted (HR research): Frappe's Discard, its write permission decides
+        doc.add_comment('Comment', f'Rejected: {why}')  # the employee reads why on their allocation
+        if migrated():
+            frappe.db.set_value(ALLOCATION, name, PENDING, 0, update_modified=False)
+    return answered({'name': name, 'decision': decision, 'docstatus': 1 if decision == 'approve' else 2, 'reason': why})
 
 
 def leave_cancel(name, modified, reason):

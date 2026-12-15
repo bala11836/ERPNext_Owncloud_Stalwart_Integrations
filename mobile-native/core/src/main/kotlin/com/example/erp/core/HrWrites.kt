@@ -410,7 +410,9 @@ object HrWrites {
         }
         DECIDE_ALLOCATION -> when (fields["decision"]) {
             "approve" -> true to "Leave days approved. They count now."
-            "reject" -> true to "Leave days rejected. Nothing was given."
+            // The server keeps a rejected draft (Frappe's Discard) and sends the reason back; an older server sends none.
+            "reject" -> true to (fields["reason"]?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { "Rejected: $it. Nothing was given; the request stays on record." } ?: "Leave days rejected. Nothing was given.")
             else -> false to "The answer could not be read. Read the list again to see where it stands."
         }
         else -> false to "The answer could not be read."

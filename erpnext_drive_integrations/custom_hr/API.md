@@ -1357,8 +1357,10 @@ only drafts with `custom_second_approver_pending`.
 ### `hr_leave_allocation_decide` (POST)
 
 Takes `name` (a marked Leave Allocation waiting, `docstatus` 0), `decision` (`approve` or `reject`), `modified` (as read),
-`reason`, `request_id`. A signed decision of an HR Manager who did not make it: `approve` submits it, `reject` deletes
-the draft (Frappe's permissions decide both). Answers `name`, `decision`, `docstatus` (1 when approved). Refusals:
+`reason`, `request_id`. A signed decision of an HR Manager who did not make it: `approve` submits it, `reject` keeps
+the draft and discards it (Frappe's Discard: `docstatus` 2, never deleted), with the reason as a Comment on it the
+employee can read and in the Activity Log (Frappe's permissions decide both). Answers `name`, `decision`, `docstatus`
+(1 when approved, 2 when rejected), `reason`. Refusals:
 `not_allowed` (not an HR Manager), `raised_by_you`, `own_record`, `owner_record`, `not_found`, `not_pending` (decided
 already, or not held by the phone), `decision_unknown`, `changed`, `reason_needed`, `reason_too_long`, `refused`.
 

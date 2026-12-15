@@ -99,7 +99,10 @@ discussion that led to a decision is not repeated here.
   date on a future allocation is refused with "Give these days with a start date inside the allocation." After the
   Opus review's follow-up: the locks are taken in Frappe's own order (the allocation's row, then the Employee); on
   the Desk a clash at the same moment reads "This employee's leave changed at the same moment. Try again.", while on
-  the phone's own calls it stays the server error the phone resends by itself. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  the phone's own calls it stays the server error the phone resends by itself. Polish after the last review: a rejected
+  allocation draft is kept (Frappe's Discard, `docstatus` 2) with the reason as a Comment the employee can read and in
+  the Activity Log, never deleted; a lock wait timeout reads plainly on the Desk too; the recount never runs or rolls
+  back during a migration, a patch or an install. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

@@ -272,7 +272,7 @@ def grubenv(text):
 
 def sysfs(part, name):
     try:
-        with open(f'/sys/class/block/{os.path.basename(part)}/{name}', encoding='ascii') as handle:
+        with open(f'/sys/class/block/{os.path.basename(part)}/{name}', encoding='utf-8') as handle:
             return int(handle.read().strip())
     except (OSError, ValueError):
         return None
@@ -540,10 +540,19 @@ def do_remove(devices, medium, bundle):
 
 def kernel_restart():
     """Restart through the kernel: sync (s), every file system read-only (u), reset (b). /proc/sysrq-trigger works
-    whatever kernel.sysrq says. P233 found that systemd cannot restart a PC whose start medium was taken out."""
-    for key, pause in (('s', 1), ('u', 1), ('b', 0)):
-        with open(SYSRQ, 'w', encoding='ascii') as handle:
-            handle.write(key)
+    whatever kernel.sysrq says. P233 found that systemd cannot restart a PC whose start medium was taken out.
+    Bytes through os.open and os.write only (P264): with the stick the system runs from taken out, Python cannot load
+    a text codec from it any more (the HP of 15 December 2026 stopped here with "LookupError: unknown encoding:
+    ascii"), so nothing here may need one. A key that fails is skipped; the reset is always tried."""
+    for key, pause in ((b's', 1), (b'u', 1), (b'b', 0)):
+        try:
+            handle = os.open(SYSRQ, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(handle, key)
+            finally:
+                os.close(handle)
+        except OSError:
+            pass
         time.sleep(pause)
 
 
@@ -580,12 +589,14 @@ def main():
         restart_after(None)
         return code
     if which == 'makestick':   # P226: its own program; no TC_INSTALL needed (an office desktop has none)
-        medium = medium_disk()   # before the stick is taken out: its device is gone afterwards
-        code = subprocess.run([MAKE_STICK]).returncode
-        say()
-        say('Done.' if code == 0 else 'Not done (see above).')
-        ask('Take out the stick or disk this started from (keep the new stick in to try it), then press Enter to '
-            'restart the PC. ')
+        # P264: thinclient-make-stick shows every text itself, Done and Failed included, and never asks for the stick
+        # this PC started from to be taken out; here the PC only restarts. The medium is found first: should that stick
+        # be taken out anyway, its device is gone afterwards and the kernel restarts the PC.
+        medium = medium_disk()
+        try:
+            code = subprocess.run([MAKE_STICK]).returncode
+        except (OSError, subprocess.SubprocessError):
+            code = 3
         restart_after(medium)
         return code
     if which == 'erase':   # P233: its own program; once the disk is written it waits for the stick to be taken out and

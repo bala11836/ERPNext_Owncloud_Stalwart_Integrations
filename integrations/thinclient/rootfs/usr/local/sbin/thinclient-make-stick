@@ -22,13 +22,19 @@ code; an image built for one company asks for its own approval code.
 Before anything is written, the source is checked: the slot's signed list (tc-verify-slot, the start-time check), the
 boot set's and the bundle's checksums, and boot.tar and install.tar against the list. A source that fails is refused.
 
-Safety: the disk this thin client started from, any disk that is not removable (USB), a read-only or mounted disk, a
-disk with sectors other than 512 bytes and a disk smaller than the stick needs are refused, each with its reason on the
-screen. A thin-client stick that was already plugged in when this screen started is refused too: two sticks at start
-share their partition names, so the system may have started from either; take it out and plug it in again. The chosen
-disk is shown with its model and size; everything on it is erased, after ERASE is typed. After writing, the new stick
-is read back and checked again. Each attempt is noted in make-stick.log on this thin client's TC_DATA (the time, the
-version, the disk's model, size and serial, the result), which the support report sends at the next normal start.
+What the screen says (P264, owner, 15 December 2026: "ok, agreed. add it to next update"): only the agreed texts,
+one per situation (Start, No stick found, Stick too small, One stick found, Several found, Writing, Done, Failed; the
+table is in the module's README). The sticks that can be written are listed by maker, model and size, nothing else.
+
+Safety: the disk this thin client started from is never listed, counted, written or asked to be taken out; it is
+known again by its serial (or its table's ID and size) if it is taken out and plugged back in. The PC's own disks, the
+floppy and CD drives are never shown. Disks that are not removable (USB), read-only, mounted, or with sectors other
+than 512 bytes are not shown either. On a PC started from a stick, a thin-client stick that was already plugged in when
+this screen started is not shown: two sticks at start share their partition names, so the system may have started
+from either. A stick too small is shown only as "too small". The chosen stick is checked again just before writing;
+after writing it is read back and checked again. Any failure ends on the agreed "Failed" text (never a traceback).
+Device paths, labels, serials, the steps reached and every error go to make-stick.log on this thin client's TC_DATA
+(the time, the version, the disk, the result), which the support report sends at the next normal start.
 
 Written with AI assistance (Claude Code).
 """
@@ -81,6 +87,18 @@ class Refused(Exception):
 
 def say(text=''):
     print(text, flush=True)
+
+
+STEPS = []
+ECHO_STEPS = True   # "Erase this PC" (thinclient-erase-install, which uses this writer) shows them; "Make a new stick" not
+
+
+def step(text):
+    """How far the writing got. "Make a new stick" keeps it for the support report only (P264: its screen says only
+    "Making the new stick"); "Erase this PC" shows it as before."""
+    STEPS.append(text)
+    if ECHO_STEPS:
+        say(text)
 
 
 def ask(prompt):
@@ -289,7 +307,8 @@ def release_mark(info):
 
 def block_devices(path=None):
     command = ['lsblk', '-J', '-b', '-p', '-o',
-               'NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,LOG-SEC,PTTYPE,LABEL,PARTLABEL,FSTYPE,MOUNTPOINTS']
+               'NAME,PATH,TYPE,SIZE,VENDOR,MODEL,SERIAL,TRAN,RM,RO,LOG-SEC,PTTYPE,PTUUID,LABEL,PARTLABEL,FSTYPE,'
+               'MOUNTPOINTS']
     if path:
         command.append(path)
     return json.loads(run(command).stdout)['blockdevices']
@@ -307,19 +326,41 @@ def mountpoints(dev):
 
 
 STICK_LABELS = {'TC_EFI', 'TC_A', 'TC_B', 'TC_VAULT', 'TC_INSTALL'}   # as thinclient-install's
+NEVER_SHOWN = ('/dev/loop', '/dev/zram', '/dev/sr', '/dev/ram', '/dev/fd')   # the floppy, CD drives, memory disks
 
 
 def is_stick(dev):
     return any((c.get('label') or c.get('partlabel') or '') in STICK_LABELS for c in dev.get('children') or [])
 
 
-def refusal(dev, sources, at_start, need_bytes):
-    """'' when the disk may be written; else why not, in words for the screen."""
+def identity(dev):
+    """What tells a disk again after it was taken out and plugged back in under another name (P264, the HP of
+    15 December 2026: the stick the PC started from came back as choice 1): its serial, else its table's ID and size."""
+    serial = (dev.get('serial') or '').strip()
+    if serial:
+        return ('serial', serial, int(dev.get('size') or 0))
+    ptuuid = (dev.get('ptuuid') or '').strip().lower()
+    return ('table', ptuuid, int(dev.get('size') or 0)) if ptuuid else None
+
+
+def started_from(devices, sources):
+    """The identities of the disks this PC started from, taken while they are still in."""
+    return {identity(d) for d in devices if d.get('path') in sources} - {None}
+
+
+def refusal(dev, sources, at_start, need_bytes, started=frozenset(), stick_start=True):
+    """'' when the disk may be written; else why not. Only 'too small' is ever shown on the screen (P264); every other
+    reason means the disk is not shown at all, and the reason goes to the support report only."""
     path = dev.get('path') or ''
-    if path in sources:
+    if path in sources or (identity(dev) is not None and identity(dev) in started):
         return 'the disk this thin client started from: never written'
+    if path.startswith(NEVER_SHOWN) or dev.get('type', 'disk') != 'disk':
+        return 'not a stick: never shown'
     if not (flag(dev, 'rm') or (dev.get('tran') or '') == 'usb'):
         return 'not a removable (USB) disk: never written'
+    if stick_start and is_stick(dev) and path in at_start:
+        # Two sticks in at the start share their partition names, so the system or its boot files may come from either.
+        return 'a thin-client stick that was in at the start'
     if flag(dev, 'ro'):
         return 'read-only'
     if mountpoints(dev):
@@ -328,15 +369,31 @@ def refusal(dev, sources, at_start, need_bytes):
         return f'its sectors are {dev.get("log-sec")} bytes: only 512-byte disks start the BIOS way'
     if int(dev.get('size') or 0) < need_bytes:
         return f'too small: the stick needs {need_bytes / 1e9:.1f} GB'
-    if is_stick(dev) and path in at_start:
-        return 'a thin-client stick that was in at the start: take it out and plug it in again'
     return ''
 
 
+def gb(size):
+    """A size for the screen: GB with one decimal at most, rounded down, so a stick just short is never shown as 8 GB."""
+    tenths = int(size or 0) // 100000000
+    return f'{tenths // 10} GB' if tenths % 10 == 0 else f'{tenths // 10}.{tenths % 10} GB'
+
+
+def name_of(dev):
+    """'<maker model>, N GB' as the screen shows a stick (no device path, label or serial)."""
+    vendor = (dev.get('vendor') or '').strip()
+    model = (dev.get('model') or '').strip()
+    if vendor and model.lower().startswith(vendor.lower()):
+        vendor = ''
+    maker = ' '.join(x for x in (vendor, model) if x) or 'USB stick'
+    return f'{maker}, {gb(dev.get("size"))}'
+
+
 def describe(dev):
-    model = (dev.get('model') or '').strip() or 'disk'
+    """The disk for the support report: path, maker and model, size, serial."""
+    model = ' '.join(x for x in ((dev.get('vendor') or '').strip(), (dev.get('model') or '').strip()) if x) or 'disk'
     serial = (dev.get('serial') or '').strip()
-    return f"{dev['path']}  {model}  {int(dev.get('size') or 0) / 1e9:.1f} GB" + (f'  serial {serial}' if serial else '')
+    return f"{dev.get('path')}  {model}  {int(dev.get('size') or 0) / 1e9:.1f} GB" + (
+        f'  serial {serial}' if serial else '')
 
 
 def contents(dev):
@@ -356,7 +413,7 @@ def partitions(disk):
     for entry in os.listdir(base):
         marker = os.path.join(base, entry, 'partition')
         if os.path.isfile(marker):
-            with open(marker, encoding='ascii') as handle:
+            with open(marker, encoding='utf-8') as handle:
                 out[int(handle.read().strip())] = '/dev/' + entry
     return out
 
@@ -442,12 +499,14 @@ def copy(src_path, dest_path):
 def write_stick(disk, info, src, code):
     """The stick, from nothing. Returns the image check's line on the new stick."""
     install_mb = info['install_mb']
-    say('Clearing the disk...')
+    if src['kind'] == 'stick' and src['disk'] and not os.path.exists(src['disk']):
+        raise Refused('the stick this PC started from was taken out')
+    step('Clearing the disk...')
     for child in block_devices(disk)[0].get('children') or []:
         run(['wipefs', '-a', child['path']], check=False)
     run(['wipefs', '-a', disk], check=False)
     run(['sgdisk', '--zap-all', disk], check=False)
-    say('Making the partitions...')
+    step('Making the partitions...')
     run(['sgdisk', '-o', '-n', f'1:1M:+{EFI_MB}M', '-t', '1:ef00', '-c', '1:TC_EFI',
          '-n', f'2:0:+{SLOT_MB}M', '-t', '2:8300', '-c', '2:TC_A',
          '-n', f'3:0:+{SLOT_MB}M', '-t', '3:8300', '-c', '3:TC_B',
@@ -456,7 +515,7 @@ def write_stick(disk, info, src, code):
          '-n', f'6:0:+{install_mb}M', '-t', '6:0700', '-c', '6:TC_INSTALL', disk])
     run(['sgdisk', '-n', f'7:{BIOS_FIRST}:{BIOS_LAST}', '-t', '7:ef02', '-c', '7:TC_BIOS', disk])
     parts = reread(disk)
-    say('Making the file systems...')
+    step('Making the file systems...')
     with open(parts[5], 'r+b') as handle:   # the vault stays empty: no old header may survive
         size = handle.seek(0, os.SEEK_END)
         handle.seek(0)
@@ -470,7 +529,7 @@ def write_stick(disk, info, src, code):
     run(['mke2fs', '-q', '-F', '-t', 'ext4', '-L', 'TC_B', parts[3]])
     run(['mke2fs', '-q', '-F', '-t', 'ext4', '-L', 'TC_DATA', parts[4]])
     run(['mkfs.vfat', '-F', '32', '-n', 'TC_INSTALL', parts[6]])
-    say('Writing the boot files...')
+    step('Writing the boot files...')
     with mounted_dev(parts[1], rw=True) as efi:
         for rel, blob in efi_files(info).items():
             write_blob(os.path.join(efi, rel), blob)
@@ -494,7 +553,7 @@ def write_stick(disk, info, src, code):
             os.fsync(fd)
         finally:
             os.close(fd)
-    say('Writing the system (a few minutes)...')
+    step('Writing the system (a few minutes)...')
     with mounted_dev(parts[2], rw=True) as slot:
         for name in ('vmlinuz', 'initrd.img'):
             copy(info['files'][name], os.path.join(slot, name))
@@ -515,7 +574,7 @@ def write_stick(disk, info, src, code):
     with mounted_dev(parts[4], rw=True) as data:
         write_blob(os.path.join(data, 'wifi-name'), b'\n')   # no network name: the new stick asks
     if info['install'] is not None:
-        say('Writing the install drive (TC_INSTALL)...')
+        step('Writing the install drive (TC_INSTALL)...')
         with mounted_dev(parts[6], rw=True) as drive:
             problem = ts.fill_install(drive, src['dir'], info['install'])
             if not problem and mark:   # an office desktop installed from it is a release one too
@@ -524,7 +583,7 @@ def write_stick(disk, info, src, code):
             raise Refused(f'the install drive was not written: {problem}')
     run(['sgdisk', '-A', '6:set:60', disk])
     subprocess.run(['sync'])
-    say('Reading the new stick back...')
+    step('Reading the new stick back...')
     for device in parts.values():
         subprocess.run(['blockdev', '--flushbufs', device], capture_output=True)
     with mounted_dev(parts[1]) as efi:
@@ -569,101 +628,145 @@ def note(src, text):
         pass
 
 
-# ---------- the screen ----------
 
-def choose_disk(sources, at_start, need):
-    for _ in range(TRIES_TO_PLUG):
-        devices = [d for d in block_devices() if d.get('type') == 'disk'
-                   and not (d.get('path') or '').startswith(('/dev/loop', '/dev/zram', '/dev/sr', '/dev/ram'))]
-        options = []
-        say()
-        say('Disks on this PC:')
-        for dev in devices:
-            why = refusal(dev, sources, at_start, need)
-            if why:
-                say(f'   -  {describe(dev)}: {why}')
-            else:
-                options.append(dev)
-                say(f'  {len(options)}.  {describe(dev)}  ({contents(dev)})')
-        say()
-        if not options:
-            answer = ask('No disk can be written. Plug in a USB stick of 8 GB or more, then press Enter '
-                         '(or type Q and Enter to stop): ')
-            if answer.lower() == 'q':
-                return None
+
+# ---------- the screen (P264: the agreed texts, owner, 15 December 2026: "ok, agreed. add it to next update") ----------
+
+BOLD, PLAIN = '\033[1m', '\033[0m'
+CLEAR = '\033[2J\033[H'
+TEXTS = {
+    'start': (f'{BOLD}Make a new thin-client stick.{PLAIN} Plug in the USB stick you want to make (at least 8 GB). '
+              'Everything on it will be erased.', 'Enter: look for it · Q: back'),
+    'none': ('No new USB stick found. Plug one in and press Enter.', 'Enter: look again · Q: back'),
+    'small': ('This stick is too small ({size}). Plug in one with at least 8 GB and press Enter.',
+              'Enter: look again · Q: back'),
+    'one': (f'Found: {BOLD}{{name}}.{PLAIN} Make the new stick on it? Everything on it will be erased.',
+            'YES: go ahead · Enter: stop'),
+    'several': ('Which stick should become the new one?', 'number · Q: back'),
+    'writing': ("Making the new stick… about 5 minutes. Don't remove any stick.", ''),
+    'done': (f'{BOLD}Done.{PLAIN} Remove the new stick and press Enter to restart the PC.', 'Enter: restart'),
+    'failed': ('The new stick could not be made. Nothing on this PC was changed. Try another stick.',
+               'Enter: back to the start'),
+}
+
+
+def show(situation, lines=(), **values):
+    """One situation of the agreed table: its text, any lines under it (the sticks to choose from), its choices."""
+    text, choices = TEXTS[situation]
+    say(CLEAR + text.format(**values))
+    for line in lines:
+        say(line)
+    say()
+    return ask(f'{choices}  ') if choices else ''
+
+
+def look(sources, started, at_start, need, stick_start):
+    """(the sticks that can be written, the ones too small, every other disk with why it is not shown)."""
+    fit, small, hidden = [], [], []
+    for dev in block_devices():
+        why = refusal(dev, sources, at_start, need, started, stick_start)
+        if not why:
+            fit.append(dev)
+        elif why.startswith('too small'):
+            small.append(dev)
+        else:
+            hidden.append((dev, why))
+    return fit, small, hidden
+
+
+def still_there(dev, sources, started, at_start, need, stick_start):
+    """The chosen stick, as it is now: the same disk, still writable (it may have been swapped since it was shown)."""
+    again = next((d for d in block_devices() if d.get('path') == dev.get('path')), None)
+    if again is None or again.get('size') != dev.get('size') or (again.get('serial') or '') != (dev.get('serial') or ''):
+        raise Refused(f'{describe(dev)} changed or went away since it was chosen')
+    why = refusal(again, sources, at_start, need, started, stick_start)
+    if why:
+        raise Refused(f'{describe(again)}: {why}')
+    return again
+
+
+def make(src, sources, started, at_start, stick_start):
+    """The screens, from Start to Done. 0: a new stick was made; 1: the person went back (Q) with nothing changed."""
+    info = None
+    state, chosen = 'start', None
+    while True:
+        if state == 'start':
+            if show('start').lower() == 'q':
+                return 1
+            state = 'look'
+            if info is None:
+                try:
+                    info = check_source(src)
+                except Refused as exc:   # this thin client's own version can't be copied: nothing to choose
+                    note(src, f'not started: {exc}')
+                    show('failed')
+                    state = 'start'
             continue
-        answer = ask('Type the number of the stick to write, press Enter to look again, or type Q to stop: ')
-        if answer.lower() == 'q':
-            return None
-        if answer.isdigit() and 1 <= int(answer) <= len(options):
-            return options[int(answer) - 1]
-    return None
+        need = total_mb(info['install_mb']) * MIB
+        if state == 'look':
+            fit, small, _ = look(sources, started, at_start, need, stick_start)
+            if len(fit) == 1:
+                chosen, state = fit[0], 'confirm'
+                continue
+            if fit:
+                lines = [f'{BOLD}{number}. {name_of(dev)}{PLAIN}' for number, dev in enumerate(fit, 1)]
+                answer = show('several', lines)
+                if answer.lower() == 'q':
+                    state = 'start'
+                elif answer.isdigit() and 1 <= int(answer) <= len(fit):
+                    chosen, state = fit[int(answer) - 1], 'confirm'
+                continue
+            answer = show('small', size=gb(max(int(d.get('size') or 0) for d in small))) if small else show('none')
+            if answer.lower() == 'q':
+                state = 'start'
+            continue
+        if state == 'confirm':
+            if show('one', name=name_of(chosen)).strip().upper() != 'YES':
+                state = 'start'
+                continue
+            target = describe(chosen)
+            STEPS.clear()
+            show('writing')
+            try:
+                dev = still_there(chosen, sources, started, at_start, need, stick_start)
+                code = start_code(info, src)
+                line = write_stick(dev['path'], info, src, code)
+            except Exception as exc:   # noqa: BLE001 - any failure ends on "Failed" (P264), the reason in the report
+                note(src, f'version {info["version"]} -> {target}: failed at "{(STEPS or ["the start"])[-1]}": '
+                          f'{type(exc).__name__}: {exc}')
+                show('failed')
+                state = 'start'
+                continue
+            note(src, f'version {info["version"]} -> {target}: written; image check on it: {line}'
+                      + ('' if code else '; no BIOS start code: UEFI PCs only'))
+            show('done')
+            return 0
 
 
 def main():
-    say('\033[2J\033[H' + 'Make a new stick from this thin client')
-    say('=' * 60)
-    at_start = {d.get('path') for d in block_devices() if d.get('type') == 'disk'}
+    global ECHO_STEPS
+    ECHO_STEPS = False
     try:
+        at_start = {d.get('path') for d in block_devices()}
         with source() as src:
-            info = check_source(src)
             sources = {src['disk'], started_from_disk()} - {''}
-            say(f'This thin client runs version {info["version"]} ({"stick" if src["kind"] == "stick" else "office desktop"}'
-                f', slot {src["slot"]}).')
-            if info['verified']:
-                say(f'Image check: {info["verify"]}. The new stick starts "verified" with the same signed list.')
-            else:
-                say(f'Image check: {info["verify"] or "not done"}. The new stick starts "unverified" until its first '
-                    'update online.')
-            if info['install'] is None:
-                say('This version has no install bundle here (an office desktop): the new stick\'s TC_INSTALL drive '
-                    'stays empty until its first update; Install and Remove work after that.')
-            say('Copied: the system, its signed list, the boot files and the install bundle. Never copied: the vault, '
-                'the private-network identity, saved Wi-Fi, settings, the enrolment. '
-                + first_start_text('the new stick', universal()))
-            need = total_mb(info['install_mb']) * MIB
-            say()
-            say(f'Plug in the USB stick to write now ({need / 1e9:.1f} GB or more). A thin-client stick that was in '
-                'when this screen started: take it out and plug it in again.')
-            ask('Press Enter when it is in. ')
-            dev = choose_disk(sources, at_start, need)
-            if dev is None:
-                say('Stopped. Nothing was changed.')
-                return 1
-            say()
-            say(f'Write the new stick on:  {describe(dev)}')
-            say(f'It holds now: {contents(dev)}')
-            say('EVERYTHING ON THIS DISK IS ERASED.')
-            if ask(f'Type {GO_WORD} (capital letters) to go ahead, or press Enter to stop: ') != GO_WORD:
-                say('Stopped. Nothing was changed.')
-                return 1
-            again = next((d for d in block_devices() if d.get('path') == dev['path']), None)
-            if again is None or again.get('size') != dev.get('size') or (again.get('serial') or '') != (
-                    dev.get('serial') or '') or refusal(again, sources, at_start, need):
-                say('The disk changed or went away since it was chosen. Stopped. Nothing was changed.')
-                return 1
-            target = f"{(dev.get('model') or 'disk').strip()} {int(dev.get('size') or 0) / 1e9:.1f} GB" + (
-                f" serial {(dev.get('serial') or '').strip()}" if (dev.get('serial') or '').strip() else '')
-            code = start_code(info, src)
-            if code is None:
-                say('This version\'s boot files carry no BIOS start code: the new stick starts UEFI PCs only.')
-            try:
-                line = write_stick(dev['path'], info, src, code)
-            except (OSError, Refused, subprocess.SubprocessError) as exc:
-                note(src, f'version {info["version"]} -> {target}: failed: {exc}')
-                raise
-            note(src, f'version {info["version"]} -> {target}: written; image check on it: {line}')
-            say()
-            say(f'The new stick is ready: version {info["version"]}, image check on it: {line}.')
-            say('It starts like a stick written from the image. ' + first_start_text('it', universal()))
-            return 0
-    except Refused as exc:
-        say(f'Stopped: {exc}')
-        return 1
-    except (OSError, subprocess.SubprocessError) as exc:
-        say(f'Stopped: {exc}')
-        return 1
+            started = started_from([d for d in block_devices()], sources)
+            return make(src, sources, started, at_start, src['kind'] == 'stick')
+    except Exception as exc:   # noqa: BLE001 - the source could not be read: "Failed", never a traceback (P264)
+        note({}, f'failed: {type(exc).__name__}: {exc}')
+        show('failed')
+        return 3
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        CODE = main()
+    except KeyboardInterrupt:
+        CODE = 1
+    except BaseException:   # noqa: BLE001 - even a broken system ends on the agreed text, never a traceback
+        try:
+            say(CLEAR + TEXTS['failed'][0])
+        except BaseException:   # noqa: BLE001
+            pass
+        CODE = 3
+    sys.exit(CODE)

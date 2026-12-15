@@ -1290,7 +1290,8 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   who shaped a request; `frappe.has_permission` on the Employee; `DocumentLockedError` as the busy answer;
   `owner_only_edits` on the Shift Assignment's `validate` too; `get_doc_before_save` and `as_dict` at `before_submit`
   (a change carried by the submit itself); HRMS's Attendance Request `validate_shifts` filling `shift` only when empty (a set
-  one changed counts); the Attendance Request's `include_holidays`, the Shift Assignment's `overtime_type` and
+  one changed counts), and Frappe running `before_validate` before the controller's `validate` (`shift_sent` marks a
+  shift sent over an empty one in `doc.flags`); the Attendance Request's `include_holidays`, the Shift Assignment's `overtime_type` and
   `shift_location`. **Silent** if Frappe stops loading the document before save at a submit (every submit would then be
   judged unchanged). Relies on Frappe v16's `Document.discard`
   (draft only, Write permission, `before_discard` / `on_discard`, `docstatus` 2) and `Document.add_comment`.

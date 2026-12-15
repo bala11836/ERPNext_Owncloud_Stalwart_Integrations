@@ -127,6 +127,7 @@ class Shape(unittest.TestCase):
             self.assertRegex(line[doctype], rf'"validate": (\[[^\]]*)?"{h}owner_only_edits"')
         self.assertIn(f'"before_submit": "{h}maker_never_submits"', line[SHIFT])
         self.assertIn(f'"validate": "{h}owner_only_edits"', line[SHIFT])
+        self.assertIn(f'"before_validate": "{h}shift_sent"', line[ATT])  # before HRMS fills an empty shift
 
     def test_the_fingerprint_is_renewed(self):
         spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
@@ -646,7 +647,6 @@ class Calls(unittest.TestCase):
                        {'explanation': 'Other words'}, {'half_day': 1}, {'owner': 'hr2@x'}):
             self.assertEqual(self.refused(self.r.owner_only_edits, saving(**change)), 'not_allowed', change)
         self.r.owner_only_edits(saving(description='a note'))  # not what it asks for
-        self.r.owner_only_edits(saving(shift='Day'))  # Frappe HR's validate_shifts fills it in itself
         self.as_user('hr@x')
         self.r.owner_only_edits(saving(from_date='2026-12-09'))  # its owner
         self.as_user('hr2@x')
@@ -715,6 +715,7 @@ class Calls(unittest.TestCase):
         doc = self.site.get_doc(doctype, name)
         doc.update(change)
         doc['get_doc_before_save'] = lambda: self.site.get_doc(doctype, name)
+        doc['flags'] = types.SimpleNamespace()
         self.as_user(user)
         return doc
 
@@ -726,10 +727,31 @@ class Calls(unittest.TestCase):
         # Submitting: the same change carried by the submit.
         self.assertEqual(self.refused(self.r.maker_never_submits, self.saved_as(ATT, name, 'hr2@x', None, shift='Day', docstatus=1)),
                          'raised_by_you')
-        # HRMS's validate_shifts filling an empty shift passes, at a save and at a submit.
-        self.site.docs[(ATT, name)]['shift'] = None
-        self.r.owner_only_edits(self.saved_as(ATT, name, 'hr2@x', None, shift='Day'))
-        self.r.maker_never_submits(self.saved_as(ATT, name, 'hr2@x', None, shift='Day', docstatus=1))
+
+    def run_save(self, doc, filled_by_hrms=None):
+        """Frappe's order: before_validate (our `shift_sent`), then HRMS's validate_shifts filling an empty shift, then
+        our validate (`owner_only_edits`) and, for a submit, before_submit (`maker_never_submits`)."""
+        self.r.shift_sent(doc)
+        if filled_by_hrms and not doc.get('shift'):
+            doc['shift'] = filled_by_hrms
+        if doc.get('docstatus') == 1:
+            self.r.maker_never_submits(doc)
+        else:
+            self.r.owner_only_edits(doc)
+
+    def test_a_shift_sent_over_an_empty_one_by_a_non_owner_is_refused_hrms_filling_it_passes(self):
+        name = self.made(ATT)['name']  # saved with an empty shift
+        save = self.saved_as(ATT, name, 'hr2@x', None, shift='Night')
+        self.assertEqual(self.refused(self.run_save, save), 'not_allowed')
+        submit = self.saved_as(ATT, name, 'hr2@x', None, shift='Night', docstatus=1)
+        with self.assertRaises(Refused) as refused:
+            self.run_save(submit)
+        self.assertIn('You changed this request', str(refused.exception))
+        # HRMS filling the empty shift after our before_validate passes, at a save and at a submit.
+        self.run_save(self.saved_as(ATT, name, 'hr2@x', None), filled_by_hrms='Day')
+        self.run_save(self.saved_as(ATT, name, 'hr2@x', None, docstatus=1), filled_by_hrms='Day')
+        # The owner setting a shift passes.
+        self.run_save(self.saved_as(ATT, name, 'hr@x', None, shift='Night'))
 
     def test_overtime_type_and_shift_location_changed_by_a_non_owner_are_refused(self):
         name = self.made(SHIFT)['name']

@@ -589,6 +589,25 @@ def _differs(before, doc, keys):
                and (key not in FILLED_BY_FRAPPE or str(before.get(key) or '')) for key in keys)
 
 
+SHIFT_SENT = 'hr_requests_shift_sent'
+
+
+def _flag(doc):
+    return bool(getattr(getattr(doc, 'flags', None), SHIFT_SENT, False))
+
+
+def shift_sent(doc, method=None):
+    """Attendance Request, before validate (third Opus recheck of Q6): runs before HRMS's `validate_shifts` fills an
+    empty `shift`, so a `shift` someone other than the owner sends over an empty saved one is told apart from HRMS's
+    own fill: marked in `doc.flags` (a save: `owner_only_edits` refuses it; a submit: `_changed_in_submit` counts it).
+    The owner's own shift, and HRMS's fill after this hook, pass. Setup work and the Administrator excepted."""
+    if (_setup_work() or not doc.get('name') or not doc.get('shift') or frappe.session.user == doc.get('owner')
+            or doc.get('__islocal')):
+        return
+    if not frappe.db.get_value(ATTENDANCE_REQUEST, doc.name, 'shift'):
+        setattr(doc.flags, SHIFT_SENT, True)
+
+
 def owner_only_edits(doc, method=None):
     """Compensatory Leave Request, Attendance Request, Shift Assignment, validate (Opus review of Q6, as #383's
     allocations): on a waiting draft nobody rewrites its `owner` (Frappe 16 lets a client send it, and no Version row
@@ -602,6 +621,8 @@ def owner_only_edits(doc, method=None):
         return
     if str(before.get('owner') or '') != str(doc.get('owner') or ''):
         stop(OWNER_ONLY, frappe.PermissionError)
+    if frappe.session.user != doc.get('owner') and doc.get('docstatus') == 0 and _flag(doc):
+        stop(OWNER_ONLY, frappe.PermissionError)  # a shift sent over an empty one at a save (`shift_sent`)
     if frappe.session.user != doc.get('owner') and _differs(before, doc, DECIDING[doc.doctype]):
         stop(OWNER_ONLY, frappe.PermissionError)
 
@@ -651,8 +672,9 @@ def maker_never_submits(doc, method=None):
         stop(refusal, frappe.PermissionError)
 
 
+# What Frappe itself sets at a submit, and `flags` (the document's own marks, never a field).
 SUBMIT_SETS = {'docstatus', 'modified', 'modified_by', 'creation', 'idx', '_user_tags', '_comments', '_assign',
-               '_liked_by', '_seen'}
+               '_liked_by', '_seen', 'flags'}
 
 
 def _changed_in_submit(before, doc):
@@ -660,6 +682,8 @@ def _changed_in_submit(before, doc):
     Frappe HR fills in itself only when its stored value was set: `_differs`)."""
     # Child tables are not compared: these three doctypes have none of their own. A custom child table added to one
     # later would need its rows compared here too.
+    if _flag(doc):
+        return True  # a shift sent over an empty one in this submit (`shift_sent`), not HRMS's own fill
     old, new = _values(before), _values(doc)
     names = {key for key in set(old) | set(new)
              if not key.startswith('__') and key not in SUBMIT_SETS

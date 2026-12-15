@@ -1299,8 +1299,10 @@ The rules of HR's work for others hold on every call:
   person who made this request changes what it asks for."): nobody rewrites `owner`, and only its owner changes what it
   asks for: employee, `company`, dates, half day, kind of leave, on duty or work from home, explanation,
   `include_holidays`, the `shift`; a shift's type, dates, status, `overtime_type`, `shift_location`,
-  `shift_schedule_assignment`. The `shift` of an Attendance Request counts as changed only when it was already set:
-  Frappe HR's `validate_shifts` fills an empty one itself, which passes. Shift Assignments only when made on the phone. Installs, migrations,
+  `shift_schedule_assignment`. The `shift` of an Attendance Request counts as changed when it was already set, and
+  when someone other than the owner sends one over an empty saved one (`hr_requests.shift_sent`, before validate,
+  before Frappe HR's `validate_shifts` fills an empty one: a save is refused `not_allowed`, a submit `raised_by_you`);
+  Frappe HR's own fill of an empty one passes. Shift Assignments only when made on the phone. Installs, migrations,
   patches and the Administrator excepted;
 - **the rules of making one hold at every submit** (`hr_requests.submit_rules`, before submit: the Desk, the bulk
   Submit, a workflow, an import, the phone's decide): an Attendance Request is never a field worker's

@@ -58,7 +58,8 @@ discussion that led to a decision is not repeated here.
     `include_holidays`, a shift's `overtime_type` and `shift_location` are part of what a request asks for; a change
     made in the submit itself makes the submitter its maker; phone-made shifts follow the same draft rules. Second
     recheck: an Attendance Request's `shift` counts as changed whenever it was already set (Frappe HR fills only an
-    empty one); `company` and a shift's `shift_schedule_assignment` are owner-only too; the person a phone-made shift is
+    empty one), and (third recheck) when someone other than the owner sends one over an empty saved one, told apart
+    from Frappe HR's own fill by a `before_validate` hook that runs first; `company` and a shift's `shift_schedule_assignment` are owner-only too; the person a phone-made shift is
     for never submits it on the Desk either; one who only changed a request is told "You changed this request".
   - **What this means on the Desk, plainly (the MD's rules, kept as they are):** HR submitting an Attendance Request on
     the Desk is now refused for a future day, for Work From Home on a day without an approved work-from-home request,

@@ -66,7 +66,17 @@ discussion that led to a decision is not repeated here.
   Panel submits assignments (judged the same way) or makes allocations directly (judged by the allocation rule). For
   the owner: a Compensatory Leave Request stays exempt because its days are capped by the holidays actually worked,
   and the Administrator account stays exempt (installs, migrations, the scheduler), so it must not be shared with
-  people who do HR work. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  people who do HR work. After the fifth Opus recheck: the total also counts earned leave still to come (each
+  submitted allocation's Earned Leave Schedule rows not attempted yet; without a schedule, an earned-leave kind's
+  policy annual amount minus what it has been given), so an earned-leave assignment of 30 under a limit of 30 leaves no
+  room for 27 more days in April. The window is the widest span of every Leave Period containing the day (active or
+  not) and the Fiscal Year containing it (else the calendar year), so editing a Leave Period only ever widens it. An
+  allocation that sets a leave policy assignment, a leave policy or earned-leave schedule rows is refused unless it is
+  made inside that assignment's own approved submit (nobody borrows an approved assignment's pass). On a draft Leave
+  Policy Assignment nobody but its owner changes the policy, employee, basis, period, dates or carry-forward. Frappe
+  HR's earned-leave retry on the Desk passes while an approved assignment's allocation stays within its policy's annual
+  amount. The Leave Control Panel's refusal says "Create this assignment by hand and save it; another HR manager
+  submits it." A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

@@ -1292,7 +1292,12 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   assignments or makes allocations; the earned-leave scheduler `allocate_earned_leaves` adds entries with
   `create_additional_leave_ledger_entry` as Administrator); the window from the Leave Period (`from_date`, `to_date`,
   `is_active`) or ERPNext's Fiscal Year (`year_start_date`, `year_end_date`, `disabled`); the Leave Policy Detail's
-  `annual_allocation`; every positive entry counts, whatever its type; the employee's row is locked
+  `annual_allocation`; the Earned Leave Schedule rows (`parent`, `number_of_leaves`, `attempted`) and the Leave
+  Type's `is_earned_leave` (earned leave still to come); the allocation's `leave_policy_assignment`, `leave_policy` and
+  `earned_leave_schedule` (`assignment_links` on Leave Allocation `before_insert` and `validate`; tried on the test
+  ERPNext); `assignment_draft` on Leave Policy Assignment `validate`; HRMS's `retry_failed_allocations` (passes within
+  the policy's annual amount); the Leave Control Panel's `allocate_leave` request (`dt` / `docs`) for its own
+  sentence; every positive entry counts, whatever its type; the employee's row is locked
   (`SELECT ... FOR UPDATE`) before counting, before the allocation row; relying on the ledger entry's
   `transaction_type`,
   `transaction_name`, `employee`, `leave_type`, `from_date`, `to_date`, `leaves` and `docstatus`, HRMS deleting a

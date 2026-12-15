@@ -1314,7 +1314,13 @@ compared with the employee's **counted total**: every positive Leave Ledger Entr
 `transaction_type` (a Leave Allocation, a Leave Adjustment, anything else that gives days), of every kind of leave,
 whose period overlaps a fixed window (the active Leave Period containing the allocation's first day, to the one
 containing its last; else the Fiscal Year, else the calendar year; never the allocation's own dates), carried-forward
-days too, plus the new days. A Leave Policy Assignment is judged when it is submitted: every policy detail's
+days too, plus earned leave still to come (Earned Leave Schedule rows not attempted; without a schedule, the policy's
+annual amount minus what was given), plus the new days. The window is the widest span of every Leave Period
+containing the day (active or not) and the Fiscal Year containing it, so editing a Leave Period never shrinks it. An
+allocation that sets `leave_policy_assignment`, `leave_policy` or `earned_leave_schedule` rows is refused
+(`not_allowed`) unless made inside that assignment's own approved submit; a draft assignment's policy, employee,
+basis, period, dates and carry-forward are changed only by its owner (`not_allowed`); an approved assignment's
+earned-leave retry passes within its policy's annual amount. A Leave Policy Assignment is judged when it is submitted: every policy detail's
 `annual_allocation` plus the counted days; above the setting it needs a second approver ("Save the assignment;
 another HR manager submits it.", `raised_by_you`), and the allocations made inside that submit pass. While the
 setting is on, nobody but a draft allocation's owner changes its days, kind, period, employee or carry-forward

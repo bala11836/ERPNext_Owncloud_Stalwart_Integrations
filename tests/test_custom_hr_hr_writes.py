@@ -759,7 +759,7 @@ class Calls(unittest.TestCase):
     def given(self, allocation, leaves, period=YEAR, employee='EMP-1'):
         self.site.count += 1
         self.site.put(doctype='Leave Ledger Entry', name=f'LLE-{self.site.count}', transaction_type='Leave Allocation',
-                      transaction_name=allocation, leaves=leaves, docstatus=1, employee=employee,
+                      transaction_name=allocation, leaves=leaves, docstatus=1, employee=employee, is_carry_forward=0,
                       from_date=period[0], to_date=period[1])
 
     def allocation(self, name, days, owner='hr@x', marked=0, leave_type='Casual Leave', period=YEAR, **more):
@@ -1094,6 +1094,108 @@ class Calls(unittest.TestCase):
         self.w.allocation_decide(name, 'approve', modified, 'Checked it')
         self.assertEqual(order[:2], [('employee', 'EMP-1'), ('allocation', name)])
 
+    def earned(self, name='LAL-EL', schedule=None, given=3.0):
+        """A submitted earned-leave allocation of 30 a year, made by the approved assignment LPA-1; `given` days so far."""
+        self.site.put(doctype='Leave Type', name='Earned Leave', is_earned_leave=1)
+        self.site.put(doctype='Leave Policy Detail', name='POL-E-D1', parent='POL-E', leave_type='Earned Leave', annual_allocation=30.0)
+        self.site.put(doctype='Leave Policy Assignment', name='LPA-1', employee='EMP-1', leave_policy='POL-E', docstatus=1)
+        self.allocation(name, given, leave_type='Earned Leave', leave_policy='POL-E', leave_policy_assignment='LPA-1')
+        self.site.docs[('Leave Allocation', name)]['docstatus'] = 1
+        self.given(name, given)
+        for i, (days, attempted) in enumerate(schedule or []):
+            self.site.put(doctype='Earned Leave Schedule', name=f'ELS-{i}', parent=name, parenttype='Leave Allocation',
+                          number_of_leaves=days, attempted=attempted)
+
+    def test_q5_earned_leave_still_to_come_is_counted(self):
+        # Fifth Opus recheck of #383, 1: an earned-leave assignment of 30 under a limit of 30, then 27 Casual in April.
+        self.settings['leave_allocation_second_approver_days'] = 30
+        self.earned()  # no schedule: 30 a year, 3 given so far, 27 to come
+        self.assertEqual(self.w.counted('EMP-1', *self.YEAR), 30.0)
+        april = self.allocation('LAL-APR', 27, period=('2027-04-01', '2027-04-30'))
+        self.assertEqual(self.refused(self.w.second_approver_only, april), 'raised_by_you')
+        # With a schedule: only the rows not attempted yet are still to come.
+        self.site.docs.clear()
+        self.setUp()
+        self.settings['leave_allocation_second_approver_days'] = 30
+        self.earned(schedule=[(2.5, 1), (2.5, 0), (2.5, 0)])
+        self.assertEqual(self.w.counted('EMP-1', *self.YEAR), 8.0)
+
+    def test_q5_an_approved_assignments_earned_leave_retry_passes(self):
+        # Frappe HR's retry_failed_allocations on the Desk adds days approved at the assignment: within its annual amount.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.earned(given=25.0)
+        self.w.ledger_rule(self.ledger('LAL-EL', 2.5, leave_type='Earned Leave'))  # 27.5 of 30
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-EL', 6.0, leave_type='Earned Leave')), 'not_allowed')
+        self.site.docs[('Leave Policy Assignment', 'LPA-1')]['docstatus'] = 0  # not submitted: no pass
+        self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-EL', 2.5, leave_type='Earned Leave')), 'not_allowed')
+
+    def test_q5_assignment_links_are_set_only_by_that_assignment(self):
+        # Fifth Opus recheck of #383, 2: nobody borrows an approved assignment's pass or its earned-leave exemption.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        for links in ({'leave_policy_assignment': 'LPA-1'}, {'leave_policy': 'POL-1'},
+                      {'earned_leave_schedule': [{'allocation_date': '2027-02-01', 'number_of_leaves': 2.5}]}):
+            doc = self.site.new(dict(doctype='Leave Allocation', employee='EMP-1', **links))
+            self.assertEqual(self.refused(self.w.assignment_links, doc, 'before_insert'), 'not_allowed', links)
+            doc.get_doc_before_save = lambda: None
+            self.assertEqual(self.refused(self.w.assignment_links, doc, 'validate'), 'not_allowed', links)
+        # Added later on the Desk to an allocation without them.
+        before = dict(self.allocation('LAL-X', 5))
+        doc = self.site.new(dict(before, leave_policy_assignment='LPA-1'))
+        doc.get_doc_before_save = lambda: before
+        self.assertEqual(self.refused(self.w.assignment_links, doc, 'validate'), 'not_allowed')
+        # Inside that assignment's own approved submit; an unchanged one later; setup work; the rule off.
+        self.site.frappe.flags.hr_phone_assignment_submitting = 'LPA-1'
+        made = self.site.new(dict(doctype='Leave Allocation', employee='EMP-1', leave_policy_assignment='LPA-1', leave_policy='POL-1'))
+        self.w.assignment_links(made, 'before_insert')
+        self.site.frappe.flags.hr_phone_assignment_submitting = None
+        made.get_doc_before_save = lambda: dict(made)
+        self.w.assignment_links(made, 'validate')
+        self.site.frappe.flags.hr_phone_assignment_submitting = 'LPA-2'  # another assignment's submit
+        doc = self.site.new(dict(doctype='Leave Allocation', employee='EMP-1', leave_policy_assignment='LPA-1'))
+        self.assertEqual(self.refused(self.w.assignment_links, doc, 'before_insert'), 'not_allowed')
+        self.site.frappe.session.user = 'Administrator'
+        self.w.assignment_links(doc, 'before_insert')
+
+    def test_q5_an_assignment_draft_is_changed_only_by_its_owner(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        before = dict(self.assignment())  # by hr@x
+        self.as_user('hrm@x', 'HR Manager')
+        for key, value in (('leave_policy', 'POL-2'), ('employee', 'EMP-OWN'), ('assignment_based_on', 'Joining Date'),
+                           ('leave_period', 'LP-2'), ('effective_from', '2026-07-01'), ('effective_to', '2028-12-31'),
+                           ('carry_forward', 1)):
+            doc = self.site.new(dict(before, **{key: value}))
+            doc.get_doc_before_save = lambda: before
+            self.assertEqual(self.refused(self.w.assignment_draft, doc), 'not_allowed', key)
+        doc = self.site.new(dict(before, docstatus=1))  # submitted as it is
+        doc.get_doc_before_save = lambda: before
+        self.w.assignment_draft(doc)
+        self.as_user('hr@x', 'HR Manager')  # its owner
+        doc = self.site.new(dict(before, effective_to='2027-06-30'))
+        doc.get_doc_before_save = lambda: before
+        self.w.assignment_draft(doc)
+
+    def test_q5_the_leave_control_panel_names_its_path(self):
+        self.settings['leave_allocation_second_approver_days'] = 15
+        self.site.frappe.form_dict = {'docs': '{"doctype": "Leave Control Panel"}', 'method': 'allocate_leave'}
+        with self.assertRaises(Refused) as refused:
+            self.w.assignment_rule(self.assignment())
+        self.assertIn('Create this assignment by hand and save it; another HR manager submits it.', str(refused.exception))
+
+    def test_q5_a_shorter_leave_period_never_shrinks_the_count(self):
+        # Fifth Opus recheck of #383, 4: every Leave Period that contains the day, active or not, and the Fiscal Year.
+        self.settings['leave_allocation_second_approver_days'] = 30
+        self.site.put(doctype='DocType', name='Leave Period')
+        self.site.put(doctype='DocType', name='Fiscal Year')
+        self.site.put(doctype='Fiscal Year', name='2027', disabled=1, year_start_date='2027-01-01', year_end_date='2027-12-31')
+        self.site.put(doctype='Leave Period', name='LP-1', is_active=1, from_date='2027-01-01', to_date='2027-12-31')
+        self.submit(self.allocation('LAL-JAN', 30, period=('2027-01-01', '2027-01-31')), 30.0)
+        self.site.docs[('Leave Period', 'LP-1')].update(from_date='2027-02-01', to_date='2027-02-28', is_active=0)
+        self.site.put(doctype='Leave Period', name='LP-2', is_active=1, from_date='2027-02-10', to_date='2027-02-20')
+        self.assertEqual(self.w.window('2027-02-15'), ('2027-01-01', '2027-12-31'))
+        self.assertEqual(self.w.counted('EMP-1', '2027-02-15', '2027-02-15'), 30.0)
+        feb = self.allocation('LAL-FEB', 5, period=('2027-02-15', '2027-02-15'))
+        self.assertEqual(self.refused(self.w.second_approver_only, feb), 'raised_by_you')
+
     def test_q5_the_mark_is_never_taken_off_and_an_amendment_keeps_it(self):
         name, _ = self.held()
         doc = self.site.get_doc('Leave Allocation', name)
@@ -1111,8 +1213,13 @@ class Calls(unittest.TestCase):
 
     def test_q5_the_hooks_are_registered(self):
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
+        found = {}
+        exec(compile(hooks, 'hooks.py', 'exec'), found)
         for doctype, event, name in (('Leave Allocation', 'before_insert', 'carry_second_mark'),
+                                     ('Leave Allocation', 'before_insert', 'assignment_links'),
                                      ('Leave Allocation', 'validate', 'keep_second_mark'),
+                                     ('Leave Allocation', 'validate', 'assignment_links'),
+                                     ('Leave Policy Assignment', 'validate', 'assignment_draft'),
                                      ('Leave Allocation', 'before_submit', 'second_approver_only'),
                                      ('Leave Allocation', 'on_submit', 'submitted'),
                                      ('Leave Policy Assignment', 'before_submit', 'assignment_rule'),
@@ -1121,8 +1228,8 @@ class Calls(unittest.TestCase):
                                      ('Compensatory Leave Request', 'on_submit', 'comp_off_done'),
                                      ('Leave Ledger Entry', 'before_insert', 'ledger_rule'),
                                      ('Leave Ledger Entry', 'after_insert', 'refresh_pending')):
-            line = next(l for l in hooks.splitlines() if l.strip().startswith(f'"{doctype}":'))
-            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.hr_writes.{name}"', line)
+            handlers = found['doc_events'][doctype][event]
+            self.assertIn(f'erpnext_drive_integrations.custom_hr.hr_writes.{name}', [handlers] if isinstance(handlers, str) else handlers)
         self.assertNotIn('manual_addition', (ROOT / 'erpnext_drive_integrations/notifications/entry_points.py').read_text(encoding='utf-8'))
         self.assertIn('hr_writes.install()', (HR / 'setup.py').read_text(encoding='utf-8'))
         [field, _] = self.w.ALLOCATION_FIELDS

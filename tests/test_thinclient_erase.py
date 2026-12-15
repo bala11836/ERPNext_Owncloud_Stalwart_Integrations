@@ -265,7 +265,7 @@ class Run(unittest.TestCase):
         kinds = [d[0] for d in self.done]
         self.assertEqual(kinds, ['quick', 'write', 'entry', 'note', 'out', 'restart'])
         self.assertEqual(self.done[1], ('write', '/dev/sda'))
-        self.assertEqual(self.done[2][2], 'Unformat')
+        self.assertEqual(self.done[2][2], 'Thin Client')
         self.assertEqual(len(self.done[2][3]), 2, 'the erased partitions, so their boot entries go')
         self.assertIn('erase and install (quick): version v9 -> WDC WD2500 250.0 GB serial WD-1: written', self.done[3][1])
         self.assertEqual(self.done[4], ('out', '/dev/sdb'))

@@ -8604,6 +8604,8 @@ check themselves in keep their existing workflows.
   the tab title "authentik".
 - **Limits:** a PC's firmware boot entry is renamed when its installer is run again (an update over the network
   changes the image, not the firmware's list); the boot menu inside the image changes with the next stick or bundle.
+- *Replaced 15 December 2026 for the thin client's boot entries:* they are always "Thin Client" (entry "The thin
+  client's boot entries are named 'Thin Client'", below). The sign-in parts stay.
 - **Where:** `integrations/thinclient/thinclient.py` (`brand_name`, `boot-name.txt`), `build.sh`, `build_desktop.sh`,
   `build_stick.sh`, `templates/*-grub.cfg`, `windows/install-thinclient.ps1`, `linux/install-thinclient.sh`;
   `integrations/authentik/signin-text/`, `configuration.json`, `invite-recovery/install_native.py`; tests
@@ -10140,3 +10142,37 @@ check themselves in keep their existing workflows.
   `tc_mode=reset`), `customize.sh`; tests `tests/test_thinclient_enrol.py` (`OneCode`, `FirstStart`, `Reset`,
   `OneCodeSigned`) and the menu tests; guide `docs/guides/thin-clients.md` (section 8, "One code"); SOP
   `docs/sop/thin-client-enrolment.md` (B, D); the module README. AI-assisted by Claude Code.
+
+### The thin client's boot entries are named "Thin Client", whatever the company (15 December 2026)
+
+- **Why (owner, 15 December 2026):** an office desktop installed on 12 December still showed the company's name as its
+  boot entry; "its not <company> until its enrolled". Wanted: a generic name, in the same delta update as P235's one
+  code.
+- **Replaces:** P206's brand-named boot entries ("One line on the sign-in screen, and the deployment's name on the boot
+  menu and the tab", 10 December 2026) for the thin client: the stick's GRUB and systemd-boot lines, the desktop
+  bundle's `boot-name`, and the firmware boot entries the Linux (`efibootmgr -L`) and Windows (`bcdedit /d`)
+  installers make. `brand_name` stays for the rest (the Universal profile's product name, the enrolment bundle's
+  name); the company's branding after enrolment (logo, Desk) is unchanged.
+- **Decision (built here):**
+  - **One name, "Thin Client"** (`thinclient.BOOT_NAME`, `tcsdboot.BOOT_NAME`), written by the build
+    (`boot-name.txt`, `build_stick.sh`, `build_desktop.sh`), the installers, "Make a new stick", "Erase this PC", and
+    by every update that rewrites systemd-boot's lines (a slot's old boot set that names the brand is ignored).
+  - **An existing firmware entry is renamed once by the update**, after its first good start: efibootmgr cannot
+    rename, so a new entry with the same loader and partition goes into the old one's BootOrder place, then the old
+    one is deleted. Only entries that start `\EFI\thinclient\shimx64.efi`, or `\EFI\BOOT\BOOTX64.EFI` on an internal
+    disk's `TC_EFI` partition (an erased PC). A Linux installer's record copy on the EFI partition follows the new
+    number; the Linux uninstaller also finds the entry by its loader when the recorded number is gone.
+  - **Entries Windows manages are not touched** (their data names a BCD object): Windows keeps its own copy and the
+    Windows uninstaller removes the entry by its BCD identifier, so a rename underneath could leave that record
+    pointing at nothing. The Windows installer already renames its entry on an upgrade (`bcdedit /set ...
+    description`), so running `install.cmd` again names it "Thin Client".
+- **Alternatives set aside:** renaming with a firmware variable edit in place (no tool for it; writing `Boot####`
+  directly risks a malformed entry); leaving existing entries until the next install (the owner wanted it in the
+  update); also renaming Windows-managed entries with efibootmgr (unsafe for Windows' record, above).
+- **Where:** `integrations/thinclient/thinclient.py`, `build_stick.sh`, `build_desktop.sh`,
+  `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `rootfs/usr/local/lib/thinclient/tcfwentry.py` (new),
+  `rootfs/usr/local/sbin/thinclient-stick` (`firmware_name`, `slot_info`, `sd_wanted`), `thinclient-make-stick`,
+  `thinclient-erase-install`, `linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh`,
+  `windows/install-thinclient.ps1`, `linux/README.txt`, `windows/README.txt`; tests `tests/test_thinclient_fwentry.py`,
+  `tests/test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` ("The boot entries say 'Thin Client'"); the
+  module README (`brand_name`). AI-assisted by Claude Code.

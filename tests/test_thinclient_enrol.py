@@ -180,7 +180,7 @@ class Image(unittest.TestCase):
             policy = json.loads((root / 'etc/chromium/policies/managed/thinclient.json').read_text())
             self.assertIn('*', policy['URLBlocklist'], 'the browser is locked down before enrolment')
             self.assertNotIn('HomepageLocation', policy)
-            self.assertEqual((Path(out) / 'boot-name.txt').read_text().strip(), 'Universal Client')
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text().strip(), 'Thin Client', 'never the brand')
             everything = ''.join(p.read_text(errors='replace') for p in root.rglob('*') if p.is_file()
                                  and p.suffix in ('.json', '.js', '.conf', '.env', ''))
             self.assertNotIn('desk.example.com', everything)

@@ -8,7 +8,7 @@
   rootfs/     files copied over the Debian system before it is packed (kiosk, browser policy, printers, network)
   build.env   the shell variables build.sh reads (suite, mirrors, packages, compression); values are shell-quoted
   stick-cmdline.txt   the kernel command line of the stick and the desktop option
-  boot-name.txt       the name on the boot menu and the PC's boot list (brand_name)
+  boot-name.txt       the name on the boot menu and the PC's boot list (always "Thin Client", 15 December 2026)
 
 Every setting has a default (DEFAULTS) and a checked range (check_profile). Addresses and the Desk address come
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
@@ -240,7 +240,10 @@ KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel
                     'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
 
 
-UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name on the boot menu and the PC's boot list
+UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name (brand_name) for the Universal profile
+# The boot menus' and the PC's boot entry's name (owner, 15 December 2026: "its not <company> until its enrolled"):
+# the same on every image, whatever brand_name says. Replaces P206's brand-named boot entries (10 December 2026).
+BOOT_NAME = 'Thin Client'
 # What a company profile sets and a Universal Client image must not carry (P235): each comes from the enrolment.
 UNIVERSAL_REFUSED = ('update_url', 'printers', 'default_printer', 'allowed_hosts')
 
@@ -762,7 +765,8 @@ def render(s, out, version, logo=None):
         (pages / 'logo.js').write_text(tcsettings.logo_script(name), encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
-    (out / 'boot-name.txt').write_text(s['brand_name'] + '\n', encoding='utf-8', newline='\n')   # the boot menus (P206)
+    # The boot menus and the PC's boot entry: always BOOT_NAME (15 December 2026; P206 named them by brand_name).
+    (out / 'boot-name.txt').write_text(BOOT_NAME + '\n', encoding='utf-8', newline='\n')
 
 
 def main(argv=None):

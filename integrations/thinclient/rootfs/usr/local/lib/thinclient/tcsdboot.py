@@ -53,6 +53,9 @@ NAME = re.compile(r'^tc-[a-z0-9]+(?:-[A-Za-z0-9]+)*$')
 COUNTED = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\+(?P<left>\d+)(?:-(?P<done>\d+))?\.conf$')
 PLAIN = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\.conf$')
 TRIES = 2
+# The name of the thin client's lines (owner, 15 December 2026: "its not <company> until its enrolled"): always this,
+# whatever the image's brand or company. Replaces P206's brand name on the boot menus (10 December 2026).
+BOOT_NAME = 'Thin Client'
 # P235 follow-up (owner, 15 December 2026): back to the first start, the company removed (thinclient-install, reset)
 RESET_TITLE = 'Reset this thin client'
 # Keys a start adds to the command line; the rest is the version's own line (boot.tar's cmdline, or the running one).

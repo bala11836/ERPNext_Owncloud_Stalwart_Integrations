@@ -6,8 +6,8 @@ part "A Linux PC". For a Windows PC use the README.txt one folder up.
 What it does
 - Makes one 4 GB partition (TC_DATA; 2 GB when that is all the room, with a note) in UNALLOCATED space on the PC's
   disk. It never shrinks, moves or changes an existing partition, so you must leave free space first (below).
-- Puts the signed boot files on the EFI partition and a boot entry first, named in the bundle's boot-name file
-  (the deployment's own name). A menu offers that name (starts after a few seconds) and every other system the PC
+- Puts the signed boot files on the EFI partition and a boot entry first, named "Thin Client"
+  (the same on every PC). A menu offers that name (starts after a few seconds) and every other system the PC
   has (found at each start: this Linux, Windows, others).
 - At the first start the screen shows a code: the administrator approves the PC on the private network's server.
 

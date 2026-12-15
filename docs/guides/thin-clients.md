@@ -1162,7 +1162,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 - **The image carries no company** (owner, 13 December 2026). No settings address or key, Desk, hosts, printers,
   private-network server, update address, logo or name; the Universal profile check refuses each of them. Our own keys
   (Unformat) sign the system and its updates, the same for every company. The neutral look is Unformat's public
-  branding (`default-logo.svg`); the boot menu says "Universal Client". *Replaces, for the Universal Client,* "The image
+  branding (`default-logo.svg`); the boot menu says "Universal Client" (since 15 December 2026 "Thin Client", below). *Replaces, for the Universal Client,* "The image
   holds no operational values" (P194), where the settings address and key were built in, and "The deployment's own
   logo is built into the image" (10 December 2026). An image built for one company (`"universal": false`) stays
   possible and never enrols.
@@ -1275,6 +1275,32 @@ changing them would break its own enrolment.
 ### Tried in the virtual PC (13 December 2026)
 
 See the pull request and the private release record.
+
+### The boot entries say "Thin Client" (owner, 15 December 2026)
+
+The owner saw the company's name as a boot entry on an installed PC: "its not <company> until its enrolled". Every
+boot menu line and the PC's firmware boot entry are now named **"Thin Client"**, the same on every image and every
+company. *Replaces* P206's brand-named boot entries (10 December 2026, "the deployment's name on the boot menu"). The
+company's branding after enrolment (its logo on the start screen, the Desk) is unchanged.
+
+- **Workflow:** nothing to do. A stick or desktop that takes the update shows "Thin Client" in its systemd-boot menu
+  at once, in its GRUB menu once the new boot files are taken, and, after its first good start on the new version,
+  its firmware boot entry is renamed (an office desktop's, or an erased PC's). A Windows-installed desktop whose
+  entry Windows manages keeps its old name until `install.cmd` (TC_INSTALL drive) is run again, which renames it.
+- **Logic:** efibootmgr cannot rename an entry, so the update makes a new one with the same loader on the same
+  partition, puts it in the old entry's place in BootOrder and then deletes the old one (a stop half-way leaves one
+  entry too many, never none). Only our entries: `\EFI\thinclient\shimx64.efi`, and `\EFI\BOOT\BOOTX64.EFI` only on
+  an internal (not removable, not USB) disk's `TC_EFI` partition. Entries Windows manages (their data names a BCD
+  object) are left alone: Windows keeps its own copy and its record names it, so changing it underneath could leave
+  that record pointing at nothing. It runs once (`fw_name` in the boot state); a failure is tried again at the next
+  good start. A Linux installer's record copy on the EFI partition follows the new entry number, and "Remove from
+  this PC" also finds the entry by its loader when the recorded number is gone. The firmware's entries are not part
+  of the vault's seal (P224 seals to PCRs 4, 7 and 9), so the rename costs no approval.
+- **Code:** `tcsdboot.BOOT_NAME`, `thinclient.BOOT_NAME` (`boot-name.txt`), `build_stick.sh`, `build_desktop.sh`,
+  `thinclient-stick` (`slot_info`, `sd_wanted`, `firmware_name`, `record_follows`, `partuuid_label`),
+  `rootfs/usr/local/lib/thinclient/tcfwentry.py`, `thinclient-make-stick`, `thinclient-erase-install`,
+  `linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh`, `windows/install-thinclient.ps1`; tests
+  `tests/test_thinclient_fwentry.py`, `tests/test_thinclient_desktop.py`. No setting: the name is the same everywhere.
 
 ### One code: the server address, then the approval (P235 follow-up, owner, 15 December 2026)
 

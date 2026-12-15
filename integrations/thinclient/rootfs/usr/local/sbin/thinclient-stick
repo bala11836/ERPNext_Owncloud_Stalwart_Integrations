@@ -89,6 +89,7 @@ sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient')
 import tcsdboot  # noqa: E402  (P223: systemd-boot's menu)
 import tcseal  # noqa: E402  P224: the vault's seal to what started
 import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
+import tcfwentry  # noqa: E402  the firmware boot entry named "Thin Client" (15 December 2026)
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -297,6 +298,10 @@ def good():
         sd_sync()   # P223: systemd-boot's entries follow the new state (the trial's entry goes, the good one stays)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
         print(f'systemd-boot entries not written: {exc}', file=sys.stderr)
+    try:   # 15 December 2026: the PC's firmware boot entry named "Thin Client", once
+        firmware_name()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'firmware boot entry not renamed: {exc}', file=sys.stderr)
     try:   # P224: this start was good; seal the vault to it and to every start that can come next (after sd_sync)
         seal_refresh()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tcseal.SealError) as exc:
@@ -1890,7 +1895,8 @@ def slot_info(slot):
     if not line:
         with open(CMDLINE, encoding='utf-8') as handle:
             line = handle.read()
-    return version, tcsdboot.base_cmdline(line), name or 'Unformat'
+    # The boot name is always tcsdboot.BOOT_NAME (15 December 2026): a slot's boot set from before names the brand.
+    return version, tcsdboot.base_cmdline(line), tcsdboot.BOOT_NAME
 
 
 def copy_slot_files(efi, slot):
@@ -1950,7 +1956,7 @@ def sd_wanted(state, kind, data_uuid=''):
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
     slots = [good] + ([trial] if trial in ('A', 'B') and trial != good else [])
-    versions, lines, name = {}, {}, 'Unformat'
+    versions, lines, name = {}, {}, tcsdboot.BOOT_NAME
     for slot in slots:
         version, line, slot_name = slot_info(slot)
         versions[slot], lines[slot] = version, line
@@ -1981,6 +1987,72 @@ def sd_conf(state, kind):
     return tcsdboot.loader_conf(wanted['seconds'], default)
 
 
+FW_NAMED = 'fw_name'   # grubenv: the firmware boot entries were named "Thin Client" (once; 15 December 2026)
+EFIVARS = os.environ.get('THINCLIENT_EFIVARS', '/sys/firmware/efi/efivars')
+RECORD_ON_ESP = 'EFI/thinclient-record/install.json'   # install-thinclient.sh's record copy (P218)
+
+
+def efibootmgr(args):
+    return run(['efibootmgr'] + list(args)).stdout
+
+
+def partuuid_disk(uuid):
+    device = f'/dev/disk/by-partuuid/{uuid}'
+    if not os.path.exists(device):
+        return ''
+    parent = run(['lsblk', '-ndo', 'PKNAME', os.path.realpath(device)], check=False).stdout.strip()
+    return '/dev/' + parent if parent else ''
+
+
+def partuuid_label(uuid):
+    """The partition's label, or '' on a removable or USB disk: a stick's TC_EFI may have an entry the firmware made
+    for it while it was plugged in, which is not this PC's own (only an erased PC's internal disk counts, P233)."""
+    device = f'/dev/disk/by-partuuid/{uuid}'
+    disk = partuuid_disk(uuid)
+    if not disk:
+        return ''
+    removable, _, transport = run(['lsblk', '-ndo', 'RM,TRAN', disk], check=False).stdout.strip().partition(' ')
+    if removable.strip() == '1' or transport.strip() == 'usb':
+        return ''
+    return run(['blkid', '-s', 'LABEL', '-o', 'value', device], check=False).stdout.strip()
+
+
+def firmware_name():
+    """Once, after a good start: the PC's firmware entries that start our loader are named tcsdboot.BOOT_NAME, each
+    in its old place in the boot order (tcfwentry). A record of install-thinclient.sh on the EFI partition follows
+    the new entry number, so "Remove from this PC" still finds it. Nothing on a PC started the BIOS way."""
+    with mounted(state_label(), rw=False) as folder:
+        if read_state(state_path(folder)).get(FW_NAMED):
+            return 0
+    if os.path.isdir(EFIVARS):
+        done = tcfwentry.relabel(efibootmgr, partuuid_disk, partuuid_label)
+        if done['renamed'] and desktop():
+            with contextlib.suppress(OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                with boot_esp() as (esp, _kind):
+                    record_follows(os.path.join(esp, RECORD_ON_ESP), dict(done['renamed']))
+        if done['windows']:
+            print('firmware boot entries managed by Windows keep their name until install.cmd runs again: '
+                  + ', '.join(done['windows']))
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        state[FW_NAMED] = '1'
+        write_state(state_path(folder), state)
+    return 0
+
+
+def record_follows(path, renamed):
+    """install-thinclient.sh's record copy names the entry by number: the renamed one's new number."""
+    try:
+        with open(path, encoding='utf-8') as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return
+    entry = str(record.get('entry') or '').upper()
+    if entry in renamed:
+        record['entry'] = renamed[entry]
+        safe_write(path, (json.dumps(record, indent=2) + '\n').encode())
+
+
 def sd_sync():
     """Make systemd-boot's files match grubenv's state; nothing on a PC that still starts GRUB (grubenv's sdboot is
     empty, failed or unsupported). A failure here never stops the caller: systemd-boot's menu then keeps the lines
@@ -1988,9 +2060,8 @@ def sd_sync():
     if not my_slot():
         return 0
     try:
-        with mounted(state_label(), rw=False) as folder:
-            if read_state(state_path(folder)).get('sdboot') not in ('on', 'trial'):
-                return 0
+        if not sd_in_use():
+            return 0
         with boot_esp() as (esp, kind):
             if sdboot_live(esp, kind):
                 sd_write(esp, kind)
@@ -1998,6 +2069,27 @@ def sd_sync():
         print(f'systemd-boot\'s menu not refreshed: {error}', file=sys.stderr)
         return 1
     return 0
+
+
+def sd_in_use():
+    """grubenv says systemd-boot starts this PC (sdboot on or trial). 15 December 2026 (P235 follow-up, found on the
+    test VM): a boot state with no sdboot value at all, on a PC that systemd-boot did start (tc_loader=sdboot), is
+    noted as "on" here. Without it an update wrote its slot and its trial into grubenv only, systemd-boot never saw a
+    trial line and the PC kept starting the version before. "failed" and "unsupported" are never overridden."""
+    with mounted(state_label(), rw=False) as folder:
+        value = read_state(state_path(folder)).get('sdboot') or ''
+    if value in ('on', 'trial'):
+        return True
+    if value or loader_running() != 'sdboot':
+        return False
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        if state.get('sdboot'):
+            return state['sdboot'] in ('on', 'trial')
+        state['sdboot'] = 'on'
+        write_state(state_path(folder), state)
+    print('systemd-boot started this PC but its boot state did not say so: noted (sdboot=on)')
+    return True
 
 
 def sd_write(esp, kind):

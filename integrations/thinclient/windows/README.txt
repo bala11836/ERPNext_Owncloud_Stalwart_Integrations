@@ -10,8 +10,8 @@ Space while the stick starts and choose "Install on this PC".
 What it does
 - Takes 4 GB from the end of C: for one partition (TC_DATA; 2 GB when C: cannot give 4 GB, with a note). Nothing on
   C: is changed.
-- Puts the signed boot files on the EFI partition and a boot entry first, named in the bundle's boot-name file
-  (the deployment's own name). A menu offers that name (starts after a few seconds), "Windows" and any other system
+- Puts the signed boot files on the EFI partition and a boot entry first, named "Thin Client"
+  (the same on every PC). A menu offers that name (starts after a few seconds), "Windows" and any other system
   the PC has (found at each start).
 - At the first start the screen shows a code: the administrator approves the PC on the private network's server.
 

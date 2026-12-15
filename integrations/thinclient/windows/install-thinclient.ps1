@@ -16,7 +16,7 @@
      It holds the system files and the node's vault file. Nothing on C: is touched.
   4. Copies Debian's Microsoft-signed shim and signed grub to the EFI partition (\EFI\thinclient, the menu in
      \EFI\debian\grub.cfg), so Secure Boot stays on.
-  5. Adds a firmware boot entry and puts it first, named by the bundle's boot-name (the profile's brand_name, P206). The
+  5. Adds a firmware boot entry and puts it first, named "Thin Client" (15 December 2026; P206 named it by the profile's brand_name). The
      menu shows that name, "Windows" and any other system it finds at each start (P218); the thin client starts after
      a few seconds. A scheduled task puts the entry first again if a Windows update moves it.
   The first start shows "This stick needs an administrator's approval" and a code: the administrator approves it on the
@@ -319,9 +319,9 @@ $system = (Get-ChildItem (Join-Path $here 'live') | Measure-Object -Sum Length).
 $version = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)
 if (-not $version) { throw "The bundle's version file does not hold a version name: not installed." }
 # The name of the PC's boot entry (P206, 10 December 2026: brand_name in the build profile; a bundle without it: ours).
-$bootName = 'Unformat'
-if (Test-Path (Join-Path $here 'boot-name')) { $bootName = ([string](Get-Content (Join-Path $here 'boot-name') -TotalCount 1)).Trim() }
-if ($bootName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$') { throw "The bundle's boot-name is not a boot name: not installed." }
+# Since 15 December 2026 always "Thin Client" (owner: "its not <company> until its enrolled"), whatever the bundle's
+# boot-name says; an upgrade renames an existing entry to it (below).
+$bootName = 'Thin Client'
 
 if ($upgrade) {
   # ---- the upgrade: the new system into the idle slot, new boot files and menu, then a trial at the next start ----

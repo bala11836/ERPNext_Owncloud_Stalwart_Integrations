@@ -141,7 +141,9 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
 | `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. Since P235 also the company's enrolment bundle (`enrol.json`, `enrol.json.sig`), the enrolment code, `enrolment.txt` and, with zxing-cpp's `ZXingWriter`, `enrol-qr.svg`; `--show-enrolment` prints the code without signing. |
 | `rootfs/usr/local/lib/thinclient/tcnet.py` | P248: whether the PC has a network, its Wi-Fi interfaces, and a Wi-Fi adapter without a working driver (a PCI card, or a USB adapter by its USB ID: one still in its "driver CD" mode, or one a Wi-Fi driver of this kernel is made for but did not take); used by the Wi-Fi page, the enrolment page and the support report. Reads `/sys` and the kernel's module lists only. |
-| `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the enrolment page on 127.0.0.1:8769 (server address and code, typed or read from a QR code by a USB camera). See "The Universal Client". |
+| `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the first-start page on 127.0.0.1:8769 (since the one code, 15 December 2026: the company server's address only; the approval keeps the company, `complete`). See "The Universal Client". |
+| `rootfs/usr/local/lib/thinclient/tcfwentry.py` | The PC's firmware boot entry named "Thin Client" (15 December 2026): our entries (by loader) made again under that name in the same BootOrder place, the old one deleted; Windows-managed entries left. Called once by `thinclient-stick good`. |
+| `rootfs/usr/local/sbin/thinclient-reset` | "Reset this thin client" (P235 follow-up, 15 December 2026; `tc_mode=reset`, handed over by `thinclient-install`): asks for RESET typed and leaves a mark on TC_DATA; at the next start `thinclient-enrol start` removes the company and shows the first-start page. |
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
 | `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, kernel-module trim, initramfs, package list. |
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
@@ -192,7 +194,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 |---|---|---|
 | `universal` | `false` | P235 (owner, 13 December 2026): `true` builds the **Universal Client**, one image for every company. The image then carries no company: the profile may not set `desk_url`, `allowed_hosts`, `printers`, `default_printer`, `update_url`, `settings.*`, `tailnet.login_server`, `tailnet.signin_*` or `start_screen.logo_file`; the browser starts locked down with the settings' own defaults; `brand_name` becomes `Universal Client` unless set; each device enrols at its first start (see "The Universal Client"). Our own update keys (`update_keyring_b64`, `update_spare_keyring_b64`) stay. `false`: an image for one company, as before; it never enrols. |
 | `desk_url` | `https://desk.example.com/` | The page the browser opens. `https://` only, no user name or password. |
-| `brand_name` | `Unformat` | The name on the boot menu and the PC's boot list (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Built in: a change needs a new image, and a Windows or Linux PC's boot entry is renamed when its installer is run again. |
+| `brand_name` | `Unformat` | The deployment's name (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Since 15 December 2026 it no longer names the boot menu or the PC's boot entry: those are always **"Thin Client"** (`thinclient.BOOT_NAME`, `tcsdboot.BOOT_NAME`; owner: "its not <company> until its enrolled"). An update renames an existing firmware entry that starts our loader once, after its first good start (`tcfwentry`, `thinclient-stick good`); an entry Windows manages is renamed when `install.cmd` runs again. |
 | `allowed_hosts` | `[]` = the Desk's domain and its subdomains | 0 to 50 host names (`*.` allowed) the browser may open; everything else is blocked. Add the sign-in, mail, Drive and chat hosts if they are on another domain. |
 | `language` | `en-US` | Browser language, such as `en-US`. |
 | `timezone` | `UTC` | `UTC` or `Area/City`. |
@@ -625,8 +627,34 @@ any company. Each device learns its company once, at its first start:
    every company; the settings against the company's key from the enrolment. The enrolment's private-network server
    and update address stand in only while the signed settings leave them empty.
 
+8. **One code** (P235 follow-up; owner, 15 December 2026: "ONE code"). *Replaces the enrolment code and its QR code in
+   step 3 for images from this update on.* The first-start page asks for the company server's address only (no code,
+   no QR code, no list of companies). `thinclient-enrol` fetches `enrol.json` there (https), checks that it is signed
+   by the key in it and that its private-network server is the address typed (`other-login-server` otherwise), keeps
+   it in memory only (`/run/thinclient/enrol-pending.json`), writes that server as the one to join
+   (`/etc/thinclient/tailnet.json`) and starts the node: the PC shows its **one approval code**
+   (`thinclient-tailnet`, "This PC needs your company administrator's approval", with the address typed), and tells
+   the ERP that it waits when the company's signed settings name a Desk (P234). Once the company's administrator
+   approves it and the PC has joined that server's private network, `thinclient-enrol complete`
+   (`thinclient-tailnet.service`, `ExecStartPost`) fetches the bundle again from the same server, checks that the key
+   is the one seen before the approval (`key-changed` otherwise) and keeps it as the enrolment (source `approved`;
+   its code is the keyring's fingerprint, as before): the company's key is pinned from then on and the settings
+   follow. **Trust comes from the approval**: nothing is kept and no settings are used before it. A PC enrolled
+   before (code, or migrated) keeps its company and key unchanged. No server change: the settings server serves
+   `enrol.json` as before, and `sign_settings.py` still prints the code for sticks written from images that ask for
+   it (20261214 and earlier, until they take this update).
+9. **Reset this thin client** (P235 follow-up, 15 December 2026): a line of the start menu (Space, Shift or Esc held
+   while the PC starts; systemd-boot `tc-l0-reset`, the last line; GRUB on the stick and the desktop), never the
+   default. It starts the good slot with `tc_mode=reset`: `thinclient-reset` asks for RESET typed and leaves
+   `reset-requested` on TC_DATA, and the PC restarts. At that start `thinclient-enrol start` (after the vault opens,
+   before the node, the settings and the Wi-Fi) removes the enrolment and pinned key, the node state and its record,
+   the kept settings and logo, the address hint and a single-use key, notes `company-reset` (the earlier system's
+   company is never migrated again) and shows the first-start page. Kept: the slots, updates, our update keys, saved
+   Wi-Fi networks, the vault and the support log.
+
 The enrolment page's refusals (`tcenrol.REFUSALS`): `code-format`, `code-typo`, `server`, `unreachable`, `not-found`,
-`not-settings-server` (the address redirects, for example to an ERP's sign-in page, or answers with a page), `too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`, `no-network` (P248). The guide lists each
+`not-settings-server` (the address redirects, for example to an ERP's sign-in page, or answers with a page), `too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`, `no-network` (P248), and since the one code `other-login-server` and `key-changed`
+(`code-format`, `code-typo` and `code-mismatch` only on images that still ask for a code). The guide lists each
 with what the person sees, and the SOP "Enrolling a company's thin clients" the steps.
 
 ## Work and Personal (P236, owner, 13 December 2026)
@@ -770,7 +798,11 @@ ignored.
   the bundle's checks, a typing mistake refused without a fetch, another company's code, a tampered bundle and a
   forged signature refused, a bundle changed where it is kept not used, settings signed by another company's key
   refused once enrolled, migration from a company-built system (and not from one that fails the slot check), the
-  Universal image rendering no company, and the signing tool's bundle and code.
+  Universal image rendering no company, and the signing tool's bundle and code. One code (15 December 2026: `OneCode`, `FirstStart`,
+  `OneCodeSigned`): the page asks for the address only; the PC joins only the server typed; nothing is kept or used
+  before it has joined; the key is pinned after the approval and a key changed meanwhile is refused; a PC enrolled
+  with a code keeps its company. The reset (`Reset`): the company goes and nothing else, the earlier system is never
+  taken again, the menu lines and the RESET word.
 - P248: `tests/test_thinclient_wifi.py` (`UsbWifi`: `usb-modeswitch` in every image with Wi-Fi; a USB adapter in its
   driver CD mode, and one whose Wi-Fi driver did not take it, named by its USB ID on the Wi-Fi page and in the support
   lines; a working adapter, a mouse, a Bluetooth dongle and an unknown device not named), `tests/test_thinclient_enrol.py`

@@ -113,8 +113,9 @@ case "$wifi" in *[!A-Za-z0-9._\ -]*) die "--wifi-name: letters, digits, space, d
 
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/stick.XXXXXX"); trap 'rm -rf "$work"' EXIT
 cmdline=$(cat "$src/stick-cmdline.txt")
-# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
-boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+# The boot menu's name: always "Thin Client" (owner, 15 December 2026), whatever the build's boot-name.txt says
+# (P206 named it by the profile's brand_name until then).
+boot_name='Thin Client'
 printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
 # The install bundle (P218): made here, in this work folder, by the same script that made the separate download before.
 "$here/build_desktop.sh" --out "$out" --version "$version" --menu-seconds "$seconds" --dest "$work/install"

@@ -527,6 +527,7 @@ def leave_allocate(employee, payload, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
+    setattr(frappe.flags, PHONE_CALL, True)  # a clash at the same moment stays the 500 the phone resends by itself
     user = require_hr()
     employee, company = other_employee(employee, user)
     values = checked(allocation_fields, parsed(payload))
@@ -552,6 +553,23 @@ def leave_allocate(employee, payload, reason):
 
 
 SECOND_SWITCH = 'leave_allocation_second_approver_days'
+PHONE_CALL = 'hr_phone_allocation_call'
+BUSY = Invalid("This employee's leave changed at the same moment. Try again.", 'try_again')
+
+
+def desk_words(hook):
+    """A Desk-facing hook (Opus review of #383, follow-up): a clash with another request at the same moment (MariaDB's
+    deadlock or "Record has changed since last read", Frappe's QueryDeadlockError) reaches a person on the Desk as a
+    plain sentence. On the phone's own calls (`PHONE_CALL`) it stays the server error, so the phone resends by itself."""
+    def wrapped(doc, method=None):
+        try:
+            return hook(doc, method)
+        except getattr(frappe, 'QueryDeadlockError', ()):
+            if getattr(frappe.flags, PHONE_CALL, None):
+                raise
+            stop(BUSY)
+    wrapped.__name__, wrapped.__doc__, wrapped.__wrapped__ = hook.__name__, hook.__doc__, hook
+    return wrapped
 HR_MANAGER = 'HR Manager'
 
 
@@ -603,13 +621,15 @@ def counted(employee, from_date, to_date):
             + earned_to_come(employee, start, end))
 
 
-def _locked(doctype, filters, fields, **ignored):
+def _locked(doctype, filters, fields, parent_doctype=None):
     """A locking read (eighth Opus recheck of #383, 1), taken after the employee's lock. At REPEATABLE READ a plain read
     answers from the snapshot the request took early, so two submits at the same moment would each count the old
     total; a locking read (`LOCK IN SHARE MODE`, as `request_log._earlier`) reads the newest committed rows, or with
     MariaDB's snapshot isolation is refused "Record has changed" (the request is rolled back). Every row Q5 counts is
     read this way. Frappe 16's `get_all` has no `for_update` (tried on the test ERPNext), hence plain SQL: the table,
-    columns and operators are this module's own constants; only the values come from documents, as parameters."""
+    columns and operators are this module's own constants; only the values come from documents, as parameters.
+    `parent_doctype` (a child table's, as `get_all` takes it) is accepted and not needed; any other keyword is a
+    TypeError."""
     where, values = [], []
     for key, want in filters.items():
         op, value = want if isinstance(want, list) else ('=', want)
@@ -660,7 +680,9 @@ def earned_to_come(employee, start, end):
 
 def _lock(employee):
     """Two people at the same moment wait here (Opus recheck of #383, 4), so both never count the same total. The
-    hooks' lock: the Employee row only, never refusing a former employee (`service.lock_employee` on the phone)."""
+    hooks' lock: the Employee row only, never refusing a former employee (`service.lock_employee` on the phone).
+    Taken after the allocation's own row where there is one (Frappe locks it first when it saves or submits), and
+    before the locking reads (`_locked`)."""
     if employee:
         frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', (employee,))
 
@@ -770,6 +792,7 @@ def second_approver(doc, user, maker=MAKER_APPROVES):
     not_own(doc.get('employee'), user)
 
 
+@desk_words
 def second_approver_only(doc, method=None):
     """Leave Allocation, before submit: any allocation whose counted total (`counted`) with its days is above the
     setting is submitted only by its second approver, on the phone and on the Desk alike (the Desk's own and a Leave
@@ -788,6 +811,7 @@ def second_approver_only(doc, method=None):
     setattr(frappe.flags, SUBMITTING, doc.get('name'))
 
 
+@desk_words
 def assignment_rule(doc, method=None):
     """Leave Policy Assignment, before submit (fourth Opus recheck of #383, 2 and 4): judged at the assignment. Its
     projected total is every policy detail's `annual_allocation` (an earned-leave kind at its full annual amount) plus
@@ -882,6 +906,7 @@ def comp_off_done(doc, method=None):
     setattr(frappe.flags, COMP_OFF, None)
 
 
+@desk_words
 def keep_second_mark(doc, method=None):
     """Leave Allocation, validate: the mark is never taken off; while the rule is on, nobody but a draft's owner changes
     what decides its days (`DECIDING`; a save, or a save and submit at once); every draft is counted again (`PENDING`,
@@ -894,8 +919,11 @@ def keep_second_mark(doc, method=None):
             and any(str(before.get(key) or '') != str(doc.get(key) or '') for key in DECIDING)):
         stop(LOCKED_DRAFT, frappe.PermissionError)
     if rule_limit():  # every draft, the Desk's too: the phone's waiting list reads it
-        _lock(doc.get('employee'))  # the employee first, then the locking reads (as every other path)
-        doc.set(PENDING, int(doc.get('docstatus') == 0 and over(doc)))
+        if doc.get('docstatus') == 0:
+            _lock(doc.get('employee'))  # after the allocation's own row (Frappe's order), before the locking reads
+            doc.set(PENDING, int(over(doc)))
+        else:
+            doc.set(PENDING, 0)
 
 
 def refresh_pending(doc, method=None):
@@ -910,16 +938,18 @@ def refresh_pending(doc, method=None):
 
 
 def recount_drafts(employee):
-    """The employee's drafts counted again (`refresh_pending`'s job)."""
+    """The employee's drafts counted again (`refresh_pending`'s job, in the background): each under its own row's lock
+    with a fresh count, committed one by one, never holding the Employee row while writing to other drafts."""
     if not (rule_limit() and migrated()):
         return
-    _lock(employee)
-    for row in frappe.get_all(ALLOCATION, filters={'employee': employee, 'docstatus': 0},
-                              fields=['name', 'employee', 'from_date', 'to_date', 'new_leaves_allocated',
-                                      'unused_leaves', PENDING]):
-        now = int(over(row))
-        if now != int(row.get(PENDING) or 0):
-            frappe.db.set_value(ALLOCATION, row.get('name'), PENDING, now, update_modified=False)
+    for name in frappe.get_all(ALLOCATION, filters={'employee': employee, 'docstatus': 0}, pluck='name'):
+        row = frappe.db.get_value(ALLOCATION, name, ['name', 'employee', 'from_date', 'to_date', 'new_leaves_allocated',
+                                                     'unused_leaves', 'docstatus', PENDING], as_dict=True, for_update=True)
+        if row and row.get('docstatus') == 0:
+            now = int(over(row))
+            if now != int(row.get(PENDING) or 0):
+                frappe.db.set_value(ALLOCATION, name, PENDING, now, update_modified=False)
+        frappe.db.commit()  # a background job: each draft on its own
 
 
 def carry_second_mark(doc, method=None):
@@ -928,6 +958,7 @@ def carry_second_mark(doc, method=None):
         doc.set(WAITS, 1)
 
 
+@desk_words
 def ledger_rule(doc, method=None):
     """Leave Ledger Entry, before insert: the one place every way of giving days passes (a submit, Frappe HR's "Allocate
     leaves" by the Desk or the REST method route, an update after submit, a Leave Adjustment). Every positive entry,
@@ -1011,13 +1042,14 @@ def allocation_decide(name, decision, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(ALLOCATION, name)
     presence.guard('approve')
+    setattr(frappe.flags, PHONE_CALL, True)  # a clash at the same moment stays the 500 the phone resends by itself
     user = require_hr()
     if decision not in ('approve', 'reject'):
         stop(Invalid('Choose approve or reject. Update the app.', 'decision_unknown'))
     if not (isinstance(name, str) and name and frappe.db.exists(ALLOCATION, name)):
         stop(Invalid('This leave allocation is not found.', 'not_found'), frappe.DoesNotExistError)
-    _lock(frappe.db.get_value(ALLOCATION, name, 'employee'))  # the Employee first, as every other path (deadlock)
-    doc = frappe.get_doc(ALLOCATION, name, for_update=True)
+    doc = frappe.get_doc(ALLOCATION, name, for_update=True)  # the allocation's row first, as Frappe's own submit
+    _lock(doc.get('employee'))  # then the employee, before the locking reads
     doc.check_permission('read')
     why = checked(reason_of, reason)
     if doc.get('docstatus') == 0:

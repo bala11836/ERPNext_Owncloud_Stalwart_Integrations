@@ -1305,7 +1305,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   browser's copy, so `ledger_rule` compares the entry's `employee` and `leave_type` with the stored allocation (tried
   on the test ERPNext with `allocate_leaves_manually`); the Leave Control Panel's `allocate_leave` request (`dt` / `docs`) for its own
   sentence; every positive entry counts, whatever its type; the employee's row is locked
-  (`SELECT ... FOR UPDATE`) before counting, before the allocation row; relying on the ledger entry's
+  (`SELECT ... FOR UPDATE`) before counting, after the allocation's own row (Frappe's order); a clash at the
+  same moment reaches the Desk as "This employee's leave changed at the same moment. Try again." and stays a server
+  error on the phone's calls (it resends by itself); the background recount locks each draft's row on its own; relying on the ledger entry's
   `transaction_type`,
   `transaction_name`, `employee`, `leave_type`, `from_date`, `to_date`, `leaves` and `docstatus`, HRMS deleting a
   cancelled allocation's entries, the allocation's `new_leaves_allocated`, `unused_leaves`, `from_date`, `to_date`,

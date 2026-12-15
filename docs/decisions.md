@@ -96,7 +96,10 @@ discussion that led to a decision is not repeated here.
   answers from the request's early snapshot. Tried on the test ERPNext with two connections: the second, after the
   first committed 20 days, saw 0 with a plain read and was refused "Record has changed since last read" with the
   locking read (MariaDB's snapshot isolation), so it never counts the old total. "Allocate leaves" without a start
-  date on a future allocation is refused with "Give these days with a start date inside the allocation." A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  date on a future allocation is refused with "Give these days with a start date inside the allocation." After the
+  Opus review's follow-up: the locks are taken in Frappe's own order (the allocation's row, then the Employee); on
+  the Desk a clash at the same moment reads "This employee's leave changed at the same moment. Try again.", while on
+  the phone's own calls it stays the server error the phone resends by itself. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

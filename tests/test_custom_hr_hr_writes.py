@@ -208,6 +208,10 @@ class Locked(Refused):
     pass
 
 
+class Clash(Exception):
+    """MariaDB's deadlock or "Record has changed since last read" (Frappe's QueryDeadlockError)."""
+
+
 class Missing(Refused):
     http_status_code = 404
 
@@ -235,6 +239,7 @@ class Site:
         self.refuse_insert = None  # a Frappe HR rule refusing the insert
         frappe = types.ModuleType('frappe')
         frappe.ValidationError, frappe.PermissionError, frappe.TimestampMismatchError = Refused, Denied, Changed
+        frappe.QueryDeadlockError = Clash
         frappe.DocumentLockedError, frappe.DoesNotExistError = Locked, Missing
         frappe.local = types.SimpleNamespace(response={})
         frappe.parse_json = __import__('json').loads
@@ -242,7 +247,7 @@ class Site:
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
         self.locks, self.set_values = [], []
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
-                                          sql=self.sql,
+                                          sql=self.sql, commit=lambda: self.locks.append('commit'),
                                           set_value=self.set_value)
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x', 'sub': 's-1'}]}
         self.reads = []  # (doctype, locking read or not)
@@ -1118,19 +1123,70 @@ class Calls(unittest.TestCase):
         self.w.assignment_done(lpa)
         self.assertEqual(self.w.counted('EMP-1', *self.YEAR), 18.0)
 
-    def test_q5_deciding_locks_the_employee_first(self):
-        # Fourth Opus recheck of #383, 5: the Employee row before the allocation row, as every other path.
-        name, modified = self.held()
+    def order(self):
+        """The order of the locks taken: ('employee', name), ('allocation', name)."""
         order = []
-        sql = self.site.frappe.db.sql
+        sql, get_doc, get_value = self.site.frappe.db.sql, self.site.frappe.get_doc, self.site.frappe.db.get_value
         self.site.frappe.db.sql = lambda query, values=(), as_dict=False: (
             order.append(('employee', values[0])) if 'FROM `tabEmployee`' in query else None) or sql(query, values, as_dict)
-        get_doc = self.site.frappe.get_doc
         self.site.frappe.get_doc = lambda first, name=None, for_update=False: (
             order.append(('allocation', name)) if for_update else None) or get_doc(first, name, for_update)
+        self.site.frappe.db.get_value = lambda doctype, which, fields='name', as_dict=False, for_update=False: (
+            order.append(('allocation', which)) if for_update else None) or get_value(doctype, which, fields, as_dict)
+        return order
+
+    def test_q5_deciding_locks_the_allocation_then_the_employee(self):
+        # Opus review of #383 (follow-up): Frappe's own order, the allocation's row first, then the Employee.
+        name, modified = self.held()
+        order = self.order()
         self.as_user('hrm@x', 'HR Manager')
         self.w.allocation_decide(name, 'approve', modified, 'Checked it')
-        self.assertEqual(order[:2], [('employee', 'EMP-1'), ('allocation', name)])
+        self.assertEqual(order[:2], [('allocation', name), ('employee', 'EMP-1')])
+
+    def test_q5_the_hooks_lock_in_frappes_order(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        order = self.order()
+        draft = self.allocation('LAL-K', 2)
+        self.w.keep_second_mark(draft)  # a draft: the Employee, Frappe holding the allocation's row
+        self.assertEqual(order, [('employee', 'EMP-1')])
+        order.clear()
+        submitted = self.site.new(dict(draft, docstatus=1))
+        self.w.keep_second_mark(submitted)  # submitted: no lock, nothing counted
+        self.assertEqual((order, submitted[self.w.PENDING]), ([], 0))
+        # The background recount: each draft under its own row's lock, committed one by one, never the Employee.
+        self.allocation('LAL-K2', 11)
+        self.site.locks.clear()
+        self.w.recount_drafts('EMP-1')
+        self.assertEqual(order, [('allocation', 'LAL-K'), ('allocation', 'LAL-K2')])
+        self.assertEqual(self.site.locks, ['commit', 'commit'])
+        self.assertEqual(self.site.docs[('Leave Allocation', 'LAL-K2')][self.w.PENDING], 1)  # 11 over 10
+
+    def test_q5_a_clash_reads_plainly_on_the_desk_and_stays_an_error_on_the_phone(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        def clash(*args):
+            raise Clash('Record has changed since last read')
+        self.w.counted = clash
+        draft = self.allocation('LAL-Q', 2)
+        for hook, doc in ((self.w.keep_second_mark, draft), (self.w.second_approver_only, draft),
+                          (self.w.ledger_rule, self.ledger('LAL-Q', 2.0)), (self.w.assignment_rule, self.assignment())):
+            self.site.frappe.local.response = {}
+            with self.assertRaises(Refused) as refused:
+                hook(doc)
+            self.assertEqual((str(refused.exception), self.site.frappe.local.response['code']),
+                             ("This employee's leave changed at the same moment. Try again.", 'try_again'), hook.__name__)
+        self.site.frappe.flags.hr_phone_allocation_call = True  # inside the phone's own call: the error stays
+        for hook, doc in ((self.w.keep_second_mark, draft), (self.w.ledger_rule, self.ledger('LAL-Q', 2.0))):
+            with self.assertRaises(Clash):
+                hook(doc)
+        with self.assertRaises(Clash):
+            self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')  # sets the flag itself
+
+    def test_q5_locked_reads_take_known_operators_and_keywords_only(self):
+        self.assertEqual(self.w._locked('Leave Ledger Entry', {'employee': 'EMP-1'}, ['leaves'], parent_doctype='X'), [])
+        with self.assertRaises(ValueError):
+            self.w._locked('Leave Ledger Entry', {'employee': ['!=', 'EMP-1']}, ['leaves'])
+        with self.assertRaises(TypeError):
+            self.w._locked('Leave Ledger Entry', {'employee': 'EMP-1'}, ['leaves'], limit=1)
 
     def earned(self, name='LAL-EL', schedule=None, given=3.0):
         """A submitted earned-leave allocation of 30 a year, made by the approved assignment LPA-1; `given` days so far."""

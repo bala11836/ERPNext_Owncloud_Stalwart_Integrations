@@ -427,6 +427,12 @@ def not_their_approver(doc, method=None):
         stop(YOUR_OWN_APPROVAL, frappe.PermissionError)
 
 
+def _setup_run():
+    """An install, a migration or a patch running (not the Administrator or a scheduled job)."""
+    flags = frappe.flags
+    return bool(flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch'))
+
+
 def _setup_work():
     """Installs, migrations, patches and the Administrator: not people deciding (M3: an import is checked)."""
     flags = frappe.flags
@@ -934,8 +940,8 @@ def refresh_pending(doc, method=None):
     """Leave Ledger Entry, after insert: the employee's drafts are counted again, so one that went above the setting
     later is on the waiting list (Opus recheck of #383, 5). A cancelled document's entries are deleted without hooks:
     a draft may then stay listed, and `allocation_decide` counts again."""
-    if _setup_work() or not (rule_limit() and float(doc.get('leaves') or 0) > 0 and migrated()):
-        return  # a migration, a patch, an install or the Administrator: nothing queued
+    if _setup_run() or not (rule_limit() and float(doc.get('leaves') or 0) > 0 and migrated()):
+        return  # a migration, a patch or an install: nothing queued (an admin import or the scheduler still is)
     # After the commit, in the background: never holding other drafts' rows inside the writer's transaction.
     frappe.enqueue('erpnext_drive_integrations.custom_hr.hr_writes.recount_drafts', employee=doc.get('employee'),
                    enqueue_after_commit=True)
@@ -953,7 +959,7 @@ def recount_drafts(employee, attempt=1):
     try:
         _recount(employee)
     except request_log._busy():
-        if _setup_work():
+        if _setup_run():
             raise
         frappe.db.rollback()
         if attempt < RECOUNT_TRIES:
@@ -1058,7 +1064,7 @@ def _approved_earned(allocation, leaves):
 
 def allocation_decide(name, decision, modified, reason):
     """Q5: a second HR Manager approves (submits) or rejects (Frappe's Discard: the draft is kept, cancelled, with the
-    reason as a comment the employee can read) a leave allocation held for
+    reason as a comment HR can read on the allocation) a leave allocation held for
     them (WAITS), as a signed decision with a reason; never its maker under any account (`raised_by_you`), never one's
     own or the owner's record."""
     from erpnext_drive_integrations.custom_hr import presence
@@ -1088,7 +1094,7 @@ def allocation_decide(name, decision, modified, reason):
     else:
         log(user, ALLOCATION, doc.name, f'leave days rejected: {what}', why)
         saved(doc.discard)  # kept, not deleted (HR research): Frappe's Discard, its write permission decides
-        doc.add_comment('Comment', f'Rejected: {why}')  # the employee reads why on their allocation
+        doc.add_comment('Comment', f'Rejected: {why}')  # HR can read why on the allocation (only HR reads allocations)
         if migrated():
             frappe.db.set_value(ALLOCATION, name, PENDING, 0, update_modified=False)
     return answered({'name': name, 'decision': decision, 'docstatus': 1 if decision == 'approve' else 2, 'reason': why})

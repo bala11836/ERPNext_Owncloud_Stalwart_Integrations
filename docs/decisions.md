@@ -100,7 +100,7 @@ discussion that led to a decision is not repeated here.
   Opus review's follow-up: the locks are taken in Frappe's own order (the allocation's row, then the Employee); on
   the Desk a clash at the same moment reads "This employee's leave changed at the same moment. Try again.", while on
   the phone's own calls it stays the server error the phone resends by itself. Polish after the last review: a rejected
-  allocation draft is kept (Frappe's Discard, `docstatus` 2) with the reason as a Comment the employee can read and in
+  allocation draft is kept (Frappe's Discard, `docstatus` 2) with the reason as a Comment HR can read on the allocation (only HR reads allocations) and in
   the Activity Log, never deleted; a lock wait timeout reads plainly on the Desk too; the recount never runs or rolls
   back during a migration, a patch or an install. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".

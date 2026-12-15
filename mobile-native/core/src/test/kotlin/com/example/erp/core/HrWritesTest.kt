@@ -260,6 +260,8 @@ class HrWritesTest {
         assertEquals(true to "Leave days rejected. Nothing was given.", HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "reject")))
         assertEquals(true to "Rejected: Too many days. Nothing was given; the request stays on record.",
             HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "reject", "docstatus" to "2", "reason" to "Too many days")))
+        assertEquals("a reason of spaces only: the plain sentence", true to "Leave days rejected. Nothing was given.",
+            HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "reject", "docstatus" to "2", "reason" to "   ")))
         assertFalse(HrWrites.result(HrWrites.DECIDE_ALLOCATION, emptyMap()).first)
         for (code in listOf("not_pending", "decision_unknown", "second_approver_not_ready")) assertNotNull(code, HrWrites.refusal(code))
         assertEquals("You asked for these leave days, so another HR manager approves them.", HrWrites.decideRefusal("raised_by_you"))

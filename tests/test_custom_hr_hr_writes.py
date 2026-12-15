@@ -245,7 +245,7 @@ class Site:
         frappe.parse_json = __import__('json').loads
         frappe.clear_messages = lambda: None
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
-        self.locks, self.set_values, self.before_submit, self.comments = [], [], [], []
+        self.locks, self.set_values, self.before_submit, self.comments, self.no_write = [], [], [], [], set()
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
                                           sql=self.sql, commit=lambda: self.locks.append('commit'),
                                           set_value=self.set_value)
@@ -354,6 +354,8 @@ class Site:
                 self.stored(docstatus=1, status=site.turn_status or self.status)
 
             def cancel(self):
+                if self.docstatus != 1:  # Frappe cancels only a submitted document
+                    raise Refused('Cannot cancel a draft.')
                 self.stored(docstatus=2)
 
             def set(self, key, value):
@@ -363,6 +365,10 @@ class Site:
                 site.docs.pop((self.doctype, self.name))
 
             def discard(self):
+                if self.docstatus != 0:  # Frappe's Discard: drafts only, with write permission
+                    raise Refused('Only draft documents can be discarded')
+                if (self.doctype, self.name) in site.no_write:
+                    raise Denied('No permission to write')
                 self.stored(docstatus=2, status='Cancelled')
 
             def add_comment(self, comment_type, text):
@@ -780,6 +786,12 @@ class Calls(unittest.TestCase):
         self.assertIn('leave days rejected: 12 days of Casual Leave for EMP-1', self.site.logs[-1]['subject'])
         self.assertIn('Too many days', self.site.logs[-1]['content'])
         self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', kept['modified'], 'Again'), 'not_pending')
+        name, modified = self.held()  # without write permission, Frappe's Discard refuses: nothing kept as rejected
+        self.site.no_write.add(('Leave Allocation', name))
+        self.as_user('hrm@x', 'HR Manager')
+        self.refused(self.w.allocation_decide, name, 'reject', modified, 'Too many days')
+        self.assertEqual(self.site.docs[('Leave Allocation', name)]['docstatus'], 0)
+        self.site.no_write.clear()
         self.as_user('hr@x', 'HR User')
         small = '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 10}'
         self.assertEqual(self.w.leave_allocate('EMP-1', small, 'New year balance')['docstatus'], 1)
@@ -1252,15 +1264,23 @@ class Calls(unittest.TestCase):
             self.w.recount_drafts('EMP-1', attempt)
             self.assertEqual(steps, ['rollback'] if attempt == 3 else ['rollback', ('enqueue', attempt + 1, True)])
         # During a migration, a patch or an install: re-raised, never rolled back (the migration's writes stay).
-        steps.clear()
-        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: key == 'in_migrate')
-        with self.assertRaises(Clash):
-            self.w.recount_drafts('EMP-1', 1)
-        self.assertEqual(steps, [])
-        self.w.refresh_pending(self.ledger('LAL-R1', 1.0))  # and nothing is queued then
-        self.assertEqual(steps, [])
-        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: False)
+        flags = self.site.frappe.flags
+        try:
+            for running in ('in_migrate', 'in_patch', 'in_install'):
+                steps.clear()
+                self.site.frappe.flags = types.SimpleNamespace(get=lambda key, running=running: key == running)
+                with self.assertRaises(Clash):
+                    self.w.recount_drafts('EMP-1', 1)
+                self.w.refresh_pending(self.ledger('LAL-R1', 1.0))  # and nothing is queued then
+                self.assertEqual(steps, [], running)
+        finally:
+            self.site.frappe.flags = flags
+        # The Administrator (an admin import) and the scheduler still queue the recount.
         self.w.over = over
+        steps.clear()
+        self.site.frappe.session.user = 'Administrator'
+        self.w.refresh_pending(self.ledger('LAL-R1', 1.0))
+        self.assertEqual(steps, [('enqueue', None, True)])
         self.w.recount_drafts('EMP-1', 2)
         self.assertEqual(self.site.docs[('Leave Allocation', 'LAL-R1')][self.w.PENDING], 1)
 

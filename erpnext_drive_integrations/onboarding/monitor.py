@@ -5,7 +5,7 @@ through the existing push), and the admin alert inbox (`/admin-alerts`, the Admi
 resolves itself when mail works again. The bell repeats at most once per `bell_repeat_hours`. Silent on the test
 copy, where mail is off on purpose.
 
-P261 (15 December 2026): production lost its mail for about a month and nobody noticed, because mail can stop in
+P261 (15 December 2026): production sent no mail for about a month and nobody acted on it; mail can stop in
 ways the first checks did not see. Besides the sender's own health check, the error log and failed mails, the check
 now also reports:
 - sending switched off: Frappe's "suspend sending" (the default `suspend_email_queue`, set from the Email Queue list)

@@ -82,7 +82,8 @@ reads, with mail for what is serious.
 - **Who receives alerts is a role in the deployment settings, not a name in code; alerts carry no secrets.** Owner,
   27 November 2026 (working agreements).
 - **The ERP's own mail check reports to the inbox too, and sees mail that silently stops** (P261; 15 December 2026,
-  after production lost its outgoing mail for about a month without anyone noticing). The hourly check
+  after production sent no mail for about a month: the bell alert went unanswered, and "Suspend Sending" was on
+  without any check seeing it). The hourly check
   (`onboarding/monitor.py`, production only) reports, besides the mail server not answering, mail errors and failed
   mail: sending suspended (Frappe's "suspend sending", the default `suspend_email_queue`) or muted (`mute_emails`),
   and mail still "Not Sent" after `stuck_after_minutes` (mail waiting for a later send time does not count). It keeps

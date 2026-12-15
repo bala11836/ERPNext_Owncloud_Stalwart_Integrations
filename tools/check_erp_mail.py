@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """After-release check: every ERP role that sends mail reaches the outgoing mail server (P261, 15 December 2026).
 
-Production lost its outgoing mail for about a month: a release dropped the ERP containers' route to the mail server
-(the host entry that points the mail server's name at its internal address), the SMTP connection was refused, and
-nothing failed loudly. This check runs `release_checks.outgoing_mail()` (the noreply sender's own TLS session and a
+Production sent no mail for about a month: the ERP containers had no route to the mail server's private port (the
+host entry that points the mail server's name at its internal address was missing), the SMTP connection failed, and
+nothing stopped a release. This check runs `release_checks.outgoing_mail()` (the noreply sender's own TLS session and a
 NOOP; no message is sent) inside each ERP role container and fails when any of them cannot reach the server.
 
     python3 tools/check_erp_mail.py --site SITE --suffix STACK_SUFFIX [--roles backend,queue-short,queue-long,scheduler]

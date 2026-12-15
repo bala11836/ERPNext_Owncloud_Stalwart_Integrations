@@ -114,8 +114,8 @@ tested.
   word; it is recorded as an incident the same day.** Owner, 1 December 2026 (decision "The owner's answers to the open points of the SOPs" (1 December 2026)); the same holds for the
   GitHub approval once P71 is built.
 
-- **Every ERP role must reach the outgoing mail server after a release** (P261; 15 December 2026, after a release
-  dropped the ERP containers' route to the mail server and production lost its mail for about a month). Right after
+- **Every ERP role must reach the outgoing mail server after a release** (P261; 15 December 2026, after production
+  sent no mail for about a month: its ERP roles had no route to the mail server's private port). Right after
   the migrate and restart, `tools/check_erp_mail.py` runs `release_checks.outgoing_mail()` (the noreply sender's own
   TLS session and a NOOP; no message is sent) in each role that sends mail (backend, queue-short, queue-long,
   scheduler); one failing or missing role fails the release step ([SOP](../sop/production-release.md), step 8).

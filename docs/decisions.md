@@ -10339,9 +10339,11 @@ check themselves in keep their existing workflows.
 
 ### The ERP's mail check sees mail that silently stops, and reports to the alert inbox (P261, 15 December 2026)
 
-- **Why:** production lost its outgoing mail for about a month without anyone noticing: a release dropped the ERP
-  containers' route to the mail server. The hourly check only told the System Managers' bell, and did not look at
-  two other ways mail stops: sending suspended or muted, and mail that stays queued.
+- **Why:** production sent no mail for about a month and nobody acted. Two causes together: the ERP containers had
+  no route to the mail server's private port (the mail server's name led to its public address, where that port is
+  closed; no ERP compose ever carried the host entry), and Frappe's "Suspend Sending" had been switched on, reason
+  not on record. The hourly check saw the first, but told only the System Managers' bell, which went unanswered; it
+  did not look at the second at all, nor at mail that stays queued.
 - **Decision (built here):**
   - The hourly check (production only) also reports sending suspended (Frappe's `suspend_email_queue`) or muted
     (`mute_emails`), and mail still "Not Sent" after `stuck_after_minutes` (mail waiting for a later send time does

@@ -1,5 +1,12 @@
 # Change log
 
+## 1.1.0
+
+- The spreadsheet's filter window works with the keyboard alone: Tab cycles search box, list of values and menu;
+  arrows and Enter in the menu; C clears the column's filter; Enter applies (P272).
+- A sheet whose panes are frozen while its view starts below row 1 is frozen again from the top when it opens or is
+  chosen, so the rows above the frozen area can be reached (P272).
+
 ## 1.0.1
 
 - An empty pasted value clears only the cell's contents (`ClearContents()`); its formatting, comments, data

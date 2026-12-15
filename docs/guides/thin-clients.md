@@ -83,10 +83,11 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   code; an administrator approves it. The installed PC's menu lists every system it has.
 - **A new stick from a thin client** (P226): when the downloaded image is lost or a stick is needed in a hurry, an
   administrator starts any thin client's stick holding Space, or holds Space while an office desktop starts (its menu
-  is hidden too since P249) and picks "Make a new stick". The screen shows the version and its image check, asks to
-  plug in a USB stick of 8 GB or more, lists the disks with the reason any is refused, and writes the chosen stick
-  after ERASE is typed. At its first start the new stick shows its own approval code; a Universal Client shows its
-  enrolment page first (SOP "Make a new stick").
+  is hidden too since P249) and picks "Make a new stick". The screen asks to plug in a USB stick of at least 8 GB,
+  shows only the sticks it can write (maker, model, size) and writes the chosen one after YES is typed; it ends on
+  "Done. Remove the new stick and press Enter to restart the PC." (P264: the agreed texts, in the module README). At
+  its first start the new stick shows its own approval code; a Universal Client shows its enrolment page first (SOP
+  "Make a new stick").
 - **An old PC turned into a thin client only** (P233, owner 13 December 2026): an operator backs up what the PC's last
   user still needs, starts the PC from a stick holding Space (on every PC since P249) and picks "Erase this PC and
   install the thin client only". The screen lists the PC's internal disks only (model, size, partition table, the
@@ -319,6 +320,19 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   if it already has earlier efi image"; before: it refused and asked for an uninstall first, which also cost the PC
   its approval). It writes the new system into the idle slot, replaces the boot files and the menu, and makes the new
   version a trial; the vault (approval, saved Wi-Fi) stays. A setup that stopped part-way is still undone first.
+  **An empty or damaged note from an earlier try** (P271, owner, 15 December 2026: "you include this in next build",
+  after `install.cmd` stopped with "ConvertFrom-Json : Invalid JSON primitive" on a PC whose first try had failed):
+  the note (`C:\ProgramData\ThinClient\install.json`) is read safely in both scripts (`Read-Record`). An empty, cut
+  or unreadable one is an earlier setup that stopped part-way: the uninstaller's `-Survey` (`Find-Leftovers`) looks
+  at the disk for what is certainly ours (a partition labelled TC_DATA or of systemd-boot's type after C:, room taken
+  from C: of a setup's size, 1 to 8 GB, our marked boot files, a firmware entry starting `\EFI\thinclient\shimx64.efi`),
+  the installer shows it and offers "1. Clean up and start again" or "2. Remove it", Enter stops with nothing
+  changed. Either choice runs the uninstaller, which writes what it found as a new note (the damaged one kept as
+  `install.json.damaged`) and undoes it as usual; C: grows back only over that TC_DATA or that room; Fast startup is
+  left as it is (how it was is lost with the note). Nothing left: the note is set aside and the setup starts again.
+  No PowerShell error on the screen: a failed survey or clean-up says so in one line and writes the error to
+  `C:\ProgramData\ThinClient\install-errors.log`. The texts are not agreed yet (listed in the pull request for the
+  owner). Run directly with a damaged note, the uninstaller removes what it finds the same way.
   **Version names are kept as plain text** (P204, 10 December 2026, from a laptop's first support report): the
   installer before P195 kept PowerShell's whole answer as the version, with the path of the share it was read from,
   and an upgrade copied that into the boot settings as the old slot's version. The installer now keeps only a version
@@ -372,15 +386,30 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
       thin-client stick that was already in when the screen started (two sticks at start share their partition names,
       so the system may have started from either: take it out and plug it in again). The chosen disk is shown with its
       model, size, serial and what it holds; ERASE typed; it is looked up again before writing (same size and serial).
+      **Replaced on 15 December 2026 by P264** (the agreed screen, owner: "ok, agreed. add it to next update", after a
+      PC started from its own disk was told to take out "a thin-client stick that was in when this screen started", the
+      floppy and the PC's own disk were listed, and on another PC the stick it started from, taken out and plugged back
+      in, was offered as choice 1, the write failed and the restart crashed): only the sticks that can be written are
+      listed (maker, model, size); the stick the PC started from is never listed, counted, written or asked to be
+      removed, and is known again by its serial (or its table's ID and size) if it is plugged back in; the PC's own
+      disks, the floppy and CD drives are never shown; a stick too small is the only refusal shown ("This stick is too
+      small"); the other reasons go to the support report. A thin-client stick that was in at the start is still not
+      offered on a PC started from a stick, now without a word. YES typed on "Found: <maker model>, N GB." replaces
+      ERASE. Every failure ends on the agreed "Failed" text, never a traceback. The texts are the table in
+      `integrations/thinclient/README.md` ("Make a new stick": what the screen says).
     - **Read back:** the boot files, the BIOS loader, the system files and the image check are read again from the new
       stick before it is called ready.
-    - **The restart after it** (fixed 13 December 2026, with P233's finding): the screen asks to take out the stick or
-      disk the PC started from, then Enter. With that stick gone, the kernel restarts the PC (`/proc/sysrq-trigger`:
+    - **The restart after it** (fixed 13 December 2026, with P233's finding): the screen asked to take out the stick or
+      disk the PC started from, then Enter. Since P264 nothing asks for that: "Done" asks to remove the new stick, and
+      the PC restarts after Enter (or straight away after Q on the Start screen); the restart below still covers a
+      stick taken out anyway. With that stick gone, the kernel restarts the PC (`/proc/sysrq-trigger`:
       sync, read-only, restart), as in P233: `systemctl reboot` hangs once the stick is out, because systemd reads its
       restart units from the stick's system image. With the medium still there (an office desktop, or the stick left
       in), systemd restarts it as before, and the kernel does if systemd refuses or has not restarted the PC within
       90 seconds (`thinclient-install`'s `restart_after`; test `test_thinclient_make_stick.TheRestart`). Install,
-      Remove and a stopped "Erase this PC" end with the same request and restart the same way.
+      Remove and a stopped "Erase this PC" end with the same request and restart the same way. P264: the kernel
+      restart writes bytes with `os.write` only; with the stick gone Python could not load a text codec, and the
+      restart stopped with "LookupError: unknown encoding: ascii" (test `TheKernelRestartNeedsNoCodec`).
     - **Noted for the support report:** each run adds a line to `make-stick.log` on this thin client's TC_DATA (time,
       version, the disk's model, size and serial, written or failed and why; the last 50 kept); the support report
       sends the last 10 at the next normal start.
@@ -1006,7 +1035,8 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   bar, like any other app; it has no bar or buttons of its own. The
   Desk bar stays visible and clickable: another app hides the Web window, which keeps its pages, and "Web" shows it
   again as it was.
-- **Tabs (P257):** the top of the Web window is a row of tabs, like the Desk bar: **Sites** (the tiles of every allowed
+- **Tabs (P257):** the top of the Web window is a row of tabs, like the Desk bar: the grid icon (no word since 15 December
+  2026, owner: drop "Sites", keep the icon; the name stays as the tooltip) for the tiles of every allowed
   site), then one tab per open site with its icon and name and an ×. A tile, or a site in the Desk's Web menu, opens
   the site as a new tab, or brings its tab to the front when it is already open. A click on a tab switches to it; every
   open site keeps running with its page as it was (a half-filled form, a signed-in page), with no reload. The × (or a

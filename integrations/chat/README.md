@@ -19,6 +19,9 @@ Fixed choices, set in `configure.py`:
   switching a room to it; the client discovery file (`/.well-known/matrix/client`) tells apps not to offer it
   (`io.element.e2ee.force_disable`). Matrix cannot switch encryption off in a room that already has it.
 - **The business system has a bot, `@erp`, and no admin right.** It signs in with its own token (an application service registration without a call-back address), creates the rooms, invites people and posts. Invitations from this server are accepted automatically (`auto_accept_invites`), so a person is in their site room, or in a one-to-one chat a colleague opened, without a tap. The bot cannot act as a person, and people cannot take its name.
+- **Every upload is checked for viruses** (P273, owner, 16 December 2026). The same rule module refuses an upload
+  the shared scanner finds infected, or could not check (`CI_CHAT_CONFIGURE_VIRUS_SCAN`, `on`; guide
+  [Virus scanning](../../docs/guides/virus-scanning.md)).
 - **The server name is permanent.** It is part of every address (`@name:chat.<domain>`) and Matrix does not allow renaming a server. Choose it before the first start.
 
 ## Contents

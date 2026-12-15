@@ -4,6 +4,52 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Virus scanning: one shared ClamAV for Drive, mail, chat and documents (P273, 16 December 2026)
+
+- **Decision:** P273 (owner, 15 December 2026: "virus & malware chk on all files landing from email and chat
+  channels. how do you deal with this? the files uploaded by users to private spaces also need a check"; 16 December
+  2026: "3 go", the recommended set-up, built and tried on the test site). One shared ClamAV scanner, its own stack
+  (`scanner`), used by:
+  - **Drive:** oCIS's antivirus service as a processing step of every upload in every space; an infected file is
+    **deleted** and the uploader gets oCIS's notification; while the scanner is down uploads wait as "processing";
+  - **mail:** ClamAV's mail filter (clamav-milter) at the end of DATA: an infected message is **refused** (5xx);
+    while the scanner is down mail is **deferred** (4xx) by default, or accepted unscanned if the administrator sets
+    `accept`;
+  - **chat:** our Synapse rules module checks every upload before it is stored and **refuses** an infected one, and
+    one it could not check;
+  - **documents:** a Paperless pre-consume script; the import **fails** when infected or not checked.
+  - **Alerts:** a five-minute monitor (daemon answers, mail filter listens, signatures not older than 48 hours, a
+    setting) through the alert sender to the alert inbox, critical.
+- **Why one shared scanner:** one set of signatures to keep fresh, one thing to watch, one memory cost (about
+  1.2 GB for the signatures, whichever app asks). Each app's own hook only hands it the file.
+- **Why it runs locked down and is patched quickly:** a virus scanner opens hostile files by design. ClamAV's 2026
+  releases each fixed parser bugs that a crafted file could use (1.5.2: CVE-2026-20031; 1.5.3: seven CVEs, among them
+  out-of-bounds writes in archive and executable unpackers; 1.5.4: eight; 1.5.5, 18 November 2026: ten, heap writes in
+  ZIP, XAR and packed-executable parsers). So: its own internal network that only the four apps join
+  (`tools/prepare_runtime.py` refuses any other member), no published port, the image's own `clamav` user, a
+  read-only root, no capabilities, no new privileges, 2 GiB memory limit; and ClamAV releases are upgrade-now items in
+  the upstream watch.
+- **Memory choices:** `ConcurrentDatabaseReload no` (during a signature reload scans wait about half a minute rather
+  than the daemon holding two copies) and `TestDatabases no` (freshclam does not load a second copy to test it). Both
+  keep the scanner under 2 GiB; measured on the test site (PR record).
+- **Mail detail:** the mail server resolves a filter's host name only when it loads its settings and leaves the filter
+  out when the name does not resolve (Stalwart 1.2.4), which a stopped scanner would cause and which would let mail
+  through unscanned. So the scanner has a fixed address on its network and the mail filter is set to that address.
+- **Choosing a tool** (checked 16 December 2026):
+
+  | Candidate | Already covered? | Open source | Commercial use | SSO (free) | Maintained | Platform | Security (12 months) | Fits | Connects | Size | Upkeep |
+  |:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|
+  | **ClamAV 1.5.5** (chosen) | nothing we run scans for viruses; oCIS, Stalwart (milter), Synapse (callback) and Paperless (script) all call out to a scanner | GPL-2.0 ([COPYING.txt](https://github.com/Cisco-Talos/clamav/blob/main/COPYING.txt), read 16 December) | yes; run unchanged as a separate service, nothing linked into our code | not applicable (no screens, internal only) | Cisco Talos; releases 1.5.3 (1 July), 1.5.4 (7 August), 1.5.5 (18 November 2026); signatures several times a day | C/Rust; official image `clamav/clamav:1.5.5_base` (Alpine) | ~26 CVEs fixed in 2026 releases (above), none open at 1.5.5 ([releases](https://github.com/Cisco-Talos/clamav/releases)) | official image, pinned by digest, health check, our copy through the upstream watch inventory | clamd protocol (TCP), milter | about 1.2 to 1.5 GB memory, 300 MB disk | our start script (register CLAMAV-1), the monitor |
+  | c-icap with ClamAV (alternative, for oCIS's `icap` scanner type) | no | LGPL-2.1 / GPL-2.0 | yes | n/a | small team, slow releases | C | few | no official image | ICAP for Drive only; mail and chat still need clamd | ClamAV's cost plus its own | one more service to patch |
+  | Commercial ICAP engines | no | **no** (fails must 2) | — | — | — | — | — | — | — | — | — |
+
+  Not checked: rspamd's antivirus module (it calls ClamAV too, so it adds a component without adding a scanner).
+- **Where:** [virus scanning](guides/virus-scanning.md); [infected file](sop/infected-file-report.md);
+  `deployment/stacks/scanner.compose.json`, `integrations/scanner/`, `deployment/stacks/drive.compose.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `integrations/chat/configure.py`, `integrations/dms/virus_scan.py`,
+  `integrations/monitoring/scanner_probe.py`; register DRIVE-10, MAIL-9, CHAT-14, DMS-6, CLAMAV-1; open-source list
+  (ClamAV, adopted).
+
 ### Thin client: the Web app's tabs, one window per open site (P257, 15 December 2026)
 
 - **Decision:** P257 (owner, 15 December 2026: "the browser is working but its a bit inconvenient to switch between

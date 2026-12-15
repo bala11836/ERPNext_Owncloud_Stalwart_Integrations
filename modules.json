@@ -1072,6 +1072,7 @@
         "deployment/stacks/chat.compose.json",
         "deployment/stacks/dms.compose.json",
         "deployment/stacks/processing.compose.json",
+        "deployment/stacks/scanner.compose.json",
         "deployment/stacks/identity.compose.json",
         "deployment/stacks/identity-support.compose.json",
         "deployment/stacks/website.compose.json",
@@ -1378,6 +1379,28 @@
           "name": "Headscale",
           "license": "BSD-3-Clause",
           "url": "https://github.com/juanfont/headscale"
+        }
+      ]
+    },
+    {
+      "id": "scanner",
+      "title": "Shared virus scanner",
+      "summary": "One ClamAV service (P273) that Drive, mail, chat and the documents app hand every incoming file to; its own internal network, signature updates and monitor.",
+      "readme": "integrations/scanner/README.md",
+      "paths": [
+        "integrations/scanner/**",
+        "deployment/stacks/scanner.compose.json",
+        "tests/test_virus_scanning.py"
+      ],
+      "depends_on": [],
+      "tests": [
+        "tests/test_virus_scanning.py"
+      ],
+      "upstream": [
+        {
+          "name": "ClamAV",
+          "license": "GPL-2.0-only",
+          "url": "https://github.com/Cisco-Talos/clamav"
         }
       ]
     }

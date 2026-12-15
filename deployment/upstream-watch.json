@@ -30,7 +30,8 @@
     "ghcr.io/google/cadvisor@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916": "0.61.1",
     "livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20": "1.13.11",
     "ghcr.io/element-hq/lk-jwt-service@sha256:b821befeb148929825f1a9059253d9faa0764991f45c07a91db5ad21a81c2dde": "0.10.0",
-    "headscale/headscale@sha256:f549a444481d7ab0ad8b506a7ee43cadb00001a20fbaec34b56f8ccb136735e0": "0.29.8"
+    "headscale/headscale@sha256:f549a444481d7ab0ad8b506a7ee43cadb00001a20fbaec34b56f8ccb136735e0": "0.29.8",
+    "clamav/clamav@sha256:ee425afd8686954aa1cb6588d92d38ede7b26323e8a1c16b4a9fa1d05032463a": "1.5.5"
   },
   "sources": {
     "apache/tika": {
@@ -403,6 +404,11 @@
       "github": "element-hq/lk-jwt-service",
       "exposure": "public",
       "workaround": "docs/upstream-customizations.md CHAT-11"
+    },
+    "clamav/clamav": {
+      "name": "ClamAV",
+      "github": "Cisco-Talos/clamav",
+      "exposure": "internal"
     }
   }
 }

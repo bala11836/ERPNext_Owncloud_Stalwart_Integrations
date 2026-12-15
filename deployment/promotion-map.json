@@ -85,6 +85,14 @@
       "restart": ["Synapse", "Matrix Authentication Service"]
     },
     {
+      "name": "Virus scanner (P273)",
+      "paths": ["integrations/scanner/**", "deployment/stacks/scanner.compose.json"],
+      "stacks": ["scanner"],
+      "steps": ["first release only: add scanner to the profile's projects (if the profile lists them) and deploy the scanner stack before drive, mail, chat and dms, which join its network", "render the scanner stack and redeploy it; the signature volume is kept (a new volume downloads the signatures again, about 300 MB)", "check that the scanner is healthy and answers (integrations/monitoring/scanner_probe.py), and install the cloud-scanner-monitor timer on the host"],
+      "restart": ["virus scanner (Drive uploads wait, mail is deferred, chat and document uploads are refused for about a minute)"],
+      "not_covered": "the scanner's signature updates from the internet on production's own network: check the freshclam lines in the scanner's log after promotion"
+    },
+    {
       "name": "Document worker",
       "paths": ["integrations/document-worker/**", "deployment/stacks/processing.compose.json"],
       "stacks": ["processing"],
@@ -169,7 +177,7 @@
     {
       "name": "Rendering of every stack",
       "paths": ["tools/prepare_runtime.py", "tools/runtime_mounts.py", "tools/render_runtime.py", "tools/coolify_native.py", "deployment/stacks/inputs.json", "deployment/stacks/mounts.json"],
-      "stacks": ["erp", "website", "drive", "editor", "mail", "dms", "processing", "private-dns", "identity", "identity-support", "chat"],
+      "stacks": ["erp", "website", "drive", "editor", "mail", "dms", "processing", "private-dns", "identity", "identity-support", "chat", "scanner"],
       "steps": ["render every stack and compare the result with what runs; redeploy the stacks whose rendered files changed"]
     },
     {

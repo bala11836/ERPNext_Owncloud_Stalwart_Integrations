@@ -3254,7 +3254,19 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   request #325 for the kiosk, this entry for the Web browser): the Web policy has `BlockExternalExtensions` and no
   `*` blocklist, and the virtual PC showed the extension running under it, the extensions page blocked and a site's
   CRX not installed.
-- **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text).
+- **P257 (the tabs, 15 December 2026):** also relies on: an `--app` window opened on our extension's page
+  (`chrome-extension://<id>/tabs.html`, allowed by name in `URLAllowlist`) getting a Wayland app id that contains the
+  extension's id (`chrome-<id>__tabs.html-<profile>`, Chromium 156), and a site's `--app` window one made from the site's
+  address; Chromium refusing the extension's page with `ERR_BLOCKED_BY_CLIENT` while the extension is still loading at
+  the start (the extension loads it once more); a second `chromium --app=URL` with the same profile opening an app
+  window in the running browser; `chrome.windows` reporting app windows as type `app` and `onFocusChanged` when sway
+  gives a window the keyboard; `chrome.storage.session`; a page's `document.title` as its window's Wayland title. Seen
+  with Debian's Chromium 156.0.8078.149 under sway headless on the test VM (15 December 2026).
+  **Re-check** with the rest at every Chromium update: three sites open as tabs, a switch keeps a typed text, the ×
+  closes one. **Silent** if Chromium changed the app id's form: `tcwindow` would find no strip and place every Web window
+  as before P257 (all of them under the Desk bar, the newest on top), so the tabs would not switch.
+- **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text;
+  P257: the extension's window rules in Node, the strip page).
 
 ### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context, floating windows and scratchpad
 
@@ -3293,7 +3305,11 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   - swayidle's `timeout` and `resume` hooks (swaybar's i3bar protocol is no longer used: `thinclient-web-bar` was removed
     with P231);
   - wlroots choosing its renderer itself on real PCs, and `WLR_RENDERER=pixman` drawing with the processor in the
-    virtual PC (`boot.software_render`, test images only).
+    virtual PC (`boot.software_render`, test images only);
+  - (P257) `window` events `title`, `focus` and `close` with the container's `name` (the window title) and `app_id`;
+    sway refusing any change but `scratchpad show` to a hidden scratchpad window ("Can't change floating on hidden
+    scratchpad container"), so hidden sites get no command; `floating_minimum_size 75 x 20`, so the tab strip can be
+    its row high (sway's default smallest floating window is 75 by 50).
 - **Known limits:** sway 1.10.1 has no window criteria for the security context, so windows are placed by the user
   their process runs as (`tcwindow.Sway.place`), after they appear; a window is moved within a moment, not before it
   maps. The Debian 13 wlroots carries CVE-2026-121604 (an out-of-bounds read in its Xwayland window manager, fixed in
@@ -3316,8 +3332,8 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `wayland-info` check is the only guard. Advisories: security-tracker.debian.org (sway, swayidle, swaybg, wlroots) and
   OSV (`Debian:13`), recorded in the release record.
 - **Tests:** `tests/test_thinclient_sway.py` (the configuration has no bindings, the unit, the packages, the IPC and
-  Wayland wire protocols against fakes, window placement, the bar); `tests/test_thinclient_web.py` (the socket's life
-  in the session, idle from the last input).
+  Wayland wire protocols against fakes, window placement, the bar; P257 `TabStrip`); `tests/test_thinclient_web.py`
+  (the socket's life in the session, idle from the last input).
 
 ### THINCLIENT-11 The stick's BIOS loader is written by hand, and the image check takes over live-boot's media check
 

@@ -122,7 +122,8 @@ class TheStickMenu(unittest.TestCase):
         self.assertIn('set default=0', self.cfg)
         names = re.findall(r'^ *menuentry "([^"]+)"', self.cfg, re.M)
         self.assertEqual(names, ['@NAME@', 'Erase this PC and install the thin client only', 'Install on this PC',
-                                 'Remove from this PC', 'Make a new stick', "This PC's own system"],
+                                 'Remove from this PC', 'Make a new stick', 'Reset this thin client',
+                                 "This PC's own system"],
                          'install is never the default')
 
     def test_space_shift_and_esc_show_the_menu(self):

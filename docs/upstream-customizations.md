@@ -1277,20 +1277,29 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   a taken mobile or personal mail refused, a change mailed to the old addresses through Frappe's `sendmail`;
   `maker_never_approves` on Leave Application `validate` and `before_submit`; `not_their_approver` on Leave
   Application `validate`: a new leave whose `leave_approver` is the one making it for someone else;
-  for allocations marked `custom_waits_second_approver` (our custom field, made at migrate) only:
-  `carry_second_mark` on Leave Allocation `before_insert` (an amendment keeps the mark), `keep_second_mark` on
-  `validate`, `second_approver_only` on `before_submit`, and `ledger_rule` on Leave Ledger Entry `before_insert`, the
-  one place every way of giving days passes (HRMS writes a ledger entry for a submit, for `allocate_leaves_manually`,
-  which itself saves with `db_set`, and for an update after submit); relying on the ledger entry's `transaction_type`
-  "Leave Allocation", `transaction_name`, `leaves` and `docstatus`, `new_leaves_allocated` and a draft allocation
-  being deletable), registered in
+  the second-approver rule, with our custom fields `custom_waits_second_approver` and `custom_second_approver_pending`
+  (made at migrate): `carry_second_mark` on Leave Allocation `before_insert` (an amendment keeps the mark),
+  `keep_second_mark` on `validate`, `second_approver_only` on `before_submit` (sets a request flag for that
+  allocation's own ledger entries) and `submitted` on `on_submit` (clears it), `comp_off_starts` / `comp_off_done` on
+  Compensatory Leave Request `before_submit` / `on_submit` (HRMS's `create_additional_leave_ledger_entry` marks
+  nothing on the entry), and `ledger_rule` on Leave Ledger Entry `before_insert`, the one place every way of giving
+  days passes (HRMS writes a ledger entry for a submit, for `allocate_leaves_manually`, which itself saves with
+  `db_set`, and for an update after submit); relying on the ledger entry's `transaction_type` "Leave Allocation",
+  `transaction_name`, `employee`, `leave_type`, `from_date`, `to_date`, `leaves` and `docstatus`, HRMS deleting a
+  cancelled allocation's entries, the allocation's `new_leaves_allocated`, `unused_leaves`, `from_date`, `to_date`,
+  and a draft allocation being deletable), registered in
   `custom_hr/hooks.py`. Also relies on `Document.get_doc_before_save`, `is_new`, the Employee's `personal_email` and
   `company_email`, and the User's `email`.
 - **Upgrade:** **re-check** on test: save an Employee with another active employee's mobile on the Desk (refused
   `mobile_taken`); as HR, make a leave for someone and try to approve it on the Desk (refused `raised_by_you`); with
   the setting on, a phone allocation above it cannot be submitted or topped up with "Allocate leaves" by its maker,
-  and a Leave Policy Assignment still makes and submits its allocations. **Loud** if HRMS stops writing a Leave Ledger
-  Entry for each allocation and top-up, or renames its `transaction_type`, `transaction_name` or `leaves`.
+  and a Leave Policy Assignment still makes and submits its allocations; "Allocate leaves" above the setting is
+  refused for every HR manager; a Compensatory Leave Request still adds its days. The deploy order: migrate before
+  the setting is raised above 0; until migrate makes the two fields, the ledger refuses only entries above the setting
+  (`second_approver_not_ready`) and lets everything else through. **Loud** if HRMS stops writing a Leave Ledger Entry
+  for each allocation and top-up, or renames its `transaction_type`, `transaction_name` or `leaves`. **Silent** if
+  HRMS starts keeping a cancelled allocation's ledger entries (they would be counted: safe side) or writes a
+  Compensatory Leave Request's days outside its submit (they would be refused).
   **Loud** if HRMS renames those fields or approves a leave without saving its status.
 - **Tests:** `tests/test_custom_hr_hr_writes.py`.
 

@@ -8,7 +8,7 @@ import java.time.ZoneId
 
 /*
  * HR's work for other people on the key phone (R29 writes, builder P-G; MD, 13 December 2026: everything in the app).
- * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 6ca52315dac9): ask for leave
+ * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract ca1b57b0b8a3): ask for leave
  * for an employee (`hr_leave_apply`), withdraw or cancel it (`hr_leave_cancel`), mark an office employee's day
  * (`hr_attendance_mark`), correct a submitted day (`hr_attendance_correct`), change the emergency contact, the
  * addresses, the mobile and the personal mail (`hr_employee_contact`, `hr_employee_contact_save`), and give leave days
@@ -88,11 +88,11 @@ object HrWrites {
     val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE, ALLOCATE, DECIDE_ALLOCATION)
 
     /**
-     * HW1: the contracts with these calls: `6ca52315dac9` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
+     * HW1: the contracts with these calls: `ca1b57b0b8a3` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13). The earlier `56a8fce8a43e`,
-     * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2` and `a55aac3de641` were never merged.
+     * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
      */
-    val CONTRACTS = setOf("6ca52315dac9")
+    val CONTRACTS = setOf("ca1b57b0b8a3")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -292,14 +292,15 @@ object HrWrites {
 
     /**
      * HW18: leave days waiting for a second HR manager (`pending_second`, the server's
-     * `leave_allocation_second_approver_days`): Leave Allocation drafts, read as HR, newest first. [facts]: `modified`,
-     * `owner` (who asked). A row of another kind is unreadable. Never the rows [me] asked for: left out by the server
+     * `leave_allocation_second_approver_days`): Leave Allocation drafts the server counted above the setting
+     * (`custom_second_approver_pending`, so a draft amendment within it is not shown), read as HR, newest first.
+     * [facts]: `modified`, `owner` (who asked). A row of another kind is unreadable. Never the rows [me] asked for: left out by the server
      * (`owner != me`), so "Show more" pages only what may be decided.
      */
     fun pendingAllocations(me: String?) = DocList(
         "Leave Allocation", listOf("name", "employee", "employee_name", "leave_type", "new_leaves_allocated", "from_date", "to_date", "owner", "modified", "docstatus"),
         listOfNotNull(
-            listOf("Leave Allocation", "docstatus", "=", 0), listOf("Leave Allocation", "custom_waits_second_approver", "=", 1),
+            listOf("Leave Allocation", "docstatus", "=", 0), listOf("Leave Allocation", "custom_second_approver_pending", "=", 1),
             me?.let { listOf("Leave Allocation", "owner", "!=", it) },
         ), "modified desc, name desc", { row ->
             fun text(key: String) = (row[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }

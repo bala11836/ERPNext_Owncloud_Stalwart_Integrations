@@ -34,15 +34,15 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("6ca52315dac9"))
-        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2", "a55aac3de641").any { it in SignIn.KNOWN_CONTRACTS })
+        assertTrue(HrWrites.server("ca1b57b0b8a3"))
+        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2", "a55aac3de641", "6ca52315dac9").any { it in SignIn.KNOWN_CONTRACTS })
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "6ca52315dac9"
+        val pr383 = "ca1b57b0b8a3"
         assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
         assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
         assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
@@ -267,7 +267,7 @@ class HrWritesTest {
         assertEquals(listOf(row), HrWrites.waitingFor(listOf(row, mine), hrHead = true, me = "me@x"))
         assertEquals(emptyList<ListRow>(), HrWrites.waitingFor(listOf(row), hrHead = false, me = "me@x"))
         val filters = HrWrites.pendingAllocations("me@x").filters.toString()
-        assertTrue(filters.contains("custom_waits_second_approver") && filters.contains("[Leave Allocation, owner, !=, me@x]"))
+        assertTrue(filters.contains("custom_second_approver_pending") && filters.contains("[Leave Allocation, owner, !=, me@x]"))
         assertFalse(HrWrites.pendingAllocations(null).filters.toString().contains("owner"))
     }
 

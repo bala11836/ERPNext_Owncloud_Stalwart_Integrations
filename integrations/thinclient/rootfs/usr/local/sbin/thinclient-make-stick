@@ -127,11 +127,12 @@ def universal(path=None):
 
 def first_start_text(who, universal_client):
     """What a new stick or disk shows at its first start (single update, 13 December 2026). Nothing of this machine's
-    enrolment, approval or settings is written, so a Universal Client shows the enrolment page first and its own
-    approval code after it; an image built for one company shows its approval code."""
+    enrolment, approval or settings is written, so a Universal Client shows the first-start page, which asks only for
+    the company's server address (P235 follow-up, 15 December 2026: one code), then its own approval code; an image
+    built for one company shows its approval code."""
     if universal_client:
-        return (f'At its first start {who} shows the enrolment page (the company\'s server address and enrolment '
-                'code), then its own approval code.')
+        return (f'At its first start {who} asks only for the company\'s server address, then shows its own approval '
+                'code.')
     return f'At its first start {who} shows its own approval code.'
 
 
@@ -418,7 +419,7 @@ def efi_files(info):
     if mark:   # P221: one of a release stick's three marks (TC_EFI, slot A, slot B)
         out['EFI/thinclient/' + ts.RELEASE_MARK] = mark
     line = tcsdboot.base_cmdline(boot['cmdline'].decode('utf-8', 'replace').strip())
-    name = boot['name'].decode('utf-8', 'replace').strip() or 'Unformat'
+    name = tcsdboot.BOOT_NAME   # always "Thin Client" (15 December 2026), whatever the version's boot set says
     for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version}).items():
         file_name = f'{entry_id}+{tries}-0.conf' if tries else f'{entry_id}.conf'
         out[f'{tcsdboot.ENTRIES}/{file_name}'] = text.encode()

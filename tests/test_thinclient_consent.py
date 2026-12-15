@@ -211,7 +211,7 @@ const chrome = {
             getAll: (opts, cb) => { calls += 1; cb(calls === 1 && c.first ? c.first : c.all); },
             remove: (id, cb) => { removed.push(id); if (cb) cb(); }},
 };
-const sandbox = {chrome, fetch: () => Promise.reject(new Error('no')), setTimeout: (f) => f(), Map, Date, console};
+const sandbox = {chrome, fetch: () => Promise.reject(new Error('no')), setTimeout: (f) => f(), setInterval: () => 0, Map, Date, console};
 vm.runInNewContext(fs.readFileSync(script, 'utf-8'), sandbox);
 created(c.event);
 setImmediate(() => process.stdout.write(JSON.stringify({removed, listed: calls})));
@@ -292,7 +292,7 @@ const chrome = {
 };
 const desk = c.desk === null ? Promise.reject(new Error('none')) : Promise.resolve({json: () => ({desk: c.desk})});
 const FakeDate = {now: () => clock};
-const sandbox = {chrome, fetch: () => desk, setTimeout: (f) => f(), Map, Date: FakeDate, URL, console};
+const sandbox = {chrome, fetch: () => desk, setTimeout: (f) => f(), setInterval: () => 0, Map, Date: FakeDate, URL, console};
 vm.runInNewContext(fs.readFileSync(script, 'utf-8'), sandbox);
 (async () => {
   for (const e of c.events) { clock = e.at || 0; completed(e); await new Promise((r) => setImmediate(r)); }

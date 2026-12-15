@@ -136,10 +136,11 @@ class Bundle(unittest.TestCase):
         tcenrol.fill_settings(s, {'login_server': 'https://vpn.example.com'})
         self.assertEqual(s['tailnet']['login_server'], 'https://other.example.com', 'the signed settings win')
 
-    def test_the_kiosk_may_open_the_enrolment_page_and_only_it_gets_the_camera(self):
+    def test_the_kiosk_may_open_the_first_start_page_and_no_page_gets_the_camera(self):
+        # P235 follow-up (one code, 15 December 2026): no QR code, so the page has no camera either
         policy = tcsettings.chromium_policy(tcsettings.check({}))
         self.assertIn('http://127.0.0.1:8769', policy['URLAllowlist'])
-        self.assertEqual(policy['VideoCaptureAllowedUrls'], ['http://127.0.0.1:8769'])
+        self.assertEqual(policy['VideoCaptureAllowedUrls'], [])
 
     def test_the_enrolment_page_has_its_own_port(self):
         # Found when P235 and P236 were merged into the single update (13 December 2026): the page was on 8768, the
@@ -179,7 +180,7 @@ class Image(unittest.TestCase):
             policy = json.loads((root / 'etc/chromium/policies/managed/thinclient.json').read_text())
             self.assertIn('*', policy['URLBlocklist'], 'the browser is locked down before enrolment')
             self.assertNotIn('HomepageLocation', policy)
-            self.assertEqual((Path(out) / 'boot-name.txt').read_text().strip(), 'Universal Client')
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text().strip(), 'Thin Client', 'never the brand')
             everything = ''.join(p.read_text(errors='replace') for p in root.rglob('*') if p.is_file()
                                  and p.suffix in ('.json', '.js', '.conf', '.env', ''))
             self.assertNotIn('desk.example.com', everything)
@@ -242,7 +243,8 @@ class Device(unittest.TestCase):
         self.svc = load_script('thinclient-enrol', {
             'THINCLIENT_ROOT': self.root, 'THINCLIENT_RUN': self.run, 'THINCLIENT_VAULT': self.vault,
             'THINCLIENT_DATA': os.path.join(self.tmp, 'data'), 'THINCLIENT_BUILD_INFO': build,
-            'THINCLIENT_PAGES': self.pages, 'THINCLIENT_CMDLINE': os.path.join(self.tmp, 'cmdline')})
+            'THINCLIENT_PAGES': self.pages, 'THINCLIENT_CMDLINE': os.path.join(self.tmp, 'cmdline'),
+            'THINCLIENT_TAILNET_CONF': os.path.join(self.root, 'tailnet.json')})
         with open(os.path.join(self.run, 'vault-status'), 'w') as handle:
             handle.write('open\n')
         patches = [mock.patch.object(self.svc, 'mounted', lambda folder: folder == self.vault),
@@ -265,13 +267,21 @@ class Device(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.run, 'enrol-needed')))
         self.assertFalse(os.path.exists(os.path.join(self.root, tcenrol.SOURCE_FILE)))
 
-    def test_a_typing_mistake_is_refused_without_a_fetch(self):
-        code = tcenrol.code_for(KEYRING)
-        typo = ('1' if code[0] != '1' else '2') + code[1:]
-        with mock.patch.object(self.svc, 'fetch') as fetch, self.assertRaises(tcenrol.EnrolError) as caught:
-            self.svc.enrol('vpn.example.com', typo)
-        self.assertEqual(caught.exception.code, 'code-typo')
-        fetch.assert_not_called()
+    def test_an_address_that_is_not_plain_is_refused_without_a_fetch(self):
+        for bad in ('http://vpn.example.com', 'vpn.example.com/path', 'user@vpn.example.com', ''):
+            with mock.patch.object(self.svc, 'fetch') as fetch, self.assertRaises(tcenrol.EnrolError) as caught:
+                self.svc.begin(bad)
+            self.assertEqual(caught.exception.code, 'server', bad)
+            fetch.assert_not_called()
+
+    def test_the_page_asks_for_the_server_address_only(self):
+        # P235 follow-up (owner, 15 December 2026: "ONE code"): no enrolment code, no QR code, no list of companies
+        page = self.svc.PAGE
+        self.assertIn('Company server address', page)
+        for gone in ('Enrolment code', 'enrolment code', 'getUserMedia', 'QR', '/scan', 'XXXX-XXXX'):
+            self.assertNotIn(gone, page)
+        self.assertIn('JSON.stringify({server})', page)
+        self.assertFalse(hasattr(self.svc, 'scan'))
 
     def test_migration_writes_the_bundle_from_the_earlier_system(self):
         old = os.path.join(self.tmp, 'old-system')
@@ -486,7 +496,7 @@ class Device(unittest.TestCase):
         code = tcenrol.code_for(KEYRING)
         with mock.patch.object(self.svc, 'fetch', return_value=b'<!doctype html><title>Sign in</title>') as fetch, \
                 self.assertRaises(tcenrol.EnrolError) as caught:
-            self.svc.enrol('erp.example.com', code)
+            self.svc.begin('erp.example.com')
         self.assertEqual(caught.exception.code, 'not-settings-server')
         self.assertEqual(fetch.call_count, 1, 'nothing more is fetched')
 
@@ -559,19 +569,33 @@ class Signed(unittest.TestCase):
         Path(run, 'vault-status').write_text('open\n')
         svc = load_script('thinclient-enrol', {'THINCLIENT_ROOT': root, 'THINCLIENT_RUN': run,
                                                'THINCLIENT_VAULT': vault, 'THINCLIENT_DATA': os.path.join(self.work, 'd'),
-                                               'THINCLIENT_BUILD_INFO': os.path.join(root, 'build.json')})
+                                               'THINCLIENT_BUILD_INFO': os.path.join(root, 'build.json'),
+                                               'THINCLIENT_TAILNET_CONF': os.path.join(root, 'tailnet.json')})
         data, sig = self.bundle(self.key_a, self.home_a, 'company A settings (test)')
         served = {'https://vpn.example.com/thinclient/settings/enrol.json': data,
                   'https://vpn.example.com/thinclient/settings/enrol.json.sig': sig}
+        with self.one_code(svc, vault, served, joined=True):
+            svc.begin('vpn.example.com')
+            self.assertEqual(svc.cmd_complete(), 0)
+            with self.assertRaises(tcenrol.EnrolError) as caught:   # one company per device
+                svc.begin('vpn.example.com')
+            self.assertEqual(caught.exception.code, 'enrolled')
+        return root, run
+
+    @contextlib.contextmanager
+    def one_code(self, svc, vault, served, joined):
+        """The network, the vault's own step, systemctl and the private network's answer replaced."""
+        def fetch(url, limit):
+            if url not in served:
+                raise tcenrol.EnrolError('not-found', '404')
+            return served[url]
         with mock.patch.object(svc, 'mounted', lambda folder: folder == vault), \
                 mock.patch.object(svc, 'open_vault', lambda: None), \
                 mock.patch.object(svc, 'has_network', lambda: True), \
-                mock.patch.object(svc, 'fetch', lambda url, limit: served[url]):
-            svc.enrol('vpn.example.com', tcenrol.code_for(self.key_a))
-            with self.assertRaises(tcenrol.EnrolError) as caught:   # one company per device
-                svc.enrol('vpn.example.com', tcenrol.code_for(self.key_a))
-            self.assertEqual(caught.exception.code, 'enrolled')
-        return root, run
+                mock.patch.object(svc, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, b'', b'')), \
+                mock.patch.object(svc, 'joined', lambda login: joined), \
+                mock.patch.object(svc, 'fetch', fetch):
+            yield
 
     def test_settings_signed_by_another_companys_key_are_refused(self):
         root, run = self.enrolled_device()
@@ -636,7 +660,7 @@ class NoNetwork(unittest.TestCase):
         self.svc = load_script('thinclient-enrol', {
             'THINCLIENT_ROOT': self.tmp, 'THINCLIENT_RUN': os.path.join(self.tmp, 'run'),
             'THINCLIENT_VAULT': os.path.join(self.tmp, 'vault'), 'THINCLIENT_DATA': os.path.join(self.tmp, 'data'),
-            'THINCLIENT_BUILD_INFO': self.build})
+            'THINCLIENT_BUILD_INFO': self.build, 'THINCLIENT_TAILNET_CONF': os.path.join(self.tmp, 'tailnet.json')})
         self.net = self.svc.tcnet
 
     def state(self, online=False, wifi=(), usb=(), pci=False):
@@ -677,7 +701,7 @@ class NoNetwork(unittest.TestCase):
         with mock.patch.object(self.svc, 'has_network', return_value=False), \
                 mock.patch.object(self.svc, 'mounted', return_value=False), \
                 mock.patch.object(self.svc, 'fetch') as fetch, self.assertRaises(tcenrol.EnrolError) as caught:
-            self.svc.enrol('vpn.example.com', code)
+            self.svc.begin('vpn.example.com')
         self.assertEqual(caught.exception.code, 'no-network')
         self.assertNotIn('could not be reached', str(caught.exception))
         fetch.assert_not_called()
@@ -689,7 +713,7 @@ class NoNetwork(unittest.TestCase):
                 mock.patch.object(self.svc, 'mounted', return_value=False), \
                 mock.patch('urllib.request.OpenerDirector.open', side_effect=urllib.error.URLError('down')), \
                 self.assertRaises(tcenrol.EnrolError) as caught:
-            self.svc.enrol('vpn.example.com', code)
+            self.svc.begin('vpn.example.com')
         self.assertEqual(caught.exception.code, 'unreachable')
         self.assertIn('URLError', str(caught.exception))
 
@@ -718,7 +742,7 @@ class NoNetwork(unittest.TestCase):
             data = json.loads(answer.read() or b'{}')
             conn.close()
             return answer.status, data
-        body = json.dumps({'server': 'vpn.example.com', 'code': tcenrol.code_for(KEYRING)}).encode()
+        body = json.dumps({'server': 'vpn.example.com'}).encode()
         with mock.patch.object(self.svc, 'PORT', port), \
                 mock.patch.object(self.svc, 'has_network', return_value=False), \
                 mock.patch.object(self.svc, 'mounted', return_value=False), \
@@ -732,6 +756,382 @@ class NoNetwork(unittest.TestCase):
         self.assertEqual(data['network']['wifi_page'], 'http://127.0.0.1:8766/')
         self.assertNotIn('URLError', json.dumps(data))
         fetch.assert_not_called()
+
+
+class OneCode(unittest.TestCase):
+    """P235 follow-up (owner, 15 December 2026: "ONE code"): the first-start page asks for the server address only;
+    the PC trusts the company's key only after the company's administrator approved it on that same server."""
+
+    def bundle(self, login_server='https://vpn.example.com'):
+        return tcenrol.make_bundle('https://vpn.example.com/thinclient/settings/settings.json', KEYRING,
+                                   login_server=login_server, name='Example Co')
+
+    def test_the_pc_joins_the_server_typed_and_no_other(self):
+        self.assertEqual(tcenrol.login_server_for('vpn.example.com', self.bundle()), 'https://vpn.example.com')
+        self.assertEqual(tcenrol.login_server_for('https://VPN.example.com/', self.bundle('https://vpn.example.com/')),
+                         'https://vpn.example.com')
+        self.assertEqual(tcenrol.login_server_for('vpn.example.com', self.bundle('')), 'https://vpn.example.com',
+                         'a bundle that names none: the address typed')
+        for other in ('https://vpn.example.net', 'https://vpn.example.com:8443', 'https://evil.example.com'):
+            with self.assertRaises(tcenrol.EnrolError, msg=other) as caught:
+                tcenrol.login_server_for('vpn.example.com', self.bundle(other))
+            self.assertEqual(caught.exception.code, 'other-login-server')
+
+    def test_what_waits_in_memory_holds_the_keys_fingerprint_not_the_key(self):
+        pending = tcenrol.pending_record('vpn.example.com', self.bundle(), 'https://vpn.example.com', when='t')
+        self.assertEqual(pending['keyring_sha256'], hashlib.sha256(KEYRING).hexdigest())
+        self.assertNotIn(base64.b64encode(KEYRING).decode(), json.dumps(pending))
+        self.assertEqual((pending['server'], pending['login_server']), ('vpn.example.com', 'https://vpn.example.com'))
+
+    def test_every_new_refusal_is_in_the_guide(self):
+        guide = (ROOT / 'docs/guides/thin-clients.md').read_text(encoding='utf-8')
+        for code in tcenrol.REFUSALS:
+            self.assertIn(f'`{code}`', guide, code)
+
+
+class FirstStart(unittest.TestCase):
+    """thinclient-enrol's first start with one code: the vault is a folder, the network, the vault's own step and
+    systemctl are replaced. The bundle's signature check is replaced here; Signed checks it for real."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root, self.run, self.vault, self.data = (os.path.join(self.tmp, d) for d in ('root', 'run', 'vault', 'data'))
+        for d in (self.root, self.run, self.vault, self.data):
+            os.makedirs(d)
+        Path(self.root, 'build.json').write_text('{"universal": true}')
+        Path(self.run, 'vault-status').write_text('open\n')
+        self.conf = os.path.join(self.root, 'tailnet.json')
+        Path(self.conf).write_text(json.dumps({'login_server': '', 'hostname_prefix': 'thinclient', 'vnc_port': 5900}))
+        self.svc = load_script('thinclient-enrol', {
+            'THINCLIENT_ROOT': self.root, 'THINCLIENT_RUN': self.run, 'THINCLIENT_VAULT': self.vault,
+            'THINCLIENT_DATA': self.data, 'THINCLIENT_BUILD_INFO': os.path.join(self.root, 'build.json'),
+            'THINCLIENT_PAGES': os.path.join(self.root, 'pages'), 'THINCLIENT_TAILNET_CONF': self.conf,
+            'THINCLIENT_CMDLINE': os.path.join(self.tmp, 'cmdline')})
+        self.ran = []
+        self.bundle = tcenrol.make_bundle('https://vpn.example.com/thinclient/settings/settings.json', KEYRING,
+                                          login_server='https://vpn.example.com', name='Example Co')
+        patches = [mock.patch.object(self.svc, 'mounted', lambda folder: folder in (self.vault, self.data)),
+                   mock.patch.object(self.svc, 'open_vault', lambda: None),
+                   mock.patch.object(self.svc, 'run', lambda args, **k: self.ran.append(args) or
+                                     subprocess.CompletedProcess(args, 0, b'', b'')),
+                   mock.patch.object(self.svc, 'has_network', lambda: True),
+                   mock.patch.object(self.svc, 'fetch_bundle', lambda server: (b'{}', b'sig')),
+                   mock.patch.object(self.svc, 'provisional_desk', lambda bundle: 'https://desk.example.com/'),
+                   mock.patch.object(tcenrol, 'verify_signed', lambda data, sig, work: self.bundle)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_address_typed_keeps_nothing_and_asks_that_server_to_join(self):
+        pending = self.svc.begin('https://VPN.example.com/')
+        self.assertEqual(pending['server'], 'vpn.example.com')
+        kept = json.loads(Path(self.run, tcenrol.PENDING_NAME).read_text())
+        self.assertEqual((kept['login_server'], kept['desk']), ('https://vpn.example.com', 'https://desk.example.com/'))
+        conf = json.loads(Path(self.conf).read_text())
+        self.assertEqual(conf, {'login_server': 'https://vpn.example.com', 'hostname_prefix': 'thinclient',
+                                'vnc_port': 5900}, 'only the server to join changes')
+        self.assertFalse(os.path.exists(os.path.join(self.vault, tcenrol.FOLDER)), 'nothing kept before the approval')
+        self.assertFalse(os.path.exists(os.path.join(self.root, tcenrol.KEYRING_FILE)), 'no key used before it')
+        self.assertFalse(os.path.exists(os.path.join(self.root, tcenrol.SOURCE_FILE)), 'no settings before it')
+        self.assertIn(['systemctl', '--no-block', 'start', 'thinclient-tailscaled.service',
+                       'thinclient-tailnet.service'], self.ran)
+        self.assertEqual(self.svc.page_status()['waiting'], 'vpn.example.com')
+
+    def test_a_server_that_sends_its_pcs_elsewhere_is_refused_before_anything(self):
+        self.bundle = tcenrol.make_bundle('https://vpn.example.com/thinclient/settings/settings.json', KEYRING,
+                                          login_server='https://evil.example.net', name='Example Co')
+        with self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.begin('vpn.example.com')
+        self.assertEqual(caught.exception.code, 'other-login-server')
+        self.assertFalse(os.path.exists(os.path.join(self.run, tcenrol.PENDING_NAME)))
+        self.assertEqual(json.loads(Path(self.conf).read_text())['login_server'], '')
+        self.assertEqual(self.ran, [], 'the private network is not started')
+
+    def test_another_address_typed_drops_the_node_of_the_first(self):
+        node = Path(self.vault, 'tailscale')
+        node.mkdir()
+        (node / 'tailscaled.state').write_text('{}')
+        Path(self.vault, tcenrol.NODE_NAME).write_text(json.dumps({'login_server': 'https://wrong.example.org'}))
+        self.svc.begin('vpn.example.com')
+        self.assertFalse(node.exists())
+        self.assertEqual(json.loads(Path(self.vault, tcenrol.NODE_NAME).read_text())['login_server'],
+                         'https://vpn.example.com')
+
+    def test_the_same_address_again_keeps_the_node_and_its_approval(self):
+        node = Path(self.vault, 'tailscale')
+        node.mkdir()
+        (node / 'tailscaled.state').write_text('{}')
+        Path(self.vault, tcenrol.NODE_NAME).write_text(json.dumps({'login_server': 'https://vpn.example.com'}))
+        self.svc.begin('vpn.example.com')
+        self.assertTrue((node / 'tailscaled.state').exists())
+
+    def test_nothing_is_kept_until_the_pc_has_joined_that_server(self):
+        self.svc.begin('vpn.example.com')
+        with mock.patch.object(self.svc, 'joined', return_value=False), \
+                mock.patch.object(self.svc, 'finish', side_effect=AssertionError('not before the approval')):
+            self.assertEqual(self.svc.cmd_complete(), 0)
+        self.assertTrue(os.path.exists(os.path.join(self.run, tcenrol.PENDING_NAME)), 'still waiting')
+        self.assertFalse(os.path.exists(os.path.join(self.vault, tcenrol.FOLDER)))
+
+    def test_without_a_first_approval_waiting_the_join_changes_nothing(self):
+        with mock.patch.object(self.svc, 'joined', side_effect=AssertionError('not asked')):
+            self.assertEqual(self.svc.cmd_complete(), 0)
+
+    def test_a_server_that_cannot_be_reached_after_the_approval_is_tried_again_later(self):
+        self.svc.begin('vpn.example.com')
+        with mock.patch.object(self.svc, 'joined', return_value=True), mock.patch.object(self.svc.time, 'sleep'), \
+                mock.patch.object(self.svc, 'finish', side_effect=tcenrol.EnrolError('unreachable')) as finish:
+            self.assertEqual(self.svc.cmd_complete(), 1, 'the join fails, so systemd tries again')
+        self.assertEqual(finish.call_count, self.svc.COMPLETE_TRIES)
+        self.assertTrue(os.path.exists(os.path.join(self.run, tcenrol.PENDING_NAME)))
+
+    def test_the_join_service_keeps_the_company_after_each_join(self):
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-tailnet.service').read_text(encoding='utf-8')
+        self.assertIn('ExecStartPost=/usr/local/sbin/thinclient-enrol complete', unit)
+        self.assertIn('Restart=on-failure', unit)
+
+    def test_the_approval_page_names_the_company_server_typed(self):
+        tailnet = load_script('thinclient-tailnet', {'THINCLIENT_RUN': self.run})
+        self.svc.begin('vpn.example.com')
+        self.assertEqual(tailnet.first_approval()['server'], 'vpn.example.com')
+        page = tailnet.approval_page('ABCD EFGH', '', 'vpn.example.com')
+        self.assertIn("your company administrator's approval", page)
+        self.assertIn('<b>vpn.example.com</b>', page)
+        self.assertIn('ABCD EFGH', page)
+        self.assertIn('<b>&lt;x&gt;</b>', tailnet.approval_page('A', '', '<x>'))
+        self.assertIn('This stick needs', tailnet.approval_page('A'), 'any other approval reads as before')
+
+
+class Reset(unittest.TestCase):
+    """The start menu's "Reset this thin client" (P235 follow-up, owner, 15 December 2026): the company goes, nothing
+    else does."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root, self.run, self.vault, self.data = (os.path.join(self.tmp, d) for d in ('root', 'run', 'vault', 'data'))
+        for d in (self.root, self.run, self.vault, self.data):
+            os.makedirs(d)
+        Path(self.root, 'build.json').write_text('{"universal": true}')
+        Path(self.run, 'vault-status').write_text('open\n')
+        self.svc = load_script('thinclient-enrol', {
+            'THINCLIENT_ROOT': self.root, 'THINCLIENT_RUN': self.run, 'THINCLIENT_VAULT': self.vault,
+            'THINCLIENT_DATA': self.data, 'THINCLIENT_BUILD_INFO': os.path.join(self.root, 'build.json'),
+            'THINCLIENT_PAGES': os.path.join(self.root, 'pages'),
+            'THINCLIENT_TAILNET_CONF': os.path.join(self.root, 'tailnet.json'),
+            'THINCLIENT_CMDLINE': os.path.join(self.tmp, 'cmdline')})
+        for p in (mock.patch.object(self.svc, 'mounted', lambda folder: folder in (self.vault, self.data)),
+                  mock.patch.object(self.svc, 'open_vault', lambda: None)):
+            p.start()
+            self.addCleanup(p.stop)
+        # a device of a company: its enrolment, node, Wi-Fi and the rest
+        tcenrol.store(self.vault, json.dumps(tcenrol.make_bundle(
+            'https://vpn.example.com/thinclient/settings/settings.json', KEYRING)).encode(), None,
+            tcenrol.code_for(KEYRING), '', 'migrated')
+        for rel in ('tailscale/tailscaled.state', 'wifi/networks.json', tcenrol.NODE_NAME):
+            Path(self.vault, rel).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.vault, rel).write_text('x')
+        for rel in ('settings/settings.json', 'settings/logo.svg', 'enrol-hint.json', 'tailnet-authkey',
+                    'tailscale/tailscaled.state', 'live/filesystem.squashfs', 'live-b/filesystem.squashfs', 'grubenv',
+                    'vault.img', 'vault-salt', 'support-log.jsonl', 'wifi-name'):
+            Path(self.data, rel).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.data, rel).write_text('x')
+
+    def ask_reset(self):
+        Path(self.data, self.svc.RESET_MARK).write_text('{}')
+
+    def test_without_the_mark_nothing_is_reset(self):
+        with mock.patch.object(self.svc, 'migrate', return_value=False):
+            self.svc.cmd_start()
+        self.assertTrue(Path(self.vault, tcenrol.FOLDER).exists())
+        self.assertFalse(os.path.exists(os.path.join(self.run, 'enrol-needed')))
+
+    def test_the_company_goes_and_nothing_else(self):
+        self.ask_reset()
+        with mock.patch.object(self.svc, 'migrate', return_value=False):
+            self.svc.cmd_start()
+        for rel in (tcenrol.FOLDER, 'tailscale', tcenrol.NODE_NAME):
+            self.assertFalse(Path(self.vault, rel).exists(), rel)
+        for rel in ('settings', 'enrol-hint.json', 'tailnet-authkey', 'tailscale', self.svc.RESET_MARK):
+            self.assertFalse(Path(self.data, rel).exists(), rel)
+        self.assertTrue(Path(self.vault, 'wifi/networks.json').exists(), 'saved Wi-Fi networks stay')
+        for rel in ('live/filesystem.squashfs', 'live-b/filesystem.squashfs', 'grubenv', 'vault.img', 'vault-salt',
+                    'support-log.jsonl', 'wifi-name'):
+            self.assertTrue(Path(self.data, rel).exists(), rel)
+        self.assertTrue(Path(self.data, self.svc.RESET_DONE).exists())
+        self.assertTrue(os.path.exists(os.path.join(self.run, 'enrol-needed')), 'the first-start page follows')
+        self.assertFalse(os.path.exists(os.path.join(self.root, tcenrol.KEYRING_FILE)), 'no company key in use')
+
+    def test_after_a_reset_the_earlier_system_is_never_taken_again(self):
+        self.ask_reset()
+        with mock.patch.object(self.svc, 'other_slot', side_effect=AssertionError('the other slot is not read')):
+            self.svc.cmd_start()
+            self.assertFalse(self.svc.migrate(self.vault))
+        self.assertTrue(os.path.exists(os.path.join(self.run, 'enrol-needed')))
+
+    def test_a_vault_that_did_not_open_keeps_the_mark_for_the_next_start(self):
+        self.ask_reset()
+        Path(self.run, 'vault-status').write_text('locked\n')
+        self.assertTrue(self.svc.reset_if_asked())
+        self.assertTrue(Path(self.data, self.svc.RESET_MARK).exists())
+        self.assertFalse(Path(self.data, 'settings').exists())
+
+    def test_the_menu_line_on_every_start_menu(self):
+        import tcsdboot
+        stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Universal Client')
+        desk = tcsdboot.desktop_entries({'slot': 'A'}, {'A': 'boot=live'}, 'Universal Client', 'ABCD-1234')
+        for entries in (stick, desk):
+            tries, text = entries['tc-l0-reset']
+            self.assertEqual(tries, 0)
+            self.assertIn('title Reset this thin client', text)
+            self.assertIn('tc_mode=reset systemd.unit=thinclient-install.target', text)
+            self.assertNotIn('tc_slot=', text, 'no vault or private network in this mode')
+        self.assertIn('live-media=/dev/disk/by-label/TC_B tc_mode=reset', stick['tc-l0-reset'][1])
+        self.assertIn('tc_data=ABCD-1234 tc_mode=reset', desk['tc-l0-reset'][1])
+        import fnmatch
+        self.assertFalse(fnmatch.fnmatch('tc-l0-reset', tcsdboot.DEFAULT), 'never the default')
+        self.assertEqual(sorted(stick, reverse=True)[-1], 'tc-l0-reset', 'the last line')
+        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):
+            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
+            self.assertIn('menuentry "Reset this thin client"', cfg, name)
+            self.assertIn('tc_mode=reset systemd.unit=thinclient-install.target', cfg, name)
+
+    def test_the_install_mode_hands_it_to_its_own_program(self):
+        install = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
+        self.assertIn("if which == 'reset':", install)
+        self.assertIn('subprocess.run([RESET])', install)
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-install.service').read_text(encoding='utf-8')
+        self.assertIn('ConditionKernelCommandLine=|tc_mode=reset', unit)
+        for path in (MODULE / 'rootfs/etc/systemd/system').iterdir():
+            if path.is_file() and 'ConditionKernelCommandLine=!tc_mode=install' in path.read_text(encoding='utf-8'):
+                self.assertIn('ConditionKernelCommandLine=!tc_mode=reset', path.read_text(encoding='utf-8'), path.name)
+        self.assertIn('"$root/usr/local/sbin/thinclient-reset"', (MODULE / 'customize.sh').read_text(encoding='utf-8'))
+
+    def program(self, cmdline):
+        Path(self.tmp, 'cmdline').write_text(cmdline)
+        return load_script('thinclient-reset', {'THINCLIENT_CMDLINE': os.path.join(self.tmp, 'cmdline')})
+
+    def test_the_program_asks_for_reset_typed_and_leaves_only_the_mark(self):
+        mod = self.program('boot=live tc_mode=reset systemd.unit=thinclient-install.target\n')
+        self.assertEqual(mod.data_partition(), '/dev/disk/by-label/TC_DATA')
+        target = os.path.join(self.tmp, 'mounted')
+        os.makedirs(target)
+        ran = []
+        with mock.patch.object(mod.os.path, 'exists', return_value=True), mock.patch.object(mod, 'say'), \
+                mock.patch.object(mod.tempfile, 'mkdtemp', return_value=target), \
+                mock.patch.object(mod.shutil, 'rmtree'), \
+                mock.patch.object(mod, 'run', lambda args, check=True: ran.append(args)):
+            for word in ('reset', '', 'yes', 'Reset'):
+                with mock.patch.object(mod, 'ask', return_value=word):
+                    self.assertEqual(mod.main(), 1, word)
+            self.assertEqual(ran, [], 'nothing mounted without RESET typed')
+            with mock.patch.object(mod, 'ask', return_value='RESET'):
+                self.assertEqual(mod.main(), 0)
+        self.assertEqual(os.listdir(target), [mod.MARK])
+        self.assertEqual(ran[0], ['mount', '-o', 'rw,nosuid,nodev,noexec', '/dev/disk/by-label/TC_DATA', target])
+        self.assertEqual(ran[1], ['umount', target])
+
+    def test_a_desktop_marks_its_own_data_partition_never_a_sticks(self):
+        mod = self.program('boot=live tc_route=desktop tc_data=1A2B-3C4D tc_mode=reset\n')
+        self.assertEqual(mod.data_partition(), '/dev/disk/by-uuid/1A2B-3C4D')
+        self.assertEqual(mod.MARK, self.svc.RESET_MARK)
+
+
+@unittest.skipUnless(HAVE_GPG, 'needs gpg and gpgv')
+class OneCodeSigned(unittest.TestCase):
+    """The one-code flow with real signatures: company A and company B, each with its own key."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.home_a, cls.home_b = os.path.join(cls.tmp, 'a'), os.path.join(cls.tmp, 'b')
+        cls.key_a = make_key(cls.home_a, 'company A settings (test)')
+        cls.key_b = make_key(cls.home_b, 'company B settings (test)')
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work, True)
+        self.root, self.run, self.vault = (os.path.join(self.work, d) for d in ('root', 'run', 'vault'))
+        for d in (self.root, self.run, self.vault):
+            os.makedirs(d)
+        Path(self.root, 'build.json').write_text('{"universal": true}')
+        Path(self.run, 'vault-status').write_text('open\n')
+        self.svc = load_script('thinclient-enrol', {
+            'THINCLIENT_ROOT': self.root, 'THINCLIENT_RUN': self.run, 'THINCLIENT_VAULT': self.vault,
+            'THINCLIENT_DATA': os.path.join(self.work, 'd'), 'THINCLIENT_BUILD_INFO': os.path.join(self.root, 'build.json'),
+            'THINCLIENT_TAILNET_CONF': os.path.join(self.root, 'tailnet.json'),
+            'THINCLIENT_PAGES': os.path.join(self.root, 'pages')})
+
+    def signed(self, keyring, home, name, login_server='https://vpn.example.com'):
+        b = tcenrol.make_bundle('https://vpn.example.com/thinclient/settings/settings.json', keyring,
+                                login_server=login_server, name='Company')
+        data = (json.dumps(b, indent=2) + '\n').encode()
+        return {'https://vpn.example.com/thinclient/settings/enrol.json': data,
+                'https://vpn.example.com/thinclient/settings/enrol.json.sig': gpg_sign(home, name, data)}
+
+    @contextlib.contextmanager
+    def device(self, served, joined=True):
+        def fetch(url, limit):
+            if url not in served:
+                raise tcenrol.EnrolError('not-found', '404')
+            return served[url]
+        with mock.patch.object(self.svc, 'mounted', lambda folder: folder == self.vault), \
+                mock.patch.object(self.svc, 'open_vault', lambda: None), \
+                mock.patch.object(self.svc, 'has_network', lambda: True), \
+                mock.patch.object(self.svc, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, b'', b'')), \
+                mock.patch.object(self.svc, 'joined', lambda login: joined), \
+                mock.patch.object(self.svc, 'fetch', fetch):
+            yield
+
+    def test_the_key_is_pinned_after_the_approval(self):
+        served = self.signed(self.key_a, self.home_a, 'company A settings (test)')
+        with self.device(served):
+            self.svc.begin('vpn.example.com')
+            self.assertFalse(os.path.exists(os.path.join(self.root, tcenrol.KEYRING_FILE)), 'not before the approval')
+            self.assertEqual(self.svc.cmd_complete(), 0)
+        self.assertEqual(Path(self.root, tcenrol.KEYRING_FILE).read_bytes(), self.key_a)
+        bundle, info, _logo = tcenrol.load(self.vault, self.work)
+        self.assertEqual((info['source'], info['server'], info['code']),
+                         ('approved', 'vpn.example.com', tcenrol.code_for(self.key_a)))
+        self.assertFalse(os.path.exists(os.path.join(self.run, tcenrol.PENDING_NAME)))
+        self.assertFalse(os.path.exists(os.path.join(self.run, 'enrol-needed')))
+
+    def test_a_key_changed_while_the_pc_waited_is_not_kept(self):
+        with self.device(self.signed(self.key_a, self.home_a, 'company A settings (test)')):
+            self.svc.begin('vpn.example.com')
+        with self.device(self.signed(self.key_b, self.home_b, 'company B settings (test)')):
+            self.assertEqual(self.svc.cmd_complete(), 0)
+        self.assertIsNone(tcenrol.load(self.vault, self.work))
+        self.assertFalse(os.path.exists(os.path.join(self.root, tcenrol.KEYRING_FILE)))
+        self.assertEqual(self.svc.page_status()['error'], tcenrol.REFUSALS['key-changed'])
+        self.assertEqual(json.loads(Path(self.root, 'tailnet.json').read_text())['login_server'], '',
+                         'the PC leaves that private network')
+
+    def test_a_bundle_not_signed_by_its_own_key_is_refused_at_once(self):
+        served = self.signed(self.key_a, self.home_a, 'company A settings (test)')
+        served['https://vpn.example.com/thinclient/settings/enrol.json.sig'] = gpg_sign(
+            self.home_b, 'company B settings (test)', served['https://vpn.example.com/thinclient/settings/enrol.json'])
+        with self.device(served), self.assertRaises(tcenrol.EnrolError) as caught:
+            self.svc.begin('vpn.example.com')
+        self.assertEqual(caught.exception.code, 'bad-signature')
+        self.assertFalse(os.path.exists(os.path.join(self.run, tcenrol.PENDING_NAME)))
+
+    def test_a_pc_enrolled_with_a_code_keeps_its_company(self):
+        served = self.signed(self.key_a, self.home_a, 'company A settings (test)')
+        data = served['https://vpn.example.com/thinclient/settings/enrol.json']
+        sig = served['https://vpn.example.com/thinclient/settings/enrol.json.sig']
+        tcenrol.store(self.vault, data, sig, tcenrol.code_for(self.key_a), 'vpn.example.com', 'enrolled')
+        with self.device({}), mock.patch.object(self.svc, 'migrate', side_effect=AssertionError('not asked')):
+            self.svc.cmd_start()
+            self.assertEqual(self.svc.cmd_complete(), 0)
+        self.assertEqual(Path(self.root, tcenrol.KEYRING_FILE).read_bytes(), self.key_a)
+        self.assertFalse(os.path.exists(os.path.join(self.run, 'enrol-needed')), 'no first-start page, no new code')
+        self.assertEqual(tcenrol.runtime_info(self.root)['source'], 'enrolled')
 
 
 if __name__ == '__main__':

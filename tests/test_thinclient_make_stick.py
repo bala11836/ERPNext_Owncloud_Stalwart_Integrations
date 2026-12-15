@@ -140,7 +140,7 @@ class TheNewStick(unittest.TestCase):
         self.assertEqual(files['EFI/debian/grub.cfg'], b'loader')
         self.assertEqual(files['EFI/thinclient/boot/current/menu.cfg'], b'menu')
         entries = sorted(n for n in files if n.startswith('loader/entries/'))
-        self.assertEqual(entries, ['loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m1-remove.conf',
+        self.assertEqual(entries, ['loader/entries/tc-l0-reset.conf', 'loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m1-remove.conf',
                                    'loader/entries/tc-m2-install.conf', 'loader/entries/tc-m3-erase.conf',
                                    'loader/entries/tc-z1-good-A.conf'])
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
@@ -287,7 +287,7 @@ class TheMenus(unittest.TestCase):
 
     def test_the_install_program_hands_the_mode_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
-        self.assertIn('tc_mode=(install|remove|makestick|erase)', text)
+        self.assertIn('tc_mode=(install|remove|makestick|erase|reset)', text)
         self.assertIn("if which == 'makestick':", text)
         self.assertIn("'/usr/local/sbin/thinclient-make-stick'", text)
 
@@ -402,8 +402,9 @@ if __name__ == '__main__':
 
 class WhatComesNext(unittest.TestCase):
     """The screens say what the new stick or disk shows at its first start (single update, 13 December 2026): nothing
-    of this machine's enrolment is written, so a Universal Client shows its enrolment page first, then its approval
-    code; an image built for one company shows its approval code."""
+    of this machine's enrolment is written, so a Universal Client asks for the company's server address first (P235
+    follow-up: no enrolment code), then shows its approval code; an image built for one company shows its approval
+    code."""
 
     def test_the_text_follows_the_kind_of_image(self):
         mod = load('boot=live tc_mode=makestick systemd.unit=thinclient-install.target\n')
@@ -419,8 +420,10 @@ class WhatComesNext(unittest.TestCase):
         build.write_text('not json', encoding='utf-8')
         self.assertFalse(mod.universal(str(build)))
         text = mod.first_start_text('the PC', True)
-        self.assertIn('the enrolment page', text)
-        self.assertLess(text.index('enrolment page'), text.index('approval code'))
+        # P235 follow-up (15 December 2026, one code): the first-start page asks for the server address only
+        self.assertIn("asks only for the company's server address", text)
+        self.assertNotIn('enrolment code', text)
+        self.assertLess(text.index('server address'), text.index('approval code'))
         self.assertEqual(mod.first_start_text('it', False), 'At its first start it shows its own approval code.')
 
     def test_the_erase_and_make_stick_screens_use_it(self):

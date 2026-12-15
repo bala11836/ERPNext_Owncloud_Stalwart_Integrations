@@ -259,7 +259,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['CHAT'])
         # A real build has Inbox, Tasks and Cockpit only with the server's part: without it, never the stand-in.
         self.assertIn('val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }', frame)
-        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it }, keys = keys)', frame)
+        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it; lastRead.remove(Place.TASKS) }, keys = keys)', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -467,13 +467,19 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('inboxOrder.answer(ticket, items?.takeIf { !failed && read.asOf == null }, noConnection = read.asOf != null)', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
         # The frame keeps the list it read: the bar's number is its size, and Cockpit's vault card counts the same list.
-        self.assertIn('ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null) }) { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size }', frame)
+        # b120: from the kept copy the number stays, drawn "as last read"; a live answer is the number again.
+        self.assertIn('ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null); if (Place.INBOX in counts) lastRead[Place.INBOX] = true }) { list ->', frame)
+        self.assertIn('lastRead.remove(Place.INBOX)\n            if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size', frame)
+        self.assertIn('.semantics { contentDescription = "${item.label}: $count" + if (asLastRead) ", as last read" else "" }', frame)
         # What the frame keeps is one sign-in's: another server's Inbox or Tasks starts with nothing kept.
         self.assertIn('var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }', frame)
         self.assertIn('var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }', frame)
         # Tasks: the frame's one light reading (`mine` alone) is the bar's number and Cockpit's; unreadable: no number.
-        self.assertIn('tasksRead = Reading(true, OfflineReads.background { OfflineReads.within({ null }) { server.own() } })', frame)
-        self.assertIn('if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)', frame)
+        self.assertIn('OfflineReads.within({ KeptRead<TaskBook?>(null, null) }) { kotlinx.coroutines.runBlocking { OfflineReads.read({ book: TaskBook? -> book != null }) { server.own() } } }', frame)
+        self.assertIn('tasksRead = Reading(true, read.value.takeIf { read.asOf == null })', frame)
+        self.assertIn('book != null -> { counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount); lastRead.remove(Place.TASKS) }', frame)
+        self.assertIn('tasksOffline && Place.TASKS in counts -> lastRead[Place.TASKS] = true', frame)
+        self.assertIn('state.tasks != null -> { counts.remove(Place.TASKS); lastRead.remove(Place.TASKS) }', frame)
         self.assertIn('val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect', frame)
         tasks_server = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
         self.assertIn('fun own(): TaskBook? = Tasks.book(read(Tasks.MINE).second, null, mapOf("ok" to "true", "people" to emptyList<Any?>()))', tasks_server)
@@ -483,7 +489,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun counts(now: LocalDateTime, tasksCount: List<String>): Map<Place, Int> = emptyMap()', RELEASE_PARTS.read_text(encoding='utf-8'))
         # Any other number comes from a screen that only a test build shows, or (Tasks) from the server's own lists.
         for place, owners in (('TASKS', ['ServerTasksScreen(', 'TestParts.Tasks(']), ('INBOX', ['TestParts.Inbox(']), ('CHAT', ['TestParts.Chat(']), ('MORE', ['TestParts.Mail('])):
-            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line and 'ServerInboxScreen(' not in line]
+            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it' in line and 'ServerInboxScreen(' not in line]
             self.assertEqual(len(lines), len(owners), place)
             for owner, line in zip(owners, lines):
                 self.assertIn(owner, line)

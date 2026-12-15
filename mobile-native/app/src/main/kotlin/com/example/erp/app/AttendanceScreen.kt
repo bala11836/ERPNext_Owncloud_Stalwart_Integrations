@@ -230,6 +230,9 @@ internal const val NO_KEY_WAY = "Sign out, then choose \"I had the app before\",
 internal const val NO_KEY_HERE_IN = "This phone does not hold your sign-in key, so it cannot check you in. Nothing was kept. $NO_KEY_WAY"
 internal const val NO_KEY_HERE_OUT = "This phone does not hold your sign-in key, so it cannot check you out. Nothing was kept. $NO_KEY_WAY"
 
+/** b120: [trouble] is the tap's own no-key refusal (shown by [NoKeyHere] already when the screen knows it). */
+private fun noKeyWords(trouble: String?) = trouble == NO_KEY_HERE_IN || trouble == NO_KEY_HERE_OUT
+
 /** b120: the one plain button in place of a signed one on a phone without the key: More, This phone. */
 internal const val OPEN_THIS_PHONE = "Open This phone"
 
@@ -581,7 +584,9 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         place = null
         actions.place.read { place = it }
     }
-    LaunchedEffect(Unit) { readPlace() }
+    // b120: without the sign-in key nothing can be recorded here, so the place is neither read nor asked for.
+    val noKey = actions.key?.held?.invoke() == false
+    LaunchedEffect(noKey) { if (!noKey) readPlace() }
 
     fun home() {
         result = null
@@ -907,7 +912,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         actions.refresh()
     }
     // b42: the place kept fresh by itself while the home page shows it.
-    val placeNext = keepFindingPlace(place, site?.fence, site?.label.orEmpty(), actions.place, active = unanswered == null && result == null && site != null) { place = it }
+    val placeNext = keepFindingPlace(place, site?.fence, site?.label.orEmpty(), actions.place, active = unanswered == null && result == null && site != null && !noKey) { place = it }
     // Review of b75: the outbox took it and it is neither waiting nor told any more (closed and read over the app while
     // the person was away): settled, never Try again (which would skip its age limit and contradict what was told).
     val closedAway = unanswered != null && draft.inOutbox && actions.outbox?.unreadable == false && !held && told == null
@@ -1034,8 +1039,10 @@ private fun OwnHome(
             for (each in waitingHere) Status(StatusKind.WAIT, Outbox.waitingWords(each, java.time.ZoneId.systemDefault(), actions.now(), actions.outbox?.clockOffsetS))
             if (days == null && !facts.online && keepsIn) {
                 // Without signal and without the days: a check-in can still be kept, unless one waits already.
-                if (noKey) NoKeyHere(NO_KEY_HERE_IN, actions.toPhone)
-                else if (waitingHere.isEmpty()) {
+                if (noKey) {
+                    if (trouble != null && !noKeyWords(trouble)) RefusalNotice(trouble)
+                    NoKeyHere(NO_KEY_HERE_IN, actions.toPhone)
+                } else if (waitingHere.isEmpty()) {
                     PlacePart(site.fence, site.label, place, actions, onRead)
                     if (place is PlaceRead.Missing && !site.noLocationAllowed) Attendance.locationNeeded(place.why, Doing.CHECK_IN)?.let { Notice(StatusKind.WARN, it) }
                     if (trouble != null) RefusalNotice(trouble)
@@ -1051,7 +1058,8 @@ private fun OwnHome(
                 val now = Attendance.ownNow(site, days, waiting)
                 Status(attendanceKind(now.tone), now.line)
                 val acts = now.action == OwnAction.CHECK_IN || now.action == OwnAction.CHECK_OUT
-                if (acts) {
+                // b120: without the key the place is not read, so it is not shown either.
+                if (acts && !noKey) {
                     PlacePart(site.fence, site.label, place, actions, onRead, site.workFromHomeToday, placeNext)
                     // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
                     if (place is PlaceRead.Missing) {
@@ -1063,8 +1071,9 @@ private fun OwnHome(
                 val signing = actions.key != null && now.action == OwnAction.CHECK_IN
                 val selfie = now.action == OwnAction.CHECK_IN && (signing || Attendance.needsSelfie(site, place is PlaceRead.Missing, selfieAsked))
                 if (selfie) Status(StatusKind.INFO, if (site.workFromHomeToday) Attendance.WORK_FROM_HOME_SELFIE else "This site asks for a selfie with the check-in.")
-                // b120: without the key its refusal stands in for the button below; an earlier tap's says the same.
-                if (trouble != null && !noKey) RefusalNotice(trouble)
+                // b120: without the key its refusal stands in for the button below; an earlier tap's no-key words are not
+                // said twice, any other trouble still is.
+                if (trouble != null && !(noKey && noKeyWords(trouble))) RefusalNotice(trouble)
                 AfterRefusal(refusal, actions, onWithoutPlace?.takeIf { acts }, onRefresh)
                 val without = if (place is PlaceRead.Missing) " without a location" else ""
                 val with = if (fingerprint || signing) ", with your fingerprint" else ""

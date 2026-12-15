@@ -1,5 +1,9 @@
 package com.example.erp.app
 
+import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.BadgeDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,7 +163,7 @@ class Reading<T>(val done: Boolean = false, val value: T? = null)
  * thread only.
  */
 class ReadOrder<T>(
-    /** b120: a reading answered without a connection (a kept copy): the bar keeps its last number, as Cockpit does. */
+    /** b120: a reading answered without a connection (a kept copy): the bar keeps its last number, drawn "as last read". */
     private val offline: () -> Unit = {},
     private val use: (T?) -> Unit,
 ) {
@@ -530,8 +534,14 @@ fun AppFrame(
     // Kept for one sign-in only: with another server's Inbox (sign-out, another person) the list, its order and the
     // number start empty. (Locked or signed out, the frame itself is not drawn, so nothing kept is on screen.)
     var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }
+    // b120: the places whose number is the one last read (no connection now): kept, but drawn as not live (BarIcon).
+    val lastRead = remember { mutableStateMapOf<Place, Boolean>() }
     val inboxOrder = remember(state.inbox) {
-        ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null) }) { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size }
+        ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null); if (Place.INBOX in counts) lastRead[Place.INBOX] = true }) { list ->
+            inboxRead = Reading(true, list)
+            lastRead.remove(Place.INBOX)
+            if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size
+        }
     }
     var firstRead by remember(state.inbox) { mutableStateOf(true) }
     // Inbox was open and is left: its own reading may never answer (a decision, then away at once), so the frame reads again.
@@ -567,8 +577,10 @@ fun AppFrame(
         firstRead = false
         val ticket = inboxOrder.start()
         // b58: the bar's numbers are background reads (lane 3, core `Lanes`).
-        // b120: read as Inbox reads it, so an answer from the kept copy (no connection) keeps the bar's last number;
-        // still inside the frame's own time limit, so a reading that never answers ends Cockpit's wait as before (b55).
+        // b120: read as Inbox reads it, so an answer from the kept copy (no connection) keeps the bar's last number,
+        // drawn "as last read"; still inside the frame's own time limit, so a reading that never answers ends Cockpit's
+        // wait as before (b55). A whole live answer is kept as a copy (OC1), as Inbox's own reading keeps it: the same
+        // call, the same user and the same checks of KeptCopies (README, "Offline data").
         val read = OfflineReads.background {
             OfflineReads.within({ KeptRead<Pair<List<WaitingItem>?, Boolean>>(null to true, null) }) {
                 kotlinx.coroutines.runBlocking { OfflineReads.read({ (list, failed): Pair<List<WaitingItem>?, Boolean> -> list != null && !failed }) { server.list() } }
@@ -586,6 +598,8 @@ fun AppFrame(
     // Cockpit. While Tasks is on screen its own reading says the number. The same reading goes to Cockpit's "Tasks
     // Today": one reading, one number. Kept for one sign-in only, as the Inbox list is.
     var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }
+    // b120: the last reading came from the kept copy (no connection).
+    var tasksOffline by remember(state.tasks) { mutableStateOf(false) }
     val onTasks = place == Place.TASKS
     val countsTasks = state.tasks != null && tasksShown
     // b57: the day is looked at when a screen opens, never on a timer, so no phone reads its tasks at midnight on its
@@ -600,7 +614,13 @@ fun AppFrame(
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         readOn.set(today())
-        tasksRead = Reading(true, OfflineReads.background { OfflineReads.within({ null }) { server.own() } })
+        // b120: as Inbox's number: from the kept copy (no connection) the number stays, drawn "as last read"; a whole
+        // live answer is kept as a copy (README, "Offline data"). Cockpit gets no book from a copy, as before.
+        val read = OfflineReads.background {
+            OfflineReads.within({ KeptRead<TaskBook?>(null, null) }) { kotlinx.coroutines.runBlocking { OfflineReads.read({ book: TaskBook? -> book != null }) { server.own() } } }
+        }
+        tasksOffline = read.asOf != null
+        tasksRead = Reading(true, read.value.takeIf { read.asOf == null })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
@@ -610,7 +630,11 @@ fun AppFrame(
 
     LaunchedEffect(tasksRead, settings.tasksCount) {
         val book = tasksRead.value
-        if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)
+        when {
+            book != null -> { counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount); lastRead.remove(Place.TASKS) }
+            tasksOffline && Place.TASKS in counts -> lastRead[Place.TASKS] = true
+            state.tasks != null -> { counts.remove(Place.TASKS); lastRead.remove(Place.TASKS) }
+        }
     }
     // Looking at a place is what its alert asked for: the alert goes. Approvals stay until they are decided.
     LaunchedEffect(place, tool) {
@@ -665,7 +689,7 @@ fun AppFrame(
                     // A tap on More always shows More's own list, also when one of its screens is open.
                     onClick = { go(item); open(null); fromCockpit = false },
                     // The number sits in the icon's slot, at the icon's corner (see [BarIcon]), not in Material's own badge slot.
-                    icon = { BarIcon(item, place == item, (if (item == Place.MORE) mailCount(counts) else counts[item])?.takeIf { it > 0 }) },
+                    icon = { BarIcon(item, place == item, (if (item == Place.MORE) mailCount(counts) else counts[item])?.takeIf { it > 0 }, asLastRead = lastRead[item] == true) },
                     label = { BarLabel(item.label, place == item) },
                     colors = barColors,
                 )
@@ -734,7 +758,7 @@ fun AppFrame(
                 }
                 Place.TASKS -> {
                     val server = state.tasks
-                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it }, keys = keys)
+                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it; lastRead.remove(Place.TASKS) }, keys = keys)
                     else MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 }
                 Place.INBOX -> {
@@ -807,18 +831,24 @@ private fun barItemColors() = NavigationSuiteDefaults.itemColors(
  * corner whatever its width ("99+") and the font size. The number is spoken with its place ("Inbox: 7").
  */
 @Composable
-private fun BarIcon(item: Place, selected: Boolean, count: Int?) {
+private fun BarIcon(item: Place, selected: Boolean, count: Int?, asLastRead: Boolean = false) {
     Box {
         Icon(painterResource(if (selected) item.filledIcon() else item.icon), contentDescription = null, modifier = Modifier.testTag("bar-icon-${item.name}"))
         if (count != null) {
             BarScale(minOf(LocalDensity.current.fontScale, BAR_FONT_SCALE)) {
+                // b120: a number as last read (no connection) is never drawn as live: outlined, not filled, in the bar's
+                // own colour with muted figures (LookTest: muted on the bar 7:1, the line on the bar 3:1), and said so.
+                val lastLook = if (asLastRead) Modifier.border(1.dp, Look.Line, CircleShape) else Modifier
                 Badge(
                     Modifier.align(Alignment.TopEnd)
                         .layout { measurable, _ ->
                             val badge = measurable.measure(Constraints())
                             layout(0, 0) { badge.place(-8.dp.roundToPx(), -badge.height / 2) }
                         }
-                        .semantics { contentDescription = "${item.label}: $count" },
+                        .then(lastLook)
+                        .semantics { contentDescription = "${item.label}: $count" + if (asLastRead) ", as last read" else "" },
+                    containerColor = if (asLastRead) Look.Nav else BadgeDefaults.containerColor,
+                    contentColor = if (asLastRead) Look.Muted else contentColorFor(BadgeDefaults.containerColor),
                 ) { Text(if (count > 99) "99+" else "$count") }
             }
         }

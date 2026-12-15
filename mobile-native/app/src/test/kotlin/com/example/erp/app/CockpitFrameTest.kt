@@ -180,8 +180,10 @@ class CockpitFrameTest {
         }
     }
 
-    private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS, signInScope: com.example.erp.core.KeyScope? = AppKey.scope()) {
+    private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS, signInScope: com.example.erp.core.KeyScope? = AppKey.scope(), copies: KeptCopies? = null) {
         forgetServerTasks()
+        // b120: with [copies], the servers read through the phone's kept copies, as in the app.
+        val reader = copies?.around(this.reader) ?: this.reader
         val attendance = ServerAttendance(reader, none, Tracer())
         val inbox = ServerInbox(reader, none, Tracer()) { null }
         val tasks = ServerTasks(reader, none, Tracer())
@@ -638,6 +640,32 @@ class CockpitFrameTest {
         absent("waiting")
         absent("Waiting for fingerprint")
         assertTrue(reads("hr_confirmations") >= 1)
+    }
+
+    /**
+     * b120 (Samsung, 15 Dec; Opus review): without a connection the bar keeps the Inbox and Tasks numbers last read live,
+     * drawn and said "as last read", never as live; with the connection back they are live again.
+     */
+    @Test
+    fun b120_withoutAConnectionTheBarKeepsItsNumbersAsLastRead() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        Safe.wipe(app)
+        Session.open(ByteArray(32) { 7 })
+        try {
+            waiting = 3
+            show(copies = KeptCopies(app, { ME }, { 1 }, { true }, { false }, { System.currentTimeMillis() }))
+            compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" && badge(Place.TASKS) == "Tasks: 3" }
+            connected = false
+            arrives()
+            compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3, as last read" && badge(Place.TASKS) == "Tasks: 3, as last read" }
+            connected = true
+            arrives()
+            compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" && badge(Place.TASKS) == "Tasks: 3" }
+        } finally {
+            Session.lock()
+            Safe.wipe(app)
+            APP_LANES.clear()
+        }
     }
 
     /** S-3: the kept list and tasks are one sign-in's: another person's servers start with nothing kept. */

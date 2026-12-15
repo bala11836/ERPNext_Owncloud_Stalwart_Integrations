@@ -331,7 +331,7 @@ class OfflineCopiesScreensTest {
 
     /**
      * b120 (Samsung, 15 Dec): without a connection Inbox adds no line about what the computer sent (the top line says
-     * it already), and the bar keeps the last number read, as Cockpit does.
+     * it already), and the bar keeps the last number read (drawn "as last read" by the frame).
      */
     @Test
     fun b120_offlineInboxKeepsTheBarsNumberAndAddsNoComputerLine() {

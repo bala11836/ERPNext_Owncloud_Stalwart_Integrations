@@ -302,7 +302,7 @@ fun ServerInboxScreen(
             if (copied == null && !failed) openFrom = null
         }
         // The bar says the list's number only when all of it was read now (review of e1bcfd5); otherwise none.
-        // b120: from the kept copy (no connection) the bar keeps its last number, as Cockpit does.
+        // b120: from the kept copy (no connection) the bar keeps its last number, drawn "as last read".
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null }, noConnection = copied != null)
         loaded = true
         reading = false

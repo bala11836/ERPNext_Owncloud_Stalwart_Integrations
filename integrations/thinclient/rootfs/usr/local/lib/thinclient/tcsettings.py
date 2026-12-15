@@ -601,9 +601,10 @@ def chromium_policy(s, wifi=False, consent=True):
         'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
-        # P235: the enrolment page reads the QR code from a USB camera without asking; no other page gets the camera
-        # without the person's yes (the Desk's own camera use, if any, still asks).
-        'VideoCaptureAllowedUrls': [ENROL_PAGE],
+        # No page gets the camera without the person's yes (the Desk's own camera use, if any, still asks). P235's
+        # enrolment page had it for the QR code; the first-start page asks for the server address only since the one
+        # code (P235 follow-up, owner, 15 December 2026), so it has no camera either.
+        'VideoCaptureAllowedUrls': [],
         'DownloadDirectory': '${home}/Downloads',
         'PromptForDownloadLocation': False,
     }

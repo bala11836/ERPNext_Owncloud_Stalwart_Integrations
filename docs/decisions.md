@@ -10085,3 +10085,58 @@ check themselves in keep their existing workflows.
   `deployment/stacks/mounts.json`, `tools/runtime_mounts.py`, `tools/prepare_runtime.py`; register OFFICE-9; tests
   `tests/test_onlyoffice_visiblecells.py`, `tests/onlyoffice_visiblecells.test.js`; guide `docs/guides/visible-cells.md`
   (linked from `docs/guides/office-editor.md`). AI-assisted by Claude Code.
+
+### Universal Client: one code (the server address, then the approval) and "Reset this thin client" (P235 follow-up, 15 December 2026)
+
+- **Why (owner, 15 December 2026, go):** a freshly written Universal Client showed two codes: "Set up this Universal
+  Client" asked for the company server's address and a 24-character enrolment code (or its QR code), and then the PC
+  showed a private-network approval code for the administrator. The owner wants **one code**: the first-start page
+  asks for the server address only (no enrolment code, no QR code, no list of companies), the PC shows its one
+  approval code, and the approval also gives the PC the company's settings key to trust. And a **"Reset this thin
+  client"** line in the start menu that removes the company and nothing else.
+- **Replaces** (from this update on): "The code proves the key, the key proves the bundle" and "The code is not a
+  secret" in "Thin client: the Universal Client, one image for every company, enrolled at first start (P235,
+  13 December 2026)" above, for the first start of images from this update on, and the QR reader on the page. Kept:
+  the bundle's format and signature, `sign_settings.py`'s code and sheet (sticks written from the 20261214 image still
+  ask for the code until they take the update), every kept enrolment and migration.
+- **Decision (design, built here):**
+  - **Trust comes from the approval.** The PC fetches `enrol.json` at the address typed (https, the system's
+    certificate check), checks that it is signed by the key in it, and that its private-network server is the address
+    typed itself (same host and port; `other-login-server` otherwise). It keeps that only in memory, joins that
+    server and shows its approval code. Once it has joined that server's private network (only after an
+    administrator's approval), it fetches the bundle again, checks that the key is the one it saw before
+    (`key-changed` otherwise: nothing kept, it leaves that network) and pins it as before (source `approved`).
+  - **Why the address must be the private-network server:** the server that approves the PC and the server that gives
+    it the key are then one. Otherwise a server could hand the PC its own key while sending it to a real company's
+    administrator for the approval.
+  - **Trade-off, accepted with the one code:** the enrolment code bound the PC to the key on the company's sheet; the
+    address alone binds it to whoever runs that address with a valid certificate. A mistyped address that is another
+    real company's server waits for an approval that company's administrator does not give; an address that is not a
+    company's server is refused; a server without a valid certificate for the name is never asked. A PC set up with an
+    address an attacker controls, whose administrator approves it, would trust that attacker: the person setting up
+    the PC must type the address the company gave.
+  - **Alternatives set aside:** fetching the key over the private network after joining (the owner's suggestion, one
+    possible way): it comes from the same server, behind the same certificate (the private network's control channel
+    is reached at that address over https), so it adds no trust, and it needs a new route and access rule on every
+    company's server; a list of companies in the image (the owner: no list); keeping the code as an optional field
+    (two codes again).
+  - **Before the approval** the PC may read the company's signed settings, checked with the bundle's key, for the
+    Desk's address only, to tell the ERP that it waits (P234's page); nothing else of them is used.
+  - **Reset this thin client:** the last line of the start menu (systemd-boot `tc-l0-reset`, GRUB on the stick and the
+    desktop), never the default, `tc_mode=reset`. It asks for `RESET` typed and leaves a mark on TC_DATA; the next
+    normal start (the only one that opens the vault, sealed to it, P224) removes the enrolment and pinned key, the
+    private-network node state, the kept settings and logo, the address hint and a single-use key, and shows the
+    first-start page. Kept: slots, updates, our update keys, saved Wi-Fi networks, the vault, the support log. After a
+    reset the earlier system's company is never migrated again. The reset is its own program (`thinclient-reset`), so
+    the install program still never touches TC_DATA.
+  - **No page gets the camera** any more (the QR reader is gone; `zxing-cpp-tools` stays in the image until the next
+    package review, as the sheet still has a QR code for older sticks).
+- **Server side:** no change. The settings server serves `enrol.json` and its signature as before; the proxy route,
+  the settings service and Headscale are unchanged. The device side ships as a delta update.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcenrol.py`, `rootfs/usr/local/sbin/thinclient-enrol`
+  (`begin`, `complete`, `reset_if_asked`), `thinclient-tailnet` (`first_approval`, the approval page, the ERP
+  message), `thinclient-reset` (new), `thinclient-install`, `tcsdboot.py`, `templates/stick-grub.cfg`,
+  `templates/desktop-grub.cfg`, `tcsettings.py` (camera), the units (`thinclient-tailnet.service` `ExecStartPost`,
+  `tc_mode=reset`), `customize.sh`; tests `tests/test_thinclient_enrol.py` (`OneCode`, `FirstStart`, `Reset`,
+  `OneCodeSigned`) and the menu tests; guide `docs/guides/thin-clients.md` (section 8, "One code"); SOP
+  `docs/sop/thin-client-enrolment.md` (B, D); the module README. AI-assisted by Claude Code.

@@ -15,8 +15,9 @@ with the passkey on their own phone (QR code, Bluetooth nearness) and print to t
 | Owner | the go for a new image on the office's PCs; printers, browser rules and packages |
 
 **The Universal Client** (P235, owner, 13 December 2026): one image for every company. It carries no company; each PC
-asks for its company's server address and enrolment code (or reads the QR code) at its first start, then works as
-below. Section 8 has its workflow, rules and code.
+asks for its company's server address at its first start and shows one approval code; once the company's
+administrator approves it, it keeps the company (one code, 15 December 2026; before, it also asked for an enrolment
+code or its QR code), then works as below. Section 8 has its workflow, rules and code.
 
 *Status: the stick and the desktop option are built and tried in a virtual PC on the test VM; no real office PC runs
 them yet. **Network boot was built and tried out, then retired on 7 December 2026** (section 4).*
@@ -49,8 +50,11 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 
 ## 3. The workflow
 
-- **The first start of a Universal Client** (P235): the PC asks for the company's server address and enrolment code,
-  or reads the QR code from the company's sheet; then it shows its approval code (section 8).
+- **The first start of a Universal Client** (P235): the PC asks for the company's server address only and shows one
+  approval code; the company's administrator approves it (section 8, "One code"; until 15 December 2026 also an
+  enrolment code or its QR code, still asked by sticks written from the 20261214 image).
+- **Reset this thin client** (15 December 2026): Space (or Shift) at the start, the last menu line, `RESET` typed: the
+  company is removed and the first-start page follows (section 8).
 - **Every morning:** a person switches the PC on. In under a minute the Desk is on the screen. They sign in with the
   passkey on their phone: the PC shows a QR code, the phone scans it and must be near (Bluetooth).
 - **During the day:** only the browser exists. Closing it (Alt+F4) opens a fresh, empty one. Pages outside the
@@ -972,8 +976,8 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 
 - SOP: [thin-client image](../sop/thin-client-image.md) (build, try, roll out, roll back, a PC that will not start);
   [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md) (P233).
-- SOP: [Enrolling a company's thin clients](../sop/thin-client-enrolment.md) (P235: the company's code and sheet, a PC's
-  first start, the refusals).
+- SOP: [Enrolling a company's thin clients](../sop/thin-client-enrolment.md) (P235: the company's enrolment, a PC's
+  first start with the address and one approval code, the reset, the refusals).
 - SOP: [Approving a thin client](../sop/thin-client-approval.md) (on the page, over the phone, or with the typed code; P234).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
@@ -1128,7 +1132,8 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
   (`sign_settings.py`, SOP "The signed settings file"). The same run now also signs the company's **enrolment bundle**
   (`enrol.json`) and prints the company's **enrolment code**; both are published with the settings. The run writes the
   sheet (`enrolment.txt`, and `enrol-qr.svg` with zxing-cpp installed) that the person setting up PCs uses.
-- **A new PC (or a new stick):** IT, or anyone at the PC, starts it. After the start screen (our neutral look) and, on
+- ~~**A new PC (or a new stick):**~~ *Replaced 15 December 2026 by "One code" (below) for images from that update on;
+  still what a stick written from the 20261214 image shows.* IT, or anyone at the PC, starts it. After the start screen (our neutral look) and, on
   a PC without a cable, the Wi-Fi page, it shows **"Set up this Universal Client"**. They type the company's server
   address and the enrolment code from the sheet, or hold the sheet's QR code in front of a USB camera. The PC checks
   the code, fetches the company's bundle, keeps it, shows "This PC now belongs to <company>", gets the company's
@@ -1164,7 +1169,9 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 - **The browser is locked down before enrolment:** the image carries the settings' own defaults (no Desk, every page
   blocked but the start, Wi-Fi, approval and enrolment pages), so an unenrolled PC opens nothing else. The settings
   service waits quietly until the enrolment, which restarts it.
-- **The code proves the company's key; the key proves the bundle** (design, P235). The enrolment code is the
+- *Replaced 15 December 2026 by "Trust comes from the approval" (One code, below), for images from that update on;
+  kept for sticks that still ask for the code.* **The code proves the company's key; the key proves the bundle**
+  (design, P235). The enrolment code is the
   fingerprint of the company's settings keyring (the key in use and its P222 spare): 23 Crockford base32 characters of
   a SHA-256 (115 bits) and one check character, shown as six groups of four. The bundle is signed with that key. The
   PC accepts a bundle only when the keyring in it has the code's fingerprint and the signature checks with that
@@ -1268,6 +1275,107 @@ changing them would break its own enrolment.
 ### Tried in the virtual PC (13 December 2026)
 
 See the pull request and the private release record.
+
+### One code: the server address, then the approval (P235 follow-up, owner, 15 December 2026)
+
+The owner, 15 December 2026: a new PC showed two codes (the 24-character enrolment code, or its QR code, and then the
+approval code); now there is **one code**. The first-start page asks for the company's server address only, and the
+approval gives the PC the company's settings key to trust. *Replaces, from this update on,* the enrolment code and its
+QR code on the page ("A new PC" in the workflow above, and "The code proves the company's key" in the logic).
+
+**Workflow**
+
+- **A new PC (or one that was reset):** after the start screen (and, without a cable, the Wi-Fi page) it shows **"Set
+  up this Universal Client"** with one field, **Company server address** (the company's private-network server, such
+  as `vpn.example.com`). The person types it and presses "Set up". The PC then shows **"This PC needs your company
+  administrator's approval"**, the address typed and **one approval code**. The company's administrator approves that
+  code (page "Thin clients waiting", or `approve-thinclient.sh` on the control server; SOP "Approving a thin client").
+  The PC joins, keeps its company, gets its settings and logo, and the Desk opens.
+- **Wrong address typed:** "Type another address" on the page, or restart the PC: before the approval nothing is kept,
+  so it asks again. After the approval the PC belongs to that company; to move it, reset it (below) or erase it.
+- **A PC enrolled before** (with a code, or taken from the system it updated from): nothing to do. It keeps its
+  company and its key and is never asked again.
+- **New sticks written from the 20261214 image** still show the page with the code (their system is from before this
+  update) until they take the update, which needs their company first. So the company's sheet with the code stays
+  in use for them; "Make a new stick" from a PC that has this update writes a stick that asks for the address only.
+- **Reset this thin client:** hold Space (or Shift) while the PC starts, choose **"Reset this thin client"** (the last
+  line), type `RESET`. The PC restarts, removes its company and shows the first-start page. Then the address, and
+  the approval again, as a new PC. The administrator removes the PC's old node on the control server (SOP).
+
+**Logic**
+
+- **Trust comes from the approval** (owner, 15 December 2026: "a PC trusts a company only after that company's admin
+  approves it"). Before the approval the PC keeps nothing and uses no settings: the bundle it read waits in memory
+  (`/run/thinclient/enrol-pending.json`), and the browser stays locked down with the image's defaults. Only once the
+  PC has joined the private network of the server typed, which the control server allows only after an
+  administrator's approval, does it fetch the bundle again and pin the company's key, as an enrolled PC always did.
+- **The server that approves is the server that gives the key.** The PC asks to join the address typed and no other:
+  a bundle that names another private-network server is refused (`other-login-server`), so a server cannot send the
+  PC to a real company's administrator while handing it its own key. After the approval the key must be the one the
+  PC saw before it (`key-changed` otherwise: nothing is kept and the PC leaves that network), and the bundle must be
+  signed by that key (`bad-signature`).
+- **What protects a PC from a wrong or fake server:** the address must answer over https with a certificate valid for
+  that name (the system's own certificate check), serve a signed bundle and run the private-network server named in
+  it; a real company's server at a mistyped address never approves a PC its administrator did not expect; and nothing
+  is trusted before an approval. *What it does not protect against, and the enrolment code did:* a person who types
+  an address an attacker controls (with a valid certificate for it) and whose administrator then approves the PC. The
+  code tied the PC to the key printed on the company's sheet; the address alone ties it to whoever runs that address.
+  The owner chose one code with that trade-off (15 December 2026).
+- **Why not fetch the key over the private network itself:** it would come from the same server, checked by the same
+  certificate (the private network's own control channel is reached at that address over https), so it adds no
+  trust, and it would need a new route and policy on every company's server.
+- **Before the approval the PC may tell the ERP it waits** (P234): it reads the company's signed settings only for the
+  Desk's address, checked with the key in the bundle, and uses it for that message only. Nothing else of them is used.
+- **The address typed is the private-network server's name.** On the usual setup it is also where the settings and
+  `enrol.json` are served (`/thinclient/settings/` on the same name). A company whose settings live elsewhere still
+  publishes `enrol.json` on the private-network server's name.
+- **Reset removes the company and nothing else** (owner, 15 December 2026). Removed: the enrolment and the pinned
+  settings key, the private-network node state (the PC's identity there), the kept settings and logo (the company's
+  branding), the address hint and a single-use key not used yet. Kept: the system slots and their updates, our update
+  keys in the image, saved Wi-Fi networks, the vault itself and the support log. The menu line only leaves a mark on
+  TC_DATA after `RESET` is typed; the removal happens at the next normal start, because only that start opens the
+  vault (it is sealed to it, P224). A vault that does not open keeps the mark for the next start. After a reset, the
+  company of a system the PC updated from is never taken again (migration). The desktop's boot-menu wait, written from
+  the company's settings, stays until the next company's settings replace it.
+- **A PC enrolled before keeps its company:** its kept enrolment (source `enrolled` or `migrated`) is read and checked
+  exactly as before. The new source is `approved`; its code (shown in `thinclient-enrol status` and the support report)
+  is still the keyring's fingerprint.
+
+**Code**
+
+| What | Where |
+|:--|:--|
+| The address only; the bundle checked before the approval; the server to join | `thinclient-enrol` (`begin`, `PAGE`, `POST /enrol`, `GET /status`), `tcenrol.verify_signed`, `tcenrol.login_server_for`, `tcenrol.pending_record` |
+| After the approval: joined that server, the same key, kept | `thinclient-enrol complete` (`joined`, `finish`, `refuse_after_approval`), `tcenrol.check_after_approval`; `thinclient-tailnet.service` (`ExecStartPost`) |
+| The approval page names the address; the ERP is told the PC waits | `thinclient-tailnet` (`first_approval`, `approval_page`, `announcer`) |
+| A node of another address typed before is dropped | `thinclient-enrol` (`begin`, `enrolment-node.json` with the saved state) |
+| Reset: the menu line, the word, the mark | `tcsdboot.py` (`tc-l0-reset`), `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`, `thinclient-install` (`reset`), `thinclient-reset`, `thinclient-install.service` |
+| Reset: what goes and what stays; no migration after it | `thinclient-enrol` (`reset_if_asked`, `reset_company`, `RESET_STATE`, `RESET_DATA`, `RESET_DONE`, `migrate`) |
+| No page has the camera | `tcsettings.chromium_policy` (`VideoCaptureAllowedUrls` empty) |
+
+**Refusals** (new; the table above has the rest):
+
+| Code | The person sees | What to do |
+|:--|:--|:--|
+| `other-login-server` | This server sends its PCs to another private-network server, so it is not the company's server. | Type the address of the company's private-network server (from the administrator). The company's administrator checks that `tailnet.login_server` in its profile is that same name. |
+| `key-changed` | The company's settings key changed while this PC waited for its approval. Nothing was kept. | Type the address again; a new approval follows. If it happens again, the company's administrator checks what is published (`enrol.json`). |
+
+`code-format`, `code-typo` and `code-mismatch` appear only on images that still ask for a code (20261214 and earlier).
+
+**Settings:** none new. Fixed in `thinclient-enrol`: after the approval the bundle is fetched up to 6 times, 10
+seconds apart (`COMPLETE_TRIES`, `COMPLETE_WAIT`), then the join is tried again by systemd 30 seconds later; the page
+says the server has given no code yet after 2 minutes.
+
+**Setup checklist**
+
+1. The company's `enrol.json` and its signature published beside `settings.json` on the private-network server's
+   name, and `tailnet.login_server` in its profile is `https://` and that same name (`sign_settings.py` as before).
+2. The address given to whoever sets up PCs: the private-network server's name. Keep the sheet with the code for
+   sticks written from the 20261214 image.
+3. One PC set up with the address and approved end to end; one PC reset from the start menu and set up again.
+4. The administrator knows to remove a reset PC's old node on the control server.
+
+**Tried in the virtual PC (15 December 2026):** see the pull request.
 
 ## 9. The monitor and the power-off when nobody uses the PC (P251)
 

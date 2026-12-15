@@ -33,16 +33,19 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("56a8fce8a43e"))
-        assertTrue(HrWrites.server("664b93eadcd8"))
-        assertTrue(BoundaryWalk.takesSeq("664b93eadcd8") && Zones.zonesServer("664b93eadcd8"))
+        assertTrue(HrWrites.server("75e736c8345b"))
+        assertFalse("never merged: unknown, so tried", "56a8fce8a43e" in SignIn.KNOWN_CONTRACTS || "664b93eadcd8" in SignIn.KNOWN_CONTRACTS)
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
-        assertTrue(BoundaryWalk.takesSeq("56a8fce8a43e"))
-        assertTrue(Zones.zonesServer("56a8fce8a43e"))
-        assertFalse("no admin calls on this server", AdminPhone.server("56a8fce8a43e"))
+        assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
+        // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
+        val pr383 = "75e736c8345b"
+        assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
+        assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
+        assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
+        assertTrue(AdminPhone.server(pr383) && pr383 in AdminPhone.ADMIN_CONTRACTS)
     }
 
     @Test

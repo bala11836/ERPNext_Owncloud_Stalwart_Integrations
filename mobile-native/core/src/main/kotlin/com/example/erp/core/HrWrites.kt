@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /*
  * HR's work for other people on the key phone (R29 writes, builder P-G; MD, 13 December 2026: everything in the app).
- * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 56a8fce8a43e): ask for leave
+ * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 75e736c8345b): ask for leave
  * for an employee (`hr_leave_apply`), withdraw or cancel it (`hr_leave_cancel`), mark an office employee's day
  * (`hr_attendance_mark`), correct a submitted day (`hr_attendance_correct`), and change the emergency contact and the
  * addresses (`hr_employee_contact`, `hr_employee_contact_save`). Every write is a signed decision (one fingerprint,
@@ -59,10 +59,10 @@ object HrWrites {
     val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE)
 
     /**
-     * HW1: the contracts with these calls: `56a8fce8a43e` (sg-hr-writes on the owner's main daf68c35, 14 Dec 2026) and
-     * `664b93eadcd8` (after the Opus review: `payroll_done`, `status_changed`, on the owner's main e90c2017).
+     * HW1: the contracts with these calls: `75e736c8345b` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
+     * with `payroll_done` and `status_changed`). b117's earlier `56a8fce8a43e` and `664b93eadcd8` were never merged.
      */
-    val CONTRACTS = setOf("56a8fce8a43e", "664b93eadcd8")
+    val CONTRACTS = setOf("75e736c8345b")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

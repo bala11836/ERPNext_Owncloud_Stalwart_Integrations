@@ -1263,7 +1263,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
-### HRMS-9 One mobile number per person, and the maker of a leave never approves it (#383, 15 December 2026)
+### HRMS-9 One mobile and one mail per person, and the maker of a leave never approves it (#383, 15 December 2026)
 
 - **What and why:** the MD's rule "no duplication allowed" (Q13 on #383): a person is matched and their number
   verified by the Employee's mobile, so one number belongs to one person on every path; and the person who made a
@@ -1273,8 +1273,12 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (compared with the document before the save; a new document counts as changed); the Leave Application's `owner`
   (who made it), `employee`, `status` (`Approved`) and the Employee's `user_id`; HRMS approving a leave by saving it
   with status Approved and submitting it (`validate`, then `before_submit`).
-- **How:** `custom_hr/hr_writes.py` (`one_number_one_person` on Employee `validate`; `maker_never_approves` on Leave
-  Application `validate` and `before_submit`), registered in `custom_hr/hooks.py`.
+- **How:** `custom_hr/hr_writes.py` (`one_number_one_person` and `tell_contact_changed` on Employee `validate`:
+  a taken mobile or personal mail refused, a change mailed to the old addresses through Frappe's `sendmail`;
+  `maker_never_approves` on Leave Application `validate` and `before_submit`; `not_their_approver` on Leave
+  Application `validate`: a new leave whose `leave_approver` is the one making it for someone else), registered in
+  `custom_hr/hooks.py`. Also relies on `Document.get_doc_before_save`, `is_new`, the Employee's `personal_email` and
+  `company_email`, and the User's `email`.
 - **Upgrade:** **re-check** on test: save an Employee with another active employee's mobile on the Desk (refused
   `mobile_taken`); as HR, make a leave for someone and try to approve it on the Desk (refused `raised_by_you`).
   **Loud** if HRMS renames those fields or approves a leave without saving its status.

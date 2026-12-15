@@ -726,8 +726,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   with HR's writes (`core` `HrWrites`, HW1 to HW17), HR asks for leave for the person, withdraws or cancels it, gives
   leave days (a Leave Allocation), changes the contact details, the mobile and the personal mail (a new mobile: "ask
   them to verify it"; one number belongs to one person), and, only while the owner's `hr_attendance_on_phone` (B75) is
-  yes, marks or corrects a day; each a signed decision with a reason, never on HR's own record or the owner's. A write
-  kept without signal says when it was made ("made offline at ...") and the server marks it so.
+  yes, marks or corrects a day; each a signed decision with a reason, never on HR's own record or the owner's, never a
+  leave whose approver is HR itself. A write kept without signal says when it was made ("made at ..."); "Made offline
+  at ..." comes only from the server's answer.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without

@@ -34,15 +34,15 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("5fc08c9617a6"))
-        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b").any { it in SignIn.KNOWN_CONTRACTS })
+        assertTrue(HrWrites.server("376d24e9eab2"))
+        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6").any { it in SignIn.KNOWN_CONTRACTS })
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "5fc08c9617a6"
+        val pr383 = "376d24e9eab2"
         assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
         assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
         assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
@@ -149,7 +149,8 @@ class HrWritesTest {
         assertNull("Frappe HR's own sentence", HrWrites.refusal("refused"))
         assertNull(HrWrites.refusal("not_allowed"))
         for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found", "payroll_done", "status_changed",
-                "owner_record", "hr_attendance_off", "wfh_not_approved", "days_invalid", "mobile_invalid", "email_invalid", "mobile_taken")) {
+                "owner_record", "hr_attendance_off", "wfh_not_approved", "days_invalid", "mobile_invalid", "email_invalid", "mobile_taken",
+                "mail_taken", "you_are_their_approver", "raised_by_you")) {
             assertNotNull(code, HrWrites.refusal(code))
         }
         assertEquals(SignedDecision.sentence("signature_needed"), HrWrites.refusal("signature_needed"))
@@ -228,11 +229,15 @@ class HrWritesTest {
         assertEquals(true to "Day marked: Absent. Made offline at 2026-12-14 08:05.", HrWrites.result(HrWrites.MARK, mapOf("name" to "ATT-2", "status" to "Absent", "made_offline_at" to "2026-12-14 08:05")))
         val made = java.time.ZonedDateTime.of(2026, 12, 14, 8, 5, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         val shown = Format.dayTime(java.time.LocalDateTime.of(2026, 12, 14, 8, 5))
-        assertEquals("Saved on this phone, made offline at $shown. It will send by itself, marked as made offline.", HrWrites.kept(made))
+        assertEquals("Saved on this phone, made at $shown. It will send by itself.", HrWrites.kept(made))
+        assertFalse("made offline only from the server's answer", HrWrites.kept(made).contains("offline"))
+        assertEquals("You are their leave approver. Ask another approver to be set first, or let the person ask themselves.", HrWrites.refusal("you_are_their_approver"))
+        assertEquals(HrWrites.RAISED_BY_YOU, HrWrites.refusal("raised_by_you"))
+        assertTrue(HrWrites.refusal("mail_taken")!!.contains("One address belongs to one person"))
         val item = Pending("o1", HrWrites.MARK, mapOf("employee" to "HR-EMP-1"), "Mark a day", "doc", "key", "hr@x", made, decision = "signed.sig")
         val saved = SaveResult(Outcome.SAVED, "x", Trace("t", "a", 0L, emptyList()))
-        assertEquals("Sent: Mark a day, made offline at $shown.", (Outbox.settle(item, saved, null) as Settled.Done).told.sentence)
-        assertEquals("Sent: Mark a day, made offline at $shown.", Outbox.doneWords(item))
+        assertEquals("Sent: Mark a day, made at $shown.", (Outbox.settle(item, saved, null) as Settled.Done).told.sentence)
+        assertEquals("Sent: Mark a day, made at $shown.", Outbox.doneWords(item))
         assertEquals(SignedDecision.SENT, Outbox.doneWords(item.copy(method = OtherApprovals.DECIDE)))
     }
 

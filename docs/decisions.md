@@ -27,8 +27,14 @@ discussion that led to a decision is not repeated here.
   on the Desk, an import or the phone, only when the mobile changes (older records are not blocked on other edits);
   a Leave Application `validate` and `before_submit` hook (`hr_writes.maker_never_approves`) refuses a move to
   Approved by the person who made the leave for someone else (`raised_by_you`), on the Desk too (installs,
-  migrations, imports and Administrator excepted, as `guard_own_approval`). Odoo-style second approval of large
+  migrations, patches and Administrator excepted; an import is checked). Odoo-style second approval of large
   allocations (Q5) stays an option for the owner, not built.
+- **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
+  (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);
+  a personal mail another active employee or another user has is refused (`mail_taken`, the no-duplication rule); a
+  changed mobile or personal mail is told to the person at their old addresses, with no new value, name or reason
+  (`hr_writes.tell_contact_changed`); a record made Active again is checked for a taken mobile or mail; the Activity
+  Log says "phone says made offline at"; the app says "made at <time>" and "made offline" only from the server.
 - **Why:** checked against Frappe HR, Odoo, Zoho People, Keka, greytHR, SuccessFactors and Workday: where ours is
   stricter (the signature, the switch, one number per person, the maker never deciding) it is because the phone can
   be lost and the mobile is how a person is matched and verified.

@@ -35,7 +35,7 @@ import java.time.LocalDateTime
  * | P14 | 417 `decided` with `now`                                     | who decided first and when, the state now; nothing decided; the list is read again |
  * | P15 | 417 `changed` with `now`                                     | read again and asked again ("I have looked" anew); the ID is spent |
  * | P16 | 409 `busy`, 409 `in_progress`                                | nothing decided yet; Try again with the SAME request ID            |
- * | P17 | `own_document`, `not_allowed`, `not_through_workflow`, `refused`, `own_screen`, `no_workflow`, `not_found`, `action_missing`, `version_needed`, `request_id_needed`, `request_id_mismatch`, `request_id_used`, `request_id_invalid` | each its plain sentence; nothing decided; the ID is spent |
+ * | P17 | `own_document`, `raised_by_you`, `not_allowed`, `not_through_workflow`, `refused`, `own_screen`, `no_workflow`, `not_found`, `action_missing`, `version_needed`, `request_id_needed`, `request_id_mismatch`, `request_id_used`, `request_id_invalid` | each its plain sentence; nothing decided; the ID is spent |
  * | P18 | no connection, a lost answer, a server failure, a damaged 200 | it may have been done: the ID is kept with what was sent ([OtherDecision]); Try again asks `request_status` first and resends exactly that |
  * | P18c| the same document reopened (any version) with kept IDs       | `request_status` of every kept ID before any button: done (the right action named), still running, could not be checked (Try again, same ID), refused at the time (why, in the past; every refused ID is spent; `no_check_in` with Check in), or not received (decide again) |
  * | P18b| signed out (401, a redirect to the sign-in page)              | "Sign in again"; no Try again (the request was not carried out)    |
@@ -388,6 +388,7 @@ object OtherApprovals {
     /** P17, P23 to P25: a refusal known by its code alone; null for any other code. */
     fun refusalSaid(code: String?): Said? = when {
         code == "own_document" -> Said("This is your own document. Someone else must decide it. Nothing was decided.", false)
+        code == "raised_by_you" -> Said("You asked for this leave for them, so someone else decides it. Nothing was decided.", false)
         code == "not_through_workflow" -> Said("This can only be moved through its approval steps. Nothing was decided.", false)
         code == "own_screen" -> Said("This is decided in its own screen, not here. Nothing was decided.", false)
         // P23 to P25 (P173): every decision is the key phone's, on a day the person checked in.
@@ -407,6 +408,7 @@ object OtherApprovals {
     /** P18c: why an earlier decision was refused by [code], said later: in the past, and with nothing to do in it. */
     fun refusalReason(code: String): String = when (code) {
         "own_document" -> "it was your own document"
+        "raised_by_you" -> "you had asked for that leave for them"
         "not_allowed" -> "you were not allowed to take that action on it"
         "not_through_workflow" -> "it could only be moved through its approval steps"
         "own_screen" -> "it was to be decided in its own screen, not here"

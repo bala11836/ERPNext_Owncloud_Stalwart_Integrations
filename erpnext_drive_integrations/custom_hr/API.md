@@ -1277,10 +1277,11 @@ The owner's answers on #383 (15 December 2026):
 - **Made offline** (Q8): a write the app sent late (kept without signal or after a lost answer; its fingerprint older
   than `decision_signature_seconds`, within `decision_resend_hours`) answers `made_offline_at` (`YYYY-MM-DD HH:MM`,
   the site's time, when the phone made it) beside its own fields, and its Activity Log line says
-  "(made offline at <time>)". A write sent at once has no `made_offline_at`.
+  "(phone says made offline at <time>)". A write sent at once has no `made_offline_at`.
 - **The maker does not decide** (Q11): the HR person who asked for a leave for someone (who made it) is refused when
   deciding it through `approval_decide` (`raised_by_you`, 403), and on the Desk too: a save or submit that moves the
-  leave to Approved by its maker is refused `raised_by_you` (`hr_writes.maker_never_approves`).
+  leave to Approved by its maker is refused `raised_by_you` (`hr_writes.maker_never_approves`; an import is checked
+  too; only installs, migrations, patches and the Administrator are not).
 
 **Field workers stay with the site's marking** (owner, 1 December 2026): an employee with a team on a site or
 `custom_field_attendance_required` gets no attendance from these calls (`field_managed`, 403); a rejected field day is
@@ -1293,8 +1294,9 @@ Takes `employee`, `payload` (JSON: `leave_type`, `from_date`, `to_date` as YYYY-
 `half_day_date` within the leave (one day: that day), `description` up to 2,000 characters, optional `leave_approver`),
 `reason`, `request_id`. Makes an Open Leave Application for that active employee and their company. The leave approver:
 a sent one only when it is one of the employee's approvers on record (`leave_approver_invalid`), else the Employee's
-own when it is on record, else none. Its approval is the approver's, as any leave. Answers `name`, `status`,
-`docstatus`, `modified`, `total_leave_days`.
+own when it is on record, else none. Its approval is the approver's, as any leave. A leave whose approver would be
+the caller is refused `you_are_their_approver` (they would decide their own request; on the Desk too, for anyone, a
+project manager included). Answers `name`, `status`, `docstatus`, `modified`, `total_leave_days`.
 
 ### `hr_leave_allocate` (POST)
 
@@ -1344,8 +1346,12 @@ pay, salary, role, user or status.
   (`email_invalid`);
 - **one mobile number belongs to one person**: a mobile another active Employee already has, compared by its last ten
   digits (the rule `own_record` matches people by), is refused `mobile_taken`, never saying whose it is;
-- the same rule holds on every path (the Desk, an import): an Employee save whose mobile changed to one another active
-  Employee has is refused `mobile_taken` (`hr_writes.one_number_one_person`);
+- the same rule holds on every path (the Desk, an import): an Employee save whose mobile changed (or that makes the
+  record Active again) to one another active Employee has is refused `mobile_taken`, and a personal mail another active
+  employee (personal or company mail) or another user already has, `mail_taken` (`hr_writes.one_number_one_person`);
+- a changed mobile or personal mail is told to the person at their old addresses (old personal mail, company mail,
+  their user's mail): "Your contact details in the company system were changed by HR. If you did not ask for this,
+  tell HR at once." (no new value, no name, no reason; not for their own change; `hr_writes.tell_contact_changed`);
 - a mobile or mail that would make the record the HR person's own or the owner's is refused after the save (`own_record`,
   `owner_record`; nothing is kept);
 - a changed mobile is no longer verified at once: the number check compares the number on record
@@ -1364,6 +1370,8 @@ Refusals (417 unless said otherwise), with `code`:
 | `days_invalid` | an allocation's days: not more than 0 and at most 366, in halves (Q5) |
 | `mobile_invalid`, `email_invalid` | a mobile without 10 to 15 digits; a mail address that cannot be used (Q3) |
 | `mobile_taken` | another active employee has this mobile: one number, one person (Q13) |
+| `mail_taken` | another active employee or another user already has this mail address |
+| `you_are_their_approver` (403) | the caller is the employee's leave approver: another approver is set first, or the person asks |
 | `not_found` (404) | no such employee (or not active), leave request or attendance day |
 | `field_managed` (403) | a field worker: attendance comes from the site's marking (Attendance exceptions) |
 | `attendance_exists` | the day has an attendance record already (`attendance_record`) |

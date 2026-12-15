@@ -1002,8 +1002,8 @@ def presence_incident_decide(name, decision, reason, version=None, request_id=No
 def hr_leave_apply(employee, payload, reason=None, request_id=None):
     """HR asks for leave for an employee: a new Open Leave Application, decided by their leave approver. Refusals:
     not_allowed, own_record, owner_record, not_found, leave_type_needed, leave_dates_needed, leave_dates_invalid,
-    leave_approver_invalid, reason_needed, reason_too_long, payroll_done, refused (Frappe HR's own sentence), the
-    signature's."""
+    leave_approver_invalid, you_are_their_approver, reason_needed, reason_too_long, payroll_done, refused (Frappe HR's
+    own sentence), the signature's."""
     return request_log.once('hr_leave_apply', request_id, lambda: hr_writes.leave_apply(employee, payload, reason),
                             content=dict(employee=employee, payload=payload, reason=reason))
 
@@ -1063,7 +1063,7 @@ def hr_employee_contact(employee):
 def hr_employee_contact_save(employee, modified=None, values=None, reason=None, request_id=None):
     """HR changes an employee's emergency contact, addresses, mobile and personal mail (only hr_writes.CONTACT_FIELDS);
     a changed mobile answers `number_check_needed`. Refusals: field_not_allowed, too_long, mobile_invalid,
-    mobile_taken, email_invalid, nothing_to_do, changed, own_record, owner_record, not_found, reason_needed, refused."""
+    mobile_taken, email_invalid, mail_taken, nothing_to_do, changed, own_record, owner_record, not_found, reason_needed, refused."""
     return request_log.once('hr_employee_contact_save', request_id,
                             lambda: hr_writes.contact_save(employee, modified, values, reason),
                             employee, reference_doctype=hr_writes.EMPLOYEE,

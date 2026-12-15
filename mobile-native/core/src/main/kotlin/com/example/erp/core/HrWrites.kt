@@ -8,7 +8,7 @@ import java.time.ZoneId
 
 /*
  * HR's work for other people on the key phone (R29 writes, builder P-G; MD, 13 December 2026: everything in the app).
- * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 5fc08c9617a6): ask for leave
+ * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 376d24e9eab2): ask for leave
  * for an employee (`hr_leave_apply`), withdraw or cancel it (`hr_leave_cancel`), mark an office employee's day
  * (`hr_attendance_mark`), correct a submitted day (`hr_attendance_correct`), change the emergency contact, the
  * addresses, the mobile and the personal mail (`hr_employee_contact`, `hr_employee_contact_save`), and give leave days
@@ -50,8 +50,8 @@ import java.time.ZoneId
  * | HW15 | the owner's record    | `owner_record` true: no write offered (Q10)                | `owner_record` missing or no true/false: unreadable  |
  * | HW16 | mobile and mail (Q3,  | 10 to 15 digits (+, spaces, -, brackets); a mail with one  | otherwise not sent; `mobile_taken` (one number, one  |
  * |      | Q13)                  | @ and a dot; a new mobile: "ask them to verify it"         | person) in words                                     |
- * | HW17 | made offline (Q8)     | a kept write says when it was made; the server's           |                                                      |
- * |      |                       | `made_offline_at` and the outbox's sent line say it too    |                                                      |
+ * | HW17 | made offline (Q8)     | a kept write and its sent line say when it was made;       |                                                      |
+ * |      |                       | "Made offline at" only from the server's `made_offline_at` |                                                      |
  */
 
 /** An employee's contact fields as `hr_employee_contact` reads them. [own]: the HR person's own record; [ownerRecord]: an owner's (HW15). */
@@ -84,11 +84,11 @@ object HrWrites {
     val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE, ALLOCATE)
 
     /**
-     * HW1: the contracts with these calls: `5fc08c9617a6` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
+     * HW1: the contracts with these calls: `376d24e9eab2` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13). The earlier `56a8fce8a43e`,
-     * `664b93eadcd8` and `75e736c8345b` were never merged.
+     * `664b93eadcd8`, `75e736c8345b` and `5fc08c9617a6` were never merged.
      */
-    val CONTRACTS = setOf("5fc08c9617a6")
+    val CONTRACTS = setOf("376d24e9eab2")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -120,6 +120,7 @@ object HrWrites {
 
     const val OWN = "This is your own record. Use My HR for your own."
     const val OWNER = "This is the owner's record. HR does not change it."
+    const val RAISED_BY_YOU = "You asked for this leave for them, so someone else decides it."
     const val NOT_VERIFIED = "The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone."
     const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance exceptions."
 
@@ -286,10 +287,10 @@ object HrWrites {
     private fun at(madeAtMs: Long): String = Format.dayTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(madeAtMs), ZoneId.systemDefault()))
 
     /** HW17: the kept-notice of an HR write the phone could not send yet, with when it was made. */
-    fun kept(madeAtMs: Long): String = "Saved on this phone, made offline at ${at(madeAtMs)}. It will send by itself, marked as made offline."
+    fun kept(madeAtMs: Long): String = "Saved on this phone, made at ${at(madeAtMs)}. It will send by itself."
 
-    /** HW17: the outbox's line once a kept HR write was sent. */
-    fun sent(item: Pending): String = "Sent: ${item.what}, made offline at ${at(item.madeAt)}."
+    /** HW17: the outbox's line once a kept HR write was sent ("made offline" only when the server's answer says so, [result]). */
+    fun sent(item: Pending): String = "Sent: ${item.what}, made at ${at(item.madeAt)}."
 
     /** One request ID per change: the same act with the same reason is the same request. */
     fun key(method: String, args: Map<String, String?>): String = (listOf("hr", method) + args.toSortedMap().map { (k, v) -> "$k=$v" }).joinToString("\n")
@@ -321,6 +322,9 @@ object HrWrites {
         "mobile_invalid" -> "The mobile number needs 10 to 15 digits."
         "email_invalid" -> "This mail address cannot be used. Check it."
         "mobile_taken" -> "Another employee already has this mobile number. One number belongs to one person."
+        "mail_taken" -> "Another employee or user already has this mail address. One address belongs to one person."
+        "you_are_their_approver" -> "You are their leave approver. Ask another approver to be set first, or let the person ask themselves."
+        "raised_by_you" -> RAISED_BY_YOU
         "too_long" -> "One of the values is too long."
         "reason_needed" -> Presence.REASON_SHORT
         "reason_too_long" -> "Keep the reason under 1,000 characters."

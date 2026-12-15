@@ -176,10 +176,11 @@ class Shape(unittest.TestCase):
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
         employee = next(line for line in hooks.splitlines() if line.strip().startswith('"Employee":'))
         leave = next(line for line in hooks.splitlines() if line.strip().startswith('"Leave Application":'))
-        self.assertIn('"validate": ["erpnext_drive_integrations.custom_hr.guards.validate_employee", '
-                      '"erpnext_drive_integrations.custom_hr.hr_writes.one_number_one_person"]', employee)
-        for event in ('validate', 'before_submit'):
-            self.assertRegex(leave, rf'"{event}": \[[^\]]*"erpnext_drive_integrations\.custom_hr\.hr_writes\.maker_never_approves"\]')
+        for name in ('one_number_one_person', 'tell_contact_changed'):
+            self.assertRegex(employee, rf'"validate": \[[^\]]*"erpnext_drive_integrations\.custom_hr\.hr_writes\.{name}"')
+        for event, name in (('validate', 'maker_never_approves'), ('before_submit', 'maker_never_approves'),
+                            ('validate', 'not_their_approver')):
+            self.assertRegex(leave, rf'"{event}": \[[^\]]*"erpnext_drive_integrations\.custom_hr\.hr_writes\.{name}"')
 
     def test_the_fingerprint_is_renewed(self):
         spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
@@ -240,8 +241,13 @@ class Site:
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists)
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x', 'sub': 's-1'}]}
-        frappe.get_all = lambda doctype, filters=None, fields=None: [
-            {f: r.get(f) for f in fields} for r in self.rows(doctype) if _match(r, filters or {})]
+        frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None: [
+            r.get(pluck) if pluck else {f: r.get(f) for f in fields} for r in self.rows(doctype)
+            if _match({k: (str(v).lower() if k == 'email' else v) for k, v in r.items()}, filters or {})]
+        self.mails = []
+        frappe.flags = types.SimpleNamespace(get=lambda key: False)
+        frappe.session = types.SimpleNamespace(user='hr@x')
+        frappe.sendmail = lambda **mail: self.mails.append(mail)
         frappe.get_doc = self.get_doc
         frappe.copy_doc = lambda doc: self.new(dict((k, v) for k, v in doc.items() if k not in ('name', 'docstatus', 'modified')))
         self.frappe = frappe
@@ -344,6 +350,7 @@ class Calls(unittest.TestCase):
         self.settings = {'hr_attendance_on_phone': 'yes'}
         self.late = None
         self.wfh_days = set()
+        self.on_record = {}
 
         def stop(message, code='refused', exc=None):
             site.frappe.local.response['code'] = code
@@ -364,7 +371,7 @@ class Calls(unittest.TestCase):
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: None),
-                work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: ['boss@x'],
+                work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
                                                      approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh_days else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
                 is_hr=lambda user: user == 'hr@x', require_user=lambda: 'hr@x', OWNERS_KEY='custom_hr_owners'),
@@ -541,45 +548,127 @@ class Calls(unittest.TestCase):
         self.late = '2026-12-14 08:05'
         got = self.w.leave_apply('EMP-1', self.LEAVE, 'Asked at the office')
         self.assertEqual(got['made_offline_at'], '2026-12-14 08:05')
-        self.assertIn('(made offline at 2026-12-14 08:05)', self.site.logs[-1]['subject'])
-        self.assertIn('(made offline at 2026-12-14 08:05)', self.site.logs[-1]['content'])
+        self.assertIn('(phone says made offline at 2026-12-14 08:05)', self.site.logs[-1]['subject'])
+        self.assertIn('(phone says made offline at 2026-12-14 08:05)', self.site.logs[-1]['content'])
 
     # ---------- every path (coordinator, 15 December 2026: the MD's "no duplication allowed"; Q11 on the Desk) ----------
 
     def employee(self, before=None, **values):
-        doc = self.site.new(dict(dict(doctype='Employee', name='EMP-1', status='Active'), **values))
-        doc.has_value_changed = lambda field: (before or {}).get(field) != doc.get(field)
+        doc = self.site.new(dict(dict(doctype='Employee', name='EMP-1', status='Active', user_id='worker@x'), **values))
+        old = dict(dict(doc), **(before or {})) if before is not None else None
+        doc.has_value_changed = lambda field: old is None or old.get(field) != doc.get(field)
+        doc.get_doc_before_save = lambda: old
         return doc
 
     def test_every_save_of_a_taken_mobile_is_refused(self):
         hook = self.w.one_number_one_person
         self.assertEqual(self.refused(hook, self.employee(cell_number='+91 9000000077')), 'mobile_taken')
         self.assertEqual(self.refused(hook, self.employee({'cell_number': '1'}, cell_number='09000000077')), 'mobile_taken')
-        hook(self.employee({'cell_number': '9000000077'}, cell_number='9000000077'))  # unchanged: older records not blocked
+        hook(self.employee({}, cell_number='9000000077'))  # unchanged: older records not blocked
         hook(self.employee(cell_number='9000000055'))  # nobody else has it
         hook(self.employee(cell_number=''))
         hook(self.employee(name='EMP-OWN', cell_number='9000000077'))  # its own number
+        # S4: a record made Active again is checked; a record that is not active is not.
+        self.assertEqual(self.refused(hook, self.employee({'status': 'Left'}, cell_number='9000000077')), 'mobile_taken')
+        hook(self.employee({'cell_number': '1'}, status='Left', cell_number='9000000077'))
 
-    def leave(self, owner='hr@x', status='Approved', before='Open', employee='EMP-1'):
-        doc = self.site.new(dict(doctype='Leave Application', name='LA-1', owner=owner, status=status, employee=employee))
+    def test_every_save_of_a_taken_mail_is_refused(self):
+        # M2: another active employee's personal or company mail, or another user's, in any case; the own user's passes.
+        self.site.docs[('Employee', 'EMP-OWN')]['company_email'] = 'owner@co.in'
+        self.site.put(doctype='User', name='x@co.in', email='x@co.in')
+        self.site.put(doctype='User', name='worker@x', email='worker@home.in')
+        hook = self.w.one_number_one_person
+        self.assertEqual(self.refused(hook, self.employee(personal_email='Owner@Co.in')), 'mail_taken')
+        self.assertEqual(self.refused(hook, self.employee({'personal_email': ''}, personal_email='owner@co.in')), 'mail_taken')
+        self.assertEqual(self.refused(hook, self.employee({'personal_email': ''}, personal_email='x@co.in')), 'mail_taken')
+        hook(self.employee({'personal_email': ''}, personal_email='worker@home.in'))
+        # S5: the owner's mail through the phone's call is refused too, before anything is saved.
+        self.assertEqual(self.refused(self.w.contact_save, 'EMP-1', '2026-12-10 10:00:00', '{"personal_email": "owner@co.in"}', 'New mail'), 'mail_taken')
+        self.assertEqual(self.site.docs[('Employee', 'EMP-1')].get('personal_email'), None)
+
+    def test_a_changed_mobile_or_mail_is_told_at_the_old_addresses(self):
+        # M2: no new value, no name, no reason; not for the person's own change, not for a new record.
+        self.site.put(doctype='User', name='worker@x', email='Worker@Co.in')
+        self.site.frappe.session = types.SimpleNamespace(user='hr@x')
+        tell = self.w.tell_contact_changed
+        tell(self.employee({'personal_email': 'old@home.in', 'company_email': 'w@co.in'}, personal_email='new@home.in', company_email='w@co.in'))
+        [mail] = self.site.mails
+        self.assertEqual(mail['recipients'], ['old@home.in', 'w@co.in', 'worker@co.in'])
+        self.assertEqual(mail['message'], self.w.CHANGED_NOTICE[1])
+        self.assertNotIn('new@home.in', mail['message'] + mail['subject'])
+        tell(self.employee({'relation': 'Son'}, relation='Mother'))            # another field: nothing
+        tell(self.employee(cell_number='9000000055'))                           # a new record: nothing
+        self.site.frappe.session.user = 'worker@x'
+        tell(self.employee({'cell_number': '9000000001'}, cell_number='9000000055'))  # their own change: nothing
+        self.assertEqual(len(self.site.mails), 1)
+
+    def leave(self, owner='hr@x', status='Approved', before='Open', employee='EMP-1', approver=None, new=False):
+        doc = self.site.new(dict(doctype='Leave Application', name='LA-1', owner=owner, status=status, employee=employee,
+                                 leave_approver=approver))
         doc.has_value_changed = lambda field: field == 'status' and before != status
+        doc.is_new = lambda: new
         return doc
 
+    def approvals(self):
+        # S5: the real raised_for_someone of notifications/approvals.py, over this fake site.
+        self.site.frappe._ = lambda text: text
+        fakes = {'erpnext_drive_integrations.custom_hr.request_log': types.SimpleNamespace(),
+                 'erpnext_drive_integrations.notifications.rules': types.SimpleNamespace(),
+                 'erpnext_drive_integrations.notifications.service': types.SimpleNamespace()}
+        sys.modules['erpnext_drive_integrations.custom_hr'].request_log = fakes['erpnext_drive_integrations.custom_hr.request_log']
+        package = types.SimpleNamespace(rules=fakes['erpnext_drive_integrations.notifications.rules'],
+                                        service=fakes['erpnext_drive_integrations.notifications.service'])
+        patch = mock.patch.dict(sys.modules, dict(fakes, **{'erpnext_drive_integrations.notifications': package}))
+        patch.start()
+        self.addCleanup(patch.stop)
+        spec = importlib.util.spec_from_file_location('approvals_real', ROOT / 'erpnext_drive_integrations/notifications/approvals.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        package.approvals = module
+        return module
+
     def test_the_maker_never_approves_on_the_desk_either(self):
-        approvals = types.SimpleNamespace(
-            raised_for_someone=lambda doc, user: doc.get('owner') == user and (self.site.find('Employee', doc.get('employee')) or {}).get('user_id') != user,
-            _system_work=lambda: False)
+        self.approvals()
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: False)
         self.site.frappe.session = types.SimpleNamespace(user='hr@x')
-        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.notifications': types.SimpleNamespace(approvals=approvals)}):
-            hook = self.w.maker_never_approves
-            self.assertEqual(self.refused(hook, self.leave()), 'raised_by_you')
-            self.assertEqual(self.refused(hook, self.leave(before='Approved'), 'before_submit'), 'raised_by_you')
-            hook(self.leave(before='Approved'), 'validate')    # no move to Approved
-            hook(self.leave(status='Rejected'))                # a rejection is not an approval
-            hook(self.leave(owner='boss@x'))                   # someone else made it
-            hook(self.leave(employee='EMP-HR'))                # HR's own leave: Frappe HR's self-approval rule
-            approvals._system_work = lambda: True
-            hook(self.leave())                                 # installs, imports, Administrator
+        hook = self.w.maker_never_approves
+        # The Desk's approval: the save with status Approved (validate), then the submit (before_submit).
+        self.assertEqual(self.refused(hook, self.leave(), 'validate'), 'raised_by_you')
+        self.assertEqual(self.refused(hook, self.leave(before='Approved'), 'before_submit'), 'raised_by_you')
+        hook(self.leave(before='Approved'), 'validate')    # no move to Approved
+        hook(self.leave(status='Rejected'), 'validate')    # a rejection is not an approval
+        hook(self.leave(owner='boss@x'), 'validate')       # someone else made it
+        hook(self.leave(owner='boss@x'), 'before_submit')
+        hook(self.leave(employee='EMP-HR'), 'validate')    # HR's own leave: Frappe HR's self-approval rule
+        # M3: an import is checked; install, migrate, patch and Administrator are not.
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: key == 'in_import')
+        self.assertEqual(self.refused(hook, self.leave(), 'validate'), 'raised_by_you')
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: key == 'in_migrate')
+        hook(self.leave(), 'validate')
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: False)
+        self.site.frappe.session.user = 'Administrator'
+        hook(self.leave(owner='Administrator'), 'validate')
+
+    def test_nobody_makes_a_leave_for_someone_whose_approver_they_are(self):
+        # M1: on every path (not_their_approver) and on the phone in its own words (leave_apply).
+        self.site.frappe.flags = types.SimpleNamespace(get=lambda key: False)
+        self.site.frappe.session = types.SimpleNamespace(user='hr@x')
+        hook = self.w.not_their_approver
+        self.assertEqual(self.refused(hook, self.leave(status='Open', approver='hr@x', new=True)), 'you_are_their_approver')
+        hook(self.leave(status='Open', approver='boss@x', new=True))
+        hook(self.leave(status='Open', approver='hr@x', new=False))           # an existing leave: not this rule
+        hook(self.leave(status='Open', approver='hr@x', new=True, employee='EMP-HR'))  # their own leave
+        self.site.frappe.session.user = 'pm@x'                                  # a project manager alike
+        self.assertEqual(self.refused(hook, self.leave(status='Open', approver='pm@x', new=True, owner='pm@x')), 'you_are_their_approver')
+        self.site.docs[('Employee', 'EMP-1')]['leave_approver'] = 'hr@x'
+        self.on_record['EMP-1'] = ['hr@x']
+        self.assertEqual(self.refused(self.w.leave_apply, 'EMP-1', self.LEAVE, 'Asked at the office'), 'you_are_their_approver')
+        self.on_record['EMP-1'] = ['boss@x', 'hr@x']
+        self.assertEqual(self.refused(self.w.leave_apply, 'EMP-1',
+                                      '{"leave_type": "Casual Leave", "from_date": "2026-12-20", "to_date": "2026-12-21", "leave_approver": "hr@x"}',
+                                      'Asked at the office'), 'you_are_their_approver')
+        self.assertEqual(self.site.rows('Leave Application'), [])
+
 
 if __name__ == '__main__':
     unittest.main()

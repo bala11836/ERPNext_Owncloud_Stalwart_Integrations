@@ -292,7 +292,7 @@ def answered(values):
 def log(user, doctype, name, what, reason):
     late = offline_at()
     if late:
-        what = f'{what} (made offline at {late})'
+        what = f'{what} (phone says made offline at {late})'
     frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{ACTIVITY}: {what} {name}'[:140],
                     'content': f'{what} {doctype} {name} by {user}: {reason}'[:2000], 'operation': '',
                     'status': 'Success', 'user': user, 'reference_doctype': doctype,
@@ -337,13 +337,60 @@ def mobile_taken(employee, number):
 MOBILE_TAKEN = Invalid('Another active employee has this mobile number. One number belongs to one person.', 'mobile_taken')
 
 
+MAIL_TAKEN = Invalid('Another employee or user already has this mail address. One address belongs to one person.',
+                    'mail_taken')
+CHANGED_NOTICE = ('Your contact details were changed',
+                  'Your contact details in the company system were changed by HR. If you did not ask for this, tell HR '
+                  'at once.')
+
+
+def mail_taken(employee, user, mail):
+    """M2 (the MD's no-duplication rule): another active Employee has this address as its personal or company mail,
+    or a User other than the employee's own has it; compared without case."""
+    # ponytail: reads every active employee's mails, as mobile_taken.
+    mine = str(mail or '').strip().lower()
+    if not mine:
+        return False
+    for other in frappe.get_all(EMPLOYEE, filters={'status': 'Active', 'name': ['!=', employee]},
+                                fields=['name', MAIL, 'company_email']):
+        if mine in {str(other.get(f) or '').strip().lower() for f in (MAIL, 'company_email')}:
+            return True
+    return any(name != user for name in frappe.get_all('User', filters={'email': mine}, pluck='name'))
+
+
 def one_number_one_person(doc, method=None):
     """Employee, validate (MD's rule "no duplication allowed", Q13 on #383): every path (the Desk, an import, the phone)
-    refuses a mobile another active Employee has, by its last ten digits; checked only when the mobile changes, so
+    refuses a mobile another active Employee has, by its last ten digits, and a personal mail another active employee
+    or another user has (`mail_taken`); checked only when the mobile or mail changes, or the record becomes Active, so
     older records are not blocked on other edits."""
+    # ponytail: two saves at the same moment can both pass (no lock, no unique index), and frappe.db.set_value skips
+    # this hook; a stored, unique last-ten-digits column would close both if that ever happens.
+    active = doc.get('status') == 'Active'
+    revived = active and doc.has_value_changed('status')
     number = doc.get(MOBILE)
-    if number and doc.has_value_changed(MOBILE) and mobile_taken(doc.name, number):
+    if number and active and (revived or doc.has_value_changed(MOBILE)) and mobile_taken(doc.name, number):
         stop(MOBILE_TAKEN)
+    mail = doc.get(MAIL)
+    if mail and active and (revived or doc.has_value_changed(MAIL)) and mail_taken(doc.name, doc.get('user_id'), mail):
+        stop(MAIL_TAKEN)
+
+
+def tell_contact_changed(doc, method=None):
+    """Employee, validate (M2 of the review of #383): a changed mobile or personal mail is told to the person at their
+    old addresses (old personal mail, company mail, their user's mail), so a change they did not ask for is seen. No new
+    value, no name, no reason. Not when the person changes their own record, nor at install, migrate or patch. The mail
+    is queued with the save (rolled back with it)."""
+    flags = frappe.flags
+    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
+    if (not before or flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch')
+            or not (doc.has_value_changed(MOBILE) or doc.has_value_changed(MAIL))
+            or (doc.get('user_id') and doc.get('user_id') == frappe.session.user)):
+        return
+    to = {str(m).strip().lower() for m in (before.get(MAIL), before.get('company_email'),
+                                            doc.get('user_id') and frappe.db.get_value('User', doc.get('user_id'), 'email'))
+          if m and '@' in str(m)}
+    if to:
+        frappe.sendmail(recipients=sorted(to), subject=CHANGED_NOTICE[0], message=CHANGED_NOTICE[1], delayed=True)
 
 
 def maker_never_approves(doc, method=None):
@@ -352,11 +399,31 @@ def maker_never_approves(doc, method=None):
     (or submitting it Approved) by the document's owner who is not the employee's own user."""
     from erpnext_drive_integrations.notifications import approvals
     if (doc.get('status') != 'Approved' or (method != 'before_submit' and not doc.has_value_changed('status'))
-            or approvals._system_work()):  # installs, migrations, patches, imports, Administrator: as guard_own_approval
+            or _setup_work()):  # M3: an import is checked; installs, migrations, patches and Administrator are not
         return
     if approvals.raised_for_someone(doc, frappe.session.user):
         stop(Invalid('You asked for this leave for them, so someone else approves it.', 'raised_by_you'),
              frappe.PermissionError)
+
+
+YOUR_OWN_APPROVAL = Invalid('You are their leave approver. Ask another approver to be set first, or let the person ask '
+                            'themselves.', 'you_are_their_approver')
+
+
+def not_their_approver(doc, method=None):
+    """Leave Application, validate (M1 of the review of #383): nobody (HR, a project manager) makes a leave for someone
+    whose leave approver they are, on any path, since they would then decide their own request."""
+    user = frappe.session.user
+    if (doc.is_new() and not _setup_work() and doc.get('leave_approver') == user
+            and frappe.db.get_value(EMPLOYEE, doc.get('employee'), 'user_id') != user):
+        stop(YOUR_OWN_APPROVAL, frappe.PermissionError)
+
+
+def _setup_work():
+    """Installs, migrations, patches and the Administrator: not people deciding (M3: an import is checked)."""
+    flags = frappe.flags
+    return bool(flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch')
+                or frappe.session.user in ('Administrator', None))
 
 
 def marking_on():
@@ -436,6 +503,8 @@ def leave_apply(employee, payload, reason):
         values.pop('leave_approver', None)
         if theirs in on_record:
             values['leave_approver'] = theirs
+    if values.get('leave_approver') == user:
+        stop(YOUR_OWN_APPROVAL, frappe.PermissionError)  # M1, in its own words; not_their_approver on every path
     doc = frappe.get_doc(dict(values, doctype=LEAVE, employee=employee, company=company, status=OPEN))
     saved(doc.insert)  # as HR: Frappe HR's permissions and rules (balance, overlap, blocked days) decide
     log(user, LEAVE, doc.name, 'leave asked for', why)
@@ -574,6 +643,8 @@ def contact_save(employee, modified, values, reason):
         stop(Invalid('Nothing changed.', 'nothing_to_do'))
     if changes.get(MOBILE) and mobile_taken(employee, changes[MOBILE]):
         stop(MOBILE_TAKEN)  # before the save, in its own words; one_number_one_person decides on every other path
+    if changes.get(MAIL) and mail_taken(employee, doc.get('user_id'), changes[MAIL]):
+        stop(MAIL_TAKEN)
     doc.update(changes)
     saved(doc.save)  # as HR: Frappe's write permission decides
     if MOBILE in changes or MAIL in changes:

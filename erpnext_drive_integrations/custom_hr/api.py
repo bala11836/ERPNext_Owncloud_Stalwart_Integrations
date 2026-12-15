@@ -1011,11 +1011,24 @@ def hr_leave_apply(employee, payload, reason=None, request_id=None):
 @frappe.whitelist(methods=['POST'])
 def hr_leave_allocate(employee, payload, reason=None, request_id=None):
     """HR gives an employee days of a kind of leave for a period (a submitted Leave Allocation; owner's answer Q5 on
-    #383). Refusals: not_allowed, own_record, owner_record, not_found, leave_type_needed, leave_dates_needed,
+    #383); above `leave_allocation_second_approver_days` (0: off) it stays a draft for a second HR Manager
+    (`pending_second` true, `hr_leave_allocation_decide`). Refusals: not_allowed, own_record, owner_record, not_found, leave_type_needed, leave_dates_needed,
     leave_dates_invalid, days_invalid, reason_needed, reason_too_long, refused (Frappe HR's own sentence), the
     signature's."""
     return request_log.once('hr_leave_allocate', request_id, lambda: hr_writes.leave_allocate(employee, payload, reason),
                             content=dict(employee=employee, payload=payload, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_leave_allocation_decide(name, decision, modified=None, reason=None, request_id=None):
+    """A second HR Manager approves or rejects a leave allocation waiting for them (`pending_second`, the setting
+    `leave_allocation_second_approver_days`; Q5 on #383). Refusals: not_allowed, raised_by_you, own_record,
+    owner_record, not_found, not_pending, decision_unknown, changed, reason_needed, reason_too_long, refused, the
+    signature's."""
+    return request_log.once('hr_leave_allocation_decide', request_id,
+                            lambda: hr_writes.allocation_decide(name, decision, modified, reason),
+                            name, reference_doctype=hr_writes.ALLOCATION,
+                            content=dict(name=name, decision=decision, modified=modified, reason=reason))
 
 
 @frappe.whitelist(methods=['POST'])

@@ -48,6 +48,7 @@
   "face_approve_on_phone",
   "exception_record_day_on_phone",
   "hr_attendance_on_phone",
+  "leave_allocation_second_approver_days",
   "send_wake_after_minutes",
   "section_9",
   "latest_app_version",
@@ -382,6 +383,13 @@
    "permlevel": 1,
    "description": "Default no; allowed yes or no. Owner only. While no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app offers neither; HR marks days in its Attendance screen.",
    "options": "yes\nno"
+  },
+  {
+   "fieldname": "leave_allocation_second_approver_days",
+   "label": "Leave days above which a second HR manager approves an allocation",
+   "fieldtype": "Int",
+   "default": "0",
+   "description": "Default 0; allowed 0 to 366. 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it."
   },
   {
    "fieldname": "send_wake_after_minutes",

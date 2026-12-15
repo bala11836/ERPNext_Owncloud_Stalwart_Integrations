@@ -161,11 +161,20 @@ internal fun HrPeopleScreen(
     var round by remember { mutableIntStateOf(0) }
     val people = rememberPaged(asked to round) { start -> server.read(DocLists.people(asked), start) }
     var person by remember { mutableStateOf<ListRow?>(null) }
+    var allocation by remember { mutableStateOf<ListRow?>(null) }
+    val writes = server.writes?.takeIf { server.writesOn() }
+    val pending = rememberPaged(round to (writes != null)) { start -> if (writes != null) server.read(HrWrites.PENDING_ALLOCATIONS, start) else Part.Shown(ListPage(emptyList(), false)) }
     val chosen = person
     if (chosen != null) return HrPerson(server, chosen, sign, onBack = { person = null })
+    val waiting = allocation
+    if (waiting != null && writes != null) return AllocationDecidePage(writes, sign, waiting, onBack = { allocation = null }, onFresh = { allocation = null; round++ })
     AdminPage(onLeave, "People in HR") {
         if (onInbox != null) OutlineButton("Approvals waiting for HR: Inbox", onInbox)
         if (onExceptions != null) OutlineButton("Attendance exceptions", onExceptions)
+        if (writes != null && pending.rows.isNotEmpty()) {
+            SectionHeader("Leave days waiting for a second HR manager")
+            PagedRows(pending, R.drawable.ic_receipt, "", onOpen = { allocation = it })
+        }
         Field("Search by name or ID", search, { search = it.take(DocLists.SEARCH_MAX) })
         MainButton("Search", { asked = search; round++ })
         PagedRows(people, R.drawable.ic_person, "Nobody found.", onOpen = { person = it })
@@ -214,6 +223,30 @@ private fun HrPerson(server: ServerHrPeople, chosen: ListRow, sign: (String, (Bo
             for ((key, words) in HrWrites.CONTACT_FIELDS) RowCard(R.drawable.ic_person, words.first, now.values[key].orEmpty().ifEmpty { "Not given" })
             if (may) OutlineButton("Change contact details", { job = HrJob.Contact })
         }
+    }
+}
+
+/** HW18: leave days waiting for a second HR manager: approve or reject, each a signed decision with a reason. */
+@Composable
+private fun AllocationDecidePage(writes: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, row: ListRow, onBack: () -> Unit, onFresh: () -> Unit) {
+    var reason by remember(row) { mutableStateOf("") }
+    val method = HrWrites.DECIDE_ALLOCATION
+    val heldAt = heldMadeAt(setOf(method)) { it["name"] == row.name }
+    fun change(approve: Boolean) = HrWrites.decideArgs(row, approve, reason)?.let {
+        val act = if (approve) "Approve" else "Reject"
+        AdminChange(HrWrites.key(method, it), method, "Leave days", it, "$act ${row.title}. Reason: ${it["reason"]}")
+    }
+    ChangePage(
+        writes, sign, "Leave days to approve", heldAt != null, onBack, onFresh,
+        result = { HrWrites.result(method, it) }, refusal = { code, sentence -> HrWrites.refusal(code) ?: sentence },
+        keptWords = { HrWrites.kept(heldAt ?: System.currentTimeMillis()) },
+    ) { submit ->
+        Text(row.title, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        Text(row.line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        Text("The one who asked for them cannot approve them.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        HrReason(reason) { reason = it }
+        MainButton("Approve with your fingerprint", { submit(change(true), Presence.reasonProblem(reason)) })
+        OutlineButton("Reject with your fingerprint", { submit(change(false), Presence.reasonProblem(reason)) }, danger = true)
     }
 }
 

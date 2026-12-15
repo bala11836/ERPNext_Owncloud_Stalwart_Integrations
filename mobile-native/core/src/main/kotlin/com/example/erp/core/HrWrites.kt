@@ -8,7 +8,7 @@ import java.time.ZoneId
 
 /*
  * HR's work for other people on the key phone (R29 writes, builder P-G; MD, 13 December 2026: everything in the app).
- * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract 376d24e9eab2): ask for leave
+ * The owner's API.md "HR's work for other people" (server branch sg-hr-writes, contract a55aac3de641): ask for leave
  * for an employee (`hr_leave_apply`), withdraw or cancel it (`hr_leave_cancel`), mark an office employee's day
  * (`hr_attendance_mark`), correct a submitted day (`hr_attendance_correct`), change the emergency contact, the
  * addresses, the mobile and the personal mail (`hr_employee_contact`, `hr_employee_contact_save`), and give leave days
@@ -25,7 +25,7 @@ import java.time.ZoneId
  * | HW1  | the server has them   | a contract in [CONTRACTS], or one this app does not know   | a known contract without them, or none: nothing      |
  * |      |                       | (newer)                                                    | offered (People in HR stays read only)               |
  * | HW2  | signed                | every write signed and sent again by itself (SD6); the     | the read (`hr_employee_contact`) is not signed       |
- * |      |                       | outbox rows C59 to C64                                     |                                                      |
+ * |      |                       | outbox rows C59 to C65                                     |                                                      |
  * | HW3  | leave for someone     | employee, `payload` (kind, days, half day within, the      | no kind, no days, last before first, a half day      |
  * |      |                       | leave's own reason), HR's reason trimmed                   | outside, a reason problem: not sent, with its words   |
  * | HW4  | a leave row's step    | Open draft: Withdraw; submitted, not cancelled: Cancel     | cancelled, or a decided draft: none                  |
@@ -50,6 +50,9 @@ import java.time.ZoneId
  * | HW15 | the owner's record    | `owner_record` true: no write offered (Q10)                | `owner_record` missing or no true/false: unreadable  |
  * | HW16 | mobile and mail (Q3,  | 10 to 15 digits (+, spaces, -, brackets); a mail with one  | otherwise not sent; `mobile_taken` (one number, one  |
  * |      | Q13)                  | @ and a dot; a new mobile: "ask them to verify it"         | person) in words                                     |
+ * | HW18 | a second HR manager   | above the server's `leave_allocation_second_approver_days`:| a row of another kind: unreadable; the maker:         |
+ * |      | (Q5, the owner's      | "Leave days asked ... Another HR manager approves them";   | `raised_by_you`; decided meanwhile: `not_pending`     |
+ * |      | agent)                | the drafts listed, approve or reject signed, C65           |                                                      |
  * | HW17 | made offline (Q8)     | a kept write and its sent line say when it was made;       |                                                      |
  * |      |                       | "Made offline at" only from the server's `made_offline_at` |                                                      |
  */
@@ -79,16 +82,17 @@ object HrWrites {
     const val CONTACT = API + "hr_employee_contact"
     const val CONTACT_SAVE = API + "hr_employee_contact_save"
     const val ALLOCATE = API + "hr_leave_allocate"
+    const val DECIDE_ALLOCATION = API + "hr_leave_allocation_decide"
 
     /** HW2: the signed writes (SignedDecision.METHODS). */
-    val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE, ALLOCATE)
+    val CHANGES = setOf(LEAVE_APPLY, LEAVE_CANCEL, MARK, CORRECT, CONTACT_SAVE, ALLOCATE, DECIDE_ALLOCATION)
 
     /**
-     * HW1: the contracts with these calls: `376d24e9eab2` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
+     * HW1: the contracts with these calls: `a55aac3de641` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13). The earlier `56a8fce8a43e`,
-     * `664b93eadcd8`, `75e736c8345b` and `5fc08c9617a6` were never merged.
+     * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6` and `376d24e9eab2` were never merged.
      */
-    val CONTRACTS = setOf("376d24e9eab2")
+    val CONTRACTS = setOf("a55aac3de641")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -121,6 +125,7 @@ object HrWrites {
     const val OWN = "This is your own record. Use My HR for your own."
     const val OWNER = "This is the owner's record. HR does not change it."
     const val RAISED_BY_YOU = "You asked for this leave for them, so someone else decides it."
+    const val WAITS_SECOND = "Another HR manager approves them before they count."
     const val NOT_VERIFIED = "The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone."
     const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance exceptions."
 
@@ -282,6 +287,40 @@ object HrWrites {
         return mapOf("employee" to employee, "payload" to Attendance.json(doc), "reason" to reason.trim())
     }
 
+    // ---------- a second HR manager (HW18) ----------
+
+    /**
+     * HW18: leave days waiting for a second HR manager (`pending_second`, the server's
+     * `leave_allocation_second_approver_days`): Leave Allocation drafts, read as HR, newest first. [facts]: `modified`,
+     * `owner` (who asked). A row of another kind is unreadable.
+     */
+    val PENDING_ALLOCATIONS = DocList(
+        "Leave Allocation", listOf("name", "employee", "employee_name", "leave_type", "new_leaves_allocated", "from_date", "to_date", "owner", "modified", "docstatus"),
+        listOf(listOf("Leave Allocation", "docstatus", "=", 0)), "modified desc, name desc", { row ->
+            fun text(key: String) = (row[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            if (row["docstatus"]?.toString()?.substringBefore('.') != "0") return@DocList null
+            val name = text("name") ?: return@DocList null
+            val kind = text("leave_type") ?: return@DocList null
+            val days = row["new_leaves_allocated"]?.let { HrRead.decimal(it) } ?: return@DocList null
+            val from = Attendance.day(text("from_date")) ?: return@DocList null
+            val to = Attendance.day(text("to_date")) ?: return@DocList null
+            val modified = text("modified") ?: return@DocList null
+            val who = text("employee_name") ?: text("employee") ?: return@DocList null
+            ListRow(
+                name, "${Inbox.short(who)}: ${days.stripTrailingZeros().toPlainString()} days of ${Inbox.short(kind)}",
+                "${MyHr.span(from, to)} · asked by ${Inbox.short(text("owner") ?: "HR")}",
+                listOfNotNull("modified" to modified, text("owner")?.let { "owner" to it }).toMap(),
+            )
+        },
+    )
+
+    /** HW18: `hr_leave_allocation_decide`'s arguments (without `request_id`), or null when it may not be sent. */
+    fun decideArgs(row: ListRow, approve: Boolean, reason: String): Map<String, String?>? {
+        val modified = row.facts["modified"] ?: return null
+        if (Presence.reasonProblem(reason) != null) return null
+        return mapOf("name" to row.name, "decision" to if (approve) "approve" else "reject", "modified" to modified, "reason" to reason.trim())
+    }
+
     // ---------- made offline (HW17) ----------
 
     private fun at(madeAtMs: Long): String = Format.dayTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(madeAtMs), ZoneId.systemDefault()))
@@ -325,6 +364,8 @@ object HrWrites {
         "mail_taken" -> "Another employee or user already has this mail address. One address belongs to one person."
         "you_are_their_approver" -> "You are their leave approver. Ask another approver to be set first, or let the person ask themselves."
         "raised_by_you" -> RAISED_BY_YOU
+        "not_pending" -> "These leave days were decided meanwhile. Read the list again."
+        "decision_unknown" -> "The company system could not read this decision. Nothing was changed. Update the app."
         "too_long" -> "One of the values is too long."
         "reason_needed" -> Presence.REASON_SHORT
         "reason_too_long" -> "Keep the reason under 1,000 characters."
@@ -349,7 +390,15 @@ object HrWrites {
         MARK -> (fields["name"] != null) to "Day marked: ${fields["status"] ?: "as chosen"}."
         CORRECT -> (fields["name"] != null) to "Day corrected to ${fields["status"] ?: "the new status"}."
         CONTACT_SAVE -> (fields["employee"] != null) to if (fields["number_check_needed"] == "true") "Contact details saved. $NOT_VERIFIED" else "Contact details saved."
-        ALLOCATE -> (fields["name"] != null) to "Leave days given: ${fields["new_leaves_allocated"]?.removeSuffix(".0") ?: "as asked"} days of ${fields["leave_type"] ?: "the kind chosen"}."
+        ALLOCATE -> (fields["name"] != null) to (fields["new_leaves_allocated"]?.removeSuffix(".0") ?: "as asked").let { days ->
+            val kind = fields["leave_type"] ?: "the kind chosen"
+            if (fields["pending_second"] == "true") "Leave days asked: $days days of $kind. $WAITS_SECOND" else "Leave days given: $days days of $kind."
+        }
+        DECIDE_ALLOCATION -> when (fields["decision"]) {
+            "approve" -> true to "Leave days approved. They count now."
+            "reject" -> true to "Leave days rejected. Nothing was given."
+            else -> false to "The answer could not be read. Read the list again to see where it stands."
+        }
         else -> false to "The answer could not be read."
     }
 }

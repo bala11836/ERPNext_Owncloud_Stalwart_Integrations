@@ -63,6 +63,9 @@ class HrWritesScreenTest {
     @Volatile
     private var marking = true
 
+    @Volatile
+    private var waitingDays = false
+
     private val reader = Transport { method, args, _ ->
         when {
             method == HrWrites.CONTACT -> Reply.Answer(
@@ -77,6 +80,8 @@ class HrWritesScreenTest {
             args["doctype"] == DocLists.EMPLOYEE -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "HR-EMP-0001", "employee_name": "Worker 01", "department": "Office", "designation": null, "status": "Active"}]"""))
             args["doctype"] == DocLists.LEAVE -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "LA-1", "employee": "HR-EMP-0001", "leave_type": "Casual Leave", "from_date": "2026-12-01", "to_date": "2026-12-02", "total_leave_days": 2, "status": "Approved", "docstatus": 1, "modified": "2026-12-05 09:00:00"}]"""))
             args["doctype"] == DocLists.ATTENDANCE -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "ATT-1", "employee": "HR-EMP-0001", "attendance_date": "2026-12-03", "status": "Present", "modified": "2026-12-03 18:00:00"}]"""))
+            args["doctype"] == "Leave Allocation" && waitingDays -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "LAL-1", "employee": "HR-EMP-0002", "employee_name": "Worker 02", "leave_type": "Casual Leave", "new_leaves_allocated": 12.0, "from_date": "2027-01-01", "to_date": "2027-12-31", "owner": "hr1@x", "modified": "2026-12-14 09:00:00", "docstatus": 0}]"""))
+            args["doctype"] == "Leave Allocation" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             args["doctype"] == "Leave Type" -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "Casual Leave"}, {"name": "Sick Leave"}]"""))
             else -> Reply.Answer(404)
         }
@@ -277,6 +282,31 @@ class HrWritesScreenTest {
         absent("Give leave days")
         absent("Change contact details")
         assertTrue(writes().isEmpty())
+    }
+
+    @Test
+    fun leaveDaysWaiting_aSecondHrManagerApprovesThem() {
+        waitingDays = true
+        answers += Reply.Answer(200, fields = mapOf("name" to "LAL-1", "decision" to "approve", "docstatus" to "1"))
+        show()
+        shown("Leave days waiting for a second HR manager")
+        tap("Worker 02: 12 days of Casual Leave")
+        shown("The one who asked for them cannot approve them.")
+        type("Your reason", "Checked the balance")
+        checkLayout("second approver")
+        tap("Approve with your fingerprint")
+        shown("Leave days approved. They count now.")
+        val decide = writes().single()
+        assertEquals(HrWrites.DECIDE_ALLOCATION, decide.method)
+        assertEquals(mapOf("name" to "LAL-1", "decision" to "approve", "modified" to "2026-12-14 09:00:00", "reason" to "Checked the balance", "request_id" to decide.id), decide.args)
+        assertTrue(signed.single().startsWith("Approve Worker 02: 12 days of Casual Leave"))
+    }
+
+    @Test
+    fun noLeaveDaysWaiting_noSection() {
+        show()
+        shown("Worker 01")
+        absent("Leave days waiting for a second HR manager")
     }
 
     @Test

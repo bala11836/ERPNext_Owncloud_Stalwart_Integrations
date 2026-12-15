@@ -727,7 +727,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   leave days (a Leave Allocation), changes the contact details, the mobile and the personal mail (a new mobile: "ask
   them to verify it"; one number belongs to one person), and, only while the owner's `hr_attendance_on_phone` (B75) is
   yes, marks or corrects a day; each a signed decision with a reason, never on HR's own record or the owner's, never a
-  leave whose approver is HR itself. A write kept without signal says when it was made ("made at ..."); "Made offline
+  leave whose approver is HR itself. Leave days above the server's `leave_allocation_second_approver_days` wait for a
+  second HR manager: they are listed at the top of People in HR ("Leave days waiting for a second HR manager"), where
+  another HR manager approves or rejects them, signed; the one who asked never does (HW18). A write kept without signal says when it was made ("made at ..."); "Made offline
   at ..." comes only from the server's answer.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and

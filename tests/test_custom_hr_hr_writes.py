@@ -147,7 +147,7 @@ class LeaveStep(unittest.TestCase):
 
 
 class Shape(unittest.TestCase):
-    WRITES = ('leave_apply', 'leave_allocate', 'leave_cancel', 'attendance_mark', 'attendance_correct', 'contact_save')
+    WRITES = ('leave_apply', 'leave_allocate', 'allocation_decide', 'leave_cancel', 'attendance_mark', 'attendance_correct', 'contact_save')
 
     def test_every_write_is_a_signed_decision_guarded_first(self):
         tree = ast.parse((HR / 'hr_writes.py').read_text(encoding='utf-8'))
@@ -167,7 +167,7 @@ class Shape(unittest.TestCase):
     def test_reads_with_get_writes_with_post_once_per_request_id(self):
         source = (HR / 'api.py').read_text(encoding='utf-8')
         self.assertIn("@frappe.whitelist(methods=['GET'])\ndef hr_employee_contact(", source)
-        for name in ('hr_leave_apply', 'hr_leave_allocate', 'hr_leave_cancel', 'hr_attendance_mark', 'hr_attendance_correct',
+        for name in ('hr_leave_apply', 'hr_leave_allocate', 'hr_leave_allocation_decide', 'hr_leave_cancel', 'hr_attendance_mark', 'hr_attendance_correct',
                      'hr_employee_contact_save'):
             self.assertIn(f"@frappe.whitelist(methods=['POST'])\ndef {name}(", source)
             self.assertIn(f"request_log.once('{name}', request_id,", source)
@@ -181,6 +181,7 @@ class Shape(unittest.TestCase):
         for event, name in (('validate', 'maker_never_approves'), ('before_submit', 'maker_never_approves'),
                             ('validate', 'not_their_approver')):
             self.assertRegex(leave, rf'"{event}": \[[^\]]*"erpnext_drive_integrations\.custom_hr\.hr_writes\.{name}"')
+        self.assertIn('"Leave Allocation": {"before_submit": "erpnext_drive_integrations.custom_hr.hr_writes.second_approver_only"}', hooks)
 
     def test_the_fingerprint_is_renewed(self):
         spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
@@ -307,6 +308,7 @@ class Site:
                 site.count += 1
                 self.name = self.get('name') or f'NEW-{site.count}'
                 self.docstatus, self.modified = 0, '2026-12-14 09:00:00'
+                self.owner = self.get('owner') or site.frappe.session.user
                 site.docs[(self.doctype, self.name)] = dict(self)
 
             def stored(self, **values):
@@ -318,6 +320,9 @@ class Site:
 
             def cancel(self):
                 self.stored(docstatus=2)
+
+            def delete(self):
+                site.docs.pop((self.doctype, self.name))
 
             def discard(self):
                 self.stored(docstatus=2, status='Cancelled')
@@ -347,7 +352,9 @@ class Calls(unittest.TestCase):
         site.put(doctype='Employee', name='EMP-HR3', company='Co', status='Active', user_id=None, cell_number='+91 90000 00009')
         site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x', cell_number='9000000077')
         self.decided = []
-        self.settings = {'hr_attendance_on_phone': 'yes'}
+        self.settings = {'hr_attendance_on_phone': 'yes', 'leave_allocation_second_approver_days': 0}
+        self.me, self.roles = ['hr@x'], {}
+        site.frappe.get_roles = lambda user: self.roles.get(user, ['HR User'])
         self.late = None
         self.wfh_days = set()
         self.on_record = {}
@@ -374,7 +381,7 @@ class Calls(unittest.TestCase):
                 work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
                                                      approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh_days else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user == 'hr@x', require_user=lambda: 'hr@x', OWNERS_KEY='custom_hr_owners'),
+                is_hr=lambda user: user in ('hr@x', 'hrm@x'), require_user=lambda: self.me[0], OWNERS_KEY='custom_hr_owners'),
         }
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
@@ -669,6 +676,46 @@ class Calls(unittest.TestCase):
                                       'Asked at the office'), 'you_are_their_approver')
         self.assertEqual(self.site.rows('Leave Application'), [])
 
+    # ---------- Q5's second approver (the owner's agent on #383, 15 December 2026) ----------
+
+    def test_q5_off_by_default_an_allocation_is_submitted_at_once(self):
+        got = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')
+        self.assertEqual((got['docstatus'], got['pending_second']), (1, False))
+
+    def test_q5_above_the_setting_it_waits_for_a_second_hr_manager(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        got = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')  # 12 days
+        self.assertEqual((got['docstatus'], got['pending_second']), (0, True))
+        self.assertIn('waiting for a second HR manager', self.site.logs[-1]['subject'])
+        name, modified = got['name'], got['modified']
+        # The maker never approves it, by the call or on the Desk, even as an HR Manager.
+        self.roles['hr@x'] = ['HR Manager']
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
+        doc = self.site.get_doc('Leave Allocation', name)
+        self.assertEqual(self.refused(self.w.second_approver_only, doc), 'raised_by_you')
+        # Another HR Manager: an HR User only is refused; the manager approves with their own signed decision.
+        self.site.frappe.session.user = self.me[0] = 'hrm@x'
+        self.roles['hrm@x'] = ['HR User']
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'not_allowed')
+        self.roles['hrm@x'] = ['HR Manager']
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', 'old', 'Checked it'), 'changed')
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'maybe', modified, 'Checked it'), 'decision_unknown')
+        self.w.second_approver_only(doc)  # someone else may submit it
+        got = self.w.allocation_decide(name, 'approve', modified, 'Checked it')
+        self.assertEqual((got['decision'], self.site.docs[('Leave Allocation', name)]['docstatus']), ('approve', 1))
+        self.assertIn('leave days approved: 12 days of Casual Leave', self.site.logs[-1]['subject'])
+        self.assertIn(('Leave Allocation', name, None, False), self.decided)
+        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', '2026-12-14 09:30:00', 'Again'), 'not_pending')
+
+    def test_q5_a_second_hr_manager_may_reject_and_small_allocations_pass(self):
+        self.settings['leave_allocation_second_approver_days'] = 10
+        name = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['name']
+        self.site.frappe.session.user = self.me[0] = 'hrm@x'
+        self.roles['hrm@x'] = ['HR Manager']
+        self.assertEqual(self.w.allocation_decide(name, 'reject', '2026-12-14 09:00:00', 'Too many days')['decision'], 'reject')
+        self.assertNotIn(('Leave Allocation', name), self.site.docs)
+        small = '{"leave_type": "Casual Leave", "from_date": "2027-01-01", "to_date": "2027-12-31", "new_leaves_allocated": 10}'
+        self.assertEqual(self.w.leave_allocate('EMP-1', small, 'New year balance')['docstatus'], 1)
 
 if __name__ == '__main__':
     unittest.main()

@@ -1276,7 +1276,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **How:** `custom_hr/hr_writes.py` (`one_number_one_person` and `tell_contact_changed` on Employee `validate`:
   a taken mobile or personal mail refused, a change mailed to the old addresses through Frappe's `sendmail`;
   `maker_never_approves` on Leave Application `validate` and `before_submit`; `not_their_approver` on Leave
-  Application `validate`: a new leave whose `leave_approver` is the one making it for someone else), registered in
+  Application `validate`: a new leave whose `leave_approver` is the one making it for someone else;
+  `second_approver_only` on Leave Allocation `before_submit`: above `leave_allocation_second_approver_days`, never
+  submitted by its `owner`, relying on `new_leaves_allocated` and a draft allocation being deletable), registered in
   `custom_hr/hooks.py`. Also relies on `Document.get_doc_before_save`, `is_new`, the Employee's `personal_email` and
   `company_email`, and the User's `email`.
 - **Upgrade:** **re-check** on test: save an Employee with another active employee's mobile on the Desk (refused

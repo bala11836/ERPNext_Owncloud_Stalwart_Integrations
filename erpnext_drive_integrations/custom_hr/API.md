@@ -1305,7 +1305,21 @@ period; `new_leaves_allocated`, the days given, more than 0 and at most 366, in 
 and submits a Leave Allocation for that active employee and their company, as HR: Frappe HR's permissions and rules
 decide (an overlapping allocation of the kind, the kind's own limits: `refused` with its sentence). Not checked against
 payroll (an allocation changes no paid day). Answers `name`, `docstatus`, `leave_type`, `new_leaves_allocated`,
-`from_date`, `to_date`.
+`pending_second`, `modified`, `from_date`, `to_date`.
+
+**A second approver for large allocations** (the owner's agent on #383, 15 December 2026): with the admin setting
+`leave_allocation_second_approver_days` above 0 (0, off, by default), an allocation of more days is only inserted:
+`docstatus` 0 and `pending_second` true. Another HR Manager decides it with `hr_leave_allocation_decide`; its maker
+never does, by that call or by submitting it on the Desk (`raised_by_you`, a Leave Allocation `before_submit` hook).
+Off: submitted at once, as before.
+
+### `hr_leave_allocation_decide` (POST)
+
+Takes `name` (a Leave Allocation waiting, `docstatus` 0), `decision` (`approve` or `reject`), `modified` (as read),
+`reason`, `request_id`. A signed decision of an HR Manager who did not make it: `approve` submits it, `reject` deletes
+the draft (Frappe's permissions decide both). Answers `name`, `decision`, `docstatus` (1 when approved). Refusals:
+`not_allowed` (not an HR Manager), `raised_by_you`, `own_record`, `owner_record`, `not_found`, `not_pending` (decided
+already), `decision_unknown`, `changed`, `reason_needed`, `reason_too_long`, `refused`.
 
 ### `hr_leave_cancel` (POST)
 
@@ -1371,6 +1385,7 @@ Refusals (417 unless said otherwise), with `code`:
 | `mobile_invalid`, `email_invalid` | a mobile without 10 to 15 digits; a mail address that cannot be used (Q3) |
 | `mobile_taken` | another active employee has this mobile: one number, one person (Q13) |
 | `mail_taken` | another active employee or another user already has this mail address |
+| `not_pending`, `decision_unknown` | a leave allocation decided already; a decision other than approve or reject |
 | `you_are_their_approver` (403) | the caller is the employee's leave approver: another approver is set first, or the person asks |
 | `not_found` (404) | no such employee (or not active), leave request or attendance day |
 | `field_managed` (403) | a field worker: attendance comes from the site's marking (Attendance exceptions) |
@@ -2753,6 +2768,7 @@ names another document or field than the table says.
 | `custom_hr.hr_writes.attendance_mark` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
 | `custom_hr.hr_writes.leave_allocate` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
 | `custom_hr.hr_writes.leave_cancel` | Leave Application | `modified` | `modified` (as the leave list gives it) |
+| `custom_hr.hr_writes.allocation_decide` | Leave Allocation | `modified` | `modified` (as the allocation list gives it) |
 | `custom_hr.hr_writes.attendance_correct` | Attendance | `modified` | `modified` (as the attendance list gives it) |
 | `custom_hr.hr_writes.contact_save` | Employee | `modified` | `modified` (as `hr_employee_contact` gives it) |
 

@@ -34,15 +34,15 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("376d24e9eab2"))
-        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6").any { it in SignIn.KNOWN_CONTRACTS })
+        assertTrue(HrWrites.server("a55aac3de641"))
+        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2").any { it in SignIn.KNOWN_CONTRACTS })
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "376d24e9eab2"
+        val pr383 = "a55aac3de641"
         assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
         assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
         assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
@@ -56,7 +56,7 @@ class HrWritesTest {
             assertEquals(method, SendClass.NEVER, Outbox.classOf(method))
         }
         assertFalse(SignedDecision.signs(HrWrites.CONTACT))
-        assertEquals(listOf("C59", "C60", "C61", "C62", "C63", "C64"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
+        assertEquals(listOf("C59", "C60", "C61", "C62", "C63", "C64", "C65"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
     }
 
     @Test
@@ -239,6 +239,27 @@ class HrWritesTest {
         assertEquals("Sent: Mark a day, made at $shown.", (Outbox.settle(item, saved, null) as Settled.Done).told.sentence)
         assertEquals("Sent: Mark a day, made at $shown.", Outbox.doneWords(item))
         assertEquals(SignedDecision.SENT, Outbox.doneWords(item.copy(method = OtherApprovals.DECIDE)))
+    }
+
+    @Test
+    fun hw18ASecondHrManager() {
+        assertEquals(true to "Leave days asked: 12 days of Casual Leave. ${HrWrites.WAITS_SECOND}",
+            HrWrites.result(HrWrites.ALLOCATE, mapOf("name" to "LAL-1", "new_leaves_allocated" to "12.0", "leave_type" to "Casual Leave", "pending_second" to "true", "docstatus" to "0")))
+        val row = HrWrites.PENDING_ALLOCATIONS.parse(mapOf(
+            "name" to "LAL-1", "employee" to "HR-EMP-1", "employee_name" to "Worker One", "leave_type" to "Casual Leave", "new_leaves_allocated" to 12.0,
+            "from_date" to "2027-01-01", "to_date" to "2027-12-31", "owner" to "hr@x", "modified" to "2026-12-14 09:00:00", "docstatus" to 0,
+        ))!!
+        assertEquals("Worker One: 12 days of Casual Leave", row.title)
+        assertTrue(row.line.endsWith("asked by hr@x"))
+        assertNull("a submitted one is not waiting", HrWrites.PENDING_ALLOCATIONS.parse(mapOf("name" to "LAL-2", "docstatus" to 1)))
+        assertEquals(mapOf("name" to "LAL-1", "decision" to "approve", "modified" to "2026-12-14 09:00:00", "reason" to "Asked by phone, no app"), HrWrites.decideArgs(row, true, reason))
+        assertEquals("reject", HrWrites.decideArgs(row, false, reason)!!["decision"])
+        assertNull(HrWrites.decideArgs(row, true, "no"))
+        assertTrue(HrWrites.DECIDE_ALLOCATION in HrWrites.CHANGES)
+        assertEquals(true to "Leave days approved. They count now.", HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "approve")))
+        assertEquals(true to "Leave days rejected. Nothing was given.", HrWrites.result(HrWrites.DECIDE_ALLOCATION, mapOf("name" to "LAL-1", "decision" to "reject")))
+        assertFalse(HrWrites.result(HrWrites.DECIDE_ALLOCATION, emptyMap()).first)
+        for (code in listOf("not_pending", "decision_unknown")) assertNotNull(code, HrWrites.refusal(code))
     }
 
     @Test

@@ -525,11 +525,68 @@ def leave_allocate(employee, payload, reason):
     why = checked(reason_of, reason)
     doc = frappe.get_doc(dict(values, doctype=ALLOCATION, employee=employee, company=company))
     saved(doc.insert)  # as HR: Frappe HR's permissions and rules decide
-    saved(doc.submit)
-    log(user, ALLOCATION, doc.name, f'leave given: {values["new_leaves_allocated"]:g} days of {values["leave_type"]}', why)
+    pending = needs_second(values['new_leaves_allocated'])
+    if not pending:
+        saved(doc.submit)
+    what = f'leave given: {values["new_leaves_allocated"]:g} days of {values["leave_type"]}'
+    log(user, ALLOCATION, doc.name, what + (', waiting for a second HR manager' if pending else ''), why)
     return answered({'name': doc.name, 'docstatus': doc.get('docstatus'), 'leave_type': values['leave_type'],
-                     'new_leaves_allocated': doc.get('new_leaves_allocated'),
-                     'from_date': values['from_date'], 'to_date': values['to_date']})
+                     'new_leaves_allocated': doc.get('new_leaves_allocated'), 'pending_second': pending,
+                     'modified': str(doc.get('modified')), 'from_date': values['from_date'], 'to_date': values['to_date']})
+
+
+SECOND_SWITCH = 'leave_allocation_second_approver_days'
+HR_MANAGER = 'HR Manager'
+
+
+def needs_second(days):
+    """Q5 (the owner's agent on #383): an allocation of more days than `leave_allocation_second_approver_days` (0: off)
+    waits for a second, different HR Manager."""
+    from erpnext_drive_integrations.custom_hr import presence
+    limit = int(presence.setting(SECOND_SWITCH) or 0)
+    return bool(limit) and float(days or 0) > limit
+
+
+def second_approver_only(doc, method=None):
+    """Leave Allocation, before submit: an allocation above the setting is never submitted by the one who made it,
+    on the Desk either (`raised_by_you`); installs, migrations, patches and the Administrator excepted."""
+    if (not _setup_work() and doc.get('owner') == frappe.session.user
+            and needs_second(doc.get('new_leaves_allocated'))):
+        stop(Invalid('You made this leave allocation, so another HR manager approves it.', 'raised_by_you'),
+             frappe.PermissionError)
+
+
+def allocation_decide(name, decision, modified, reason):
+    """Q5: a second HR Manager approves (submits) or rejects (deletes the draft) a leave allocation waiting for them,
+    as a signed decision with a reason; never its maker (`raised_by_you`), never one's own or the owner's record."""
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(ALLOCATION, name)
+    presence.guard('approve')
+    user = require_hr()
+    if HR_MANAGER not in frappe.get_roles(user):
+        stop(Invalid('Only an HR manager approves leave days.', 'not_allowed'), frappe.PermissionError)
+    if decision not in ('approve', 'reject'):
+        stop(Invalid('Choose approve or reject. Update the app.', 'decision_unknown'))
+    if not (isinstance(name, str) and name and frappe.db.exists(ALLOCATION, name)):
+        stop(Invalid('This leave allocation is not found.', 'not_found'), frappe.DoesNotExistError)
+    doc = frappe.get_doc(ALLOCATION, name, for_update=True)
+    doc.check_permission('read')
+    not_own(doc.get('employee'), user)
+    why = checked(reason_of, reason)
+    if doc.get('docstatus') != 0:
+        stop(Invalid('This leave allocation is not waiting any more.', 'not_pending'))
+    if doc.get('owner') == user:
+        stop(Invalid('You made this leave allocation, so another HR manager approves it.', 'raised_by_you'),
+             frappe.PermissionError)
+    unchanged(modified, doc.get('modified'))
+    what = f'{doc.get("new_leaves_allocated"):g} days of {doc.get("leave_type")}'
+    if decision == 'approve':
+        saved(doc.submit)
+        log(user, ALLOCATION, doc.name, f'leave days approved: {what}', why)
+    else:
+        log(user, ALLOCATION, doc.name, f'leave days rejected: {what}', why)
+        saved(doc.delete)  # a draft: Frappe's delete permission decides
+    return answered({'name': name, 'decision': decision, 'docstatus': 1 if decision == 'approve' else None})
 
 
 def leave_cancel(name, modified, reason):

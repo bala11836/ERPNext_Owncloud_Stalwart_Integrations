@@ -28,7 +28,11 @@ discussion that led to a decision is not repeated here.
   a Leave Application `validate` and `before_submit` hook (`hr_writes.maker_never_approves`) refuses a move to
   Approved by the person who made the leave for someone else (`raised_by_you`), on the Desk too (installs,
   migrations, patches and Administrator excepted; an import is checked). Odoo-style second approval of large
-  allocations (Q5) stays an option for the owner, not built.
+  allocations (Q5): built after the owner's agent agreed (below).
+- **The owner's agent agreed all 14 answers (15 December 2026), with one addition for Q5:** an admin setting
+  `leave_allocation_second_approver_days` (0, off, by default). Above it, a leave allocation made on the phone stays a
+  draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
+  its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`).
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);
   a personal mail another active employee or another user has is refused (`mail_taken`, the no-duplication rule); a

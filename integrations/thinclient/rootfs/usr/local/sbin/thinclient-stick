@@ -90,6 +90,7 @@ import tcsdboot  # noqa: E402  (P223: systemd-boot's menu)
 import tcseal  # noqa: E402  P224: the vault's seal to what started
 import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
 import tcfwentry  # noqa: E402  the firmware boot entry named "Thin Client" (15 December 2026)
+import tcothers  # noqa: E402  P265/P266: the other systems on the PC, for the start menu
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -309,6 +310,10 @@ def good():
         sd_sync()   # P223: systemd-boot's entries follow the new state (the trial's entry goes, the good one stays)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
         print(f'systemd-boot entries not written: {exc}', file=sys.stderr)
+    try:   # P265/P266: GRUB's menus show what applies to how this PC started
+        grub_menu_files()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'start menu files not written: {exc}', file=sys.stderr)
     try:   # 15 December 2026: the PC's firmware boot entry named "Thin Client", once
         firmware_name()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
@@ -2004,6 +2009,114 @@ def apply_plan(folder, wanted):
                 os.unlink(os.path.join(folder, file_name))
 
 
+# ---------- what the start menu shows, by how the PC started (P265, P266) ----------
+
+MENU_EXTRA = 'menu-extra.cfg'   # a desktop's TC_DATA: GRUB's "Remove" lines (desktop-grub.cfg sources it)
+CASE_KEY = 'tc_case'            # a stick's grubenv: "disk" on the PC's own disk (thin client only); stick-grub.cfg
+_found = {}                     # what was found once in this run (the disks do not change within one run)
+
+
+def running_disk():
+    """The whole disk the running system started from: live-boot's medium's disk, else the running slot's."""
+    source = run(['findmnt', '-nvo', 'SOURCE', MEDIUM], check=False).stdout.strip()
+    if source.startswith('/dev/'):
+        parent = run(['lsblk', '-ndo', 'PKNAME', source], check=False).stdout.strip()
+        if parent:
+            return '/dev/' + parent
+    return stick_disk(my_slot())
+
+
+def boot_case():
+    """P265: 'desktop' (the thin client next to another system, or after it was removed), 'disk' (the stick's layout
+    on the PC's own disk: "Erase this PC and install the thin client only") or 'stick'. A disk that cannot be told is
+    a stick: its menu is the fuller one, and install, erase and remove refuse the disk the PC started from anyway."""
+    if desktop():
+        return 'desktop'
+    if 'case' not in _found:
+        try:
+            _found['case'] = 'disk' if fixed_disk(running_disk()) else 'stick'
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            _found['case'] = 'stick'
+    return _found['case']
+
+
+def installed_here():
+    """P265, a stick: the thin client is installed on this PC (a firmware entry starts \\EFI\\thinclient\\shimx64.efi from
+    a partition on the PC's own disk), so the stick's menu offers "Remove the thin client from this PC". The menu is
+    written while the stick runs, so it shows what the PC the stick last started on has. Unknown (a PC started the BIOS
+    way, efibootmgr failing): the line is shown, as before; the remove screen then says when there is nothing."""
+    if 'installed' in _found:
+        return _found['installed']
+    answer = True
+    if os.path.isdir(EFIVARS):
+        try:
+            answer = False
+            for entry in tcfwentry.parse(efibootmgr(['-v'])):
+                if entry['path'].lower() == tcfwentry.DESKTOP_LOADER.lower():
+                    disk = partuuid_disk(entry['uuid'])
+                    if disk and fixed_disk(disk):
+                        answer = True
+                        break
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            answer = True
+    _found['installed'] = answer
+    return answer
+
+
+def other_systems():
+    """P266, a desktop: the other systems on the PC (tcothers.find), each once per run; [] when they cannot be looked
+    at (then no "Remove" line is offered: never one for a system not really found)."""
+    if 'others' not in _found:
+        if hasattr(os, 'geteuid') and os.geteuid() != 0:   # the look mounts partitions: root only (the good mark is)
+            _found['others'] = []
+            return _found['others']
+        try:
+            devices = json.loads(run(tcothers.LSBLK).stdout)['blockdevices']
+            _found['others'] = tcothers.find(devices, run)
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f'the other systems on this PC could not be looked at: {exc}', file=sys.stderr)
+            _found['others'] = []
+    return _found['others']
+
+
+def grub_extra(systems):
+    """P265/P266: a desktop's GRUB lines for "Remove" (desktop-grub.cfg defines the two functions): none on a
+    thin-client-only PC."""
+    lines = ['# thinclient-desktop: the start menu\'s "Remove" lines (P265, P266), written by thinclient-stick at each',
+             '# good start from the other systems found on this PC. Written with AI assistance (Claude Code).']
+    if systems:
+        lines.append('tc_remove_tc')
+        for system in systems:
+            title = tcothers.line_title(system['name']).replace('"', '')
+            lines.append(f'tc_remove_os "{title}" {system["key"]}')
+    return ('\n'.join(lines) + '\n').encode()
+
+
+def grub_menu_files():
+    """P265/P266: what GRUB's menus read besides the boot files: a stick's tc_case in its grubenv ("disk" on the PC's
+    own disk), a desktop's menu-extra.cfg on TC_DATA. Written when they differ; GRUB menus from before ignore them."""
+    if not my_slot():
+        return 0
+    if desktop():
+        blob = grub_extra(other_systems())
+        with mounted('TC_DATA') as data:
+            path = os.path.join(data, MENU_EXTRA)
+            if read_or_empty(path) != blob:
+                safe_write(path, blob)
+        return 0
+    case = boot_case()
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        if (state.get(CASE_KEY) or 'stick') != case:
+            if case == 'stick':
+                state.pop(CASE_KEY, None)
+            else:
+                state[CASE_KEY] = case
+            write_state(state_path(folder), state)
+            print('start menu: written for ' + ("the PC's own disk (thin client only)" if case == 'disk' else 'a stick'))
+    return 0
+
+
 def sd_wanted(state, kind, data_uuid=''):
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
@@ -2016,12 +2129,15 @@ def sd_wanted(state, kind, data_uuid=''):
             name = slot_name
     fallback = state.get('sdboot') == 'trial'
     if kind == 'stick':
-        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback)
+        case = boot_case()
+        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=case,
+                                         installed_here=case == 'stick' and installed_here())
         if fallback:   # the first start through systemd-boot is a trial too
             good_id = f'tc-z1-good-{good}'
             entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
         return slots, entries, {}
-    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions)
+    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions,
+                                       [(system['name'], system['key']) for system in other_systems()])
     if fallback:
         good_id = f'tc-z1-good-{good}'
         entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])

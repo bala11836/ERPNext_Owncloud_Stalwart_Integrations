@@ -15,6 +15,8 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
   "$root/usr/local/sbin/thinclient-erase-install" "$root/usr/local/sbin/thinclient-reset"
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
+# P266: "Remove Windows from this PC"; P265: the uninstaller an office desktop uses from its own start menu.
+chmod 755 "$root/usr/local/sbin/thinclient-remove-system" "$root/usr/local/share/thinclient/linux/uninstall-thinclient.sh"
 # P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
 chmod 755 "$root/etc/initramfs-tools/hooks/thinclient-verify" "$root/usr/local/lib/thinclient/tc-verify-slot"
 if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then

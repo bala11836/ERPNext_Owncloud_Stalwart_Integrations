@@ -11,9 +11,9 @@ thin client that starts from its own disk, so it needs no stick plugged in for g
 it with the stick's own layout. It erases **everything** on that disk (Windows, programs, files): a person decides that
 the PC's old system and files are no longer needed, and backs them up first. No code can decide that, so this SOP exists.
 
-Use "Install on this PC" instead when the PC's own system must stay (it adds the thin client beside Windows or Linux,
+Use "Install on this PC (keep Windows)" instead when the PC's own system must stay (it adds the thin client beside Windows or Linux,
 never erases). Use this procedure when the PC is to be a thin client only, and always for an old BIOS PC with an MBR
-disk, which "Install on this PC" does not touch.
+disk, which "Install on this PC (keep Windows)" does not touch.
 
 ## Who
 

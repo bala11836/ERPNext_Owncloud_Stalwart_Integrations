@@ -10289,3 +10289,77 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`sd_in_use`, `sd_sync`); tests
   `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
   value"). AI-assisted by Claude Code.
+
+### Thin client: an update started in the first 90 seconds is no longer dropped — P259 (owner, 15 December 2026)
+
+- **Why:** the virtual-PC test of the 20261215 update: an update started by hand before the good mark (90 seconds after
+  a start) wrote the spare slot and made it the next start's trial; the good mark then cleared that trial, and the PC
+  never tried that version again ("already on it"). The owner: "record this exception and remember to include this in
+  next update".
+- **Decision (built here):** the good mark leaves the other slot's trial alone while it has not been started (GRUB: its
+  tries are still 2; systemd-boot: its line is still `+2-0`). A trial that was started and came back to this slot, or
+  one that cannot be told, is cleared as before. A version whose trial was cleared before it ever started (the vault
+  could not be sealed for it, "update held") is marked `untried` in the boot state and tried again at the next update
+  check, without fetching it again when the slot still holds it whole; a version whose trial failed is never retried.
+- **Alternatives set aside:** making the update wait until the good mark is done (a hand-started update would then
+  silently do nothing for up to 90 seconds).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`good`, `trial_pending`, `update`,
+  `UNTRIED`); tests `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Thin client: the start menu by how the PC started — P265 (owner, 15 December 2026)
+
+- **Why:** an old PC installed on its own disk with "Erase this PC and install" showed the stick's menu: install,
+  erase, remove and "This PC's own system" make no sense there, and Remove could leave a PC that starts nothing.
+- **Decision (agreed table, owner: "ok, agreed. add it to next update"):** a stick: Thin Client · Install on this PC
+  (keep Windows) · Erase this PC and install the thin client only · Remove the thin client from this PC (only if it is
+  installed on this PC) · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one).
+  The PC's disk next to Windows or Linux: Thin Client · the other systems · Make a new stick · Reset this thin client ·
+  Remove the thin client from this PC · Remove Windows from this PC (P266's table, the more detailed of the two). The
+  PC's disk, thin client only: Thin Client · Make a new stick · Reset this thin client. The running system writes the
+  menu for its case at every good start, so an update moves an erase-installed disk to the third menu (`tc_case=disk`
+  in its grubenv; systemd-boot's lines per case). "Only if it is installed on this PC" on a stick: systemd-boot cannot
+  look at other disks, so the stick notes it from the firmware entries of the PC it last ran on (an entry starting
+  `\EFI\thinclient\shimx64.efi` on the PC's own disk); GRUB searches for that file itself. "This PC's own system" stays
+  GRUB's (old BIOS PCs), shown when the second disk has a partition table. Install, erase and remove refuse the disk
+  the PC started from, whatever the menu shows; an office desktop's own "Remove the thin client from this PC" is the
+  one exception and needs another system on the PC (it uses the uninstaller now carried in the image).
+- **Alternatives set aside:** one menu for every case with refusals on the screens (the confusion the owner reported).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `rootfs/usr/local/sbin/thinclient-stick`
+  (`boot_case`, `installed_here`, `grub_menu_files`, `sd_wanted`), `templates/stick-grub.cfg`,
+  `templates/desktop-grub.cfg`, `rootfs/usr/local/sbin/thinclient-install` (`do_remove_self`), `thinclient.py`
+  (`SELF_UNINSTALL`), `customize.sh`; tests `tests/test_thinclient_start_menu.py`; guide `docs/guides/thin-clients.md`
+  §11. AI-assisted by Claude Code.
+
+### Thin client next to Windows: a quiet menu named "Thin Client", and "Remove Windows from this PC" — P266 (owner, 15 December 2026)
+
+- **Why:** an all-in-one next to Windows showed its menu at every start (an older installer's 1-second wait), with
+  "<brand> (new version)" and "<brand>"; the owner wants only the new version, generic names, Reset and Remove in the
+  menu, and a way to remove the host system.
+- **Decision (agreed tables, owner: "agreed. add it to next update"; "keep 'Thin Client'"):** no menu unless a key is
+  held; every thin-client line is called "Thin Client" ("(new version)", "(new boot files)", "(GRUB)" and the brand
+  gone); after an update the new version starts with no menu, the previous one is the automatic way back and its line
+  goes once the new one is marked good; a failed start falls back silently. The Shift menu: Thin Client · Windows ·
+  Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC, with one
+  line per other system found (named Windows, Linux, the Windows version when there are two, "the other system on this
+  PC" when it cannot be told). "Remove Windows from this PC": two warnings, ERASE typed twice, "This cannot be undone."
+  on both, the agreed texts word for word; only that system's partitions (signatures wiped, entries deleted, space
+  left unused), and with the last Windows its reserved and recovery partitions, `\EFI\Microsoft` and its firmware
+  entries; then the thin-client-only menu. systemd-boot has no hidden lines: during the one start of a trial its Shift
+  menu lists both "Thin Client" lines with their versions (GRUB shows one).
+- **Alternatives set aside:** a "remove all" line (owner: no); keeping folder names ("ubuntu") as line names (the owner
+  asked for "Windows" or "Linux"); deleting a Windows data partition (D:) with it (not asked; kept).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcothers.py` (new), `rootfs/usr/local/sbin/thinclient-remove-system`
+  (new), `tcsdboot.py`, `thinclient-stick`, `thinclient-install`, `templates/desktop-grub.cfg`; tests
+  `tests/test_thinclient_start_menu.py`; SOP `docs/sop/thin-client-remove-other-system.md`; guide
+  `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Thin client: the vmd driver for disks behind Intel VMD — P270 (owner, 15 December 2026)
+
+- **Why:** a PC with an "Intel(R) Chipset SATA/PCIe RST Premium Controller" showed no disk in the installers ("No disk
+  here can take the thin client"): disks behind Intel VMD need the `vmd` driver, which the image did not load.
+- **Decision (owner: "add vmd driver to next update"):** `vmd` in the start-up image's module list and in
+  `/etc/modules-load.d/thinclient-disks.conf`; a profile can no longer drop `kernel/drivers/pci/controller`. Older RST
+  "remapping" (2017 to 2020) has no Linux driver: those PCs still need AHCI in the BIOS (a clearer message is proposed
+  separately).
+- **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
+  `tests/test_thinclient_stick.py`. AI-assisted by Claude Code.

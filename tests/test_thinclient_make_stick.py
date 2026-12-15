@@ -402,8 +402,9 @@ if __name__ == '__main__':
 
 class WhatComesNext(unittest.TestCase):
     """The screens say what the new stick or disk shows at its first start (single update, 13 December 2026): nothing
-    of this machine's enrolment is written, so a Universal Client shows its enrolment page first, then its approval
-    code; an image built for one company shows its approval code."""
+    of this machine's enrolment is written, so a Universal Client asks for the company's server address first (P235
+    follow-up: no enrolment code), then shows its approval code; an image built for one company shows its approval
+    code."""
 
     def test_the_text_follows_the_kind_of_image(self):
         mod = load('boot=live tc_mode=makestick systemd.unit=thinclient-install.target\n')
@@ -419,8 +420,10 @@ class WhatComesNext(unittest.TestCase):
         build.write_text('not json', encoding='utf-8')
         self.assertFalse(mod.universal(str(build)))
         text = mod.first_start_text('the PC', True)
-        self.assertIn('the enrolment page', text)
-        self.assertLess(text.index('enrolment page'), text.index('approval code'))
+        # P235 follow-up (15 December 2026, one code): the first-start page asks for the server address only
+        self.assertIn("asks only for the company's server address", text)
+        self.assertNotIn('enrolment code', text)
+        self.assertLess(text.index('server address'), text.index('approval code'))
         self.assertEqual(mod.first_start_text('it', False), 'At its first start it shows its own approval code.')
 
     def test_the_erase_and_make_stick_screens_use_it(self):

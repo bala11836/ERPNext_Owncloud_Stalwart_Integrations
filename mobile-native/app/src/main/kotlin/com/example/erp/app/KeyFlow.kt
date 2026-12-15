@@ -22,7 +22,8 @@ import java.net.CookiePolicy
  * [sendSignature]). Its own cookie jar, in memory only, gone with this object; every request through the app's one
  * connection ([HttpTransport.hop]), https only, no redirect followed by the connection: each step is decided by
  * core `AuthFlow` and taken here. The key itself is made and used by the caller ([AppKey], with the fingerprint)
- * between the steps. Every function blocks: off the main thread. Nothing is logged.
+ * between the steps. Every function blocks: off the main thread. Nothing is logged but an unreadable registration's field
+ * name and shape (FL2).
  *
  * @param erpBase the ERP's https address (scheme and host) and [signInBase] the sign-in service's: the only two places it goes.
  * @param returnAddress the sign-in's App Link return: a redirect there ends the walk and is handed back, never opened.
@@ -113,7 +114,7 @@ class KeyFlow(
             is Stage.Register -> {
                 if (!enrolment) return Step.Stop(AuthFlow.UNKNOWN_STEP)
                 // The relying party must be this build's sign-in host, the origin exactly its https address (K1-K3).
-                CreateRequest.own(scope, stage.rpId, origin, stage.challenge, stage.userHandle, stage.algorithms, stage.excluded)
+                CreateRequest.own(scope, stage.rpId, origin, stage.challenge, stage.userHandle, stage.algorithms, stage.excluded, stage.challengeText)
                     ?.let { Step.MakeKey(it, stage.userName) } ?: Step.Stop(WRONG_SERVICE)
             }
             Stage.Prompt -> {
@@ -131,7 +132,11 @@ class KeyFlow(
             }
             is Stage.Denied -> Step.Stop(if (stage.refusal == FlowRefusal.OTHER) "${stage.refusal.sentence} ${stage.text}".trim() else stage.refusal.sentence, stage.refusal)
             is Stage.Rejected -> Step.Stop("The login service did not accept this: ${stage.text}", again = true)
-            is Stage.Unreadable -> Step.Stop(AuthFlow.UNKNOWN_STEP)
+            is Stage.Unreadable -> {
+                // FL2: one line naming the field and its shape only (core builds it; never a value, id, challenge or token).
+                stage.why?.let { android.util.Log.w("KeyFlow", it) }
+                Step.Stop(AuthFlow.UNKNOWN_STEP)
+            }
         }
     }
 

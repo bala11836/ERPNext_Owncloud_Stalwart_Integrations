@@ -1293,12 +1293,14 @@ The rules of HR's work for others hold on every call:
   Log line names (`hr-phone: request made <name>`, kept if someone rewrites `owner`), anyone who wrote any row of its
   Version log (whatever field) or saved it last (`modified_by`, when not its owner), under any account, is refused
   `raised_by_you` at the phone's decide and at every submit; so is a submit that itself changes any field (a change and
-  a submit in one call). The person a Compensatory Leave Request or Attendance Request is for never submits it
-  (`own_record`, any account). On a waiting draft (`hr_requests.owner_only_edits`, validate: `not_allowed`, "Only the
+  a submit in one call), in its own words: "You made this request, ..." for the maker, "You changed this request, so
+  another HR person decides it." for one who only changed it. The person a request is for never submits it
+  (`own_record`, any account; a Shift Assignment made on the phone too, on the Desk as on the phone). On a waiting draft (`hr_requests.owner_only_edits`, validate: `not_allowed`, "Only the
   person who made this request changes what it asks for."): nobody rewrites `owner`, and only its owner changes what it
-  asks for: employee, dates, half day, kind of leave, on duty or work from home, explanation, `include_holidays`; a
-  shift's type, dates, status, `overtime_type`, `shift_location` (the `shift` Frappe HR fills in on an Attendance
-  Request itself is left out of this comparison). Shift Assignments only when made on the phone. Installs, migrations,
+  asks for: employee, `company`, dates, half day, kind of leave, on duty or work from home, explanation,
+  `include_holidays`, the `shift`; a shift's type, dates, status, `overtime_type`, `shift_location`,
+  `shift_schedule_assignment`. The `shift` of an Attendance Request counts as changed only when it was already set:
+  Frappe HR's `validate_shifts` fills an empty one itself, which passes. Shift Assignments only when made on the phone. Installs, migrations,
   patches and the Administrator excepted;
 - **the rules of making one hold at every submit** (`hr_requests.submit_rules`, before submit: the Desk, the bulk
   Submit, a workflow, an import, the phone's decide): an Attendance Request is never a field worker's

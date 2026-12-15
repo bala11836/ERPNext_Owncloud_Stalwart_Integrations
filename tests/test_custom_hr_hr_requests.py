@@ -708,6 +708,56 @@ class Calls(unittest.TestCase):
         both['get_doc_before_save'] = lambda: self.site.get_doc(ATT, att)
         self.assertEqual(self.refused(self.r.maker_never_submits, both), 'raised_by_you')
 
+    def saved_as(self, doctype, name, user, before_changes=None, **change):
+        """[name] as [user] saves or submits it with [change], against the stored copy (with [before_changes])."""
+        if before_changes:
+            self.site.docs[(doctype, name)].update(before_changes)
+        doc = self.site.get_doc(doctype, name)
+        doc.update(change)
+        doc['get_doc_before_save'] = lambda: self.site.get_doc(doctype, name)
+        self.as_user(user)
+        return doc
+
+    def test_a_set_shift_changed_by_a_non_owner_is_refused_an_empty_one_filled_by_frappe_passes(self):
+        name = self.made(ATT)['name']
+        # Saving: a non-owner changing an already-set shift.
+        self.assertEqual(self.refused(self.r.owner_only_edits, self.saved_as(ATT, name, 'hr2@x', {'shift': 'Night'}, shift='Day')),
+                         'not_allowed')
+        # Submitting: the same change carried by the submit.
+        self.assertEqual(self.refused(self.r.maker_never_submits, self.saved_as(ATT, name, 'hr2@x', None, shift='Day', docstatus=1)),
+                         'raised_by_you')
+        # HRMS's validate_shifts filling an empty shift passes, at a save and at a submit.
+        self.site.docs[(ATT, name)]['shift'] = None
+        self.r.owner_only_edits(self.saved_as(ATT, name, 'hr2@x', None, shift='Day'))
+        self.r.maker_never_submits(self.saved_as(ATT, name, 'hr2@x', None, shift='Day', docstatus=1))
+
+    def test_overtime_type_and_shift_location_changed_by_a_non_owner_are_refused(self):
+        name = self.made(SHIFT)['name']
+        for change in ({'overtime_type': 'Double'}, {'shift_location': 'Site 2'}, {'company': 'Other Co'},
+                       {'shift_schedule_assignment': 'SSA-1'}):
+            self.assertEqual(self.refused(self.r.owner_only_edits, self.saved_as(SHIFT, name, 'hr2@x', None, **change)),
+                             'not_allowed', change)
+        self.r.owner_only_edits(self.saved_as(SHIFT, name, 'hr@x', None, overtime_type='Double'))  # its owner
+
+    def test_a_phone_made_shift_is_never_submitted_on_the_desk_by_the_person_it_is_for(self):
+        name = self.made(SHIFT, None, 'EMP-HR2')['name']  # hr@x asked for a shift for hr2@x
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.maker_never_submits, self.site.get_doc(SHIFT, name)), 'own_record')
+        self.as_user('hr3@x')
+        self.r.maker_never_submits(self.site.get_doc(SHIFT, name))
+
+    def test_one_who_only_changed_it_is_told_so(self):
+        name = self.made(COMP)['name']
+        self.version(COMP, name, 'hr2@x', 'description')
+        self.as_user('hr2@x')
+        with self.assertRaises(Refused) as editor:
+            self.r.maker_never_submits(self.site.get_doc(COMP, name))
+        self.assertIn('You changed this request', str(editor.exception))
+        self.as_user('hr@x')
+        with self.assertRaises(Refused) as maker:
+            self.r.maker_never_submits(self.site.get_doc(COMP, name))
+        self.assertIn('You made this request', str(maker.exception))
+
     def test_approving_a_desk_made_draft_follows_the_rules_of_making_one(self):
         def draft(name, doctype=ATT, **values):
             self.site.put(doctype=doctype, name=name, employee='EMP-1', owner='worker@x', **values)

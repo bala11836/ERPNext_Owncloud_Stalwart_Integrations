@@ -287,12 +287,14 @@ def is_maker(doc, user):
 
 # What decides a request (and so its pay): changed on a waiting draft only by its owner (`owner_only_edits`; `owner`
 # itself never changes on a draft). `shift`: HRMS's own `validate_shifts` fills it in on an Attendance Request, so
-# it is left out of that comparison (FILLED_BY_FRAPPE) but still counts in `editors` like every field.
-DECIDING = {COMP_OFF: ('employee', 'work_from_date', 'work_end_date', 'half_day', 'half_day_date', 'leave_type',
-                       'reason'),
-            ATTENDANCE_REQUEST: ('employee', 'from_date', 'to_date', 'half_day', 'half_day_date', 'reason',
+# it counts as changed only when its stored value was set and differs (FILLED_BY_FRAPPE, `_differs`), so HRMS filling an
+# empty one passes and anyone changing a set one is caught.
+DECIDING = {COMP_OFF: ('employee', 'company', 'work_from_date', 'work_end_date', 'half_day', 'half_day_date',
+                       'leave_type', 'reason'),
+            ATTENDANCE_REQUEST: ('employee', 'company', 'from_date', 'to_date', 'half_day', 'half_day_date', 'reason',
                                  'explanation', 'include_holidays', 'shift'),
-            SHIFT: ('employee', 'shift_type', 'start_date', 'end_date', 'status', 'overtime_type', 'shift_location')}
+            SHIFT: ('employee', 'company', 'shift_type', 'start_date', 'end_date', 'status', 'overtime_type',
+                    'shift_location', 'shift_schedule_assignment')}
 FILLED_BY_FRAPPE = ('shift',)
 
 
@@ -311,9 +313,14 @@ def editors(doc):
 
 
 def shaped_by(doc, user):
-    """The maker in the wide sense (Opus review of Q6): its owner, or anyone who changed what decides it, under any
-    account. Never approves, rejects or submits it."""
-    return is_maker(doc, user) or any(same_person(user, other) for other in editors(doc))
+    """The maker in the wide sense (Opus review of Q6): its owner or the maker our log names, or anyone who changed it,
+    under any account. Never approves, rejects or submits it. The refusal in its own words (RAISED_BY_YOU for the
+    maker, CHANGED_BY_YOU for one who only changed it), or None."""
+    if is_maker(doc, user):
+        return RAISED_BY_YOU
+    if any(same_person(user, other) for other in editors(doc)):
+        return CHANGED_BY_YOU
+    return None
 
 
 # The Comment each closing leaves on the document (read as far as the document is: see the module's notes); `outcome`
@@ -324,6 +331,7 @@ HR_MANAGER = 'HR Manager'
 NOT_YOURS = Invalid('Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it '
                     'instead.', 'not_allowed')
 RAISED_BY_YOU = Invalid('You made this request, so another HR person decides it.', 'raised_by_you')
+CHANGED_BY_YOU = Invalid('You changed this request, so another HR person decides it.', 'raised_by_you')
 PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip covers them), so they are not changed '
                        'here. Ask the owner.', 'payroll_done')
 
@@ -474,8 +482,9 @@ def decide(doctype, name, decision, modified, reason):
     if doc.get('docstatus') != 0:
         stop(Invalid('This request was decided meanwhile.', 'not_pending'))
     not_own(doc.get('employee'), user)
-    if shaped_by(doc, user):
-        stop(RAISED_BY_YOU, frappe.PermissionError)
+    refusal = shaped_by(doc, user)
+    if refusal:
+        stop(refusal, frappe.PermissionError)
     unchanged(modified, doc.get('modified'))
     if decision == 'approve':
         first, last = span(doctype, doc)
@@ -574,7 +583,10 @@ def _before(doc):
 
 
 def _differs(before, doc, keys):
-    return any(str(before.get(key) or '') != str(doc.get(key) or '') for key in keys)
+    """Whether a field of [keys] changed; one Frappe HR fills in itself (FILLED_BY_FRAPPE) only when its stored value
+    was set (HRMS fills an empty one, never a set one)."""
+    return any(str(before.get(key) or '') != str(doc.get(key) or '')
+               and (key not in FILLED_BY_FRAPPE or str(before.get(key) or '')) for key in keys)
 
 
 def owner_only_edits(doc, method=None):
@@ -590,8 +602,7 @@ def owner_only_edits(doc, method=None):
         return
     if str(before.get('owner') or '') != str(doc.get('owner') or ''):
         stop(OWNER_ONLY, frappe.PermissionError)
-    keys = [key for key in DECIDING[doc.doctype] if key not in FILLED_BY_FRAPPE]
-    if frappe.session.user != doc.get('owner') and _differs(before, doc, keys):
+    if frappe.session.user != doc.get('owner') and _differs(before, doc, DECIDING[doc.doctype]):
         stop(OWNER_ONLY, frappe.PermissionError)
 
 
@@ -620,25 +631,24 @@ def maker_never_submits(doc, method=None):
     an import that submits): a Compensatory Leave Request or an Attendance Request is never submitted by the one who
     made it or changed what it asks for, under any account (`raised_by_you`; the MD's rule that the app and the web work
     the same, Q11), nor by the person it is for (`own_record`, `same_human`). A Shift
-    Assignment only when it was made here (its Activity Log line): the Desk's own and the Shift Assignment Tool's
+    Assignment the same, only when it was made here (its Activity Log line): the Desk's own and the Shift Assignment Tool's
     follow Frappe (the owner's choice to tighten). Setup work and the Administrator are not people deciding."""
     if _setup_work() or not doc.get('name'):
         return
     # Opus recheck of Q6, 3: a change made in the submit itself (one Desk call) makes the submitter its maker.
     before = _before(doc)
     if before and before.get('docstatus') == 0 and _changed_in_submit(before, doc):
-        stop(RAISED_BY_YOU, frappe.PermissionError)
-    if doc.doctype in MAKER_CHECKED:
-        from erpnext_drive_integrations.custom_hr import work_from_home
-        if work_from_home.same_human(frappe.session.user, doc.get('employee')):
-            stop(OWN_REQUEST, frappe.PermissionError)
-        if shaped_by(doc, frappe.session.user):
-            stop(RAISED_BY_YOU, frappe.PermissionError)
-        return
-    if made_by(doc):
+        stop(CHANGED_BY_YOU, frappe.PermissionError)
+    if doc.doctype not in MAKER_CHECKED:
+        if not made_by(doc):
+            return  # a Desk shift or the Shift Assignment Tool's: Frappe's own ways
         owner_only_edits(doc)
-        if shaped_by(doc, frappe.session.user):
-            stop(RAISED_BY_YOU, frappe.PermissionError)
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    if work_from_home.same_human(frappe.session.user, doc.get('employee')):
+        stop(OWN_REQUEST, frappe.PermissionError)
+    refusal = shaped_by(doc, frappe.session.user)
+    if refusal:
+        stop(refusal, frappe.PermissionError)
 
 
 SUBMIT_SETS = {'docstatus', 'modified', 'modified_by', 'creation', 'idx', '_user_tags', '_comments', '_assign',
@@ -646,11 +656,13 @@ SUBMIT_SETS = {'docstatus', 'modified', 'modified_by', 'creation', 'idx', '_user
 
 
 def _changed_in_submit(before, doc):
-    """Whether this submit carries a change of a field (anything but what Frappe itself sets at a submit, and what
-    Frappe HR fills in itself)."""
+    """Whether this submit carries a change of a field (anything but what Frappe itself sets at a submit; a field
+    Frappe HR fills in itself only when its stored value was set: `_differs`)."""
+    # Child tables are not compared: these three doctypes have none of their own. A custom child table added to one
+    # later would need its rows compared here too.
     old, new = _values(before), _values(doc)
     names = {key for key in set(old) | set(new)
-             if not key.startswith('__') and key not in SUBMIT_SETS and key not in FILLED_BY_FRAPPE
+             if not key.startswith('__') and key not in SUBMIT_SETS
              and not isinstance(new.get(key, old.get(key)), (list, dict)) and not callable(new.get(key, old.get(key)))}
     return _differs(old, new, names)
 

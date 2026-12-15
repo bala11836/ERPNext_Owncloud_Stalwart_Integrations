@@ -10362,4 +10362,4 @@ check themselves in keep their existing workflows.
   "remapping" (2017 to 2020) has no Linux driver: those PCs still need AHCI in the BIOS (a clearer message is proposed
   separately).
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
-  `tests/test_thinclient_stick.py`. AI-assisted by Claude Code.
+  `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.

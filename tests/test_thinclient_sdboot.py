@@ -67,7 +67,7 @@ def started(folder, name):
 class Menu(unittest.TestCase):
     def test_a_stick_starts_its_good_slot_with_the_install_lines_never_the_default(self):
         entries = SD.stick_entries({'slot': 'B'}, {'B': 'boot=live quiet'}, 'Unformat', {'B': 'v2'})
-        self.assertEqual(sorted(entries), ['tc-m0-makestick', 'tc-m1-remove', 'tc-m2-install', 'tc-m3-erase', 'tc-z1-good-B'])
+        self.assertEqual(sorted(entries), ['tc-l0-reset', 'tc-m0-makestick', 'tc-m1-remove', 'tc-m2-install', 'tc-m3-erase', 'tc-z1-good-B'])
         tries, text = entries['tc-z1-good-B']
         self.assertEqual(tries, 0)
         self.assertIn('linux /EFI/thinclient/slots/B/vmlinuz', text)
@@ -182,7 +182,7 @@ class Counting(unittest.TestCase):
         (self.folder / 'auto-other.conf').write_text('title someone else\n', encoding='utf-8')
         self.write(SD.stick_entries({'slot': 'B'}, {}, 'Unformat'))
         names = sorted(os.listdir(self.folder))
-        self.assertEqual(names, ['auto-other.conf', 'tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-B.conf'])
+        self.assertEqual(names, ['auto-other.conf', 'tc-l0-reset.conf', 'tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-B.conf'])
         self.assertEqual(SD.bless(str(self.folder), 'tc-z1-good-B'), None, 'nothing counted left')
 
     def test_the_build_writes_a_new_sticks_menu(self):
@@ -191,7 +191,7 @@ class Counting(unittest.TestCase):
         out = self.folder / 'efi'
         self.assertEqual(SD.main(['tcsdboot.py', 'stick', str(out), 'v9', 'Unformat', str(line)]), 0)
         self.assertEqual(sorted(os.listdir(out / 'loader/entries')),
-                         ['tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-A.conf'])
+                         ['tc-l0-reset.conf', 'tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-A.conf'])
         self.assertIn('timeout 0', (out / 'loader/loader.conf').read_text(encoding='utf-8'))
         self.assertEqual(SD.main(['tcsdboot.py', 'desktop', str(out / 'd0'), 'v9', 'Unformat', str(line)]), 0)
         self.assertIn('\ntimeout 0\n', (out / 'd0/loader/loader.conf').read_text(encoding='utf-8'), 'P249: hidden')
@@ -260,7 +260,7 @@ class StickMove(unittest.TestCase):
         self.assertEqual((self.efi / 'EFI/thinclient/grub/grubx64.efi').read_bytes(), GRUB, 'GRUB kept as the way back')
         self.assertEqual(self.env().get('sdboot'), 'trial')
         self.assertEqual(sorted(os.listdir(self.entries)),
-                         ['tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z0-grub.conf', 'tc-z1-good-A+2-0.conf'])
+                         ['tc-l0-reset.conf', 'tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z0-grub.conf', 'tc-z1-good-A+2-0.conf'])
         self.assertIn('efi /EFI/thinclient/grub/grubx64.efi', (self.entries / 'tc-z0-grub.conf').read_text())
         self.assertEqual((self.efi / 'EFI/thinclient/slots/A/vmlinuz').read_bytes(), b'kernel TC_A')
         self.assertIn('default tc-z*', (self.efi / 'loader/loader.conf').read_text())
@@ -282,7 +282,7 @@ class StickMove(unittest.TestCase):
         self.assertEqual(self.env().get('sdboot'), 'on')
         self.assertFalse((self.efi / 'EFI/thinclient/grub/grubx64.efi').exists(), 'GRUB\'s copy goes')
         self.assertEqual(sorted(os.listdir(self.entries)),
-                         ['tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-A.conf'])
+                         ['tc-l0-reset.conf', 'tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-A.conf'])
 
     def test_a_start_through_grub_puts_grub_back_and_it_stays(self):
         self.moved()
@@ -329,7 +329,7 @@ class StickMove(unittest.TestCase):
         self.cmdline('current', 'sdboot')
         self.mod.good()   # the good slot started: the trial is over, its line and its files go
         self.assertEqual(sorted(os.listdir(self.entries)),
-                         ['tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-A.conf'])
+                         ['tc-l0-reset.conf', 'tc-m0-makestick.conf', 'tc-m1-remove.conf', 'tc-m2-install.conf', 'tc-m3-erase.conf', 'tc-z1-good-A.conf'])
         self.assertFalse((self.efi / 'EFI/thinclient/slots/B').exists())
 
     def test_a_boot_file_trial_whose_line_ran_out_is_over(self):
@@ -346,6 +346,35 @@ class StickMove(unittest.TestCase):
         self.mod.good()
         self.assertFalse(self.env().get('boot_trial'), 'those boot files failed here')
         self.assertFalse((self.efi / 'EFI/thinclient/boot/current/version').read_text().startswith('v3'))
+
+    def test_a_pc_started_by_systemd_boot_with_no_sdboot_value_still_gets_its_trial_line(self):
+        # 15 December 2026, the test VM: a boot state with no sdboot value on a PC systemd-boot started; the update's
+        # trial went into grubenv only and the PC kept starting the version before.
+        self.moved()
+        started(self.entries, picked(self.entries))
+        self.cmdline('current', 'sdboot')
+        self.mod.good()
+        state = self.env()
+        state.update(sdboot='', trial='B', tries='2', version_b='v3')
+        self.mod.write_state(str(self.state), state)
+        (self.parts['TC_B'] / 'version').write_text('v3\n', encoding='utf-8')
+        self.assertEqual(self.mod.sd_sync(), 0)
+        self.assertEqual(self.env().get('sdboot'), 'on', 'noted, so the next calls need no guess')
+        self.assertEqual(picked(self.entries), 'tc-z2-trial-B+2-0.conf')
+
+    def test_failed_or_unsupported_is_never_overridden_by_the_command_line(self):
+        self.moved()
+        started(self.entries, picked(self.entries))
+        self.cmdline('current', 'sdboot')
+        self.mod.good()
+        before = sorted(os.listdir(self.entries))
+        for value in ('failed', 'unsupported'):
+            state = self.env()
+            state.update(sdboot=value, trial='B', tries='2', version_b='v3')
+            self.mod.write_state(str(self.state), state)
+            self.assertEqual(self.mod.sd_sync(), 0)
+            self.assertEqual(self.env().get('sdboot'), value)
+            self.assertEqual(sorted(os.listdir(self.entries)), before, 'no trial line written')
 
     def test_nothing_is_written_on_a_stick_that_does_not_use_systemd_boot(self):
         self.cmdline('current', 'grub-efi')

@@ -44,8 +44,9 @@ rm -rf "$dest"; mkdir -p "$dest/efi" "$dest/live"
 cp "$shim" "$dest/efi/shimx64.efi"; cp "$mm" "$dest/efi/mmx64.efi"; cp "$sdboot" "$dest/efi/grubx64.efi"
 # The menu names its own slot folder (live-media-path=/live or /live-b), so the stick's folder is taken out here.
 cmdline=$(sed -e 's/ *live-media-path=[^ ]*//g' "$src/stick-cmdline.txt")
-# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
-boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+# The boot menu's name: always "Thin Client" (owner, 15 December 2026), whatever the build's boot-name.txt says
+# (P206 named it by the profile's brand_name until then).
+boot_name='Thin Client'
 printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
 sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" -e "s|@NAME@|$boot_name|" "$here/templates/desktop-grub.cfg" \
   > "$dest/efi/grub.cfg"

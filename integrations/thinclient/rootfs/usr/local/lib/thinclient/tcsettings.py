@@ -130,6 +130,14 @@ DEFAULTS = {
         'screen_off_minutes': 10,
         'poweroff_minutes': 60,
     },
+    # P258 (owner, 15 December 2026: "when a delta is installed, can we give a small popup asking them to reboot to get
+    # new updates?"). Once an update is written into the spare slot, the kiosk shows "An update is ready. Restart to
+    # finish it." with "Restart now" and "Later"; Later hides it for remind_hours. Read by thinclient-profile-ctl at every
+    # "Later" (nothing restarts). Left out of the signed file at its default, so images built before P258 still take the
+    # file.
+    'update': {
+        'remind_hours': 4,
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
@@ -142,11 +150,13 @@ LIMITS = {
     'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
+    'update.remind_hours': (1, 24),
 }
-GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power')
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
+UPDATE_NOTICE_FILE = '/etc/thinclient/update-notice.json'   # P258: what thinclient-profile-ctl reads at "Later"
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -179,6 +189,9 @@ WEB_EXTENSION_ID = 'lhoaaknafkhmaobgejemdbnnmagkahfd'
 WEB_EXTENSION_DIR = '/usr/share/thinclient/web-extension'
 WEB_PAGES_DIR = '/usr/share/thinclient/web'
 WEB_TILES = 'file://' + WEB_PAGES_DIR + '/tiles.html'
+# P257 (owner, 15 December 2026): the Web app's tab strip, the Web browser's first window (an extension page: one tab per
+# open site, and the sites' tiles below them while no site is in front).
+WEB_STRIP = 'chrome-extension://' + WEB_EXTENSION_ID + '/tabs.html'
 WEB_ETC = '/etc/thinclient-web'
 WEB_HOME = '/home/tcweb'
 WEB_DOWNLOADS = WEB_HOME + '/Files'          # the handover folder, as the Web browser sees it
@@ -402,6 +415,7 @@ def check(raw, ignored=None):
     errors.extend(touchpad_errors(s))
     for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
         _int(errors, 'power.' + key, s['power'][key])
+    _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -601,9 +615,10 @@ def chromium_policy(s, wifi=False, consent=True):
         'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
-        # P235: the enrolment page reads the QR code from a USB camera without asking; no other page gets the camera
-        # without the person's yes (the Desk's own camera use, if any, still asks).
-        'VideoCaptureAllowedUrls': [ENROL_PAGE],
+        # No page gets the camera without the person's yes (the Desk's own camera use, if any, still asks). P235's
+        # enrolment page had it for the QR code; the first-start page asks for the server address only since the one
+        # code (P235 follow-up, owner, 15 December 2026), so it has no camera either.
+        'VideoCaptureAllowedUrls': [],
         'DownloadDirectory': '${home}/Downloads',
         'PromptForDownloadLocation': False,
     }
@@ -638,8 +653,8 @@ def web_hosts(s):
 
 
 def web_flags(s):
-    """The Web browser's flags (P219). --app gives one window with no address bar and no tabs; the policy folder is
-    its own (the sandbox shows WEB_ETC/policy in place of the kiosk's); the profile is in memory and wiped."""
+    """The Web browser's flags (P219). --app gives windows with no address bar and no tabs of Chromium's own (P257:
+    one window per open site, and our tab strip above them, all placed by tcwindow); the policy folder is its own (the sandbox shows WEB_ETC/policy in place of the kiosk's); the profile is in memory and wiped."""
     return ['--class=thinclient-web', '--ozone-platform=wayland', '--no-first-run', '--no-default-browser-check',
             '--noerrdialogs', '--disable-session-crashed-bubble', '--password-store=basic',
             '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch',
@@ -655,7 +670,8 @@ def web_policy(s):
     return {
         # Since Chromium 147 "*" no longer covers chrome:// pages; they are listed on their own.
         'URLBlocklist': ['*', 'chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*', 'file://*'],
-        'URLAllowlist': allow + ['file://' + WEB_PAGES_DIR, 'about:blank'],
+        # P257: the tab strip is our extension's own page; with "*" refused it must be allowed by name.
+        'URLAllowlist': allow + ['file://' + WEB_PAGES_DIR, 'about:blank', 'chrome-extension://' + WEB_EXTENSION_ID],
         'LocalNetworkAccessBlockedForUrls': ['*'],
         'LocalNetworkBlockedForUrls': ['*'],
         'LoopbackNetworkBlockedForUrls': ['*'],
@@ -803,8 +819,11 @@ def files(s, build=None):
         WEB_PAGES_DIR.lstrip('/') + '/config.js': ('window.TCWEB = ' + json.dumps(
             {'sites': [{k: site[k] for k in ('id', 'name', 'url', 'icon')} for site in s['web']['sites']]}) + ';\n',
             'web'),
+        # P257: the sites themselves too, for the tab strip (names, icons, which site an address belongs to)
         WEB_EXTENSION_DIR.lstrip('/') + '/sites.json': (json.dumps(
-            {'hosts': web_hosts(s), 'tiles': WEB_TILES}) + '\n', 'web'),
+            {'hosts': web_hosts(s), 'tiles': WEB_TILES, 'strip': WEB_STRIP,
+             'sites': [{k: site[k] for k in ('id', 'name', 'url', 'hosts', 'icon')} for site in s['web']['sites']]})
+            + '\n', 'web'),
         # P236: the personal profile reads these at its next start (a running one keeps its settings).
         'etc/thinclient-personal/personal.json': (json.dumps(personal_settings(s), indent=2) + '\n', 'personal'),
         # P247: the touchpad, set in the running sway at once (tctouchpad) and at every sway start.
@@ -814,6 +833,8 @@ def files(s, build=None):
             (f"[Service]\nMemoryMax={s['personal']['memory_max_mb']}M\nMemorySwapMax=0\n", 'personal'),
         # P251: the monitor's and the PC's idle times. thinclient-power reads the file at every round: nothing restarts.
         POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
+        # P258: the update notice's reminder. thinclient-profile-ctl reads it at every "Later": nothing restarts.
+        UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

@@ -71,6 +71,13 @@
       "restart": ["webmail and, for stack changes, the mail server"]
     },
     {
+      "name": "Mail set-up (P273 and earlier)",
+      "paths": ["integrations/mail/stalwart_bootstrap.py"],
+      "stacks": ["mail"],
+      "steps": ["after the mail stack is redeployed: run integrations/mail/stalwart_bootstrap.py with the deployment's private mail profile (it keeps the sign-in directory, the people policy, the alert webhook and, since P273, the virus scanner's mail filter; it restarts the mail server when any of them changed)", "P273: check the mail server's start-up log has no \"Unable to resolve milter hostname\" line"],
+      "restart": ["the mail server, when the set-up changed something"]
+    },
+    {
       "name": "DMS",
       "paths": ["integrations/dms/**", "deployment/stacks/dms.compose.json"],
       "stacks": ["dms"],

@@ -173,18 +173,28 @@
 
     function focusList(dlg) {
         var list = dlg.cellsList;
-        if (list.getSelectedRec && list.getSelectedRec()) {
-            list.focus();
-        } else {
-            list.focus('first');
+        list.focus();
+        // nothing marked yet: mark the first value ("Select all"), so Space works at once; no tick changes
+        if (list.getSelectedRec && !list.getSelectedRec() && list.selectByIndex && list.store && list.store.length) {
+            var rec = list.selectByIndex(0, true);
+            if (rec && list.scrollToRecord) {
+                list.scrollToRecord(rec);
+            }
         }
     }
 
     function focusMenu(dlg) {
         var links = menuLinks(menuRoot(dlg));
-        if (links.length) {
-            links[0].focus();
+        if (!links.length) {
+            return;
         }
+        // leaving the search box: the editor hands focus back to the sheet when that box loses focus to a link,
+        // so let it lose focus first, then move to the menu (checked on 10.0.0 build 169)
+        var doc = links[0].ownerDocument;
+        if (doc.activeElement && doc.activeElement.tagName === 'INPUT' && inside(el(dlg.input), doc.activeElement)) {
+            doc.activeElement.blur();
+        }
+        links[0].focus();
     }
 
     function menuMove(target, forward) {

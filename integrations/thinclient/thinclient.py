@@ -206,7 +206,12 @@ STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_p
     # PCs have virtio. A module the kernel does not have is skipped by update-initramfs.
     'ata_piix', 'ata_generic', 'pata_acpi', 'pata_amd', 'pata_atiixp', 'pata_jmicron', 'pata_via', 'sata_nv',
     'sata_sil', 'sata_sis', 'sata_via', 'sata_promise', 'mmc_block', 'sdhci_pci', 'sdhci_acpi', 'virtio_blk',
-    'virtio_scsi']
+    'virtio_scsi'] + [
+    # P270 (owner, 15 December 2026: "add vmd driver to next update"): disks behind Intel VMD (shown in Windows as
+    # "Intel(R) ... RST Premium Controller") are seen only once the vmd driver is loaded; without it the installers
+    # listed no disk. Also loaded in the running system (rootfs/etc/modules-load.d/thinclient-disks.conf). Older RST
+    # "remapping" (2017-2020 PCs) has no Linux driver: those PCs still need the BIOS set to AHCI.
+    'vmd']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
@@ -239,7 +244,8 @@ RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 
 KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/hid', 'kernel/drivers/usb',
                     'kernel/drivers/bluetooth', 'kernel/net/bluetooth', 'kernel/drivers/media/cec',
                     'kernel/drivers/media/rc', 'kernel/drivers/media/mc', 'kernel/drivers/video',
-                    'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
+                    'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c',
+                    'kernel/drivers/pci/controller')   # P270: vmd (disks behind Intel VMD)
 
 
 UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name (brand_name) for the Universal profile

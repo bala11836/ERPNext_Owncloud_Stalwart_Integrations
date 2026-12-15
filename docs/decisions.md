@@ -39,6 +39,22 @@ discussion that led to a decision is not repeated here.
     a shift made on the phone is refused to its maker; the Desk's own shifts and the Shift Assignment Tool follow
     Frappe, because shifts change no pay directly and bulk shift tools have no approval step anywhere. **The owner's
     choice:** tighten shifts to the same rule (the Shift Assignment Tool would then need a second HR person to submit).
+- **After the Opus review of Q6 (15 December 2026), each decided on the safe side:**
+  - **The maker is everyone who shaped the request:** its owner, anyone who changed what it asks for (the Version log)
+    and who saved it last, under any account; they never approve, reject or submit it. On a waiting draft of a
+    Compensatory Leave Request or Attendance Request only its owner changes what it asks for (as #383's allocations),
+    and the person a request is for never submits it, on every path.
+  - **Every submit checks the rules of making one** (field workers, work from home on approved days, no future day,
+    payroll done for attendance requests; no future worked day for a day off), on the Desk, the bulk Submit, a workflow,
+    an import and the phone's decide alike (the MD's rule that the app and the web work the same; Q4).
+  - **The outcome comes from the server's own record** (the Activity Log line we write), never from a Comment, which
+    anyone may add or edit; the Comment stays for people on the Desk.
+  - **A locked document is a busy answer** (`in_progress`): the phone keeps the request and sends it again by itself.
+  - **Read permission first:** `hr_request_make` checks Frappe's read permission on the Employee before anything that
+    could tell whether a person exists, is active or has payroll done.
+  - **For the owner (no code change):** two accounts of one person without Employee records cannot be matched as one
+    human; the key-phone rule (one phone, one fingerprint per person) is what limits that. A draft discarded or deleted
+    on the Desk follows Frappe's own Write and Delete permissions; our calls never delete.
 - **Why:** the MD's rule of 13 December 2026, everything in the app; HR does these for people without a phone or away.
 - **Where:** `erpnext_drive_integrations/custom_hr/hr_requests.py`, `custom_hr/api.py`, `custom_hr/hooks.py`
   (`maker_never_submits`), `custom_hr/API.md` "HR's requests for other people", `docs/upstream-customizations.md`

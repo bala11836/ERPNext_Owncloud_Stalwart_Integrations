@@ -120,10 +120,12 @@ class Shape(unittest.TestCase):
 
     def test_the_desk_hooks_are_registered(self):
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
-        for doctype in (COMP, ATT, SHIFT):
-            line = next(line for line in hooks.splitlines() if line.strip().startswith(f'"{doctype}":'))
-            self.assertIn('"before_submit": "erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits"',
-                          line, doctype)
+        h = 'erpnext_drive_integrations.custom_hr.hr_requests.'
+        line = {d: next(x for x in hooks.splitlines() if x.strip().startswith(f'"{d}":')) for d in (COMP, ATT, SHIFT)}
+        for doctype in (COMP, ATT):
+            self.assertIn(f'"before_submit": ["{h}maker_never_submits", "{h}submit_rules"]', line[doctype], doctype)
+            self.assertRegex(line[doctype], rf'"validate": (\[[^\]]*)?"{h}owner_only_edits"')
+        self.assertIn(f'"before_submit": "{h}maker_never_submits"', line[SHIFT])
 
     def test_the_fingerprint_is_renewed(self):
         spec = importlib.util.spec_from_file_location('contract_now', HR / 'contract.py')
@@ -189,9 +191,15 @@ class Site:
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
                                           get_single_value=lambda doctype, field: self.single.get((doctype, field)))
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x'}]}
-        frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None, order_by=None: [
-            row.get(pluck) if pluck else {f: row.get(f) for f in fields} for row in self.rows(doctype)
-            if _match(row, filters or {})]
+        def get_all(doctype, filters=None, fields=None, pluck=None, order_by=None):
+            rows = [row.get(pluck) if pluck else {f: row.get(f) for f in fields} for row in self.rows(doctype)
+                    if _match(row, filters or {})]
+            return rows[::-1] if order_by and 'desc' in order_by else rows  # rows are kept in the order made
+        frappe.get_all = get_all
+        self.readable = None  # None: HR may read every Employee
+        frappe.has_permission = lambda doctype, ptype, doc=None, user=None: (
+            self.readable is None or doc in self.readable) if self.find(doctype, doc) else (_ for _ in ()).throw(Missing(doc))
+        self.before_submit, self.locked = [], False
         frappe.flags = types.SimpleNamespace(get=lambda key: test.flags.get(key))
         frappe.session = types.SimpleNamespace(user='hr@x')
         frappe.get_doc = self.get_doc
@@ -261,6 +269,10 @@ class Site:
                 site.docs[(self.doctype, self.name)] = dict(self)
 
             def submit(self):
+                if site.locked:
+                    raise Locked('Document locked')
+                for hook in site.before_submit:
+                    hook(self)
                 self.stored(docstatus=1)
 
             def cancel(self):
@@ -327,6 +339,7 @@ class Calls(unittest.TestCase):
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lock_employee),
+                request_log=types.SimpleNamespace(in_progress=lambda: stop('Still being carried out.', 'in_progress')),
                 work_from_home=types.SimpleNamespace(
                     same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
@@ -339,6 +352,7 @@ class Calls(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('hr_requests_site', HR / 'hr_requests.py')
         self.r = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.r)
+        site.before_submit = [self.r.maker_never_submits, self.r.submit_rules]  # as hooks.py registers them
 
     def as_user(self, user):
         self.me[0] = user
@@ -573,6 +587,123 @@ class Calls(unittest.TestCase):
         self.as_user('hr@x')
         self.site.put(doctype=SHIFT, name='S-TOOL', employee='EMP-1', owner='hr@x')
         self.r.maker_never_submits(self.site.get_doc(SHIFT, 'S-TOOL'))
+
+
+    # -- the Opus review of Q6 --
+
+    def version(self, doctype, name, user, *fields):
+        self.site.put(doctype='Version', name=f'VER-{len(self.site.rows("Version")) + 1}', ref_doctype=doctype, docname=name,
+                      owner=user, data=json.dumps({'changed': [[f, 'old', 'new'] for f in fields]}))
+
+    def test_edited_by_a_submitted_by_a(self):
+        # Whoever changed what a request asks for shaped it: they never submit it, on the Desk or on the phone.
+        name = self.made(COMP)['name']  # hr@x made it
+        self.version(COMP, name, 'hr2@x', 'work_from_date')
+        self.version(COMP, name, 'boss@x', 'description')  # not a deciding field
+        for user in ('hr2@x', 'hr@x'):
+            self.as_user(user)
+            self.assertEqual(self.refused(self.r.maker_never_submits, self.site.get_doc(COMP, name)), 'raised_by_you', user)
+        self.as_user('boss@x')
+        self.r.maker_never_submits(self.site.get_doc(COMP, name))
+        # Who saved it last counts too, when that is not its owner.
+        other = self.made(ATT)['name']
+        self.site.docs[(ATT, other)]['modified_by'] = 'hr2@x'
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.maker_never_submits, self.site.get_doc(ATT, other)), 'raised_by_you')
+
+    def test_approve_on_the_phone_after_editing_on_the_desk(self):
+        name = self.made(ATT)['name']
+        self.version(ATT, name, 'hr2@x', 'to_date')
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.decide, ATT, name, 'approve', '2026-12-14 09:00:00', 'Checked it'), 'raised_by_you')
+        self.assertEqual(self.refused(self.r.decide, ATT, name, 'reject', '2026-12-14 09:00:00', 'Checked it'), 'raised_by_you')
+        self.as_user('boss@x')
+        self.assertEqual(self.r.decide(ATT, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_employee_changed_to_the_submitter(self):
+        # The person a request is for never submits it, under any account, on every path.
+        self.site.put(doctype=ATT, name='A-SELF', employee='EMP-HR2', from_date='2026-12-10', to_date='2026-12-10',
+                      reason='On Duty', owner='hr@x')
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.maker_never_submits, self.site.get_doc(ATT, 'A-SELF')), 'own_record')
+        self.site.put(doctype=COMP, name='C-SELF', employee='EMP-HR-MAIL', work_from_date='2026-12-06',
+                      work_end_date='2026-12-06', owner='hr2@x')
+        self.as_user('hr@x')  # EMP-HR-MAIL carries hr@x's mail
+        self.assertEqual(self.refused(self.r.maker_never_submits, self.site.get_doc(COMP, 'C-SELF')), 'own_record')
+
+    def test_only_the_owner_changes_what_a_waiting_draft_asks_for(self):
+        name = self.made(ATT)['name']
+        before = self.site.get_doc(ATT, name)
+
+        def saving(**change):
+            doc = self.site.get_doc(ATT, name)
+            doc.update(change)
+            doc['get_doc_before_save'] = lambda: before
+            return doc
+        self.as_user('hr2@x')
+        for change in ({'from_date': '2026-12-09'}, {'employee': 'EMP-HR2'}, {'reason': 'Work From Home'},
+                       {'explanation': 'Other words'}, {'half_day': 1}):
+            self.assertEqual(self.refused(self.r.owner_only_edits, saving(**change)), 'not_allowed', change)
+        self.r.owner_only_edits(saving(description='a note'))  # not what it asks for
+        self.as_user('hr@x')
+        self.r.owner_only_edits(saving(from_date='2026-12-09'))  # its owner
+        self.as_user('hr2@x')
+        before['docstatus'] = 1
+        self.r.owner_only_edits(saving(from_date='2026-12-09'))  # not a waiting draft
+        before['docstatus'] = 0
+        self.as_user('Administrator')
+        self.r.owner_only_edits(saving(from_date='2026-12-09'))
+
+    def test_approving_a_desk_made_draft_follows_the_rules_of_making_one(self):
+        def draft(name, doctype=ATT, **values):
+            self.site.put(doctype=doctype, name=name, employee='EMP-1', owner='worker@x', **values)
+            return self.refused(self.r.decide, doctype, name, 'approve', '2026-12-10 10:00:00', 'Checked it')
+        self.assertEqual(draft('A-FUT', from_date='2026-12-14', to_date='2026-12-15', reason='On Duty'), 'day_invalid')
+        self.assertEqual(draft('C-FUT', COMP, work_from_date='2026-12-15', work_end_date='2026-12-15'), 'day_invalid')
+        self.assertEqual(draft('A-WFH', from_date='2026-12-01', to_date='2026-12-01', reason='Work From Home'), 'wfh_not_approved')
+        self.site.put(doctype='Salary Slip', name='SS-1', employee='EMP-1', docstatus=1, start_date='2026-11-01', end_date='2026-11-30')
+        self.assertEqual(draft('A-PAID', from_date='2026-11-03', to_date='2026-11-03', reason='On Duty'), 'payroll_done')
+        # The hook itself, as the Desk and the bulk Submit call it.
+        self.assertEqual(self.refused(self.r.submit_rules, self.site.get_doc(ATT, 'A-PAID')), 'payroll_done')
+        self.site.put(doctype='Field Worker Assignment', name='FWA-1', employee='EMP-1')
+        self.assertEqual(draft('A-FIELD', from_date='2026-12-02', to_date='2026-12-02', reason='On Duty'), 'field_managed')
+        for name in ('A-FUT', 'A-WFH', 'A-PAID', 'A-FIELD'):
+            self.assertEqual(self.site.docs[(ATT, name)]['docstatus'], 0, name)
+        # Setup work is not a person deciding.
+        self.flags['in_migrate'] = True
+        self.r.submit_rules(self.site.get_doc(ATT, 'A-FIELD'))
+
+    def test_the_outcome_is_the_servers_own_record(self):
+        name = self.made(ATT)['name']
+        self.as_user('hr2@x')
+        self.r.decide(ATT, name, 'reject', '2026-12-14 09:00:00', 'Not on duty that day')
+        # A look-alike Comment by an HR person, and our own Comment edited, change nothing.
+        self.site.put(doctype='Comment', name='COM-HR', comment_type='Comment', reference_doctype=ATT, reference_name=name,
+                      content='Withdrawn by HR. Reason: something else', owner='boss@x')
+        for row in self.site.rows('Comment'):
+            if row['content'].startswith('Rejected'):
+                row['content'] = 'Rejected by HR. Reason: edited later'
+        self.assertEqual({k: self.r.outcome(ATT, name)[k] for k in ('state', 'reason')},
+                         {'state': 'rejected', 'reason': 'Not on duty that day'})
+
+    def test_a_locked_document_is_a_busy_answer_the_phone_sends_again(self):
+        name = self.made(SHIFT)['name']
+        self.as_user('hr2@x')
+        self.site.locked = True
+        self.assertEqual(self.refused(self.r.decide, SHIFT, name, 'approve', '2026-12-14 09:00:00', 'Checked it'), 'in_progress')
+        self.assertEqual(self.site.docs[(SHIFT, name)]['docstatus'], 0)
+        self.site.locked = False
+        self.assertEqual(self.r.decide(SHIFT, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_read_permission_first_so_nothing_is_revealed(self):
+        self.site.put(doctype='Employee', name='EMP-OLD', company='Co', status='Left', user_id='old@x')
+        self.site.put(doctype='Salary Slip', name='SS-1', employee='EMP-1', docstatus=1, start_date='2026-12-01', end_date='2026-12-31')
+        self.readable = set()
+        self.site.readable = self.readable
+        for employee in ('EMP-1', 'EMP-OLD', 'EMP-NONE', None):  # paid, inactive, missing, nothing: one answer
+            self.assertEqual(self.refused(self.made, ATT, None, employee), 'not_allowed', employee)
+        self.site.readable = {'EMP-1'}
+        self.assertEqual(self.refused(self.made, ATT), 'payroll_done')  # readable: now the real rule answers
 
 
 if __name__ == '__main__':

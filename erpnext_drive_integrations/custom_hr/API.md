@@ -1289,6 +1289,20 @@ The rules of HR's work for others hold on every call:
   anywhere; the owner may tighten it). Installs, migrations, patches and the Administrator are not people deciding;
 - **withdrawing** a waiting request: only the one who asked for it (under any account) or an HR Manager; another HR
   User is refused `not_allowed` ("... You can reject it instead.");
+- **who shaped it never decides it** (Opus review of Q6): besides its owner, anyone who changed what a request asks for
+  (its Version log: employee, dates, half day, kind of leave, on duty or work from home, explanation, the shift) or
+  saved it last (`modified_by`, when not its owner), under any account, is refused `raised_by_you` at the phone's
+  decide and at every submit; the person a Compensatory Leave Request or Attendance Request is for never submits it
+  (`own_record`, any account). On a waiting draft of those two, only its owner changes what it asks for
+  (`hr_requests.owner_only_edits`, validate: `not_allowed`, "Only the person who made this request changes what it
+  asks for."); installs, migrations, patches and the Administrator excepted;
+- **the rules of making one hold at every submit** (`hr_requests.submit_rules`, before submit: the Desk, the bulk
+  Submit, a workflow, an import, the phone's decide): an Attendance Request is never a field worker's
+  (`field_managed`), Work From Home only on approved work-from-home days (`wfh_not_approved`), no future day
+  (`day_invalid`), never on days payroll is done (`payroll_done`); a Compensatory Leave Request has no future worked day
+  (`day_invalid`);
+- **a document another save holds** is the busy answer `in_progress` (409): the app keeps the request and sends it again
+  by itself;
 - **no duplicate** (`duplicate`): another request of the same kind for the same employee, not cancelled, that shares a
   day is refused at the make and again at the approve (an open-ended shift runs on). Shift Assignments follow Frappe
   HR's own HR Settings `allow_multiple_shift_assignments`: while it is on, overlapping shifts are not refused here and
@@ -1320,7 +1334,10 @@ Takes `employee`, `doctype` (`Compensatory Leave Request`, `Attendance Request` 
 | Attendance Request | `kind` (`On Duty` or `Work From Home`), `from_date`, `to_date` (not after today), `half_day`, `half_day_date` within | `reason` = `kind`, `explanation` = HR's reason, `include_holidays` 0 |
 | Shift Assignment | `shift_type`, `start_date`, optional `end_date` | the same, `status` Active |
 
-Every other field sent is left out. Answers `name`, `doctype`, `docstatus` (0), `modified`. Refusals: `kind_unknown`,
+Frappe's read permission on the Employee is checked first: a person HR may not read, a missing one or no employee at all
+is one refusal, `not_allowed` ("You may not act for this person."), before anything could tell whether someone exists,
+is active or has payroll done. Every other field sent is left out. Answers `name`, `doctype`, `docstatus` (0),
+`modified`. Refusals: `kind_unknown`,
 `not_allowed`, `own_record`, `owner_record`, `not_found` (no such active employee), `leave_type_needed`,
 `shift_type_needed`, `dates_needed`, `dates_invalid`, `day_invalid`, `field_managed`, `wfh_not_approved`, `duplicate`,
 `payroll_done`, `reason_needed`, `reason_too_long`, `refused` (Frappe HR's own sentence), `hr_invalid` (a value that
@@ -1332,7 +1349,8 @@ Takes `doctype`, `name`, `decision` (`approve` or `reject`), `modified` (as the 
 Approve submits the draft as the caller; reject keeps it (Frappe's Discard) with the reason as a Comment. Answers
 `name`, `doctype`, `decision`, `docstatus` (1 after an approve, 2 after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `raised_by_you`, `own_record`,
 `owner_record`, `not_found`, `not_pending` (not a draft any more), `decision_unknown`, `changed`, `duplicate`,
-`payroll_done`, `reason_needed`, `reason_too_long`, `refused`.
+`payroll_done`, `field_managed`, `wfh_not_approved`, `day_invalid`, `reason_needed`, `reason_too_long`, `refused`,
+`in_progress`.
 
 ### `hr_request_cancel` (POST)
 
@@ -1341,13 +1359,15 @@ who asked for it or an HR Manager), a submitted request cancelled (Frappe's Canc
 the attendance it gave); either way the reason is a Comment on the document. Answers `name`, `doctype`, `docstatus`
 (2), `outcome` (`withdrawn` or `cancelled`), `already` (true when it was closed already). Refusals: `kind_unknown`,
 `not_allowed` (withdrawing someone else's request as an HR User), `own_record`, `owner_record`, `not_found`,
-`changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`.
+`changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
 
 ### `hr_request_outcome` (GET)
 
 Takes `doctype`, `name`; read as HR (Frappe's read permission on the request decides). Answers `name`, `doctype`,
 `docstatus`, `modified`, `state` (`waiting`, `approved`, or for a closed one `rejected`, `withdrawn`, `cancelled` from
-the newest closing Comment written by an HR person, else `closed`) and `reason` (that Comment's reason, or none).
+the server's own newest closing Activity Log line `hr-phone: request <outcome> <name>`, else `closed`) and `reason`
+(that line's reason, or none). Comments are for people to read on the Desk; a Comment anyone adds or edits changes
+nothing here.
 Refusals: `kind_unknown`, `not_allowed`, `not_found`.
 
 ## Face attendance

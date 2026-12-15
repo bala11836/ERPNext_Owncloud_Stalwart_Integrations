@@ -1284,7 +1284,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **How:** `custom_hr/hr_requests.py`, the calls in `custom_hr/api.py`; `maker_never_submits` on the three doctypes'
   `before_submit` in `custom_hr/hooks.py` (every submit path calls `Document.submit`, so `before_submit` runs for the
   Desk's form, Frappe's bulk `submit_cancel_or_update_docs` and its job, `frappe.client.submit` and imports; Shift
-  Assignments only with our Activity Log line `hr-phone: request made`). Relies on Frappe v16's `Document.discard`
+  Assignments only with our Activity Log line `hr-phone: request made`); `submit_rules` on the Compensatory Leave
+  Request's and Attendance Request's `before_submit`, `owner_only_edits` on their `validate` (Frappe's
+  `get_doc_before_save`); the Version log (`ref_doctype`, `docname`, `owner`, `data` `changed`) and `modified_by` for
+  who shaped a request; `frappe.has_permission` on the Employee; `DocumentLockedError` as the busy answer. Relies on Frappe v16's `Document.discard`
   (draft only, Write permission, `before_discard` / `on_discard`, `docstatus` 2) and `Document.add_comment`.
 - **Upgrade:** **re-check** on test: as HR make each kind for someone on the phone; the maker cannot submit it on the
   Desk (`raised_by_you`), another HR person can; a Compensatory Leave Request or Attendance Request made on the Desk

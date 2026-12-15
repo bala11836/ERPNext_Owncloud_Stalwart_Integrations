@@ -10,6 +10,7 @@
 
 The services run for real with Frappe and the records faked (the harness of test_custom_hr_face_rules.py).
 """
+import re
 import sys
 import unittest
 from datetime import date
@@ -525,7 +526,9 @@ class LeaveDay(WFH):
                                      ('Attendance Request', 'validate', 'validate_attendance_request'),
                                      ('Field Attendance Entry', 'before_insert', 'flag_entry'),
                                      ('Field Attendance Entry', 'after_insert', 'tell_project_managers')):
-            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.work_from_home.{name}"', hooks, name)
+            # One hook or a list of them (Q6 adds its own to the Attendance Request's validate).
+            found = re.search(rf'"{re.escape(doctype)}": \{{[^\n]*?"{event}": (\[[^\]]*\]|"[^"]*")', hooks)
+            self.assertIn(f'"erpnext_drive_integrations.custom_hr.work_from_home.{name}"', found.group(1) if found else '', name)
         setup = (ROOT / 'erpnext_drive_integrations/custom_hr/setup.py').read_text(encoding='utf-8')
         self.assertIn('work_from_home.install()', setup)
         fields = {f['fieldname']: f for f in self.m.wfh.FIELDS}

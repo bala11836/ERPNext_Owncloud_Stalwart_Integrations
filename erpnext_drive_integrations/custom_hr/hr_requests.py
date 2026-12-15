@@ -24,6 +24,11 @@ calls add, the rules of #383 for HR's work for others:
   roles Employee and Employee Self Service read their own); on a Shift Assignment only with the role Employee
   (Employee Self Service has no read on it), else HR can read why. No permission is widened;
 - **withdrawing** a waiting request: only the one who asked for it (under any account) or an HR Manager (`not_allowed`);
+- **after the Opus review of Q6:** the maker is everyone who shaped the request (its owner, anyone who changed what it
+  asks for in its Version log, who saved it last) under any account; on a waiting draft only its owner changes what it
+  asks for (`owner_only_edits`); the person it is for never submits it (`own_record`); the rules of making one hold at
+  every submit (`submit_rules`); Frappe's read permission on the Employee comes first in `make` (`not_allowed`); a
+  locked document is the busy answer `in_progress`; the outcome is read from our own Activity Log line;
 - **no duplication** (`duplicate`): one employee's request of a kind that overlaps another one not cancelled is refused;
   shifts follow Frappe HR's own HR Settings `allow_multiple_shift_assignments` (on: several shifts on one date allowed);
 - **payroll done, fail closed** (`payroll_done`): no Attendance Request or Shift Assignment made, approved or cancelled
@@ -227,6 +232,21 @@ def not_own(employee, user):
         stop(Invalid('This is the owner\'s record. HR does not change it.', 'owner_record'), frappe.PermissionError)
 
 
+NO_READ = Invalid('You may not act for this person.', 'not_allowed')
+
+
+def may_read(employee):
+    """Frappe's read permission on the Employee first (Opus review of Q6), so nothing tells whether someone exists, is
+    active or has payroll done: one refusal for a missing record and one HR may not read."""
+    try:
+        allowed = isinstance(employee, str) and bool(employee) and frappe.has_permission(EMPLOYEE, 'read', doc=employee)
+    except frappe.DoesNotExistError:
+        allowed = False
+    if not allowed:
+        frappe.clear_messages()
+        stop(NO_READ, frappe.PermissionError)
+
+
 def other_employee(employee, user):
     """(name, company) of the active employee HR acts for, never HR's own nor an owner's."""
     row = isinstance(employee, str) and employee and frappe.db.get_value(
@@ -237,18 +257,59 @@ def other_employee(employee, user):
     return row.get('name'), row.get('company')
 
 
-def is_maker(doc, user):
-    """The one who made the request under any account: its owner, or a user who is the same human as the owner's
-    employee record, or whose own employee record the owner is (`work_from_home.same_human`, both ways)."""
-    # after #383 merges: use hr_writes.is_maker
-    owner = doc.get('owner')
-    if not user or not owner:
+def same_person(user, other):
+    """[user] and [other] are one human: the same account, or one is the same human as the other's employee record
+    (`work_from_home.same_human`, both ways)."""
+    if not user or not other:
         return False
-    if user == owner:
+    if user == other:
         return True
     from erpnext_drive_integrations.custom_hr import work_from_home
-    return any(work_from_home.same_human(one, theirs) for one, other in ((user, owner), (owner, user))
-               for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': other}, pluck='name'))
+    return any(work_from_home.same_human(one, theirs) for one, two in ((user, other), (other, user))
+               for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': two}, pluck='name'))
+
+
+def is_maker(doc, user):
+    """The one who made the request under any account: its owner (`same_person`). Who may withdraw it."""
+    # after #383 merges: use hr_writes.is_maker
+    return same_person(user, doc.get('owner'))
+
+
+# What decides a request: changed on a waiting draft only by its owner (`owner_only_edits`); whoever changed one
+# shaped the request, so they never submit it (`shaped_by`).
+DECIDING = {COMP_OFF: ('employee', 'work_from_date', 'work_end_date', 'half_day', 'half_day_date', 'leave_type',
+                       'reason'),
+            ATTENDANCE_REQUEST: ('employee', 'from_date', 'to_date', 'half_day', 'half_day_date', 'reason',
+                                 'explanation'),
+            SHIFT: ('employee', 'shift_type', 'start_date', 'end_date', 'status')}
+
+
+def editors(doc):
+    """Everyone but the owner who shaped a request, as stored (never the save under way): who changed a deciding field
+    in its Version log, and who saved it last (`modified_by`) when that is not its owner."""
+    import json
+    if not doc.get('name'):
+        return set()
+    fields = set(DECIDING.get(doc.doctype, ()))
+    found = set()
+    for row in frappe.get_all('Version', filters={'ref_doctype': doc.doctype, 'docname': doc.name},
+                              fields=['owner', 'data']):
+        try:
+            data = json.loads(row.get('data') or '{}')
+        except ValueError:
+            data = {}
+        if any(isinstance(change, (list, tuple)) and change and change[0] in fields for change in data.get('changed') or ()):
+            found.add(row.get('owner'))
+    last = frappe.db.get_value(doc.doctype, doc.name, 'modified_by')
+    if last and last != doc.get('owner'):
+        found.add(last)
+    return {who for who in found if who}
+
+
+def shaped_by(doc, user):
+    """The maker in the wide sense (Opus review of Q6): its owner, or anyone who changed what decides it, under any
+    account. Never approves, rejects or submits it."""
+    return is_maker(doc, user) or any(same_person(user, other) for other in editors(doc))
 
 
 # The Comment each closing leaves on the document (read as far as the document is: see the module's notes); `outcome`
@@ -319,10 +380,15 @@ def unchanged(sent, current):
 
 def saved(write):
     """One save by Frappe as HR; its refusals with a code: `changed`, `not_allowed`, `refused` (Frappe HR's sentence
-    kept). Anything else (a lock, read-only mode) passes unchanged: the phone tries again."""
+    kept). A document another save holds (`DocumentLockedError`) is the busy answer `in_progress`: the phone keeps the
+    request and sends it again by itself. Anything else (read-only mode) passes unchanged."""
     # after #383 merges: use hr_writes.saved
     try:
         return write()
+    except frappe.DocumentLockedError:
+        frappe.clear_messages()
+        from erpnext_drive_integrations.custom_hr import request_log
+        request_log.in_progress()
     except (frappe.TimestampMismatchError, frappe.PermissionError, frappe.ValidationError) as error:
         if (frappe.local.response.get('code') or getattr(error, 'http_status_code', 417) not in (403, 417)
                 or isinstance(error, frappe.DocumentLockedError)):
@@ -367,6 +433,7 @@ def make(employee, doctype, payload, reason):
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
     user = require_hr()
+    may_read(employee)
     employee, company = other_employee(employee, user)
     values = checked(fields_of, doctype, parsed(payload), frappe.utils.nowdate())
     why = checked(reason_of, reason)
@@ -374,8 +441,7 @@ def make(employee, doctype, payload, reason):
     not_paid(employee, first, last, doctype)
     if doctype == ATTENDANCE_REQUEST:
         if field_managed(employee):
-            stop(Invalid('This worker\'s attendance comes from the site\'s marking. Use Attendance exceptions.',
-                         'field_managed'), frappe.PermissionError)
+            stop(FIELD_MANAGED, frappe.PermissionError)
         if values['reason'] == WFH:
             wfh_days(employee, first, last)
         values['explanation'] = why
@@ -404,7 +470,7 @@ def decide(doctype, name, decision, modified, reason):
     if doc.get('docstatus') != 0:
         stop(Invalid('This request was decided meanwhile.', 'not_pending'))
     not_own(doc.get('employee'), user)
-    if is_maker(doc, user):
+    if shaped_by(doc, user):
         stop(RAISED_BY_YOU, frappe.PermissionError)
     unchanged(modified, doc.get('modified'))
     if decision == 'approve':
@@ -459,8 +525,8 @@ def closed(doc, outcome, user, why, discard=True):
 
 def outcome(doctype, name):
     """Where a request stands, read as HR: `waiting`, `approved`, or for a closed one `rejected`, `withdrawn`,
-    `cancelled` with its `reason` (the newest closing Comment by an HR person), else `closed`."""
-    from erpnext_drive_integrations.custom_hr.access import is_hr
+    `cancelled` with its `reason`, from the server's own newest closing Activity Log line (`hr-phone: request <outcome>
+    <name>`), never from a Comment anyone can add or edit; else `closed`."""
     require_hr()
     doc = found(doctype, name)
     status = doc.get('docstatus')
@@ -468,13 +534,15 @@ def outcome(doctype, name):
            'state': {0: 'waiting', 1: 'approved'}.get(status, 'closed'), 'reason': None}
     if status != 2:
         return out
-    for row in frappe.get_all('Comment', filters={'reference_doctype': doctype, 'reference_name': doc.name,
-                                                  'comment_type': 'Comment'},
-                              fields=['content', 'owner'], order_by='creation desc'):
-        text = str(row.get('content') or '')
-        state = next((key for key, prefix in OUTCOMES.items() if text.startswith(prefix)), None)
-        if state and is_hr(row.get('owner')):  # an HR person's own closing line, never anyone's look-alike
-            return dict(out, state=state, reason=text[len(OUTCOMES[state]):])
+    for row in frappe.get_all('Activity Log', filters={'reference_doctype': doctype, 'reference_name': doc.name,
+                                                       'subject': ['like', f'{ACTIVITY}: request %']},
+                              fields=['subject', 'content', 'user'], order_by='creation desc'):
+        for state in OUTCOMES:
+            what = f'request {state}'
+            head = f'{what} {doctype} {doc.name} by {row.get("user")}: '
+            content = str(row.get('content') or '')
+            if row.get('subject') == f'{ACTIVITY}: {what} {doc.name}'[:140] and content.startswith(head):
+                return dict(out, state=state, reason=content[len(head):])
     return out
 
 
@@ -489,22 +557,61 @@ def _setup_work():
 
 
 MAKER_CHECKED = (COMP_OFF, ATTENDANCE_REQUEST)
+OWNER_ONLY = Invalid('Only the person who made this request changes what it asks for. Approve or reject it as it is.',
+                     'not_allowed')
+OWN_REQUEST = Invalid('This request is for you, so another person submits it.', 'own_record')
+FIELD_MANAGED = Invalid('This worker\'s attendance comes from the site\'s marking. Use Attendance exceptions.',
+                        'field_managed')
+FUTURE = Invalid('Days in the future cannot be asked for here.', 'day_invalid')
+
+
+def owner_only_edits(doc, method=None):
+    """Compensatory Leave Request, Attendance Request, validate (Opus review of Q6, as #383's allocations): on a waiting
+    draft, nobody but its owner changes what decides it (DECIDING). Setup work and the Administrator excepted."""
+    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
+    if (before and before.get('docstatus') == 0 and doc.doctype in MAKER_CHECKED and not _setup_work()
+            and frappe.session.user != doc.get('owner')
+            and any(str(before.get(key) or '') != str(doc.get(key) or '') for key in DECIDING[doc.doctype])):
+        stop(OWNER_ONLY, frappe.PermissionError)
+
+
+def submit_rules(doc, method=None):
+    """Compensatory Leave Request, Attendance Request, before submit (every path: the Desk, the bulk Submit, a
+    workflow, an import, the phone's decide): the rules of making one hold at its approval too (the MD's rule that the
+    app and the web work the same; Q4). An Attendance Request: never a field worker's (`field_managed`), Work From Home
+    only on approved work-from-home days (`wfh_not_approved`), no future day, never on days payroll is done
+    (`payroll_done`). A Compensatory Leave Request: no future worked day. Setup work and the Administrator excepted."""
+    if _setup_work() or doc.doctype not in MAKER_CHECKED:
+        return
+    first, last = span(doc.doctype, doc)
+    if last > frappe.utils.nowdate():
+        stop(FUTURE)
+    if doc.doctype == ATTENDANCE_REQUEST:
+        if field_managed(doc.get('employee')):
+            stop(FIELD_MANAGED, frappe.PermissionError)
+        if doc.get('reason') == WFH:
+            wfh_days(doc.get('employee'), first, last)
+        not_paid(doc.get('employee'), first, last, doc.doctype)
 
 
 def maker_never_submits(doc, method=None):
     """Compensatory Leave Request, Attendance Request, Shift Assignment, before submit (every `submit`: the Desk's form,
     the list's bulk Submit `submit_cancel_or_update_docs` and its background job, `frappe.client.submit`, a workflow,
     an import that submits): a Compensatory Leave Request or an Attendance Request is never submitted by the one who
-    made it, under any account (`raised_by_you`; the MD's rule that the app and the web work the same, Q11). A Shift
+    made it or changed what it asks for, under any account (`raised_by_you`; the MD's rule that the app and the web work
+    the same, Q11), nor by the person it is for (`own_record`, `same_human`). A Shift
     Assignment only when it was made here (its Activity Log line): the Desk's own and the Shift Assignment Tool's
     follow Frappe (the owner's choice to tighten). Setup work and the Administrator are not people deciding."""
     if _setup_work() or not doc.get('name'):
         return
     if doc.doctype in MAKER_CHECKED:
-        if is_maker(doc, frappe.session.user):
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        if work_from_home.same_human(frappe.session.user, doc.get('employee')):
+            stop(OWN_REQUEST, frappe.PermissionError)
+        if shaped_by(doc, frappe.session.user):
             stop(RAISED_BY_YOU, frappe.PermissionError)
         return
     made_here = frappe.db.exists('Activity Log', {'reference_doctype': doc.doctype, 'reference_name': doc.name,
                                                   'subject': ['like', f'{ACTIVITY}: {MADE} %']})
-    if made_here and is_maker(doc, frappe.session.user):
+    if made_here and shaped_by(doc, frappe.session.user):
         stop(RAISED_BY_YOU, frappe.PermissionError)

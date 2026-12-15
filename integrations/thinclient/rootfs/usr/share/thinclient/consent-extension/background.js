@@ -4,6 +4,15 @@
 let port = null;
 let last = null;   // the latest request or banner, so a page opened meanwhile shows it too
 const tokenWaiters = [];   // P219: Desk pages waiting for the Web app's token
+// P258: the update notice ("An update is ready. Restart to finish it."): its state from thinclient-profile-ctl, asked
+// every 30 seconds through the helper and sent to every page (update-notice.js draws it); "Restart now" waits for its
+// answer here.
+let update = null;
+const restartWaiters = [];
+function askUpdate() { if (port) port.postMessage({type: 'update-status'}); }
+function tellTabs(msg) {
+  chrome.tabs.query({}, (tabs) => tabs.forEach((t) => chrome.tabs.sendMessage(t.id, msg, () => void chrome.runtime.lastError)));
+}
 
 function connect() {
   port = chrome.runtime.connectNative('in.unformat.thinclient_consent');
@@ -13,6 +22,18 @@ function connect() {
       waiting.forEach((reply) => reply(typeof msg.token === 'string' && msg.token ? {token: msg.token} : null));
       return;
     }
+    if (msg && msg.type === 'update') {   // P258: the notice's state, for update-notice.js in every page
+      const changed = JSON.stringify(msg) !== JSON.stringify(update);
+      update = msg;
+      if (changed) tellTabs(msg);
+      return;
+    }
+    if (msg && msg.type === 'update-restart') {   // P258: the answer to "Restart now"
+      const reply = restartWaiters.shift();
+      if (reply) reply(msg);
+      if (msg.ok) askUpdate();
+      return;
+    }
     last = (msg.type === 'ended' || msg.type === 'withdrawn') ? null : msg;
     chrome.tabs.query({}, (tabs) => tabs.forEach((t) => chrome.tabs.sendMessage(t.id, msg, () => void chrome.runtime.lastError)));
   });
@@ -20,6 +41,7 @@ function connect() {
     port = null;
     last = null;
     tokenWaiters.splice(0).forEach((reply) => reply(null));
+    restartWaiters.splice(0).forEach((reply) => reply(null));
     setTimeout(connect, 5000);
   });
 }
@@ -27,6 +49,14 @@ function connect() {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!sender.tab || sender.id !== chrome.runtime.id) return;
   if (msg && msg.type === 'hello') { reply(last); return; }
+  if (msg && msg.type === 'update-hello') { reply(update); askUpdate(); return; }   // P258
+  if (msg && msg.type === 'update-later') { if (port) port.postMessage({type: 'update-later'}); return; }
+  if (msg && msg.type === 'update-restart') {
+    if (!port) { reply(null); return; }
+    restartWaiters.push(reply);
+    port.postMessage({type: 'update-restart', signout: msg.signout === true});
+    return true;   // the answer comes later
+  }
   if (msg && msg.type === 'web-token') {
     // P219: the Web app's token, for the Desk's own page only (its origin, as the browser reports it). The helper
     // reads it from the token file only the kiosk user can read.
@@ -41,6 +71,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 connect();
+askUpdate();
+setInterval(askUpdate, 30000);   // P258
 
 // A page the thin client may not open (owner, 7 December 2026): the website a sign-out ends on, or an outside link.
 // Instead of "This page is blocked", the tab goes back to the Desk, which shows the sign-in page when nobody is signed
@@ -48,7 +80,7 @@ connect();
 // that itself leads to a refused page never makes a loop (the refused page then stays).
 let desk = '';
 let deskOrigin = '';   // P219: the only page that gets the Web app's token
-fetch(chrome.runtime.getURL('desk.json')).then((r) => r.json()).then((d) => {
+const deskReady = fetch(chrome.runtime.getURL('desk.json')).then((r) => r.json()).then((d) => {
   desk = (d && d.desk) || '';
   try { deskOrigin = desk ? new URL(desk).origin : ''; } catch (e) { deskOrigin = ''; }
 }).catch(() => {});
@@ -63,6 +95,30 @@ chrome.webNavigation.onErrorOccurred.addListener((e) => {
   chrome.tabs.update(e.tabId, {url: desk});
 });
 
+// P252 (owner, 14 December 2026): a sign-in left waiting longer than the sign-in gateway's cookie lives (5 minutes)
+// comes back to the gateway's return address with an empty 400, and Chromium shows "HTTP ERROR 400". The tab goes back
+// to the Desk instead, which starts the sign-in again; the sign-in service still has the passkey just used, so the
+// person lands in the Desk without a second prompt. Only a top-level load of that address that ended in 400, at most
+// three times a minute per tab (as above), so a sign-in that keeps failing stays on its page. The ERP's own restart
+// page (P252, register AUTHENTIK-20) does the same on any browser; this covers an ERP that does not carry it yet.
+const CALLBACK_PATH = '/outpost.goauthentik.io/callback';
+const restarts = new Map();
+chrome.webRequest.onCompleted.addListener((d) => {
+  if (d.frameId !== 0 || d.type !== 'main_frame' || d.statusCode !== 400 || d.tabId < 0) return;
+  let u;
+  try { u = new URL(d.url); } catch (e) { return; }
+  if (u.protocol !== 'https:' || u.pathname !== CALLBACK_PATH) return;
+  deskReady.then(() => {
+    if (!desk) return;
+    const now = Date.now();
+    const recent = (restarts.get(d.tabId) || []).filter((t) => now - t < 60000);
+    if (recent.length >= 3) return;
+    recent.push(now);
+    restarts.set(d.tabId, recent);
+    chrome.tabs.update(d.tabId, {url: desk}, () => void chrome.runtime.lastError);
+  });
+}, {urls: ['https://*/outpost.goauthentik.io/callback*'], types: ['main_frame']});
+
 // No second ordinary browser window (P194; owner, 11 December 2026: "block it"). On Chromium 156 Ctrl+N opens a
 // "normal" window whose tab no page opened (no openerTabId); the Desk's own windows are "popup" windows opened by its
 // page (window.open with a size: print view, sign-in), and a link or window.open without a size opens a tab in the same
@@ -72,7 +128,9 @@ function closeKeyboardWindow(id, tries) {
   chrome.windows.getAll({populate: true}, (all) => {
     if (chrome.runtime.lastError || !all) return;
     const win = all.find((w) => w.id === id);
-    if (!win || win.type !== 'normal' || all.filter((w) => w.type === 'normal').length < 2) return;
+    // P231: with the Web app the Desk is an "app" window, so the kiosk's own window is the only window at start, of
+    // whichever type; a normal window beside any other window is never the kiosk's own.
+    if (!win || win.type !== 'normal' || all.length < 2) return;
     const tabs = win.tabs || [];
     if (!tabs.length) {
       if (tries > 0) setTimeout(() => closeKeyboardWindow(id, tries - 1), 300);

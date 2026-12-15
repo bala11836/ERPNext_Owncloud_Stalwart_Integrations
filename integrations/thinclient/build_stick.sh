@@ -3,7 +3,12 @@
 # on a stick that boots any PC, with Secure Boot left on.
 #
 #   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 2560] [--wifi-name NAME] [--authkey-file FILE]
-#                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active]
+#                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active] [--xz]
+#
+# --xz (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): also write
+# stick.img.xz and stick.img.xz.sha256 (stick_xz.py: multi-threaded xz, checked by unpacking it again against
+# stick.img.sha256). The raw image is 6.7 GB but about 1.5 GB of data, so the .xz is the download; Rufus and
+# balenaEtcher write it directly. A release stick (--signed-list) is always compressed.
 #
 # --authkey-file (P194): a single-use key for the private network, put on the data partition (root-only). The PC
 # joins with it at its first start and removes it; the node's state is then kept there, so later starts re-join
@@ -12,16 +17,22 @@
 # --signed-list DIR (P221): the release's signed list of files for this very version (latest.json and latest.json.sig
 # from stick_manifest.py, signed with the update key); it goes into slot A, so the stick's first start is checked
 # against it. Without it the first slot starts "unverified" until the running system fetches the list (thinclient-stick
-# good). Release sticks are made with it: sign the list first, then make the stick.
+# good). Release sticks are made with it: sign the list first, then make the stick. It also marks the stick a release
+# stick (owner, 12 December 2026): a file release-stick in TC_EFI's EFI/thinclient/, slot A and slot B, and the list and
+# the mark in the install bundle's live/ (an office desktop installed from it is marked the same way), so a slot whose
+# signed list is missing is refused at the start instead of started "unverified" (0031-thinclient-verify).
 # --pmbr-active (P221): mark the protective MBR's entry active, for an old BIOS that will not start a disk without an
 # active entry. Off by default: the UEFI specification wants it clear, and some UEFI firmware may refuse it.
 #
-# Runs as root on a Debian host with gdisk, dosfstools, mtools, e2fsprogs, shim-signed, grub-efi-amd64-signed, grub-pc-bin
+# Runs as root on a Debian host with gdisk, dosfstools, mtools, e2fsprogs, shim-signed, systemd-boot-efi-amd64-signed (P223), grub-pc-bin
 # (stick_in_container.sh runs it in a pinned Debian container). Writes DIR/VERSION/stick.img (raw, write it to the
 # stick with dd), stick.img.sha256 and install.tar (the install bundle without its system files, published with the
 # update so sticks in use refresh their TC_INSTALL; stick_manifest.py lists it). The stick image is the one download
 # (P218, owner 10 December 2026): the install bundle for Windows and Linux PCs is on it, not handed out separately.
-# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (1 to 30, default 5).
+# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (0 to 30; P249: 0, the default,
+# keeps the menu hidden until Space, Shift or Esc is held).
+# With --signed-list (P250), the build stops when the install bundle (install.tar) or the boot set (boot.tar) it has
+# just written, or a system file, is not the file the signed list names (stick_manifest.py --check).
 # --install-mb: TC_INSTALL's size; default the bundle's size plus a quarter and 64 MB, so a somewhat larger version
 # still fits when an update refreshes it (256 to 4096).
 # --slot-mb (P222, owner 11 December 2026): each slot's size, 2560 by default (1536 before: a slot holds the system and
@@ -30,8 +41,10 @@
 # update and kept in the slot, so sticks in use take new boot files once the new version has started well.
 #
 # Layout (GPT; the Wi-Fi password is never stored; the node's state is only in the vault, partition 5):
-#   1 TC_EFI   FAT32  Debian's Microsoft-signed shim and signed grub, the first menu file (grub.cfg, P222), the menu
-#                     in EFI/thinclient/boot/current/ and the small state file (grubenv)
+#   1 TC_EFI   FAT32  Debian's Microsoft-signed shim and signed systemd-boot (P223: shim's second stage, as
+#                     grubx64.efi), systemd-boot's menu (loader/) and each slot's kernel (EFI/thinclient/slots/), the
+#                     first GRUB menu file (grub.cfg, P222; read on BIOS PCs), the menu in EFI/thinclient/boot/current/
+#                     and the small state file (grubenv)
 #   2 TC_A     ext4   slot A: vmlinuz, initrd.img and filesystem.squashfs
 #   3 TC_B     ext4   slot B: empty until the first update; the idle slot an update writes into
 #   4 TC_DATA  ext4   small: the Wi-Fi name (not secret), the update log, the private-network node's state and,
@@ -52,10 +65,11 @@
 # The PC reads the system from the stick as it runs (no toram since 7 December 2026: a faster start), so the stick
 # stays in while the thin client runs; pulling it stops the thin client.
 # Slot choice: grubenv says which slot is good ("slot"); an update writes the idle slot and sets "trial" and "tries",
-# and grub falls back to the good slot when the trial slot did not report success within two starts.
+# and the loader falls back to the good slot when the trial slot did not report success within two starts (systemd-boot
+# by its own boot counting on UEFI PCs, P223; GRUB by grubenv's tries on BIOS PCs).
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=2560 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active=''
+out='' version='' slot_mb=2560 wifi='' authkey='' seconds=0 install_mb='' signed_list='' pmbr_active='' xz=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -67,6 +81,7 @@ while [ $# -gt 0 ]; do
     --install-mb) install_mb=$2; shift 2 ;;
     --signed-list) signed_list=$2; shift 2 ;;
     --pmbr-active) pmbr_active=1; shift ;;
+    --xz) xz=1; shift ;;
     *) die "unknown argument $1" ;;
   esac
 done
@@ -76,11 +91,17 @@ here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 src="$out/$version"
 for f in vmlinuz initrd.img filesystem.squashfs stick-cmdline.txt; do [ -f "$src/$f" ] || die "$src/$f is missing (build.sh writes it)"; done
 for tool in sgdisk mkfs.vfat mmd mcopy mke2fs grub-editenv tar; do command -v "$tool" >/dev/null || die "$tool is missing"; done
-shim=/usr/lib/shim/shimx64.efi.signed; mm=/usr/lib/shim/mmx64.efi.signed; grub=/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed
-for f in "$shim" "$mm" "$grub"; do [ -e "$f" ] || die "$f is missing (apt install shim-signed grub-efi-amd64-signed)"; done
+shim=/usr/lib/shim/shimx64.efi.signed; mm=/usr/lib/shim/mmx64.efi.signed
+# P223: Debian's signed systemd-boot is shim's second stage on UEFI PCs (GRUB's UEFI loader is no longer on the stick)
+sdboot=/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed
+for f in "$shim" "$mm" "$sdboot"; do [ -e "$f" ] || die "$f is missing (apt install shim-signed systemd-boot-efi-amd64-signed)"; done
+command -v python3 >/dev/null || die "python3 is missing (it writes systemd-boot's menu)"
+sdlib="$here/rootfs/usr/local/lib/thinclient/tcsdboot.py"
 pcgrub=/usr/lib/grub/i386-pc   # P221: GRUB's BIOS loader and modules
 for f in "$pcgrub/boot.img" "$pcgrub/diskboot.img" "$pcgrub/kernel.img"; do [ -e "$f" ] || die "$f is missing (apt install grub-pc-bin)"; done
 command -v grub-mkimage >/dev/null || die "grub-mkimage is missing (apt install grub-common)"
+[ -n "$signed_list" ] && xz=1   # P239: a release stick is always shipped compressed
+if [ -n "$xz" ]; then command -v xz >/dev/null || die "xz is missing (apt install xz-utils)"; fi
 if [ -n "$signed_list" ]; then
   for f in latest.json latest.json.sig; do [ -s "$signed_list/$f" ] || die "--signed-list: $signed_list/$f is missing"; done
   grep -q "\"version\": *\"$version\"" "$signed_list/latest.json" || die "--signed-list: the list is not for $version"
@@ -92,8 +113,9 @@ case "$wifi" in *[!A-Za-z0-9._\ -]*) die "--wifi-name: letters, digits, space, d
 
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/stick.XXXXXX"); trap 'rm -rf "$work"' EXIT
 cmdline=$(cat "$src/stick-cmdline.txt")
-# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
-boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+# The boot menu's name: always "Thin Client" (owner, 15 December 2026), whatever the build's boot-name.txt says
+# (P206 named it by the profile's brand_name until then).
+boot_name='Thin Client'
 printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
 # The install bundle (P218): made here, in this work folder, by the same script that made the separate download before.
 "$here/build_desktop.sh" --out "$out" --version "$version" --menu-seconds "$seconds" --dest "$work/install"
@@ -112,7 +134,7 @@ case "$slot_mb" in ''|*[!0-9]*) die "--slot-mb: a whole number from 1024 to 3072
 total=$((1 + efi_mb + 2 * slot_mb + data_mb + vault_mb + install_mb + 2))
 # An 8 GB stick holds about 7450 MiB; keep room for a stick that is a little smaller (P222).
 [ "$total" -le 7300 ] || die "the image needs $total MiB: more than an 8 GB stick holds (lower --slot-mb or --install-mb)"
-rm -f "$img"; truncate -s "${total}M" "$img"
+rm -f "$img" "$img.sha256" "$img.xz" "$img.xz.sha256" "$img.xz.part"; truncate -s "${total}M" "$img"
 sgdisk -o -n "1:1M:+${efi_mb}M" -t 1:ef00 -c 1:TC_EFI \
        -n "2:0:+${slot_mb}M" -t 2:8300 -c 2:TC_A \
        -n "3:0:+${slot_mb}M" -t 3:8300 -c 3:TC_B \
@@ -151,10 +173,20 @@ le $((core_sectors - 1)) 2 | at "$work/core.img" $((512 - 4))          # blockli
 le $((0x820)) 2 | at "$work/core.img" $((512 - 2))                     # blocklist: load segment
 le 0 12 | at "$work/core.img" $((512 - 24))                            # end of the list
 
+# The start code for the protective MBR (GRUB's boot.img: core.img's first sector, "use the drive the BIOS started" and
+# the floppy check turned off). Made here so the boot set carries it too (P226: a thin client that makes a new stick
+# writes it from the set).
+cp "$pcgrub/boot.img" "$work/boot.img"
+le "$core_start" 8 | at "$work/boot.img" $((0x5c))
+printf '\377' | at "$work/boot.img" $((0x64))
+printf '\220\220' | at "$work/boot.img" $((0x66))
+
 # The boot files as one set (P222): what this stick starts with, and what an update carries (boot.tar), so a stick in
 # use takes newer boot files (a new shim, grub or menu) without being written again. The same bytes at every build.
 mkdir -p "$work/boot"
-cp "$shim" "$work/boot/shimx64.efi"; cp "$mm" "$work/boot/mmx64.efi"; cp "$grub" "$work/boot/grubx64.efi"
+# grubx64.efi is the name shim starts as its second stage: since P223 it is systemd-boot
+cp "$shim" "$work/boot/shimx64.efi"; cp "$mm" "$work/boot/mmx64.efi"; cp "$sdboot" "$work/boot/grubx64.efi"
+printf '%s\n' "$cmdline" > "$work/boot/cmdline"; printf '%s\n' "$boot_name" > "$work/boot/name"   # P223: for systemd-boot's entries
 sed -e "s|@CMDLINE@|$cmdline|" -e "s|@NAME@|$boot_name|" "$here/templates/stick-grub.cfg" > "$work/boot/menu.cfg"
 cp "$here/templates/stick-loader.cfg" "$work/boot/loader.cfg"
 cp "$here/templates/desktop-loader.cfg" "$work/boot/desktop-loader.cfg"
@@ -164,13 +196,21 @@ printf '%s\n' "$version" > "$work/boot/version"
 # brings a newer GRUB refreshes the BIOS way as well (thinclient-stick's bios_loader).
 mkdir -p "$work/boot/i386-pc"
 cp "$work/core.img" "$work/boot/i386-pc/core.img"
+cp "$work/boot.img" "$work/boot/i386-pc/boot.img"   # P226
 cp "$pcgrub"/*.mod "$pcgrub"/*.lst "$work/boot/i386-pc/"
-boot_files="shimx64.efi mmx64.efi grubx64.efi menu.cfg loader.cfg desktop-loader.cfg desktop-menu.cfg version $(cd "$work/boot" && LC_ALL=C ls -1 i386-pc/* | tr '\n' ' ')"
+boot_files="shimx64.efi mmx64.efi grubx64.efi menu.cfg loader.cfg desktop-loader.cfg desktop-menu.cfg version cmdline name $(cd "$work/boot" && LC_ALL=C ls -1 i386-pc/* | tr '\n' ' ')"
 # shellcheck disable=SC2086
 ( cd "$work/boot" && LC_ALL=C sha256sum $boot_files > SHA256SUMS &&
   tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@315532800 -cf "$src/boot.tar" SHA256SUMS $boot_files )
+# P250 (owner, 14 December 2026): a release stick carries exactly what the update's signed list names, install.tar
+# and boot.tar (written again just above) included; the build stops here otherwise.
+if [ -n "$signed_list" ]; then
+  python3 "$here/stick_manifest.py" --out "$out" --version "$version" --check "$signed_list" ||
+    die "--signed-list: this build's files are not the files the signed list names (see above)"
+fi
 
-# 1: EFI system partition. Debian's signed grub reads grub.cfg from EFI/debian; shim looks for grubx64.efi beside itself.
+# 1: EFI system partition. shim looks for grubx64.efi beside itself: systemd-boot since P223, which reads loader/.
+# GRUB's BIOS loader reads grub.cfg from EFI/debian.
 # grub.cfg is the first menu file (P222); the menu is the boot set's, in EFI/thinclient/boot/current/.
 truncate -s "$(( $(size 1) * 512 ))" "$work/p1.img"
 mkfs.vfat -F 32 -n TC_EFI "$work/p1.img" >/dev/null
@@ -182,19 +222,25 @@ mcopy -i "$work/p1.img" "$work/boot/loader.cfg" ::EFI/debian/grub.cfg
 mcopy -i "$work/p1.img" "$work/boot/loader.cfg" ::EFI/BOOT/grub.cfg
 for f in menu.cfg version SHA256SUMS; do mcopy -i "$work/p1.img" "$work/boot/$f" "::EFI/thinclient/boot/current/$f"; done
 rm -f "$work/grubenv"; grub-editenv "$work/grubenv" create
-grub-editenv "$work/grubenv" set slot=A trial= tries=0 version_a="$version" version_b= boot_trial= boot_tries=0
+grub-editenv "$work/grubenv" set slot=A trial= tries=0 version_a="$version" version_b= boot_trial= boot_tries=0 sdboot=on
 mcopy -i "$work/p1.img" "$work/grubenv" ::EFI/debian/grubenv
+# P223: systemd-boot's menu (loader/loader.conf, loader/entries/) and slot A's kernel and start-up image beside it
+mkdir -p "$work/sd"; python3 "$sdlib" stick "$work/sd" "$version" "$boot_name" "$work/boot/cmdline"
+mmd -i "$work/p1.img" ::loader ::loader/entries ::EFI/thinclient/slots ::EFI/thinclient/slots/A
+mcopy -i "$work/p1.img" "$work/sd/loader/loader.conf" ::loader/loader.conf
+for f in "$work/sd/loader/entries/"*.conf; do mcopy -i "$work/p1.img" "$f" "::loader/entries/$(basename "$f")"; done
+mcopy -i "$work/p1.img" "$src/vmlinuz" "$src/initrd.img" ::EFI/thinclient/slots/A/
 # P221: GRUB's BIOS modules, for what the BIOS loader does not carry itself (it loads them from its prefix).
 mmd -i "$work/p1.img" ::EFI/debian/i386-pc
 mcopy -i "$work/p1.img" "$pcgrub"/*.mod "$pcgrub"/*.lst ::EFI/debian/i386-pc/
+if [ -n "$signed_list" ]; then   # the release-stick mark, one of three (see --signed-list)
+  printf 'release stick, made with the signed list of %s\n' "$version" > "$work/release-stick"
+  mcopy -i "$work/p1.img" "$work/release-stick" ::EFI/thinclient/release-stick
+fi
 put 1
 
 # 7 (P221): core.img into the gap and the start code into the protective MBR.
 dd if="$work/core.img" of="$img" bs=512 seek="$core_start" conv=notrunc status=none
-cp "$pcgrub/boot.img" "$work/boot.img"
-le "$core_start" 8 | at "$work/boot.img" $((0x5c))
-printf '\377' | at "$work/boot.img" $((0x64))
-printf '\220\220' | at "$work/boot.img" $((0x66))
 dd if="$work/boot.img" of="$img" bs=1 count=440 conv=notrunc status=none   # the start code only: the table stays
 if [ -n "$pmbr_active" ]; then printf '\200' | at "$img" 446; fi
 
@@ -212,8 +258,10 @@ printf '%s\n' "$version" > "$work/a/version"
 cp "$src/install.tar" "$work/a/install.tar"   # the slot's own install files: TC_INSTALL is refreshed from the good slot
 cp "$src/boot.tar" "$work/a/boot.tar"         # the slot's own boot files (P222), as an update brings them
 if [ -n "$signed_list" ]; then cp "$signed_list/latest.json" "$signed_list/latest.json.sig" "$work/a/"; fi   # P221
+mkdir -p "$work/b"
+if [ -n "$signed_list" ]; then cp "$work/release-stick" "$work/a/"; cp "$work/release-stick" "$work/b/"; fi
 mkslot 2 TC_A "$work/a"
-mkslot 3 TC_B ""
+if [ -n "$signed_list" ]; then mkslot 3 TC_B "$work/b"; else mkslot 3 TC_B ""; fi
 mkdir -p "$work/d"; printf '%s\n' "$wifi" > "$work/d/wifi-name"
 if [ -n "$authkey" ]; then
   [ -s "$authkey" ] || die "--authkey-file: $authkey is empty or missing"
@@ -221,11 +269,17 @@ if [ -n "$authkey" ]; then
 fi
 mkslot 4 TC_DATA "$work/d"
 
-# 6: the install drive (P218). FAT32, so Windows reads it; filled from the bundle as it is.
+# 6: the install drive (P218). FAT32, so Windows reads it; filled from the bundle as it is. A release stick's bundle
+# carries the signed list and the mark in live/, beside the system files the installers copy.
+if [ -n "$signed_list" ]; then
+  cp "$signed_list/latest.json" "$signed_list/latest.json.sig" "$work/release-stick" "$work/install/live/"
+fi
 truncate -s "$(( $(size 6) * 512 ))" "$work/p6.img"
 mkfs.vfat -F 32 -n TC_INSTALL "$work/p6.img" >/dev/null
 mcopy -s -i "$work/p6.img" "$work/install/"* ::/
 put 6
 
 ( cd "$src" && sha256sum stick.img > stick.img.sha256 )
+# P239: the download, compressed; stick_xz.py keeps it only when it unpacks to the image just written.
+if [ -n "$xz" ]; then python3 "$here/stick_xz.py" compress "$src" || die "stick.img.xz was not made"; fi
 echo "== stick image $(du -h "$img" | cut -f1) at $img (slot A = $version; TC_INSTALL ${install_mb} MB, bundle ${bundle_mb} MB; BIOS loader ${core_sectors} sectors; slot A $([ -n "$signed_list" ] && echo "with its signed list" || echo "without a signed list: unverified until its first good start online"))"

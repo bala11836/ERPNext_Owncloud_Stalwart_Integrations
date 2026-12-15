@@ -77,12 +77,15 @@ MariaDB, PostgreSQL, Redis, Python, Node.js, CoreDNS, Tailscale, Headscale, Linu
 Frigate, hls.js, OpenVINO Open Model Zoo (SSDLite MobileNet v2), restic, RustFS, Grafana, Loki, Alloy,
 Prometheus, node_exporter, cAdvisor, Expo and Expo Router, React Native, React, MediaPipe (Face Landmarker),
 OpenCV (opencv-python-headless), YuNet (OpenCV Zoo), AuraFace v1, MiniFASNet ONNX weights
-(face-anti-spoofing), onnx2tf, TensorFlow, LiteRT (ai-edge-litert), ONNX, ONNX Runtime, ControlFace10K by
-HuMInGameLab (synthetic faces, CC BY 4.0), Android key attestation sample library by The Android Open Source
-Project (Apache-2.0), Synapse, Matrix Authentication Service, Sygnal, Firebase Cloud Messaging (Google
-service), Element Web, LiveKit server, lk-jwt-service, Element Call, Kokoro-82M by hexgrad (Apache-2.0), ONNX
-by onnx-community, misaki by hexgrad (Apache-2.0), ICT FaceKit by the USC Institute for Creative Technologies
-(MIT) and sway. Used before: Raven (removed from the ERP image in P108 (owner, 27 November 2026); Matrix
+(face-anti-spoofing), onnx2tf, TensorFlow, LiteRT, Eigen (inside LiteRT and MediaPipe, phone app), ONNX, ONNX
+Runtime, ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0); converted to AuraFace face numbers; no
+pictures, OpenCV for Android, ZXing core (QR code reader), Android key attestation sample library by The
+Android Open Source Project (Apache-2.0), Jetpack Compose and AndroidX (native app), CameraX (native app),
+Firebase Cloud Messaging for Android, Synapse, Matrix Authentication Service, matrix-rust-sdk, Sygnal,
+Firebase Cloud Messaging (Google service), Element Web, LiveKit server, lk-jwt-service, Element Call,
+Kokoro-82M by hexgrad (Apache-2.0), ONNX by onnx-community, misaki by hexgrad (Apache-2.0), ICT FaceKit by the
+USC Institute for Creative Technologies (MIT), Chromium (FIDO hybrid test vectors), sway and
+StevenBlack/hosts. Used before: Raven (removed from the ERP image in P108 (owner, 27 November 2026); Matrix
 replaces it as the internal chat (P73)), Collabora Online (used until November 2026, replaced by ONLYOFFICE
 Docs, P42), cage (thin clients (P166): the Wayland kiosk compositor that showed one full-screen browser;
 retired 11 December 2026 (P219): it shows one window only, so the Web app needs sway, and its Debian package

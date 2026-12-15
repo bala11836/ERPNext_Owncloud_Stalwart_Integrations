@@ -9,6 +9,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -118,11 +120,30 @@ class TheStickMenu(unittest.TestCase):
     def test_hidden_with_the_thin_client_first_and_two_more_lines(self):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
-        names = re.findall(r'^menuentry "([^"]+)"', self.cfg, re.M)
-        self.assertEqual(names, ['@NAME@', 'Install on this PC', 'Remove from this PC'], 'install is never the default')
+        names = re.findall(r'^ *menuentry "([^"]+)"', self.cfg, re.M)
+        self.assertEqual(names, ['@NAME@', 'Erase this PC and install the thin client only', 'Install on this PC',
+                                 'Remove from this PC', 'Make a new stick', 'Reset this thin client',
+                                 "This PC's own system"],
+                         'install is never the default')
+
+    def test_space_shift_and_esc_show_the_menu(self):
+        # P249 (owner, 14 December 2026): GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line
+        # whose hotkey a key is. The first (default) line is a submenu on Space holding the whole menu; started by the
+        # wait it starts its own first line, the thin client.
+        top = [line for line in self.cfg.splitlines() if line and not line.startswith((' ', '#'))]
+        lines = [line for line in top if line.startswith(('menuentry', 'submenu', 'tc_'))]
+        self.assertEqual(lines, ['submenu "@NAME@" --hotkey " " {', 'tc_tools'], 'the submenu is line 0, the default')
+        body = self.cfg[self.cfg.index('submenu "@NAME@"'):]
+        body = body[:body.index('\n}\n')]
+        self.assertEqual(re.findall(r'^  (\S+)', body, re.M), ['#', 'set', 'tc_thinclient', 'tc_tools'])
+        self.assertIn('set timeout_style=hidden', body, 'started by the wait: no "Booting" line')
+        self.assertIn('export slot pick tc_bootset', self.cfg, 'a submenu sees only exported variables')
+        thin = self.cfg[self.cfg.index('function tc_thinclient {'):self.cfg.index('function tc_tools {')]
+        self.assertIn('search --no-floppy --label --set=root TC_$pick', thin, 'its own root inside the submenu too')
+        self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "@NAME@"'))
 
     def test_the_install_lines_start_the_good_slot_in_install_mode_without_a_slot_of_their_own(self):
-        for mode in ('install', 'remove'):
+        for mode in ('install', 'remove', 'makestick', 'erase'):
             body = self.cfg.split(f'tc_mode={mode}')[0].rsplit('menuentry', 1)[1] + self.cfg.split(f'tc_mode={mode}')[1].split('}')[0]
             self.assertIn('TC_$slot', body, 'the good slot, never a trial')
             self.assertNotIn('tc_slot=', body, 'the slot helpers stay off')
@@ -139,6 +160,7 @@ class InstallMode(unittest.TestCase):
         service = (UNITS / 'thinclient-install.service').read_text(encoding='utf-8')
         self.assertIn('ConditionKernelCommandLine=|tc_mode=install', service)
         self.assertIn('ConditionKernelCommandLine=|tc_mode=remove', service)
+        self.assertIn('ConditionKernelCommandLine=|tc_mode=makestick', service)
         self.assertIn('TTYPath=/dev/tty1', service)
 
     def test_the_vault_and_the_private_network_never_start_in_install_mode(self):
@@ -147,6 +169,7 @@ class InstallMode(unittest.TestCase):
             text = (UNITS / unit).read_text(encoding='utf-8')
             self.assertIn('ConditionKernelCommandLine=!tc_mode=install', text, unit)
             self.assertIn('ConditionKernelCommandLine=!tc_mode=remove', text, unit)
+            self.assertIn('ConditionKernelCommandLine=!tc_mode=makestick', text, unit)
 
     def test_no_timer_of_ours_runs_in_install_mode(self):
         """timers.target comes with basic.target, so a timer starts in install mode unless it says otherwise; the
@@ -156,13 +179,14 @@ class InstallMode(unittest.TestCase):
         for path in timers:
             text = path.read_text(encoding='utf-8')
             skipped = ('ConditionKernelCommandLine=!tc_mode=install' in text
-                       and 'ConditionKernelCommandLine=!tc_mode=remove' in text) or \
+                       and 'ConditionKernelCommandLine=!tc_mode=remove' in text
+                       and 'ConditionKernelCommandLine=!tc_mode=makestick' in text) or \
                 'ConditionKernelCommandLine=tc_slot' in text   # the install mode starts without tc_slot
             self.assertTrue(skipped, path.name)
 
     def test_the_image_carries_the_program_and_its_tools(self):
         custom = (MODULE / 'customize.sh').read_text(encoding='utf-8')
-        self.assertIn('"$root/usr/local/sbin/thinclient-install"', custom)
+        self.assertIn('"$root/usr/local/sbin/thinclient-install" "$root/usr/local/sbin/thinclient-make-stick"', custom)
         self.assertIn('in_root systemctl enable thinclient-stick-install.timer', custom)
         for package in ('gdisk', 'efibootmgr', 'dosfstools'):
             self.assertIn(package, tc.CORE_PACKAGES)
@@ -675,18 +699,28 @@ class Refresh(unittest.TestCase):
             yield str(self.root / label)
 
         @contextlib.contextmanager
-        def nothing(*_args):
-            yield
-
-        @contextlib.contextmanager
         def drive(_device):
             yield str(self.drive)
-        for name, value in (('mounted', mounted), ('drive_writable', nothing), ('mounted_device', drive),
+        self.calls = []
+
+        def fake_run(command, check=True):
+            self.calls.append(command)
+            return mock.Mock(stdout='', returncode=0)
+        for name, value in (('mounted', mounted), ('mounted_device', drive), ('run', fake_run),
                             ('stick_disk', lambda slot: '/dev/sdb'),
                             ('find_install', lambda disk: ('/dev/sdb6', 6, 'vfat'))):
             patch = mock.patch.object(self.mod, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def test_the_partition_table_is_never_written_at_a_start(self):
+        # P221 fix (12 December 2026): sgdisk -A at every start rewrote the protective MBR of a stick larger than its
+        # image, and an old BIOS PC refused the stick from then on. Linux ignores attribute 60: the drive is written
+        # with it set.
+        self.assertEqual(self.mod.install(), 0)
+        self.assertTrue((self.drive / 'install.cmd').exists())
+        self.assertEqual(self.mod.install(), 0)
+        self.assertEqual([c for c in self.calls if c and c[0] in ('sgdisk', 'sfdisk', 'parted', 'partx', 'gdisk')], [])
 
     def test_the_drive_gets_the_bundle_and_the_slots_system(self):
         self.assertEqual(self.mod.install(), 0)
@@ -741,9 +775,19 @@ class AddThePartition(unittest.TestCase):
         self.mod = load('thinclient-stick', 'boot=live tc_slot=A quiet\n')
         self.calls = []
         tree = {'pttype': 'gpt', 'children': [{'path': f'/dev/sdb{n}'} for n in range(1, 6)]}
+        # The stick's first sector as written: GRUB's start code, the protective MBR's entry marked active, 55 aa.
+        self.first = bytes(range(256)) * 2
+        self.first = self.first[:440] + bytes(6) + b'\x80\x00\x02\x00\xee\x49\xd8\x31\x01\x00\x00\x00\xff\x57\xc8\x00' \
+            + bytes(48) + b'\x55\xaa'
+        self.disk = Path(tempfile.mkdtemp()) / 'sdb'
+        self.disk.write_bytes(self.first + bytes(512 * 33))
 
         def fake_run(command, check=True):
             self.calls.append(command)
+            if command[0] == 'sgdisk':   # as sgdisk does on a disk larger than its GPT: a new protective MBR
+                with open(self.disk, 'r+b') as handle:
+                    handle.seek(446)
+                    handle.write(b'\x00\x00\x02\x00\xee\xff\xff\xff\x01\x00\x00\x00\xff\xff\x9c\x03')
             return mock.Mock(stdout='', returncode=0)
         for name, value in (('run', fake_run), ('lsblk', lambda disk: tree),
                             ('part_number', lambda path: int(path[-1])),
@@ -755,14 +799,21 @@ class AddThePartition(unittest.TestCase):
     def test_room_after_the_last_partition_gets_tc_install(self):
         mib = 2048
         with mock.patch.object(self.mod, 'sector_numbers', return_value=(512, 16_000_000, 3_600_000)):
-            self.assertEqual(self.mod.add_install('/dev/sdb', 900, 700), ('/dev/sdb6', 6, ''))
+            self.assertEqual(self.mod.add_install(str(self.disk), 900, 700), ('/dev/sdb6', 6, ''))
         sg = [c for c in self.calls if c[0] == 'sgdisk']
-        self.assertEqual(sg[0], ['sgdisk', '-e', '/dev/sdb'], 'the backup header moves to the end first')
+        self.assertEqual(sg[0], ['sgdisk', '-e', str(self.disk)], 'the backup header moves to the end first')
         start = -(-3_600_000 // mib) * mib
         self.assertEqual(sg[1], ['sgdisk', '-n', f'6:{start}:+900M', '-t', '6:0700', '-c', '6:TC_INSTALL',
-                                 '-A', '6:set:60', '/dev/sdb'])
+                                 '-A', '6:set:60', str(self.disk)])
         for command in sg:
             self.assertFalse(any(re.match(r'^-[dmxZzo]$|^--(delete|zap)', a) for a in command), command)
+
+    def test_the_first_sector_is_put_back_as_the_stick_was_written(self):
+        # P221 fix: the start code, the protective MBR's size and CHS values and its boot flag stay as written.
+        with mock.patch.object(self.mod, 'sector_numbers', return_value=(512, 16_000_000, 3_600_000)):
+            self.mod.add_install(str(self.disk), 900, 700)
+        self.assertTrue([c for c in self.calls if c[0] == 'sgdisk'])
+        self.assertEqual(self.disk.read_bytes()[:512], self.first)
 
     def test_no_room_is_logged_and_nothing_changes(self):
         with mock.patch.object(self.mod, 'sector_numbers', return_value=(512, 3_700_000, 3_600_000)):
@@ -846,14 +897,33 @@ class DesktopMenuSettings(unittest.TestCase):
         with self.conf({'seconds': 12, 'default': 'other'}):
             self.mod.menu()
         state = self.mod.read_state(str(self.state))
-        self.assertEqual((state['menu_seconds'], state['menu_default'], state['version_a']), ('12', 'other', 'v1'))
+        self.assertEqual((state['menu_wait'], state['menu_seconds'], state['menu_default'], state['version_a']),
+                         ('12', '12', 'other', 'v1'))
         self.assertEqual(self.state.stat().st_size, 1024)
 
     def test_bad_or_missing_values_give_the_defaults(self):
-        with self.conf({'seconds': 99, 'default': 'reboot'}):
+        for bad in ({'seconds': 99, 'default': 'reboot'}, {'seconds': -1}, {'seconds': True}, ['x']):
+            with self.conf(bad):
+                self.mod.menu()
+            state = self.mod.read_state(str(self.state))
+            self.assertEqual((state['menu_wait'], state['menu_seconds'], state['menu_default']), ('0', '1', 'thinclient'))
+
+    def test_hidden_menu_and_a_menu_from_before_p249(self):
+        # P249: 0 keeps the menu hidden (menu_wait). A menu from before P249 reads only menu_seconds and would start at
+        # once at 0 with no key that shows it: it gets 1 second.
+        with self.conf({'seconds': 0, 'default': 'thinclient'}):
             self.mod.menu()
+            self.assertEqual(self.mod.menu_settings(), {'seconds': 0, 'default': 'thinclient'})
         state = self.mod.read_state(str(self.state))
-        self.assertEqual((state['menu_seconds'], state['menu_default']), ('5', 'thinclient'))
+        self.assertEqual((state['menu_wait'], state['menu_seconds']), ('0', '1'))
+
+    def test_systemd_boots_default_for_the_other_system_is_our_own_line(self):
+        with self.conf({'seconds': 0, 'default': 'other'}):
+            conf = self.mod.sd_conf({'slot': 'A'}, 'desktop')
+            self.assertIn('\ndefault tc-o*\n', conf)
+            self.assertIn('\ntimeout 0\n', conf)
+            self.assertIn('\ndefault tc-z*\n', self.mod.sd_conf({'slot': 'A', 'trial': 'B'}, 'desktop'))
+        self.assertIn('\nauto-entries no\n', self.mod.sd_conf({'slot': 'A'}, 'stick'))
 
     def test_a_stick_has_no_such_menu(self):
         stick = load('thinclient-stick', 'boot=live tc_slot=A\n')
@@ -863,12 +933,16 @@ class DesktopMenuSettings(unittest.TestCase):
 
 class BootMenuSetting(unittest.TestCase):
     def test_default_range_and_file(self):
-        self.assertEqual(tcsettings.DEFAULTS['boot_menu'], {'seconds': 5, 'default': 'thinclient'})
+        self.assertEqual(tcsettings.DEFAULTS['boot_menu'], {'seconds': 0, 'default': 'thinclient'}, 'P249: hidden')
         self.assertEqual(tc.DEFAULTS['boot_menu'], tcsettings.DEFAULTS['boot_menu'])
+        stick = load('thinclient-stick', 'boot=live tc_slot=A\n')
+        self.assertEqual(stick.MENU_DEFAULTS, tcsettings.DEFAULTS['boot_menu'])
+        self.assertEqual(stick.MENU_SECONDS, tcsettings.LIMITS['menu_seconds'])
         s = tcsettings.check({'boot_menu': {'seconds': 30, 'default': 'other'}})
         self.assertEqual(json.loads(tcsettings.files(s)['etc/thinclient/boot-menu.json'][0]),
                          {'seconds': 30, 'default': 'other'})
-        for bad in ({'seconds': 0}, {'seconds': 31}, {'seconds': True}, {'default': 'windows'}, {'wait': 3}):
+        self.assertEqual(tcsettings.check({'boot_menu': {'seconds': 0}})['boot_menu']['seconds'], 0)
+        for bad in ({'seconds': -1}, {'seconds': 31}, {'seconds': True}, {'default': 'windows'}, {'wait': 3}):
             with self.assertRaises(tcsettings.SettingsError, msg=bad):
                 tcsettings.check({'boot_menu': bad})
 
@@ -880,13 +954,227 @@ class BootMenuSetting(unittest.TestCase):
         out = tc.leave_out_defaults(tcsettings.check({}))
         self.assertNotIn('boot_menu', out)
         out = tc.leave_out_defaults(tcsettings.check({'boot_menu': {'seconds': 8}}))
-        self.assertEqual(out['boot_menu'], {'seconds': 8, 'default': 'thinclient'})
+        self.assertEqual(out['boot_menu'], {'seconds': 8})
         example = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
         s = tc.check_profile(example | {'boot_menu': {'default': 'other'}})
-        self.assertEqual(tc.operational(s)['boot_menu'], {'seconds': 5, 'default': 'other'})
+        self.assertEqual(tc.operational(s)['boot_menu'], {'seconds': 0, 'default': 'other'})
         with self.assertRaises(tc.ProfileError):
             tc.check_profile(example | {'boot_menu': {'seconds': 45}})
+
+    def test_a_wait_of_0_never_reaches_an_image_from_before_p249(self):
+        # Images before P249 check boot_menu.seconds from 1 to 30, and a value they refuse refuses the whole signed
+        # file. The default (0) is left out of the file, so they keep their own default (5) and take the file.
+        out = tc.leave_out_defaults(tcsettings.check({'boot_menu': {'seconds': 0, 'default': 'other'}}))
+        self.assertEqual(out['boot_menu'], {'default': 'other'})
+        old_limits = dict(tcsettings.LIMITS, menu_seconds=(1, 30))
+        old_defaults = json.loads(json.dumps(tcsettings.DEFAULTS))
+        old_defaults['boot_menu']['seconds'] = 5
+        with mock.patch.object(tcsettings, 'LIMITS', old_limits), mock.patch.object(tcsettings, 'DEFAULTS', old_defaults):
+            self.assertEqual(tcsettings.check(out)['boot_menu'], {'seconds': 5, 'default': 'other'})
+            with self.assertRaises(tcsettings.SettingsError):
+                tcsettings.check({'boot_menu': {'seconds': 0}})
 
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WindowsParametersAreNotReused(unittest.TestCase):
+    """PowerShell names are case-insensitive, and a parameter's validation
+    attribute stays on the variable for the whole script. So a later
+    `$action = New-ScheduledTaskAction ...` checked the task object against
+    the -Action parameter's ValidateSet and stopped the install on a real
+    Windows PC (owner's report, 12 December 2026)."""
+
+    def test_no_script_assigns_a_validated_parameter_unless_listed(self):
+        allowed = {('install-thinclient.ps1', 'partitionmb')}  # set to $floorMB (2048), inside its range
+        for path in sorted((MODULE / 'windows').glob('*.ps1')):
+            text = path.read_text(encoding='utf-8')
+            m = re.search(r'(?is)^\s*param\s*\((.*?)\)\s*$', text, re.M)
+            if not m:
+                continue
+            validated = set()
+            for attrs, name in re.findall(r'((?:\[\w+\(.*?\)\]\s*)+)(?:\[\w+\]\s*)?\$(\w+)', m.group(1)):
+                if re.search(r'\[Validate', attrs, re.I):
+                    validated.add(name.lower())
+            body = text[m.end():]
+            assigned = set(n.lower() for n in re.findall(r'^\s*\$(\w+)\s*=', body, re.M))
+            for name in sorted(validated & assigned):
+                self.assertIn((path.name, name), allowed,
+                              f'{path.name} assigns ${name}, a validated parameter; use another name')
+
+
+class LinuxInstallerIgnoresTheSticksOwnTcData(unittest.TestCase):
+    """Run inside a PC's own Linux from the stick's TC_INSTALL drive, the installer found the stick's TC_DATA and
+    refused as if the thin client were already set up (owner's report, 12 December 2026)."""
+
+    def setUp(self):
+        self.bash = shutil.which('bash')
+        if not self.bash:
+            self.skipTest('bash not found')
+        text = (MODULE / 'linux/install-thinclient.sh').read_text(encoding='utf-8')
+        m = re.search(r'^pc_tc_data\(\) \{\n.*?^\}\n', text, re.S | re.M)
+        self.assertIsNotNone(m, 'pc_tc_data() not found')
+        self.fn = m.group(0)
+
+    def run_with(self, parts):
+        # parts: {partition: (disk, [labels on that disk])}
+        tc = ' '.join(p for p, (d, labels) in parts.items() if 'TC_DATA' in labels and p.endswith('4'))
+        disks = {d: labels for d, labels in parts.values()}
+        lines = ['blkid() { echo "%s" | tr " " "\\n"; }' % tc,
+                 'lsblk() { case "$*" in',
+                 *['  *"-ndo PKNAME %s"*) echo %s ;;' % (p, d) for p, (d, _l) in parts.items()],
+                 *['  *"-nro LABEL /dev/%s"*) printf "%%s\\n" %s ;;' % (d, ' '.join(labels)) for d, labels in disks.items()],
+                 'esac; }', self.fn, 'pc_tc_data; echo "rc=$?"']
+        out = subprocess.run([self.bash, '-c', '\n'.join(lines)], capture_output=True, text=True)
+        return out.stdout.strip()
+
+    def test_the_sticks_own_tc_data_is_not_this_pcs(self):
+        self.assertEqual(self.run_with({'/dev/sdb4': ('sdb', ['TC_EFI', 'TC_DATA', 'TC_INSTALL'])}), 'rc=1')
+
+    def test_a_tc_data_on_the_pcs_disk_is_found(self):
+        out = self.run_with({'/dev/sdb4': ('sdb', ['TC_EFI', 'TC_DATA', 'TC_INSTALL']),
+                             '/dev/sda4': ('sda', ['EFI', 'TC_DATA'])})
+        self.assertEqual(out.splitlines(), ['/dev/sda4', 'rc=0'])
+
+
+class DesktopMenuHidden(unittest.TestCase):
+    """P249 (owner, 14 December 2026: yes): the installed menu is hidden at a wait of 0 (the default); Space, Shift or
+    Esc show it. Hidden, GRUB's first line is a submenu on Space holding the whole menu; shown, the menu is as before."""
+
+    def setUp(self):
+        self.cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
+
+    def test_hidden_at_0_with_a_submenu_on_space(self):
+        self.assertIn('if [ "$timeout" = 0 ]; then set tchidden=1; set timeout_style=hidden; set timeout=1; fi', self.cfg)
+        tail = self.cfg[self.cfg.rindex('\nif [ -n "$tchidden" ]; then'):]
+        self.assertIn('submenu "@NAME@" --hotkey " " --id thinclient {', tail)
+        sub = tail[tail.index('submenu'):tail.index('\n  }\n')]
+        self.assertEqual(re.findall(r'^    (\S+)', sub, re.M), ['#', 'set', 'tc_thinclient', 'tc_others'])
+        self.assertIn('else\n  tc_thinclient\nfi\ntc_others\n', tail, 'shown: the thin client first, as before')
+        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default', self.cfg,
+                      'a submenu sees only exported variables')
+        self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))
+
+    def test_the_other_system_stays_the_default_when_chosen(self):
+        others = self.cfg[self.cfg.index('function tc_others {'):]
+        self.assertIn('if [ -n "$tcother" -a -z "$trial" ]; then set default=tc-other; fi', others)
+
+
+class StatusNeverStops(unittest.TestCase):
+    """P250: "thinclient-stick status" stopped with a traceback when TC_EFI could not be mounted read-only (it is
+    mounted already while an update or a menu refresh writes to it; the kernel refuses a second, read-only mount)."""
+
+    def setUp(self):
+        self.mod = load('thinclient-stick', 'boot=live tc_slot=A tc_loader=sdboot\n')
+        self.efi = Path(tempfile.mkdtemp())
+        (self.efi / 'EFI' / 'debian').mkdir(parents=True)
+        self.mod.write_state(str(self.efi / 'EFI' / 'debian' / 'grubenv'), {'slot': 'A', 'trial': '', 'sdboot': 'on'})
+        self.dev = self.efi / 'dev-tc-efi'
+        self.dev.write_bytes(b'')
+        label = mock.patch.object(self.mod.os.path, 'exists', lambda p: True if p.startswith('/dev/disk/by-label/')
+                                  else os.path.lexists(p))
+        label.start()
+        self.addCleanup(label.stop)
+        for name, value in (('verify_result', lambda: {}), ('fetched_line', lambda slot: 'no note')):
+            patch = mock.patch.object(self.mod, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def status(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = self.mod.status()
+        return code, out.getvalue()
+
+    def test_a_failed_read_only_mount_is_reported_not_raised(self):
+        refused = subprocess.CalledProcessError(32, ['mount'], b'', b'mount: /tmp/x: /dev/sdb1 already mounted or busy.\n')
+        with mock.patch.object(self.mod, 'mount_point', return_value=''), \
+                mock.patch.object(self.mod.subprocess, 'run', side_effect=refused):
+            code, text = self.status()
+        self.assertEqual(code, 0)
+        self.assertIn('boot state: not read (TC_EFI: mount: /tmp/x: /dev/sdb1 already mounted or busy.)', text)
+        self.assertIn('started by sdboot', text, 'the rest is still printed')
+
+    def test_a_partition_mounted_already_is_read_where_it_is(self):
+        with mock.patch.object(self.mod, 'mount_point', return_value=str(self.efi)), \
+                mock.patch.object(self.mod.subprocess, 'run', side_effect=AssertionError('no second mount')):
+            code, text = self.status()
+        self.assertEqual(code, 0)
+        self.assertIn("'sdboot': 'on'", text)
+
+    def test_the_mount_table_is_read_by_device(self):
+        table = self.efi / 'mounts'
+        table.write_text('proc /proc proc rw 0 0\n/dev/sdz1 /run/x\\040y vfat rw 0 0\n', encoding='utf-8')
+        self.assertEqual(self.mod.mount_point('/dev/sdz1', str(table)), '/run/x y')
+        self.assertEqual(self.mod.mount_point('/dev/sdz2', str(table)), '')
+        self.assertEqual(self.mod.mount_point('/dev/sdz1', str(self.efi / 'none')), '')
+
+    def test_a_writable_mount_is_never_borrowed(self):
+        with mock.patch.object(self.mod, 'mount_point', side_effect=AssertionError('only for a read-only look')), \
+                mock.patch.object(self.mod.subprocess, 'run') as run:
+            with self.mod.mounted('TC_EFI') as folder:
+                self.assertTrue(folder)
+        self.assertIn('rw,nosuid,nodev,noexec', run.call_args_list[0].args[0])
+
+
+class StickMatchesItsSignedList(unittest.TestCase):
+    """P250: build_stick.sh --signed-list stops when the install.tar or boot.tar it has just written (or a system file)
+    is not the file the update's signed list names (the 14 December 2026 release checked this with its own script)."""
+
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp())
+        self.version = 'v7'
+        folder = self.out / self.version
+        folder.mkdir()
+        for name in stick_manifest.FILES + ('install.tar', 'boot.tar'):
+            (folder / name).write_bytes(name.encode() * 3)
+        self.lists = self.out / 'list'
+        self.lists.mkdir()
+        self.listed = stick_manifest.manifest(self.out, self.version)
+        self.write_list()
+
+    def write_list(self):
+        (self.lists / 'latest.json').write_text(json.dumps(self.listed), encoding='utf-8')
+
+    def check(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = stick_manifest.main(['--out', str(self.out), '--version', self.version, '--check', str(self.lists)])
+        return code, err.getvalue()
+
+    def test_the_same_files_pass(self):
+        self.assertEqual(self.check(), (0, ''))
+        self.assertFalse((self.out / 'latest.json').exists(), 'a check writes nothing')
+
+    def test_another_install_bundle_stops_the_build(self):
+        (self.out / self.version / 'install.tar').write_bytes(b'rewritten with other bytes')
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn('SIGNED LIST MISMATCH: install.tar is not the file the list names', err)
+
+    def test_a_list_without_the_install_bundle_or_the_boot_set_stops_the_build(self):
+        for key in ('install', 'boot'):
+            self.listed = stick_manifest.manifest(self.out, self.version)
+            del self.listed[key]
+            self.write_list()
+            code, err = self.check()
+            self.assertEqual(code, 1, key)
+            self.assertIn(f'(under "{key}")', err)
+
+    def test_a_list_for_another_version_or_another_system_file_stops_the_build(self):
+        self.listed['version'] = 'v6'
+        self.listed['files']['vmlinuz']['sha256'] = '0' * 64
+        self.write_list()
+        code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("the list is for 'v6', not 'v7'", err)
+        self.assertIn('vmlinuz is not the file the list names', err)
+
+    def test_build_stick_runs_the_check_after_writing_both_tars(self):
+        text = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        call = 'python3 "$here/stick_manifest.py" --out "$out" --version "$version" --check "$signed_list" ||'
+        self.assertIn(call, text)
+        self.assertLess(text.index('-cf "$src/install.tar"'), text.index(call))
+        self.assertLess(text.index('-cf "$src/boot.tar"'), text.index(call))
+        self.assertLess(text.index(call), text.index('mkslot 2 TC_A'), 'before anything is written to the stick')

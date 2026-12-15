@@ -4,19 +4,20 @@
 # this and puts the bundle on the stick's TC_INSTALL partition, where Windows and Linux see it as a drive; it is no
 # longer handed out on its own.
 #
-#   sudo ./build_desktop.sh --out DIR --version VERSION [--menu-seconds 5] [--dest FOLDER]
+#   sudo ./build_desktop.sh --out DIR --version VERSION [--menu-seconds 0] [--dest FOLDER]
 #
 # Writes FOLDER (default DIR/VERSION/desktop/): efi/ (Debian's Microsoft-signed shim, signed grub, the boot menu), live/
 # (kernel, start-up image, system image), install.cmd, install-thinclient.ps1, uninstall-thinclient.ps1, README.txt,
 # linux/ and SHA256SUMS. No key and no secret: the first join of each desktop is approved by an administrator with the
 # code it shows (approve-thinclient.sh).
-# --menu-seconds: how long the menu waits before the thin client starts (default 5, 1 to 30) when the signed settings
-# do not say (boot_menu.seconds); every other system the PC has gets a line in the menu.
+# --menu-seconds: how long the menu waits before the thin client starts (0 to 30) when the signed settings do not say
+# (boot_menu.seconds); every other system the PC has gets a line in the menu. P249: 0, the default, keeps the menu
+# hidden until Space (or Shift or Esc) is held while the PC starts.
 # Runs as root on a Debian host with shim-signed and grub-efi-amd64-signed (stick_in_container.sh runs it, through
 # build_stick.sh, in a pinned Debian container).
 set -euo pipefail
 die() { echo "build_desktop.sh: $*" >&2; exit 1; }
-out='' version='' seconds=5 dest=''
+out='' version='' seconds=0 dest=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -27,26 +28,38 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$out" ] && [ -n "$version" ] || die "usage: build_desktop.sh --out DIR --version VERSION [--menu-seconds N] [--dest FOLDER]"
-case "$seconds" in ''|*[!0-9]*) die "--menu-seconds: a whole number from 1 to 30" ;; esac
-[ "$seconds" -ge 1 ] && [ "$seconds" -le 30 ] || die "--menu-seconds: 1 to 30"
+case "$seconds" in ''|*[!0-9]*) die "--menu-seconds: a whole number from 0 to 30" ;; esac
+[ "$seconds" -ge 0 ] && [ "$seconds" -le 30 ] || die "--menu-seconds: 0 to 30"
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 src="$out/$version"
 for f in vmlinuz initrd.img filesystem.squashfs stick-cmdline.txt; do [ -f "$src/$f" ] || die "$src/$f is missing (build.sh writes it)"; done
-shim=/usr/lib/shim/shimx64.efi.signed; mm=/usr/lib/shim/mmx64.efi.signed; grub=/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed
-for f in "$shim" "$mm" "$grub"; do [ -e "$f" ] || die "$f is missing (apt install shim-signed grub-efi-amd64-signed)"; done
+shim=/usr/lib/shim/shimx64.efi.signed; mm=/usr/lib/shim/mmx64.efi.signed
+# P223: shim's second stage (grubx64.efi, the name shim starts) is Debian's signed systemd-boot
+sdboot=/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed
+for f in "$shim" "$mm" "$sdboot"; do [ -e "$f" ] || die "$f is missing (apt install shim-signed systemd-boot-efi-amd64-signed)"; done
+command -v python3 >/dev/null || die "python3 is missing (it writes systemd-boot's menu)"
 
 dest=${dest:-$src/desktop}
 rm -rf "$dest"; mkdir -p "$dest/efi" "$dest/live"
-cp "$shim" "$dest/efi/shimx64.efi"; cp "$mm" "$dest/efi/mmx64.efi"; cp "$grub" "$dest/efi/grubx64.efi"
+cp "$shim" "$dest/efi/shimx64.efi"; cp "$mm" "$dest/efi/mmx64.efi"; cp "$sdboot" "$dest/efi/grubx64.efi"
 # The menu names its own slot folder (live-media-path=/live or /live-b), so the stick's folder is taken out here.
 cmdline=$(sed -e 's/ *live-media-path=[^ ]*//g' "$src/stick-cmdline.txt")
-# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
-boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+# The boot menu's name: always "Thin Client" (owner, 15 December 2026), whatever the build's boot-name.txt says
+# (P206 named it by the profile's brand_name until then).
+boot_name='Thin Client'
 printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
 sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" -e "s|@NAME@|$boot_name|" "$here/templates/desktop-grub.cfg" \
   > "$dest/efi/grub.cfg"
 # @DATA_UUID@ stays in the bundle's menu: the installer writes in the ID of the partition it made (or found).
 grep -q '@DATA_UUID@' "$dest/efi/grub.cfg" || die "the menu template has no @DATA_UUID@"
+# P223: systemd-boot's menu for the desktop: efi/loader.conf (to the EFI partition's \loader\) and efi/entries/ (to
+# TC_DATA's \loader\entries\, systemd-boot's XBOOTLDR partition); the installers put in this PC's TC_DATA ID.
+# P249: efi/esp-entries/ (Windows' line, to the EFI partition's \loader\entries\): systemd-boot's own lines are off.
+printf '%s\n' "$cmdline" > "$dest/efi/cmdline"
+TC_MENU_SECONDS=$seconds python3 "$here/rootfs/usr/local/lib/thinclient/tcsdboot.py" desktop "$dest/efi/sd" "$version" "$boot_name" "$dest/efi/cmdline"
+mv "$dest/efi/sd/loader/loader.conf" "$dest/efi/loader.conf"; mv "$dest/efi/sd/loader/entries" "$dest/efi/entries"
+mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"; rm -rf "$dest/efi/sd" "$dest/efi/cmdline"
+grep -q '@DATA_UUID@' "$dest/efi/entries/tc-z1-good-A.conf" || die "systemd-boot's entry has no @DATA_UUID@"
 cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
 cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
 cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)

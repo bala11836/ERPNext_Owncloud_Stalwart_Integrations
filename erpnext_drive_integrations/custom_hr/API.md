@@ -138,7 +138,7 @@ phone app makes is carried out once per ID, the same way:
 | `face_identify` | `attempt_id`; a pick (with `employee`) under `<attempt_id>:pick`, so it may reuse the attempt ID of the face check before it. A pick without `attempt_id` is refused (`attempt_id_needed`); a check without one writes nothing | not read, not compared |
 | `drive_store.api.upload_photo` | `client_id` in `payload` | not read, not compared |
 | `self_check_in`, `self_correct`, `self_check_out` | `request_id` in `payload` | used when `request_id` is missing; refused when different |
-| `submit`, `verify`, `review`, `review_many`, `hr_confirm`, `attendance_exception_review` | `request_id` | used when missing; refused when different |
+| `submit`, `verify`, `review`, `review_many`, `hr_confirm`, `attendance_exception_review`, `attendance_exception_record_day` | `request_id` | used when missing; refused when different |
 | `face_enrol`, `face_registration_decide`, `face_queue_resolve`, `face_queue_reject` | `request_id` | used when missing; refused when different |
 | `face_api.face_sync`, `face_reregistration_request`, `face_phone_register`, `face_phone_revoke`, `face_phone_lift`, `face_unblock` | `request_id` | used when missing; refused when different |
 | `team_tasks.api.add`, `team_tasks.api.act`, `team_tasks.inbox.read` | `request_id` | used when missing; refused when different |
@@ -236,8 +236,8 @@ decision call sent with `made_at` is refused `online_only` where the call takes 
 `made_at` are made now.
 
 Calls that take a late save: `self_correct` (its place is judged against the time it was made, see there), and the
-team tasks' `add` and `act` (all actions except the checker's `confirm` and `reopen`; team tasks README). **Leave from
-the phone** (P145, Release 2, not built yet) will use the same helper (`late_save.when` / `late_save.stamp`).
+team tasks' `add` and `act` (all actions except the checker's `confirm` and `reopen`; team tasks README), and leave
+from the phone, `leave_apply` and `leave_cancel` (P145, P237; see "The person's own leave").
 
 **Identifiers the client makes:** `request_id` and `capture_id` are 16 to 80 characters from `A-Z a-z 0-9 _ -`.
 
@@ -364,6 +364,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `location_max_age_minutes` | whole number | 1 to 30 | `5` |
 | `late_save_max_days` | whole number | 1 to 30 | `7` |
 | `face_approve_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `exception_record_day_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
 | `key_unused_days` | whole number | 1 to 90 | `7` |
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
@@ -375,6 +376,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `same_network_check_minutes` | whole number | 15 to 30 | `15` |
 | `signout_on_unauthorized_client` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only where phones can join, then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
@@ -627,24 +629,86 @@ No settings: the decision names none, and each rule is the owner's.
 
 ### `my_attendance` (GET)
 
-Takes nothing. Answers the person's own check-ins, newest first, at most 100; an empty list when no employee record
-is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `auto_checkout_at` (when the
+Takes nothing, or `month` (`YYYY-MM`; P237, S-A on #225, 13 December 2026). Without it: the person's own check-ins,
+newest first, at most 100, as before. With it: every own check-in of that month, newest first (at most 500), so older
+months can be read one by one; a month that cannot be read is refused `month_invalid`. An empty list when no employee
+record is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `auto_checkout_at` (when the
 automatic check-out is due, fixed at check-in; AT-1, 10 December 2026), `check_out_time`,
 `checkout_method`, `captured_offline`, `location_missing`, `revision` (send it to `self_correct`), `review_remarks`,
 `attendance` (the HR Attendance, once approved).
+
+## The person's own leave
+
+P145 and P237 (S-A on #225, 13 December 2026). Frappe HR's own **Leave Application**, as the signed-in person: their
+permissions and Frappe HR's own rules (balance, overlap, blocked days, the leave approver, the "Work from home" part
+of P174) decide again on every save, as on the web. These calls add only that the employee is always the caller's own
+active Employee record (never a value sent), that a resend never makes two (`request_id`, P157), and the late save.
+They are for the person's own requests only, whatever roles the caller holds; another person's is refused
+`not_yours` (403). HR decides other people's leave through the approvals. Refusals of Frappe HR itself (no balance,
+overlap, a blocked day, no permission) come back as Frappe's own errors with their sentence.
+
+### `leave_apply` (POST)
+
+Takes `payload`:
+
+| Field | Needed | What |
+|---|---|---|
+| `leave_type` | yes | a Leave Type of the site (`leave_type_needed` when empty) |
+| `from_date`, `to_date` | yes | `YYYY-MM-DD` (`leave_dates_needed`; the last before the first: `leave_dates_invalid`) |
+| `half_day` | no | `1` or `0`; `half_day_date` for a leave longer than one day (one day of leave: that day) |
+| `description` | no | the reason, at most 2,000 characters |
+| `leave_approver` | no | only one of the person's leave approvers on record (the Employee's own, else their department's; never the person; none when the person set them themselves), else `leave_approver_invalid`; left out: the Employee's own leave approver when it is one on record, else none (Frappe HR decides) |
+| `work_from_home`, `wfh_from_date`, `wfh_to_date` | no | P174's "Work from home" part (never for supervisors; rules in "Work from home") |
+| `request_id` | yes from the phone app | P157: a resend answers the first answer with `repeated: true`; the same ID with other content is refused `request_id_mismatch` (`made_at` and `clock_offset_s` are not part of the content: the same request kept and sent later is a repeat) |
+| `made_at`, `clock_offset_s` | for a late save | see "A late save" (`too_old_to_save`, `time_future`, `time_invalid`, `clock_invalid`) |
+
+Every other field sent (`employee`, `company`, `status`, `docstatus`, ...) is ignored. `leave_cancel` takes `name` only as plain text. Makes a draft with status
+`Open`, which is how Frappe HR sends it to the leave approver. Answers `name`, `status` (`Open`), `docstatus` (0),
+`modified`, `leave_approver`, `total_leave_days`, `request_id`; the request ID's row names the leave it made.
+Refused: `leave_apply_off` (403; the admin's `leave_apply` is `"no"`), `no_employee` (403), `leave_invalid` (a field
+that cannot be read, a reason too long), `leave_approver_invalid`; Frappe HR's own refusals of the save (overlap,
+balance, blocked days, its other rules) `leave_refused` (417) with Frappe HR's sentence, a permission refusal
+`not_allowed` (403). With none sent, the leave approver is Frappe HR's own default as its web form fills it (the
+Employee's leave approver, else the department's first) when it is one on record.
+
+### `leave_cancel` (POST)
+
+Takes `name`, `modified` (the version the person read; recommended), `request_id`, and for a late save `made_at`,
+`clock_offset_s`. Withdraws the person's own request while it is still a draft with status `Open`: its status becomes
+`Cancelled`: discarded as the person, Frappe HR's own way to withdraw a draft (docstatus 2; Frappe HR's `on_discard`
+sets the status), so an ordinary employee can do it (`status` itself is at permission level 1); nothing is deleted.
+`modified` is compared as a moment (any form of the same time), on the record read locked, so a submit meanwhile is
+never withdrawn. A refusal that already names its code (work from home's `wfh_*`) and a passing one (read-only mode,
+a locked document `DocumentLockedError`, a rate limit; for `leave_apply` too) come unchanged, to be tried again. Answers as `leave_apply`, with `already: true` when it was
+withdrawn or cancelled already (a resend after a lost answer is no error). Refused: `not_yours` (403; also for a
+name that does not exist, so the call never tells whether one does),
+`leave_changed` (it changed since `modified`; read it again), `leave_refused` (Frappe HR did not withdraw it),
+`not_allowed`, `leave_decided` (approved, rejected or submitted: the
+leave approver or HR cancels it; Frappe HR's own Cancel needs the key phone, see "Device and presence security").
+
+### `my_leave` (GET)
+
+Takes `start` (default 0) and `limit` (default 50, at most 100). Answers `requests[]` (the person's own Leave
+Applications, newest first, then by name so pages stay stable, read as the person), `start`, `limit` and `more` (true when the page is full: ask again
+with `start` + `limit`). Each: `name`, `employee`, `leave_type`, `from_date`, `to_date`, `total_leave_days`,
+`half_day`, `half_day_date`, `description`, `status`, `docstatus`, `leave_approver`, `posting_date`, `modified` (send it
+to `leave_cancel`), and where the site has them `custom_work_from_home`, `custom_wfh_from_date`, `custom_wfh_to_date`,
+`custom_wfh_status`.
 
 ## Team attendance
 
 ### `team` (any)
 
-Takes `site`, `shift`, and optionally `search` (part of a name or an Employee ID). `offset` is accepted but not used.
+Takes `site`, `shift`, and optionally `search` (part of a name or an Employee ID) and `offset` (P237, S-A on #225:
+the first worker of the page, default 0; the next page is `next_offset`).
 
 Who: anyone with a team role at the site, and the project's HR Exec, the HR Head and the admin (P159: they ask for
 team changes). A supervisor or engineer sees their own workers and, since P159, every worker of the departments they
 mark for (`other_team`); an approver, the HR Exec, the HR Head and the admin see all.
 
-Answers `workers[]` (at most 500, by name), `total`, `truncated` (true when more than 500), `attendance_date`,
-`missing` (workers with no entry, a draft or a returned one).
+Answers `workers[]` (at most 500 from `offset`, by name, then Employee ID), `total`, `truncated` (true when workers
+after this page remain), `offset`, `next_offset` (the `offset` of the next page, or null), `attendance_date`,
+`missing` (workers with no entry, a draft or a returned one; of the whole team, not the page).
 
 Each worker: `employee`, `employee_name`, `designation`, `machine_required`, `supervisor`, `locked` (HR or the
 admin reserved this assignment; before 1 December 2026 an approver did), `assignment_source` (`Approver` for a
@@ -989,6 +1053,10 @@ URL-encoded), for a thing the app has no screen of its own for (point 4.1). An a
 `approval`, `verify` or `returned` by its state, and since 2 December 2026 `hr_confirm` while it waits for HR's
 confirmation (see `hr_confirmations`, 4.5).
 
+Since 12 December 2026 (P230) each item also carries `state`: the state the thing waited in when it was asked for
+(empty when none was recorded). A `signup` item with reason `verify` and state `Approved` is a new phone accepted at
+once (Undo in the app), not an identity check. Additive; older apps ignore it.
+
 ### `approvals` (GET) and `approval` (GET)
 
 `approvals` takes `after` (optional: the `next` of the page before) and answers `items` (oldest first, at most 100),
@@ -1098,8 +1166,62 @@ rejected entry as it is now: `state`, `attendance_status`, `shift`, `entry_type`
 `verified_by`, `verification_method`, `verification_flagged`, `verification_remarks`, and `has_photo` (the
 photograph itself through `entry_photo`); `null` for a supervisor review or a rejected capture. And
 `capture_details` for a rejected face capture: `state`, `shift`, `captured_at`, `captured_offline`, `decision`,
-`note`, `suggested_employee`, `remarks`, `source`, `phone_how`, `server_score`, `reason`, `has_photo`; `null`
-otherwise. An unknown name: 404, code `not_found`.
+`note`, `suggested_employee`, `remarks`, `source`, `phone_how`, `server_score`, `reason`, `has_photo` (the
+photograph itself through `attendance_exception_photo`, for a person whose `can_review` is true); `null`
+otherwise. And `can_record_day` (P243): this person may call `attendance_exception_record_day` now. An unknown
+name: 404, code `not_found`.
+
+### `attendance_exception_photo` (GET)
+
+(P243, R17.) Takes `name` (the exception). Streams the photograph of the **rejected face capture** the exception
+names, as `face_queue_photo` does (JPEG, PNG or WebP by its first bytes; inline, `Cache-Control: no-store, private`,
+`Pragma: no-cache`, `X-Content-Type-Options: nosniff`; never a file address or a signed link; the app keeps it in
+memory only). Only on the key phone (`phone_only`), for a person who may review this exception (its `can_review`: for
+a rejection the site's project manager, never the people it is about), while the exception is not closed and the
+capture is `Rejected` (`not_allowed` (403), also for an exception that does not exist or names no capture), and while
+the capture keeps its copy (rejected captures keep it for the face queue's retention days; `no_photo`). At most
+`queue_photo_per_hour` an hour per person (the face queue's setting, counted apart for this call; `limit_reached`).
+Every view is written in the Access Log through Frappe's deferred insert (`make_access_log`, method
+`attendance_exception_photo`, as the viewer, as P229/P232): a failure to queue it means no photo; a view can be
+missing from the log if the server or Redis's cache stops before the queue is flushed (every 15 minutes). A rejected **entry's** photo stays with `entry_photo`.
+
+### `attendance_exception_record_day` (POST)
+
+(P243, R18.) HR records the worked day of a rejection's exception from the key phone, while the owner-only
+setting `exception_record_day_on_phone` is `yes` (`no` by default; then `record_day_off` and HR
+records the day in its own Attendance screen as before). A rejected **face capture's** exception is refused
+(`not_allowed`): its worker is only the server's suggestion and no field records that HR confirmed it (OWNER-AGENT). Takes `name`, `reason` (why the day is recorded after the rejection, at most 500
+characters), `revision` (the exception's revision the person opened; required, `version_needed`), `request_id`, and either `status` (`Present` or
+`Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
+signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
+only to the site's HR Exec or the HR Head while the rejection's exception is open), or `attendance_record` to link
+one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
+once make one record: the second is answered `already_linked` or `attendance_exists`. On MariaDB 11.8 with snapshot
+isolation the second of two calls at the same moment may first get a deadlock error (Frappe's `QueryDeadlockError`);
+the app resends it by itself with the same `request_id` and signature, and then gets `already_linked` or
+`attendance_exists`. Either is linked to the exception under the rules of `attendance_exception_review`'s link;
+the exception's state stays for the project manager's review. A signed decision (`approve`) on the key phone; the
+Activity Log keeps who linked which record and why (subject `attendance-exception-day: <name>`).
+
+Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (the new one), and `request_id`.
+
+| Code | Why |
+|---|---|
+| `record_day_off` (403) | the owner-only setting `exception_record_day_on_phone` is `no` |
+| `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
+| `not_found` (404) | no such exception |
+| `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
+| `version_needed` | no `revision` sent |
+| `status_or_record` | both `status` and `attendance_record` sent: one or the other |
+| `already_linked` | the exception already has its attendance record |
+| `attendance_exists` | that employee and date already have an Attendance that is not cancelled; its name is beside the code as `attendance_record` and its state as `attendance_docstatus` (1 submitted: the app can offer to link it; 0 a draft: it is submitted in HR's Attendance screen first, then linked) |
+| `attendance_not_submitted` | the Attendance to link is a draft; only a submitted one is linked |
+| `status_unknown` | `status` is not `Present` or `Half Day` |
+| `correction_reason_needed`, `correction_reason_too_long` | a reason is needed, at most 500 characters |
+| `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | the linked Attendance does not exist, is cancelled, or is not for the exception's employee and date |
+
+Frappe HR's own refusals of the new Attendance (for example a day already recorded, or no permission to create or
+submit an Attendance) come back as Frappe's errors, and nothing is kept.
 
 ### `attendance_exception_review` (POST)
 
@@ -1110,8 +1232,9 @@ characters). A value that is not sent keeps what is there; an empty one clears i
 
 **A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
-for the employee and date of an open rejection exception), and links it here. The server creates no attendance. The
-record must be for the same employee and date as the rejected entry and not cancelled. Without
+for the employee and date of an open rejection exception), and links it here. This call creates no attendance. The
+record must be for the same employee and date as the rejected entry and not cancelled. (Since P243, HR may also
+record it from the key phone, `attendance_exception_record_day`, while the owner allows it.) Without
 `state`, an `Open` exception moves to `Under review` and any other keeps its state.
 
 Answers `name`, `kind`, `state`, `cause`, `action_taken`, `attendance_record`, `correction_reason`, `reviewed_by`,
@@ -1922,8 +2045,26 @@ Each item: `name`, `state`, `kind` (`First phone` or `Replacement`, known at the
 reads it from the person's phone. A project manager's `pending` holds the re-keys whose face matched and that they may
 confirm; an admin's holds every waiting re-key (to refuse).
 
-`detail` (`name`) answers one item; for the project manager who checks the identity, while it waits for that check, it
-also carries `photo` (a data URL). **Refusals:** `not_found`, `not_allowed`, `not_signed_in`, `not_available`.
+`detail` (`name`) answers one item, with `has_photo` (P229): true for the one who checks the identity while it waits
+for that check (and for a re-key's confirmer while its face matched), while the request has not expired and the person
+is active, and for the confirmers of a new phone accepted at once during its Undo window (P217) while the person is
+active, when the photo is still
+kept. On the key phone it
+also carries `photo` (a data URL; kept for the apps of today, `photo` below is the way to read it), and that counts as
+a view of the photo (written in the Access Log), counted apart from the stream (`photo_detail_views_per_hour`, 60,
+P232); over that count `photo` is left out and `has_photo` stays true. **Refusals:** `not_found`, `not_allowed`, `not_signed_in`, `not_available`.
+
+### `photo` (GET), the one who confirms (P229)
+
+`name`. Answers the request's face photo itself (`image/jpeg`, `Cache-Control: no-store, private`,
+`X-Content-Type-Options: nosniff`), never a file address: only on the key phone, only for whoever `detail` gives
+`has_photo`. At most `photo_views_per_hour` (30, 5 to 300, P232) views of the stream per person per hour; `detail`'s
+copy has its own count, so an app that refreshes often never uses this one up. Each view is written in the Access Log
+through Frappe's deferred insert as the viewer (rows appear when the scheduler flushes the queue); when that fails the
+stream fails closed and `detail` leaves only the photo out. The photo is kept outside Frappe's files (a random name in the site's private store, no address; the
+request's `photo` field holds only that name, at a level no role reads), so nobody, an admin included, downloads it
+as a file. **Refusals:** `phone_only`, `not_allowed` (also for a request that does not exist), `no_photo` (deleted:
+decided or expired), `rate_limited`, `not_signed_in`, `not_available`.
 
 ### `confirm_identity` (POST), the project manager
 
@@ -2094,8 +2235,10 @@ used.
    names the cross-device passkey through the old phone (`hybrid`); 1: only the QR sign-in; synced means an `amr` that shows a passkey, `hwk`, `swk`, `webauthn` or `passkey`, with no
    `pwd` or `otp`; any other `amr`, or none, never counts and goes to the project manager). The request records the way
    used (`rekey_signin_way`: `synced`, `hybrid`, `unknown`). Its answer is then `{signup_id, state: "approved"}`, the person is told
-   by mail, and the project managers who would have confirmed it are told in their bell, with no name ("A person on
-   your team moved to a new phone: check it in the app"). Never at once within `rekey_auto_cooldown_days` (30, owner
+   by mail, and every recorded confirmer (project managers, line manager, HR Heads; never the admin as such) gets an
+   Inbox item (`decide`, reason `verify`, doctype `Phone Sign-up Request`, state `Approved`; its push carries no name,
+   P230; it rings once, or for a confirmer without the app is mailed once, and is never reminded), open for the Undo window also after the enrolment and closed
+   by the Undo, a refusal or at the window's end. Never at once within `rekey_auto_cooldown_days` (30, owner
    only, 1-365) of an Undo of the same person's new phone. When a check does not hold, the answer is `{signup_id, state: "face_mismatch_review"}` (not a refusal) and the request
    waits for `confirm_rekey` as above. The front photo is kept privately for the Undo window (O9), then deleted.
 3. `rekey_undo` (POST, a **signed decision**, see "a signed decision" in the refusals of every verify, approve and pay): `name`, `reason`, `request_id`. Who: the ones
@@ -2430,7 +2573,7 @@ code) or `apple`. The phone app's tokens carry the device of the sign-in they ca
 password session, an API key or another OAuth client is no device.
 
 **Refusals of every verify, approve and pay** (attendance `verify`, `review`, `review_many`, `hr_confirm`,
-`attendance_exception_review`, `face_registration_decide`, `face_queue_resolve` and `face_queue_reject`,
+`attendance_exception_review`, `attendance_exception_record_day`, `face_registration_decide`, `face_queue_resolve` and `face_queue_reject`,
 `team_request_decide`, `approval_decide`, the phone sign-up decisions, `presence_incident_decide`, and every workflow
 decision and payment through the Desk or REST), and of every submit:
 
@@ -2441,7 +2584,7 @@ decision and payment through the Desk or REST), and of every submit:
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
 | `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
-| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `stale_decision`, `decision_too_old` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) ahead of the server's clock or behind it, except the app's resend of the same request up to `decision_resend_hours` (24, owner only, 1-72) after it (MD, 11 December 2026: after a lost answer or no signal the app sends the signed request again by itself, no second fingerprint) (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds`, the resend time and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. A pay without an outside payout too; a pay with a RazorpayX payout keeps its mark unless the owner's `pay_resend_after_rollback` (no) is yes and RazorpayX still keys the payout by the Payment Entry's name; a Payment Entry made in the same request always keeps it. The payment apps' paying calls take `request_id` and answer a repeat with the first answer. A resend older than `decision_signature_seconds` (a late resend) must name the revision of what it decides, still current, else `stale_decision`; a late resend of a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The field each call sends on a late resend is in the table below ("Late resends of signed decisions"). Owner-only switches: `decision_signature` (`yes`; `no` is refused outside a test site, `test_site_only`) and `decision_web_view_unsigned` (O3, the owner: `no`: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production). An Apple-exception sign-in cannot sign: its decisions pass unsigned only while the owner's `apple_signin_approvals` is on (O2, the owner), each recorded for the owner's daily summary; otherwise `signature_needed` |
+| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `stale_decision`, `decision_too_old` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) ahead of the server's clock or behind it, except the app's resend of the same request up to `decision_resend_hours` (24, owner only, 1-72) after it (MD, 11 December 2026: after a lost answer or no signal the app sends the signed request again by itself, no second fingerprint) (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds`, the resend time and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. A pay without an outside payout too; a pay with a RazorpayX payout keeps its mark unless the owner's `pay_resend_after_rollback` (no) is yes and RazorpayX still keys the payout by the Payment Entry's name; a Payment Entry made in the same request always keeps it. The payment apps' paying calls take `request_id` and answer a repeat with the first answer. A resend older than `decision_signature_seconds` (a late resend) must name the revision of what it decides, still current, else `stale_decision`; a late resend of a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The field each call sends on a late resend is in the table below ("Late resends of signed decisions"). Owner-only switches: `decision_signature` (`yes`; `no`, the owner's exception of 14 December 2026 until the app that signs ships, accepts these decisions unsigned on any site, with a standing notice in the admin alert inbox; `test_site_only` is retired) and `decision_web_view_unsigned` (O3, the owner: `no`: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production). An Apple-exception sign-in cannot sign: its decisions pass unsigned only while the owner's `apple_signin_approvals` is on (O2, the owner), each recorded for the owner's daily summary; otherwise `signature_needed` |
 
 #### Late resends of signed decisions
 
@@ -2464,6 +2607,7 @@ names another document or field than the table says.
 | `custom_hr.service.hr_confirm` | Field Attendance Entry | `revision` | `revision` |
 | `custom_hr.service.review_entry` | Field Attendance Entry | `revision` | `revision` |
 | `custom_hr.attendance_exception.review` | Field Attendance Exception | `revision` | `revision` |
+| `custom_hr.attendance_exception.record_day` | Field Attendance Exception | `revision` | `revision` |
 | `custom_hr.face_queue.resolve` | Field Face Capture | `modified` | `version` as `face_queue_pending` gives it |
 | `custom_hr.face_queue.reject` | Field Face Capture | `modified` | `version` as `face_queue_pending` gives it |
 | `custom_hr.face_service.confirm_registration` | Field Face Enrolment | `pending_enrolled_at` | `version` as `registrations_to_confirm` gives it |
@@ -2547,8 +2691,8 @@ gets one phone data message of kind `send_wake`, at high priority, kept by Googl
 gets it when it is back), with nothing in it but `v` and `kind`: no name, amount, place or count. On it the app runs
 its sending now. One per silence: the next only after the phone was heard again and fell silent again; one that Google
 took for none of the person's phones is tried again at the next run (every 15 minutes). An app that does not know the
-kind ignores it. High priority for a message that shows nothing is an exception to the owner's P158 rule, for the
-owner to accept (Android may lower an app that does it often).
+kind ignores it. High priority for a message that shows nothing is an exception to the owner's P158 rule, accepted
+by the owner on 11 December 2026 (Android may lower an app that does it often; watched on real phones).
 
 #### A signature per late save (BG-S6; owner, 6 December 2026)
 
@@ -2615,6 +2759,45 @@ an away-today incident, the admin's `person_block` (`sessions_ended`), the kill 
 Takes nothing. Under the send-only token, ends that token; from a signed-in session (any device of the person), ends
 every live one of the person. **Answers** `ended` (how many).
 
+### `pn_join` (POST): the key phone joins the private network (P241; built ahead, off)
+
+The app carries its own private-network node (a userspace node, no VPN). Signed in and unlocked, with `private_network`
+(B71) yes in `bootstrap`'s `settings` (yes only where phones can join: the switch on, the phones' values and the narrow key service set), it
+asks once for a join key, joins, and keeps the node sealed on the phone; later starts need no key. It asks again only
+when the kept node was removed (the control server deletes a silent phone node after 30 minutes; the server removes a
+person's phone nodes at a suspension, a deactivation or a new phone key) or after a wipe.
+
+**Takes** `request_id`, and is **signed by the phone key like a decision** (P217): the header `X-Signed-Decision` over
+the method `erpnext_drive_integrations.custom_hr.api.pn_join`, the `request_id` and the SHA-256 of the exact body,
+which is the JSON `{"request_id":"<id>"}` (the app's signed-decision body, keys sorted). Only from the key phone's own
+app sign-in (as `send_token_issue`). A signature counts once: a resend after a lost answer is refused `signature_used`
+(the key is never kept for a repeat answer), so the app signs a new request. **Answers:**
+
+| Field | Meaning |
+|---|---|
+| `key` | a single-use join key, tagged `tag:phone`, given once; the server keeps only its id (Activity Log `private-network: phone key <id>`) |
+| `control_url` | the control server's address for the node, `https://name[:port]`, no path |
+| `server_address` | this server's address on the private network, `100.x.y.z:443` inside 100.64.0.0/10 (port 443 only); the app sends the server's own name there, so TLS still checks that name |
+| `expires_in` | seconds the key stays valid: `private_network_key_minutes` (owner, default 10, 1 to 60) times 60, never past the phone sign-in's own end |
+
+**Refusals** (the code beside the sentence; the app then works as before and tries again later):
+
+| Code | Status | Why |
+|---|---|---|
+| `private_network_off` | 417 | `private_network` is no, or the site has no valid phones' values (`cloud_private_network.phones`) |
+| `phone_only` | 403 | not the key phone's own app sign-in |
+| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `decision_too_old` | 417 | the phone key's signature over this request is missing or does not hold (as for a decision) |
+| `key_check_unavailable` | 417 | the sign-in service could not say which phone key is enrolled |
+| `key_suspended` | 401 | the person's key is suspended |
+| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them |
+| `sign_in_ending` | 401 | the phone sign-in ends within a minute: sign in again |
+| `too_many_joins` | 417 | `private_network_joins_per_day` keys today already (admin, default 6, 1 to 48) |
+| `control_unavailable` | 417 | the control server could not make a key |
+| `send_only` | 403 | asked with the send-only token |
+
+An administrator lists and removes phone nodes with the Devices calls (`private_network.api.devices`, `remove`; P196),
+from the key phone: each phone node names `person`, the user its join key was made for.
+
 ### `my_sessions` (GET) and `end_other_sessions` (POST): the kill switch (P183)
 
 Owner, 4 December 2026: "End all other sessions". Both only from the key phone (`phone_only` otherwise; an Apple
@@ -2658,7 +2841,10 @@ and `failed` names when some phone was not revoked), `phone_key` and `sessions` 
 `ended_here`). `outcome` is `done`, `nothing_to_do` or `failed`; a failed step carries `code`
 (`face_phone_not_revoked`, `signin_service_error`). One failing step never stops the others. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
-sign-in service's lift, `tablet_allow`. Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
+sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
+`hr@x`), and every check and step uses the stored name. An admin may block one of the owner's accounts; every owner is
+then told at once (an ERP notification, which the phone gets as a push, and a mail; no names; P242, owner, 14 December
+2026). Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
 `last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
 (the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
 
@@ -2744,6 +2930,85 @@ Both answer `code` (`done` or `nothing_to_do`), `receiver`, `number` (last four 
 
 Each item of the sign-up `pending` answer also has `number_verified` (true or false): the request's mobile number is
 the one of its account's newest verified number check (SMS or in person). False while the request has no account.
+
+### The admin's jobs from the key phone: people, settings, site setup (P242, needs 8, 9, 10 on #225)
+
+For the admin (System Manager) on their key phone (`phone_only` otherwise; others `not_allowed`), in
+`custom_hr/admin_phone.py`. Every change is an approval under the key-phone rule, as `person_block`: the day's
+check-in, the phone key's signature over the request (`X-Signed-Decision`), a `reason` (5 to 1,000 characters), a
+`request_id` (once per ID) and one Activity Log row (subject `admin-phone: ...`, with the reason). Refusals of every
+change also: `reason_needed`, `no_check_in`, `away_today`, `key_suspended` and the signature's codes.
+
+#### `admin_users` (GET)
+
+Takes `search` (optional; matches the user or the name literally: `%` and `_` are no wildcards). Answers `items` (each `user`, `full_name`, `enabled`, `roles`
+without Frappe's own, `admin` (holds System Manager), `own` (the caller)), `count`, `limit` (500) and `assignable`:
+the roles `admin_role_set` may give or take (the owner's setting `phone_admin_roles`, those that exist). Desk users
+only, without Administrator and Guest; disabled accounts included. Refusals: `not_allowed`, `phone_only`.
+
+#### `admin_role_set` (POST)
+
+Takes `user`, `role`, `action` (`add` or `remove`), `reason`, `request_id`. Answers `code` (`done`, or `nothing_to_do`
+when the person already had it or did not), `user`, `role`, `action`, `roles` (the person's roles now). Never one's
+own account (`own_request`), never Administrator or Guest (`not_allowed`), an owner's account only by the owner
+(`owner_only`); desk users only (`not_desk_user`); only an enabled role on `assignable` (`role_not_allowed`;
+Administrator, Guest, All and Desk User never, whatever the list says); never the role System Manager from the last
+admin (`last_admin`: as for `person_block`, only another enabled admin with an enrolled phone key counts; the user
+Administrator never counts and stays the fallback on the server). The name is matched as the database stores it, in
+any case (`HR@X` is `hr@x`). An account whose role profile sets its roles is refused `role_profile` (change the
+profile on a computer). Refusals also: `not_found`, `action_invalid`, `signin_service_error` (the last-admin check
+could not read the sign-in service).
+
+#### `admin_user_enable` (POST)
+
+Takes `user`, `enabled` (`0` off, `1` on), `reason`, `request_id`. Answers `code` (`done` or `nothing_to_do`), `user`,
+`enabled`. Off also ends every session of the person here at once, with their app tokens; the server then answers
+their phone `account_disabled`, and **the phone wipes its faces and unsent work** (DA-1), while `person_block` wipes
+nothing on the phone. **It does not switch off the person's account at the sign-in service: their mail and files still
+work there.** `person_block` cuts a person off completely. Never one's own account, Administrator or Guest, an owner's
+account only by the owner; never the last admin (`last_admin`, as above). Switching **on** an account that holds a role
+outside `phone_admin_roles` (System Manager, for one) is the owner's only (`owner_only`): it would give those rights
+back. Refusals also: `not_found`, `action_invalid`, `owner_only`, `signin_service_error`.
+
+`admin_role_set` and `admin_user_enable` also answer `stale_decision` (another save or lock on the account at the same
+moment) and `account_rule` with the system's own sentence (reassign a supervisor's workers first, a site's last
+approver, at least one System Manager).
+
+#### `admin_settings` (GET)
+
+Takes `page` (optional). Answers `pages` (each `page` and `items`: `key`, `label`, `value` as stored (null or empty:
+`default` applies), `default`, `range` (words), `owner_only`, `may_change`) and `owner` (the caller is the owner). The
+pages: `app` (Phone App Settings, every key of the module README's table), `face` (Field Face Settings), `signup`
+(Phone Sign-up Settings), `approvals` (Field Approval Settings: `<item>_approver`), `exceptions` (Field Attendance
+Exception Settings), `crash` (App Crash Settings), `notifications` (Notification Service Settings). The tables
+(modules by role, Cockpit figures) and the integration pages stay on the Desk. Refusals: `not_allowed`, `phone_only`,
+`page_unknown`.
+
+#### `admin_setting_set` (POST)
+
+Takes `page`, `key`, `value` (a number, text, or a list for a list setting; empty means the default), `reason`,
+`request_id`, and `before` (the value as `admin_settings` gave it, as text: empty for none, a list one item per line;
+optional for older apps): when sent and the stored value differs, refused `stale_decision`, so a change kept on the
+phone and sent again later never overwrites a newer one. The stored value is read under a row lock with the save; a
+save that meets another one at the same moment (Frappe's timestamp check, a deadlock, a lock wait that ran out) is
+`stale_decision` too, never `setting_invalid`. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
+(`owner_only`) is refused `owner_only` for anyone but the owner, by its name before the page is saved. On the phone
+the owner alone also changes who reviews and when: `exceptions` `no_location_review_count` and `reminder_days`, and
+`approvals` `away_check_in_approver` (marked `owner_only`; the admin still changes them on the Desk). Answers `code` `done`, `page`, `key`, `value` (as now
+stored). A change to `app` or `face` makes a new settings version, as on the Desk. Refusals also: `page_unknown`,
+`setting_unknown` (not a documented key of that page), `setting_invalid` (the page's own sentence), `not_allowed`.
+
+#### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
+
+From the admin's key phone, `save_site` (`payload` as before) and `create_shifts` also take `reason` and `request_id`
+and follow the rules above (Activity Log `admin-phone: save_site <site>` or `create_shifts`); the site's own checks
+apply as before (`pm_also_marks`, `self_added`). From a computer they work as before, without them. `setup_options`
+is a read and answers the same on the phone. A change to a site from the key phone carries the site's `modified` as
+read (from a computer when sent): `save_site` replaces the members and assets whole, so a site changed since is
+refused `stale_decision` (also when another save lands between the check and the save). Each member row keeps its own
+`enabled` (default 1), and the site keeps its `enabled` unless `enabled` is sent (a new site is on). A yes/no is on
+for `true`, `1`, `"1"`, `"true"` or `"yes"`, off for `false`, `0`, `"0"`, `"false"` or `"no"`; `null` leaves it as it
+is (a member row: on); anything else is refused `action_invalid`. All of this holds on the computer's path too.
 
 ### Approve on the phone, started on a computer (P183)
 

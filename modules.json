@@ -73,13 +73,14 @@
       "title": "Thin clients",
       "summary": "A Debian 13 system that a PC loads into memory from a USB stick or from its own desktop-option partition and that shows one full-screen browser on the Desk: the image build, the kiosk, printers by fixed address, the stick and the Windows desktop option, and the private-network node with the support screen. Network boot was built and tried out, then retired (7 December 2026).",
       "readme": "integrations/thinclient/README.md",
-      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py"],
+      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py"],
       "depends_on": [],
-      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py"],
+      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py"],
       "upstream": [
         {"name": "Debian", "license": "free software (DFSG), per package", "url": "https://www.debian.org"},
         {"name": "Chromium", "license": "BSD-3-Clause and bundled licences", "url": "https://chromium.googlesource.com/chromium/src"},
         {"name": "sway", "license": "MIT", "url": "https://github.com/swaywm/sway"},
+        {"name": "zxing-cpp", "license": "Apache-2.0", "url": "https://github.com/zxing-cpp/zxing-cpp"},
         {"name": "live-boot", "license": "GPL-3.0-or-later", "url": "https://salsa.debian.org/live-team/live-boot"},
         {"name": "mmdebstrap", "license": "MIT", "url": "https://gitlab.mister-muffin.de/josch/mmdebstrap"},
         {"name": "CUPS", "license": "Apache-2.0 with GPL-2.0/LGPL-2.0 exception", "url": "https://github.com/OpenPrinting/cups"},
@@ -282,6 +283,7 @@
         "tests/test_test_account_domain.py",
         "tests/test_custom_hr_no_location.py",
         "tests/test_work_from_home.py",
+        "tests/test_custom_hr_leave.py",
         "tools/load_test_field.py",
         "tools/fetch_face_addon.py",
         "tests/attestation/**",
@@ -289,6 +291,7 @@
         "tests/test_kill_switch.py",
         "tests/test_send_token.py",
         "tests/test_admin_phone_tools.py",
+        "tests/test_admin_phone_jobs.py",
         "tests/test_phone_requests.py",
         "tests/test_phone_request_panel.py",
         "tests/test_presence_gates.py",
@@ -335,9 +338,11 @@
         "tests/test_kill_switch.py",
         "tests/test_send_token.py",
         "tests/test_admin_phone_tools.py",
+        "tests/test_admin_phone_jobs.py",
         "tests/test_phone_requests.py",
         "tests/test_presence_gates.py",
         "tests/test_work_from_home.py",
+        "tests/test_custom_hr_leave.py",
         "tests/test_site_boundary.py", "tests/test_site_boundary_walk.py", "tests/test_site_zones.py", "tests/test_app_grants.py"
       ],
       "upstream": [
@@ -823,8 +828,11 @@
         "erpnext_drive_integrations/private_network/**",
         "erpnext_drive_integrations/www/private-network.html",
         "erpnext_drive_integrations/www/private_network.py",
+        "erpnext_drive_integrations/www/thinclient-approvals.html",
+        "erpnext_drive_integrations/www/thinclient_approvals.py",
         "erpnext_drive_integrations/public/private_network/**",
-        "tests/test_private_network.py"
+        "tests/test_private_network.py",
+        "tests/test_thinclient_approval.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -832,7 +840,8 @@
         "headscale"
       ],
       "tests": [
-        "tests/test_private_network.py"
+        "tests/test_private_network.py",
+        "tests/test_thinclient_approval.py"
       ],
       "upstream": [
         {
@@ -841,6 +850,27 @@
           "url": "https://github.com/juanfont/headscale"
         }
       ]
+    },
+    {
+      "id": "thinclient-sessions",
+      "title": "Thin-client sessions and the personal profile's rules",
+      "summary": "Work and Personal on thin clients, the ERP side (P236): who may open the personal profile, where and when (company, site, role, person, hours), the signed session tickets, the session log for both profiles written by the thin clients, its retention, and the admin page with who is on Personal now and the time per person.",
+      "readme": "erpnext_drive_integrations/thinclient_sessions/README.md",
+      "paths": [
+        "erpnext_drive_integrations/thinclient_sessions/**",
+        "erpnext_drive_integrations/www/thin-client-sessions.html",
+        "erpnext_drive_integrations/www/thin_client_sessions.py",
+        "erpnext_drive_integrations/public/thin_client_sessions/**",
+        "tests/test_thinclient_sessions.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso"
+      ],
+      "tests": [
+        "tests/test_thinclient_sessions.py"
+      ],
+      "upstream": []
     },
     {
       "id": "admin-board",
@@ -1193,7 +1223,7 @@
     {
       "id": "onlyoffice-editor",
       "title": "ONLYOFFICE editor customisation",
-      "summary": "ONLYOFFICE Docs as the Drive editor via WOPI: pinned stack and configuration, space-saving start page and automatic private sheet views.",
+      "summary": "ONLYOFFICE Docs as the Drive editor via WOPI: pinned stack and configuration, space-saving start page, automatic private sheet views and the \"Visible cells\" plugin (Alt+;).",
       "readme": "integrations/onlyoffice/README.md",
       "paths": [
         "integrations/onlyoffice/**",
@@ -1208,7 +1238,9 @@
         "tools/onlyoffice_filter_check.py",
         "tests/test_onlyoffice_sdk_correction.py",
         "tests/test_onlyoffice_filter_check.py",
-        "tests/fixtures/onlyoffice/**"
+        "tests/fixtures/onlyoffice/**",
+        "tests/test_onlyoffice_visiblecells.py",
+        "tests/onlyoffice_visiblecells.test.js"
       ],
       "tests": [
         "tests/test_onlyoffice_editor.py",
@@ -1217,7 +1249,8 @@
         "tests/test_editor_safety.py",
         "tests/test_refresh_editor_original.py",
         "tests/test_onlyoffice_filter_check.py",
-        "tests/test_onlyoffice_sdk_correction.py"
+        "tests/test_onlyoffice_sdk_correction.py",
+        "tests/test_onlyoffice_visiblecells.py"
       ],
       "depends_on": [
         "deployment"
@@ -1300,12 +1333,14 @@
         "mobile-native/**",
         "tests/test_mobile_native.py",
         "tools/sign_app_release.sh",
-        "tests/test_sign_app_release.py"
+        "tests/test_sign_app_release.py",
+        "tests/test_notices.py"
       ],
       "depends_on": [],
       "tests": [
         "tests/test_mobile_native.py",
-        "tests/test_sign_app_release.py"
+        "tests/test_sign_app_release.py",
+        "tests/test_notices.py"
       ],
       "upstream": [
         {
@@ -1328,12 +1363,15 @@
       "paths": [
         "integrations/headscale/**",
         "tests/test_headscale_module.py",
-        "tests/test_headscale_expiry.py"
+        "tests/test_headscale_expiry.py",
+        "tests/test_headscale_duplicates.py"
       ],
       "depends_on": [],
       "tests": [
         "tests/test_headscale_module.py",
-        "tests/test_headscale_expiry.py"
+        "tests/test_headscale_expiry.py",
+        "tests/test_headscale_duplicates.py",
+        "tests/test_thinclient_approval.py"
       ],
       "upstream": [
         {

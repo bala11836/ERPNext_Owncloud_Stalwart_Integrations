@@ -131,6 +131,12 @@ SETTINGS = (
     Setting('face_approve_on_phone', 'no', 'yes_no', 'The project manager may approve a face capture on the key phone',
             'while no, a face capture can only be rejected (approvals happen only on the key phone): the server '
             'refuses every approval from any device, a computer included (approve_off); a rejection always works'),
+    # P243 (R18): HR records an exception's worked day from the key phone (attendance_exception.record_day).
+    # OWNER-AGENT: off by default and the owner's (owner, 1 December 2026: HR records attendance in its own Attendance
+    # screen; turning this on reverses that rule).
+    Setting('exception_record_day_on_phone', 'no', 'yes_no', 'HR may record an exception\'s worked day on the key phone',
+            'while no, attendance_exception_record_day is refused (record_day_off) and HR records the day in its '
+            'Attendance screen; the project manager links it in the review as before', owner_only=True),
     # BG-S9 (owner review, 11 December 2026): the wake-up to send (send_token.wake_job, every 15 minutes).
     Setting('send_wake_after_minutes', 30, 'number', 'Minutes a key phone may be silent before it is woken to send',
             'with a live send-only token; once per silence', 15, 240, phone=False),
@@ -177,12 +183,16 @@ SETTINGS = (
             'members of the Apple exception group verify, approve and pay from their Apple sign-in; turn it off the '
             'day the iPhone app ships', owner_only=True, phone=False),
     # Signed decisions (P217, S10; MDD-2): every verify, approve and pay from the key phone's app is signed by the
-    # phone key. Off only on a test site (O1, owner's agent, 10 December 2026: the page refuses `no` elsewhere, and
-    # the server does not obey a stored `no` there). O2 (owner): an Apple sign-in follows `apple_signin_approvals`;
-    # O3 (owner): a web page on the phone stays refused.
+    # phone key. O1 (owner's agent, 10 December 2026) allowed `no` only on a test site; replaced by the owner's
+    # exception (owner, 14 December 2026: "ok"): the owner may switch it off on any site until the app that signs
+    # ships, and while it is off the admin alert inbox shows a standing notice (`signature_notice`). Only the owner
+    # changes it (owner_only), every change is a settings version, and a `no` written around the page is not obeyed
+    # (held at the newest version). O2 (owner): an Apple sign-in follows `apple_signin_approvals`; O3 (owner): a web
+    # page on the phone stays refused while signatures are on.
     Setting('decision_signature', 'yes', 'yes_no', 'Approvals signed by the phone key',
-            "every verify, approve and pay from the app carries the phone key's signature over that request; no is "
-            'allowed only on a test site, while app builds roll out', owner_only=True, phone=False),
+            "every verify, approve and pay from the app carries the phone key's signature over that request; no "
+            "(the owner's exception, until the app that signs ships) accepts them without it, and the admin alert "
+            'inbox shows a standing notice while it is no', owner_only=True, phone=False),
     Setting('decision_signature_seconds', 120, 'number', 'Seconds a decision\'s signature stays valid',
             'from the fingerprint to its arrival, after the phone\'s clock difference', 30, 600, owner_only=True),
     # MD, 11 December 2026: a decision approved with the fingerprint is sent again by the app after a lost answer or
@@ -205,10 +215,37 @@ SETTINGS = (
             'on their late signature alone', 'correction, check_out, tasks: each is sent while the phone is locked, or '
             'as a correction without a second fingerprint, on the signature the phone key made when it was saved; '
             'one left out waits for the open app', choices=LATE_SIGNATURE_KINDS, owner_only=True),
+    # P234 (owner, 13 December 2026): thin clients waiting for the admin's approval (private_network/waiting.py).
+    Setting('thinclient_waiting_minutes', 30, 'number', 'Minutes a waiting thin client stays on the admin\'s page',
+            'from its first message; after it the entry has expired (entry_expired) and the person restarts the thin '
+            'client for a new code', 5, 120, phone=False),
+    # Needs 8 on #225 (MD, 8 December 2026): the roles the admin may give or take from the key phone
+    # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there. P242 (owner,
+    # 14 December 2026): HR Manager is not in the default either; the owner adds it here if wanted.
+    Setting('phone_admin_roles', ['Employee', 'Field Supervisor', 'Field Attendance Approver',
+                                  'Field Attendance Verifier', 'HR User'], 'roles',
+            'Roles the admin may give or take on the key phone', 'one per line; System Manager only if the owner adds '
+            'it here; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
     Setting('signout_on_unauthorized_client', 'no', 'yes_no',
             'Sign out when the sign-in service no longer knows the app',
             'yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the '
             'app applies it'),
+    # P241 (#225 B71, 3c): phones join the private network (private_network/phone.py, `pn_join`). Built ahead of the
+    # owner's answers, so off. The control server's address and this server's private address are server details,
+    # in the site config (`cloud_private_network.phones`), not here.
+    # OWNER-AGENT: B71 - confirm the switch is the owner's only (owner_only=True here) and the moment it goes on.
+    Setting('private_network', 'no', 'yes_no', 'Phones connect through the company\'s private network',
+            'yes: the app on the key phone asks for a join key (pn_join) and sends its own requests through the private '
+            'network; also needs the phones\' values in the site config; no: exactly as before', owner_only=True),
+    # OWNER-AGENT: 3c - who may use the private network. Default: every person with the key phone's app.
+    Setting('private_network_roles', [], 'roles', 'Roles whose key phones may join the private network',
+            'empty: every person with the app on their key phone', phone=False),
+    # OWNER-AGENT: 3c - the join key's lifetime (our proposal: 10 minutes, single use; the app accepts up to 60).
+    Setting('private_network_key_minutes', 10, 'number', 'Minutes a phone\'s join key stays valid',
+            'single use; the phone joins at once', 1, 60, owner_only=True, phone=False),
+    Setting('private_network_joins_per_day', 6, 'number', 'Join keys a person may get in a day',
+            'a phone asks again only when the control server removed its node; more is refused (too_many_joins)',
+            1, 48, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -362,7 +399,7 @@ def held_back(values, newest):
 HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'
 
 
-def validate(stored, previous=None, owner=False, existing_roles=None, held=(), test_tier=False):
+def validate(stored, previous=None, owner=False, existing_roles=None, held=()):
     """For the doctype's validate(): every value in range, and the security settings changed only by the owner.
     `previous`: what applies now (the newest version's security values; an empty entry stands for the default).
     `held`: the security keys the database holds differently from that version (written around the page), refused
@@ -376,11 +413,7 @@ def validate(stored, previous=None, owner=False, existing_roles=None, held=(), t
                     raise SettingError(HELD_MESSAGE.format(label=setting.label), 'owner_only_held')
                 raise SettingError(f'{setting.label} is a security setting: only the owner can change it.',
                                    'owner_only')
-    values = resolve(stored, existing_roles)
-    if values['decision_signature'] == 'no' and not test_tier:
-        raise SettingError('Approvals signed by the phone key can be switched off only on a test site.',
-                           'test_site_only')
-    return values
+    return resolve(stored, existing_roles)
 
 
 def modules_for(user_roles, default_modules, rules):
@@ -546,12 +579,14 @@ HELD_SEEN = 'custom_hr_settings_held'  # the held keys the owner was last told a
 
 def tell_owners(title, detail):
     """A notice to every owner named on the server (`custom_hr_owners`): in their ERP notifications and by mail, so
-    an admin who changed a security setting around the page cannot be the only one who hears of it."""
+    an admin who changed a security setting around the page cannot be the only one who hears of it. Answers how many
+    owners were told (0: none is named, none is enabled, or every notice failed)."""
     import frappe
     from erpnext_drive_integrations.custom_hr.access import OWNERS_KEY
     owners = frappe.conf.get(OWNERS_KEY) or []
     users = sorted({e.get('user') for e in owners if isinstance(e, dict) and e.get('user')}) \
         if isinstance(owners, (list, tuple)) else []
+    told = 0
     for user in users:
         if not frappe.db.get_value('User', user, 'enabled'):
             continue
@@ -559,20 +594,41 @@ def tell_owners(title, detail):
             frappe.get_doc({'doctype': 'Notification Log', 'subject': title, 'email_content': detail,
                             'for_user': user, 'type': 'Alert'}).insert(ignore_permissions=True)
             frappe.sendmail(recipients=[user], subject=title, message=detail, delayed=True)
+            told += 1
         except Exception:  # noqa: BLE001 - the admin alert stands even when a notice fails
             frappe.log_error(title='The owner could not be told about a security setting')
+    return told
+
+
+SIGNATURE_OFF = 'decision-signature-off'
+SIGNATURE_OFF_TITLE = 'Phone-key signatures are switched off'
+SIGNATURE_OFF_DETAIL = ("Approvals signed by the phone key (decision_signature) is no, under the owner's exception: "
+                        'verify, approve and pay from the app are accepted without the phone key\'s signature, as '
+                        'before signed approvals. This stays until the app that signs ships; only the owner can switch '
+                        'it back on, in Phone App Settings.')
+
+
+def signature_notice(current_values=None):
+    """P217 (S10), the owner's exception (14 December 2026): while `decision_signature` is no, a standing notice in
+    the admin alert inbox (one entry, kept open; closed when it is yes again). Hourly from `check_settings`, and at
+    once from the page's save when the switch changes. True while it is off."""
+    off = (current_values if current_values is not None else values()).get('decision_signature') == 'no'
+    alert(SIGNATURE_OFF, SIGNATURE_OFF_TITLE, SIGNATURE_OFF_DETAIL if off else 'Back to normal: signed again.',
+          'open' if off else 'resolved', 'warning')
+    return off
 
 
 def check_settings():
     """Hourly: tell the admin, once, about a setting written around its page (a security value held at the newest
     version, or a value out of range), and close the alert when all is well again. The face numbers too. A held
     security value is critical, and the owners are told as well (once per change of what is held). Also: server
-    scripts switched on (they can write a page around its checks)."""
+    scripts switched on (they can write a page around its checks), and the standing notice while phone-key
+    signatures are switched off (`signature_notice`)."""
     import frappe
     from erpnext_drive_integrations.custom_hr import face_settings
     forget_newest()
     app, face = {}, {}
-    values(report=app)
+    signature_off = signature_notice(values(report=app))
     face_settings.values(report=face)
     held = app['held'] + face['held']
     scripts = bool(frappe.conf.get('server_script_enabled'))
@@ -598,7 +654,7 @@ def check_settings():
                         'These security settings differ from the newest settings version and are not used: ' + now
                         + '. Only you can confirm or restore them, on their settings page.')
         frappe.db.set_default(HELD_SEEN, now)
-    return {'held': held, 'bad': app['bad'], 'server_scripts': scripts}
+    return {'held': held, 'bad': app['bad'], 'server_scripts': scripts, 'signature_off': signature_off}
 
 
 def version_values(part):
@@ -694,6 +750,10 @@ def for_phone(user):
     import frappe
     _, rules = _stored()
     from erpnext_drive_integrations.custom_hr import face_settings
-    return {'settings': phone_values(values(), face_settings.values(), frappe.get_roles(user), rules,
-                                     _existing_roles()),
-            'settings_version': settings_version()}
+    settings = phone_values(values(), face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
+    if settings.get('private_network') == 'yes':
+        # P241: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
+        from erpnext_drive_integrations.private_network import phone
+        if not phone.ready():
+            settings['private_network'] = 'no'
+    return {'settings': settings, 'settings_version': settings_version()}

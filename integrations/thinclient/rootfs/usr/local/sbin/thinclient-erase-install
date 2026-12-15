@@ -1,0 +1,569 @@
+#!/usr/bin/python3
+"""Erase this PC and install the thin client only (P233; owner, 13 December 2026: "yes build it").
+
+Started on the text screen by thinclient-install (thinclient-install.service) when the stick's hidden menu line "Erase
+this PC and install the thin client only" was chosen (tc_mode=erase). Nothing else of the thin client runs then: no
+kiosk, no network, no vault, no private network, no settings.
+
+It turns an old PC into a thin client that starts from its own disk, without the stick: the main target is an old BIOS
+PC whose disk is MBR-partitioned (Windows 7), which "Install on this PC" does not touch (it never repartitions). The
+whole internal disk is erased and a fresh, unapproved thin client is written onto it with the stick's own layout, by
+thinclient-make-stick's writer (P226): GPT, TC_EFI, slots TC_A and TC_B, TC_DATA, TC_VAULT, TC_INSTALL and TC_BIOS with
+GRUB's BIOS loader and the start code in the protective MBR. So the disk starts the UEFI way (shim, systemd-boot) and the
+BIOS way (GRUB), and updates, their fall-back, the boot files and the seal work on it exactly as on a stick. Nothing of
+the stick's identity or saved state is written: at its first start the PC shows its enrolment page and then its own
+approval code (a Universal Client), or its own approval code (an image built for one company).
+
+The screen:
+  1. lists each internal disk with its model, size, partition table and what is on it (each partition's label, file
+     system and size, and a recognisable system: Windows, a Linux by its name, the thin client), looked at read-only;
+     the disk this started from and every removable or USB disk are never listed; a disk that is read-only, in use,
+     with sectors other than 512 bytes, or smaller than the thin client needs is shown with its reason and not offered;
+  2. asks for the disk, then quick erase (the default) or full erase;
+  3. asks for ERASE typed exactly; any other answer stops with nothing changed;
+  4. erases: quick, the file-system and partition-table signatures of every partition and of the disk (wipefs), the
+     first and last MiB, a discard where the disk supports it, a new partition table; full, every block overwritten
+     with zeros with progress and an estimate, or the disk's own secure discard where it has one;
+  5. writes the thin client (the source checked first, as "Make a new stick" checks it) and reads it back;
+  6. on a PC started the UEFI way, adds a firmware boot entry for the disk, first in the boot order, and removes the
+     entries that pointed at the erased partitions;
+  7. asks for the stick to be taken out before the PC restarts: the disk and the stick share their partition names,
+     and the thin client finds its partitions by name; then restarts the PC through the kernel (systemd's own restart
+     needs the stick's system image, which is gone by then).
+Each run is noted in make-stick.log on the stick's TC_DATA (sent by the support report at its next normal start).
+
+Written with AI assistance (Claude Code).
+"""
+import contextlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+SBIN = os.environ.get('THINCLIENT_SBIN', '/usr/local/sbin')
+EFIVARS = os.environ.get('THINCLIENT_EFIVARS', '/sys/firmware/efi/efivars')
+SYSFS = os.environ.get('THINCLIENT_SYSFS', '/sys/class/block')
+GO_WORD = 'ERASE'
+MIB = 1048576
+CHUNK = 4 * MIB                       # a full erase writes this much at a time
+PROGRESS_SECONDS = 5                  # a full erase shows its progress this often
+LOADER = r'\EFI\BOOT\BOOTX64.EFI'     # shim, as on the stick; it starts systemd-boot beside it (P223)
+NOT_DISKS = ('/dev/loop', '/dev/zram', '/dev/sr', '/dev/ram', '/dev/fd')
+QUICK, FULL = 'quick', 'full'
+SYSRQ = os.environ.get('THINCLIENT_SYSRQ', '/proc/sysrq-trigger')
+
+
+def _load_make_stick():
+    """thinclient-make-stick's writer and checks (P226), and through it thinclient-stick's helpers."""
+    path = os.path.join(SBIN, 'thinclient-make-stick')
+    loader = importlib.machinery.SourceFileLoader('thinclient_make_stick', path)
+    spec = importlib.util.spec_from_loader('thinclient_make_stick', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+ms = _load_make_stick()
+ts = ms.ts
+Refused = ms.Refused
+say, ask, run = ms.say, ms.ask, ms.run
+
+
+# ---------- which disks ----------
+
+def flag(dev, key):
+    return dev.get(key) in (True, 1, '1')
+
+
+def removable(dev):
+    """A removable or USB disk: never listed (the stick, other sticks, USB disks)."""
+    return flag(dev, 'rm') or (dev.get('tran') or '') == 'usb'
+
+
+def listed(dev, sources):
+    """An internal disk this screen may show: a whole disk, not the one this started from, not removable or USB."""
+    path = dev.get('path') or ''
+    name = os.path.basename(path)
+    return (dev.get('type') == 'disk' and not path.startswith(NOT_DISKS) and path not in sources
+            and not re.search(r'(boot[0-9]+|rpmb)$', name) and not removable(dev))
+
+
+def held(dev):
+    """True when the kernel lists a holder of the disk or a partition (a volume manager, RAID, an open encryption)."""
+    names = [os.path.basename(dev.get('path') or '')] + [os.path.basename(c.get('path') or '')
+                                                         for c in dev.get('children') or []]
+    for name in names:
+        with contextlib.suppress(OSError):
+            if os.listdir(f'{SYSFS}/{name}/holders'):
+                return True
+    return False
+
+
+def refusal(dev, need_bytes):
+    """'' when the disk may be erased; else why not, in words for the screen."""
+    if flag(dev, 'ro'):
+        return 'read-only'
+    if ms.mountpoints(dev):
+        return 'in use (mounted)'
+    if held(dev):
+        return 'in use (held by a volume manager or an open encryption)'
+    if int(dev.get('log-sec') or 512) != 512:
+        return f'its sectors are {dev.get("log-sec")} bytes: only 512-byte disks start the BIOS way'
+    if int(dev.get('size') or 0) < need_bytes:
+        return f'too small: the thin client needs {need_bytes / 1e9:.1f} GB'
+    return ''
+
+
+def block_devices():
+    """Every block device with its partitions, as thinclient-make-stick lists them, plus the partitions' IDs."""
+    command = ['lsblk', '-J', '-b', '-p', '-o', 'NAME,PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,LOG-SEC,PTTYPE,LABEL,'
+               'PARTLABEL,PARTUUID,FSTYPE,MOUNTPOINTS']
+    return json.loads(run(command).stdout)['blockdevices']
+
+
+# ---------- what is on a disk ----------
+
+TC_LABELS = {'TC_EFI', 'TC_A', 'TC_B', 'TC_DATA', 'TC_VAULT', 'TC_INSTALL', 'TC_BIOS'}
+LINUX_FS = {'ext2', 'ext3', 'ext4', 'btrfs', 'xfs', 'f2fs', 'jfs', 'reiserfs', 'bcachefs'}
+# A read-only look must not write either: no journal or log replay (the device is also set read-only first).
+NO_REPLAY = {'ext3': 'noload', 'ext4': 'noload', 'xfs': 'norecovery', 'btrfs': 'rescue=nologreplay'}
+FS_TYPE = {'ntfs': 'ntfs3'}
+
+
+def size_text(size):
+    size = int(size or 0)
+    return f'{size / 1e9:.1f} GB' if size >= 1e9 else f'{size / 1e6:.0f} MB'
+
+
+def os_release(text):
+    match = re.search(r'^PRETTY_NAME="?([^"\n]{1,60})"?$', text, re.M) or re.search(r'^NAME="?([^"\n]{1,40})"?$',
+                                                                                     text, re.M)
+    return match.group(1).strip() if match else ''
+
+
+def read_small(path):
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read(8192).decode('utf-8', 'replace').replace('\r', '')
+    except OSError:
+        return ''
+
+
+def found_in(folder):
+    """The system a mounted partition holds, by its own files: 'Windows', a Linux by its name, or ''."""
+    for sub in ('', '@', '@root', 'root'):
+        base = os.path.join(folder, sub) if sub else folder
+        if os.path.isdir(os.path.join(base, 'Windows', 'System32')):
+            return 'Windows'
+        name = os_release(read_small(os.path.join(base, 'etc', 'os-release')) or
+                          read_small(os.path.join(base, 'usr', 'lib', 'os-release')))
+        if name:
+            return name
+    if os.path.isdir(os.path.join(folder, 'EFI', 'Microsoft')):
+        return 'Windows boot files'
+    return ''
+
+
+@contextlib.contextmanager
+def read_only(device):
+    """The partition set read-only in the kernel for the time of the look, and put back as it was."""
+    was = run(['blockdev', '--getro', device], check=False).stdout.strip()
+    if was != '1':
+        run(['blockdev', '--setro', device], check=False)
+    try:
+        yield
+    finally:
+        if was != '1':
+            run(['blockdev', '--setrw', device], check=False)
+
+
+def look_inside(part):
+    """A recognisable system on one partition, looked at read-only; '' when there is none or it cannot be read.
+    Encrypted (BitLocker, LUKS) and swap partitions are named by their type, never opened."""
+    fstype = (part.get('fstype') or '').lower()
+    if not fstype or fstype in ('swap', 'bitlocker', 'crypto_luks', 'linux_raid_member', 'lvm2_member'):
+        return ''
+    options = ['ro', 'nosuid', 'nodev', 'noexec'] + ([NO_REPLAY[fstype]] if fstype in NO_REPLAY else [])
+    with read_only(part['path']), tempfile.TemporaryDirectory(prefix='thinclient-look.') as folder:
+        command = ['mount', '-t', FS_TYPE.get(fstype, fstype), '-o', ','.join(options), part['path'], folder]
+        if run(command, check=False).returncode != 0:
+            return ''
+        try:
+            return found_in(folder)
+        finally:
+            run(['umount', folder], check=False)
+
+
+def systems(dev, look=look_inside):
+    """The recognisable systems on a disk, from the partitions' types and a read-only look inside. A partition's type
+    alone ("NTFS", "Linux (ext4)") is named only when the look found no system of that kind on the disk."""
+    found, windows_files, linux_files = [], False, []
+    labels = {(c.get('label') or c.get('partlabel') or '') for c in dev.get('children') or []}
+    if labels & TC_LABELS >= {'TC_A', 'TC_EFI'}:
+        found.append('the thin client')
+    for child in dev.get('children') or []:
+        fstype = (child.get('fstype') or '').lower()
+        if (child.get('label') or '') in TC_LABELS or not fstype:
+            continue
+        what = 'Windows (BitLocker)' if fstype == 'bitlocker' else look(child)
+        if what and what not in found:
+            found.append(what)
+        elif not what and fstype == 'ntfs':
+            windows_files = True
+        elif not what and fstype in LINUX_FS and f'Linux ({fstype})' not in linux_files:
+            linux_files.append(f'Linux ({fstype})')
+    if windows_files and not any(f.startswith('Windows') for f in found):
+        found.append('Windows or Windows files (NTFS)')
+    if linux_files and not any(not f.startswith('Windows') and f != 'the thin client' for f in found):
+        found += linux_files
+    return found
+
+
+def partition_lines(dev):
+    """One line per partition: its name, label, file system and size."""
+    lines = []
+    for child in dev.get('children') or []:
+        name = os.path.basename(child.get('path') or '')
+        label = child.get('label') or child.get('partlabel') or ''
+        what = ' '.join(x for x in (f'"{label}"' if label else '', child.get('fstype') or 'no file system') if x)
+        lines.append(f'{name}: {what}, {size_text(child.get("size"))}')
+    return lines
+
+
+def table(dev):
+    kind = (dev.get('pttype') or '').lower()
+    return {'gpt': 'GPT', 'dos': 'MBR (old BIOS layout)'}.get(kind, 'no partition table' if not kind else kind)
+
+
+def describe(dev):
+    model = (dev.get('model') or '').strip() or 'disk'
+    serial = (dev.get('serial') or '').strip()
+    return f"{dev['path']}  {model}  {size_text(dev.get('size'))}" + (f'  serial {serial}' if serial else '')
+
+
+def show(dev, found):
+    """The lines that describe a disk on the screen, under its number (found: its systems)."""
+    lines = [f'partition table: {table(dev)}']
+    lines.append('systems: ' + (', '.join(found) if found else 'none recognised'))
+    parts = partition_lines(dev)
+    lines += parts if parts else ['no partitions']
+    return lines
+
+
+# ---------- the erase ----------
+
+def partition_uuids(dev):
+    return {(c.get('partuuid') or '').lower() for c in dev.get('children') or [] if c.get('partuuid')}
+
+
+def disk_bytes(disk):
+    return int(run(['blockdev', '--getsize64', disk]).stdout.strip())
+
+
+def discard_supported(disk):
+    name = os.path.basename(os.path.realpath(disk))
+    try:
+        with open(f'{SYSFS}/{name}/queue/discard_max_bytes', encoding='ascii') as handle:
+            return int(handle.read().strip() or 0) > 0
+    except (OSError, ValueError):
+        return False
+
+
+def zero_range(fd, start, length):
+    block = b'\0' * MIB
+    done = 0
+    while done < length:
+        part = min(MIB, length - done)
+        os.pwrite(fd, block[:part], start + done)
+        done += part
+
+
+def quick_erase(disk, dev):
+    """The signatures of every partition and of the disk, the first and last MiB, a discard where supported, and a new
+    partition table. Old data stays on the disk where nothing overwrites it: the full erase is for that."""
+    say('Quick erase: removing the file systems and the partition table...')
+    for child in dev.get('children') or []:
+        run(['wipefs', '-a', '-f', child['path']], check=False)
+    run(['wipefs', '-a', '-f', disk])
+    size = disk_bytes(disk)
+    fd = os.open(disk, os.O_RDWR)
+    try:
+        zero_range(fd, 0, min(MIB, size))
+        if size > MIB:
+            zero_range(fd, max(MIB, size - MIB), min(MIB, size - MIB))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    if discard_supported(disk):
+        say('The disk supports discard: telling it every block is free...')
+        run(['blkdiscard', '-f', disk], check=False)
+    run(['sgdisk', '--zap-all', disk], check=False)
+    run(['sgdisk', '-o', disk])
+    ms.reread(disk, want=0)
+
+
+def duration(seconds):
+    seconds = int(seconds)
+    if seconds >= 3600:
+        return f'{seconds // 3600} h {seconds % 3600 // 60} min'
+    if seconds >= 60:
+        return f'{seconds // 60} min'
+    return f'{seconds} s'
+
+
+def progress_line(done, total, elapsed):
+    rate = done / elapsed if elapsed > 0 else 0
+    left = (total - done) / rate if rate > 0 else 0
+    return (f'  {done / 1e9:.1f} of {total / 1e9:.1f} GB ({100 * done // max(total, 1)}%), '
+            f'{rate / 1e6:.0f} MB/s, about {duration(left)} left')
+
+
+def overwrite(disk, total, clock=time.monotonic, report=say):
+    """Every block written with zeros, the progress and an estimate on the screen every PROGRESS_SECONDS."""
+    block = b'\0' * CHUNK
+    fd = os.open(disk, os.O_WRONLY)
+    try:
+        start = last = clock()
+        done = 0
+        while done < total:
+            part = min(CHUNK, total - done)
+            written = os.pwrite(fd, block[:part], done)
+            if written <= 0:
+                raise Refused(f'the disk stopped taking data at {done / 1e9:.1f} GB')
+            done += written
+            now = clock()
+            if now - last >= PROGRESS_SECONDS or done >= total:
+                os.fsync(fd)
+                report(progress_line(done, total, now - start))
+                last = now
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def full_erase(disk, dev):
+    """The disk's own secure discard where it has one (eMMC and some SSDs), else every block overwritten with zeros;
+    then a new partition table."""
+    total = disk_bytes(disk)
+    say(f'Full erase of {total / 1e9:.1f} GB.')
+    if run(['blkdiscard', '--secure', '-f', disk], check=False).returncode == 0:
+        say('The disk erased every block itself (secure discard).')
+    else:
+        say('Writing zeros over every block (the disk has no secure discard). This takes a while on a large disk:')
+        overwrite(disk, total)
+    run(['sgdisk', '-o', disk])
+    ms.reread(disk, want=0)
+
+
+# ---------- the firmware's boot entry (UEFI PCs) ----------
+
+def uefi():
+    return os.path.isdir(EFIVARS)
+
+
+def entries(text):
+    """{number: line} from efibootmgr -v."""
+    out = {}
+    for line in text.splitlines():
+        match = re.match(r'^Boot([0-9A-Fa-f]{4})\*?\s', line)
+        if match:
+            out[match.group(1).upper()] = line
+    return out
+
+
+def boot_order(text):
+    match = re.search(r'^BootOrder:\s*(\S+)', text, re.M)
+    return [n.upper() for n in match.group(1).split(',')] if match else []
+
+
+def firmware_entry(disk, name, old_uuids):
+    """The disk's boot entry, first in the boot order; entries that pointed at the erased partitions removed.
+    Returns what was done, in words for the screen."""
+    if not uefi():
+        return 'started the BIOS way: no firmware boot entry is needed (the BIOS starts the disk from its first sector)'
+    before = entries(run(['efibootmgr', '-v']).stdout)
+    removed = []
+    for number, line in before.items():
+        if any(u and u in line.lower() for u in old_uuids):
+            run(['efibootmgr', '-q', '-b', number, '-B'], check=False)
+            removed.append(number)
+    run(['efibootmgr', '-q', '-c', '-d', disk, '-p', '1', '-L', name, '-l', LOADER])
+    after_text = run(['efibootmgr', '-v']).stdout
+    new = [n for n in entries(after_text) if n not in before]
+    if not new:
+        raise Refused('efibootmgr did not make the boot entry')
+    entry = new[0]
+    rest = [n for n in boot_order(after_text) if n != entry and n not in removed]
+    run(['efibootmgr', '-q', '-o', ','.join([entry] + rest)])
+    if boot_order(run(['efibootmgr']).stdout)[:1] != [entry]:
+        raise Refused('the firmware did not keep the thin client first in the boot order')
+    gone = f'; {len(removed)} entr{"y" if len(removed) == 1 else "ies"} of the erased systems removed' if removed else ''
+    return f'firmware boot entry Boot{entry} "{name}", first in the boot order{gone}'
+
+
+# ---------- the screen ----------
+
+def choose_disk(devices, sources, need, look=look_inside):
+    """[(number, dev)] offered, after showing every internal disk; returns the chosen dev or None."""
+    options = []
+    say()
+    say('The internal disks of this PC (the stick and every USB or removable disk are never listed):')
+    for dev in devices:
+        if not listed(dev, sources):
+            continue
+        why = refusal(dev, need)
+        if why:
+            say(f'   -  {describe(dev)}: {why}')
+            continue
+        options.append(dev)
+        dev['found'] = systems(dev, look)
+        say(f'  {len(options)}.  {describe(dev)}')
+        for line in show(dev, dev['found']):
+            say(f'        {line}')
+    say()
+    if not options:
+        say('No internal disk here can take the thin client.')
+        return None
+    answer = ask('Type the number of the disk to erase, or press Enter to stop: ')
+    if answer.isdigit() and 1 <= int(answer) <= len(options):
+        return options[int(answer) - 1]
+    return None
+
+
+def choose_kind():
+    say()
+    say('  1. Quick erase (the default): the partition table and every file system\'s signature are removed and the')
+    say('     thin client is written over them. Takes a few minutes. Old files could still be recovered from the')
+    say('     parts of the disk the thin client does not use, with special tools.')
+    say('  2. Full erase: every block of the disk is overwritten first (or erased by the disk itself, where it can).')
+    say('     Nothing of the old data can be recovered. Takes hours on a large disk.')
+    answer = ask('Type 1 or 2, or press Enter for the quick erase: ')
+    if answer in ('', '1'):
+        return QUICK
+    if answer == '2':
+        return FULL
+    return None
+
+
+def confirmed():
+    return ask(f'Type {GO_WORD} (capital letters) to go ahead, or press Enter to stop: ') == GO_WORD
+
+
+def same_disk(dev, again, sources, need):
+    return (again is not None and again.get('size') == dev.get('size')
+            and (again.get('serial') or '') == (dev.get('serial') or '')
+            and listed(again, sources) and not refusal(again, need))
+
+
+def wait_for_stick_out(disk, tries=60):
+    """Before the restart: the stick must be out, else the PC may start from it and find two of each partition."""
+    say()
+    for _ in range(tries):
+        ask('Take the stick out now (the PC then starts from its own disk), then press Enter to restart the PC. ')
+        if not os.path.exists(disk):
+            return True
+        say('The stick is still in. Take it out first.')
+    return False
+
+
+def sysrq(key):
+    with open(SYSRQ, 'w', encoding='ascii') as handle:
+        handle.write(key)
+
+
+def restart_now():
+    """Restart with the stick out. systemd cannot any more (found on a virtual PC, 13 December 2026: its reboot
+    target and units are read from the stick's system image, which is gone, so "systemctl reboot" fails with
+    input/output errors and the PC hangs); the kernel can. The PC's disk was synced and unmounted when it was written;
+    sync (s) and read-only (u) only make sure. /proc/sysrq-trigger works whatever kernel.sysrq says."""
+    for key, pause in (('s', 1), ('u', 1), ('b', 0)):
+        sysrq(key)
+        time.sleep(pause)
+
+
+def target_text(dev):
+    serial = (dev.get('serial') or '').strip()
+    return f"{(dev.get('model') or 'disk').strip()} {int(dev.get('size') or 0) / 1e9:.1f} GB" + (
+        f' serial {serial}' if serial else '')
+
+
+def main():
+    say('\033[2J\033[H' + 'Erase this PC and install the thin client only')
+    say('=' * 60)
+    try:
+        with ms.source() as src:
+            if src['kind'] != 'stick':
+                raise Refused('this runs only from a stick')
+            info = ms.check_source(src)
+            sources = {src['disk'], ms.started_from_disk()} - {''}
+            say(f'This stick runs version {info["version"]} (slot {src["slot"]}). '
+                f'Image check: {info["verify"] or "not done"}.')
+            if not info['verified']:
+                say('The PC will start "unverified" until its first update online (this stick has no signed list).')
+            medium = next((d for d in block_devices() if d.get('path') == src['disk']), None)
+            if medium is not None and not removable(medium):
+                say('Note: this start uses the thin client on an internal disk, not the stick (they have the same '
+                    'partition names). That disk is not offered.')
+            say('Everything on the disk you choose is erased: Windows or Linux, programs, files. Back it up first.')
+            say('Written: a fresh thin client of this version. Never written: the stick\'s approval, private-network '
+                'identity, saved Wi-Fi, settings or enrolment. ' + ms.first_start_text('the PC', ms.universal()))
+            need = ms.total_mb(info['install_mb']) * ms.MIB
+            dev = choose_disk(block_devices(), sources, need)
+            if dev is None:
+                say('Stopped. Nothing was changed.')
+                return 1
+            kind = choose_kind()
+            if kind is None:
+                say('Stopped. Nothing was changed.')
+                return 1
+            say()
+            say(f'Erase:  {describe(dev)}  ({"full" if kind == FULL else "quick"} erase)')
+            say('It holds: ' + (', '.join(dev.get('found') or []) or 'no system recognised') + '.')
+            say('EVERYTHING ON THIS DISK IS ERASED, FOR GOOD.')
+            if not confirmed():
+                say('Stopped. Nothing was changed.')
+                return 1
+            again = next((d for d in block_devices() if d.get('path') == dev['path']), None)
+            if not same_disk(dev, again, sources, need):
+                say('The disk changed or went away since it was chosen. Stopped. Nothing was changed.')
+                return 1
+            code = ms.start_code(info, src)
+            if code is None:
+                say('This version\'s boot files carry no BIOS start code: the disk will start the UEFI way only.')
+            old_uuids = partition_uuids(again)
+            target = target_text(dev)
+            try:
+                (full_erase if kind == FULL else quick_erase)(dev['path'], again)
+                line = ms.write_stick(dev['path'], info, src, code)
+                name = 'Thin Client'   # tcsdboot.BOOT_NAME: the boot entry's name, never the company's (15 December 2026)
+                entry = firmware_entry(dev['path'], name, old_uuids)
+            except (OSError, Refused, subprocess.SubprocessError) as exc:
+                ms.note(src, f'erase and install ({kind}): version {info["version"]} -> {target}: failed: {exc}')
+                raise
+            ms.note(src, f'erase and install ({kind}): version {info["version"]} -> {target}: written; image check on '
+                    f'it: {line}')
+            say()
+            say(f'The thin client is on this PC\'s disk: version {info["version"]}, image check on it: {line}.')
+            say(f'Boot: {entry}.')
+            say(ms.first_start_text('it', ms.universal()))
+            if not wait_for_stick_out(src['disk']):
+                say('The stick was not taken out.')
+                return 2
+            say('Restarting...')
+            restart_now()
+            return 0
+    except Refused as exc:
+        say(f'Stopped: {exc}')
+        return 1
+    except (OSError, subprocess.SubprocessError) as exc:
+        say(f'Stopped: {exc}')
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1114,10 +1114,15 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **What:** `Attendance.validate` lets HRMS leave attendance through and blocks other
   direct edits; cancelling attendance with evidence is blocked; we create and
   submit Attendance ourselves; Employee hooks.
-- **How:** `custom_hr/guards.py`, `custom_hr/service.py`, `custom_hr/hooks.py`.
-- **Upgrade:** **re-check** a leave approval on test. **Loud** if HRMS changes how leave
-  creates attendance.
-- **Tests:** `tests/test_custom_hr.py`, `custom_hr/integration_tests.py` (live site).
+- **How:** `custom_hr/guards.py`, `custom_hr/service.py`, `custom_hr/hooks.py`; and
+  `custom_hr/attendance_exception.py` (`record_day`, P243): HR's worked day of a rejection's exception, a
+  new Attendance (Present or Half Day) inserted and submitted as the signed-in person, behind the owner-only
+  switch `exception_record_day_on_phone`.
+- **Upgrade:** **re-check** a leave approval on test, and (switch on, test site only) a Present and a Half Day
+  recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
+  applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.
+- **Tests:** `tests/test_custom_hr.py`, `tests/test_custom_hr_exception.py`, `custom_hr/integration_tests.py`
+  (live site).
 
 ### HRMS-4 "Request response" button on Job Offer
 
@@ -1238,6 +1243,25 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   leave approver and refused for HR, an Attendance Request "Work From Home" for a supervisor. **Loud** if HRMS adds a
   way to approve a leave without a submit, or renames the approver fields.
 - **Tests:** `tests/test_work_from_home.py`.
+
+### HRMS-8 Leave from the phone on the Leave Application (P145, P237)
+
+- **What and why:** the phone app asks for leave, reads and withdraws the person's own requests through our calls
+  `leave_apply`, `leave_cancel` and `my_leave` (S-A on #225, 13 December 2026). No change to HRMS: the calls make and
+  save Leave Applications as the signed-in person.
+- **Relies on:** a draft Leave Application with status `Open` being how HRMS sends a request to the leave approver;
+  a draft is withdrawn with Frappe's `discard` (docstatus 2, level-0 write only), and HRMS's `on_discard` sets its
+  status `Cancelled` (an ordinary employee cannot write `status`: it is at permission level 1); with no approver
+  sent, Frappe HR's own default (`get_leave_approver`: the Employee's, else the department's first leave approver),
+  taken only when it is on record; Frappe HR's refusals as `ValidationError` and `PermissionError`; the fields `leave_type`, `from_date`,
+  `to_date`, `half_day`, `half_day_date`, `description`, `leave_approver`, `total_leave_days`, `employee`, `company`;
+  the Employee's `leave_approver`; the Employee role's permissions on its own Leave Application (create, read, write
+  through the Employee user permission), set on the site.
+- **How:** `custom_hr/leave.py`, `custom_hr/api.py`.
+- **Upgrade:** **re-check** on test: apply, withdraw an open request, read the list, and a person who cannot see
+  another's request, as an employee with no approver or HR role. **Loud** if `discard` no longer sets `Cancelled`
+  (the call answers `leave_refused`), or HRMS renames those fields.
+- **Tests:** `tests/test_custom_hr_leave.py`.
 
 ## India Compliance
 
@@ -2166,6 +2190,25 @@ re-checked on the test site from main before that release, and again for the fin
 - **Workaround to retire:** no. If oCIS offers a way to lock one version of a file for a keeping period, use it
   for the sent version (P182).
 
+### DRIVE-7e One part of one version of a Drive file, for the phone (P244, #225 need 11)
+
+- **What and why:** a large file of a project's space reaches the phone in parts over a weak signal (`file_links`
+  `fetch` with `start` and `version`). `drive_files.part` reads `/dav/spaces/<space id>/<path>` with WebDAV `GET`,
+  `Range: bytes=<start>-<end>` and `If-Match: "<etag>"` (the ETag `PROPFIND` answered, DRIVE-7b): we rely on oCIS
+  answering 206 with that exact `Content-Range`, and 412 once the file is another version. Anything else (a 200
+  with the whole file, another range, a short answer) is refused and never passed on. Made against oCIS 9.0.0-rc.3
+  on 13 December 2026 from its documentation (oCIS serves WebDAV downloads with range support); not yet tried
+  against a running Drive.
+- **Files:** `erpnext_drive_integrations/file_links/drive_files.py` (`_open_part`, `part`),
+  `erpnext_drive_integrations/file_links/inside.py` (`fetch_part`).
+- **Upgrade:** **re-check** on the test site: a large file fetched in parts adds up to the file (its SHA1 equals
+  `X-File-Checksum`); a file changed between two parts is refused (`file_changed`). Loud if oCIS stops honouring
+  `Range` (every part answers `drive_unavailable`); **silent** only if oCIS ignored `If-Match` (a changed file
+  would still be refused by the `PROPFIND` check before each part, so only a change in the moment between the two
+  would pass; the phone's whole-file check against `X-File-Checksum` catches it).
+- **Tests:** `tests/test_chat_files.py` (`InParts`, and `DriveAndChatAtTheWire` for the headers and the exact 206).
+- **Workaround to retire:** no.
+
 ### DRIVE-7c A file sent in chat written to Drive, never over an existing file; the company chat space (P181)
 
 - **What and why:** a file uploaded into a chat room is kept once, in Drive, by the photo store's account
@@ -2332,9 +2375,39 @@ on the pinned image 26 November 2026).
 - **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.
 - **Upstream:** reported on ONLYOFFICE/DocumentServer#3954 (comment, 3 December 2026).
 
+### OFFICE-9 Our plugin "Visible cells": Alt+; and paste into visible rows (P253, re-check every upgrade)
+
+- **What and why:** with an AutoFilter on, ONLYOFFICE's paste writes into the hidden rows too, and it has no "select
+  visible cells only" (Excel's Alt+;). Checked on 10.0.0 build 169 (14 December 2026): copy, Delete, Ctrl+D and the
+  fill handle already skip rows hidden by a filter; paste does not, neither into one cell nor into a selection of
+  several areas (it repeats the block at each area). The plugin adds Alt+; (select the visible cells of the selection),
+  and, on such a selection, Ctrl+V and Ctrl+D that write only into visible rows, each as one undo step; the same three
+  actions are in the cell menu. Guide: [visible cells](guides/visible-cells.md).
+- **How:** our own plugin, `integrations/onlyoffice/plugins/visiblecells`, mounted read-only as the editor's plugin
+  folder `sdkjs-plugins/visiblecells` (mount `editor_onlyoffice_3`); ONLYOFFICE lists every folder there in its
+  `/plugins.json`, and the plugin starts with every spreadsheet (type `background`). Nothing of ONLYOFFICE's own is
+  changed.
+- **Relies on (re-check at every upgrade):**
+  - the Office API calls `GetSelection`, `GetAreas`, `GetUsedRange`, `GetRange("5:5").GetHidden()`,
+    `GetRangeByNumber`, `SetValue`, `Clear`, `GetFormula` (documented);
+  - **not documented:** the API reads a selection of several areas but has no call that makes one. The plugin
+    gives the first range the others as its `areas` and calls `Select()`, finding the editor's own range objects by
+    their type, not by a minified name. **Silent** if it goes: Alt+; then does nothing (the plugin reports
+    "unsupported" in the console);
+  - **not documented, keyboard only:** installed on the document server, the plugin shares the editor's origin and
+    listens for Alt+;, Ctrl+V and Ctrl+D in the editor's window, and for `asc_onEditCell` so it stays out of the way
+    while a cell is typed in. **Silent** if it goes: the shortcut stops, the cell-menu items still work.
+- **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
+  Delete, undo, copy to another sheet). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
+  skips hidden rows of its own.
+- **Tests:** `tests/test_onlyoffice_visiblecells.py` (its logic in `tests/onlyoffice_visiblecells.test.js`, wiring,
+  config and icons); the editor behaviour is checked on the test site.
+- **Upstream:** the feature requests on ONLYOFFICE's forum (visible cells only; paste into filtered rows); the plugin
+  is offered to ONLYOFFICE's plugin marketplace.
+
 ## Stalwart mail
 
-Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
+Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -2755,6 +2828,8 @@ Made against: 3.4.2.
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
   **Re-check** at upgrade. Grafana 13.3.2 and Loki 3.7.11 (P163, 2 December 2026): a start-up check with our config on
   the test VM (there is no test copy), then a dashboard check on production.
+  Grafana 13.3.3 (P254, 14 December 2026): the same start-up check, sign-up refused, then the dashboard check on
+  production.
 
 ## Traefik (Coolify's proxy)
 
@@ -3018,6 +3093,13 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   policy `BlockExternalExtensions` (extensions placed by other programs are refused) with `ExtensionInstallAllowlist
   [that identity]`, and
   `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
+- **P252 (owner, 14 December 2026):** the extension also watches, with `webRequest` and a host permission for
+  `https://*/outpost.goauthentik.io/callback*` only, for a top-level load of the sign-in gateway's return address that
+  ends in 400 (authentik's proxy outpost after its pending cookie expired), and sends that tab to the Desk, at most
+  three times a minute per tab. Relies on Chromium firing `webRequest.onCompleted` with `statusCode` for a main-frame
+  load in an unpacked MV3 extension with that host permission, and on the outpost's address and status
+  (AUTHENTIK-20). **Silent** if either changes: the person sees "HTTP ERROR 400" again and uses Alt+Home.
+  Tests: `tests/test_thinclient_consent.py` (`SignInCallback`).
 - **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
   `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
   `tcsettings.chromium_flags` and `chromium_policy`.
@@ -3079,7 +3161,11 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   wildcard `$dev/EFI/*` in `for` loops, `probe --label`, `regexp --set`, `menuentry --id` with extra arguments reaching
   the entry as `$2` and `$3`, `chainloader` of another vendor's shim or grub with Secure Boot on (the shim's protocol
   checks it), and `load_env` reading our `menu_seconds` and `menu_default` from `TC_DATA/grubenv` (written by
-  `thinclient-stick menu`).
+  `thinclient-stick menu`; since P249 `menu_wait` too). P249 (owner, 14 December 2026): the hidden menu opens on Space,
+  which relies on GRUB 2.12's hidden wait (`timeout_style=hidden`) starting the line whose `--hotkey` a key is (here a
+  `submenu --hotkey " "`), on a submenu started by the wait getting a wait of 0 (it starts its own first line), on a
+  submenu seeing only exported variables, and on `function` bodies defining menu lines. The stick's BIOS menu
+  (`templates/stick-grub.cfg`, GRUB's `grub-pc-bin`) relies on the same.
 - **How:** `integrations/thinclient/templates/desktop-grub.cfg`; `rootfs/usr/local/sbin/thinclient-stick` (`menu`).
 - **Upgrade:** **re-check** at every move of `debian.snapshot`, on the desktop's virtual PC with Secure Boot on and a
   second system on the disk: the menu lists it and starts it. **Silent** if a wildcard or `regexp` stops working (the
@@ -3094,9 +3180,12 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 
 - **What and why (P218, owner, 10 December 2026):** every stick carries the install bundle on partition 6, TC_INSTALL
   (FAT32, GPT type basic data). It relies on Windows honouring GPT attribute 60 (read-only) on a removable disk so the
-  drive is shown read-only, and on Linux ignoring it (our own refresh writes it; the attribute is lifted and set again
-  around the write, with `sgdisk -A`). It relies on `sgdisk -e` moving the backup GPT header to the disk's end and on
-  `sgdisk -n` with explicit sectors to add partition 6 to a stick in use without touching the others, and on
+  drive is shown read-only, and on Linux ignoring it (our own refresh writes it with the attribute set; until the P221
+  fix of 12 December 2026 it was lifted and set again with `sgdisk -A`, which also wrote a new protective MBR on a
+  stick larger than its image at every start, and an old BIOS PC then refused the stick). It relies on `sgdisk -e`
+  moving the backup GPT header to the disk's end and on `sgdisk -n` with explicit sectors to add partition 6 to a
+  stick in use without touching the others (the stick's first sector is put back as written afterwards, since
+  `sgdisk` writes a new protective MBR), and on
   `partx -a` making the new partition known while the stick is in use. The install mode relies on live-boot mounting
   the started system's partition at `/run/live/medium` (to tell the stick from the PC's disks) and on systemd's
   `systemd.unit=` and `ConditionKernelCommandLine=` (to start only the install program).
@@ -3139,24 +3228,47 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   request #325 for the kiosk, this entry for the Web browser): the Web policy has `BlockExternalExtensions` and no
   `*` blocklist, and the virtual PC showed the extension running under it, the extensions page blocked and a site's
   CRX not installed.
-- **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text).
+- **P257 (the tabs, 15 December 2026):** also relies on: an `--app` window opened on our extension's page
+  (`chrome-extension://<id>/tabs.html`, allowed by name in `URLAllowlist`) getting a Wayland app id that contains the
+  extension's id (`chrome-<id>__tabs.html-<profile>`, Chromium 156), and a site's `--app` window one made from the site's
+  address; Chromium refusing the extension's page with `ERR_BLOCKED_BY_CLIENT` while the extension is still loading at
+  the start (the extension loads it once more); a second `chromium --app=URL` with the same profile opening an app
+  window in the running browser; `chrome.windows` reporting app windows as type `app` and `onFocusChanged` when sway
+  gives a window the keyboard; `chrome.storage.session`; a page's `document.title` as its window's Wayland title. Seen
+  with Debian's Chromium 156.0.8078.149 under sway headless on the test VM (15 December 2026).
+  **Re-check** with the rest at every Chromium update: three sites open as tabs, a switch keeps a typed text, the ×
+  closes one. **Silent** if Chromium changed the app id's form: `tcwindow` would find no strip and place every Web window
+  as before P257 (all of them under the Desk bar, the newest on top), so the tabs would not switch.
+- **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text;
+  P257: the extension's window rules in Node, the strip page).
 
-### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context and swaybar
+### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context, floating windows and scratchpad
 
-- **What and why (P219; sway chosen by the owner, 11 December 2026, in place of cage):** the Desk and the Web app run on
-  two workspaces of one sway, and the Web browser must not be able to see or drive the Desk. Against the Debian 13
+- **What and why (P219; sway chosen by the owner, 11 December 2026, in place of cage; P231, owner, 12 December 2026:
+  the Web window below the Desk bar, swaybar no longer used):** the Desk fills one workspace of sway and the Web
+  browser's window floats above it under the Desk bar, and the Web browser must not be able to see or drive the Desk. Against the Debian 13
   packages sway 1.10.1-2 (with swaybar), swayidle 1.8.0-1, swaybg 1.2.1-1 and libwlroots-0.18 0.18.2-3, it relies on:
   - `sway --config FILE` reading only that file, and the commands in it (`xwayland disable`, `swaynag_command -`,
     `default_border none`, `focus_on_window_activation none`, `floating_modifier none`, `tiling_drag disable`,
-    `workspace desk output *`, a `bar` with `mode invisible`, `modifier none` and `status_command`);
+    `workspace desk output *`; since P231 no `bar`);
   - sway switching consoles only on the `XF86Switch_VT_1` to `_12` keysyms (`sway/input/keyboard.c`), so
     `xkb_options srvrkeys:none` (plain F1 to F12 under Ctrl+Alt) closes the way to a text console; no other built-in
     key does anything without a binding;
   - libxkbcommon taking `XKB_DEFAULT_LAYOUT` and `_VARIANT` from the environment for what the configuration leaves
     empty (sway creates its xkb context without `XKB_CONTEXT_NO_ENVIRONMENT_NAMES`);
   - `SWAYSOCK` from the environment as the IPC socket's place when nothing is there (`sway/ipc-server.c`), and the
-    i3 IPC messages `RUN_COMMAND`, `GET_WORKSPACES`, `GET_TREE` and `SUBSCRIBE` to `window` events, with each window's
-    `pid` (from the client socket's credentials) and `fullscreen_mode`; `bar <id> mode dock|invisible` at run time;
+    i3 IPC messages `RUN_COMMAND`, `GET_WORKSPACES`, `GET_OUTPUTS` (`scale`), `GET_TREE` and `SUBSCRIBE` to `window`
+    events, with each window's `pid` (from the client socket's credentials), `app_id`, `focused` and `fullscreen_mode`,
+    and the scratchpad as the workspace `__i3_scratch` in the tree;
+  - (P231) the commands `floating enable|disable`, `resize set width W px height H px`, `move position X Y` (relative to
+    the workspace), `move scratchpad`, `[con_id=N] scratchpad show`, `fullscreen enable|disable` and `focus`; a
+    floating window drawn above the tiled Desk window, and never above a full-screen one (sway 1.10.1 also ignores a
+    move onto a workspace whose window is full screen: seen in the virtual PC, 12 December 2026), hence the Desk as an
+    app window kept out of full screen; floating windows without a border (`default_floating_border none`), and
+    Chromium's app windows drawing no title bar of their own on sway (server-side decorations); sway keeping the size
+    a floating window's program asks for, so a Web window is placed again half a second after it opens and after a
+    refused full screen (Chromium sets its own size then: seen in the virtual PC, 12 December 2026); the watch
+    placing the windows already there when it connects (`sweep`);
   - `wp_security_context_manager_v1` (wayland-protocols staging): sway hides from a client on such a socket
     screencopy, export-dmabuf, data-control, foreign-toplevel, virtual keyboard and pointer, layer-shell, session lock,
     shortcut inhibiting, input method, output management and the security-context manager itself
@@ -3164,9 +3276,14 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
     until the close fd hangs up;
   - sway avoiding `wayland-0` (its main socket is `wayland-1` as a rule), found by `tcwindow.wayland_display` and
     `thinclient-vnc` in the kiosk user's runtime folder;
-  - swaybar's i3bar protocol with `click_events` (`thinclient-web-bar`), and swayidle's `timeout` and `resume` hooks;
+  - swayidle's `timeout` and `resume` hooks (swaybar's i3bar protocol is no longer used: `thinclient-web-bar` was removed
+    with P231);
   - wlroots choosing its renderer itself on real PCs, and `WLR_RENDERER=pixman` drawing with the processor in the
-    virtual PC (`boot.software_render`, test images only).
+    virtual PC (`boot.software_render`, test images only);
+  - (P257) `window` events `title`, `focus` and `close` with the container's `name` (the window title) and `app_id`;
+    sway refusing any change but `scratchpad show` to a hidden scratchpad window ("Can't change floating on hidden
+    scratchpad container"), so hidden sites get no command; `floating_minimum_size 75 x 20`, so the tab strip can be
+    its row high (sway's default smallest floating window is 75 by 50).
 - **Known limits:** sway 1.10.1 has no window criteria for the security context, so windows are placed by the user
   their process runs as (`tcwindow.Sway.place`), after they appear; a window is moved within a moment, not before it
   maps. The Debian 13 wlroots carries CVE-2026-121604 (an out-of-bounds read in its Xwayland window manager, fixed in
@@ -3174,20 +3291,23 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   stops the build if the package is installed).
 - **How:** `rootfs/usr/share/thinclient/sway/config`, `rootfs/etc/systemd/system/thinclient-kiosk.service`,
   `rootfs/usr/local/lib/thinclient/tcwindow.py` (`Sway`, `SwayIPC`), `rootfs/usr/local/lib/thinclient/tcwayland.py`,
-  `rootfs/usr/local/sbin/thinclient-web-bar`, `thinclient-web-ctl` (`seat`), `thinclient.py` (`CORE_PACKAGES`,
+  `rootfs/usr/local/sbin/thinclient-web-ctl` (`seat`, `show`, `desk`), `thinclient-web-helper` (`/web/show` `top`,
+  `/web/hide`), `templates/thinclient-browser.template` (`--app` with sites), `thinclient.py` (`CORE_PACKAGES`,
   `COMPOSITOR`, `boot.software_render`), `customize.sh`.
 - **Upgrade:** **re-check** at every move of `debian.snapshot` that changes sway, swayidle, swaybg or wlroots, and at a
   move to a new Debian release, on the test VM's virtual PC: Ctrl+Alt+F1 to F12 do nothing; no key switches workspaces
-  or ends sway; the bar shows on the Web workspace only; in the Web browser, a screenshot tool and a fake-input tool
+  or ends sway; the Web window shows under the Desk bar, hides to the scratchpad and comes back on the same page, and
+  the Desk window shows no browser bars; in the Web browser, a screenshot tool and a fake-input tool
   run through its socket find no screencopy or virtual-keyboard global (`wayland-info`), while the support screen's
   wayvnc still works; a Web window asking for full screen is put back. Read sway's release notes for changes to
-  `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling and the bar commands. **Silent:** a sway that showed a
+  `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling, floating and scratchpad commands, and how floating windows
+  are drawn over full-screen ones. **Silent:** a sway that showed a
   privileged global to sandboxed clients would let the Web browser capture or drive the Desk with no error: the
   `wayland-info` check is the only guard. Advisories: security-tracker.debian.org (sway, swayidle, swaybg, wlroots) and
   OSV (`Debian:13`), recorded in the release record.
 - **Tests:** `tests/test_thinclient_sway.py` (the configuration has no bindings, the unit, the packages, the IPC and
-  Wayland wire protocols against fakes, window placement, the bar); `tests/test_thinclient_web.py` (the socket's life
-  in the session, idle from the last input).
+  Wayland wire protocols against fakes, window placement, the bar; P257 `TabStrip`); `tests/test_thinclient_web.py`
+  (the socket's life in the session, idle from the last input).
 
 ### THINCLIENT-11 The stick's BIOS loader is written by hand, and the image check takes over live-boot's media check
 
@@ -3239,10 +3359,129 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   Debian's shim names `.vendor_cert` through the COFF string table (a long section name): read it from there.
 - **Tests:** `tests/test_thinclient_boot_files.py`; the virtual-PC run is in the pull request.
 
+### THINCLIENT-13 Debian's signed systemd-boot is shim's second stage on UEFI PCs, with its boot counting as our trial
+
+- **What and why (P223, owner, 12 December 2026: "do this", after four high GRUB advisories open that month):** UEFI
+  PCs start Debian's signed systemd-boot instead of grub. We rely on: shim starting whatever lies beside it as
+  `grubx64.efi` (Debian's signed systemd-boot there) and checking what that program loads through shim's own
+  verification; systemd-boot 257's Type #1 entries (`loader/entries/*.conf`: `title`, `version`, `linux`, `initrd`,
+  `options`, `efi`) and `loader/loader.conf` (`timeout`, `default` with a glob, `editor no`, `auto-entries`,
+  `auto-firmware`, `console-mode`); its order (entries with no tries left last, then by name, highest first) and its
+  default (the first entry matching the glob); its boot counting by file name (`+LEFT-DONE`, renamed at each start
+  before the kernel runs); ~~"auto-windows" for `\EFI\Microsoft\Boot\bootmgfw.efi` on the same EFI partition~~
+  (P249, 14 December 2026: `auto-entries no` and `auto-firmware no`, because `auto-entries` also adds "EFI Default
+  Loader"; Windows is our own `efi` entry `tc-ow-windows`, and systemd-boot leaves out an entry whose program is not
+  there); the
+  XBOOTLDR partition (type `bc13c2ff-59e6-4262-a352-b275fd6f7172`, FAT, same disk) for a desktop's entries and kernels;
+  the `.sdmagic` section and the `LoaderInfo` string to tell systemd-boot from grub; a key press at start showing a
+  hidden menu (`timeout 0`). We do not run `bootctl` or `systemd-bless-boot`: `thinclient-stick` writes and renames the
+  entries itself from the boot state it keeps (grubenv), so the BIOS way (grub, P221) and the UEFI way share one state.
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsdboot.py` (the entries, the order, the plan),
+  `rootfs/usr/local/sbin/thinclient-stick` (`sd_*`: the menu after every change of state, the move from grub with grub
+  kept as `tc-z0-grub`, `tc_loader=` read from the kernel line), `templates/stick-grub.cfg` and
+  `templates/desktop-grub.cfg` (`tc_loader=grub-$grub_platform`, `tc_loader=grub-efi`), `build_stick.sh` and
+  `build_desktop.sh` (systemd-boot as the boot set's `grubx64.efi`, the first menu), `stick_in_container.sh`
+  (`systemd-boot-efi-amd64-signed`), the Windows and Linux installers (XBOOTLDR `TC_DATA`, the entries, the move) and
+  uninstallers (only files whose first line is `# thinclient-sdboot`).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (systemd-boot-efi-amd64-signed comes from it) and before
+  taking a newer systemd-boot by update, on the stick's virtual PC with Secure Boot on: the start, a trial taken, a bad
+  trial falling back by the count, the Windows line, the move from grub and the refresh of systemd-boot by update
+  (`p223-vmtests` in the pull request). **Re-check** when Debian moves shim to Microsoft's 2023 CA, as THINCLIENT-12.
+  **Loud** if systemd-boot does not start a PC during the move (grub goes back, `sdboot=failed`, the journal says so);
+  **silent** if systemd-boot changes its order or its count (a trial would not fall back): the virtual test shows it.
+- **Retire:** none planned; grub stays for BIOS PCs (P221).
+- **Tests:** `tests/test_thinclient_sdboot.py` (with an emulation of systemd-boot's order and count); the virtual-PC
+  run is in the pull request.
+
+### THINCLIENT-15 Delta updates rely on squashfs compressing each block as its own zstd frame, and on nginx's byte ranges
+
+- **What and why (P240, owner, 13 December 2026: "yes", to delta updates with the full download as the fall-back):**
+  the piece index cuts `filesystem.squashfs` where a compressed block starts, found by the zstd frame marker
+  (`28 b5 2f fd`) that squashfs-tools' zstd compressor writes at the start of every block, and by the compressor id in
+  the superblock (offset 20). It relies on mksquashfs writing the same compressed bytes for an unchanged file (the same
+  options, the build's `SOURCE_DATE_EPOCH`, files in name order), so an unchanged file gives the same pieces in the next
+  build. The thin client fetches the missing pieces as single byte ranges (`Range: bytes=a-b`) of the published image,
+  which the settings server's nginx answers itself for static files (206 with `Content-Range`).
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcchunks.py`, `stick_manifest.py`,
+  `rootfs/usr/local/sbin/thinclient-stick` (`fetch_file`, `delta_download`), `integrations/headscale/settings-nginx.conf`
+  (the index's path). Made against squashfs-tools 4.6.1 (trixie) and nginx 1.30.9-alpine (our pin).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes squashfs-tools or zstd, and at a change of
+  the image's `compression` or block size: `python3 tcchunks.py measure` between the last release and the new build
+  (record the share fetched in the release record; a jump towards 100% means the layout no longer repeats). **Re-check**
+  at an nginx pin move: a range of an update file answers 206. **Silent** if mksquashfs stops repeating its layout (the
+  update still works, it only fetches more: the support report's `this slot's update:` line and the release record
+  show it); **loud** if the server stops answering ranges (the journal says "does not answer byte ranges" and the
+  full download takes over).
+- **Retire:** none planned.
+- **Tests:** `tests/test_thinclient_delta.py`; the virtual-PC run is in the pull request.
+
+### THINCLIENT-16 USB Wi-Fi adapters rely on the kernel ignoring their "driver CD" mode and on usb-modeswitch-data's rule
+
+- **What and why (P248, owner, 14 December 2026: "yes", for the next update):** a TP-Link USB Wi-Fi and Bluetooth dongle
+  (Realtek 8821CU) showed no Wi-Fi on an old PC. Such adapters first show themselves as a small disk with their Windows
+  driver (Realtek: `0bda:1a2b`). We rely on:
+  - the kernel's usb-storage list ignoring `0bda:1a2b` (`US_FL_IGNORE_DEVICE`, "otherwise usb_modeswitch may fail to
+    switch the device into Wi-Fi mode"; in `drivers/usb/storage/unusual_devs.h` of the 6.12 stable branch at 6.12.121,
+    and in the published image's `modules.alias`: `usb:v0BDAp1A2B... usb_storage`);
+  - Debian 13's `usb-modeswitch` 2.6.1-4 and `usb-modeswitch-data` 20191128-7: the udev rule for `0bda:1a2b` in
+    `40-usb_modeswitch.rules` and its file `usb_modeswitch.d/0bda:1a2b` (`StandardEject=1`; its target IDs name a
+    D-Link DWA-171, `2001:331d`, so usb_modeswitch's own success check may log "no target" for other brands, although
+    the eject switches them: the adapter comes back with its own Wi-Fi ID, the TP-Link as `0bda:c820`);
+  - `rtw88_8821cu` taking `0bda:c820`'s Wi-Fi interface (`usb:v0BDApC820...icFFiscFFipFF`) with
+    `rtw88/rtw8821c_fw.bin` (both in the image since before).
+  `tcnet.DRIVER_CD` copies the Wi-Fi IDs of that rule file, so the pages and the support report can name an adapter
+  that stayed in its driver CD mode.
+- **How:** `integrations/thinclient/thinclient.py` (`WIFI_PACKAGES`), `rootfs/usr/local/lib/thinclient/tcnet.py`
+  (`DRIVER_CD`, `usb_wifi_without_driver`, `wireless_aliases`), `thinclient-wifi`, `thinclient-enrol`,
+  `thinclient-support-report`. No file of usb-modeswitch is changed.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes usb-modeswitch, usb-modeswitch-data or the
+  kernel: the rule for `0bda:1a2b` is still in `/usr/lib/udev/rules.d/40-usb_modeswitch.rules`, the kernel still
+  ignores it (`modules.alias`), and `DRIVER_CD` still matches the rule file's Wi-Fi entries. **Silent** if Debian drops
+  the rule (the adapter stays a disk: the Wi-Fi page and the support report then name `0bda:1a2b`, still in its driver
+  CD mode).
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_wifi.py` (`UsbWifi`), `tests/test_thinclient_enrol.py` (`NoNetwork`),
+  `tests/test_thinclient_report.py`; on real hardware, the owner's old PC with the TP-Link dongle (the pull request
+  says what was tried).
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
 read from the trial server that day).
+
+### THINCLIENT-14 The personal profile relies on Chromium's policies, swaybar's click events, resolved's stub and nftables' DNAT
+
+- **What and why (P236, owner, 13 December 2026):** a sealed, ephemeral personal Chromium beside the Work kiosk. Against
+  the Debian 13 packages chromium (the snapshot's), sway 1.10.1-2 with swaybar, systemd 257 (resolved) and nftables
+  1.1.x, it relies on:
+  - Chromium's managed policies read from `/etc/chromium/policies/managed` (a read-only bind of the session's own
+    folder): `URLBlocklist` and `URLAllowlist` (the company's names; at most 1000 entries, which is why the public
+    block list is a DNS filter), `DnsOverHttpsMode` `off` (so lookups go to the filter), `BrowserSignin` 1 (the
+    person's own Google sign-in), `ExtensionInstallBlocklist`, `ExtensionInstallAllowlist`, `ExtensionInstallSources`,
+    `BlockExternalExtensions`, `PrintingEnabled`, `FullscreenAllowed`, `DownloadRestrictions`,
+    `SafeBrowsingProtectionLevel`, `DownloadDirectory`; and the Web Store installing into `--user-data-dir`;
+  - swaybar's i3bar protocol with `click_events` (`tcpersonal-bar`) and the IPC command `bar <id> mode dock|invisible`;
+  - systemd-resolved's stub at 127.0.0.53:53, to which the personal user's lookups are sent before the `nat output`
+    chain moves them to the filter at 127.0.0.1:5353; nftables' `meta skuid` in `output` and `nat` chains;
+  - systemd's `BindPaths`, `BindReadOnlyPaths`, `InaccessiblePaths`, `ProtectHome=tmpfs`, `MemoryMax` and
+    `KillMode=control-group` for the sandbox; `DynamicUser` for the filter.
+- **Known limits:** Chromium could add its own resolver path (a future default of DoH or a built-in resolver ignoring
+  the policy): the firewall still refuses the company's addresses and every private range, but the block list would be
+  bypassed. QUIC (UDP 443) is allowed like TCP 443.
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcpersonal.py` (`policy`, `flags`,
+  `firewall_rules`), `rootfs/usr/local/sbin/thinclient-profile-ctl`, `thinclient-personal-dns`,
+  `rootfs/etc/systemd/system/thinclient-personal.service`, `thinclient-personal-dns.service`,
+  `rootfs/usr/local/lib/thinclient/tcpersonal-bar`, `rootfs/usr/share/thinclient/sway/config` (`bar personal`).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes chromium, sway, systemd or nftables, on the
+  virtual PC: a blocked name does not open in Personal; the Desk's address and an office address do not open;
+  `chrome://policy` lists the policies above with no errors; an extension installs from the Web Store (or the test
+  source); the bar's "End Personal" ends the session. Read Chromium's release notes for policy deprecations
+  (`DnsOverHttpsMode`, `BrowserSignin`, the extension policies). **Silent:** a Chromium that ignored
+  `DnsOverHttpsMode` would bypass the block list with no error; the virtual-PC check of a blocked name is the only
+  guard.
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_personal.py` (the policy, the flags, the firewall rule, the DNS filter, the bar's
+  protocol); the virtual PC in the pull request.
 
 ### HEADSCALE-1 The Devices page relies on Headscale's REST API
 
@@ -3251,13 +3490,54 @@ read from the trial server that day).
   `ipAddresses`, `online`, `lastSeen`, `expiry`); `POST /api/v1/auth/register` with `{user, authId}` answering
   `{node}`; `POST /api/v1/node/{id}/tags` with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`;
   `DELETE /api/v1/node/{id}`; `GET /api/v1/user`; `POST /api/v1/preauthkey` with `{user (id), reusable, ephemeral,
-  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`.
+  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P241,
+  built ahead and merged off; the owner decides the switch-on date) also rely on `node.preAuthKey.id` on every node (the person
+  behind a phone node); their keys are made by the narrow key service next to Headscale (`preAuthKey.id` in its
+  answer, `POST /api/v1/preauthkey/expire`), never by the ERP.
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
   code: `hskey-authreq-` plus the code without spaces), `api.py`.
 - **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,
-  remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
+  remove, make a key (and, once phones join, a phone's join key with its id and its node's `preAuthKey.id`); and read
+  the release notes for changes to these paths and fields (Headscale has changed its
   register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
 - **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
+### HEADSCALE-2 The duplicate-connection alert reads Headscale's debug page (P227)
+
+- **What and why:** one node connected from two machines at once means a copied stick in use (owner, 12 December
+  2026). Headscale has no API for a node's connections; its debug page `/debug/batcher` on the metrics address
+  (`metrics_listen_addr: 127.0.0.1:9090`, inside the container only) lists `Node <id>:\tconnected (<n> connections)`.
+  Seen on v0.29.8: a second machine with the same node key gets a second connection beside the first, not a
+  replacement; a closed connection drops at once.
+- **How:** `integrations/headscale/duplicate_nodes.py` reads the page with `nsenter` into the container's network
+  (nothing published) and parses those lines; `headscale nodes list -o json` for the node's name.
+- **Upgrade:** **re-check** at every Headscale upgrade on the test control server: two clients with one node's state
+  show "2 connections" and the job alerts; the page and its wording are not a stable interface. **Silent:** a changed
+  line format gives "0 nodes connected" and no alert, so the job also fails (exit 1) when the page lacks its title.
+- **Tests:** `tests/test_headscale_duplicates.py` (the page as v0.29.8 serves it).
+
+### HEADSCALE-3 The thin-client approval service relies on register, tags, expire and reject (P234)
+
+- **What and why:** the admin approves a waiting thin client in the ERP (owner, 13 December 2026) through a small
+  service on the Headscale host, because Headscale 0.29.8 has no scoped API keys and the ERP must not hold an admin
+  key; and the ERP learns of waiting thin clients from the thin clients themselves, because Headscale 0.29.8 has no
+  API that lists waiting requests (its REST paths read on the test server on 13 December 2026). It relies on:
+  `POST /api/v1/auth/register` with `{user, authId}` answering `{node}` with `id`, `machineKey` (`mkey:` and 64 hex
+  digits), `name`, `givenName`, `tags`; `POST /api/v1/auth/reject` with `{authId}`; `POST /api/v1/node/{id}/tags`
+  with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`; `DELETE /api/v1/node/{id}`; a tagged node
+  being owned by `tagged-devices`. And on Tailscale (1.104.4): a client waiting for approval has no node key yet
+  (zeros in its status) but keeps its machine key in its state file (`_machinekey`, `privkey:` and 64 hex digits),
+  whose public half is what Headscale records as `machineKey`; its status gives the waiting code in `AuthURL`.
+- **How:** `integrations/headscale/thinclient_approval.py` (the service) and the thin client's
+  `rootfs/usr/local/lib/thinclient/tcwaiting.py` (the machine key's public half and the message to the ERP).
+- **Upgrade:** **re-check** at every Headscale or Tailscale upgrade on the test site: a stand-in thin client announced
+  and approved through the page and the service, one refused (`auth/reject`), a second device under another machine
+  key refused `key_mismatch` and deleted (as in the Headscale README, "Tried on the test VM, 13 December 2026"); and
+  look for a new API that lists waiting requests, which would let the service list them itself. **Silent:** a renamed
+  field in the register answer (`machineKey`) makes every approval fail `key_mismatch` (loud for people, not for us);
+  a change in Tailscale's state file stops the thin clients' messages (the typed code still works).
+- **Tests:** `tests/test_thinclient_approval.py` (a fake Headscale with these shapes), the thin client's
+  `tests/test_thinclient_waiting.py`.
+
 ## FusionPBX and FreeSWITCH (office phone system)
 
 ### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)

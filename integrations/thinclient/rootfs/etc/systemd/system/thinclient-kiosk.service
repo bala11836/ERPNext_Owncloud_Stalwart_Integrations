@@ -35,6 +35,9 @@ Environment=SWAYSOCK=/run/thinclient-sway/ipc.sock
 # without the sign-out button deletes unsaved downloads), and the Desk gets a new token. As root ("+"); never blocks
 # the kiosk ("-").
 ExecStartPre=-+/usr/local/sbin/thinclient-web-ctl kiosk-start
+# P236: every kiosk start ends the Work or Personal session that was open (reason "restart" in the session log) and
+# wipes a personal session.
+ExecStartPre=-+/usr/local/sbin/thinclient-profile-ctl kiosk-start
 ExecStart=/usr/bin/sway --config /usr/share/thinclient/sway/config
 Restart=always
 RestartSec=2

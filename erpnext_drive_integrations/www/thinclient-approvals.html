@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="csrf-token" content="{{ csrf_token|e }}"><meta name="robots" content="noindex,nofollow"><title>Thin clients waiting</title><link rel="icon" type="image/svg+xml" href="/assets/erpnext_drive_integrations/company-favicon.svg"><link rel="stylesheet" href="/assets/erpnext_drive_integrations/private_network/devices.css?v=1"><script defer src="/assets/erpnext_drive_integrations/session.js"></script><script defer src="/assets/erpnext_drive_integrations/private_network/waiting.js?v=1"></script></head><body>
+<header class="pn-head"><h1>Thin clients waiting</h1><p class="pn-note">A thin client that is new, moved to another PC, or whose time on the private network ran out waits here for your approval. Approve only while the person at the PC is on the phone with you.</p></header>
+<main class="pn-main">
+{% if not configured %}<section class="pn-card"><p class="pn-hint">Approving thin clients here is not set up on this site. Use the typed-code command on the control server (SOP "Approving a thin client").</p></section>{% endif %}
+<section class="pn-card" aria-labelledby="tw-title"><div class="pn-row"><h2 id="tw-title">Waiting</h2><button type="button" id="tw-refresh">Refresh</button></div>
+<p class="pn-hint">Ask the person to read the code on the thin client's screen. Find the same code here, type its last {{ typed|e }} characters as they spell them, and press Approve. A thin client nobody expected: press Refuse, and check for a lost stick. An entry leaves this list after {{ minutes|e }} minutes.</p>
+<div class="pn-table-wrap"><table class="pn-table"><thead><tr><th>Thin client</th><th>Code</th><th>Asked</th><th>From</th><th>Left</th><th>Last {{ typed|e }} of the code</th><th></th></tr></thead><tbody id="tw-rows"><tr><td colspan="7" class="pn-hint">Loading…</td></tr></tbody></table></div></section>
+<p class="pn-status" id="pn-status" role="status"></p>
+</main>
+<noscript>Enable JavaScript to approve thin clients.</noscript>
+</body></html>

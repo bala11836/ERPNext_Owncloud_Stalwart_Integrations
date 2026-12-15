@@ -96,12 +96,11 @@ say "Removing the thin client (setup stage: $stage)"
 entry=$(get entry)
 path_is_ours() { efibootmgr -v | grep -i "^Boot$1" | grep -qi 'EFI\\thinclient\\shimx64\.efi'; }
 remove=''
-if [ -n "$entry" ] && command -v efibootmgr >/dev/null 2>&1; then
-  if efibootmgr | grep -qi "^Boot$entry"; then
-    path_is_ours "$entry" || die "Boot entry $entry does not point at \\EFI\\thinclient\\shimx64.efi: not removed."
-    remove=$entry
-  fi
+if [ -n "$entry" ] && command -v efibootmgr >/dev/null 2>&1 && efibootmgr | grep -qi "^Boot$entry"; then
+  path_is_ours "$entry" || die "Boot entry $entry does not point at \\EFI\\thinclient\\shimx64.efi: not removed."
+  remove=$entry
 elif reached entry && command -v efibootmgr >/dev/null 2>&1; then
+  # Also a recorded entry that is gone: the thin client renamed it "Thin Client" under a new number (15 December 2026).
   # The setup stopped between making the entry and recording its number: it is the one pointing at our loader.
   remove=$(efibootmgr -v | grep -i 'EFI\\thinclient\\shimx64\.efi' | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | paste -sd' ' - || true)
 fi
@@ -160,6 +159,13 @@ if reached efi; then
     run rm -f "$esp_mnt/EFI/debian/grub.cfg"
     if [ -z "$(ls -A "$esp_mnt/EFI/debian" 2>/dev/null)" ]; then run rmdir "$esp_mnt/EFI/debian"; fi
   fi
+  # P223: systemd-boot's settings and our entries on the EFI partition (only ours: their first line is our mark)
+  for f in "$esp_mnt/loader/loader.conf" "$esp_mnt"/loader/entries/tc-*.conf; do
+    if [ -f "$f" ] && head -n1 "$f" | grep -q '^# thinclient-sdboot'; then run rm -f "$f"; fi
+  done
+  for d in "$esp_mnt/loader/entries" "$esp_mnt/loader"; do
+    if [ -d "$d" ] && [ -z "$(ls -A "$d" 2>/dev/null)" ]; then run rmdir "$d"; fi
+  done
   run sync
 fi
 

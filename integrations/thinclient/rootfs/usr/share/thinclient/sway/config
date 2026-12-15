@@ -1,9 +1,10 @@
 # The thin client's sway configuration (P219; sway chosen by the owner, 11 December 2026). thinclient-kiosk.service
 # starts sway with this file only (sway -c): sway's own default configuration and /etc/sway are never read.
 #
-# Two workspaces: "desk" (the kiosk browser, full screen, as with cage before) and "web" (the Web app's browser, with
-# the bar "web" that holds "<- Desk" and "Close"). thinclient-web-ctl switches between them over sway's IPC socket
-# (tcwindow.py); the person switches with the Desk's "Web" button and the bar's buttons.
+# One workspace, "desk" (P231; owner, 12 December 2026, replacing P219's second workspace and its bar). The kiosk
+# browser fills it. The Web app's browser floats above it, under the Desk bar, and waits in sway's scratchpad while
+# another app is in front; thinclient-web-ctl places, shows and hides it over sway's IPC socket (tcwindow.py), when
+# the person presses "Web" or another app on the Desk bar. No bar of sway's own.
 #
 # There are no key bindings at all: no key switches workspaces, reloads this file or ends sway, and no mode exists.
 # Written with AI assistance (Claude).
@@ -12,8 +13,8 @@
 xwayland disable
 swaynag_command -
 
-# Windows: no borders or title bars; a window cannot pull itself to the front; the mouse never moves the focus;
-# windows cannot be dragged or floated by the person.
+# Windows: no borders or title bars (the floating Web window too); a window cannot pull itself to the front; the mouse
+# never moves the focus; windows cannot be dragged or floated by the person.
 default_border none
 default_floating_border none
 focus_on_window_activation none
@@ -21,6 +22,9 @@ focus_follows_mouse no
 mouse_warping none
 floating_modifier none
 tiling_drag disable
+# P257: the Web app's tab strip is a floating window only its row high (40 CSS pixels); sway's default smallest floating
+# window (75 x 50) would make it taller than the row.
+floating_minimum_size 75 x 20
 
 # The first workspace on every screen is the Desk's.
 workspace desk output *
@@ -30,31 +34,59 @@ workspace desk output *
 # consoles on the XF86Switch_VT keys only; sway/input/keyboard.c).
 input type:keyboard xkb_options srvrkeys:none
 
-# The Web bar: invisible until the Web workspace is shown (thinclient-web-ctl: "bar web mode dock"), hidden again on
-# the Desk. No workspace buttons, no tray; its two buttons come from thinclient-web-bar.
-bar {
-    id web
-    mode invisible
-    hidden_state hide
-    modifier none
-    position top
-    workspace_buttons no
-    binding_mode_indicator no
-    tray_output none
-    font pango:DejaVu Sans 13
-    height 40
-    status_padding 6
-    status_command /usr/local/sbin/thinclient-web-bar
-    colors {
-        background #f5f7fa
-        statusline #1f2933
-        separator #f5f7fa
-    }
-}
+# Touchpads (P247; owner, 14 December 2026): as on Windows, a tap clicks, two fingers scroll the "natural" way and the
+# touchpad is ignored while typing. tctouchpad sends "input type:touchpad ..." from the signed settings (touchpad.tap,
+# touchpad.scroll; defaults in tcsettings) at every start, and thinclient-settings runs it again when they change.
+# Mice are never set here (no type:pointer): they keep libinput's defaults.
+exec /usr/local/lib/thinclient/tctouchpad
 
 # Idle: no key or mouse anywhere for 30 seconds tells thinclient-web-ctl, which counts the Web app's idle time
-# (web.idle_minutes) from the last input.
-exec swayidle timeout 30 '/usr/local/sbin/thinclient-web-ctl seat idle 30' resume '/usr/local/sbin/thinclient-web-ctl seat active'
+# (web.idle_minutes) from the last input, and thinclient-profile-ctl, which counts the personal profile's (P236) and
+# tells thinclient-power (P251: the monitor off after power.screen_off_minutes, the PC off at the sign-in page after
+# power.poweroff_minutes). The first input after that turns every output on again at once (thinclient-power may have
+# turned them off), then tells both services.
+exec swayidle timeout 30 '/usr/local/sbin/thinclient-web-ctl seat idle 30; /usr/local/sbin/thinclient-profile-ctl seat idle 30' resume 'swaymsg "output * power on"; /usr/local/sbin/thinclient-web-ctl seat active; /usr/local/sbin/thinclient-profile-ctl seat active'
+
+# P251 (owner, 14 December 2026): the power-off notice, hidden until thinclient-power shows it above the sign-in page in
+# the last minute before the PC powers off ("bar power mode overlay": over the page, taking no room and no input).
+bar {
+  id power
+  mode invisible
+  hidden_state hide
+  modifier none
+  position top
+  workspace_buttons no
+  binding_mode_indicator no
+  tray_output none
+  font pango:DejaVu Sans Bold 16
+  status_command /usr/local/lib/thinclient/tcpower-bar
+  colors {
+    background #b3261e
+    statusline #ffffff
+    separator #b3261e
+  }
+}
+
+# P236 (owner, 13 December 2026): the personal profile has its own workspace, "personal", and this bar, hidden until
+# thinclient-profile-ctl shows it with the personal session ("bar personal mode dock") and hides it at the end. It
+# says "Personal", the notice, the time left before restricted hours or a short session end, and has "End Personal". No modifier key shows it.
+bar {
+  id personal
+  mode invisible
+  hidden_state hide
+  modifier none
+  position top
+  workspace_buttons no
+  binding_mode_indicator no
+  tray_output none
+  font pango:DejaVu Sans 12
+  status_command /usr/local/lib/thinclient/tcpersonal-bar
+  colors {
+    background #6a1b9a
+    statusline #ffffff
+    separator #ce93d8
+  }
+}
 
 # The kiosk browser, as before. When it ends, sway ends, and thinclient-kiosk.service starts both again.
 exec sh -c '/usr/local/bin/thinclient-browser; swaymsg exit'

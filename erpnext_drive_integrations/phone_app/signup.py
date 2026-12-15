@@ -32,6 +32,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import time
 import traceback
@@ -178,10 +179,13 @@ def tell(users, doc):
 
 
 def settle(doc):
-    """The request left the state its Inbox items were made for: close them."""
+    """The request left the state its Inbox items were made for: close them. P230: while a new phone accepted at once
+    may still be undone, the items made at its accept (state Approved, `tell_moved`) stay open, also once it enrolled;
+    the Undo or the end of the window closes them."""
     notices, _ = _notices()
     if notices:
-        notices.resolve(DOCTYPE, doc.name, doc.state if doc.state in rules.OPEN else None)
+        current = doc.state if doc.state in rules.OPEN else rules.APPROVED if undo_open(doc) else None
+        notices.resolve(DOCTYPE, doc.name, current)
 
 
 PERSON_MAIL = {
@@ -419,57 +423,111 @@ def decode_photo(data):
         raise SignupError('Take the face photo again.', 'photo_invalid')
 
 
+# P229 (#225): the photo is not a Frappe File. A File is opened by its owner and by anyone who may read the record it
+# is attached to (Frappe's own `File.is_downloadable`, which the private file route asks without the apps' hooks), so
+# a System Manager could download it by its /private/files address. It is a file of its own in the site's
+# `private/signup-photo/` folder, which no route serves, under a random name (mode 0600); the request's `photo` field
+# holds only that name, at a level no role reads; `photo` (mobile_signup) streams it to the one who confirms. Not in
+# `bench backup --with-files` (which takes `private/files` only): the copy is temporary. The patch
+# `phone_app.patches.signup_photos_private` moved the older requests' File photos here.
+PHOTO_FOLDER = ('private', 'signup-photo')
+PHOTO_KEY = re.compile(r'su-[0-9a-f]{32}\.jpg')
+
+
 def photo_file_name():
-    return f'signup-{secrets.token_hex(8)}.jpg'
+    return f'su-{secrets.token_hex(16)}.jpg'
+
+
+def photo_path(key):
+    """The stored photo's path, for a name of our own form only (never a path from anywhere else)."""
+    if not isinstance(key, str) or not PHOTO_KEY.fullmatch(key):
+        return None
+    return frappe.get_site_path(*PHOTO_FOLDER, key)
+
+
+def write_photo(key, raw):
+    """Write the photo under its random name, readable by the server's user only; removed again when the transaction
+    is rolled back (a file on disk is not)."""
+    path = photo_path(key)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, 'wb') as out:
+        out.write(raw)
+    after_rollback = getattr(frappe.db, 'after_rollback', None)
+    if after_rollback is not None and hasattr(after_rollback, 'add'):
+        after_rollback.add(lambda: remove_photo_file(key))
 
 
 def keep_photo(doc, raw, file_name):
-    file = frappe.get_doc({'doctype': 'File', 'file_name': file_name, 'attached_to_doctype': DOCTYPE,
-                           'attached_to_name': doc.name, 'attached_to_field': 'photo', 'is_private': 1,
-                           'content': raw})
-    file.flags.signup_service = True
-    file.insert(ignore_permissions=True)
-    frappe.db.set_value(DOCTYPE, doc.name, 'photo', file.file_url, update_modified=False)
-    doc.photo = file.file_url
+    write_photo(file_name, raw)
+    frappe.db.set_value(DOCTYPE, doc.name, 'photo', file_name, update_modified=False)
+    doc.photo = file_name
 
 
-def remove_photo_file(file_name):
-    """The stored file itself, for when its record was rolled back (a rollback to a savepoint leaves files on disk)."""
+def remove_photo_file(file_name, only_unused=False):
+    """Delete a stored photo; with `only_unused`, only when no request names it any more."""
+    path = photo_path(file_name)
+    if not path or (only_unused and frappe.db.exists(DOCTYPE, {'photo': file_name})):
+        return
     try:
-        path = frappe.get_site_path('private', 'files', file_name)
-        if os.path.isfile(path):
-            os.remove(path)
+        os.remove(path)
+    except FileNotFoundError:
+        pass
     except Exception:  # noqa: BLE001
         log('Phone sign-up: a photo file could not be removed')
 
 
 def _photo_files(name):
+    """File records of a request: only requests from before P229 have them (the patch moves them)."""
     return frappe.get_all('File', filters={'attached_to_doctype': DOCTYPE, 'attached_to_name': name}, pluck='name')
 
 
 def drop_photo(doc):
     """The photo served only the project manager's identity check (owner, 26 November 2026): every copy is deleted
-    when the request is decided or expires."""
+    when the request is decided or expires: the stored file once that is committed, and any File left from before."""
     for name in _photo_files(doc.name):
         file = frappe.get_doc('File', name)
         file.flags.signup_service = True
         file.delete(ignore_permissions=True)
+    key = doc.get('photo')
+    if photo_path(key):
+        frappe.db.after_commit.add(lambda: remove_photo_file(key, only_unused=True))
     doc.photo = None
 
 
-def photo_url(doc):
-    names = _photo_files(doc.name)
-    if not names:
+def photo_content(doc):
+    path = photo_path(doc.get('photo'))
+    if not path or not os.path.isfile(path):
         return None
-    content = frappe.get_doc('File', names[0]).get_content()
-    if isinstance(content, str):
-        content = content.encode('latin-1')
-    return 'data:image/jpeg;base64,' + base64.b64encode(content).decode()
+    with open(path, 'rb') as stored:
+        return stored.read()
+
+
+def photo_url(doc):
+    content = photo_content(doc)
+    return 'data:image/jpeg;base64,' + base64.b64encode(content).decode() if content else None
+
+
+def remove_orphans(older_than_hours=None):
+    """With the sweep: a stored photo no request names (a worker stopped between writing it and its commit, or after a
+    commit before the file was removed) is deleted once it is old enough that no running save can still own it."""
+    folder = frappe.get_site_path(*PHOTO_FOLDER)
+    if not os.path.isdir(folder):
+        return 0
+    hours = older_than_hours or settings()['photo_orphan_hours']  # P232
+    cutoff = time.time() - hours * 3600
+    removed = 0
+    for key in os.listdir(folder):
+        path = photo_path(key)
+        if path and os.path.getmtime(path) < cutoff and not frappe.db.exists(DOCTYPE, {'photo': key}):
+            remove_photo_file(key)
+            removed += 1
+    return removed
 
 
 def file_permission(doc, ptype=None, user=None):
-    """The `has_permission` hook of File: the photo of a sign-up request is read only through `detail`, by whoever
-    checks the identity; nobody opens it as a file, not even an admin in the Desk. Every other file: True, which only
+    """The `has_permission` hook of File: a sign-up request's photo is no File since P229; one left from before (until
+    the patch moves it) is never opened as a file, not even by an admin in the Desk. Every other file: True, which only
     means "not refused here": Frappe 16 takes any falsy answer of a has_permission hook, None included, as a refusal
     (permissions.has_controller_permissions), and a hook can never grant what the roles and File's own check do not."""
     if getattr(doc, 'attached_to_doctype', None) == DOCTYPE or (
@@ -938,8 +996,8 @@ def username(doc):
 
 def sweep():
     """Every 5 minutes (and on each `status`, since a test site runs no scheduler): expire what waited too long, find
-    enrolments, and remove invitations that could not be removed before. It runs while the feature is switched off
-    too, so a waiting photo is still deleted on time."""
+    enrolments, remove invitations that could not be removed before, and stored photos no request names (P229). It
+    runs while the feature is switched off too, so a waiting photo is still deleted on time."""
     names = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.OPEN) + [rules.APPROVED]]}, pluck='name')
     left = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.CLOSED)], 'invitation_name': ['is', 'set']},
                           pluck='name')
@@ -967,6 +1025,15 @@ def sweep():
     except Exception:  # noqa: BLE001 - tried again at the next sweep
         frappe.db.rollback()
         log('Phone sign-up: a photo past its Undo window could not be deleted')
+    try:
+        remove_orphans()
+    except Exception:  # noqa: BLE001 - the next sweep tries again
+        log('Phone sign-up: stored photos no request names could not be removed')
+    try:
+        close_moved()
+    except Exception:  # noqa: BLE001 - tried again at the next sweep (reading the open items failed)
+        frappe.db.rollback()
+        log('Phone sign-up: the Inbox items of an ended Undo window could not be closed')
     return len(names) + len(left)
 
 
@@ -1038,14 +1105,80 @@ def view(doc, user, with_photo=False):
     out['version'] = rules.stamp(doc.modified)
     out['actions'] = actions(doc, user)
     out['link_handed'] = bool(doc.get('link_handed_at'))
-    if with_photo and doc.state == rules.PENDING and 'confirm_identity' in out['actions']:
+    path = photo_path(doc.get('photo'))
+    out['has_photo'] = may_see_photo(doc, out['actions']) and bool(path) and os.path.isfile(path)
+    if (with_photo and out['has_photo'] and _on_key_phone()
+            and _photo_view(doc, user, 'photo_detail_views_per_hour', strict=False)):
+        # P229: kept in `detail` for the apps of today (a data URL), with the stream's own checks; `photo` streams it.
+        # Over the hourly count, or when the view cannot be logged, `photo` is left out; the rest still answers.
         out['photo'] = photo_url(doc)
-    if with_photo and doc.state == rules.FACE_MATCHED and 'confirm_rekey' in out['actions']:
-        out['photo'] = photo_url(doc)  # the re-key's straight photo, for the one who confirms it
-    if with_photo and 'undo' in out['actions']:
-        out['photo'] = photo_url(doc)  # P217, O9: kept privately for the Undo window, for its confirmers only
     out['undo_until'] = str(doc.rekey_undo_until) if doc.get('rekey_undo_until') else None
     return out
+
+
+def may_see_photo(doc, actions_now):
+    """Who sees the photo: the one who confirms the identity, while it waits for that; for a re-key, the one who
+    confirms it, while its face matched (the straight photo); only while the request has not expired and the person
+    is active (P229 review, 1). P217 (S10, O9): a new phone accepted at once, for its recorded confirmers during its Undo
+    window (`undo`, which has its own time limit), also only while the person is active (owner, 12 December 2026)."""
+    waiting = ((doc.state == rules.PENDING and 'confirm_identity' in actions_now)
+               or (doc.state == rules.FACE_MATCHED and 'confirm_rekey' in actions_now))
+    return (((waiting and now_datetime() <= get_datetime(doc.expires_at)) or 'undo' in actions_now)
+            and person_active(doc))
+
+
+def _on_key_phone():
+    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    return presence.request_device() == presence_rules.PHONE
+
+
+def _photo_view(doc, user, limit='photo_views_per_hour', strict=True):
+    """Every view of a photo: counted per person under its own setting (the stream and `detail` apart, P232) and
+    written in the Access Log through Frappe's `make_access_log`, as the viewer (a deferred insert: the row appears
+    when the scheduler flushes the queue). False, and no view, once the person is over the count this hour. When the
+    log cannot be written, the stream fails closed (`strict`, the error goes up); `detail` (not strict) logs the error
+    without the call's values and leaves the photo out, so the request still opens."""
+    if not count('signup-' + limit, user, 3600, settings()[limit]):
+        return False
+    from frappe.core.doctype.access_log.access_log import make_access_log
+    try:
+        make_access_log(doctype=DOCTYPE, document=doc.name, method='phone_signup_photo', file_type='jpg')
+    except Exception:  # noqa: BLE001 - no photo without its log; see the docstring
+        if strict:
+            raise
+        log('Phone sign-up: a photo view could not be written in the Access Log')
+        return False
+    return True
+
+
+def _open_photo(doc, user):
+    """A view of the stream: as `_photo_view`, refused `rate_limited` over the count."""
+    if not _photo_view(doc, user):
+        refuse('Too many requests. Try again later.', 'rate_limited', _rate_error())
+    return doc
+
+
+def photo(name):
+    """The request's photo, streamed (never a file address): on the key phone (`phone_only`), to whoever may see it
+    (`may_see_photo`; `not_allowed`, the same for a request that does not exist); `no_photo` when its copy is gone.
+    Not stored by the phone's web view or any cache (no-store), never read as anything but a JPEG (nosniff)."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    user = require_user()
+    admin_tools.require_phone()
+    doc = frappe.get_doc(DOCTYPE, name) if isinstance(name, str) and name and frappe.db.exists(DOCTYPE, name) else None
+    if doc is None or not may_see_photo(doc, actions(doc, user)):
+        refuse('You cannot open this photo.', 'not_allowed', frappe.PermissionError)
+    content = photo_content(doc)
+    if not content:
+        refuse('This request has no photo any more.', 'no_photo', frappe.DoesNotExistError)
+    _open_photo(doc, user)
+    from werkzeug.wrappers import Response
+    response = Response(content, status=200, mimetype='image/jpeg')
+    response.headers['Content-Disposition'] = 'inline; filename="photo.jpg"'
+    response.headers['Cache-Control'] = 'no-store, private'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 def number_verified(doc):
@@ -1787,7 +1920,7 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
     if accepted:
         supersede(doc)
         tell_person(doc, 'rekey_confirmed')
-        tell_moved(_first_confirmers(found), doc)
+        tell_moved(recorded_confirmers(doc), doc)
     elif found:
         tell(_first_confirmers(found), doc)
     else:
@@ -2027,9 +2160,6 @@ def _accept_at_once(doc, values):
     return True
 
 
-MOVED = 'A person on your team moved to a new phone: check it in the app'
-
-
 def undone_recently(doc, days):
     """Whether a new phone of this person was undone within `days` (S8): then the next one waits for the project
     manager."""
@@ -2040,17 +2170,44 @@ def undone_recently(doc, days):
 
 
 def tell_moved(users, doc):
-    """The confirmers hear that a person on their team moved to a new phone, with Undo in the app (a bell notice,
-    which their phone gets as a push). No name and no other data in the text (CLAUDE rule 6): the app shows the
-    request after the fingerprint."""
-    for user in users:
+    """P230 (owner, 12 December 2026): every recorded confirmer (project managers, line manager, HR Heads; never the
+    admin as such) gets the new phone in their Inbox, a decision (`decide`, reason `verify`) whose push carries no
+    name or other data (the phone writes the text; the app shows the request after the fingerprint), with Undo in
+    the app. It stays open for the Undo window (`settle`); the Undo or the window's end (`close_moved`) closes it."""
+    notices, notice_rules = _notices()
+    if not (notices and users):
+        return
+    try:
+        notices.notify(sorted(users), notice_rules.DECIDE, DOCTYPE, doc.name, reason='verify', state=doc.state)
+    except Exception:  # noqa: BLE001 - telling never fails the accept
+        quiet()
+        log('Phone re-key: a confirmer could not be told of a new phone')
+
+
+def close_moved():
+    """With the sweep (P230): the Inbox items of new phones whose Undo window ended are closed. Only requests that
+    still have an open item are read, so a repeat sweep finds nothing to do."""
+    notices, _ = _notices()
+    if not notices:
+        return 0
+    names = set(frappe.get_all(notices.RECORD, filters={'reference_doctype': DOCTYPE, 'open_key': ['is', 'set']},
+                               pluck='reference_name'))
+    closed = 0
+    for name in sorted(names):
         try:
-            frappe.get_doc(dict(doctype='Notification Log', for_user=user, type='Alert',
-                                subject=MOVED, document_type=DOCTYPE,
-                                document_name=doc.name)).insert(ignore_permissions=True)
-        except Exception:  # noqa: BLE001 - telling never fails the accept
-            quiet()
-            log('Phone re-key: a confirmer could not be told of a new phone')
+            if not frappe.db.exists(DOCTYPE, name):
+                notices.resolve(DOCTYPE, name, None)  # the request is gone: nothing waits on it
+                closed += 1
+            else:
+                doc = frappe.get_doc(DOCTYPE, name)
+                if doc.get('rekey_undo_until') and doc.state not in rules.OPEN and not undo_open(doc):
+                    settle(doc)
+                    closed += 1
+            frappe.db.commit()
+        except Exception:  # noqa: BLE001 - one request never stops the others; tried again at the next sweep
+            frappe.db.rollback()
+            log('Phone sign-up: the Inbox items of an ended Undo window could not be closed')
+    return closed
 
 
 def rekey_undo(name, reason):

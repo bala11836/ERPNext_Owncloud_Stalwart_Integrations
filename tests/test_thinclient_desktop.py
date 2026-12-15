@@ -15,6 +15,8 @@ MODULE = ROOT / 'integrations' / 'thinclient'
 WIN = MODULE / 'windows'
 sys.path.insert(0, str(MODULE))
 import thinclient as tc  # noqa: E402
+sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
+import tcsdboot  # noqa: E402
 
 
 class Bundle(unittest.TestCase):
@@ -43,14 +45,18 @@ class Bundle(unittest.TestCase):
 
     def test_the_wait_and_the_default_line_come_from_the_signed_settings(self):
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
-        self.assertLess(cfg.index('load_env -f ($tcroot)/grubenv'), cfg.index('set timeout=$menu_seconds'))
+        self.assertLess(cfg.index('load_env -f ($tcroot)/grubenv'), cfg.index('set timeout=$menu_wait'))
+        # P249: menu_wait first; menu_seconds (written for menus from before P249) only without it
+        self.assertIn('if [ -n "$menu_wait" ]; then set timeout=$menu_wait\nelif [ -n "$menu_seconds" ]; then '
+                      'set timeout=$menu_seconds; fi', cfg)
         self.assertIn('menuentry "@NAME@" --id thinclient {', cfg)
         self.assertEqual(cfg.count('--id tc-other'), 2, 'only the first other system can be the default')
         self.assertIn('if [ "$menu_default" = other ]; then', cfg)
         self.assertIn('-z "$trial"', cfg.split('if [ "$menu_default" = other ]')[1], 'never while a trial is pending')
 
-    def test_the_boot_name_comes_from_the_profile_everywhere_a_person_sees_it(self):
-        # P206 (owner, 10 December 2026): the boot showed the thin client's own name; it shows the deployment's brand
+    def test_the_boot_name_is_thin_client_everywhere_a_person_sees_it(self):
+        # P206 (owner, 10 December 2026) named the boot by the deployment's brand; replaced 15 December 2026 (owner:
+        # "its not <company> until its enrolled"): always "Thin Client", whatever the profile says
         for name in ('desktop-grub.cfg', 'stick-grub.cfg'):
             cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
             self.assertRegex(cfg, r'menuentry "@NAME@" (--id thinclient )?\{')
@@ -67,14 +73,20 @@ class Bundle(unittest.TestCase):
         self.assertIn('bcdedit /set $upgrade.entry description $bootName', install)
         self.assertNotIn("/d 'Thin client'", install)
         linux = (MODULE / 'linux' / 'install-thinclient.sh').read_bytes().decode('utf-8')
-        self.assertIn('entry_label=$(head -n1 "$bundle/boot-name"', linux)
+        self.assertIn("entry_label='Thin Client'", linux)
+        self.assertIn("$bootName = 'Thin Client'", install)
+        for text in (desktop, stick):
+            self.assertIn("boot_name='Thin Client'", text)
+            self.assertNotIn('boot_name=$(head', text)
+        self.assertEqual(tc.BOOT_NAME, 'Thin Client')
+        self.assertEqual(tcsdboot.BOOT_NAME, tc.BOOT_NAME)
         # one rule for the name in the profile check, the builders and both installers
         rule = "^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$"
-        for text in (desktop, stick, install, linux):
+        for text in (desktop, stick, linux):
             self.assertIn(rule, text)
         self.assertEqual(tc.BRAND_NAME.pattern, rule)
 
-    def test_the_profile_checks_the_boot_name_and_defaults_to_our_brand(self):
+    def test_the_profile_checks_the_brand_name_but_the_boot_name_is_always_thin_client(self):
         brand = json.loads((ROOT / 'branding/unformat/brand.json').read_text(encoding='utf-8'))
         self.assertEqual(tc.DEFAULTS['brand_name'], brand['name'])
         example = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
@@ -85,7 +97,7 @@ class Bundle(unittest.TestCase):
                 tc.check_profile(example | {'brand_name': bad})
         with tempfile.TemporaryDirectory() as out:
             tc.render(tc.check_profile(example | {'brand_name': 'Acme'}), Path(out), 'v1')
-            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Acme\n')
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Thin Client\n')
 
     def test_two_slots_with_a_trial_that_falls_back(self):
         # Updates for desktops (owner, 10 December 2026): slot A is /live, slot B /live-b, as the stick's slots.
@@ -108,7 +120,9 @@ class Bundle(unittest.TestCase):
 
     def test_the_builder_checks_its_setting_and_ships_no_key(self):
         text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
-        self.assertIn('--menu-seconds: 1 to 30', text)
+        self.assertIn('--menu-seconds: 0 to 30', text)
+        self.assertIn("out='' version='' seconds=0 dest=''", text, 'P249: hidden by default')
+        self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', text, "P249: Windows' own line")
         self.assertIn('shimx64.efi.signed', text)
         self.assertIn('SHA256SUMS', text)
         self.assertNotIn('authkey', text, 'no key in a desktop bundle: the first join is approved by an administrator')
@@ -119,7 +133,7 @@ class Bundle(unittest.TestCase):
 
     def test_the_builder_refuses_a_bad_menu_time(self):
         with tempfile.TemporaryDirectory() as out:
-            for bad in ('0', '31', 'x'):
+            for bad in ('-1', '31', 'x'):
                 done = subprocess.run(['bash', str(MODULE / 'build_desktop.sh'), '--out', out, '--version', 'v1',
                                        '--menu-seconds', bad], capture_output=True, text=True)
                 self.assertNotEqual(done.returncode, 0, bad)
@@ -318,7 +332,9 @@ class Linux(unittest.TestCase):
         self.assertIn('sgdisk -n "$partnum:$start:$end"', self.install)
         self.assertIn('-c "$partnum:TC_DATA"', self.install)
         self.assertIn('-A "$partnum:set:62" -A "$partnum:set:63"', self.install, 'hidden and no automount, as on Windows')
-        self.assertIn('mkfs.ext4 -F -q -L TC_DATA', self.install)
+        # P223: FAT32 with systemd-boot's XBOOTLDR type, where systemd-boot reads its lines and the system's kernel
+        self.assertIn('mkfs.vfat -F 32 -n TC_DATA', self.install)
+        self.assertIn('-t "$partnum:ea00"', self.install)
         self.assertIn('if [ "$end" -gt "$last" ]', self.install)
 
     def test_dry_run_changes_nothing(self):
@@ -328,7 +344,7 @@ class Linux(unittest.TestCase):
         self.assertIn('[ "$dry" = 1 ] && return 0', self.install, 'no record in a dry run')
         self.assertIn('[ "$dry" = 1 ] || changing=1', self.install, 'a dry run never runs the uninstall')
         # Every change goes through run (printed, not done, in a dry run); none is called bare.
-        for text, changes in ((self.install, ('sgdisk -n', 'mkfs.ext4', 'efibootmgr -q -c', 'efibootmgr -q -o',
+        for text, changes in ((self.install, ('sgdisk -n', 'mkfs.vfat', 'efibootmgr -q -c', 'efibootmgr -q -o',
                                               'systemctl enable', 'cp "$menu"')),
                               (self.uninstall, ('sgdisk -d', 'efibootmgr -q -b', 'efibootmgr -q -o',
                                                 'rm -rf "$esp_mnt/EFI/thinclient"'))):

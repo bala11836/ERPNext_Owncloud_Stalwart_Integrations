@@ -230,12 +230,16 @@ short:
    old keys; the enrolment flow removes them when the new key enrols, and the ERP removes any it left (an admin alert
    if it cannot).
 
-**The face photo** serves only the identity check: kept as a private file with a random name and without the camera's
-metadata, shown only through `detail` to whoever may check the identity while the request waits for that check (the
-field is hidden in the Desk, and a `has_permission` hook on File refuses opening it as a file, to the admin too), and
-deleted at the identity check, a refusal or an expiry. It is taken out of the request's arguments before anything
-else runs and is saved last, so no error report holds it and a failed request leaves no file behind. Backups taken
-while it waited still hold it until they expire.
+**The face photo** serves only the identity check: kept without the camera's metadata, not as a Frappe File (P229:
+a File is downloadable by anyone who may read its record, an admin included) but in the site's `private/signup-photo/`
+folder under a random name (mode 0600), which no route serves; the request's `photo` field holds only that name, at
+a level no role reads. It is shown only to whoever may check the identity while the request waits for that check
+(and a re-key's confirmer), on the key phone: streamed by `photo` (no-store, nosniff), or as a data URL in `detail`
+for the apps of today; each view is rate limited and in the Access Log. It is deleted at the identity check, a
+refusal or an expiry (once committed); the sweep deletes any stored photo no request names after an hour. It is
+taken out of the request's arguments before anything else runs and is saved last, so no error report holds it and a
+failed request leaves no file behind. It is not in `bench backup --with-files`. A `has_permission` hook on File still
+refuses any sign-up File from before the patch `phone_app.patches.signup_photos_private` moved them.
 
 **What the request keeps:** the name, mail address and mobile number as entered; the person found (user, employee);
 who checked the identity, when, the type of document (never its number) and that the phone's list was checked; the
@@ -287,6 +291,9 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `vendor_check_per_address_hour`: vendor number checks that may be started from one internet address in an hour | 20 | 5 to 200 | an office or a shared phone network may hold several vendors |
 | `vendor_check_status_per_address_hour`: status polls from one internet address in an hour | 600 | 120 to 3600 | the page polls every four seconds while it waits, up to the code's ten minutes, for several vendors at once |
 | `vendor_check_token_minutes`: minutes after the match in which the verified number may be attached to an onboarding record | 60 | 10 to 1440 | long enough to fill the first form; then the vendor verifies again |
+| `photo_views_per_hour`: views of the sign-up photo stream (`photo`) per person in an hour; over it `rate_limited` (P232) | 30 | 5 to 300 | a confirmer opens a few photos a day; a stream far beyond that is someone copying them |
+| `photo_detail_views_per_hour`: photos in `detail` (the data URL for the apps of today) per person in an hour, counted apart from the stream; over it the photo is left out of `detail` | 60 | 30 to 600 | an app that refreshes its list often never uses up the stream's count |
+| `photo_orphan_hours`: hours after which a stored sign-up photo that no request names is deleted by the sweep | 1 | 1 to 24 | younger, a save may still own it |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
 The fifteen security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,

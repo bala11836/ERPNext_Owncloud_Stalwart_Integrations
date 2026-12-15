@@ -241,7 +241,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `start_screen.repeat` | `alternate` | `alternate`: the start screen stays until the next page, and the lines go over the logo again, the other way each time (left to right, right to left, ...); `once`: the logo comes together once and stays (P207; in the file, left out at the default so older images still take it). |
 | `boot_menu.seconds` | `0` | 0 to 30 (P218, in the signed file; P249, 14 December 2026: 0 allowed and the default, replacing 5 and 1 to 30): how long an office desktop's boot menu waits before it starts the default line. 0: the menu stays hidden and holding Space (Shift or Esc too where GRUB is the menu) while the PC starts shows it. The thin client writes it into its TC_DATA's `grubenv` (`menu_wait`; `menu_seconds`, at least 1, for a GRUB menu from before P249) and into systemd-boot's `loader.conf` at the next start or as soon as the settings change; the menu reads it at the following start. Without it, the build's `--menu-seconds` (0). Each key is left out of the signed file at its default, so older images still take the file: images before P249 allow 1 to 30 and would refuse a file with 0, so they never get it and keep their own 5; images built before P218 refuse a file that carries the group, so set a non-default value only once every thin client runs a P218 image. |
 | `boot_menu.default` | `thinclient` | `thinclient` or `other` (P218, in the signed file): which line of an office desktop's menu starts when nobody chooses. `other` is the first other system the menu found (Windows when the PC has it). While an update's trial is pending the thin client stays the default, so the new version is tried. A stick has no visible menu and ignores both. |
-| `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk and the tiles show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (owner, 10 December 2026): the income tax, GST and e-way bill portals with their subdomains. Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval, by an over-the-air settings update. |
+| `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk, the tiles and the tab strip show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (owner, 10 December 2026): the income tax, GST and e-way bill portals with their subdomains. Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval, by an over-the-air settings update. |
 | `web.idle_minutes` | `15` | 5 to 240: no key or mouse input in the Web window for this long ends the Web session: the Web browser stops, the Desk comes to the front and has `web.save_seconds` to save the downloads, then everything is wiped (in the file). |
 | `web.save_seconds` | `60` | 10 to 300: how long the Desk has to save unsaved downloads after the idle time, before they are deleted with the session (in the file). |
 | `web.handover_mb` | `256` | 32 to 1024: the size of the handover folder in memory (files from Drive and the downloads together). One file from Drive is at most 100 MB (fixed, the contract with the Desk) (in the file). |
@@ -547,16 +547,32 @@ SMB share or the office network.
   everything: the browser's whole control group, any process of `tcweb`, both memory folders.
 - **The Web browser** (`thinclient-web.service`, user `tcweb`, started by the root service only) sees its own policy
   folder (`/etc/thinclient-web/policy` in place of the kiosk's): the sites' hosts only, `chrome://` and `file://`
-  blocked except our tiles page, no developer tools, no printing, PDFs downloaded, downloads into `~/Files`, nothing
+  blocked except our tiles page and our extension's tab strip (P257), no developer tools, no printing, PDFs downloaded, downloads into `~/Files`, nothing
   kept. Its sandbox hides the home folders, other users' runtime folders, the printers, the settings, the support
   socket and the stick's data, and gives it a hosts file without the office's names. Its firewall rule (nftables,
   `table inet thinclient_web`, for the user `tcweb` only) allows name lookups through the local resolver and the
   outside world on `web.ports`, and refuses this machine, the office networks and the private network; the unit's
   `IPAddressDeny` is a second layer.
-- **Our Web extension** (`/usr/share/thinclient/web-extension`, the only one its policy allows) keeps one window: a
-  site may open one second window (a payment or sign-in page) only to an allowed address; Ctrl+N, Ctrl+T, a third
-  window or one to another site is closed; a site the Desk asks for while the Web browser runs loads in the first
-  window; a blocked page goes back (or to the tiles page).
+- **Tabs** (P257; owner, 15 December 2026, replacing "one window, the Desk's menu switches sites"): the Web browser's
+  first window is our **tab strip** (`tabs.html` in the extension; started with
+  `--app=chrome-extension://<extension id>/tabs.html`): a row like the Desk bar with **Sites** and one tab per open
+  site (its icon or first letter, its name, and an × that closes it; a middle click closes it too), and below the row
+  the sites' tiles. Each open site is an app window of its own (`chromium --app=<site address>`, opened by
+  `thinclient-web-ctl`), so switching tabs never reloads a page: the site in front is shown under the row, the others
+  wait in sway's scratchpad with their pages, as the whole Web app does while another Desk app is in front. A tile, or
+  the Desk's menu, on a site that is open brings its tab to the front; on one that is not, adds its tab. The strip
+  tells `tcwindow` what to show through its window title, `tcweb-tabs ACTIVE HEIGHT OPEN` (the site in front or `-`,
+  the row's height in screen pixels, and `SITE:SEQ`, the last request to open a site); `tcwindow` believes that title
+  only from the strip's own window, known by its app id (made by Chromium from the extension's address, which a site
+  cannot have). Nothing changes on the Desk: its menu still lists the sites, and `POST /web/show` `{"site"}` brings a
+  site's tab to the front.
+- **Our Web extension** (`/usr/share/thinclient/web-extension`, the only one its policy allows) keeps the windows: the
+  strip, one app window per open site, and one second window a site may open (a payment or sign-in page) only to an
+  allowed address, which belongs to that site's tab; Ctrl+N, Ctrl+T, a third window or one to another site is closed;
+  a plain tab from outside with a site's address is closed and becomes a request to open that site's tab; a blocked
+  page goes back (or to the site's own address). Closing the strip (Ctrl+W in it) closes every window, so the Web
+  browser ends as when its last window closes. Which window is which site, the site in front and the last request are
+  kept in the extension's session storage (in memory), which the strip draws itself from.
 - **The window side** is behind one small interface, `tcwindow.py` (`show_desk`, `show_web(top)`, `web_running`,
   `web_shown`, `web_focused`, `users`, `sandbox_socket`, `watch`); the image names its compositor in
   `/etc/thinclient/build.json`. With **sway** (owner, 11 December 2026; labwc was the alternative; P231, owner,
@@ -571,7 +587,13 @@ SMB share or the office network.
   socket, so a program cannot pretend): the Web user's float under the Desk bar and are never full screen (the
   policy's `FullscreenAllowed: false` too), the kiosk's stay on the Desk, anything else is closed. A support request brings
   the Desk to the front first (`thinclient-vnc-gate`), so the consent prompt is seen. With cage (older images) the Web
-  app is unavailable.
+  app is unavailable. With the tab strip (P257) the same interface also follows the strip (`activate`, `expect`,
+  `is_open`, `reset_tabs`, `on_open`): the strip floats at the Desk bar's height, its row high while a site is in front
+  (all of the area on **Sites**), the site in front at the bar's height plus the row, every other site's windows in the
+  scratchpad; a new Web window belongs to the site `thinclient-web-ctl` just opened, or to the site whose window has
+  the same app id (a site's second window), or else to the site in front; a click on the strip while a site is in
+  front leaves the keyboard with the site. Without a strip window every Web window is placed as before P257. sway's
+  `floating_minimum_size 75 x 20` lets the strip be its row high.
 - **The Web browser's Wayland socket** (`tcwayland.py`): `thinclient-web-ctl` makes `wayland-web` in the session folder
   (root, group `tcweb`) and registers it with sway's `wp_security_context_manager_v1`. sway then hides from the Web
   browser screen capture, fake keyboard and pointer input, the background clipboard (data-control), the list of other

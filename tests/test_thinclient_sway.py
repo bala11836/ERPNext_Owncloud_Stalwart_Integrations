@@ -219,9 +219,9 @@ KIOSK_UID, WEB_UID = 1000, 1999
 UIDS = {DESK_PID: KIOSK_UID, WEB_PID: WEB_UID, OTHER_PID: 7}
 
 
-def view(cid, pid, app_id='', focused=False, fullscreen=0):
+def view(cid, pid, app_id='', focused=False, fullscreen=0, name=''):
     return {'type': 'con', 'id': cid, 'pid': pid, 'app_id': app_id, 'focused': focused, 'fullscreen_mode': fullscreen,
-            'nodes': [], 'floating_nodes': []}
+            'name': name, 'nodes': [], 'floating_nodes': []}
 
 
 def tree(tiled=(), floating=(), scratch=()):
@@ -402,6 +402,135 @@ class Window(unittest.TestCase):
         (Path(tmp.name) / 'wayland-1.lock').write_text('')
         self.assertEqual(tcwindow.wayland_display(tmp.name), os.path.join(tmp.name, 'wayland-1'))
 
+
+
+class TabStrip(unittest.TestCase):
+    """P257 (owner, 15 December 2026): the Web app's tab strip and one window per open site; only the site in front is
+    shown under the strip, the others wait in the scratchpad with their pages."""
+    STRIP = f'chrome-{tcwindow.STRIP_APP}__tabs.html-Default'
+    TAX, GST = 'chrome-www.tax.example.org__login-Default', 'chrome-sales.example.net__-Default'
+
+    def setUp(self):
+        patcher = mock.patch.object(tcwindow, 'owner_uid', lambda pid, proc='/proc': UIDS.get(pid))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.fake = FakeSway()
+        self.sway = tcwindow.Sway(connect=lambda: FakeIPC(self.fake))
+        self.sway.users(WEB_UID, KIOSK_UID)
+        self.sway.later = lambda seconds, call: None
+        self.opened = []
+        self.sway.on_open = self.opened.append
+
+    def screen(self, **kwargs):
+        self.fake.answers[tcwindow.GET_TREE] = tree(**kwargs)
+
+    def event(self, change, cid, app_id='', name=''):
+        return {'change': change, 'container': {'id': cid, 'pid': WEB_PID, 'app_id': app_id, 'name': name}}
+
+    def run_events(self, *events):
+        self.fake.events = list(events)
+        self.fake.stop.clear()
+        self.sway.watch(WEB_UID, KIOSK_UID, self.fake.stop, retry_seconds=0)
+
+    def test_the_site_in_front_under_the_strip_and_the_others_kept_hidden(self):
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')],
+                    floating=[view(7, WEB_PID, self.STRIP, name='tcweb-tabs - 40 -'), view(8, WEB_PID, self.TAX)],
+                    scratch=[view(9, WEB_PID, self.GST)])
+        self.sway.shown = True
+        self.sway.place({'id': 7, 'pid': WEB_PID, 'app_id': self.STRIP, 'name': 'tcweb-tabs - 40 -'}, WEB_UID, KIOSK_UID)
+        self.sway.expect('tax')
+        self.sway.place({'id': 8, 'pid': WEB_PID, 'app_id': self.TAX}, WEB_UID, KIOSK_UID)
+        self.sway.expect('gst')
+        self.sway.place({'id': 9, 'pid': WEB_PID, 'app_id': self.GST}, WEB_UID, KIOSK_UID)
+        self.assertEqual((self.sway.strip, self.sway.groups), (7, {8: 'tax', 9: 'gst'}))
+        self.assertTrue(self.sway.activate('tax'))
+        self.assertFalse(self.sway.activate('nope'))
+        self.sway.show_web(44)
+        cmds = self.fake.commands()[-1].split('; ')
+        # the strip: its row only (40 screen pixels), under the Desk bar
+        self.assertIn('[con_id=7] resize set width 1280 px height 40 px', cmds)
+        self.assertIn('[con_id=7] move position 0 44', cmds)
+        # the site in front under the row; the other site stays in the scratchpad, never closed
+        self.assertIn('[con_id=8] resize set width 1280 px height 716 px', cmds)
+        self.assertIn('[con_id=8] move position 0 84', cmds)
+        self.assertNotIn('[con_id=9] scratchpad show', cmds)
+        self.assertFalse([c for c in cmds if 'kill' in c])
+        self.assertEqual(cmds[-1], '[con_id=8] focus')
+        # the other tab: its window out of the scratchpad, the first one into it
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')],
+                    floating=[view(7, WEB_PID, self.STRIP), view(8, WEB_PID, self.TAX)],
+                    scratch=[view(9, WEB_PID, self.GST)])
+        self.sway.activate('gst')
+        cmds = self.fake.commands()[-1].split('; ')
+        self.assertIn('[con_id=9] scratchpad show', cmds)
+        self.assertIn('[con_id=8] move scratchpad', cmds)
+        self.assertEqual(cmds[-1], '[con_id=9] focus')
+
+    def test_the_strips_title_switches_tabs_and_asks_for_sites(self):
+        self.sway.shown = True
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], floating=[view(7, WEB_PID, self.STRIP)])
+        self.run_events(self.event('new', 7, self.STRIP, ''),
+                        self.event('title', 7, self.STRIP, 'tcweb-tabs tax 40 tax:1'),
+                        self.event('title', 7, self.STRIP, 'tcweb-tabs tax 40 tax:1'),   # the same request: once
+                        self.event('new', 8, self.TAX, ''))
+        self.assertEqual(self.opened, ['tax'])
+        self.assertEqual(self.sway.groups, {8: 'tax'})
+        self.assertEqual((self.sway.active, self.sway.strip_px), ('tax', 40))
+        # "Sites": the strip fills the area (its tiles), every site hidden, the strip has the keyboard
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], floating=[view(7, WEB_PID, self.STRIP), view(8, WEB_PID, self.TAX)])
+        self.run_events(self.event('title', 7, self.STRIP, 'tcweb-tabs - 40 tax:1'))
+        cmds = self.fake.commands()[-1].split('; ')
+        self.assertIn('[con_id=7] resize set width 1280 px height 756 px', cmds)
+        self.assertIn('[con_id=8] move scratchpad', cmds)
+        self.assertEqual(cmds[-1], '[con_id=7] focus')
+        # a window the site opens (its own app id) goes with the site; the site's window closed: forgotten
+        self.run_events(self.event('title', 7, self.STRIP, 'tcweb-tabs tax 40 tax:1'), self.event('new', 9, self.TAX))
+        self.assertEqual(self.sway.groups, {8: 'tax', 9: 'tax'})
+        self.run_events({'change': 'close', 'container': {'id': 8, 'pid': WEB_PID}})
+        self.assertEqual(self.sway.groups, {9: 'tax'})
+        self.assertEqual(self.opened, ['tax'])
+
+    def test_a_site_cannot_be_the_strip(self):
+        # a site's page may set any title; only the strip's own window (its app id) is believed
+        self.sway.shown = True
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], floating=[view(8, WEB_PID, self.TAX)])
+        self.run_events(self.event('new', 8, self.TAX), self.event('title', 8, self.TAX, 'tcweb-tabs gst 40 gst:7'))
+        self.assertIsNone(self.sway.strip)
+        self.assertEqual(self.opened, [])
+        self.assertEqual(self.sway.active, '')
+        # without a strip: every Web window under the Desk bar, as before P257
+        self.sway.show_web()
+        self.assertIn('[con_id=8] resize set width 1280 px height 756 px', self.fake.commands()[-1])
+
+    def test_a_click_on_the_strip_leaves_the_keyboard_with_the_site(self):
+        self.sway.shown = True
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')],
+                    floating=[view(7, WEB_PID, self.STRIP), view(8, WEB_PID, self.TAX)])
+        self.sway.place({'id': 7, 'pid': WEB_PID, 'app_id': self.STRIP, 'name': 'tcweb-tabs - 40 -'}, WEB_UID, KIOSK_UID)
+        self.sway.expect('tax')
+        self.sway.place({'id': 8, 'pid': WEB_PID, 'app_id': self.TAX}, WEB_UID, KIOSK_UID)
+        self.run_events(self.event('focus', 7, self.STRIP))
+        self.assertEqual(self.fake.commands()[-1], '[con_id=8] focus')
+        self.run_events(self.event('focus', 8, self.TAX))           # a site's own focus: nothing to do
+        self.assertEqual(self.fake.commands().count('[con_id=8] focus'), 1)
+
+    def test_the_strip_closed_or_the_session_wiped(self):
+        self.sway.place({'id': 7, 'pid': WEB_PID, 'app_id': self.STRIP, 'name': 'tcweb-tabs tax 40 -'}, WEB_UID, KIOSK_UID)
+        self.sway.expect('gst')
+        self.assertEqual((self.sway.strip, self.sway.active), (7, 'gst'))
+        self.run_events({'change': 'close', 'container': {'id': 7, 'pid': WEB_PID}})
+        self.assertEqual((self.sway.strip, self.sway.active), (None, ''))
+        self.sway.reset_tabs()
+        self.assertEqual((self.sway.groups, self.sway.pending), ({}, {}))
+        self.assertFalse(self.sway.is_open('gst'))
+
+    def test_a_row_height_out_of_range_is_clamped(self):
+        self.sway.strip_px = 5000
+        self.assertEqual(self.sway.strip_height((44, 1280, 756)), tcwindow.STRIP_MAX)
+        self.sway.strip_px = 3
+        self.assertEqual(self.sway.strip_height((44, 1280, 756)), tcwindow.STRIP_MIN)
+        for bad in ('tcweb-tabs Tax 40 -', 'tcweb-tabs tax 40', 'tcweb-tabs tax 99999 -', 'x tcweb-tabs - 1 -'):
+            self.assertIsNone(tcwindow.STRIP_TITLE.match(bad), bad)
 
 
 class Owner(unittest.TestCase):

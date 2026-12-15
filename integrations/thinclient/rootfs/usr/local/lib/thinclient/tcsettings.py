@@ -189,6 +189,9 @@ WEB_EXTENSION_ID = 'lhoaaknafkhmaobgejemdbnnmagkahfd'
 WEB_EXTENSION_DIR = '/usr/share/thinclient/web-extension'
 WEB_PAGES_DIR = '/usr/share/thinclient/web'
 WEB_TILES = 'file://' + WEB_PAGES_DIR + '/tiles.html'
+# P257 (owner, 15 December 2026): the Web app's tab strip, the Web browser's first window (an extension page: one tab per
+# open site, and the sites' tiles below them while no site is in front).
+WEB_STRIP = 'chrome-extension://' + WEB_EXTENSION_ID + '/tabs.html'
 WEB_ETC = '/etc/thinclient-web'
 WEB_HOME = '/home/tcweb'
 WEB_DOWNLOADS = WEB_HOME + '/Files'          # the handover folder, as the Web browser sees it
@@ -650,8 +653,8 @@ def web_hosts(s):
 
 
 def web_flags(s):
-    """The Web browser's flags (P219). --app gives one window with no address bar and no tabs; the policy folder is
-    its own (the sandbox shows WEB_ETC/policy in place of the kiosk's); the profile is in memory and wiped."""
+    """The Web browser's flags (P219). --app gives windows with no address bar and no tabs of Chromium's own (P257:
+    one window per open site, and our tab strip above them, all placed by tcwindow); the policy folder is its own (the sandbox shows WEB_ETC/policy in place of the kiosk's); the profile is in memory and wiped."""
     return ['--class=thinclient-web', '--ozone-platform=wayland', '--no-first-run', '--no-default-browser-check',
             '--noerrdialogs', '--disable-session-crashed-bubble', '--password-store=basic',
             '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch',
@@ -667,7 +670,8 @@ def web_policy(s):
     return {
         # Since Chromium 147 "*" no longer covers chrome:// pages; they are listed on their own.
         'URLBlocklist': ['*', 'chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*', 'file://*'],
-        'URLAllowlist': allow + ['file://' + WEB_PAGES_DIR, 'about:blank'],
+        # P257: the tab strip is our extension's own page; with "*" refused it must be allowed by name.
+        'URLAllowlist': allow + ['file://' + WEB_PAGES_DIR, 'about:blank', 'chrome-extension://' + WEB_EXTENSION_ID],
         'LocalNetworkAccessBlockedForUrls': ['*'],
         'LocalNetworkBlockedForUrls': ['*'],
         'LoopbackNetworkBlockedForUrls': ['*'],
@@ -815,8 +819,11 @@ def files(s, build=None):
         WEB_PAGES_DIR.lstrip('/') + '/config.js': ('window.TCWEB = ' + json.dumps(
             {'sites': [{k: site[k] for k in ('id', 'name', 'url', 'icon')} for site in s['web']['sites']]}) + ';\n',
             'web'),
+        # P257: the sites themselves too, for the tab strip (names, icons, which site an address belongs to)
         WEB_EXTENSION_DIR.lstrip('/') + '/sites.json': (json.dumps(
-            {'hosts': web_hosts(s), 'tiles': WEB_TILES}) + '\n', 'web'),
+            {'hosts': web_hosts(s), 'tiles': WEB_TILES, 'strip': WEB_STRIP,
+             'sites': [{k: site[k] for k in ('id', 'name', 'url', 'hosts', 'icon')} for site in s['web']['sites']]})
+            + '\n', 'web'),
         # P236: the personal profile reads these at its next start (a running one keeps its settings).
         'etc/thinclient-personal/personal.json': (json.dumps(personal_settings(s), indent=2) + '\n', 'personal'),
         # P247: the touchpad, set in the running sway at once (tctouchpad) and at every sway start.

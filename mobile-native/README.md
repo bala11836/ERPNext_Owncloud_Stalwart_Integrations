@@ -724,6 +724,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (ERPNext's permissions decide every row; a row of another employee makes the list unreadable), never kept, every page
   off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
   changes to these records are not in the app yet (cleanup list).
+- **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
+  People in HR, only on a server with `hr_request_make` (contract `4580f05d8420` or newer). A person's page lists their
+  days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and
+  shifts (Shift Assignment), each with its status as a pill (mark and words: Waiting for a decision, Approved,
+  Cancelled), "Ask ..." for each kind, and on a row "Withdraw this request" (waiting) or "Cancel this request"
+  (approved). "Requests waiting for a decision" lists the drafts of the three kinds that someone else asked for;
+  another HR person approves or rejects each. Every write is a signed decision with a reason (the admin's change page:
+  one fingerprint, the answer in words, a lost answer kept and sent again by itself, outbox C66 to C68). The server
+  refuses one's own and the owner's records, the maker's decision, duplicates, days payroll is done, field workers'
+  attendance requests and work from home outside approved days, in the words of `HrRequests.refusal`.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without

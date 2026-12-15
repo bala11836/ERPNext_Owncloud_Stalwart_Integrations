@@ -350,7 +350,7 @@ object LeaveSend {
      * 14 Dec 2026: the owner's main after #359 (P237) then #364, #360, #362 (`3d64c8d6d057`, `29d3a1b6e527`, `215c6c8cbc7d`).
      * Any older server (or one without a contract): Frappe HR's own list only, and nothing is asked for or cancelled.
      */
-    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d")
+    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "4580f05d8420") // Q6 (15 Dec): on that main
 
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 

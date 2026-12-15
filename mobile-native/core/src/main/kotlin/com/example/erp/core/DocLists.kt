@@ -31,8 +31,12 @@ import java.time.LocalDate
  * |     |                        | facts (Access.hrArea)                                     | read again)                                         |
  */
 
-/** One row of a list: [name] the document's ID (opened, never typed), [title] its first line, [line] the rest in words. */
-data class ListRow(val name: String, val title: String, val line: String)
+/**
+ * One row of a list: [name] the document's ID (opened, never typed), [title] its first line, [line] the rest in words;
+ * [facts] what a write on the row sends (its `modified`, its `docstatus`; core HrRequests), never shown.
+ */
+// after #383 merges: the same `facts` as #383's ListRow
+data class ListRow(val name: String, val title: String, val line: String, val facts: Map<String, String> = emptyMap())
 
 /** One page of a list; [more]: more rows wait after it. */
 data class ListPage(val rows: List<ListRow>, val more: Boolean)

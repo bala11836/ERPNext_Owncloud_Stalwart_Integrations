@@ -80,6 +80,12 @@ class Handler(socketserver.BaseRequestHandler):
             data += self.recv_exact(size)
             if len(data) > self.server.limit:
                 self.request.sendall(b'INSTREAM size limit exceeded. ERROR\0')
+                self.request.settimeout(2)
+                try:  # read what the client still sends, so closing does not reset the connection under the answer
+                    while self.request.recv(65536):
+                        pass
+                except OSError:
+                    pass
                 return
         self.server.received.append(data)
         answer = b'stream: Eicar-Test-Signature FOUND\0' if EICAR in data else b'stream: OK\0'
@@ -316,8 +322,8 @@ class ScannerStack(unittest.TestCase):
             for name, service in json.loads(path.read_text(encoding='utf-8')).get('services', {}).items():
                 if 'scanner' in (service.get('networks') or {}):
                     members.add((project, name))
-        # Drive's editor bridge follows oCIS onto every network it is on (NETWORK_PEERS), at render time.
-        self.assertEqual(members | {('drive', 'collaboration')}, pr.SCANNER_MEMBERS)
+        # Drive's editor bridge is on every network oCIS is on (NETWORK_PEERS, P57).
+        self.assertEqual(members, pr.SCANNER_MEMBERS)
         refused = {'services': {'webmail': {'networks': {'default': {}, 'scanner': {}}}}}
         self.assertEqual(pr.isolation_problems(refused, 'mail'), ['mail/webmail may not join the scanner network'])
         self.assertTrue(pr.isolation_problems({'services': {'clamav': {'networks': {'scanner': {}, 'workspace': {}}}}},

@@ -642,30 +642,73 @@ class CockpitFrameTest {
         assertTrue(reads("hr_confirmations") >= 1)
     }
 
+    /** b120: past the offline hours, as the screens' own copies (KeptCopy). */
+    @Volatile
+    private var hiddenNow = false
+
+    /** b120: [test] with the servers reading through kept copies, as in the app; the copies' hours as [hiddenNow]. */
+    private fun withCopies(test: () -> Unit) {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        Safe.wipe(app)
+        Session.open(ByteArray(32) { 7 })
+        OfflineReads.hiddenRule = { hiddenNow }
+        try {
+            waiting = 3
+            show(copies = KeptCopies(app, { ME }, { 1 }, { true }, { hiddenNow }, { System.currentTimeMillis() }))
+            compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" && badge(Place.TASKS) == "Tasks: 3" }
+            test()
+        } finally {
+            OfflineReads.hiddenRule = { false }
+            hiddenNow = false
+            Session.lock()
+            Safe.wipe(app)
+            APP_LANES.clear()
+        }
+    }
+
     /**
      * b120 (Samsung, 15 Dec; Opus review): without a connection the bar keeps the Inbox and Tasks numbers last read live,
      * drawn and said "as last read", never as live; with the connection back they are live again.
      */
     @Test
-    fun b120_withoutAConnectionTheBarKeepsItsNumbersAsLastRead() {
-        val app = org.robolectric.RuntimeEnvironment.getApplication()
-        Safe.wipe(app)
-        Session.open(ByteArray(32) { 7 })
-        try {
-            waiting = 3
-            show(copies = KeptCopies(app, { ME }, { 1 }, { true }, { false }, { System.currentTimeMillis() }))
-            compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" && badge(Place.TASKS) == "Tasks: 3" }
-            connected = false
-            arrives()
-            compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3, as last read" && badge(Place.TASKS) == "Tasks: 3, as last read" }
-            connected = true
-            arrives()
-            compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" && badge(Place.TASKS) == "Tasks: 3" }
-        } finally {
-            Session.lock()
-            Safe.wipe(app)
-            APP_LANES.clear()
-        }
+    fun b120_withoutAConnectionTheBarKeepsItsNumbersAsLastRead() = withCopies {
+        connected = false
+        arrives()
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3, as last read" && badge(Place.TASKS) == "Tasks: 3, as last read" }
+        connected = true
+        arrives()
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" && badge(Place.TASKS) == "Tasks: 3" }
+    }
+
+    /** b120 (second Opus review): past the offline hours the numbers as last read go (the frame looks every 30 s). */
+    @Test
+    fun b120_pastTheOfflineHoursTheNumbersAsLastReadGo() = withCopies {
+        connected = false
+        arrives()
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3, as last read" && badge(Place.TASKS) == "Tasks: 3, as last read" }
+        hiddenNow = true
+        compose.mainClock.advanceTimeBy(31_000)
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == null && badge(Place.TASKS) == null }
+    }
+
+    /**
+     * b120 (second Opus review): Tasks' own screen takes the same path to the bar: the connection drops while Tasks is
+     * open, its copy keeps the number as last read; the offline hours pass while Tasks stays open: no number.
+     */
+    @Test
+    fun b120_onTasksTheNumberIsAsLastReadThenGoesPastTheHours() = withCopies {
+        place(Place.TASKS).performClick()
+        compose.waitForIdle()
+        compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 3" }
+        connected = false
+        // Tasks read again while it stays open ("Read it again"): from the kept copy.
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText("Read it again") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 3, as last read" }
+        hiddenNow = true
+        compose.mainClock.advanceTimeBy(31_000)
+        compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == null }
+        assertTrue("still on Tasks", place(Place.TASKS).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected) == true)
     }
 
     /** S-3: the kept list and tasks are one sign-in's: another person's servers start with nothing kept. */

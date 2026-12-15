@@ -259,7 +259,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['CHAT'])
         # A real build has Inbox, Tasks and Cockpit only with the server's part: without it, never the stand-in.
         self.assertIn('val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }', frame)
-        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it; lastRead.remove(Place.TASKS) }, keys = keys)', frame)
+        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it; lastRead.remove(Place.TASKS) }, keys = keys,', frame)
+        # b120: Tasks' own reading takes the same path to the bar as Inbox's (a copy: as last read; nothing read: none).
+        self.assertIn('if (!asLastRead) { counts.remove(Place.TASKS); lastRead.remove(Place.TASKS) } else if (Place.TASKS in counts) lastRead[Place.TASKS] = true', frame)
+        self.assertIn('if (OfflineReads.hidden()) {\n                lastRead.keys.toList().forEach { counts.remove(it) }', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.

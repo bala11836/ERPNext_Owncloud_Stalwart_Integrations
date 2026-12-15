@@ -587,6 +587,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     // b120: without the sign-in key nothing can be recorded here, so the place is neither read nor asked for.
     val noKey = actions.key?.held?.invoke() == false
     LaunchedEffect(noKey) { if (!noKey) readPlace() }
+    // b120: the key is held again (made under This phone): an earlier tap's no-key words are no longer true.
+    LaunchedEffect(noKey, trouble) { if (!noKey && noKeyWords(trouble)) trouble = null }
 
     fun home() {
         result = null

@@ -307,7 +307,12 @@ internal fun forgetServerTasks() {
  * @param onCount the number on the bar (B51), from the lists the server sent.
  */
 @Composable
-fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, keys: KeyQuestions? = null, onCount: (Int) -> Unit) {
+fun ServerTasksScreen(
+    server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, keys: KeyQuestions? = null,
+    /** b120: no live number from this reading: true, from the kept copy (the bar's number stays, as last read); false, none (hidden, or no book). */
+    onCountLost: (asLastRead: Boolean) -> Unit = {},
+    onCount: (Int) -> Unit,
+) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     // The last book read stays on screen while it is read again; [online] says whether the last reading worked.
@@ -335,6 +340,8 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
             asOf = kept.asOf
         }
         online = read != null && kept.asOf == null
+        // b120: the same path to the bar as Inbox's: a copy keeps the number as last read; nothing read, no number.
+        if (read == null) onCountLost(false) else if (kept.asOf != null) onCountLost(true)
         loaded = true
     }
     // The clock moves on while the place is open: "due today" turns into "late" at midnight without a new reading.

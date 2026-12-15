@@ -2961,6 +2961,23 @@ class AttendanceScreensTest {
     @Test
     fun b120_withoutTheKeyThePlaceIsNotReadWithoutSignal() = placeNotRead(online = false)
 
+    /** b120 (second Opus review): the key is held again: the tap's no-key words go, and the check-in is offered. */
+    @Test
+    fun b120_theNoKeyWordsGoOnceTheKeyIsHeldAgain() {
+        val script = Script(checkedIn, signing = true)
+        showOwn(script, me)
+        val checkIn = "Take a selfie and check in, with your fingerprint"
+        compose.waitUntil(30_000L) { buttons(checkIn) == 1 }
+        script.keyHeld = false
+        tap(checkIn)
+        shown(NO_KEY_HERE_IN)
+        script.keyHeld = true
+        ownFacts = me.copy(clockOffsetS = 1)
+        compose.waitForIdle()
+        compose.waitUntil(30_000L) { buttons(checkIn) == 1 }
+        assertEquals(0, compose.onAllNodesWithText(NO_KEY_HERE_IN).fetchSemanticsNodes().size)
+    }
+
     /** b120 (Opus review): an earlier trouble that is not about the key is still said beside the no-key words. */
     @Test
     fun b120_anEarlierTroubleIsStillSaidWithoutTheKey() {

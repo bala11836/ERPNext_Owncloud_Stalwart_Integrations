@@ -536,6 +536,17 @@ fun AppFrame(
     var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }
     // b120: the places whose number is the one last read (no connection now): kept, but drawn as not live (BarIcon).
     val lastRead = remember { mutableStateMapOf<Place, Boolean>() }
+    // b120: past the offline hours nothing kept is shown (KeptCopy's own check, every 30 s): those numbers go too.
+    val anyLastRead = lastRead.isNotEmpty()
+    LaunchedEffect(anyLastRead) {
+        while (anyLastRead) {
+            if (OfflineReads.hidden()) {
+                lastRead.keys.toList().forEach { counts.remove(it) }
+                lastRead.clear()
+            }
+            delay(30_000)
+        }
+    }
     val inboxOrder = remember(state.inbox) {
         ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null); if (Place.INBOX in counts) lastRead[Place.INBOX] = true }) { list ->
             inboxRead = Reading(true, list)
@@ -758,7 +769,10 @@ fun AppFrame(
                 }
                 Place.TASKS -> {
                     val server = state.tasks
-                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it; lastRead.remove(Place.TASKS) }, keys = keys)
+                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it; lastRead.remove(Place.TASKS) }, keys = keys,
+                        onCountLost = { asLastRead ->
+                            if (!asLastRead) { counts.remove(Place.TASKS); lastRead.remove(Place.TASKS) } else if (Place.TASKS in counts) lastRead[Place.TASKS] = true
+                        })
                     else MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 }
                 Place.INBOX -> {
@@ -838,7 +852,7 @@ private fun BarIcon(item: Place, selected: Boolean, count: Int?, asLastRead: Boo
             BarScale(minOf(LocalDensity.current.fontScale, BAR_FONT_SCALE)) {
                 // b120: a number as last read (no connection) is never drawn as live: outlined, not filled, in the bar's
                 // own colour with muted figures (LookTest: muted on the bar 7:1, the line on the bar 3:1), and said so.
-                val lastLook = if (asLastRead) Modifier.border(1.dp, Look.Line, CircleShape) else Modifier
+                val lastLook = if (asLastRead) Modifier.border(Look.LineWidth, Look.Line, CircleShape) else Modifier
                 Badge(
                     Modifier.align(Alignment.TopEnd)
                         .layout { measurable, _ ->

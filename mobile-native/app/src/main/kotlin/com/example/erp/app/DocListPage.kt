@@ -11,13 +11,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.erp.core.DocList
 import com.example.erp.core.DocLists
+import com.example.erp.core.Format
+import com.example.erp.core.HrContact
+import com.example.erp.core.HrRead
+import com.example.erp.core.HrStep
+import com.example.erp.core.HrWrites
 import com.example.erp.core.Inbox
+import com.example.erp.core.LeaveForm
 import com.example.erp.core.ListPage
 import com.example.erp.core.ListRow
+import com.example.erp.core.MyHr
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Part
+import com.example.erp.core.Presence
+import com.example.erp.core.Reply
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
+import java.time.LocalDate
+import java.util.UUID
 
 /*
  * Lists of documents in the app (R20, R29; rules in core DocLists): a Cockpit card's list and HR's people, each read live
@@ -85,42 +96,232 @@ internal fun CardListScreen(
     }
 }
 
-/** R29: HR's reads as the signed-in person (core DocLists L4 to L6). Blocks: off the main thread. */
-class ServerHrPeople(private val reader: Transport) {
+/**
+ * R29: HR's reads as the signed-in person (core DocLists L4 to L6) and, on a server with them ([writesOn], core
+ * HrWrites HW1), HR's writes for other people through [writes] (the admin lists' one signed path, core SignedDecision).
+ * Blocks: off the main thread.
+ */
+class ServerHrPeople(private val reader: Transport, val writes: ServerAdminLists? = null, val writesOn: () -> Boolean = { false }) {
     fun read(list: DocList, start: Int): Part<ListPage> = readList(reader, list, start)
+
+    /** HW8: an employee's contact fields with their `modified`, read as HR. */
+    fun contact(employee: String): Part<HrContact> {
+        val reply = reader.call(HrWrites.CONTACT, mapOf("employee" to employee), UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        return HrWrites.contact((reply as Reply.Answer).fields)?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+    }
+
+    /** The kinds of leave, read as HR (Frappe HR's Leave Type list). */
+    fun leaveTypes(): Part<List<String>> = when (val page = read(HrWrites.LEAVE_TYPES, 0)) {
+        is Part.Shown -> Part.Shown(page.value.rows.map { it.name })
+        is Part.Missing -> page
+    }
+}
+
+/** One read for [key], again when [key] changes; null while it runs. */
+@Composable
+private fun <T> rememberRead(key: Any?, read: () -> Part<T>): Part<T>? {
+    var got by remember(key) { mutableStateOf<Part<T>?>(null) }
+    LaunchedEffect(key) {
+        got = null
+        got = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { read() }
+    }
+    return got
+}
+
+/** What HR has open on a person's page. */
+private sealed interface HrJob {
+    data object Leave : HrJob
+    data object Mark : HrJob
+    data object Contact : HrJob
+    data class OnLeave(val row: ListRow) : HrJob
+    data class OnDay(val row: ListRow) : HrJob
 }
 
 /**
- * R29: HR's area (HR and the HR Head, core Access.hrArea): find a person (name or ID, paged), then their leave and their
- * attendance, read as HR (ERPNext's permissions decide). HR's decisions are the approvals already in Inbox
- * ([onInbox]) and the attendance exceptions ([onExceptions], where this person has them). HR's changes beyond those
- * decisions are not made here yet (cleanup list).
+ * R29: HR's area (HR and the HR Head, core Access.hrArea): find a person (name or ID, paged), then their leave, their
+ * attendance and their contact details, read as HR (ERPNext's permissions decide). HR's decisions are the approvals
+ * already in Inbox ([onInbox]) and the attendance exceptions ([onExceptions]). Where the server has them (HW1), HR also
+ * asks for leave for the person, withdraws or cancels it, marks or corrects an office employee's day and changes the
+ * contact details, each a signed decision ([sign]) with a reason; never on HR's own record (HW12).
  */
 @Composable
-internal fun HrPeopleScreen(server: ServerHrPeople, onLeave: () -> Unit, onInbox: (() -> Unit)?, onExceptions: (() -> Unit)?) {
+internal fun HrPeopleScreen(
+    server: ServerHrPeople, onLeave: () -> Unit, onInbox: (() -> Unit)?, onExceptions: (() -> Unit)?,
+    sign: (String, (Boolean, String?) -> Unit) -> Unit = { _, done -> done(false, null) },
+) {
     var search by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf("") }
     var round by remember { mutableIntStateOf(0) }
     val people = rememberPaged(asked to round) { start -> server.read(DocLists.people(asked), start) }
     var person by remember { mutableStateOf<ListRow?>(null) }
     val chosen = person
-    val leave = rememberPaged(chosen?.name) { start -> chosen?.let { server.read(DocLists.leave(it.name), start) } ?: Part.Shown(ListPage(emptyList(), false)) }
-    val days = rememberPaged(chosen?.name) { start -> chosen?.let { server.read(DocLists.attendance(it.name), start) } ?: Part.Shown(ListPage(emptyList(), false)) }
-    if (chosen != null) {
-        AdminPage({ person = null }, chosen.title) {
-            Text(chosen.line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-            SectionHeader("Leave")
-            PagedRows(leave, R.drawable.ic_receipt, "No leave requests.")
-            SectionHeader("Attendance")
-            PagedRows(days, R.drawable.ic_schedule, "No attendance days.")
-        }
-        return
-    }
+    if (chosen != null) return HrPerson(server, chosen, sign, onBack = { person = null })
     AdminPage(onLeave, "People in HR") {
         if (onInbox != null) OutlineButton("Approvals waiting for HR: Inbox", onInbox)
         if (onExceptions != null) OutlineButton("Attendance exceptions", onExceptions)
         Field("Search by name or ID", search, { search = it.take(DocLists.SEARCH_MAX) })
         MainButton("Search", { asked = search; round++ })
         PagedRows(people, R.drawable.ic_person, "Nobody found.", onOpen = { person = it })
+    }
+}
+
+/** One person: their leave, attendance and contact details; HR's writes where the server has them. */
+@Composable
+private fun HrPerson(server: ServerHrPeople, chosen: ListRow, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit) {
+    var round by remember { mutableIntStateOf(0) }
+    var job by remember { mutableStateOf<HrJob?>(null) }
+    val writes = server.writes?.takeIf { server.writesOn() }
+    val leave = rememberPaged(chosen.name to round) { start -> server.read(DocLists.leave(chosen.name), start) }
+    val days = rememberPaged(chosen.name to round) { start -> server.read(DocLists.attendance(chosen.name), start) }
+    val contact = if (writes != null) rememberRead(chosen.name to round) { server.contact(chosen.name) } else null
+    val now = (contact as? Part.Shown)?.value
+    val open = job
+    if (writes != null && now != null && !now.own && open != null) {
+        val fresh: () -> Unit = { job = null; round++ }
+        return HrJobPage(server, writes, sign, chosen, now, open, onBack = { job = null }, onFresh = fresh)
+    }
+    val may = writes != null && now != null && !now.own
+    AdminPage(onBack, chosen.title) {
+        Text(chosen.line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        if (writes != null) when {
+            contact == null -> Status(StatusKind.WAIT, "Reading.")
+            contact is Part.Missing -> MissingRead(contact.why, again = { round++ })
+            now?.own == true -> Notice(StatusKind.INFO, HrWrites.OWN)
+            else -> {
+                OutlineButton("Ask for leave for them", { job = HrJob.Leave })
+                OutlineButton("Mark a day", { job = HrJob.Mark })
+                Text(HrWrites.FIELD_WORKERS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            }
+        }
+        SectionHeader("Leave")
+        PagedRows(leave, R.drawable.ic_receipt, "No leave requests.", onOpen = if (may) ({ job = HrJob.OnLeave(it) }) else null)
+        SectionHeader("Attendance")
+        PagedRows(days, R.drawable.ic_schedule, "No attendance days.", onOpen = if (may) ({ job = HrJob.OnDay(it) }) else null)
+        if (now != null) {
+            SectionHeader("Contact details")
+            for ((key, words) in HrWrites.CONTACT_FIELDS) RowCard(R.drawable.ic_person, words.first, now.values[key].orEmpty().ifEmpty { "Not given" })
+            if (may) OutlineButton("Change contact details", { job = HrJob.Contact })
+        }
+    }
+}
+
+/** HR's reason for a write (5 to 1,000 characters), with its problem under it. */
+@Composable
+private fun HrReason(reason: String, onChange: (String) -> Unit) {
+    ReasonField(reason, { onChange(Presence.limit(it)) }, "Your reason (5 to 1,000 characters)")
+    if (reason.isNotEmpty()) Presence.reasonProblem(reason)?.let { Status(StatusKind.WARN, it) }
+}
+
+/** One write on its own signed page (the admin's ChangePage): the form, the fingerprint, the answer in words. */
+@Composable
+private fun HrJobPage(
+    server: ServerHrPeople, writes: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, person: ListRow, contact: HrContact,
+    job: HrJob, onBack: () -> Unit, onFresh: () -> Unit,
+) {
+    var reason by remember(job) { mutableStateOf("") }
+    val who = person.title
+    fun change(method: String, label: String, args: Map<String, String?>?, says: String) =
+        args?.let { AdminChange(HrWrites.key(method, it), method, label, it, "$says Reason: ${it["reason"]}") }
+    @Composable
+    fun page(title: String, method: String, held: (Map<String, String?>) -> Boolean, form: @Composable androidx.compose.foundation.layout.ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit) =
+        ChangePage(
+            writes, sign, title, heldWhere(setOf(method), held), onBack, onFresh,
+            result = { HrWrites.result(method, it) }, refusal = { code, sentence -> HrWrites.refusal(code) ?: sentence }, form = form,
+        )
+    when (job) {
+        HrJob.Leave -> {
+            val today = remember { LocalDate.now() }
+            var form by remember { mutableStateOf(LeaveForm(from = today, to = today)) }
+            var typesRound by remember { mutableIntStateOf(0) }
+            val types = rememberRead("types" to typesRound) { server.leaveTypes() }
+            page("Leave for $who", HrWrites.LEAVE_APPLY, { it["employee"] == contact.employee }) { submit ->
+                SectionHeader("Kind of leave")
+                when (types) {
+                    null -> Status(StatusKind.WAIT, "Reading.")
+                    is Part.Missing -> MissingRead(types.why, again = { typesRound++ })
+                    is Part.Shown -> for (type in types.value) Choice(type, form.type == type, { form = form.copy(type = type) })
+                }
+                val from = form.from ?: today
+                val to = form.to ?: today
+                Stepper("First day", Format.date(from), "First day earlier", "First day later", { form = form.copy(from = from.minusDays(1)) }, { form = form.copy(from = from.plusDays(1)) })
+                Stepper("Last day", Format.date(to), "Last day earlier", "Last day later", { form = form.copy(to = to.minusDays(1)) }, { form = form.copy(to = to.plusDays(1)) })
+                SwitchRow("Half day", "One of the days is half a day.", form.halfDay, { form = form.copy(halfDay = it, halfDayDate = if (it) from else null) })
+                if (form.halfDay && from != to) {
+                    val half = form.halfDayDate ?: from
+                    Stepper("The half day", Format.date(half), "Half day earlier", "Half day later", { form = form.copy(halfDayDate = half.minusDays(1)) }, { form = form.copy(halfDayDate = half.plusDays(1)) })
+                }
+                ReasonField(form.reason, { form = form.copy(reason = it.take(MyHr.MAX_REASON)) }, "The leave's reason (optional)")
+                Text("Their leave approver decides it, as any leave request.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                HrReason(reason) { reason = it }
+                MainButton("Ask with your fingerprint", {
+                    val args = HrWrites.leaveArgs(contact.employee, form, reason)
+                    submit(change(HrWrites.LEAVE_APPLY, "Leave for someone", args, "Ask for ${form.type} for $who, ${MyHr.span(from, to)}."), HrWrites.leaveProblem(form, reason))
+                })
+            }
+        }
+        HrJob.Mark -> {
+            val today = remember { LocalDate.now() }
+            var day by remember { mutableStateOf(today) }
+            var status by remember { mutableStateOf<String?>(null) }
+            page("Mark a day for $who", HrWrites.MARK, { it["employee"] == contact.employee }) { submit ->
+                Stepper("Day", Format.date(day), "Day earlier", "Day later", { day = day.minusDays(1) }, { if (day.isBefore(today)) day = day.plusDays(1) })
+                SectionHeader("Status")
+                for (each in HrWrites.STATUSES) Choice(each, status == each, { status = each })
+                Text(HrWrites.FIELD_WORKERS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                HrReason(reason) { reason = it }
+                MainButton("Mark with your fingerprint", {
+                    val args = HrWrites.markArgs(contact.employee, day, status, reason, today)
+                    submit(change(HrWrites.MARK, "Mark a day", args, "Mark ${Format.date(day)} as $status for $who."), HrWrites.markProblem(day, status, reason, today))
+                })
+            }
+        }
+        HrJob.Contact -> {
+            var typed by remember { mutableStateOf(contact.values) }
+            page("Contact details of $who", HrWrites.CONTACT_SAVE, { it["employee"] == contact.employee }) { submit ->
+                for ((key, words) in HrWrites.CONTACT_FIELDS) Field(words.first, typed[key].orEmpty(), { typed = typed + (key to it.take(words.second + 1)) })
+                Text("The mobile number, bank and pay are not changed here.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                HrReason(reason) { reason = it }
+                MainButton("Save with your fingerprint", {
+                    val args = HrWrites.contactArgs(contact, typed, reason)
+                    submit(change(HrWrites.CONTACT_SAVE, "Contact details", args, "Change the contact details of $who."), HrWrites.contactProblem(contact, typed, reason))
+                })
+            }
+        }
+        is HrJob.OnLeave -> {
+            val step = HrWrites.leaveStep(job.row)
+            if (step == null) {
+                AdminPage(onBack, job.row.title) {
+                    Text(job.row.line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                    Notice(StatusKind.INFO, "Nothing can be changed on this request here.")
+                }
+                return
+            }
+            page("${step.button}: $who", HrWrites.LEAVE_CANCEL, { it["name"] == job.row.name }) { submit ->
+                Text("${job.row.title}: ${job.row.line}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                if (step == HrStep.CANCEL) Notice(StatusKind.WARN, "This leave was decided. Cancelling it undoes it in the company system.")
+                HrReason(reason) { reason = it }
+                OutlineButton("${step.button} with your fingerprint", {
+                    submit(change(HrWrites.LEAVE_CANCEL, step.button, HrWrites.cancelArgs(job.row, reason), "${step.button}: ${job.row.title} of $who, ${job.row.line}."), Presence.reasonProblem(reason))
+                }, danger = true)
+            }
+        }
+        is HrJob.OnDay -> {
+            var status by remember(job) { mutableStateOf<String?>(null) }
+            page("${HrStep.CORRECT.button}: $who", HrWrites.CORRECT, { it["name"] == job.row.name }) { submit ->
+                Text("${job.row.title}: ${job.row.line}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                SectionHeader("The right status")
+                for (each in HrWrites.corrections(job.row)) Choice(each, status == each, { status = each })
+                Text(HrWrites.FIELD_WORKERS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                HrReason(reason) { reason = it }
+                MainButton("Correct with your fingerprint", {
+                    val args = HrWrites.correctArgs(job.row, status, reason)
+                    submit(
+                        change(HrWrites.CORRECT, HrStep.CORRECT.button, args, "Correct ${job.row.title} of $who to $status."),
+                        if (status == null) "Choose the right status." else Presence.reasonProblem(reason),
+                    )
+                })
+            }
+        }
     }
 }

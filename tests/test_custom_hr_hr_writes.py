@@ -8,6 +8,7 @@ first, read with GET and written with POST, kept once per request ID, and the co
 import ast
 import importlib.util
 import sys
+import re
 import types
 import unittest
 from pathlib import Path
@@ -241,10 +242,12 @@ class Site:
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
         self.locks, self.set_values = [], []
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
-                                          sql=lambda query, values: self.locks.append(values[0]),
+                                          sql=self.sql,
                                           set_value=self.set_value)
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x', 'sub': 's-1'}]}
-        frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None, **more: [
+        self.reads = []  # (doctype, locking read or not)
+        frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None, **more: self.reads.append(
+            (doctype, bool(more.get('for_update')))) or [
             r.get(pluck) if pluck else {f: r.get(f) for f in fields} for r in self.rows(doctype)
             if _match({k: (str(v).lower() if k == 'email' else v) for k, v in r.items()}, filters or {})]
         self.mails = []
@@ -264,6 +267,20 @@ class Site:
         values.setdefault('docstatus', 0)
         values.setdefault('modified', '2026-12-10 10:00:00')
         self.docs[(values['doctype'], values['name'])] = dict(values)
+
+    def sql(self, query, values=(), as_dict=False):
+        """The Employee lock, and hr_writes._locked's share-mode reads (their filters read back from the query)."""
+        if 'FROM `tabEmployee`' in query and query.rstrip().endswith('FOR UPDATE'):
+            self.locks.append(values[0])
+            return [(values[0],)]
+        assert query.rstrip().endswith('LOCK IN SHARE MODE'), query
+        doctype = re.search(r'FROM `tab(.+?)`', query).group(1)
+        fields = re.findall(r'`(\w+)`', query.split(' FROM ')[0])
+        filters = {}
+        for (key, op), value in zip(re.findall(r'`(\w+)` (<=|>=|=) %s', query), values):
+            filters[key] = value if op == '=' else [op, value]
+        self.reads.append((doctype, True))
+        return [{f: r.get(f) for f in fields} for r in self.rows(doctype) if _match(r, filters)]
 
     def set_value(self, doctype, name, field, value, update_modified=True):
         self.set_values.append((doctype, name, field, value))
@@ -1105,7 +1122,9 @@ class Calls(unittest.TestCase):
         # Fourth Opus recheck of #383, 5: the Employee row before the allocation row, as every other path.
         name, modified = self.held()
         order = []
-        self.site.frappe.db.sql = lambda query, values: order.append(('employee', values[0]))
+        sql = self.site.frappe.db.sql
+        self.site.frappe.db.sql = lambda query, values=(), as_dict=False: (
+            order.append(('employee', values[0])) if 'FROM `tabEmployee`' in query else None) or sql(query, values, as_dict)
         get_doc = self.site.frappe.get_doc
         self.site.frappe.get_doc = lambda first, name=None, for_update=False: (
             order.append(('allocation', name)) if for_update else None) or get_doc(first, name, for_update)
@@ -1161,6 +1180,47 @@ class Calls(unittest.TestCase):
         with self.assertRaises(Refused) as refused:
             self.w.ledger_rule(self.ledger('LAL-CAS', 1.0))
         self.assertIn('Cancel the assignment and make a new one.', str(refused.exception))
+
+    def test_q5_the_counting_reads_are_locking_reads(self):
+        # Eighth Opus recheck of #383, 1: after the employee's lock, every row Q5 counts is read with a locking read, so
+        # two submits at the same moment never both count the old total (REPEATABLE READ, see request_log._earlier).
+        self.settings['leave_allocation_second_approver_days'] = 100
+        self.earned(given=10.0, schedule=[(10.0, 1, False), (2.5, 1, True)])
+        self.site.frappe.form_dict = {'cmd': 'run_doc_method', 'method': 'retry_failed_allocations'}
+        self.site.reads.clear()
+        self.w.second_approver_only(self.allocation('LAL-R', 5))
+        self.w.ledger_rule(self.ledger('LAL-R', 5.0))
+        self.w.assignment_rule(self.assignment('LPA-9'))
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.w.ledger_rule(self.ledger('LAL-EL', 2.5, leave_type='Earned Leave'))  # the retry: _approved_earned's reads
+        counted = {'Leave Ledger Entry', 'Leave Allocation', 'Earned Leave Schedule', 'Leave Policy Detail'}
+        seen = [read for read in self.site.reads if read[0] in counted]
+        self.assertEqual({doctype for doctype, _ in seen}, counted)
+        self.assertTrue(all(locking for _, locking in seen), seen)
+
+    def test_q5_only_the_retry_request_gets_the_allowance(self):
+        # Eighth Opus recheck of #383, 3: the form's run_doc_method with method retry_failed_allocations, nothing else
+        # (the API v2 document-method route is refused too: see the upgrade notes).
+        self.settings['leave_allocation_second_approver_days'] = 10
+        self.earned(given=10.0, schedule=[(10.0, 1, False), (2.5, 1, True)])
+        retry = self.ledger('LAL-EL', 2.5, leave_type='Earned Leave')
+        for form in ({'cmd': 'run_doc_method', 'method': 'allocate_leaves_manually'},
+                     {'cmd': 'frappe.client.save', 'method': 'retry_failed_allocations'},
+                     {'method': 'retry_failed_allocations'}):
+            self.site.frappe.form_dict = form
+            self.assertEqual(self.refused(self.w.ledger_rule, retry), 'not_allowed', form)
+        self.site.frappe.form_dict = {'cmd': 'run_doc_method', 'method': 'retry_failed_allocations'}
+        self.w.ledger_rule(retry)
+
+    def test_q5_a_future_allocations_top_up_without_a_start_date(self):
+        # Eighth Opus recheck of #383, 2: "Allocate leaves" without from_date writes today's date: refused, in its words.
+        self.settings['leave_allocation_second_approver_days'] = 10
+        doc = self.allocation('LAL-FUT', 2, period=('2027-01-01', '2027-12-31'))
+        self.w.second_approver_only(doc)  # its own submit's flag: only the dates can refuse
+        with self.assertRaises(Refused) as refused:
+            self.w.ledger_rule(self.ledger('LAL-FUT', 1.0, from_date='2026-12-14'))
+        self.assertEqual(str(refused.exception), 'Give these days with a start date inside the allocation.')
+        self.assertEqual(self.site.frappe.local.response['code'], 'not_allowed')
 
     def test_q5_a_failed_row_is_never_given_twice(self):
         # Seventh Opus recheck of #383, 2: "Allocate leaves" gives the failed Yearly row's 30, then the retry: refused.

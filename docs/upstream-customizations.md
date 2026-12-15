@@ -1298,7 +1298,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `earned_leave_schedule` (`assignment_links` on Leave Allocation `before_insert` and `validate`; tried on the test
   ERPNext); `assignment_draft` on Leave Policy Assignment `validate`; HRMS's `retry_failed_allocations` (recognised by the
   form's `run_doc_method` request with `method` `retry_failed_allocations`; passes while given + entry + rows not
-  attempted stay within all the schedule rows); a document method call (`run_doc_method` with `docs`) builds the allocation from the
+  attempted stay within all the schedule rows; the same retry through the API v2 document-method route has another
+  request shape and stays refused above the setting, on purpose: retry from the form); every counted row is read with
+  `LOCK IN SHARE MODE` after the employee's lock, in plain SQL because Frappe 16's `get_all` has no `for_update`
+  (**Loud** if a table or column is renamed); a document method call (`run_doc_method` with `docs`) builds the allocation from the
   browser's copy, so `ledger_rule` compares the entry's `employee` and `leave_type` with the stored allocation (tried
   on the test ERPNext with `allocate_leaves_manually`); the Leave Control Panel's `allocate_leave` request (`dt` / `docs`) for its own
   sentence; every positive entry counts, whatever its type; the employee's row is locked

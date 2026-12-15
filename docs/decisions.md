@@ -91,7 +91,12 @@ discussion that led to a decision is not repeated here.
   day still gets a fresh count. The retry allowance holds only for Frappe HR's "Retry failed allocations" request
   and only while what was given, the entry and the rows still to come stay within all the schedule rows (the amount
   approved at the assignment), so a failed row is never given twice. An entry dated outside its allocation's dates
-  is refused like one with another employee. No date, no count: Frappe reports the missing date itself. A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  is refused like one with another employee. No date, no count: Frappe reports the missing date itself. After the eighth Opus recheck: every row the limit counts is
+  read with a locking read (`LOCK IN SHARE MODE`) after the employee's lock, because at REPEATABLE READ a plain read
+  answers from the request's early snapshot. Tried on the test ERPNext with two connections: the second, after the
+  first committed 20 days, saw 0 with a plain read and was refused "Record has changed since last read" with the
+  locking read (MariaDB's snapshot isolation), so it never counts the old total. "Allocate leaves" without a start
+  date on a future allocation is refused with "Give these days with a start date inside the allocation." A mail of an unlinked sign-in is refused with "link that sign-in to the employee
   first".
 - **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
   (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);

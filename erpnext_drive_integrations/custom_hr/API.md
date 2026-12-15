@@ -1317,7 +1317,9 @@ day less a year plus a day, to the later of its last day and its first day plus 
 it), carried-forward days too, plus earned leave still to come
 (Earned Leave Schedule rows not attempted, and failed ones not allocated; without a schedule, the policy's annual
 amount minus what was given), plus the new days. A ledger entry whose employee or kind of leave differs from its
-allocation's stored ones, or whose dates fall outside them, is refused (`not_allowed`) before anything else. An
+allocation's stored ones, or whose dates fall outside them, is refused (`not_allowed`) before anything else ("Give
+these days with a start date inside the allocation." when it starts before the allocation, as "Allocate leaves"
+without a date does for a future one). The counted rows are read with locking reads after the employee's lock. An
 allocation that sets `leave_policy_assignment`, `leave_policy` or `earned_leave_schedule` rows is refused
 (`not_allowed`) unless made inside that assignment's own approved submit; a draft assignment's policy, employee,
 basis, period, dates and carry-forward are changed only by its owner (`not_allowed`); an approved assignment's

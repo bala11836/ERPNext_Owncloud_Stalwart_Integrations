@@ -596,17 +596,36 @@ def counted(employee, from_date, to_date):
     if not (from_date and to_date):
         return 0.0  # Frappe reports the missing date in its own words
     start, end = window(from_date, to_date)
-    rows = frappe.get_all('Leave Ledger Entry', filters={
+    rows = _locked('Leave Ledger Entry', filters={
         'employee': employee, 'docstatus': 1,
         'from_date': ['<=', end], 'to_date': ['>=', start]}, fields=['leaves'])
     return (sum(float(row.get('leaves') or 0) for row in rows if float(row.get('leaves') or 0) > 0)
             + earned_to_come(employee, start, end))
 
 
+def _locked(doctype, filters, fields, **ignored):
+    """A locking read (eighth Opus recheck of #383, 1), taken after the employee's lock. At REPEATABLE READ a plain read
+    answers from the snapshot the request took early, so two submits at the same moment would each count the old
+    total; a locking read (`LOCK IN SHARE MODE`, as `request_log._earlier`) reads the newest committed rows, or with
+    MariaDB's snapshot isolation is refused "Record has changed" (the request is rolled back). Every row Q5 counts is
+    read this way. Frappe 16's `get_all` has no `for_update` (tried on the test ERPNext), hence plain SQL: the table,
+    columns and operators are this module's own constants; only the values come from documents, as parameters."""
+    where, values = [], []
+    for key, want in filters.items():
+        op, value = want if isinstance(want, list) else ('=', want)
+        if op not in ('=', '<=', '>='):
+            raise ValueError(op)
+        where.append(f'`{key}` {op} %s')
+        values.append(value)
+    columns = ', '.join(f'`{field}`' for field in fields)
+    return frappe.db.sql(f'SELECT {columns} FROM `tab{doctype}` WHERE {" AND ".join(where)} LOCK IN SHARE MODE',
+                         tuple(values), as_dict=True)
+
+
 def _given_to(allocation):
     """The days given so far to one allocation (positive entries, carried-forward ones left out, as Frappe HR's
     `get_existing_leave_count`)."""
-    return sum(float(row.get('leaves') or 0) for row in frappe.get_all('Leave Ledger Entry', filters={
+    return sum(float(row.get('leaves') or 0) for row in _locked('Leave Ledger Entry', filters={
         'transaction_type': ALLOCATION, 'transaction_name': allocation, 'docstatus': 1, 'is_carry_forward': 0},
         fields=['leaves']) if float(row.get('leaves') or 0) > 0)
 
@@ -625,10 +644,10 @@ def earned_to_come(employee, start, end):
     retry gives them later); without a schedule, an earned-leave kind's policy `annual_allocation` minus what it has
     been given (Frappe HR's scheduler caps it there too)."""
     total = 0.0
-    for row in frappe.get_all(ALLOCATION, filters={'employee': employee, 'docstatus': 1, 'from_date': ['<=', end],
+    for row in _locked(ALLOCATION, filters={'employee': employee, 'docstatus': 1, 'from_date': ['<=', end],
                                                    'to_date': ['>=', start]},
                               fields=['name', 'leave_type', 'leave_policy']):
-        schedule = frappe.get_all('Earned Leave Schedule', filters={'parent': row.get('name'), 'parenttype': ALLOCATION},
+        schedule = _locked('Earned Leave Schedule', filters={'parent': row.get('name'), 'parenttype': ALLOCATION},
                                   fields=['number_of_leaves', 'attempted', 'failed', 'is_allocated'],
                                   parent_doctype=ALLOCATION)
         if schedule:
@@ -672,6 +691,7 @@ ALLOCATION_FIELDS = [dict(fieldname=WAITS, label='Made on the phone under the se
 TOP_UP = Invalid('Leave days above the limit are not added to a given allocation, by "Allocate leaves" or a Leave '
                  'Adjustment. Cancel the allocation and amend it with the larger amount, so a second HR manager '
                  'approves it.', 'not_allowed')
+NO_START = Invalid('Give these days with a start date inside the allocation.', 'not_allowed')
 NO_ALLOCATION = Invalid('These leave days belong to no leave allocation.', 'not_found')
 LOCKED_DRAFT = Invalid('Only the HR person who made this draft changes its days, kind of leave, period or employee. '
                        'Approve or reject it as it is.', 'not_allowed')
@@ -780,7 +800,7 @@ def assignment_rule(doc, method=None):
         return
     _lock(doc.get('employee'))
     projected = 0.0
-    for row in frappe.get_all('Leave Policy Detail', filters={'parent': doc.get('leave_policy'), 'parenttype': 'Leave Policy'},
+    for row in _locked('Leave Policy Detail', filters={'parent': doc.get('leave_policy'), 'parenttype': 'Leave Policy'},
                               fields=['annual_allocation', 'leave_type'], parent_doctype='Leave Policy'):
         projected += float(row.get('annual_allocation') or 0)
         if doc.get('carry_forward') and frappe.db.get_value('Leave Type', row.get('leave_type'), 'is_carry_forward'):
@@ -874,6 +894,7 @@ def keep_second_mark(doc, method=None):
             and any(str(before.get(key) or '') != str(doc.get(key) or '') for key in DECIDING)):
         stop(LOCKED_DRAFT, frappe.PermissionError)
     if rule_limit():  # every draft, the Desk's too: the phone's waiting list reads it
+        _lock(doc.get('employee'))  # the employee first, then the locking reads (as every other path)
         doc.set(PENDING, int(doc.get('docstatus') == 0 and over(doc)))
 
 
@@ -892,6 +913,7 @@ def recount_drafts(employee):
     """The employee's drafts counted again (`refresh_pending`'s job)."""
     if not (rule_limit() and migrated()):
         return
+    _lock(employee)
     for row in frappe.get_all(ALLOCATION, filters={'employee': employee, 'docstatus': 0},
                               fields=['name', 'employee', 'from_date', 'to_date', 'new_leaves_allocated',
                                       'unused_leaves', PENDING]):
@@ -935,9 +957,11 @@ def ledger_rule(doc, method=None):
     # (a document method call sends the document from the browser, so `employee` could be another one's).
     if (str(doc.get('employee') or '') != str(period.get('employee') or '')
             or str(doc.get('leave_type') or '') != str(period.get('leave_type') or '')
-            or (link and (str(doc.get('from_date') or '')[:10] < str(period.get('from_date') or '')[:10]
-                          or str(doc.get('to_date') or '9999')[:10] > str(period.get('to_date') or '')[:10]))):
+            or (link and str(doc.get('to_date') or '9999')[:10] > str(period.get('to_date') or '')[:10])):
         stop(FORGED, frappe.PermissionError)  # and its dates within the allocation's (seventh recheck, 4)
+    if link and str(doc.get('from_date') or '')[:10] < str(period.get('from_date') or '')[:10]:
+        # "Allocate leaves" without a date writes today's: a future allocation's top-up, in its own words.
+        stop(NO_START, frappe.PermissionError)
     employee = period.get('employee')
     _lock(employee)
     if _comp_off(doc):
@@ -973,7 +997,7 @@ def _approved_earned(allocation, leaves):
             and frappe.db.get_value(POLICY_ASSIGNMENT, row.get('leave_policy_assignment'), 'docstatus') == 1
             and frappe.db.get_value('Leave Type', row.get('leave_type'), 'is_earned_leave')):
         return False
-    schedule = frappe.get_all('Earned Leave Schedule', filters={'parent': allocation, 'parenttype': ALLOCATION},
+    schedule = _locked('Earned Leave Schedule', filters={'parent': allocation, 'parenttype': ALLOCATION},
                               fields=['number_of_leaves', 'attempted'], parent_doctype=ALLOCATION)
     approved = sum(float(r.get('number_of_leaves') or 0) for r in schedule)
     to_come = sum(float(r.get('number_of_leaves') or 0) for r in schedule if not r.get('attempted'))

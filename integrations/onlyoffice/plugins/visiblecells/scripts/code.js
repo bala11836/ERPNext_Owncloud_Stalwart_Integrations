@@ -422,10 +422,15 @@
         };
         editor.addEventListener('keydown', onKey, true);
         editor.addEventListener('paste', onPaste, true);
+        // P272: Tab, arrows, Enter and C in the filter window (scripts/filterkeys.js)
+        var filterKeys = window.VisibleCellsFilterKeys ? window.VisibleCellsFilterKeys.attach(editor) : null;
         // the plugin can be switched off while the file stays open: take the shortcut away with it
         window.addEventListener('pagehide', function () {
             editor.removeEventListener('keydown', onKey, true);
             editor.removeEventListener('paste', onPaste, true);
+            if (filterKeys) {
+                filterKeys();
+            }
         });
         return true;
     }

@@ -355,8 +355,9 @@ fun ServerTasksScreen(
     // are one day apart until the next reading. Read the server's time (`bootstrap.server_now`) if that ever matters.
     val now = remember(tick, days) { LocalDateTime.now().plusDays(days) }
     val shown = book
-    // The bar's number never from a kept copy (the frame's rule: never an older number).
-    LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
+    // The bar's number never from a kept copy (the frame's rule: never an older number). [asOf] is a key too: a live
+    // read equal to the kept copy leaves [shown] equal, and the bar must still turn live (b120, Opus review).
+    LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount, asOf) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
     val scope = rememberCoroutineScope()
     // The proof photo's camera (2.63a): one ask at a time; its answer goes on once, to the page that asked.
     var asking by remember { mutableStateOf<((String?) -> Unit)?>(null) }

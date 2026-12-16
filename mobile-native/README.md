@@ -722,8 +722,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (the person's own `%` and `_` are letters, never wildcards), 20 at a time with "Show more"; a person's page lists
   their leave requests and their submitted attendance days, each read live as HR through `frappe.client.get_list`
   (ERPNext's permissions decide every row; a row of another employee makes the list unreadable), never kept, every page
-  off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
-  changes to these records are not in the app yet (cleanup list).
+  off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions. On a server
+  with HR's writes (`core` `HrWrites`, HW1 to HW17), HR asks for leave for the person, withdraws or cancels it, gives
+  leave days (a Leave Allocation), changes the contact details, the mobile and the personal mail (a new mobile: "ask
+  them to verify it"; one number belongs to one person), and, only while the owner's `hr_attendance_on_phone` (B75) is
+  yes, marks or corrects a day; each a signed decision with a reason, never on HR's own record or the owner's, never a
+  leave whose approver is HR itself. Leave days above the server's `leave_allocation_second_approver_days` wait for a
+  second HR manager: they are listed at the top of People in HR ("Leave days waiting for a second HR manager") for an
+  HR manager only, never the rows they asked for themself, where another HR manager approves or rejects them, signed;
+  the one who asked never does (HW18). A write kept without signal says when it was made ("made at ..."); "Made offline
+  at ..." comes only from the server's answer.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without
@@ -1446,7 +1454,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1338), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2002, one of them skipped) and a
+runs the rules module's unit tests (1351), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2009, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

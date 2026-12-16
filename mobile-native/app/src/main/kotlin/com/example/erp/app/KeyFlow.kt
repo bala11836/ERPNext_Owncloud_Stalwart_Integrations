@@ -116,7 +116,8 @@ class KeyFlow(
      */
     private fun hop(what: String, address: String, body: Map<String, Any?>? = null): Page? {
         val began = System.nanoTime()
-        val page = http.hop(jar, address, body)
+        // b121: the enrolment's steps (open, follow, the key and prompt posts) wait the longer total of CallLimits.ENROL.
+        val page = http.hop(jar, address, body, enrol = enrolment)
         val seconds = (System.nanoTime() - began) / 1_000_000_000
         val line = sentLine(what, page)
         note("$line s=$seconds")

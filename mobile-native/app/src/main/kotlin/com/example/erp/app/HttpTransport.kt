@@ -117,7 +117,7 @@ open class HttpTransport(
      * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged.
      * Null: no answer (no connection, a timeout, an address that is not one of the two).
      */
-    fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null): Page? {
+    fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, enrol: Boolean = false): Page? {
         val uri = try {
             URI(address)
         } catch (e: java.net.URISyntaxException) {
@@ -131,7 +131,8 @@ open class HttpTransport(
         } catch (e: IllegalArgumentException) {
             return null
         }
-        return bounded(limit("", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json) }
+        // b121: a key enrolment's step ([enrol]) waits CallLimits.ENROL's longer total: its invitation is used once.
+        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json) }
     }
 
     private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?): Page? {

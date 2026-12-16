@@ -1192,4 +1192,42 @@ class HttpTransportTest {
         val other = Pretend(200, body(3 * 1_048_576)).use { HttpTransport(it.base).callAs(null, com.example.erp.core.OtherApprovals.ONE, emptyMap(), java.util.UUID.randomUUID().toString(), read = true) as Reply.Answer }
         assertEquals(502, other.status)
     }
+
+    /**
+     * b121: a key enrolment's step (hop with enrol) waits its longer total (CallLimits.ENROL), so a slow first answer of
+     * the invitation is taken, not dropped with its session cookie; any other step still ends at the read total.
+     */
+    @Test
+    fun anEnrolmentStepWaitsForASlowAnswer() {
+        val socket = ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))
+        val worker = thread(isDaemon = true) {
+            repeat(2) {
+                runCatching {
+                    socket.accept().use { client ->
+                        val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                        while (true) { val line = input.readLine() ?: break; if (line.isEmpty()) break }
+                        Thread.sleep(800) // slower than the read total below, well inside the enrolment's
+                        val body = """{"component": "ak-stage-authenticator-webauthn"}""".toByteArray()
+                        client.getOutputStream().apply {
+                            write(("HTTP/1.1 200 Answer\r\nSet-Cookie: authentik_session=s1; Path=/\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray() + body)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val base = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+            val limits = { method: String, save: Boolean -> if (method == com.example.erp.core.CallLimits.ENROL) 5_000L else com.example.erp.core.CallLimits.totalMs(method, save)?.let { 300L } }
+            val jar = java.net.CookieManager()
+            val page = HttpTransport(base, limit = limits).hop(jar, "$base/api/v3/flows/executor/x/", enrol = true)
+            assertEquals(200, page?.status)
+            assertEquals("ak-stage-authenticator-webauthn", page?.body?.get("component"))
+            assertTrue("its session cookie is kept", jar.cookieStore.cookies.any { it.name == "authentik_session" })
+            assertNull("another step ends at the read total", HttpTransport(base, limit = limits).hop(java.net.CookieManager(), "$base/api/v3/flows/executor/x/"))
+        } finally {
+            worker.join(3000)
+            socket.close()
+        }
+    }
 }

@@ -408,7 +408,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   connection" and send nothing; the bar's numbers, alert removals, the team's last sync and the clock offset never come
   from a copy. Without a connection the bar's Inbox and Tasks numbers stay as last read live, drawn outlined in muted
   figures and said "as last read" (b120). The frame's background readings of those two numbers keep their whole live
-  answers as copies too, as the screens' own readings do (the same calls, the same user and the same checks). Past `offline_lock_hours` (`LockRules.offlineDue`, the lock's own clocks) no copy is shown anywhere, also
+  answers as copies too, as the screens' own readings do (the same calls, the same user and the same checks).
+  So the bar's background reading now saves the Inbox (and Tasks) list's offline copy under these same rules: the same
+  user, the same checks, hidden after the offline hours, wiped at sign-out (b120). Past `offline_lock_hours` (`LockRules.offlineDue`, the lock's own clocks) no copy is shown anywhere, also
   one already on screen, until the server answers again. Covered: Cockpit's attendance cards and figures; Tasks (Mine,
   Team, a task page already opened); Inbox's waiting list and an attendance entry already opened; My attendance; My
   team's lists; HR's balances, leave requests, holidays and month; Sessions. Never kept: payslips and pay, photos and

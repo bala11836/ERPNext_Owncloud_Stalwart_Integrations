@@ -1,0 +1,57 @@
+# HR's requests for other people
+
+**Status:** proposed; waiting for the owner's acceptance (#391) · **Owner of this SOP:** HR · **Last reviewed:** 16 December 2026
+
+The workflow and its rules are in the guide [HR's requests for other people](../guides/hr-requests.md); every text is in
+[the texts](../guides/hr-requests-texts.md). Who approves these requests, and the computer-side rules, are **pending the
+owner's decision**; this SOP follows what the system does today.
+
+## Purpose
+
+Ask, for a person who cannot, for a day off for holiday work, on-duty or work-from-home days or a shift, so that
+another HR person decides it and the reason is kept.
+
+## Who
+
+- **HR** (HR Manager, HR User): asks, on the key phone.
+- **Another HR person:** approves or rejects. Never the one who asked.
+- **An HR Manager:** may also withdraw a request someone else asked for.
+
+## When
+
+A person asks HR (in person, by phone, in writing) to ask for one of these for them, or HR finds a waiting request.
+
+## Steps
+
+1. Open the person on the phone. If it says "This is your own record" or "This is the owner's record", stop: another HR
+   person does it.
+2. Under their requests tap "Ask for a day off for holiday work", "Ask for on-duty or work-from-home days" or "Give a
+   shift". Choose the kind, the days (and a half day if needed) and write the reason, with where it came from (for
+   example "Asked at the office, 16 Dec").
+3. Sign with the fingerprint. Read the answer: "Request made. Another HR person approves or rejects it."
+4. Tell another HR person it is waiting. They open "Requests waiting for a decision", read it and approve or reject it
+   with a reason, signed.
+5. To take one back: open it from the person's page, "Withdraw this request" (waiting) or "Cancel this request"
+   (approved), with a reason.
+6. A field worker gets no on-duty or work-from-home request here; use Attendance exceptions.
+
+## Checks
+
+- The answer says done (not "kept on this phone").
+- A request that was rejected, withdrawn or cancelled shows that on its page with the reason.
+
+## Record
+
+The server writes each act with the reason in the Activity Log (`hr-phone: request ...`), and a rejected, withdrawn or
+cancelled request keeps its reason as a Comment. Nothing else to write.
+
+## When it goes wrong
+
+- **"You may not act for this person."** HR cannot read that record in the company system; check the person exists and
+  that HR has no "own Employee only" User Permission (guide, setup checklist 1).
+- **"You asked for this, so another HR person decides it."** Ask another HR person.
+- **"Payroll for these days is done"**: the days are paid; the owner decides.
+- **"This person already has such a request for these days"**: open their requests and use that one.
+- **"This changed meanwhile"**: read the person again, then act on what is there.
+- **"One of these days has no approved work-from-home request"**: the leave with work from home is approved first.
+- **The person says they did not ask:** withdraw or cancel it with the reason, and tell the owner.

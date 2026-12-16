@@ -1,0 +1,90 @@
+# HR's requests for other people (day off for holiday work, attendance requests, shifts)
+
+**Proposed; waiting for the owner's acceptance** (#391, Q6 on #383; built on #383's HR writes). Every text a person
+sees is in [the texts for the owner to agree](hr-requests-texts.md).
+
+**Two things are pending the owner's decision and are not decided here:** (1) who approves a request HR made (today
+another HR person does); (2) the computer-side rules called "the MD's rules" (section 6). This guide says what the
+code does today.
+
+## 1. What it is for, and who uses it
+
+HR (HR Manager, HR User) asks, on the key phone, for another employee: a **day off for holiday work** (Compensatory
+Leave Request), **on-duty or work-from-home days** (Attendance Request) or a **shift** (Shift Assignment). The request
+is a draft. Another HR person approves or rejects it. This is [HR acting for someone](hr-writes.md) for three more
+kinds of request, with the same rules.
+
+## 2. Setting it up from scratch (checklist)
+
+1. #383's setup is done first (its checklist in [HR acting for someone](hr-writes.md): migrate, HR people with no "own
+   Employee only" User Permission, the owners in `custom_hr_owners`).
+2. At least two HR people with the key phone and a fingerprint: the one who asks never decides it.
+3. The kinds of leave marked "is compensatory" (for the day off for holiday work) and the shifts exist in the company
+   system. If none exist the screen says "None set up in the company system yet."
+4. Work-from-home days (for "Work from home") are the approved work-from-home leave of the person (SOP
+   [work from home](../sop/work-from-home.md)).
+5. Check on the test site with made-up people: ask, approve, reject, withdraw and cancel one request of each kind.
+
+## 3. The workflow
+
+1. HR opens the person ("People in HR"), reads their requests under Leave, Attendance and Contact details.
+2. HR taps "Ask for a day off for holiday work", "Ask for on-duty or work-from-home days" or "Give a shift", fills the
+   form, writes a reason (5 to 1,000 characters) and signs with the fingerprint.
+3. The server checks the rules (section 4) and saves a draft as the HR person: Frappe HR's own rules decide again.
+4. Another HR person opens "Requests waiting for a decision", reads it and approves or rejects it with a reason, signed.
+   Approve is Frappe's Submit. Reject keeps the draft (Frappe's Discard) with the reason; nothing is deleted.
+5. HR who asked, or an HR Manager, withdraws a request not decided yet; an approved one is cancelled. Both are signed
+   and kept with the reason.
+6. A rejected, withdrawn or cancelled request says so on its page with HR's reason.
+
+SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
+
+## 4. The rules
+
+| Rule | Code |
+|:--|:--|
+| HR only; the employee must be readable first; one answer for a missing, unreadable or empty one | `not_allowed` |
+| Never one's own record under any account, never an owner's | `own_record`, `owner_record` |
+| Every write a signed decision with a reason, once per request ID, never over newer data | the signature's, `reason_needed`, `changed` |
+| The one who made or changed a request never approves, rejects or submits it | `raised_by_you` |
+| Only the one who asked, or an HR Manager, withdraws | `not_allowed` |
+| The same days for the same kind are not asked twice (shifts follow HR Settings "allow multiple shift assignments") | `duplicate` |
+| No attendance request or shift on days a submitted salary slip covers (a day off for holiday work is allowed) | `payroll_done` |
+| No attendance request for a field worker | `field_managed` |
+| Work from home only on approved work-from-home days | `wfh_not_approved` |
+| No day in the future (not a shift) | `day_invalid` |
+
+## 5. In the code
+
+| What | Where |
+|:--|:--|
+| Calls | `custom_hr/api.py`: `hr_request_make`, `hr_request_decide`, `hr_request_cancel`, `hr_request_outcome`; described in `custom_hr/API.md` "HR's requests for other people" |
+| The rules | `custom_hr/hr_requests.py`; the helpers it shares with #383 (reason, own and owner's record, payroll, field worker, save, Activity Log, read permission) are `custom_hr/hr_writes.py`'s |
+| Hooks | `custom_hr/hooks.py` (section 6) |
+| The phone | `mobile-native/core/.../HrRequests.kt`, `mobile-native/app/.../HrRequestsScreen.kt`, the people screen in `DocListPage.kt` |
+| Tests | `tests/test_custom_hr_hr_requests.py`; phone: `HrRequestsTest.kt` |
+| Upstream register | HRMS-10 in `docs/upstream-customizations.md` |
+
+## 6. On the computer: the hooks ("the MD's rules", pending the owner's decision)
+
+These hold on the Desk, the list's bulk Submit, a workflow and an import alike; they are current behaviour, **pending the
+owner's decision** whether they stay, are loosened or are tightened (for shifts too):
+
+| Doctype, event | Hook | Does |
+|:--|:--|:--|
+| Compensatory Leave Request, Attendance Request, before submit | `maker_never_submits`, `submit_rules` | the maker never submits; the rules of making one hold at every submit (future day, work from home, field worker, payroll) |
+| Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `owner_only_edits` | only the one who made a waiting request changes what it asks for |
+| Attendance Request, before validate | `shift_sent` | tells Frappe HR's own fill of the shift from a change |
+| Shift Assignment, before submit | `maker_never_submits` | a shift made on the phone is never submitted by its maker |
+| Compensatory Leave Request, before submit and on submit | `comp_off_starts`, `comp_off_done` (#383) | marks Frappe HR's own days added on submit, so the leave-days limit of #383 does not stop them |
+
+## 7. Tried on the test site
+
+Not yet: this branch has been rebuilt on #383 and checked by the unit and repository checks only. The test-site round
+(ask, approve, reject, withdraw, cancel, one of each kind, with the leave-days setting at 0 and on) is recorded in the
+pull request before the owner merges.
+
+## 8. SOPs and related guides
+
+SOP [HR's requests for other people](../sop/hr-requests-for-someone.md); [HR acting for someone](hr-writes.md),
+[work from home](../sop/work-from-home.md), [phone app](phone-app.md), [texts](hr-requests-texts.md).

@@ -100,7 +100,7 @@ open class HttpTransport(
      * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
+    internal open fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
         val proxy = route(uri.host)
         // b108 (PN19-PN21): not joined and no fallback: held as "no connection", never a silent switch to the normal route.
         // [signIn]: a step of the sign-in itself ([hop], [form]), which keeps the public address (#225 3f).
@@ -117,7 +117,7 @@ open class HttpTransport(
      * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged.
      * Null: no answer (no connection, a timeout, an address that is not one of the two).
      */
-    fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, enrol: Boolean = false): Page? {
+    open fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, enrol: Boolean = false): Page? {
         val uri = try {
             URI(address)
         } catch (e: java.net.URISyntaxException) {
@@ -132,15 +132,17 @@ open class HttpTransport(
             return null
         }
         // b121: a key enrolment's step ([enrol]) waits CallLimits.ENROL's longer total: its invitation is used once.
-        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json) }
+        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json, enrol) }
     }
 
-    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?): Page? {
+    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?, enrol: Boolean): Page? {
         try {
             connection.requestMethod = if (json == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = CONNECT_MS
-            connection.readTimeout = READ_MS
+            // b121: an enrolment's step waits as long for its connection and each read as its total ([CallLimits.ENROL]):
+            // a slow service is never cut by the shorter per-read limit before it (bounded still caps the whole hop).
+            connection.connectTimeout = if (enrol) CallLimits.SAVE_MS.toInt() else CONNECT_MS
+            connection.readTimeout = if (enrol) CallLimits.SAVE_MS.toInt() else READ_MS
             connection.useCaches = false
             // JSON for every step, as the owner's reference client (p82/android-key-reference) does against the same service.
             connection.setRequestProperty("Accept", "application/json")

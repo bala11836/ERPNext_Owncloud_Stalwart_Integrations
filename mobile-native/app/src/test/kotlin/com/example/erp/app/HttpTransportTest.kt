@@ -1230,4 +1230,24 @@ class HttpTransportTest {
             socket.close()
         }
     }
+
+    /**
+     * b121 review: an enrolment's step waits as long for its connection and each read as its total (CallLimits.SAVE_MS),
+     * so a silent service is not cut by the 30 s per-read limit before the 60 s total; any other step keeps its own.
+     */
+    @Test
+    fun anEnrolmentStepsConnectionWaitsAsLongAsItsTotal() {
+        Hang(trickle = true).use { server ->
+            val opened = java.util.concurrent.CopyOnWriteArrayList<java.net.HttpURLConnection>()
+            val transport = object : HttpTransport(server.base, limit = short(300)) {
+                override fun open(uri: URI, signIn: Boolean): java.net.HttpURLConnection = super.open(uri, signIn).also { opened += it }
+            }
+            transport.hop(java.net.CookieManager(), server.base + "/api/v3/flows/executor/x/", enrol = true)
+            transport.hop(java.net.CookieManager(), server.base + "/api/v3/flows/executor/x/")
+            assertEquals(com.example.erp.core.CallLimits.SAVE_MS.toInt(), opened[0].readTimeout)
+            assertEquals(com.example.erp.core.CallLimits.SAVE_MS.toInt(), opened[0].connectTimeout)
+            assertEquals("the normal 30 s per read", 30_000, opened[1].readTimeout)
+            assertEquals(10_000, opened[1].connectTimeout)
+        }
+    }
 }

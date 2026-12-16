@@ -533,7 +533,8 @@ class MainActivity : FragmentActivity() {
                     !desk.link(link, keys) -> work { account.returned(link) }
                     // b102 (test builds): an invitation link with no own request opens its test page (b121: signed out
                     // too, in place of the Welcome screens).
-                    desk.offered != null -> {
+                    // Signed out, the page stands in for Welcome itself (core `inviteInstead`): no jump is left behind.
+                    desk.offered != null && account.user != null -> {
                         goTo = Place.MORE
                         goTool = Tool.INVITE
                     }

@@ -491,6 +491,35 @@ class SignUpTest {
         assertTrue(account.door is Door.In)
     }
 
+    /**
+     * b121 review: every step of the enrolment (open, the 302 follows, the key and the prompt) waits the enrolment's longer
+     * limit; every step of the app's own sign-in that follows (its walk, the flow, the signature) keeps the normal one.
+     */
+    @Test
+    fun onlyTheEnrolmentsStepsWaitTheLongerLimit() {
+        stageOk = true
+        val hops = java.util.concurrent.CopyOnWriteArrayList<Triple<Boolean, String, Boolean>>() // enrol, path, POST
+        val recording = object : HttpTransport(server.base, "0.1.0", sso.base) {
+            override fun hop(jar: CookieManager, address: String, json: Map<String, Any?>?, enrol: Boolean): com.example.erp.core.Page? {
+                hops += Triple(enrol, java.net.URI(address).path, json != null)
+                return super.hop(jar, address, json, enrol)
+            }
+        }
+        desk = SignupDesk(app, account, recording, scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        desk.poll(keys)
+        assertTrue(desk.hasKey)
+        assertTrue(account.door is Door.In)
+        val enrolment = hops.filter { it.second.endsWith("/${Signup.FLOW}/") }
+        val signIn = hops.filterNot { it.second.endsWith("/${Signup.FLOW}/") }
+        assertTrue("open and follows (GET), key and prompt (POST): $enrolment", enrolment.count { !it.third } >= 2 && enrolment.count { it.third } >= 2)
+        assertTrue("every enrolment step: $enrolment", enrolment.all { it.first })
+        assertTrue("the sign-in's walk and its signature POST: $signIn", signIn.any { !it.third } && signIn.any { it.third })
+        assertTrue("no sign-in step: $signIn", signIn.none { it.first })
+    }
+
     @Test
     fun fl19_a302AwayFromTheExecutorStopsAndIsNotFollowed() {
         stageOk = true

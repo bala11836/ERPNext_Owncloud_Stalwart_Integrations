@@ -1435,7 +1435,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val (place, tool) = alertPlace(lead)', main)
         # b102: an administrator's invitation link opens More → Test builds only (test builds; a real build never sets `offered`).
         self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null|place)', main))), ['Place.INBOX', 'Place.MORE', 'null', 'place'])
-        self.assertIn('desk.offered != null -> {\n                        goTo = Place.MORE\n                        goTool = Tool.INVITE', main)
+        self.assertIn('desk.offered != null && account.user != null -> {\n                        goTo = Place.MORE\n                        goTool = Tool.INVITE', main)
         self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null|tool)', main))), ['Tool.INVITE', 'null', 'tool'])
         self.assertIn('tool == Tool.MAIL -> alertActions.seen("mail")', frame)
         # Google's messaging only: no analytics, no settings file, no build plug-in; its values are set privately.

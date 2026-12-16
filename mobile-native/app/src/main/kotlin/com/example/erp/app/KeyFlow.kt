@@ -198,7 +198,10 @@ class KeyFlow(
             val now = page ?: http.hop(jar, at) ?: return Step.Stop(SignInFailure.NO_CONNECTION.sentence, again = true)
             last = now
             page = null
-            when (val hop = AuthFlow.next(at, now, returnAddress, listOf(erpBase, signInBase), signInBase)) {
+            val hop = AuthFlow.next(at, now, returnAddress, listOf(erpBase, signInBase), signInBase)
+            // b124: one line per step of the walk (which host, which kind of step, the answer, where it leads; never a value).
+            note(walkLine(at, erpBase, now, hop))
+            when (hop) {
                 is Hop.Back -> return Step.Back(hop.link)
                 is Hop.Stop -> return Step.Stop(hop.sentence)
                 is Hop.Go -> at = hop.address
@@ -224,6 +227,33 @@ class KeyFlow(
          */
         internal fun unknownLine(branch: String, page: Page?, why: String? = null): String =
             "unknown step: branch=$branch ${shape(page)}" + (why?.let { " why=$it" } ?: "")
+
+        /**
+         * b124: the line of one step of the walk: `host=erp|sign-in`, the kind of step (the ERP gate's own path, an
+         * authorize, the ERP's login, a flow page, or other), the answer's status and where it leads (go, flow, back,
+         * stop). Fixed words only: never an address, query, code or cookie.
+         */
+        internal fun walkLine(at: String, erpBase: String, page: Page, hop: Hop): String {
+            val uri = runCatching { java.net.URI(at) }.getOrNull()
+            val host = if (uri != null && runCatching { java.net.URI(erpBase).rawAuthority == uri.rawAuthority }.getOrDefault(false)) "erp" else "sign-in"
+            val path = uri?.rawPath.orEmpty()
+            val step = when {
+                path.startsWith("/outpost.goauthentik.io/callback") -> "gate-callback"
+                path.startsWith("/outpost.goauthentik.io/") -> "gate"
+                path.startsWith("/application/o/authorize") || path.endsWith(".authorize") -> "authorize"
+                path.startsWith("/api/method/") -> "method"
+                path.startsWith("/login") -> "login"
+                path.startsWith("/flows/") || path.startsWith("/if/flow/") -> "flow-page"
+                else -> "other"
+            }
+            val next = when (hop) {
+                is Hop.Go -> "go"
+                is Hop.Flow -> "flow"
+                is Hop.Back -> "back"
+                is Hop.Stop -> "stop"
+            }
+            return "walk: host=$host step=$step status=${page.status} next=$next"
+        }
 
         /** b121: the line of a step sent ([what]: its fixed name) and its answer's shape, as [unknownLine]'s. */
         internal fun sentLine(what: String, page: Page?): String = "sent: $what ${shape(page)}"

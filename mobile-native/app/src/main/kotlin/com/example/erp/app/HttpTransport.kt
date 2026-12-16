@@ -146,7 +146,7 @@ open class HttpTransport(
             connection.useCaches = false
             // JSON for every step, as the owner's reference client (p82/android-key-reference) does against the same service.
             connection.setRequestProperty("Accept", "application/json")
-            jar.get(uri, emptyMap())["Cookie"]?.takeIf { it.isNotEmpty() }?.let { connection.setRequestProperty("Cookie", it.joinToString("; ")) }
+            cookieHeader(jar, uri)?.let { connection.setRequestProperty("Cookie", it) }
             if (json != null) {
                 jar.cookieStore.get(uri).firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
                 val bytes = JSONObject(json).toString().toByteArray()
@@ -163,7 +163,7 @@ open class HttpTransport(
             val status = connection.responseCode
             // Past the limit nothing of a late answer is kept in the session.
             gate.pass(body = false)
-            jar.put(uri, connection.headerFields)
+            keepCookies(jar, uri, connection.headerFields)
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
             // Nested too deep (b64, L3: JsonDepth) is unreadable as a page is, never a crash of the app.
             val body = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try {
@@ -853,6 +853,21 @@ internal fun jsonOf(value: Any?): Any = when (value) {
     is List<*> -> JSONArray().apply { value.forEach { put(jsonOf(it)) } }
     else -> value
 }
+
+/**
+ * b124: a session's cookies kept from one answer of [HttpTransport.hop]. java.net reads a Set-Cookie with Max-Age and no
+ * Expires (the ERP gate's `authentik_proxy_*`) as an RFC 2965 cookie and then sends it back quoted with `$Version`,
+ * `$Path` and `$Domain`; the gate keeps the quotes as part of the value and refuses its own cookie ("auth callback
+ * without a valid session cookie"). Every cookie is kept as a plain one, so [cookieHeader] sends `name=value` (RFC 6265).
+ */
+internal fun keepCookies(jar: java.net.CookieManager, uri: URI, headers: Map<String, List<String>>) {
+    jar.put(uri, headers)
+    jar.cookieStore.cookies.forEach { it.version = 0 }
+}
+
+/** b124: the Cookie header for [uri] from the session [jar] (its host, path and Secure rules), `name=value; ...`; null for none. */
+internal fun cookieHeader(jar: java.net.CookieManager, uri: URI): String? =
+    jar.get(uri, emptyMap())["Cookie"]?.joinToString("; ")?.takeIf { it.isNotEmpty() }
 
 /** What one face file request ended with ([HttpTransport.fetch]). */
 sealed interface Fetched {

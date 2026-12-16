@@ -694,11 +694,14 @@ class MobileNativeTests(unittest.TestCase):
         notes = re.findall(r'(?<!fun )\bnote\((.*?)\)(?: else |\n| ?\})', flow + desk)
         self.assertEqual(len(notes), len(re.findall(r'(?<!fun )\bnote\(', flow + desk)), notes)  # none missed by the pattern
         for arg in notes:
-            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()'):
+            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()', 'walkLine(at, erpBase, now, hop)'):
                 continue
             self.assertRegex(arg, r'^"[^"]*(?:"none"[^"]*)?"$', arg)
             for used in re.findall(r'\$\{[^}]*\}|\$[A-Za-z]+', arg):
                 self.assertIn(used, allowed, arg)
+        # b124: the walk's line: fixed names of the host, the step and the next move, and the HTTP status only.
+        self.assertIn('            return "walk: host=$host step=$step status=${page.status} next=$next"\n', flow)
+        self.assertEqual(flow.count('val host = if ('), 1)
         # b122: the key check's line (test builds only): three lengths and three true/false facts, nothing else.
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
         self.assertIn('    fun line(): String = "key check: authData=$authDataBytes clientData=$clientDataBytes attestation=$attestationBytes '

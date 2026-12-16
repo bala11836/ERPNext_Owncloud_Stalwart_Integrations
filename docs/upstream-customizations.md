@@ -266,7 +266,8 @@ Made against: v16.60.2 (`2df0425`).
   of `frappe/utils/oauth.py` and `frappe/integrations/oauth2_logins.py`.
 - **P284 (16 December 2026):** after Frappe's own `login_oauth_user`, the callback writes the sign-in username
   (`preferred_username`) into the person's `User Social Login` row (provider `authentik`, same `userid`); relies on
-  Frappe keeping that row with `userid` = the subject and leaving `username` empty for this provider. **Re-check** on
+  Frappe keeping that row with `userid` = the subject and leaving `username` empty for this provider. The callback is a
+  GET, which Frappe does not commit (`frappe.app.sync_database`), so the write is committed at once. **Re-check** on
   an upgrade: a phone sign-in on test, then `bootstrap`'s `signin_user`.
 - **Tests:** `tests/test_logout_and_signin.py`, `tests/test_signin_settings.py`, `tests/test_app_signin_return.py`
   (fake Frappe, not real Frappe).

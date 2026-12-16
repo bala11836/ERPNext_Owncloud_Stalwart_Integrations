@@ -215,15 +215,24 @@ def remember_signin_username(email, info):
     """P284: keep the sign-in username on the person's linked sign-in account (User Social Login, provider
     `authentik`, the same subject). Frappe stores only the subject for this provider, and only once; this runs at
     every verified sign-in, so a renamed sign-in account is followed. The phone app reads it as bootstrap's
-    `signin_user` to tell the ERP user and the phone key's sign-in user apart from a different person."""
+    `signin_user` to tell the ERP user and the phone key's sign-in user apart from a different person.
+
+    The callback is a GET, and Frappe commits at the end of a request only for POST, PUT, DELETE and PATCH
+    (`frappe.app.sync_database`), so the write is committed here (found by the developer's test of #407). A failure is
+    logged and never stops the sign-in: the app reads a missing name as null."""
     name = signin_username(info)
     sub = info.get("sub") if isinstance(info, dict) else None
     if not name or not isinstance(sub, str) or not sub:
         return
     from .signin_name import PROVIDER
     filters = {"parent": email, "parenttype": "User", "provider": PROVIDER, "userid": sub}
-    if frappe.db.get_value("User Social Login", filters, "username") != name:
-        frappe.db.set_value("User Social Login", filters, "username", name, update_modified=False)
+    try:
+        if frappe.db.get_value("User Social Login", filters, "username") != name:
+            frappe.db.set_value("User Social Login", filters, "username", name, update_modified=False)
+            frappe.db.commit()
+    except Exception:
+        frappe.db.rollback()
+        frappe.log_error(title="P284: the sign-in username was not kept")
 
 
 def native_client_id():

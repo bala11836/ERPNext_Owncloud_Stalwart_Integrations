@@ -144,7 +144,10 @@ class SigninUsername(unittest.TestCase):
                 self.rows[key] = value
                 self.written.append(value)
 
-        patch = mock.patch.object(fake, 'db', types.SimpleNamespace(get_value=get_value, set_value=set_value))
+        self.commits, self.rollbacks = [], []
+        patch = mock.patch.object(fake, 'db', types.SimpleNamespace(
+            get_value=get_value, set_value=set_value, commit=lambda: self.commits.append(list(self.written)),
+            rollback=lambda: self.rollbacks.append(1)))
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -156,6 +159,18 @@ class SigninUsername(unittest.TestCase):
         self.assertEqual(self.written, ['a.person'])  # written once, then only when it changes
         sso.remember_signin_username('a@x', {'sub': 'sub-a', 'preferred_username': 'a.renamed'})
         self.assertEqual(signin_name.signin_user('a@x'), 'a.renamed')
+        # The callback is a GET: Frappe does not commit it, so each write is committed at once (the developer's
+        # test of #407 found the name rolled back), and only a write is.
+        self.assertEqual(self.commits, [['a.person'], ['a.person', 'a.renamed']])
+
+    def test_a_failed_write_never_stops_the_sign_in(self):
+        def broken(*a, **k):
+            raise RuntimeError('database busy')
+        fake.db.set_value = broken
+        logged = []
+        with mock.patch.object(fake, 'log_error', side_effect=lambda *a, **k: logged.append(k.get('title'))):
+            sso.remember_signin_username('a@x', {'sub': 'sub-a', 'preferred_username': 'a.person'})
+        self.assertEqual((self.commits, self.rollbacks, len(logged)), ([], [1], 1))
 
     def test_only_plain_names_of_the_same_subject_are_kept(self):
         for info in ({'sub': 'sub-a'}, {'sub': 'sub-a', 'preferred_username': ''},

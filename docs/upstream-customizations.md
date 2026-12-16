@@ -1293,6 +1293,81 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
+### HRMS-9 One mobile and one mail per person, and the maker of a leave never approves it (#383, 15 December 2026)
+
+- **What and why:** the MD's rule "no duplication allowed" (Q13 on #383): a person is matched and their number
+  verified by the Employee's mobile, so one number belongs to one person on every path; and the person who made a
+  leave for someone else (HR on their behalf) never approves it (Q11), on the Desk as on the phone. No change to
+  ERPNext or HRMS: two `doc_events` hooks of our app.
+- **Relies on:** the Employee field `cell_number` and `status` (`Active`); Frappe's `Document.has_value_changed`
+  (compared with the document before the save; a new document counts as changed); the Leave Application's `owner`
+  (who made it), `employee`, `status` (`Approved`) and the Employee's `user_id`; HRMS approving a leave by saving it
+  with status Approved and submitting it (`validate`, then `before_submit`).
+- **How:** `custom_hr/hr_writes.py` (`one_number_one_person` and `tell_contact_changed` on Employee `validate`:
+  a taken mobile or personal mail refused, a change mailed to the old addresses through Frappe's `sendmail`;
+  `maker_never_approves` on Leave Application `validate` and `before_submit`; `not_their_approver` on Leave
+  Application `validate`: a new leave whose `leave_approver` is the one making it for someone else;
+  the second-approver rule, with our custom fields `custom_waits_second_approver` and `custom_second_approver_pending`
+  (made at migrate): `carry_second_mark` on Leave Allocation `before_insert` (an amendment keeps the mark),
+  `keep_second_mark` on `validate`, `second_approver_only` on `before_submit` (sets a request flag for that
+  allocation's own ledger entries) and `submitted` on `on_submit` (clears it), `comp_off_starts` / `comp_off_done` on
+  Compensatory Leave Request `before_submit` / `on_submit` (HRMS's `create_additional_leave_ledger_entry` marks
+  nothing on the entry), `ledger_rule` on Leave Ledger Entry `before_insert`, the one place every way of giving
+  days passes (HRMS writes a ledger entry for a submit, for `allocate_leaves_manually`, which itself saves with
+  `db_set`, for an update after submit, and for a Leave Adjustment, `transaction_type` "Leave Adjustment" with its
+  allocation in `leave_allocation`), and `refresh_pending` on its `after_insert` (the employee's drafts counted
+  again, deferred with `frappe.enqueue(..., enqueue_after_commit=True)` to `recount_drafts`); `assignment_rule` /
+  `assignment_done` on Leave Policy Assignment `before_submit` / `on_submit` (HRMS makes and submits the allocations,
+  with `leave_policy_assignment` set, inside the assignment's `on_submit`; the Leave Control Panel submits
+  assignments or makes allocations; the earned-leave scheduler `allocate_earned_leaves` adds entries with
+  `create_additional_leave_ledger_entry` as Administrator); HRMS's `get_carry_forwarded_leaves` (an
+  assignment's projection) and the Leave Type's `is_carry_forward`; the Leave Policy Detail's
+  `annual_allocation`; the Earned Leave Schedule rows (`parent`, `number_of_leaves`, `attempted`, `failed`,
+  `is_allocated`) and the Leave
+  Type's `is_earned_leave` (earned leave still to come); the allocation's `leave_policy_assignment`, `leave_policy` and
+  `earned_leave_schedule` (`assignment_links` on Leave Allocation `before_insert` and `validate`; tried on the test
+  ERPNext); `assignment_draft` on Leave Policy Assignment `validate`; HRMS's `retry_failed_allocations` (recognised by the
+  form's `run_doc_method` request with `method` `retry_failed_allocations`; passes while given + entry + rows not
+  attempted stay within all the schedule rows; the same retry through the API v2 document-method route has another
+  request shape and stays refused above the setting, on purpose: retry from the form); every counted row is read with
+  `LOCK IN SHARE MODE` after the employee's lock, in plain SQL because Frappe 16's `get_all` has no `for_update`
+  (**Loud** if a table or column is renamed); a document method call (`run_doc_method` with `docs`) builds the allocation from the
+  browser's copy, so `ledger_rule` compares the entry's `employee` and `leave_type` with the stored allocation (tried
+  on the test ERPNext with `allocate_leaves_manually`); the Leave Control Panel's `allocate_leave` request (`dt` / `docs`) for its own
+  sentence; every positive entry counts, whatever its type; the employee's row is locked
+  (`SELECT ... FOR UPDATE`) before counting, after the allocation's own row (Frappe's order); a clash at the
+  same moment reaches the Desk as "This employee's leave changed at the same moment. Try again." and stays a server
+  error on the phone's calls (it resends by itself); the background recount locks each draft's row, never the Employee, in the job's one transaction; a deadlock
+  or a lock wait timeout is still possible (two requests at once, MariaDB's snapshot isolation) and is handled by a
+  rollback: the Desk shows that sentence, the phone (`X-App-Version`) answers busy or resends, and the recount queues
+  itself again, at most twice; never during a migration, a patch or an install (it re-raises); Frappe 16 lets an update
+  write `owner` without a Version, so the maker check also reads the stored `owner` and `modified_by`, the Version
+  rows (`ref_doctype`, `docname`, `owner`) and our Activity Log line (`reference_doctype`, `reference_name`, `user`),
+  and a draft's `owner` change is refused; a rejected draft is
+  kept with Frappe's `Document.discard` (v16: `docstatus` 2 by `db_set`, `before_discard` / `on_discard` hooks; Leave
+  Allocation has none) and a Comment; relying on the ledger entry's
+  `transaction_type`,
+  `transaction_name`, `employee`, `leave_type`, `from_date`, `to_date`, `leaves` and `docstatus`, HRMS deleting a
+  cancelled allocation's entries, the allocation's `new_leaves_allocated`, `unused_leaves`, `from_date`, `to_date`,
+  and a draft allocation being deletable), registered in
+  `custom_hr/hooks.py`. Also relies on `Document.get_doc_before_save`, `is_new`, the Employee's `personal_email` and
+  `company_email`, and the User's `email`.
+- **Upgrade:** **re-check** on test: save an Employee with another active employee's mobile on the Desk (refused
+  `mobile_taken`); as HR, make a leave for someone and try to approve it on the Desk (refused `raised_by_you`); with
+  the setting on, a phone allocation above it cannot be submitted or topped up with "Allocate leaves" by its maker,
+  and a Leave Policy Assignment still makes and submits its allocations; "Allocate leaves" above the setting is
+  refused for every HR manager, and so is a Leave Adjustment (Allocate) above it; a Desk allocation above the
+  setting waits for a second HR manager (and shows on the phone's list); a Compensatory Leave Request still adds its
+  days. **Loud** if HRMS renames the Leave Adjustment's `leave_allocation` (its entries are then refused
+  `not_found`). The deploy order: migrate before
+  the setting is raised above 0; until migrate makes the two fields, the ledger refuses only entries above the setting
+  (`second_approver_not_ready`) and lets everything else through. **Loud** if HRMS stops writing a Leave Ledger Entry
+  for each allocation and top-up, or renames its `transaction_type`, `transaction_name` or `leaves`. **Silent** if
+  HRMS starts keeping a cancelled allocation's ledger entries (they would be counted: safe side) or writes a
+  Compensatory Leave Request's days outside its submit (they would be refused).
+  **Loud** if HRMS renames those fields or approves a leave without saving its status.
+- **Tests:** `tests/test_custom_hr_hr_writes.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**
@@ -2131,6 +2206,26 @@ re-checked on the test site from main before that release, and again for the fin
   `aria-pressed`) and the search route;
   **silent** if any of them changes. Test: `tests/test_desk_top_bar.py` (static).
 
+- **The Open dialog over the editor (P275, owner, 16 December 2026; made against oCIS 9.0.0-rc.3, Web of that
+  release):** Drive's "Open" in the editor's file menu shows Drive's own file list in embed mode inside a modal
+  (`.oc-modal.open-with-app-modal`, an iframe of the Files app with `embed=true&embed-target=file` and
+  `embed-file-types=<the editor's kinds>`, Drive's Cancel button `.files-embed-actions [data-testid="button-cancel"]`;
+  a pick opens the editor route in a new tab). The last block of `workspace.js`:
+  - in the page holding the dialog, a style of ours sizes `.open-with-app-modal` to 87% of the width and height
+    (Drive's own: 80% by 60%) and lets its body and iframe fill it; Esc there presses the iframe's Cancel;
+  - inside the dialog's list (same origin, recognised by `embed=true` and `embed-target=file`), Esc presses Cancel
+    unless one of Drive's own menus or windows is open there (`.oc-modal`, `.tippy-box`, `.oc-drop`);
+  - a section of ours, `#uf-recent`, after `#web-nav-sidebar .oc-sidebar-nav`: the ten files changed last, from
+    Drive's search (`REPORT /remote.php/dav/spaces/` with `oc:search-files`, KQL `mtime:"last 7 days"`, then
+    `"last 30 days"`, `"this year"`, `"last year"` until ten are found; folders, kinds not in `embed-file-types` and
+    the file open behind the dialog (`fileId` of the parent page) left out), with the token Web keeps under
+    `oc_oAuth.user:*`; a click opens `/f/<file id>` in a new tab and presses Cancel. Drive's search has no
+    "changed by" and no record of opens.
+  **Upgrade: re-check** on the test site: the dialog's size, Esc in the list and on the dialog, Esc with the list's
+  New menu open, the recent list and a click on it. **Silent** if a class, the test id, the embed parameters or the
+  KQL `mtime` values change (the dialog keeps Drive's own size, Esc does nothing, or the list is not shown).
+  Test: `tests/test_drive_open_dialog.py` (static).
+
 ### DRIVE-2 Mail attachment picker
 
 - **What:** `integrations/drive/mail-picker.js` ("for ownCloud Web 12.5.0"): Web's embed
@@ -2482,12 +2577,24 @@ on the pinned image 26 November 2026).
     with `state: "frozen"` and its first unfrozen cell); the fix uses the documented `ApiFreezePanes` (`Unfreeze`,
     `FreezeRows`, `FreezeColumns`, `FreezeAt`) and `Select`. Listens for `asc_onActiveSheetChanged`. **Silent** if it
     goes: the sheet opens as before (row 1 out of reach);
+  - **not documented, P275 (16 December 2026), sheet keys:** the plugin listens for Alt+Home, Alt+End, Alt+PageUp and
+    Alt+PageDown in the editor's window before ONLYOFFICE does. Sheets are switched with `asc_getWorksheetsCount`,
+    `asc_getActiveWorksheetIndex`, `asc_isWorksheetHidden` and `asc_showWorksheet`; one of the editor's own windows
+    open is seen by `.asc-window.modal`. ONLYOFFICE's own Alt+Home / Alt+End (as Home / End) and Alt+PageUp /
+    Alt+PageDown (switch sheets) are replaced by ours; Alt+↑ / Alt+↓ (drop-down list, pick from list, filter) go on to
+    ONLYOFFICE untouched. ONLYOFFICE shows its key tips when Alt is released with no other key seen in between; after
+    a key of ours, after Alt+; and after Alt+↑ / Alt+↓ the plugin swallows that release of Alt (keyup). Checked on
+    10.0.0 build 169: Alt+PageDown switched to the next sheet before; Ctrl+PageUp / Ctrl+PageDown do not reach the page
+    in Chrome (the browser's own tab keys); Chrome's Alt+Home (home page) is stopped in the editor's page. **Silent**
+    if it goes: the keys keep ONLYOFFICE's own behaviour (and Alt+Home may open Chrome's home page);
   - **plugin updates and the editor's caches (found 16 December 2026):** the editor serves `sdkjs-plugins/` under
     its versioned path with `Cache-Control: immutable` (one year) and its service worker caches the same files. A
     browser that already opened a spreadsheet keeps the plugin files it had until the editor's version changes or
     the browser's site data are cleared; an in-place update of this folder does not reach it.
 - **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
-  Delete, undo, copy to another sheet; P272: the filter window's keys and a file frozen with its view at row 2).
+  Delete, undo, copy to another sheet; P272: the filter window's keys and a file frozen with its view at row 2; P275:
+  Alt+Home / Alt+End between sheets, Alt+↓ on a drop-down cell and on a filter heading, Alt+PageUp / Alt+PageDown and
+  their message).
   Retire the filter keys once ONLYOFFICE's filter window has them itself (the upstream request and pull request
   are in the upstream posts list). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
   skips hidden rows of its own.
@@ -3413,6 +3520,16 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
     sway refusing any change but `scratchpad show` to a hidden scratchpad window ("Can't change floating on hidden
     scratchpad container"), so hidden sites get no command; `floating_minimum_size 75 x 20`, so the tab strip can be
     its row high (sway's default smallest floating window is 75 by 50).
+  - (P276, owner, 16 December 2026) sway tiling every new window beside the window already on the workspace until it
+    is placed, and ending a window's full screen when another window gets the keyboard (a full-screen window that was
+    floating goes back to its floating place); `window` events `floating` and `move`; each node's `type`
+    (`floating_con` for a floating window) in the tree. So a kiosk window other than the Desk floats under the Desk bar
+    before it is made full screen, and after every window event any window tiled beside the Desk is placed again
+    (`tcwindow.Sway.keep_desk_alone`). Chromium, for its part, opens a page's link to a new window from an app window
+    (`--app`) in an ordinary window with tabs and an address bar (the Desk's and the Web browser's), hands a second
+    process's address to the running browser of the same profile (the Desk address handed over by
+    `thinclient-web-ctl`), honours an extension's `commands` (Alt+PageUp / Alt+PageDown) in app windows, and lets the
+    more specific host in `URLBlocklist` (the Desk's) win over a site's allowed domain.
 - **Known limits:** sway 1.10.1 has no window criteria for the security context, so windows are placed by the user
   their process runs as (`tcwindow.Sway.place`), after they appear; a window is moved within a moment, not before it
   maps. The Debian 13 wlroots carries CVE-2026-121604 (an out-of-bounds read in its Xwayland window manager, fixed in
@@ -3430,13 +3547,15 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   run through its socket find no screencopy or virtual-keyboard global (`wayland-info`), while the support screen's
   wayvnc still works; a Web window asking for full screen is put back. Read sway's release notes for changes to
   `is_privileged`, the IPC tree's `pid`, `srvrkeys` handling, floating and scratchpad commands, and how floating windows
-  are drawn over full-screen ones. **Silent:** a sway that showed a
+  are drawn over full-screen ones. (P276) A page the Desk opens in a new window, then "Web": the Desk bar keeps the
+  screen's full width, nothing is tiled beside the Desk; Alt+PageUp / Alt+PageDown switch the Web browser's tabs; a link
+  to the Desk's address from a Web page opens in the Desk. **Silent:** a sway that showed a
   privileged global to sandboxed clients would let the Web browser capture or drive the Desk with no error: the
   `wayland-info` check is the only guard. Advisories: security-tracker.debian.org (sway, swayidle, swaybg, wlroots) and
   OSV (`Debian:13`), recorded in the release record.
 - **Tests:** `tests/test_thinclient_sway.py` (the configuration has no bindings, the unit, the packages, the IPC and
   Wayland wire protocols against fakes, window placement, the bar; P257 `TabStrip`); `tests/test_thinclient_web.py`
-  (the socket's life in the session, idle from the last input).
+  (the socket's life in the session, idle from the last input); `tests/test_thinclient_windows.py` (P276).
 
 ### THINCLIENT-11 The stick's BIOS loader is written by hand, and the image check takes over live-boot's media check
 

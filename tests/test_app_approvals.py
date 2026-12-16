@@ -685,6 +685,24 @@ class Deciding(unittest.TestCase):
             self.assertEqual(code(), 'busy')
         self.assertEqual(site.applied, [])
 
+    def test_a_leave_rule_clash_inside_the_workflow_stays_busy_on_the_phone(self):
+        # #383 follow-up: a Q5 hook (hr_writes.desk_words) clashing inside apply_workflow. From the phone app
+        # (X-App-Version) it keeps the raw error, which approval_decide answers "busy", never a final refusal.
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        site = Site()
+
+        def hook(doc, method=None):
+            raise fake.QueryDeadlockError('Record has changed since last read')
+        guarded = hr_writes.desk_words(hook)
+        workflow_module.apply_workflow = lambda doc, action: guarded(doc)
+        fake.get_request_header = lambda name: '2.0.0' if name == 'X-App-Version' else None
+        self.addCleanup(lambda: delattr(fake, 'get_request_header'))
+        fake.local.response = {}
+        with self.assertRaises(fake.DuplicateEntryError):
+            decide()
+        self.assertEqual(code(), 'busy')
+        self.assertEqual(site.applied, [])
+
     def test_nobody_approves_their_own_document(self):
         site = Site()
         cases = (('Leave Application', 'HR-LAP-1', 'pm@x'),   # their own leave
@@ -696,6 +714,17 @@ class Deciding(unittest.TestCase):
                 decide(doctype=doctype, name=name, request_id=('t' + name.replace('-', '')).ljust(20, 'x'))
             self.assertEqual(code(), 'own_document', name)
         self.assertEqual(site.applied, [], 'even when the workflow would let them')
+
+    def test_hr_who_asked_for_a_leave_for_someone_does_not_decide_it(self):
+        # Q11 (owner's answer on #383): HR made HR-LAP-1 for EMP-PM; its own plain code.
+        site = Site()
+        site.readable.add(('hr@x', 'HR-LAP-1'))
+        fake.session.user, fake.local.response = 'hr@x', {}
+        with self.assertRaises(fake.PermissionError):
+            decide(doctype='Leave Application', name='HR-LAP-1', request_id='tHRLAP1raised'.ljust(20, 'x'))
+        self.assertEqual(code(), 'raised_by_you')
+        self.assertEqual(site.applied, [])
+        self.assertFalse(approvals.raised_for_someone(site.docs[('Leave Application', 'HR-LAP-1')], 'pm@x'))
 
     def test_whoever_made_an_earlier_amended_version_does_not_decide_it_either(self):
         site = Site()

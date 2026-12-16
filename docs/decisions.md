@@ -76,6 +76,164 @@ theirs; the rest was the agent's proposal, accepted with it.
   `amend_doctypes`, `amend_refusal`, `deciding_roles`, `judged_amount`, `NOT_MONEY`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
   `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
   tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
+### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
+
+- **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by
+  name).** The owner's decisions: (1) the second approver for leave allocations: yes, one HR person makes the
+  allocation and another approves it; (2) the three Desk rules: yes to all three (the same mobile or mail is refused on
+  a second Employee; the person gets a mail when their contact details change; a leave approver may not create leave
+  for their own approvees); (3) HR may change a person's mobile and mail: **risk accepted** (a dishonest HR person
+  could redirect a sign-up), because the person is mailed at their old addresses at once; (4) the texts in
+  [hr-writes-texts](guides/hr-writes-texts.md): agreed as written.
+
+- **Decided (the MD's answers on #383, 15 December 2026; accepted by the owner, 16 December 2026):** every HR write for
+  another person stays a signed decision with a reason (Q1); cancelling an approved leave follows Frappe's Cancel
+  permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
+  longer verified at once (the number check compares the number on record), so the person verifies the new number.
+  One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
+  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
+  phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
+  hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
+  deciding; a second person approving large changes is left as an option for the owner. The owner's records
+  (`custom_hr_owners`) are refused for HR writes (Q10, `owner_record`). The HR person who made a leave for someone
+  cannot decide it (Q11, `raised_by_you` in `approval_decide`; `own_document` already covers every other path). Late
+  resends stay 24 hours under the same request ID (Q8, Q12), and a write sent late is marked "made offline at
+  <time>" in its Activity Log line and its answer (`made_offline_at`). Days after payroll stay refused, the pay put
+  right in the next payroll (Q9); a draft slip does not block (Q14). No work from home on a leave HR makes (Q7).
+  Compensatory leave, attendance requests and shift assignments (Q6) come in their own pull request.
+- **On every path, not only the phone (the MD's "no duplication allowed", 15 December 2026):** an Employee
+  `validate` hook (`hr_writes.one_number_one_person`) refuses a mobile another active Employee has (last ten digits),
+  on the Desk, an import or the phone, only when the mobile changes (older records are not blocked on other edits);
+  a Leave Application `validate` and `before_submit` hook (`hr_writes.maker_never_approves`) refuses a move to
+  Approved by the person who made the leave for someone else (`raised_by_you`), on the Desk too (installs,
+  migrations, patches and Administrator excepted; an import is checked). Odoo-style second approval of large
+  allocations (Q5): built after the owner's agent agreed (below).
+- **The owner's agent's review agreed all 14 answers (15 December 2026), with one addition for Q5, decided (owner,
+  16 December 2026: yes):** an admin setting
+  `leave_allocation_second_approver_days` (0, off, by default). Above it, a leave allocation made on the phone stays a
+  draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
+  its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
+  review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
+  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
+  second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
+  Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every
+  kind of leave, whose period overlaps the new allocation's (so 10 + 10 + 10 in separate windows, or Casual 10 + Sick
+  10 + Privilege 10, need the second approver from the point the total is above the setting); the phone decides "wait
+  for a second HR manager" from the same total. The rule is applied everywhere, on the phone and on the Desk alike
+  (the owner's standing rule: the app and the web work the same); the setting 0 turns it off. Every allocation a person
+  submits whose total is above the setting needs the second approver, the Desk's own and a Leave Policy Assignment's
+  included (within the setting they pass); installs, migrations, patches, the scheduler and Administrator are exempt.
+  Any other entry that gives days ("Allocate leaves" by the Desk or the REST route, an update after submit, a Leave
+  Adjustment) and takes the total above the setting is refused for everyone (`not_allowed`): larger amounts go through
+  cancel and amend, so a second HR manager approves them. Only the entries of an allocation's own approved submit and
+  those of a Compensatory Leave Request pass; an entry whose allocation does not exist is refused. On a waiting draft
+  nobody but its owner changes the days, kind, period, employee or carry-forward. Two people at the same moment wait
+  on the employee's row. The maker is matched both ways (`same_human` of the approver against the maker's employee,
+  and of the maker against the approver's). Deployed before migrate, the phone refuses to give days rather than make
+  an unmarked one, and the ledger refuses only entries above the setting (`second_approver_not_ready`); the app shows
+  the waiting list (drafts counted above the setting, `custom_second_approver_pending`, counted again whenever days
+  are given and when one is decided) only to an HR Manager and never the rows they asked for.
+  After the fourth Opus recheck: the total is counted over a fixed window, never the allocation's own dates, so monthly
+  allocations of 30 under a limit of 30 need the second approver from the second month on. While the setting is on,
+  nobody but a draft's owner changes its days, kind, period, employee or carry-forward (setup work exempt). A Leave
+  Policy Assignment is judged as a whole when it is submitted: every policy detail's annual allocation (an
+  earned-leave kind at its full annual amount) plus the counted days; above the setting it is saved by one HR manager
+  and submitted by another ("Save the assignment; another HR manager submits it."). The allocations Frappe HR makes
+  inside that submit then pass, and the scheduler's later earned-leave additions are exempt because their full annual
+  amount was approved at the assignment (the scheduler runs as Administrator, which is setup work). The Leave Control
+  Panel submits assignments (judged the same way) or makes allocations directly (judged by the allocation rule). For
+  the owner: a Compensatory Leave Request stays exempt because its days are capped by the holidays actually worked,
+  and the Administrator account stays exempt (installs, migrations, the scheduler), so it must not be shared with
+  people who do HR work. After the fifth Opus recheck: the total also counts earned leave still to come (each
+  submitted allocation's Earned Leave Schedule rows not attempted yet; without a schedule, an earned-leave kind's
+  policy annual amount minus what it has been given), so an earned-leave assignment of 30 under a limit of 30 leaves no
+  room for 27 more days in April. An
+  allocation that sets a leave policy assignment, a leave policy or earned-leave schedule rows is refused unless it is
+  made inside that assignment's own approved submit (nobody borrows an approved assignment's pass). On a draft Leave
+  Policy Assignment nobody but its owner changes the policy, employee, basis, period, dates or carry-forward. Frappe
+  HR's earned-leave retry on the Desk passes while an approved assignment's allocation stays within its policy's annual
+  amount. The Leave Control Panel's refusal says "Create this assignment by hand and save it; another HR manager
+  submits it." (it is the error Frappe HR logs for that employee). After the sixth Opus recheck: the window is the
+  rolling 12 months ending at the allocation's end; chosen because it cannot be edited and does not count two leave
+  years (it starts at the earlier of the allocation's first day and its last day less a year plus a day; Leave
+  Periods and Fiscal Years play no part). Before any pass, a ledger entry's employee and kind must be its allocation's own as stored (a
+  document method call sends the document from the browser), and the lock is taken on that employee. The
+  earned-leave retry allowance covers only an earned-leave kind of a submitted assignment, up to its schedule rows
+  that failed and are not allocated yet, which are counted as still to come. An assignment's projection adds the
+  unused days Frappe HR would carry forward (its `get_carry_forwarded_leaves`). An amended allocation that came from
+  an assignment, or a top-up of one, is refused with "This allocation came from a leave policy assignment. Cancel the
+  assignment and make a new one." For the owner: allocations linked to an assignment while the setting was 0 keep
+  being trusted as they are (their earned leave and retries follow the rules above from now on). After the seventh
+  Opus recheck: the window is every 12 months that touch the allocation (from the earlier of its first day and its
+  last day less a year plus a day, to the later of its last day and its first day plus a year less a day), so
+  monthly allocations add up in whatever order they are made, and a yearly one starting on its leave year's first
+  day still gets a fresh count. The retry allowance holds only for Frappe HR's "Retry failed allocations" request
+  and only while what was given, the entry and the rows still to come stay within all the schedule rows (the amount
+  approved at the assignment), so a failed row is never given twice. An entry dated outside its allocation's dates
+  is refused like one with another employee. No date, no count: Frappe reports the missing date itself. After the eighth Opus recheck: every row the limit counts is
+  read with a locking read (`LOCK IN SHARE MODE`) after the employee's lock, because at REPEATABLE READ a plain read
+  answers from the request's early snapshot. Tried on the test ERPNext with two connections: the second, after the
+  first committed 20 days, saw 0 with a plain read and was refused "Record has changed since last read" with the
+  locking read (MariaDB's snapshot isolation), so it never counts the old total. "Allocate leaves" without a start
+  date on a future allocation is refused with "Give these days with a start date inside the allocation." After the
+  Opus review's follow-up: the locks are taken in Frappe's own order (the allocation's row, then the Employee); on
+  the Desk a clash at the same moment reads "This employee's leave changed at the same moment. Try again.", while on
+  the phone's own calls it stays the server error the phone resends by itself. Polish after the last review: a rejected
+  allocation draft is kept (Frappe's Discard, `docstatus` 2) with the reason as a Comment HR can read on the allocation (only HR reads allocations) and in
+  the Activity Log, never deleted; a lock wait timeout reads plainly on the Desk too; the recount never runs or rolls
+  back during a migration, a patch or an install. After the Q6 review (Frappe 16 lets an update rewrite `owner`, and
+  no Version records it): a draft allocation's or assignment's `owner` is never changed, also while the setting is 0
+  so the rule cannot be sidestepped before it is turned on (`not_allowed`; setup work and the Administrator exempt), and the maker who may not approve is everyone who had a
+  hand in the draft: its owner, the stored owner and `modified_by`, every user with a Version row on it, and the user
+  on our own "leave given" Activity Log line for one made on the phone. One who only changed it (a Version row or
+  `modified_by`) is told "You changed this draft, so another HR manager approves it." (`raised_by_you` too). A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  first".
+- **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
+  (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);
+  a personal mail another active employee or another user has is refused (`mail_taken`, the no-duplication rule); a
+  changed mobile or personal mail is told to the person at their old addresses, with no new value, name or reason
+  (`hr_writes.tell_contact_changed`); a record made Active again is checked for a taken mobile or mail; the Activity
+  Log says "phone says made offline at"; the app says "made at <time>" and "made offline" only from the server.
+- **The owner's agent's review (16 December 2026), decided (owner, 16 December 2026):** Frappe's read permission on the Employee is checked
+  first (`hr_writes.may_read`, as #391), so a missing, unreadable or empty employee gets one answer, `not_allowed`,
+  before "not found", "own" or "owner" could tell whether someone exists. HR people therefore need no "own Employee
+  only" User Permission (setup checklist in the guide).
+- **Why:** checked against Frappe HR, Odoo, Zoho People, Keka, greytHR, SuccessFactors and Workday: where ours is
+  stricter (the signature, the switch, one number per person, the maker never deciding) it is because the phone can
+  be lost and the mobile is how a person is matched and verified.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/presence.py` (`made_offline_at`), `custom_hr/app_settings.py`
+  (`hr_attendance_on_phone`), `notifications/approvals.py` (`raised_for_someone`), `custom_hr/hooks.py`, register
+  HRMS-9 in `docs/upstream-customizations.md`, `custom_hr/API.md` "HR's work for other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guides
+  [HR acting for someone](guides/hr-writes.md), [texts](guides/hr-writes-texts.md), [phone app](guides/phone-app.md);
+  SOPs [HR acting for someone](sop/hr-acting-for-someone.md), [second approver](sop/hr-allocation-second-approver.md).
+
+### HR does its work for other people on the key phone, each act a signed decision (P282, 14 December 2026)
+
+- **Decided (owner, 16 December 2026; developer's R29 of the developer's web-only gaps):** HR (HR Manager, HR User)
+  asks for leave for an employee (`hr_leave_apply`), withdraws or cancels it (`hr_leave_cancel`), marks an office
+  employee's day (`hr_attendance_mark`), corrects a submitted day by Frappe's cancel and amend
+  (`hr_attendance_correct`), and changes five safe fields of an employee's record: emergency contact and addresses
+  (`hr_employee_contact`, `hr_employee_contact_save`). Each call runs as the HR person, so Frappe HR's permissions and
+  rules decide as on the Desk; never on one's own record.
+- **Why signed:** acting on someone else's record is treated like an approval: the key phone, one fingerprint
+  (`presence.guard('approve')`, P217), a reason in the Activity Log, one request ID. A lighter path for leave and
+  contact details is the owner's question (OWNER-AGENT in `custom_hr/hr_writes.py`).
+- **The field rules stay:** a field worker's attendance comes only from the site's marking and its approvals
+  (`guards.validate_attendance`, owner, 1 December 2026); a rejected field day only through
+  `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
+  (`field_managed`).
+- **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
+  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
+  resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
+- **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
+  bank, pay, salary, roles, user, status; Leave Allocation; work from home on a leave HR makes. No money edits.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/api.py`, `custom_hr/API.md` "HR's work for other people",
+  `tests/test_custom_hr_hr_writes.py`; guides [HR acting for someone](guides/hr-writes.md),
+  [phone app](guides/phone-app.md); SOP [HR acting for someone](sop/hr-acting-for-someone.md).
+
 ### Virus scanning: one shared ClamAV for Drive, mail, chat and documents (P273, 16 December 2026)
 
 - **Decision:** P273 (owner, 15 December 2026: "virus & malware chk on all files landing from email and chat
@@ -10646,6 +10804,37 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
 
+### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
+
+- **Why:** the owner's screenshot of the editor's Open dialog (Drive's ⋮ → Open) at about two thirds of the screen,
+  closed only by its Cancel bar; and one set of keys for sheets and open files on PCs and thin clients.
+- **Decision (owner, "agreed, go"):**
+  1. The Open dialog covers about 75% of the screen (87% of its width and height); Esc closes it like Cancel; Cancel
+     stays.
+  2. Its left pane shows "Files changed recently": the person's last ten changed files, newest first; hidden when
+     there are none (first version of P268). Drive records no opens, and its search has no "changed by", so the list
+     holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
+     file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
+     pick in the dialog does.
+  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+     lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
+     first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
+     first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
+     Alt+PageDown no longer switch sheets: the editor only posts `{source: 'cloud-editor-keys', type: 'file-tab', step}`
+     to the top page, for P277's file tabs. Ctrl+PageUp / Ctrl+PageDown unchanged. The release of Alt after these keys,
+     Alt+; and Alt+↑ / Alt+↓ is kept from the editor, so its key tips do not take the next letter. Done in our "Visible
+     cells" plugin (1.2.0), not in ONLYOFFICE.
+  4. The extra views in a production workbook ("Temporary View 1–4", "View1–5"): checked on the test site whether
+     views still multiply (two test people, several openings each, together and apart, across an editor restart):
+     they do not; one "Private - <name>" per person and sheet, also in the saved file. The live file's extra views are
+     leftovers from before the fixes of 21 and 28 November; removing them needs the owner's word
+     (`sheetview_sanitize.py`).
+- **Alternatives set aside:** patching ONLYOFFICE's key handling (an upgrade would drop it); a record of opens of our
+  own (not asked; "changed" agreed); changing ownCloud Web's code (our overlay script instead, register DRIVE-1).
+- **Where:** `integrations/drive/workspace.js` (last block), `integrations/onlyoffice/plugins/visiblecells/scripts/
+  sheetkeys.js`; tests `tests/test_drive_open_dialog.py`, `tests/onlyoffice_visiblecells.test.js`; guides
+  `docs/guides/office-editor.md`, `docs/guides/visible-cells.md`; register DRIVE-1, OFFICE-9. AI-assisted by Claude Code.
+
 ### Thin client: each start uses only the partitions of the device it started from — P274 (owner, 16 December 2026)
 
 - **Why:** the virtual-PC round of 16 December 2026 (case c3) found a stick started on an erase-installed PC running the
@@ -10695,3 +10884,41 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_install.py`; SOP `docs/sop/thin-client-remove-other-system.md`; guide
   `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
 
+### Thin client: nothing beside the Desk; links to the Desk open in the Desk; Alt+PageUp/PageDown between Web tabs — P276 (owner, 16 December 2026)
+
+- **Why:** the owner's photos of a thin client on the published 20261215 version: the Desk bar shrank to the left half
+  of the screen while the browser was open, and an ordinary browser window (its own tabs and address bar) showing the
+  Desk's Drive was tiled beside the Desk. The support report had no window or link log to say what opened it.
+- **Cause (from the code, checked on the virtual PC; see the pull request):** a Desk application opened a place in a new
+  window. Chromium opens a page's link to a new window from an app window (the Desk runs as one with the Web app) as an
+  ordinary browser window. tcwindow made it full screen; sway ends a full screen as soon as another window gets the
+  keyboard (the Web window shown), and the window fell back to sway's default: tiled beside the Desk, which shrank. The
+  Web browser could not have loaded the Desk (its sites can never be our domains), so the window was the kiosk's own.
+- **Decision (owner's "agreed, go", 16 December 2026):**
+  1. The Desk bar always keeps its full width: the Desk is the only window ever tiled. A kiosk window other than the
+     Desk floats under the Desk bar before it is made full screen and goes back there when its full screen ends; after
+     every window event any window found tiled beside the Desk is placed again (a Web window as the Web app is).
+  2. Any window the Web browser opens stays under the Desk bar in our tab strip, never tiled; a site's second window
+     opened as an ordinary window is moved into one without tabs or an address bar.
+  3. Links to our own ERP open in the Desk: the kiosk's extension loads an address of the Desk (the Desk page or a page
+     of the business system) that opened in an ordinary new window in the Desk's own window through its deep links, and
+     closes that window; the Web browser's policy refuses the Desk's host, and the Web extension hands such an address
+     to the Desk (strip title, thinclient-web-ctl, the kiosk browser).
+  4. Alt+PageUp / Alt+PageDown move to the previous / next tab of the Web browser's strip (the tiles, then the sites,
+     round), as the Web extension's own keys: sway still has no key binding. Replaces "no extra keyboard shortcut"
+     (10 December 2026) for these two keys.
+  5. The support report includes the Web app's window and link log: who opened each window and its host, every window
+     placed again, every address handed to the Desk; never a title, a path or a page's contents.
+- **Alternatives set aside:** a sway rule floating every new window (it would float the Desk too, and sway has no
+  criteria for who a window belongs to); a sway key binding for Alt+PageUp/PageDown (it would take the keys from the
+  Desk, whose editor uses them for its file tabs, P275/P277); opening a Desk address in place without reloading the
+  Desk (needs a change on the Desk page, an ERP release; the Desk reloads to the place for now); keeping the second
+  window as an ordinary window (the photos' look).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwindow.py` (`keep_desk_alone`, `_under_bar`,
+  `refuse_fullscreen`, `label`, `desk_path`, `STRIP_TITLE`), `rootfs/usr/local/sbin/thinclient-web-ctl`
+  (`open_in_desk`), `rootfs/usr/share/thinclient/web-extension/` (`manifest.json` `commands`, `background.js`,
+  `tabs.js`), `rootfs/usr/share/thinclient/consent-extension/background.js` (`deskTarget`, `toDesk`),
+  `rootfs/usr/local/sbin/thinclient-consent-host` (`link_line`), `rootfs/usr/local/lib/thinclient/tcsettings.py`
+  (`web_policy`, `desk_host`, `desk_origin`), `rootfs/usr/local/sbin/thinclient-support-report`; register
+  THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
+  manual step: no SOP. AI-assisted by Claude Code.

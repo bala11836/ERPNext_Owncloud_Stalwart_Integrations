@@ -138,6 +138,13 @@ def _own(doc, user):
     return rules.own_document(user, owners_of(doc))
 
 
+def raised_for_someone(doc, user):
+    """Q11 (owner's answer on #383, 15 December 2026): the HR person who asked for a leave on someone's behalf (who made
+    it, `owner`) never decides it. Its own plain code (`raised_by_you`) before `own_document`, which also covers it."""
+    return (doc.doctype == 'Leave Application' and bool(user) and doc.get('owner') == user
+            and _employee_user(doc.get('employee')) != user)
+
+
 def _actions(doc, user):
     """The workflow's actions this person may take now, in the workflow's order; none on their own document."""
     if _own(doc, user):
@@ -449,6 +456,9 @@ def decide(doctype, name, action, version, state=None):
     late = rules.stale(version, state, rules.stamp(doc.modified), state_now)
     if late:
         _too_late(late, doc)
+    if raised_for_someone(doc, user):
+        _refuse(_('You asked for this leave for them, so someone else decides it.'), 'raised_by_you',
+                frappe.PermissionError)
     if _own(doc, user):
         _refuse(_('You cannot approve your own document.'), 'own_document', frappe.PermissionError)
     if action not in _actions(doc, user):

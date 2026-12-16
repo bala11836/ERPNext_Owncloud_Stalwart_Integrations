@@ -1103,7 +1103,7 @@ def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
 @frappe.whitelist(methods=['GET'])
 def hr_request_outcome(doctype, name):
     """Where a request stands, read as HR: `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
-    `closed`) with the closing `reason`, `docstatus`, `modified`. Refusals: kind_unknown, not_allowed, not_found."""
+    `closed`) with the closing `reason`, `docstatus`, `modified`. Refusals: kind_unknown, not_allowed."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return hr_requests.outcome(doctype, name)
 
@@ -1111,7 +1111,7 @@ def hr_request_outcome(doctype, name):
 @frappe.whitelist(methods=['POST'])
 def hr_request_decide(doctype, name, decision, modified=None, reason=None, request_id=None):
     """Another HR person approves (submits) or rejects (the draft kept, discarded, the reason a Comment) a waiting request. Refusals: kind_unknown,
-    not_allowed, raised_by_you, own_record, owner_record, not_found, not_pending, decision_unknown, changed, duplicate,
+    not_allowed, raised_by_you, own_record, owner_record, not_pending, decision_unknown, changed, duplicate,
     payroll_done, reason_needed, reason_too_long, refused, the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return request_log.once('hr_request_decide', request_id,
@@ -1125,7 +1125,7 @@ def hr_request_cancel(doctype, name, modified=None, reason=None, request_id=None
     """HR withdraws a draft request (kept, discarded; only the one who asked or an HR Manager) or cancels a submitted
     one (Frappe's Cancel permission decides); answers `already` true when it was closed already. Refusals:
     kind_unknown, not_allowed, own_record, owner_record,
-    not_found, changed, payroll_done, reason_needed, reason_too_long, refused, the signature's."""
+    changed, payroll_done, reason_needed, reason_too_long, refused, the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return request_log.once('hr_request_cancel', request_id,
                             lambda: hr_requests.cancel(doctype, name, modified, reason),

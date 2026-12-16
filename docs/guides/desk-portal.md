@@ -204,8 +204,14 @@ There is no full-screen button, no bell and no search box. Each application keep
 | Closing a file with changes still saving | "Saving… the file closes when it's saved." | Wait |
 | Alt+PageUp / Alt+PageDown | Moves between the file tabs | — |
 
+Added by the owner on #405 (16 December 2026, agreed with default 4):
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Opening one more file while the most files allowed are open (4 unless the admin set another number) | The file does not open; the tab row says "Close a file first: up to 4 files can be open at once." (the number is the setting's) | Close a tab, then open the file again |
+
 Screen readers also hear two labels that are not shown: "Open files" (the ▦ tab and the row) and "Close <file name>"
-(the ×).
+(the ×); agreed by the owner on #405 (16 December 2026).
 
 **Workflow:**
 1. The person opens a file in Drive as before. It opens in Drive's page; no tab row.
@@ -237,11 +243,14 @@ Screen readers also hear two labels that are not shown: "Open files" (the ▦ ta
 - The tab row exists only while Drive is the application in front.
 - Sign-out asks every open file's page for unsaved work and signs each one out, as for every application.
 - Drive's notifications reach the Inbox as before: while no page is left for browsing, the first file's page answers.
-- How many files can be open: see "Memory" below.
+- At most `files_open_max` files are open at once (default 4, range 2 to 12). One more, from anywhere (inside a file,
+  the Open dialog, a Desk link, Drive's list), is refused: the file does not open and the row shows the agreed text
+  until a file is closed or another tab is chosen. A file already open is still shown. Counted: every open file,
+  also one asked for by a link that Drive is still opening.
 
-**Memory:** every open file holds a Drive page and an editor. Measured on the test site (see the pull request of P277):
-the numbers and the proposal for a limit are in the P277 pull request; no limit is built until the owner agrees what
-the person sees at the limit.
+**Memory:** every open file holds a Drive page and an editor. Measured on the test site (P277's pull request #405):
+about 0.8 GB for the Desk with one file, and 35 to 80 MB for each further empty file; real workbooks hold more. Hence
+the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
 
 **In the code:**
 - Desk: `www/place_holder.html`, block "P277": the model `fileTabsModel()` (between `P277-MODEL-BEGIN` and `-END`:
@@ -267,11 +276,20 @@ the person sees at the limit.
 | Editor → Desk (to `window.top`; spreadsheets: P275's add-on; other editors: the start page) | `{source:'cloud-editor-keys', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor; the Desk takes it only from a window inside the Drive page that is shown |
 | Drive → Desk | `{source:'cloud-session', type:'file-tab', step}` | the same keys pressed in Drive's own page |
 
-- No settings: nothing here is an operational choice.
+- **Setting** (Single doctype **Desk File Tab Settings**, System Manager, changes kept in the record's versions: who,
+  what, when; rules in `portal/file_tabs.py`, read by `www/place_holder.py` into `#ph-filetab-data`; a save out of
+  range is refused with `file_tabs_setting_out_of_range`, a value that is not a whole number with
+  `file_tabs_setting_not_a_number`; a stored value out of range falls back to the default):
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| Files open at once (at most) (`files_open_max`) | 4 | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
+
 - Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as
   text).
 
-**Setup checklist:** nothing to set up. Deploy the Desk (ERP image), Drive's script (its new file name in
+**Setup checklist:** nothing to set up (`bench migrate` creates **Desk File Tab Settings**; 4 files unless the admin
+changes it). Deploy the Desk (ERP image), Drive's script (its new file name in
 `web-with-picker.json`) and the editor's start page together; any of them alone behaves as before.
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)

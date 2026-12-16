@@ -52,12 +52,12 @@ def tidy(effects):
 class Model(unittest.TestCase):
     """The Desk's model: which page holds which file, what is shown, what Drive is told."""
 
-    def run_model(self, steps):
+    def run_model(self, steps, most=None):
         code = MODEL + r"""
-const m=fileTabsModel(),out=[];const name=r=>r&&r.name||r;
+const m=fileTabsModel(MOST),out=[];const name=r=>r&&r.name||r;
 const pages={browser:{name:'browser'},p1:{name:'p1'},p2:{name:'p2'},p3:{name:'p3'}};
 const clean=fx=>fx.map(x=>{const o=Object.assign({},x);if(o.ref)o.ref=name(o.ref);if(o.file){o.file=o.file.name;}return o;});
-const state=()=>({view:m.view,files:m.list().map(f=>[f.name,f.ref&&f.ref.name||null,f.saving,f.closing]),holds:m.holds(),closing:m.closing()});
+const state=()=>({view:m.view,files:m.list().map(f=>[f.name,f.ref&&f.ref.name||null,f.saving,f.closing]),holds:m.holds(),closing:m.closing(),full:m.full()});
 for(const [what,...args] of STEPS){let fx;
  if(what==='ask')fx=m.ask(pages[args[0]],args[1],args[2],args[3]===true);
  else if(what==='report')fx=m.report(pages[args[0]],args[1],args[2],args[3]);
@@ -65,7 +65,7 @@ for(const [what,...args] of STEPS){let fx;
  else fx=m[what](...args);
  if(fx)for(const x of fx)if(x.do==='create')x.file.ref=pages['p'+(m.all().length)]||x.file.ref;
  out.push({fx:fx&&clean(fx),state:state()});}
-console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps))
+console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace('MOST', json.dumps(most))
         return node(code)
 
     def test_file_names_and_keys_come_from_the_editor_address(self):
@@ -169,7 +169,7 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps))
             ['report', 'browser', False, False, {'open': False, 'path': '', 'at': '/files/spaces/personal/admin'}],
         ])
         self.assertEqual(out[1]['fx'], [{'do': 'demote', 'ref': 'browser'}, {'do': 'show'}])
-        self.assertEqual(out[1]['state'], {'view': 'browser', 'files': [], 'holds': False, 'closing': False})
+        self.assertEqual(out[1]['state'], {'view': 'browser', 'files': [], 'holds': False, 'closing': False, 'full': False})
         # with a browsing page already there: the file's page goes and the browsing page goes to that place
         out = self.run_model([
             ['report', 'browser', True, False, {'open': True, 'path': A}],
@@ -248,6 +248,50 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps))
         self.assertEqual(out[2]['fx'], [{'do': 'remove', 'ref': 'p2'}, {'do': 'browse', 'path': '/files/spaces/personal/admin'},
                                         {'do': 'show'}])
         self.assertEqual(out[2]['state']['view'], 'browser')
+
+    def test_at_most_four_files_by_default_one_more_is_refused(self):
+        D = '/external-onlyoffice/personal/admin/d.docx?fileId=d4'
+        E = '/external-onlyoffice/personal/admin/e.xlsx?fileId=e5'
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['ask', 'p2', False, C],
+            ['ask', 'p3', False, D],
+            ['ask', 'p3', False, E],                    # a fifth from inside a file: not opened, told elsewhere
+            ['ask', 'p3', False, '/f/e5', True],        # a fifth from the Open dialog: not opened
+            ['open', E],                                # a fifth from a Desk link: not opened
+            ['ask', 'p3', False, B],                    # a file already open: still shown (not a new one)
+            ['close', 'id:a$b!2'],                      # a tab closed: room again, the notice goes
+            ['ask', 'p3', False, E],
+        ])
+        self.assertEqual(len(out[3]['state']['files']), 4)
+        self.assertFalse(out[3]['state']['full'])
+        self.assertEqual(out[4]['fx'], [{'do': 'elsewhere', 'ref': 'p3', 'path': E}, {'do': 'show'}])
+        self.assertEqual(len(out[4]['state']['files']), 4)
+        self.assertTrue(out[4]['state']['full'])
+        self.assertEqual(out[5]['fx'], [{'do': 'show'}])
+        self.assertEqual(out[6]['fx'], [{'do': 'show'}])
+        self.assertTrue(out[6]['state']['full'])
+        self.assertEqual(out[7]['state']['view'], 'id:a$b!2')
+        self.assertFalse(out[8]['state']['full'])
+        self.assertEqual(out[9]['fx'][1]['do'], 'create')
+        self.assertEqual(len(out[9]['state']['files']), 4)
+
+    def test_the_browsing_page_cannot_open_one_more_either(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['ask', 'p3', True, C],                     # a browsing page asking with two files open and a limit of 2
+            ['step', 1],                                # another tab chosen: the notice goes
+        ], most=2)
+        self.assertEqual(out[2]['fx'], [{'do': 'elsewhere', 'ref': 'p3', 'path': C}, {'do': 'show'}])
+        self.assertTrue(out[2]['state']['full'])
+        self.assertFalse(out[3]['state']['full'])
+
+    def test_the_limit_is_the_setting_within_its_range(self):
+        out = node(MODEL + "console.log(JSON.stringify([fileTabsModel(4).max,fileTabsModel(2).max,fileTabsModel(12).max,"
+                   "fileTabsModel(1).max,fileTabsModel(13).max,fileTabsModel('6').max,fileTabsModel(undefined).max]));")
+        self.assertEqual(out, [4, 2, 12, 4, 4, 4, 4])
 
     def test_a_desk_link_to_a_place_shows_the_browsing_page(self):
         out = self.run_model([
@@ -357,6 +401,13 @@ const out={};
 
 
 class DeskGlue(unittest.TestCase):
+    def test_the_owner_agreed_text_at_the_limit_with_the_number_from_the_setting(self):
+        self.assertIn("const note=el('span','ph-ftab-note',model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'');", GLUE)
+        self.assertIn("const model=fileTabsModel(F.files_open_max)", GLUE)
+        self.assertIn('<script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script>', PAGE)
+        code = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
+        self.assertIn('context.file_tabs = file_tabs.settings()', code)
+
     def test_the_agreed_texts_and_nothing_else_shown(self):
         self.assertIn("NOTE='Saving… the file closes when it\\'s saved.'", GLUE)
         self.assertIn("el('button','','▦')", GLUE)          # ▦
@@ -432,3 +483,66 @@ class DeskGlue(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def load_file_tabs(singles=None, broken=False):
+    import importlib.util, sys, types
+    from unittest import mock
+    frappe = types.ModuleType('frappe')
+    def singles_dict(doctype):
+        if broken:
+            raise RuntimeError('no such table')
+        return dict(singles or {})
+    frappe.db = types.SimpleNamespace(get_singles_dict=singles_dict)
+    spec = importlib.util.spec_from_file_location('file_tabs_p277', ROOT / 'erpnext_drive_integrations/portal/file_tabs.py')
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(sys.modules, {'frappe': frappe}):
+        spec.loader.exec_module(module)
+    return module
+
+
+class Setting(unittest.TestCase):
+    """Files open at once: default 4, range 2 to 12, checked on save, out of range falls back, changes logged."""
+
+    def test_default_and_range(self):
+        tabs = load_file_tabs()
+        self.assertEqual({k: v[:3] for k, v in tabs.SETTINGS.items()}, {'files_open_max': (4, 2, 12)})
+        self.assertEqual(tabs.settings(), {'files_open_max': 4})
+        self.assertEqual(load_file_tabs(broken=True).settings(), {'files_open_max': 4})
+
+    def test_a_save_out_of_range_or_not_a_number_is_refused_with_its_code(self):
+        tabs = load_file_tabs()
+        tabs.check({'files_open_max': 2})
+        tabs.check({'files_open_max': '12'})
+        tabs.check({'files_open_max': None})
+        for value, code in ((1, 'file_tabs_setting_out_of_range'), (13, 'file_tabs_setting_out_of_range'),
+                            ('many', 'file_tabs_setting_not_a_number'), (2.5, 'file_tabs_setting_not_a_number'),
+                            (True, 'file_tabs_setting_not_a_number')):
+            with self.assertRaises(tabs.SettingError) as caught:
+                tabs.check({'files_open_max': value})
+            self.assertEqual(caught.exception.code, code, value)
+
+    def test_a_stored_value_out_of_range_falls_back_to_the_default(self):
+        self.assertEqual(load_file_tabs({'files_open_max': 6}).settings(), {'files_open_max': 6})
+        self.assertEqual(load_file_tabs({'files_open_max': 40}).settings(), {'files_open_max': 4})
+        self.assertEqual(load_file_tabs({'files_open_max': 'x'}).settings(), {'files_open_max': 4})
+
+    def test_the_settings_screen_checks_on_save_and_logs_changes(self):
+        folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/desk_file_tab_settings'
+        doc = json.loads((folder / 'desk_file_tab_settings.json').read_text(encoding='utf-8'))
+        self.assertEqual(doc['name'], 'Desk File Tab Settings')
+        self.assertEqual(doc['issingle'], 1)
+        self.assertEqual(doc['track_changes'], 1)
+        self.assertEqual([p['role'] for p in doc['permissions']], ['System Manager'])
+        field = [f for f in doc['fields'] if f['fieldname'] == 'files_open_max'][0]
+        self.assertEqual((field['fieldtype'], field['default']), ('Int', '4'))
+        self.assertIn('2 to 12', field['description'])
+        code = (folder / 'desk_file_tab_settings.py').read_text(encoding='utf-8')
+        self.assertIn('file_tabs.check({key: self.get(key) for key in file_tabs.SETTINGS})', code)
+
+    def test_the_setting_and_its_refusal_codes_are_in_the_readme_and_the_guide(self):
+        for path in ('erpnext_drive_integrations/portal/README.md', 'docs/guides/desk-portal.md'):
+            text = (ROOT / path).read_text(encoding='utf-8')
+            for word in ('files_open_max', 'Desk File Tab Settings', 'file_tabs_setting_out_of_range',
+                         'file_tabs_setting_not_a_number'):
+                self.assertIn(word, text, path)

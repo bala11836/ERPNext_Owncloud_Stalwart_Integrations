@@ -10594,10 +10594,16 @@ check themselves in keep their existing workflows.
 - **Alternatives set aside:** one Drive page with the editors moved between pages (an iframe moved in the page
   reloads); reopening the earlier file when its tab is chosen (loses the editor's place, undo and unsaved work);
   opening each file in a new page from the start (slower first open: the browsing page would load Drive again).
-- **Not decided here:** a limit on how many files can be open (memory); its screen text goes to the owner first (the
-  numbers measured on the test site are in the pull request).
+- **Limit (owner on #405, 16 December 2026: agreed, default 4):** at most `files_open_max` files open at once, an
+  admin setting (Desk File Tab Settings, default 4, range 2 to 12, checked on save, changes logged). One more is
+  refused: the file does not open and the tab row says "Close a file first: up to 4 files can be open at once." (the
+  number is the setting's). Why: every open file keeps its own Drive page and editor in memory, and 4 GB thin clients
+  are the tight case (measured: about 0.8 GB with one file, 35 to 80 MB for each further empty file).
+- **Screen-reader labels** (not shown on the screen): "Open files" and "Close <file name>", agreed by the owner on
+  #405 (16 December 2026).
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
-  (block "P277"), `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
+  (block "P277"), `portal/file_tabs.py`, doctype `desk_file_tab_settings`, `www/place_holder.py`,
+  `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
   (`onDocumentStateChange`); tests `tests/test_desk_file_tabs.py`; register DRIVE-1 and OFFICE-1; guide
   `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
 

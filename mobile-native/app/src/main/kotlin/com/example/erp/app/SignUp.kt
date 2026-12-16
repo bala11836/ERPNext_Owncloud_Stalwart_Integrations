@@ -819,15 +819,39 @@ class SignupDesk internal constructor(
         keys.make(next.request, next.userName) { outcome ->
             when (outcome) {
                 is KeyOutcome.Done -> {
+                    KeyFlow.note("make-key: done")
                     store.making(next.userName, outcome.value.credentialId)
                     keyChanged++
+                    KeyFlow.note("send-key")
                     run(keys) { it.sendKey(outcome.value) }
                 }
-                KeyOutcome.Cancelled, KeyOutcome.Gone, KeyOutcome.NotNamed -> trouble = NOT_MADE
+                // b121: one fixed-word line per outcome, so the next try shows whether the key was made at all.
+                KeyOutcome.Cancelled -> {
+                    KeyFlow.note("make-key: cancelled")
+                    trouble = NOT_MADE
+                }
+                KeyOutcome.Gone -> {
+                    KeyFlow.note("make-key: gone")
+                    trouble = NOT_MADE
+                }
+                KeyOutcome.NotNamed -> {
+                    KeyFlow.note("make-key: not-named")
+                    trouble = NOT_MADE
+                }
                 // Nothing on this phone can change these: the enrolment ends and the person asks the admin.
-                KeyOutcome.AlreadyRegistered -> endEnrolment(ALREADY)
-                KeyOutcome.NotSupported -> endEnrolment(NOT_SUPPORTED)
-                is KeyOutcome.Trouble -> trouble = outcome.sentence
+                KeyOutcome.AlreadyRegistered -> {
+                    KeyFlow.note("make-key: already")
+                    endEnrolment(ALREADY)
+                }
+                KeyOutcome.NotSupported -> {
+                    KeyFlow.note("make-key: not-supported")
+                    endEnrolment(NOT_SUPPORTED)
+                }
+                is KeyOutcome.Trouble -> {
+                    // AppKey.NOT_KEPT is the one trouble with its own word (the phone could not keep the key's record).
+                    if (outcome.sentence == AppKey.NOT_KEPT) KeyFlow.note("make-key: not-kept") else KeyFlow.note("make-key: trouble")
+                    trouble = outcome.sentence
+                }
             }
         }
     }

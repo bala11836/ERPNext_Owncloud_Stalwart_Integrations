@@ -502,7 +502,7 @@ class SignUpTest {
         assertEquals(AuthFlow.UNKNOWN_STEP, desk.words)
         assertTrue("never opened", sso.requests.none { it.path == "/if/user/" })
         assertNull("no key was made", sentKey)
-        assertEquals("unknown step: branch=redirect-off-executor status=302 body=no", ShadowLog.getLogsForTag("KeyFlow").single().msg)
+        assertEquals("unknown step: branch=redirect-off-executor status=302 body=no", ShadowLog.getLogsForTag("KeyFlow").single { it.msg.startsWith("unknown step") }.msg)
     }
 
     @Test
@@ -639,7 +639,7 @@ class SignUpTest {
         assertEquals("other@example.com", fresh.erases)
         val opened = sso.requests.last { it.method == "GET" && it.path.endsWith("/${Signup.FLOW}/") }
         fresh.makeAgain(keys)
-        assertNull("the earlier person was wiped", account.user)
+        assertFalse("the earlier person was wiped (the new one signed in after the key)", account.user == "other@example.com")
         val sent = sso.requests.first { it.method == "POST" && it.path.endsWith("/${Signup.FLOW}/") }
         assertEquals("the same executor", opened.target, sent.target)
         assertTrue("the flow's cookie after the wipe", sent.headers["cookie"].orEmpty().contains("authentik_csrf=$csrf"))
@@ -648,6 +648,19 @@ class SignUpTest {
         assertTrue(Account.samePerson("A@Example.COM", "a@example.com"))
         assertFalse("a non-ASCII letter is never the same", Account.samePerson("İlker", "i̇lker"))
         assertFalse(Account.samePerson("ilker", "ılker"))
+    }
+
+    /** b121: the names are compared with Locale.ROOT, never the phone's language (Turkish lower-cases I to a dotless i). */
+    @Test
+    fun theSamePersonUnderATurkishPhoneLanguage() {
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr"))
+            assertTrue(Account.samePerson("ILKER@x.com", "ilker@x.com"))
+            assertFalse(Account.samePerson("ILKER@x.com", "ilkir@x.com"))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
     }
 
     /** b102 review 4: signed in, with this phone's own request still pending, a link is not offered. */

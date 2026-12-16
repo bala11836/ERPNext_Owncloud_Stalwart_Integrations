@@ -212,7 +212,7 @@ def _line_values(doc):
         columns = [field for field in frappe.get_meta(table_field.get('options')).fields
                    if field.get('fieldtype') == 'Currency' and field.get('fieldname') in rules.VALUE_COLUMNS]
         rows = doc.get(name) or ()
-        if columns and rows and not _may_read_field(doc, name):
+        if columns and not _may_read_field(doc, name):   # whether or not it has lines: that is not told either
             yield rules.UNREAD
             continue
         for column in columns:
@@ -461,7 +461,8 @@ def decide(doctype, name, action, version, state=None):
             # Also for an older app or another client of our approval calls: money is never approved here without its
             # amount and currency. Frappe's own apply_workflow and bulk approval on the Desk stay outside this guard.
             if amount is None and _read_amount(doc)[0] is not None:   # a 0 on lines that carry value
-                _refuse(_('The amount reads 0 while its lines carry value, so it cannot be approved here.'),
+                _refuse(_('The amount reads 0 while its lines carry value or cannot be read by you, so it '
+                          'cannot be approved here.'),
                         'amount_missing', frappe.PermissionError)
             _refuse(_("This document's amount cannot be read by you, so this step cannot be taken here."),
                     'amount_missing', frappe.PermissionError)
@@ -581,6 +582,9 @@ def document(doctype, name):
     (`truncated`), a table at `rules.DOCUMENT_ROWS` lines or when the answer would pass `rules.DOCUMENT_BYTES` (`more`)."""
     user = _me()
     doc = _open(doctype, name, user)
+    # Before the blanking below (it empties a table the person may not read), so the amount is judged as `approval`
+    # and `approval_decide` judge it.
+    amount, currency, money = _amount(doc)
     doc.apply_fieldlevel_read_permissions()
     fields, table_fields = [], []
     for field in doc.meta.fields:
@@ -625,7 +629,6 @@ def document(doctype, name):
             table['currencies'].append(currencies)
             table['truncated'] += cuts
         tables.append(table)
-    amount, currency, money = _amount(doc)
     if money and amount is None:
         # As `approval`: no amount, so no header total reading 0 either (the page never shows "0.00" for it).
         fields = [item for item in fields if not (item['type'] == 'Currency' and rules.is_zero(item['value']))]

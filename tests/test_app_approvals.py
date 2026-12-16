@@ -1540,7 +1540,7 @@ class MoneyDocuments(unittest.TestCase):
                                                                                Row(amount='62.5')])
             view = api.approval('Purchase Order', 'PO-1')
             self.assertEqual((view['amount'], view['money']), (None, True), 'not "0.00" on a valuable document')
-            with self.assertRaisesRegex(fake.PermissionError, 'reads 0 while its lines carry value'):
+            with self.assertRaisesRegex(fake.PermissionError, 'reads 0 while its lines carry value or cannot be read'):
                 decide()
             self.assertEqual((code(), site.applied), ('amount_missing', []))
             fake.local.response = {}
@@ -1800,6 +1800,22 @@ class TheWholeDocument(unittest.TestCase):
         page = api.approval_document('Purchase Order', 'PO-1')
         self.assertEqual((page['amount'], [f['value'] for f in page['fields'] if f['field'] == 'grand_total']),
                          ('0.00', ['0.00']), 'a real 0 is shown as 0')
+
+    def test_a_table_the_person_may_not_read_never_gives_a_zero_on_the_page(self):
+        columns = ITEM_FIELDS + [Row(fieldname='amount', label='Amount', fieldtype='Currency', options='currency')]
+        fake.get_meta = lambda doctype: types.SimpleNamespace(fields=columns)
+        doc = self.site.docs[('Purchase Order', 'PO-1')]
+        doc.update(grand_total=0, base_grand_total=0)
+        Doc.hidden = {'items'}
+        for lines in ([Doc(item_code='CEM', amount='1500')], []):   # with lines or without: the same answer
+            doc['items'] = lines
+            view, page = api.approval('Purchase Order', 'PO-1'), api.approval_document('Purchase Order', 'PO-1')
+            self.assertEqual((view['amount'], page['amount'], page['money']), (None, None, True), len(lines))
+            self.assertEqual([f['field'] for f in page['fields'] if f['type'] == 'Currency'], [], 'no "0.00" total')
+            with self.assertRaisesRegex(fake.PermissionError, 'cannot be read by you'):
+                decide(request_id=f'{RID}-{len(lines)}')
+            self.assertEqual(code(), 'amount_missing')
+        Doc.hidden = set()
 
     def test_header_lines_and_attachments_with_exact_numbers(self):
         answer = api.approval_document('Purchase Order', 'PO-1')

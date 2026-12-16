@@ -219,7 +219,7 @@ class AppKey internal constructor(
 
     /** One fingerprint makes the key and signs its attestation. The route calls [confirmed] once the server took it. */
     fun makeCredential(activity: FragmentActivity, request: CreateRequest, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) =
-        makeCredential(request, asker(activity), title, done)
+        makeCredential(request, asker(activity), title, asker(activity, MAKE_AGAIN_WHAT), done)
 
     /**
      * One fingerprint signs one sign-in. [route]: the app's own sign-in on this phone ([Route.OWN], an odd counter), or
@@ -386,11 +386,13 @@ class AppKey internal constructor(
         if (kept) Count.Next(next) else Count.NotKept
     }
 
-    private fun asker(activity: FragmentActivity): AskFingerprint = { title, signature, done, onMatch ->
-        PhoneLock(app).sign(activity, title, signature, done, onMatch)
+    /** [what]: the question's second line (PK36's remake says why it asks again). */
+    private fun asker(activity: FragmentActivity, what: String? = null): AskFingerprint = { title, signature, done, onMatch ->
+        PhoneLock(app).sign(activity, title, signature, done, onMatch, what)
     }
 
-    internal fun makeCredential(request: CreateRequest, ask: AskFingerprint, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) {
+    /** [remake]: how PK36's one remake asks (the phone's: with [MAKE_AGAIN_WHAT] as its second line). */
+    internal fun makeCredential(request: CreateRequest, ask: AskFingerprint, title: String = MAKE, remake: AskFingerprint = ask, done: (KeyOutcome<Created>) -> Unit) {
         // PK25 again, here: only this build's sign-in host, before any chip call or fingerprint question.
         val scope = scope()
         if (scope == null || request.rpId != scope.rpId || !request.aaguid.contentEquals(scope.aaguid)) return done(KeyOutcome.Trouble(WRONG_SERVICE))
@@ -405,16 +407,17 @@ class AppKey internal constructor(
         val excludedHere = stored().filter { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }
         val ownReKey = request.enrolment && excludedHere.all { it.userHandle.contentEquals(request.userHandle) }
         if (excludedHere.isNotEmpty() && !ownReKey) return done(KeyOutcome.AlreadyRegistered)
-        makeChecked(request, ask, title, again = true, done)
+        makeChecked(request, ask, title, remake, done)
     }
 
     /**
      * PK36 (b122): one key made and its attestation checked by the app itself before anything is kept or sent
      * ([AttestationCheck], the server's signature and leaf-key checks). A signature in loose DER whose r and s verify is
-     * re-encoded (lossless). One that does not verify: the key is deleted and, while [again], a new key is made once
-     * (a new name, one more fingerprint question, [MAKE_AGAIN]); a second failure stops with [SELF_CHECK], nothing kept.
+     * re-encoded (lossless). One that does not verify: the key is deleted and, while [again] is set, a new key is made
+     * once through it (a new name, one more fingerprint question, [MAKE_AGAIN]); a second failure stops with
+     * [SELF_CHECK], nothing kept.
      */
-    private fun makeChecked(request: CreateRequest, ask: AskFingerprint, title: String, again: Boolean, done: (KeyOutcome<Created>) -> Unit) {
+    private fun makeChecked(request: CreateRequest, ask: AskFingerprint, title: String, again: AskFingerprint?, done: (KeyOutcome<Created>) -> Unit) {
         val hash = request.clientData.hash
         val credentialId = ByteArray(ID_BYTES).also { SecureRandom().nextBytes(it) }
         val alias = PREFIX + WebAuthn.b64url(credentialId)
@@ -437,10 +440,10 @@ class AppKey internal constructor(
             } else {
                 deleteKey(alias)
                 when {
-                    failedCheck && again -> {
+                    failedCheck && again != null -> {
                         Log.w(TAG, "key self-check: failed, remade once")
-                        // After the first question has closed: a new question is never opened from inside the old one's answer.
-                        android.os.Handler(android.os.Looper.getMainLooper()).post { makeChecked(request, ask, MAKE_AGAIN, again = false, done) }
+                        // PhoneLock opens the new question one main-loop pass later, never inside this answer.
+                        makeChecked(request, again, MAKE_AGAIN, null, done)
                     }
                     failedCheck -> {
                         Log.w(TAG, "key self-check: failed again, nothing sent")
@@ -658,7 +661,8 @@ class AppKey internal constructor(
         const val MAKE = "Make your sign-in key"
 
         /** PK36: the one remake's question, when the first key failed the app's own check. */
-        const val MAKE_AGAIN = "The first key did not come out right. Touch the sensor once more to make a new one."
+        const val MAKE_AGAIN = "Make your key again"
+        const val MAKE_AGAIN_WHAT = "The first key did not come out right. Touch the sensor once more to make a new one."
         const val SELF_CHECK = "This phone made a sign-in key that did not pass its own check, twice, so nothing was sent. Tap Make my key to try again. If it happens again, ask your admin."
         const val SIGN = "Sign in with your fingerprint"
         const val SIGN_ON_COMPUTER = "Sign in on the computer"

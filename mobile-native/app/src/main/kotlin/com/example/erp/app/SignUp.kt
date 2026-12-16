@@ -162,6 +162,8 @@ class SignupDesk internal constructor(
     private val today: () -> LocalDate = LocalDate::now,
     /** b102: a test build also takes an administrator's first-enrolment invitation ([testInvitation]); a real build never. */
     private val invitations: Boolean = TestParts.invitations,
+    /** b122: the steady clock (ms) that tells a double tap from a tap after a key's question went away unanswered. */
+    private val clock: () -> Long = android.os.SystemClock::elapsedRealtime,
 ) {
     private val app = context.applicationContext
     private val store = SignupStore(app)
@@ -279,10 +281,13 @@ class SignupDesk internal constructor(
     private var flow: KeyFlow? = null
 
     /**
-     * b122: a key's fingerprint question is open ([make]). ponytail: cleared by its answer, or a new start, an ended
-     * enrolment or a lost key; a question that never answers holds it until then.
+     * b122: a key's fingerprint question is open ([make]): cleared by its answer, a new start, an ended enrolment or a
+     * lost key. A question can go away without any answer (the phone showed "Client activity was null"), so a tap more
+     * than [DOUBLE_TAP_MS] after it opened drops it and starts over ([attempt]: its late answer, if any, is ignored).
      */
     private var making = false
+    private var madeAt = 0L
+    private var attempt = 0
     private var step: KeyFlow.Step? = null
     private var approvedPolls = 0
     private var polling = false
@@ -610,6 +615,7 @@ class SignupDesk internal constructor(
     private fun start(given: Invitation, keys: KeyAsk) {
         invitation = given
         making = false
+        attempt++ // a question still open answers into nothing
         // A new start: a key of an earlier attempt that never finished is deleted here (the owner, b1b67a5).
         dropUnsent(keys)
         flow = KeyFlow(http!!, scope!!, bases!!.first, bases.second, account.config.returnAddress)
@@ -739,6 +745,7 @@ class SignupDesk internal constructor(
         invitation = null
         enrolling = false
         making = false
+        attempt++ // a question still open answers into nothing
         enrolName = null
         erases = null
         busy = null
@@ -828,12 +835,21 @@ class SignupDesk internal constructor(
     private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {
         // b122: one key at a time. A tap while its fingerprint question is open makes no second key (a second question
         // would take over the first one's answer).
-        if (making) return KeyFlow.note("make-key: already asking")
+        if (making && clock() - madeAt < DOUBLE_TAP_MS) return KeyFlow.note("make-key: second tap ignored")
+        if (making) KeyFlow.note("make-key: unanswered question dropped")
         making = true
+        madeAt = clock()
+        val mine = ++attempt
         trouble = null
         // FL18: a new registration in the same session (the first key's answer was lost): the unsent key goes first.
         dropUnsent(keys)
         keys.make(next.request, next.userName) { outcome ->
+            if (mine != attempt) {
+                // A dropped question answered after all: its key (if one was made) goes, nothing is sent.
+                KeyFlow.note("make-key: stale result ignored")
+                if (outcome is KeyOutcome.Done) keys.discard(outcome.value.credentialId)
+                return@make
+            }
             making = false
             when (outcome) {
                 is KeyOutcome.Done -> {
@@ -877,6 +893,7 @@ class SignupDesk internal constructor(
     private fun endEnrolment(why: String) {
         enrolling = false
         making = false
+        attempt++ // a question still open answers into nothing
         invitation = null
         flow = null
         step = null
@@ -983,6 +1000,9 @@ class SignupDesk internal constructor(
         const val ALREADY_HOLDS = "This phone already holds your sign-in key."
         const val NOT_GIVEN_UP = "The old key could not be removed from this phone. Try again; if it stays, ask your admin."
         const val NOT_MADE = "No key was made. Tap Make my key and touch the sensor."
+
+        /** b122: taps closer than this to a key's question opening are one tap. */
+        const val DOUBLE_TAP_MS = 1500L
         const val ALREADY = "The login service already holds a key from this phone for this account. Ask your admin to approve your request again."
         const val ALREADY_MAKING = "A key is being made already, so that link was not used."
         const val CHECKING = "Checking whether your key was taken…"

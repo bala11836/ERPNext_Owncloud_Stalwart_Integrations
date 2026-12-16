@@ -294,56 +294,70 @@ class PhoneLock(context: Context) {
             }
         }
 
-        lateinit var prompt: BiometricPrompt
-        prompt = BiometricPrompt(
-            activity,
-            ContextCompat.getMainExecutor(activity),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    finish(answer(crypto, result.cryptoObject, onMatch))
-                }
-
-                override fun onAuthenticationFailed() {
-                    if (!countMisses || finished) return
-                    missedHere = true
-                    if (countMiss()) {
-                        finish(LockResult.Erased)
-                        prompt.cancelAuthentication()
+        var shown: BiometricPrompt? = null
+        fun open() {
+            lateinit var prompt: BiometricPrompt
+            prompt = BiometricPrompt(
+                activity,
+                ContextCompat.getMainExecutor(activity),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        finish(answer(crypto, result.cryptoObject, onMatch))
                     }
-                }
 
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    // Older Android versions report the miss that makes the phone lock its sensor only as a
-                    // lockout, never as a miss. After a miss in this same question it is counted as one.
-                    val lockout = errorCode == BiometricPrompt.ERROR_LOCKOUT || errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT
-                    if (lockout && countMisses && missedHere && !finished && countMiss()) {
-                        finish(LockResult.Erased)
-                        return
+                    override fun onAuthenticationFailed() {
+                        if (!countMisses || finished) return
+                        missedHere = true
+                        if (countMiss()) {
+                            finish(LockResult.Erased)
+                            prompt.cancelAuthentication()
+                        }
                     }
-                    finish(
-                        when (errorCode) {
-                            BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED ->
-                                LockResult.Cancelled
-                            BiometricPrompt.ERROR_LOCKOUT ->
-                                LockResult.Trouble("Too many tries on this phone. Wait half a minute, then try again.")
-                            BiometricPrompt.ERROR_LOCKOUT_PERMANENT ->
-                                LockResult.Trouble("The phone has locked its fingerprint sensor. Unlock the phone once with its PIN or pattern, then try again.")
-                            BiometricPrompt.ERROR_NO_BIOMETRICS ->
-                                LockResult.Trouble("No fingerprint is saved on this phone. Add yours in the phone's Settings.")
-                            else -> LockResult.Trouble("The fingerprint sensor did not answer (code $errorCode). Try again.")
-                        },
-                    )
-                }
-            },
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .apply { if (what != null) setDescription(what) }
-            .setNegativeButtonText("Cancel")
-            .setAllowedAuthenticators(BIOMETRIC_STRONG)
-            .build()
-        prompt.authenticate(info, crypto)
-        return { if (!finished) prompt.cancelAuthentication() } // the prompt then reports ERROR_CANCELED: Cancelled
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        // Older Android versions report the miss that makes the phone lock its sensor only as a
+                        // lockout, never as a miss. After a miss in this same question it is counted as one.
+                        val lockout = errorCode == BiometricPrompt.ERROR_LOCKOUT || errorCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT
+                        if (lockout && countMisses && missedHere && !finished && countMiss()) {
+                            finish(LockResult.Erased)
+                            return
+                        }
+                        finish(
+                            when (errorCode) {
+                                BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED ->
+                                    LockResult.Cancelled
+                                BiometricPrompt.ERROR_LOCKOUT ->
+                                    LockResult.Trouble("Too many tries on this phone. Wait half a minute, then try again.")
+                                BiometricPrompt.ERROR_LOCKOUT_PERMANENT ->
+                                    LockResult.Trouble("The phone has locked its fingerprint sensor. Unlock the phone once with its PIN or pattern, then try again.")
+                                BiometricPrompt.ERROR_NO_BIOMETRICS ->
+                                    LockResult.Trouble("No fingerprint is saved on this phone. Add yours in the phone's Settings.")
+                                else -> LockResult.Trouble("The fingerprint sensor did not answer (code $errorCode). Try again.")
+                            },
+                        )
+                    }
+                },
+            )
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .apply { if (what != null) setDescription(what) }
+                .setNegativeButtonText("Cancel")
+                .setAllowedAuthenticators(BIOMETRIC_STRONG)
+                .build()
+            prompt.authenticate(info, crypto)
+            shown = prompt
+        }
+        // b122: opened one main-loop pass later, never from inside an earlier question's answer: androidx sends that answer
+        // and then removes its prompt, so a prompt opened at once reused the one being removed ("Client activity was
+        // null") and its answer reached nobody. Closed before it opened: Cancelled, and it never opens.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            when {
+                finished -> Unit
+                activity.isFinishing || activity.isDestroyed -> finish(LockResult.Cancelled) // the screen went: an answer, never silence
+                else -> open()
+            }
+        }
+        return { if (!finished) shown?.cancelAuthentication() ?: finish(LockResult.Cancelled) } // a prompt reports ERROR_CANCELED: Cancelled
     }
 
     companion object {
@@ -358,7 +372,7 @@ class PhoneLock(context: Context) {
          */
         internal fun answer(asked: BiometricPrompt.CryptoObject, got: BiometricPrompt.CryptoObject?, onMatch: (BiometricPrompt.CryptoObject) -> LockResult): LockResult {
             if (got == null || got.signature !== asked.signature || got.cipher !== asked.cipher) {
-                android.util.Log.w("PhoneLock", "a fingerprint answer of an earlier question: ignored")
+                android.util.Log.w("PhoneLock", "other crypto object: stale result ignored")
                 return LockResult.Trouble(EARLIER)
             }
             return runCatching { onMatch(got) }.getOrElse { LockResult.Trouble("The phone's secure chip did not answer. Try again.") }

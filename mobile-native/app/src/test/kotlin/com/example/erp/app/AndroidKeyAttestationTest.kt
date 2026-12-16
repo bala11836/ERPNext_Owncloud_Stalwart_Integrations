@@ -171,6 +171,7 @@ class AndroidKeyAttestationTest {
         run.desk.makeAgain(run.keys)
         assertEquals("a second tap while the question is open: no second key, no second question", 1, run.chip.keys.size)
         assertEquals(1, host.prompts.size)
+        assertTrue(ShadowLog.getLogsForTag("KeyFlow").any { it.msg == "make-key: second tap ignored" })
         host.cancel() // touches on the screen: the app's question ends, the system prompt stays alive
         assertEquals(SignupDesk.NOT_MADE, run.desk.trouble)
         assertEquals(0, run.chip.keys.size)
@@ -206,30 +207,99 @@ class AndroidKeyAttestationTest {
     }
 
     /**
+     * Every way a key's question can end (or never end) leaves the next tap working: it opens a new question, and that
+     * key is accepted. "never answers" is the phone's case: the prompt went away and no answer came at all.
+     */
+    @Test
+    fun everyEndOfAKeysQuestionLetsTheNextTapWork() {
+        val ends: List<Pair<String, (Host) -> Unit>> = listOf(
+            "cancelled or dismissed" to { h -> h.end(LockResult.Cancelled) },
+            "a sensor error" to { h -> h.end(LockResult.Trouble("The fingerprint sensor did not answer (code 5). Try again.")) },
+            "an earlier prompt's answer" to { h -> h.prompts += Signature.getInstance("SHA256withECDSA"); h.touch(h.prompts.lastIndex) },
+            "never answers" to { _ -> },
+        )
+        for ((how, end) in ends) {
+            clean()
+            val host = Host()
+            val run = Run(hosts[0], host.ask)
+            run.desk.testInvitation(run.invitation(), run.keys)
+            end(host)
+            run.now += 2_000
+            run.desk.makeAgain(run.keys)
+            assertEquals("$how: the next tap opens a new question", 2, host.questions.size)
+            host.touch(host.prompts.lastIndex)
+            idleMainLooper()
+            assertEquals(how, listOf<String?>(null), run.server.results)
+            assertTrue(how, run.desk.hasKey)
+        }
+        assertTrue(ShadowLog.getLogsForTag("KeyFlow").any { it.msg == "make-key: unanswered question dropped" })
+    }
+
+    /** The remake's question (PK36) cancelled: plain words, and the next tap makes a key that is accepted. */
+    @Test
+    fun theRemakesQuestionCancelledLeavesTheNextTapWorking() {
+        val host = Host()
+        val run = Run(hosts[1], host.ask)
+        run.chip.otherKey = 1
+        run.desk.testInvitation(run.invitation(), run.keys)
+        host.touch(0) // the first key fails the app's own check: the remake asks
+        assertEquals(2, host.questions.size)
+        host.cancel()
+        assertEquals(SignupDesk.NOT_MADE, run.desk.trouble)
+        assertEquals("nothing sent", emptyList<String?>(), run.server.results)
+        run.desk.makeAgain(run.keys) // at once: the question has ended, so this is no double tap
+        assertEquals(3, host.questions.size)
+        host.touch(host.prompts.lastIndex)
+        assertEquals(listOf<String?>(null), run.server.results)
+        assertTrue(run.desk.hasKey)
+    }
+
+    /** A dropped question that answers after all: its key goes, nothing is sent, the accepted key stays. */
+    @Test
+    fun aDroppedQuestionsLateAnswerIsIgnoredAndItsKeyDeleted() {
+        val host = Host()
+        val run = Run(hosts[1], host.ask)
+        run.desk.testInvitation(run.invitation(), run.keys)
+        run.now += 2_000
+        run.desk.makeAgain(run.keys)
+        host.touch(host.prompts.lastIndex)
+        assertEquals(listOf<String?>(null), run.server.results)
+        host.late(0)
+        assertEquals("nothing more sent", listOf<String?>(null), run.server.results)
+        assertTrue(ShadowLog.getLogsForTag("KeyFlow").any { it.msg == "make-key: stale result ignored" })
+        assertEquals("only the accepted key has a record", 1, app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).all.size)
+        assertTrue(run.desk.hasKey)
+    }
+
+    /**
      * androidx's one callback per screen, as the phone showed it: each question replaces the callback; a system prompt
      * still alive answers into the latest question, through PhoneLock's real [PhoneLock.answer]. [launch] false: the
      * new question's prompt is never shown.
      */
     private class Host {
-        private var current: Triple<Signature, (LockResult) -> Unit, (Signature) -> LockResult>? = null
+        val questions = mutableListOf<Triple<Signature, (LockResult) -> Unit, (Signature) -> LockResult>>()
         val prompts = mutableListOf<Signature>()
         var launch = true
 
         val ask: AskFingerprint = { _, signature, done, onMatch ->
-            current = Triple(signature, done, onMatch)
+            questions += Triple(signature, done, onMatch)
             if (launch) prompts += signature
         }
 
+        /** The sensor touched on system prompt [prompt]: the answer reaches the latest question. */
         fun touch(prompt: Int) {
-            val (asked, done, onMatch) = current!!
-            current = null
+            val (asked, done, onMatch) = questions.last()
             done(PhoneLock.answer(BiometricPrompt.CryptoObject(asked), BiometricPrompt.CryptoObject(prompts[prompt])) { onMatch(it.signature!!) })
         }
 
-        fun cancel() {
-            val (_, done, _) = current!!
-            current = null
-            done(LockResult.Cancelled)
+        fun end(result: LockResult) = questions.last().second(result)
+
+        fun cancel() = end(LockResult.Cancelled)
+
+        /** Question [index]'s own callback answers late, with its own object. */
+        fun late(index: Int) {
+            val (asked, done, onMatch) = questions[index]
+            done(PhoneLock.answer(BiometricPrompt.CryptoObject(asked), BiometricPrompt.CryptoObject(asked)) { onMatch(it.signature!!) })
         }
     }
 
@@ -264,6 +334,7 @@ class AndroidKeyAttestationTest {
 
     private inner class Run(rp: String, ask: AskFingerprint? = null) {
         val chip = CertChip()
+        var now = 0L
         var asked = 0
         val titles = mutableListOf<String>()
         private val counted: AskFingerprint = { title, signature, done, onMatch ->
@@ -285,7 +356,7 @@ class AndroidKeyAttestationTest {
         private val erp = WEB + erpHost
         private val sso = WEB + rp
         private val account = Account(app, SignInConfig(erp, "client-1", erpHost, "/signed-in"), "0.1.0", PhoneLock(app), Tracer())
-        val desk = SignupDesk(app, account, Wire(erp, sso, server::answer), scope, erp to sso, erpHost, main = { it() }, worker = { it() }, invitations = true)
+        val desk = SignupDesk(app, account, Wire(erp, sso, server::answer), scope, erp to sso, erpHost, main = { it() }, worker = { it() }, invitations = true, clock = { now })
 
         fun invitation() = Signup.invitation("$erp${Signup.INVITE_PATH}#itoken=${UUID.randomUUID()}&flow=${Signup.FLOW}", erpHost)!!
     }

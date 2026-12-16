@@ -1786,7 +1786,7 @@ class MobileNativeTests(unittest.TestCase):
         for needed in ('KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)', 'ECGenParameterSpec("secp256r1")',
                        '.setDigests(KeyProperties.DIGEST_SHA256)', '.setAttestationChallenge(challenge)',
                        'ChipKey.everyUseStrongFingerprint(spec, strongBox)', 'ChipKey.preferStrongBox(hasStrongBox)',
-                       '!ChipKey.asAsked(info)', 'PhoneLock(app).sign(activity, title, signature, done, onMatch)'):
+                       '!ChipKey.asAsked(info)', 'PhoneLock(app).sign(activity, title, signature, done, onMatch, what)'):
             self.assertIn(needed, key)
         self.assertEqual(lock.count('ChipKey.everyUseStrongFingerprint(spec, strongBox)'), 1)
         self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what)', lock)

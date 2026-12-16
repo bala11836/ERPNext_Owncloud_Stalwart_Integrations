@@ -243,7 +243,7 @@ object Outbox {
         // Q6 on #383: HR's requests for other people, each a signed decision: never kept as a new item here; once sent, a
         // lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6).
         Route("C66", HrRequests.MAKE, null, SendClass.NEVER, false, "a signed decision (HR asks for a day off for holiday work, on-duty or work-from-home days or a shift for an employee): SD6 as C57"),
-        Route("C67", HrRequests.DECIDE, null, SendClass.NEVER, false, "a signed decision (another HR person approves or rejects a request, with the `modified` read): SD6 as C57"),
+        Route("C67", HrRequests.DECIDE, null, SendClass.NEVER, false, "a signed decision (the approver on record, or HR, approves or rejects a request, with the `modified` read): SD6 as C57"),
         Route("C68", HrRequests.CANCEL, null, SendClass.NEVER, false, "a signed decision (HR withdraws or cancels a request, with the `modified` read): SD6 as C57"),
         Route("C58", TeamRequests.REQUEST, null, SendClass.QUEUE, true, "A3: a team request (not a signed decision) whose answer was lost or that had no signal: kept under its `request_id` (in the payload too), `request_status` first, sent again unchanged; the server does it once"),
         // b117 (R29 writes): HR's work for other people, each a signed decision: never kept as a new item here; once sent, a

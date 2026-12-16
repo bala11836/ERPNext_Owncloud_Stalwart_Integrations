@@ -1,8 +1,8 @@
 """HR's requests for other people from the key phone (Q6, agreed with the owner's agent on #383 as its own pull request).
 
 HR (HR Manager, HR User) makes, for another employee, a Compensatory Leave Request (a day off for holiday work), an
-Attendance Request (on duty, or work from home on approved days) or a Shift Assignment, as a draft; another HR person
-approves it (Frappe's Submit) or rejects it (the draft kept, discarded with Frappe's Discard, the reason a Comment on
+Attendance Request (on duty, or work from home on approved days) or a Shift Assignment, as a draft; it is approved
+(Frappe's Submit) or rejected (the draft kept, discarded with Frappe's Discard, the reason a Comment on
 it); HR withdraws a draft (the one who asked for it, or an HR Manager) or cancels a submitted one. Every
 call runs as the signed-in HR person (no `ignore_permissions` on the business document), so Frappe HR's own
 permissions and rules (holidays worked, overlaps, the shift's limits) decide again, exactly as on the Desk. What these
@@ -14,6 +14,12 @@ calls add, the rules of #383 for HR's work for others:
 - **a reason** of 5 to 1,000 characters, written with the act in the Activity Log;
 - **once per request ID** (`request_log.once`, in custom_hr/api.py); a lost answer is resent by the phone for 24 hours;
 - **never over newer data**: deciding or cancelling sends the `modified` it showed (`changed`);
+- **who decides** (#391, P283, option (a), decided by the owner, 16 December 2026): a Compensatory Leave Request is
+  decided by the person's leave approver on record, an Attendance Request by their shift request approver on record
+  (`approvers`: Frappe HR's own fields, the Employee's, else their department's), and nobody else
+  (`not_their_approver`); only when the person has none on record, HR (HR Manager, HR User). A Shift Assignment: HR.
+  The maker who is the person's only approver on record may not ask for them (`you_are_their_approver`). This is the
+  phone's decide; the Desk keeps Frappe's own Submit permission with the hooks below;
 - **the maker never decides** (`raised_by_you`): the person who made a request, under any account (both ways), never
   approves or rejects it; a Compensatory Leave Request or an Attendance Request is never submitted by its maker on any
   path (the Desk, the list's bulk Submit, an import); a Shift Assignment made here is never submitted by its maker
@@ -237,8 +243,37 @@ OUTCOMES = {'rejected': 'Rejected by HR. Reason: ', 'withdrawn': 'Withdrawn by H
             'cancelled': 'Cancelled by HR. Reason: '}
 NOT_YOURS = Invalid('Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it '
                     'instead.', 'not_allowed')
-RAISED_BY_YOU = Invalid('You made this request, so another HR person decides it.', 'raised_by_you')
-CHANGED_BY_YOU = Invalid('You changed this request, so another HR person decides it.', 'raised_by_you')
+RAISED_BY_YOU = Invalid('You made this request, so another person decides it.', 'raised_by_you')
+CHANGED_BY_YOU = Invalid('You changed this request, so another person decides it.', 'raised_by_you')
+NOT_THEIR_APPROVER = Invalid('This person\'s approver on record decides this request.', 'not_their_approver')
+YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
+                            'HR person to ask, or have another approver set first.', 'you_are_their_approver')
+
+# Who decides a request HR made (#391, P283, option (a), decided by the owner, 16 December 2026): the person's approver
+# on record, as Frappe HR keeps it (the Employee's field, else their department's Department Approver rows of that
+# table: HRMS's `get_approvers`). Attendance Request has no approver of its own in HRMS; its nearest, the shift request
+# approver, is used. A Shift Assignment is not here: HR decides it.
+APPROVER = {COMP_OFF: ('leave_approver', 'leave_approvers'),
+            ATTENDANCE_REQUEST: ('shift_request_approver', 'shift_request_approver')}
+
+
+def approvers(doctype, employee):
+    """The person's approvers on record for [doctype] (`work_from_home.approvers_on_record`: never the person, none
+    when they set them themselves); [] for a Shift Assignment or when none is on record."""
+    if doctype not in APPROVER:
+        return []
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    return work_from_home.approvers_on_record(employee, *APPROVER[doctype])
+
+
+def may_decide(doc, user):
+    """The approver on record decides; HR only when the person has none (`not_their_approver`, `not_allowed`). The
+    maker is refused after this, in its own words (`shaped_by`)."""
+    on_record = approvers(doc.doctype, doc.get('employee'))
+    if not on_record:
+        require_hr()
+    elif user not in on_record:
+        stop(NOT_THEIR_APPROVER, frappe.PermissionError)
 
 
 def not_paid(employee, first, last, doctype=None):
@@ -308,7 +343,8 @@ def answer(doc, **more):
 # again); a decide or a cancel is judged against the `modified` the phone sent.
 
 def make(employee, doctype, payload, reason):
-    """HR makes a request of [doctype] for another employee, as a draft that another HR person decides."""
+    """HR makes a request of [doctype] for another employee, as a draft that the person's approver on record decides
+    (HR when they have none)."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
@@ -318,6 +354,9 @@ def make(employee, doctype, payload, reason):
     why = checked(reason_of, reason)
     first, last = span(doctype, values)
     not_paid(employee, first, last, doctype)
+    on_record = approvers(doctype, employee)
+    if on_record and all(same_person(user, one) for one in on_record):
+        stop(YOUR_OWN_APPROVAL, frappe.PermissionError)  # the maker never decides: nobody else could
     if doctype == ATTENDANCE_REQUEST:
         if field_managed(employee):
             stop(FIELD_MANAGED, frappe.PermissionError)
@@ -336,15 +375,18 @@ def make(employee, doctype, payload, reason):
 
 
 def decide(doctype, name, decision, modified, reason):
-    """Another HR person approves (Frappe's Submit) or rejects (the draft kept, discarded, with the reason as a Comment)
-    a waiting request; never its maker under any account, never one's own or an owner's record."""
+    """The person's approver on record (HR when they have none: `may_decide`) approves (Frappe's Submit) or rejects
+    (the draft kept, discarded, with the reason as a Comment) a waiting request; never its maker under any account,
+    never one's own or an owner's record."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
-    user = require_hr()
+    from erpnext_drive_integrations.custom_hr.access import require_user
+    user = require_user()  # HR, or the person's approver on record: `may_decide`
+    doc = found(doctype, name)
+    may_decide(doc, user)
     if decision not in ('approve', 'reject'):
         stop(Invalid('Choose approve or reject. Update the app.', 'decision_unknown'))
-    doc = found(doctype, name)
     why = checked(reason_of, reason)
     if doc.get('docstatus') != 0:
         stop(Invalid('This request was decided meanwhile.', 'not_pending'))

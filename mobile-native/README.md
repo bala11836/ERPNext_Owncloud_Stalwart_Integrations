@@ -725,13 +725,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
   changes to these records are not in the app yet (cleanup list).
 - **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
-  People in HR, only on a server with `hr_request_make` (contract `c6ecde3017e4` or newer). A person's page lists their
+  People in HR, only on a server with `hr_request_make` (contract `7e0228202294` or newer). A person's page lists their
   days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and
   shifts (Shift Assignment), each with its status as a pill (mark and words: Waiting for a decision, Approved,
   Closed), "Ask ..." for each kind, and on a row "Withdraw this request" (waiting) or "Cancel this request"
   (approved). A closed row's page reads `hr_request_outcome`: Rejected (✕), Withdrawn or Cancelled, with HR's reason
   (a rejected request is kept, never deleted). "Requests waiting for a decision" lists the drafts of the three kinds that someone else asked for;
-  another HR person approves or rejects each. Every write is a signed decision with a reason (the admin's change page:
+  the person's approver on record (HR for a shift or when none) approves or rejects each. Every write is a signed decision with a reason (the admin's change page:
   one fingerprint, the answer in words, a lost answer kept and sent again by itself, outbox C66 to C68). The server
   refuses one's own and the owner's records, the maker's decision, duplicates, days payroll is done, field workers'
   attendance requests and work from home outside approved days, in the words of `HrRequests.refusal`.

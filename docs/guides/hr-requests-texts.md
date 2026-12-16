@@ -14,8 +14,10 @@ How a refusal reaches the person: the server answers a sentence and a `code`. Th
 the code (section 8) where it has one; where its column says "server's", it shows the server's sentence. On the Desk
 the person sees the server's sentence. `{...}` is filled in at the time.
 
-The rules behind these texts are decided (owner, 16 December 2026): another HR person approves a request HR made, and
-the computer-side rules (section 9) are kept for every Compensatory Leave Request and Attendance Request.
+The rules behind these texts are decided (owner, 16 December 2026): the computer-side rules (section 9) are kept for
+every Compensatory Leave Request and Attendance Request. **Who approves a request HR made: decided (owner, 16
+December 2026, option (a); P283)**: the person's approver on record (HR when they have none, and for a shift). The
+texts marked "(a)" below are new or changed for it.
 
 ## 1. HR's home, "People in HR"
 
@@ -55,7 +57,8 @@ person is not HR's own or an owner's record.
 | Shift: a last day is optional | Has a last day: "Off: the shift runs on until it is changed." | switch |
 | Half day (not a shift) | Half day: "One of the days is half a day." | switch |
 | Which day is the half day (when the days differ) | The half day | Half day earlier · Half day later |
-| Who decides | Another HR person approves or rejects it. You cannot decide your own request. | none |
+| Who decides, a day off for holiday work or an attendance request (a) | Their approver on record approves or rejects it (another HR person if they have none). You cannot decide your own request. | none |
+| Who decides, a shift | Another HR person approves or rejects it. You cannot decide your own request. | none |
 | The reason | the reason field and its problem line are #383's (5 to 1,000 characters) | none |
 | Sign | none | Ask with your fingerprint |
 | What the fingerprint is asked for | {Ask for a day off for holiday work, Ask for on-duty or work-from-home days or Give a shift} for {person}: {choice}, {days}. Reason: {reason} | the phone's fingerprint sheet |
@@ -85,7 +88,7 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | A closed request's reason | Reason: {HR's reason} | none |
 | A closed request cannot be changed | Nothing can be changed on this request here. | none |
 
-## 5. Requests waiting for a decision (another HR person decides)
+## 5. Requests waiting for a decision (the person's approver on record decides; HR when none, and for a shift)
 
 | Situation | Exact text | Choices (buttons) |
 |:--|:--|:--|
@@ -101,7 +104,7 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 
 | Situation | Exact text |
 |:--|:--|
-| A request was made | Request made. Another HR person approves or rejects it. |
+| A request was made (a) | Request made. It waits for a decision. |
 | Approved | Request approved. |
 | Rejected | Request rejected. It is kept with your reason. |
 | Withdrawn | Request withdrawn. It is kept with your reason. |
@@ -130,8 +133,10 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | A field worker | This worker's attendance comes from the site's marking. Use Attendance exceptions. | `field_managed` |
 | Neither approve nor reject | Choose approve or reject. Update the app. | `decision_unknown` |
 | Decided meanwhile | This request was decided meanwhile. | `not_pending` |
-| The maker decides | You made this request, so another HR person decides it. | `raised_by_you` |
-| One who only changed it decides | You changed this request, so another HR person decides it. | `raised_by_you` |
+| The maker decides (a) | You made this request, so another person decides it. | `raised_by_you` |
+| One who only changed it decides (a) | You changed this request, so another person decides it. | `raised_by_you` |
+| Someone not the person's approver on record decides (a) | This person's approver on record decides this request. | `not_their_approver` |
+| The maker is the person's only approver on record (a) | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask, or have another approver set first. | `you_are_their_approver` |
 | Withdrawn by someone who did not ask and is no HR Manager | Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it instead. | `not_allowed` |
 | Payroll done | Payroll for these days is done (a submitted salary slip covers them), so they are not changed here. Ask the owner. | `payroll_done` |
 | Changed meanwhile | This changed meanwhile. Read it again. | `changed` |
@@ -148,7 +153,9 @@ Where the server's column differs, the phone shows its own.
 | not_allowed, refused | no permission; a rule of Frappe HR's | server's |
 | own_record | HR's own record | This is your own record. Another HR person can do this. |
 | owner_record | an owner's record | This is the owner's record. HR does not change it. |
-| raised_by_you | the maker or one who changed it decides | You asked for this, so another HR person decides it. |
+| raised_by_you (a) | the maker or one who changed it decides | You asked for this, so another person decides it. |
+| not_their_approver (a) | not the person's approver on record | This person's approver on record decides this request. |
+| you_are_their_approver (a) | the maker is the only approver on record | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask. |
 | not_found | the employee was readable but is no longer active (a request that is missing or unreadable gets `not_allowed`, never this) | This is not found any more. Read the person again. |
 | not_pending | decided meanwhile | This request was decided meanwhile. Read the list again. |
 | changed | changed meanwhile | This changed meanwhile. Read it again, then decide. |
@@ -172,8 +179,8 @@ sees the server's sentence from section 7.
 
 | Situation | Exact text | Choices (buttons) |
 |:--|:--|:--|
-| The one who made a day off for holiday work or an attendance request submits it (form, list, import) | You made this request, so another HR person decides it. | Frappe's OK |
-| ... or one who only changed it | You changed this request, so another HR person decides it. | Frappe's OK |
+| The one who made a day off for holiday work or an attendance request submits it (form, list, import) | You made this request, so another person decides it. (a) | Frappe's OK |
+| ... or one who only changed it | You changed this request, so another person decides it. (a) | Frappe's OK |
 | The one it is for submits it | This request is for you, so another person submits it. | Frappe's OK |
 | Someone else changes what a waiting request asks for | Only the person who made this request changes what it asks for. Approve or reject it as it is. | Frappe's OK |
 | An attendance request for a future day | Days in the future cannot be asked for here. | Frappe's OK |

@@ -1090,9 +1090,10 @@ def hr_employee_contact_save(employee, modified=None, values=None, reason=None, 
 @frappe.whitelist(methods=['POST'])
 def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
     """HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another employee, as a
-    draft another HR person decides. Refusals: kind_unknown, not_allowed, own_record, owner_record, not_found,
-    leave_type_needed, shift_type_needed, dates_needed, dates_invalid, day_invalid, field_managed, wfh_not_approved,
-    duplicate, payroll_done, reason_needed, reason_too_long, refused (Frappe HR's own sentence), the signature's."""
+    draft the person's approver on record decides (HR when they have none). Refusals: kind_unknown, not_allowed,
+    own_record, owner_record, not_found, you_are_their_approver, leave_type_needed, shift_type_needed, dates_needed,
+    dates_invalid, day_invalid, field_managed, wfh_not_approved, duplicate, payroll_done, reason_needed,
+    reason_too_long, refused (Frappe HR's own sentence), the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return request_log.once('hr_request_make', request_id,
                             lambda: hr_requests.make(employee, doctype, payload, reason),
@@ -1110,8 +1111,10 @@ def hr_request_outcome(doctype, name):
 
 @frappe.whitelist(methods=['POST'])
 def hr_request_decide(doctype, name, decision, modified=None, reason=None, request_id=None):
-    """Another HR person approves (submits) or rejects (the draft kept, discarded, the reason a Comment) a waiting request. Refusals: kind_unknown,
-    not_allowed, raised_by_you, own_record, owner_record, not_pending, decision_unknown, changed, duplicate,
+    """The person's approver on record (the leave approver for a Compensatory Leave Request, the shift request approver
+    for an Attendance Request; HR when they have none, and for a Shift Assignment) approves (submits) or rejects (the
+    draft kept, discarded, the reason a Comment) a waiting request. Refusals: kind_unknown, not_allowed,
+    not_their_approver, raised_by_you, own_record, owner_record, not_pending, decision_unknown, changed, duplicate,
     payroll_done, reason_needed, reason_too_long, refused, the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return request_log.once('hr_request_decide', request_id,

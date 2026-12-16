@@ -4,9 +4,10 @@ import java.time.LocalDate
 
 /*
  * HR's requests for other people on the key phone (Q6 on #383; MD, 13 December 2026: everything in the app). The
- * owner's API.md "HR's requests for other people" (contract c6ecde3017e4): HR asks, for another employee, for a day off
+ * owner's API.md "HR's requests for other people" (contract 7e0228202294): HR asks, for another employee, for a day off
  * for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) or a shift (Shift
- * Assignment) with `hr_request_make`, as a draft; another HR person approves or rejects it (`hr_request_decide`); HR
+ * Assignment) with `hr_request_make`, as a draft; the person's approver on record (HR for a shift or when they have
+ * none; #391 option (a), decided by the owner, 16 Dec 2026) approves or rejects it (`hr_request_decide`); HR
  * withdraws a draft or cancels a decided one (`hr_request_cancel`). Every write is a signed decision (one fingerprint,
  * `X-Signed-Decision`) with a reason of 5 to 1,000 characters and one request ID; a lost answer is kept and sent again
  * by itself (SignedDecision SD6). The server runs each as the HR person (ERPNext's permissions decide), never on HR's
@@ -75,8 +76,8 @@ object HrRequests {
     /** HQ2: the signed writes (SignedDecision.METHODS). */
     val CHANGES = setOf(MAKE, DECIDE, CANCEL)
 
-    /** HQ1: the contracts with these calls: `c6ecde3017e4` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
-    val CONTRACTS = setOf("c6ecde3017e4")
+    /** HQ1: the contracts with these calls: `7e0228202294` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
+    val CONTRACTS = setOf("7e0228202294")
 
     /** HQ1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -86,7 +87,12 @@ object HrRequests {
     const val WFH = "Work From Home"
     val ATTENDANCE_CHOICES = linkedMapOf(ON_DUTY to "On duty (working away from the office)", WFH to "Work from home (approved days only)")
 
-    const val RAISED_BY_YOU = "You asked for this, so another HR person decides it."
+    const val RAISED_BY_YOU = "You asked for this, so another person decides it."
+    const val NOT_THEIR_APPROVER = "This person's approver on record decides this request."
+    const val ONLY_APPROVER = "You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask."
+    /** Who decides, under the form (#391 option (a)): a shift is HR's; the other kinds the person's approver on record. */
+    fun whoDecides(kind: HrKind): String = if (kind == HrKind.SHIFT) "Another HR person approves or rejects it. You cannot decide your own request."
+        else "Their approver on record approves or rejects it (another HR person if they have none). You cannot decide your own request."
     const val NOT_MINE = "The one who asked for it cannot decide it."
     const val FIELD_WORKERS = "Field workers' days come from the site's marking, so they get no on-duty or work-from-home request here."
 
@@ -258,6 +264,8 @@ object HrRequests {
         "own_record" -> "This is your own record. Another HR person can do this."
         "owner_record" -> "This is the owner's record. HR does not change it."
         "raised_by_you" -> RAISED_BY_YOU
+        "not_their_approver" -> NOT_THEIR_APPROVER
+        "you_are_their_approver" -> ONLY_APPROVER
         "not_found" -> "This is not found any more. Read the person again."
         "not_pending" -> "This request was decided meanwhile. Read the list again."
         "changed" -> "This changed meanwhile. Read it again, then decide."
@@ -278,7 +286,7 @@ object HrRequests {
 
     /** HQ11: a write's answer in words; [first] false when it cannot be read as done. */
     fun result(method: String, fields: Map<String, String?>): Pair<Boolean, String> = when (method) {
-        MAKE -> (fields["name"] != null) to "Request made. Another HR person approves or rejects it."
+        MAKE -> (fields["name"] != null) to "Request made. It waits for a decision."
         DECIDE -> when (fields["decision"]) {
             "approve" -> true to "Request approved."
             "reject" -> true to "Request rejected. It is kept with your reason."

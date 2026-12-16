@@ -8,7 +8,16 @@ discussion that led to a decision is not repeated here.
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #391 accepted by name,
   with the #383 commits it carries).** (1) **Who approves an HR-made Compensatory Leave Request or Attendance
-  Request:** as built, another HR person (HR Manager or HR User), never the one who made it. (2) **The computer-side
+  Request: decided (owner, 16 December 2026, option (a): "go with your recommendation"; P283)**:
+  the person's **approver on record** decides it on the phone: the leave approver for a Compensatory Leave Request,
+  the shift request approver for an Attendance Request (Frappe HR's `shift_request_approver`; HRMS has no attendance
+  approver), each the Employee's field, else their department's Department Approver rows (HRMS's `get_approvers`),
+  never the person and none when they set it themselves (`work_from_home.approvers_on_record`, as #383's leave).
+  Anyone else is refused `not_their_approver`, HR Managers too. **Never the maker** (`raised_by_you`); a maker who is
+  the person's only approver on record may not make it (`you_are_their_approver`, as #383's leave). **Only when the
+  person has no approver on record**, another HR person (HR Manager or HR User) decides, as first built. Shift
+  Assignments stay HR's. The Desk is not narrowed (section 6 unchanged). Option (b), another HR person always, was
+  the first build. (2) **The computer-side
   rules (section 6 of the guide, "the MD's rules" below): kept** for every Compensatory Leave Request and Attendance
   Request, on the Desk, bulk submit, a workflow or an import: the maker never submits, the rules of making one (a
   future day, Work From Home on a day without an approved work-from-home request, a field worker, days payroll is
@@ -19,7 +28,7 @@ discussion that led to a decision is not repeated here.
   payroll, field-worker, save and Activity Log rules) and is merged after #383.
 - **Decision (Q6 on #383; the owner's agent agreed it as its own pull request after #383):** HR makes a Compensatory
   Leave Request, an Attendance Request (on duty, or work from home) or a Shift Assignment for another employee on the
-  key phone, as a draft; another HR person approves it (Frappe's Submit) or rejects it (kept, see below); HR
+  key phone, as a draft; the person's approver on record (HR when none; see (1) above) approves it (Frappe's Submit) or rejects it (kept, see below); HR
   withdraws a draft or cancels a submitted one. New calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`,
   `hr_request_outcome`.
 - **The rules of HR's work for others (the MD's answers on #383) hold on every call:** a signed decision on the key

@@ -34,7 +34,7 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("c6ecde3017e4"))
+        assertTrue(HrWrites.server("7e0228202294"))
         assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2", "a55aac3de641", "6ca52315dac9", "ca1b57b0b8a3", "dc5d92087e8c", "4580f05d8420").any { it in SignIn.KNOWN_CONTRACTS })
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
@@ -42,7 +42,7 @@ class HrWritesTest {
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "c6ecde3017e4"
+        val pr383 = "7e0228202294"
         assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
         assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
         assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)

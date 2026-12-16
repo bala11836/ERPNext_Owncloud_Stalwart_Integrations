@@ -154,13 +154,14 @@ def _changed(field):
     return lambda data: any(isinstance(c, (list, tuple)) and c and c[0] == field for c in data.get('changed') or ())
 
 
-def approver_set_by_person(employee, department=None):
+def approver_set_by_person(employee, department=None, field='leave_approver'):
     """Whether the person set their own approver on record (an HR user can edit their own Employee record): the
-    newest change of the Employee's leave approver, or, when the department's approvers count, of the Employee's
-    department, was made by the same human (ERPNext keeps the Employee's versions). Department keeps no versions, so
-    its approver list cannot be traced: when it counts and the person may edit Departments, it does not count
-    (fail closed; someone else sets their own leave approver on their Employee record)."""
-    who = _last_change_by('Employee', employee, _changed('leave_approver'), 'leave_approver')
+    newest change of the Employee's [field] (the leave approver; #391: the shift request approver), or, when the
+    department's approvers count, of the Employee's department, was made by the same human (ERPNext keeps the
+    Employee's versions). Department keeps no versions, so its approver list cannot be traced: when it counts and the
+    person may edit Departments, it does not count (fail closed; someone else sets their own approver on their
+    Employee record)."""
+    who = _last_change_by('Employee', employee, _changed(field), field)
     if who and same_human(who, employee):
         return True
     if department:
@@ -173,18 +174,19 @@ def approver_set_by_person(employee, department=None):
     return False
 
 
-def approvers_on_record(employee):
-    """The person's leave approvers as Frappe HR keeps them: the Employee's own leave approver; when none, the leave
-    approvers of their department (Department Approver rows). Never the person themselves, and none at all when the
-    person set them themselves (Frappe's version log)."""
-    row = frappe.db.get_value('Employee', employee, ['leave_approver', 'department'], as_dict=True) or {}
-    found = [row.get('leave_approver')] if row.get('leave_approver') else []
+def approvers_on_record(employee, field='leave_approver', table='leave_approvers'):
+    """The person's approvers as Frappe HR keeps them: the Employee's own [field] (the leave approver); when none, the
+    [table] rows of their department (Department Approver). #391 also asks for Frappe HR's shift request approver
+    (`shift_request_approver`, field and department table alike: HRMS's `get_approvers`). Never the person themselves,
+    and none at all when the person set them themselves (Frappe's version log)."""
+    row = frappe.db.get_value('Employee', employee, [field, 'department'], as_dict=True) or {}
+    found = [row.get(field)] if row.get(field) else []
     department = None
     if not found and row.get('department'):
         department = row.get('department')
         found = frappe.get_all('Department Approver', filters={'parent': department,
-                                                               'parentfield': 'leave_approvers'}, pluck='approver')
-    if found and approver_set_by_person(employee, department):
+                                                               'parentfield': table}, pluck='approver')
+    if found and approver_set_by_person(employee, department, field):
         return []
     return sorted({u for u in found if u and u not in ('Administrator', 'Guest') and not same_human(u, employee)})
 

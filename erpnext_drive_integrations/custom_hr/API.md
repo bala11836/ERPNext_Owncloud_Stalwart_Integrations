@@ -1262,7 +1262,8 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 
 For HR (HR Manager, HR User: `hr` of `bootstrap`), on the key phone: a **Compensatory Leave Request** (a day off for
 holiday work), an **Attendance Request** (on duty, or work from home) or a **Shift Assignment** for another employee.
-HR makes it as a draft; **another** HR person approves it (Frappe's Submit) or rejects it; HR withdraws a draft or
+HR makes it as a draft; **the person's approver on record** approves it (Frappe's Submit) or rejects it (see "Who
+decides" below; HR when they have none, and for a Shift Assignment); HR withdraws a draft or
 cancels a submitted one (Frappe's Cancel). **Nothing is deleted** (after the research of 15 December 2026: every HR
 system keeps a rejected request): a rejected or withdrawn draft is kept with Frappe's own Discard (v16, `docstatus` 2,
 its Write permission decides; these doctypes have no Rejected status), and every closing leaves its reason on the
@@ -1281,6 +1282,16 @@ The rules of HR's work for others hold on every call:
   once; the app sends a request whose answer was lost again by itself, for `decision_resend_hours`, 24);
 - **never one's own record** under any account (`own_record`, 403: the linked user, or a record matched by mail or
   mobile, both ways), **never an owner's** (`owner_record`, 403, the site config `custom_hr_owners`);
+- **who decides** (#391, P283, option (a), decided by the owner, 16 December 2026): at the phone's decide a
+  **Compensatory Leave Request** is decided only by the person's leave approver on record, an **Attendance Request**
+  only by their shift request approver on record (Frappe HR's `shift_request_approver`: Attendance Request has no
+  approver of its own in HRMS), anyone else refused `not_their_approver` (403), HR Managers too. "On record" is Frappe
+  HR's own (`get_approvers`): the Employee's field, else their department's Department Approver rows of the same
+  name (`leave_approvers`, `shift_request_approver`); never the person, and none when the person set it themselves
+  (`work_from_home.approvers_on_record`). Only when the person has none on record, HR decides (else `not_allowed`). A
+  **Shift Assignment** is always HR's. The approver on record needs no HR role, but Frappe's own Submit permission
+  still decides. A maker who is the person's only approver on record may not make it (`you_are_their_approver`,
+  403). The Desk is not narrowed: Frappe's Submit permission with the hooks below;
 - **the maker never decides** (`raised_by_you`, 403): the person who made a request, under any account, neither approves
   nor rejects it. On every path (`hr_requests.maker_never_submits`, before submit: the Desk's form, the list's bulk
   Submit `submit_cancel_or_update_docs` and its background job, `frappe.client.submit`, a workflow, an import that
@@ -1296,7 +1307,7 @@ The rules of HR's work for others hold on every call:
   Version log (whatever field) or saved it last (`modified_by`, when not its owner), under any account, is refused
   `raised_by_you` at the phone's decide and at every submit; so is a submit that itself changes any field (a change and
   a submit in one call), in its own words: "You made this request, ..." for the maker, "You changed this request, so
-  another HR person decides it." for one who only changed it. The person a request is for never submits it
+  another person decides it." for one who only changed it. The person a request is for never submits it
   (`own_record`, any account; a Shift Assignment made on the phone too, on the Desk as on the phone). On a waiting draft (`hr_requests.owner_only_edits`, validate: `not_allowed`, "Only the
   person who made this request changes what it asks for."): nobody rewrites `owner`, and only its owner changes what it
   asks for: employee, `company`, dates, half day, kind of leave, on duty or work from home, explanation,
@@ -1348,7 +1359,7 @@ Frappe's read permission on the Employee is checked first: a person HR may not r
 is one refusal, `not_allowed` ("You may not act for this person."), before anything could tell whether someone exists,
 is active or has payroll done. Every other field sent is left out. Answers `name`, `doctype`, `docstatus` (0),
 `modified`. Refusals: `kind_unknown`,
-`not_allowed`, `own_record`, `owner_record`, `not_found` (no such active employee), `leave_type_needed`,
+`not_allowed`, `own_record`, `owner_record`, `not_found` (no such active employee), `you_are_their_approver`, `leave_type_needed`,
 `shift_type_needed`, `dates_needed`, `dates_invalid`, `day_invalid`, `field_managed`, `wfh_not_approved`, `duplicate`,
 `payroll_done`, `reason_needed`, `reason_too_long`, `refused` (Frappe HR's own sentence), `hr_invalid` (a value that
 cannot be read).
@@ -1356,8 +1367,9 @@ cannot be read).
 ### `hr_request_decide` (POST)
 
 Takes `doctype`, `name`, `decision` (`approve` or `reject`), `modified` (as the list gave it), `reason`, `request_id`.
+Only the person's approver on record (HR when they have none, and for a Shift Assignment: "Who decides" above).
 Approve submits the draft as the caller; reject keeps it (Frappe's Discard) with the reason as a Comment. Answers
-`name`, `doctype`, `decision`, `docstatus` (1 after an approve, 2 after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `raised_by_you`, `own_record`,
+`name`, `doctype`, `decision`, `docstatus` (1 after an approve, 2 after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `not_their_approver`, `raised_by_you`, `own_record`,
 `owner_record`, `not_pending` (not a draft any more), `decision_unknown`, `changed`, `duplicate`,
 `payroll_done`, `field_managed`, `wfh_not_approved`, `day_invalid`, `reason_needed`, `reason_too_long`, `refused`,
 `in_progress`.

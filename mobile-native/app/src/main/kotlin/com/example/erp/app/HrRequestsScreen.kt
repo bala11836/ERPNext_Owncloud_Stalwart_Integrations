@@ -25,7 +25,8 @@ import java.time.LocalDate
 /*
  * Q6 on #383 (core HrRequests): HR's requests for other people in "People in HR": on a person's page, their days off
  * for holiday work, on-duty or work-from-home days and shifts, with "Ask" for each kind and, on a row, withdraw or
- * cancel; on the HR home, the requests waiting for a decision, approved or rejected by another HR person. Every write
+ * cancel; on the HR home, the requests waiting for a decision, approved or rejected by the person's approver on record
+ * (HR for a shift or when they have none). Every write
  * is a signed decision with a reason (the admin's ChangePage: one fingerprint, the answer in words, a lost answer sent
  * again by itself). Each status is a pill: its mark and its words, never colour alone. Nothing is kept on the phone.
  */
@@ -126,7 +127,7 @@ internal fun AskRequestPage(server: ServerHrPeople, writes: ServerAdminLists, si
                 Stepper("The half day", Format.date(half), "Half day earlier", "Half day later", { form = form.copy(halfDayDate = half.minusDays(1)) }, { form = form.copy(halfDayDate = half.plusDays(1)) })
             }
         }
-        Text("Another HR person approves or rejects it. You cannot decide your own request.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        Text(HrRequests.whoDecides(kind), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         HrReason(reason) { reason = it }
         MainButton("Ask with your fingerprint", {
             val args = HrRequests.makeArgs(person.name, form, reason, today)

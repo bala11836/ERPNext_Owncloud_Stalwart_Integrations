@@ -3,22 +3,27 @@
 **Decided (owner, 16 December 2026)** (#391, P283, Q6 on #383; built on #383's HR writes). Every text a person
 sees is in [the texts, agreed as written](hr-requests-texts.md).
 
-**The owner's decisions (16 December 2026):** (1) a request HR made is approved by another HR person, never its maker
-(as built); (2) the computer-side rules called "the MD's rules" (section 6) are kept for every Compensatory Leave
+**The owner's decisions (16 December 2026):** (1) who approves a request HR made: **decided (owner, 16 December 2026,
+option (a); P283)**: the person's approver on record (section 4a), never its maker; HR only when they have none
+(this replaces "another HR person", as first built); (2) the computer-side rules called "the MD's rules" (section 6) are kept for every Compensatory Leave
 Request and Attendance Request, on every path.
 
 ## 1. What it is for, and who uses it
 
 HR (HR Manager, HR User) asks, on the key phone, for another employee: a **day off for holiday work** (Compensatory
 Leave Request), **on-duty or work-from-home days** (Attendance Request) or a **shift** (Shift Assignment). The request
-is a draft. Another HR person approves or rejects it. This is [HR acting for someone](hr-writes.md) for three more
+is a draft. The person's approver on record approves or rejects it (another HR person when they have none, and for a
+shift). This is [HR acting for someone](hr-writes.md) for three more
 kinds of request, with the same rules.
 
 ## 2. Setting it up from scratch (checklist)
 
 1. #383's setup is done first (its checklist in [HR acting for someone](hr-writes.md): migrate, HR people with no "own
    Employee only" User Permission, the owners in `custom_hr_owners`).
-2. At least two HR people with the key phone and a fingerprint: the one who asks never decides it.
+2. At least two HR people with the key phone and a fingerprint: the one who asks never decides it. Each person's
+   approvers on record are set in the company system: the leave approver (for a day off for holiday work) and the
+   shift request approver (for an attendance request), on the Employee or their department. The approver needs the
+   key phone too.
 3. The kinds of leave marked "is compensatory" (for the day off for holiday work) and the shifts exist in the company
    system. If none exist the screen says "None set up in the company system yet."
 4. Work-from-home days (for "Work from home") are the approved work-from-home leave of the person (SOP
@@ -31,7 +36,8 @@ kinds of request, with the same rules.
 2. HR taps "Ask for a day off for holiday work", "Ask for on-duty or work-from-home days" or "Give a shift", fills the
    form, writes a reason (5 to 1,000 characters) and signs with the fingerprint.
 3. The server checks the rules (section 4) and saves a draft as the HR person: Frappe HR's own rules decide again.
-4. Another HR person opens "Requests waiting for a decision", reads it and approves or rejects it with a reason, signed.
+4. The person's approver on record (another HR person when they have none, and for a shift) opens "Requests waiting
+   for a decision", reads it and approves or rejects it with a reason, signed. Anyone else is refused.
    Approve is Frappe's Submit. Reject keeps the draft (Frappe's Discard) with the reason; nothing is deleted.
 5. HR who asked, or an HR Manager, withdraws a request not decided yet; an approved one is cancelled. Both are signed
    and kept with the reason.
@@ -46,6 +52,8 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | HR only; the employee must be readable first; one answer for a missing, unreadable or empty one | `not_allowed` |
 | Never one's own record under any account, never an owner's | `own_record`, `owner_record` |
 | Every write a signed decision with a reason, once per request ID, never over newer data | the signature's, `reason_needed`, `changed` |
+| Only the person's approver on record decides (section 4a); HR only when they have none, and for a shift | `not_their_approver`, `not_allowed` |
+| The one who asks is not the person's only approver on record | `you_are_their_approver` |
 | The one who made or changed a request never approves, rejects or submits it | `raised_by_you` |
 | Only the one who asked, or an HR Manager, withdraws | `not_allowed` |
 | The same days for the same kind are not asked twice (shifts follow HR Settings "allow multiple shift assignments") | `duplicate` |
@@ -53,6 +61,20 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | No attendance request for a field worker | `field_managed` |
 | Work from home only on approved work-from-home days | `wfh_not_approved` |
 | No day in the future (not a shift) | `day_invalid` |
+
+## 4a. Who decides (decided: owner, 16 December 2026, option (a); P283)
+
+| Request | Who decides on the phone | Frappe HR's field |
+|:--|:--|:--|
+| Day off for holiday work (Compensatory Leave Request) | the person's leave approver on record | Employee `leave_approver`, else the department's `leave_approvers` |
+| On duty or work from home (Attendance Request) | the person's shift request approver on record (HRMS has no attendance approver; this is its nearest) | Employee `shift_request_approver`, else the department's `shift_request_approver` |
+| Shift (Shift Assignment) | another HR person | none |
+
+Never the one who made it. When the person has no approver on record (or set it themselves), another HR person (HR
+Manager or HR User) decides. When one is on record, another HR person is refused (`not_their_approver`), an HR Manager
+too. The approver on record needs no HR role; Frappe's own Submit permission still decides. The Desk is not narrowed:
+section 6 holds there unchanged. On the phone "Requests waiting for a decision" is on HR's home, so an approver on
+record without an HR role decides on the Desk until the phone offers them that list.
 
 ## 5. In the code
 
@@ -70,7 +92,9 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 These hold on the Desk, the list's bulk Submit, a workflow and an import alike. **Decided (owner, 16 December 2026):
 kept for every Compensatory Leave Request and Attendance Request, on every path:** the maker never submits, the rules
 of making one hold at every submit, and only the maker changes a waiting request; an employee's own Attendance Request
-on the Desk is then submitted by another person. Shifts keep the narrower rule (only a shift made on the phone):
+on the Desk is then submitted by another person. Who approves on the phone (the person's approver on record, HR
+when none: section 4a; decided by the owner, 16 December 2026, option (a), P283) adds to these; they are unchanged.
+Shifts keep the narrower rule (only a shift made on the phone):
 
 | Doctype, event | Hook | Does |
 |:--|:--|:--|

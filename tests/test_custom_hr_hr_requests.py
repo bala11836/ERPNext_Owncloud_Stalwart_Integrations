@@ -105,7 +105,7 @@ class Shape(unittest.TestCase):
             self.assertIn("presence.guard('approve')", body[:4], name)
             self.assertTrue(body[2].startswith('presence.decides('), name)
             self.assertLess(body.index("presence.guard('approve')"),
-                            next(i for i, s in enumerate(body) if 'require_hr' in s), name)
+                            next(i for i, s in enumerate(body) if 'require_hr' in s or 'require_user' in s), name)
 
     def test_no_business_document_skips_permissions(self):
         source = (HR / 'hr_requests.py').read_text(encoding='utf-8')
@@ -324,6 +324,7 @@ class Calls(unittest.TestCase):
         site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x')
         self.me = ['hr@x']
         self.decided, self.wfh = [], set()
+        self.on_record = {}  # (employee, Frappe HR's approver field): the approvers on record (#391, option (a))
         self.roles = {'boss@x': ['HR Manager']}
         site.frappe.get_roles = lambda user: self.roles.get(user, ['HR User'])
 
@@ -351,7 +352,9 @@ class Calls(unittest.TestCase):
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lock_employee),
                 request_log=types.SimpleNamespace(in_progress=lambda: stop('Still being carried out.', 'in_progress')),
                 work_from_home=types.SimpleNamespace(
-                    same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None)),
+                    same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None,
+                    approvers_on_record=lambda e, field='leave_approver', table='leave_approvers': list(
+                        self.on_record.get((e, field), [])))),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
                 is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr3@x', 'hr-alt@x', 'boss@x'), require_user=lambda: self.me[0],
                 OWNERS_KEY='custom_hr_owners'),
@@ -504,6 +507,52 @@ class Calls(unittest.TestCase):
                 self.assertEqual(self.refused(self.r.decide, COMP, name, decision, '2026-12-14 09:00:00', 'Checked it'),
                                  'raised_by_you', (user, decision))
         self.assertEqual(self.site.docs[(COMP, name)]['docstatus'], 0)
+
+    # -- who decides (#391, P283, option (a), decided by the owner, 16 December 2026) --
+
+    def test_the_approver_on_record_decides_a_request_hr_made(self):
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x'], ('EMP-1', 'shift_request_approver'): ['lead@x']}
+        comp, att = self.made(COMP)['name'], self.made(ATT)['name']
+        self.as_user('pm@x')  # the leave approver, not HR
+        self.assertEqual(self.refused(self.r.decide, ATT, att, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'not_their_approver')  # the attendance request is the shift request approver's
+        self.assertEqual(self.r.decide(COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+        self.as_user('lead@x')
+        self.assertEqual(self.r.decide(ATT, att, 'reject', '2026-12-14 09:00:00', 'Not on duty')['decision'], 'reject')
+        self.assertEqual(self.site.docs[(ATT, att)]['docstatus'], 2)
+
+    def test_the_maker_never_decides_even_as_the_approver_on_record(self):
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr@x', 'pm@x']}
+        name = self.made(COMP)['name']  # hr@x makes it; pm@x is also on record
+        for decision in ('approve', 'reject'):
+            self.assertEqual(self.refused(self.r.decide, COMP, name, decision, '2026-12-14 09:00:00', 'Checked it'),
+                             'raised_by_you')
+        self.as_user('pm@x')
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+        self.as_user('hr@x')
+        self.on_record = {('EMP-1', 'shift_request_approver'): ['hr-alt@x']}  # hr@x under another account, alone
+        self.assertEqual(self.refused(self.made, ATT), 'you_are_their_approver')
+        self.assertFalse(self.site.rows(ATT))
+
+    def test_no_approver_on_record_another_hr_person_decides(self):
+        comp, att = self.made(COMP)['name'], self.made(ATT)['name']
+        self.as_user('worker2@x')  # neither HR nor an approver on record
+        self.assertEqual(self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'not_allowed')
+        self.as_user('hr2@x')
+        self.assertEqual(self.r.decide(COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+        self.assertEqual(self.r.decide(ATT, att, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_another_hr_person_is_refused_when_an_approver_is_on_record(self):
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x'], ('EMP-1', 'shift_request_approver'): ['lead@x']}
+        comp, att = self.made(COMP)['name'], self.made(ATT)['name']
+        for user in ('hr2@x', 'boss@x'):  # an HR User and an HR Manager
+            self.as_user(user)
+            for doctype, name in ((COMP, comp), (ATT, att)):
+                for decision in ('approve', 'reject'):
+                    self.assertEqual(self.refused(self.r.decide, doctype, name, decision, '2026-12-14 09:00:00',
+                                                  'Checked it'), 'not_their_approver', (user, doctype, decision))
+        self.assertEqual((self.site.docs[(COMP, comp)]['docstatus'], self.site.docs[(ATT, att)]['docstatus']), (0, 0))
 
     def test_another_hr_person_approves_once_with_the_modified_they_saw(self):
         name = self.made(SHIFT)['name']

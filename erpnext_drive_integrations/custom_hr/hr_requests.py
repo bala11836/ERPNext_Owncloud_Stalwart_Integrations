@@ -313,7 +313,6 @@ def make(employee, doctype, payload, reason):
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
     user = require_hr()
-    may_read(employee)
     employee, company = other_employee(employee, user)
     values = checked(fields_of, doctype, parsed(payload), frappe.utils.nowdate())
     why = checked(reason_of, reason)

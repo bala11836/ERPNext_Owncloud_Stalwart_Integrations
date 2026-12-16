@@ -150,7 +150,7 @@ Where the server's column differs, the phone shows its own.
 | own_record | HR's own record | This is your own record. Another HR person can do this. |
 | owner_record | an owner's record | This is the owner's record. HR does not change it. |
 | raised_by_you | the maker or one who changed it decides | You asked for this, so another HR person decides it. |
-| not_found | gone | This is not found any more. Read the person again. |
+| not_found | the employee was readable but is no longer active (a request that is missing or unreadable gets `not_allowed`, never this) | This is not found any more. Read the person again. |
 | not_pending | decided meanwhile | This request was decided meanwhile. Read the list again. |
 | changed | changed meanwhile | This changed meanwhile. Read it again, then decide. |
 | duplicate | the same days again | This person already has such a request for these days. Look at their requests first. |

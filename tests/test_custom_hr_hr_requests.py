@@ -880,6 +880,24 @@ class Calls(unittest.TestCase):
         got = self.r.outcome(COMP, name)
         self.assertEqual((got['state'], got['reason']), ('rejected', 'Not worked on'))
 
+    def test_a_shift_made_late_keeps_its_maker_when_the_owner_differs(self):
+        # The "(phone says made offline at ...)" line is not an exact `request made <name>` subject: made_by must
+        # still find the maker, even after someone rewrote the document's owner (Opus review, P391).
+        self.offline = '2026-12-14 08:00:00'
+        name = self.made(SHIFT)['name']
+        self.assertIn('made offline at', self.site.logs[-1]['subject'])
+        self.site.docs[(SHIFT, name)]['owner'] = 'hr3@x'  # the owner is not the logged maker (hr@x)
+        doc = self.site.get_doc(SHIFT, name)
+        self.assertEqual(self.r.made_by(doc), 'hr@x')
+        self.as_user('hr@x')
+        self.assertEqual(self.refused(self.r.maker_never_submits, doc), 'raised_by_you')
+        before = self.site.get_doc(SHIFT, name)
+        edit = self.site.get_doc(SHIFT, name)
+        edit.update(start_date='2027-02-01')
+        edit['get_doc_before_save'] = lambda: before
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.owner_only_edits, edit), 'not_allowed')
+
 
 if __name__ == '__main__':
     unittest.main()

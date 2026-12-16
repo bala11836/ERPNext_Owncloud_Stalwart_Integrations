@@ -5,7 +5,7 @@ Written with AI assistance (Claude). Full steps: docs/sop/thin-client-image.md, 
 This is the TC_INSTALL drive of a thin-client stick (P218): plug the stick into a running PC and this folder shows as
 a drive. The installers run from here; nothing needs copying. Windows keeps this drive read-only. On a Linux PC see
 linux/README.txt. A PC without a system, or with unallocated space, can also be set up from the stick itself: hold
-Space while the stick starts and choose "Install on this PC".
+Space while the stick starts and choose "Install on this PC (keep Windows)".
 
 What it does
 - Takes 4 GB from the end of C: for one partition (TC_DATA; 2 GB when C: cannot give 4 GB, with a note). Nothing on
@@ -39,7 +39,7 @@ Upgrade a PC that already has the thin client
   approval: the PC keeps its vault. A TC_DATA smaller than 4 GB is made 4 GB first when C: can give the room (its
   files wait on C: for a moment; if it stops part-way, run install.cmd again and choose Upgrade).
 - Remove asks for REMOVE typed and runs uninstall-thinclient.ps1 (below).
-- Removed with the stick instead (start the PC from the stick, hold Space, "Remove from this PC")? Then C: and Fast
+- Removed with the stick instead (start the PC from the stick, hold Space, "Remove the thin client from this PC")? Then C: and Fast
   startup were left as they were: run .\uninstall-thinclient.ps1 (or install.cmd) in Windows afterwards to finish.
 - PCs set up with this bundle or later also take new versions over the network by themselves, like the sticks.
 
@@ -55,5 +55,7 @@ If something goes wrong
 - The PC goes straight to Windows: Secure Boot may refuse the boot files. In the PC's firmware setup allow
   "Microsoft 3rd-party UEFI CA" (sometimes "Allow Microsoft UEFI CA"), or use a stick.
 - The setup stopped part-way (power cut, crash): start Windows and run .\uninstall-thinclient.ps1; it undoes only
-  what was made.
+  what was made. If its note (C:\ProgramData\ThinClient\install.json) is empty or damaged, install.cmd says "An
+  earlier setup stopped part-way", lists what it left, and offers 1 Clean up and start again or 2 Remove it; the
+  uninstaller then removes what it finds on the disk (the damaged note is kept as install.json.damaged).
 - After a Windows update the PC starts Windows again: start Windows once; a task puts the thin client first again.

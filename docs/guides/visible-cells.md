@@ -45,6 +45,8 @@ press Ctrl+V or paste in it, then **Paste**) and **Fill down into visible rows**
   without Alt+;. Paste is the one that does not; that is why paste needs Alt+; first.
 - A paste starts at the top-left selected cell. If more rows are pasted than the selection shows, the plugin carries on
   into the next visible rows below it, still skipping hidden ones.
+- An empty value in the pasted rows empties that cell but keeps its formatting, comments, data validation and
+  conditional formatting (P272, 16 December 2026; before, the cell was cleared completely).
 - Text and numbers are pasted as values. A copied formula arrives as its result (that is what the clipboard
   carries); use Ctrl+D to copy a formula down.
 - While a cell is being typed in, Alt+; and Ctrl+D do what the editor normally does.

@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /*
  * HR's requests for other people on the key phone (Q6 on #383; MD, 13 December 2026: everything in the app). The
- * owner's API.md "HR's requests for other people" (contract 4ff46edf2d2c): HR asks, for another employee, for a day off
+ * owner's API.md "HR's requests for other people" (contract c6ecde3017e4): HR asks, for another employee, for a day off
  * for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) or a shift (Shift
  * Assignment) with `hr_request_make`, as a draft; another HR person approves or rejects it (`hr_request_decide`); HR
  * withdraws a draft or cancels a decided one (`hr_request_cancel`). Every write is a signed decision (one fingerprint,
@@ -75,8 +75,8 @@ object HrRequests {
     /** HQ2: the signed writes (SignedDecision.METHODS). */
     val CHANGES = setOf(MAKE, DECIDE, CANCEL)
 
-    /** HQ1: the contracts with these calls: `4ff46edf2d2c` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
-    val CONTRACTS = setOf("4ff46edf2d2c")
+    /** HQ1: the contracts with these calls: `c6ecde3017e4` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
+    val CONTRACTS = setOf("c6ecde3017e4")
 
     /** HQ1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

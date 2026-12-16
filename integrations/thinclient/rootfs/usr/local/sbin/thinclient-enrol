@@ -51,6 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcenrol  # noqa: E402
 import tcnet  # noqa: E402   (P248: does the PC have a network, and which Wi-Fi adapters)
+import tcown  # noqa: E402   (P274: the partitions of the device this start came from)
 
 ROOT = os.environ.get('THINCLIENT_ROOT', '/')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
@@ -216,8 +217,8 @@ def other_slot():
             return
         yield folder, os.path.join(folder, 'filesystem.squashfs')
         return
-    device = f'/dev/disk/by-label/TC_{other}'
-    if not os.path.exists(device):
+    device = tcown.own_partition(f'TC_{other}')   # P274: the other slot of this stick, never another stick's
+    if not device or not os.path.exists(device):
         yield None, None
         return
     with mount(device) as folder:

@@ -121,10 +121,11 @@ class TheStickMenu(unittest.TestCase):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
         names = re.findall(r'^ *menuentry "([^"]+)"', self.cfg, re.M)
-        # P265 (owner, 15 December 2026): the agreed order and words for a PC started from a stick.
+        # P265 (owner, 15 December 2026): the agreed order and words for a PC started from a stick. The P274 update
+        # (owner, 16 December 2026): the "Remove" lines are the systemd-boot menu's, on a PC with another system only.
         self.assertEqual(names, ['@NAME@', 'Install on this PC (keep Windows)',
                                  'Erase this PC and install the thin client only',
-                                 'Remove the thin client from this PC', 'Make a new stick', 'Reset this thin client',
+                                 'Make a new stick', 'Reset this thin client',
                                  "This PC's own system"],
                          'install is never the default')
 
@@ -133,16 +134,17 @@ class TheStickMenu(unittest.TestCase):
         # Thin Client, Make a new stick and Reset this thin client.
         tools = self.cfg.split('function tc_tools {')[1].split('\nsubmenu')[0]
         guarded = tools.split('if [ "$tc_case" != disk ]; then')[1].split('\n  fi\n  # P226')[0]
-        for name in ('Install on this PC (keep Windows)', 'Erase this PC and install the thin client only',
-                     'Remove the thin client from this PC'):
+        for name in ('Install on this PC (keep Windows)', 'Erase this PC and install the thin client only'):
             self.assertIn(f'menuentry "{name}"', guarded)
         self.assertNotIn('Make a new stick', guarded)
         self.assertIn('if [ "$tc_case" != disk -a "$grub_platform" = pc ]; then', self.cfg, 'no "own system" there')
         self.assertIn('export slot pick tc_bootset tc_case', self.cfg, 'the submenu sees tc_case')
 
-    def test_remove_shows_only_when_the_thin_client_is_installed_here(self):
-        self.assertIn('search --no-floppy --file --set=tcinst /EFI/thinclient/shimx64.efi', self.cfg)
-        self.assertIn('if [ -n "$tcinst" ]; then\n      menuentry "Remove the thin client from this PC"', self.cfg)
+    def test_no_remove_line_in_grub_since_the_p274_update(self):
+        # Owner, 16 December 2026 ("agreed. add it to this update"): the two "Remove" lines are the stick's systemd-boot
+        # lines on a PC with the thin client next to another system (tcsdboot.stick_entries); GRUB has none.
+        self.assertNotIn('Remove the thin client from this PC', self.cfg.split('\nset timeout_style')[1])
+        self.assertNotIn('tcinst', self.cfg)
 
     def test_space_shift_and_esc_show_the_menu(self):
         # P249 (owner, 14 December 2026): GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line
@@ -161,7 +163,7 @@ class TheStickMenu(unittest.TestCase):
         self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "@NAME@"'))
 
     def test_the_install_lines_start_the_good_slot_in_install_mode_without_a_slot_of_their_own(self):
-        for mode in ('install', 'remove', 'makestick', 'erase'):
+        for mode in ('install', 'makestick', 'erase', 'reset'):
             body = self.cfg.split(f'tc_mode={mode}')[0].rsplit('menuentry', 1)[1] + self.cfg.split(f'tc_mode={mode}')[1].split('}')[0]
             self.assertIn('TC_$slot', body, 'the good slot, never a trial')
             self.assertNotIn('tc_slot=', body, 'the slot helpers stay off')
@@ -595,8 +597,48 @@ class AlreadyOnThePC(unittest.TestCase):
                 mock.patch.object(self.mod, 'choose', return_value=0) as chosen, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(self.mod.do_install([], '/dev/sdb', '/b'), 0)
-            self.assertEqual(self.mod.do_remove([], '/dev/sdb', '/b'), 0)
-        self.assertEqual(chosen.call_count, 2)
+        self.assertEqual(chosen.call_count, 1)
+
+    def run_remove(self, setups, others, answers=('REMOVE',)):
+        """The stick's "Remove the thin client from this PC" (the P274 update): (exit, what was shown, uninstaller run)."""
+        out = io.StringIO()
+        answers = list(answers)
+        with mock.patch.object(self.mod, 'find_setups', return_value=setups), \
+                mock.patch.object(self.mod, 'other_devices', return_value=[]), \
+                mock.patch.object(self.mod.tcothers, 'find', return_value=others), \
+                mock.patch.object(self.mod, 'stick_version', return_value='v2'), \
+                mock.patch('builtins.input', side_effect=lambda prompt='': answers.pop(0) if answers else ''), \
+                mock.patch.object(self.mod.subprocess, 'run', return_value=mock.Mock(returncode=0)) as ran, \
+                mock.patch.object(self.mod, 'RUN', tempfile.mkdtemp()), \
+                contextlib.redirect_stdout(out):
+            code_ = self.mod.do_remove([], '/dev/sdb', '/b')
+        return code_, out.getvalue(), ran
+
+    def test_the_sticks_remove_shows_the_desktops_remove_screen(self):
+        # Owner, 16 December 2026: from the stick, the agreed desktop-remove texts, acting on the PC's disk; no
+        # upgrade choice (Install on this PC still offers it).
+        found = {'disk': {'path': '/dev/sda'}, 'version': 'v1', 'origin': 'windows', 'bitlocker': False,
+                 'part': {'path': '/dev/sda4'}, 'record': {'stage': 'done'}}
+        code_, shown, ran = self.run_remove([found], [{'name': 'Windows'}])
+        self.assertEqual(code_, 0)
+        self.assertIn("This removes the thin client's boot entry", shown)
+        self.assertNotIn('1. Upgrade', shown)
+        self.assertIn('uninstall-thinclient.sh', ran.call_args[0][0][1])
+        code_, shown, ran = self.run_remove([found], [{'name': 'Windows'}], answers=('no',))
+        self.assertEqual(code_, 1)
+        self.assertIn('Stopped. Nothing was changed.', shown)
+        ran.assert_not_called()
+
+    def test_the_sticks_remove_refuses_a_pc_with_nothing_else_to_start(self):
+        found = {'disk': {'path': '/dev/sda'}, 'version': 'v1', 'origin': 'stick', 'bitlocker': False,
+                 'part': {'path': '/dev/sda4'}, 'record': {'stage': 'done'}}
+        code_, shown, ran = self.run_remove([found], [])
+        self.assertEqual(code_, 1)
+        self.assertIn('This PC has no other system to start: the thin client stays. Nothing was changed.', shown)
+        ran.assert_not_called()
+        code_, shown, ran = self.run_remove([], [{'name': 'Windows'}])
+        self.assertEqual(code_, 1)
+        self.assertIn('The thin client was not found on this PC. Nothing was changed.', shown)
 
     def test_a_new_setup_gets_4096_mb_or_2048_when_that_is_the_room(self):
         self.assertEqual(self.mod.PARTITION_MB, 4096)

@@ -1046,6 +1046,12 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   from Drive"); while a Desk menu or dialog is open the Web window is hidden. A file from Drive ("Use in the web
   browser") lands in the Web app's folder, where the site's upload dialog finds it; a download from a site is saved to
   the person's Drive (Personal, Downloads) by the Desk.
+- **Keys and windows (P276):** Alt+PageUp / Alt+PageDown move to the previous / next tab of the strip (the tiles,
+  then the open sites in their order, round). The Desk bar always keeps the screen's full width: nothing is ever placed
+  beside the Desk. A window a site opens (a payment or sign-in page) shows under the strip, in its site's tab, without
+  tabs or an address bar of Chromium's own. A link to our own ERP, from a site or from a Desk application's "open in
+  new tab", opens in the Desk (the Desk loads that place; any app open there starts again), never in a second window
+  and never in the Web browser.
 - **Ending:** there is no Close. Signing out of the Desk asks about unsaved downloads, then wipes. If the Web browser
   ends by itself (its last window closed, Ctrl+W), the session is wiped once every download is saved, and the next
   "Web" starts a new one. No input in the Web window for `web.idle_minutes`: the Desk gets
@@ -1106,7 +1112,29 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   the downloads (owner, 10 December 2026). The time counts from the last input.
 - No extra keyboard shortcut: the Desk bar switches (owner, 10 December 2026; the Web bar's "← Desk" is gone since
   P231). sway has no key bindings at all: no key switches workspaces, reloads sway, ends it or switches to another
-  console (design).
+  console (design). **Changed** by P276 (owner, 16 December 2026, "agreed, go"): Alt+PageUp / Alt+PageDown move
+  between the Web browser's tabs, the same keys the Desk's editor uses for its file tabs (P275, P277). They are the Web
+  extension's own keys (Chromium `commands`), so sway still has no binding and the Desk keeps the keys for itself.
+- The Desk bar always keeps its full width, whatever app runs; any window the Web browser opens stays under the Desk
+  bar in our tab strip, never tiled beside the Desk; the kiosk's own windows never tile either (owner, 16 December
+  2026, P276, after photos of a thin client on 20261215: the Desk bar on the left half, and an ordinary browser window
+  with tabs, an address bar and the Desk's Drive tiled on the right). **Cause found:** a Desk application opened a
+  place in a new window; Chromium opens a new window from the Desk's app window as an ordinary browser window; tcwindow
+  made it full screen, and sway ends a full screen as soon as another window gets the keyboard (the Web window shown):
+  the window then fell back to sway's default, tiled beside the Desk. Now it floats under the Desk bar before it goes
+  full screen, and any window found tiled beside the Desk is placed again after every window event (design, P276).
+- Links to our own ERP open in the Desk, never in the Web browser (owner, 16 December 2026, P276). The kiosk's
+  extension loads an address of the Desk (the Desk page or a page of the business system) that opened in an ordinary
+  new window in the Desk's own window, through the Desk's deep links, and closes that window; pop-ups (print view,
+  sign-in) and other addresses keep their own window (design: they are not places in the Desk). The Web browser's
+  policy refuses the Desk's host; the Web extension hands such an address to the Desk (through the strip's title,
+  thinclient-web-ctl, and the kiosk browser) and the Web window is hidden. The Desk reloads to show the place (design:
+  the Desk opens deep links only as it loads; opening them in place needs a change on the Desk, left for later).
+- A site's second window is never an ordinary browser window: a link to a new window from a site's app window opens
+  one with tabs and an address bar, and its tab is moved into a window without them (design, P276).
+- The support report has the Web app's window and link log: each new and closed window with who opened it (the Desk,
+  a page the Desk opened, the strip, a site's window) and its host, every window placed again, every address handed to
+  the Desk; never a window's title, an address's path or a page's contents (owner, 16 December 2026, P276).
 - Copy and paste works both ways (owner, 10 December 2026).
 - The Web browser connects through its own Wayland socket with a security context, so it cannot take screenshots, type
   into the Desk or read the clipboard in the background; part of the first version (owner, 10 December 2026).
@@ -1135,6 +1163,12 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 | `rootfs/usr/share/thinclient/web-extension/` (`background.js`, `tabs.html`, `tabs.js`, `tabs.css`) | P257: the tab strip (the Web browser's first window: Sites and one tab per open site, its title `tcweb-tabs ACTIVE HEIGHT OPEN` for tcwindow); one app window per open site, one second window to an allowed address per site, any other window closed, blocked pages go back; closing the strip ends the Web browser |
 | `rootfs/usr/local/lib/thinclient/tcwindow.py` (P257: `activate`, `expect`, `is_open`, `reset_tabs`, `on_open`, `STRIP_APP`, `STRIP_TITLE`, `STRIP_MIN` 24 and `STRIP_MAX` 200 screen pixels) | The strip under the Desk bar (its row high while a site is in front), the site in front under the row, the other sites in the scratchpad; the strip believed only from its own window (its app id); a new site window belongs to the site just opened, or to the site with the same app id, or to the site in front |
 | `rootfs/usr/local/sbin/thinclient-web-ctl` (P257: `open_site`, `open_from_strip`), `rootfs/usr/local/bin/thinclient-web-browser` | The Web browser starts on the strip (`#open=SITE` for the Desk's site); a site's window is `chromium --app=<its address>`; an open site comes to the front instead of opening again |
+| `rootfs/usr/local/lib/thinclient/tcwindow.py` (P276: `keep_desk_alone`, `_under_bar`, `refuse_fullscreen`, `label`, `app_host`, `desk_path`, `take_desk_link`, `on_desk`, `DESK_PATH_MAX` 2000) | The Desk is the only tiled window; a kiosk window other than the Desk floats under the Desk bar before its full screen and when it leaves it; a Web window found tiled is placed again; "window: ..." log lines (who, host only); the strip title's fifth word `SEQ:PATH` (base64url) hands an address of the Desk over once |
+| `rootfs/usr/local/sbin/thinclient-web-ctl` (P276: `open_in_desk`, `System.open_in_desk`, `desk_origin`) | An address of the Desk from the Web browser: only a path on the Desk's origin (`/etc/thinclient/desk-origin`); the Web window hidden; the kiosk browser (as the kiosk user, without `--kiosk`) hands it to the running Desk browser; "link: ..." log lines |
+| `rootfs/usr/share/thinclient/web-extension/` (P276: `manifest.json` `commands`, `background.js` `step`, `toDesk`, `deskPath`; `tabs.js` the title's fifth word) | Alt+PageUp / Alt+PageDown between the strip's tabs; a site's second window moved out of an ordinary window; an address of the Desk handed over (`sites.json` `desk`), at most once per address in 5 seconds |
+| `rootfs/usr/share/thinclient/consent-extension/background.js` (P276: `deskTarget`, `toDesk`), `thinclient-consent-host` (`link_line`) | An address of the Desk in an ordinary new kiosk window loads in the Desk's own window (`?thinclient=1`, `#open:` for a page of the business system) and the window closes; the event goes to the system log as `thinclient-links` (a fixed text and the Desk's host only) |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (P276: `desk_host`, `desk_origin`, `web_policy`) | The Desk's host in the Web browser's `URLBlocklist`; the Desk's origin in the Web extension's `sites.json` |
+| `rootfs/usr/local/sbin/thinclient-support-report` (P276) | The section "The Web app's windows and links": the last 150 `window:`/`link:` lines of thinclient-web-ctl and the last 50 `thinclient-links` lines |
 | `rootfs/usr/share/thinclient/consent-extension/` (`web-token.js`), `thinclient-consent-host` | The token to the Desk's page only |
 | `templates/thinclient-browser.template`, `thinclient-kiosk.service` (`kiosk-start`) | The Desk's start address with `thinclient=1`; the wipe at every kiosk start |
 
@@ -1156,8 +1190,13 @@ Settings (in the signed file; who changes them: the operator, with the owner's a
    upload dialog, another app and "Web" again (the page kept), sign-out with an unsaved download.
 5. P257: three sites open as tabs, switched with the tabs (a typed text stays), one closed with its × and opened again
    from the Desk's menu, sign-out (every tab gone).
+6. P276: Alt+PageUp / Alt+PageDown switch the tabs; a Desk application's "open in new tab", then "Web": the Desk bar
+   keeps the full width and the place opens in the Desk; the support report shows the window and link lines.
 
 **Tried in the virtual PC for P231 (12 December 2026):** see the pull request and the private release record.
+**Tried in the virtual PC for P276 (16 December 2026):** the owner's photos reproduced on the published version (the
+Desk 640 pixels wide on the left, the ordinary window tiled on the right) and not on the update; the cases and their
+results are in the pull request.
 
 **What needs testing on the test VM (the virtual PC; not covered by the unit tests):** sway under the kiosk unit
 (logind seat, `XDG_RUNTIME_DIR`, the IPC socket at `/run/thinclient-sway/ipc.sock`), and with
@@ -1626,19 +1665,24 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
 
   | How the PC started | Menu (Shift) |
   |---|---|
-  | From a USB stick | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Remove the thin client from this PC (only if it is installed on this PC) · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one) |
-  | From this PC's disk, next to Windows or Linux | Thin Client · Windows · Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC |
+  | From a USB stick, on a PC with the thin client next to Windows or Linux | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC |
+  | From a USB stick, on any other PC (no other system next to the thin client, or nothing installed) | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one) |
+  | From this PC's disk, next to Windows or Linux | Thin Client · Windows · Make a new stick · Reset this thin client |
   | From this PC's disk, thin client only | Thin Client · Make a new stick · Reset this thin client |
 
-  Next to more than one system, each gets its own lines ("Thin Client · Windows · Linux · Make a new stick · Reset this
-  thin client · Remove the thin client from this PC · Remove Windows from this PC · Remove Linux from this PC"); two
-  Windows get their versions in the "Remove" lines ("Remove Windows 10 from this PC").
+  The menu change of 16 December 2026 (owner: "agreed. add it to this update", with the P274 update): the two "Remove"
+  lines moved from the PC's own menu to the stick's. **Replaced:** P265/P266 of 15 December 2026 had them on the PC's
+  own menu ("... · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC"), and the
+  stick showed "Remove the thin client from this PC" whenever the thin client was installed on the PC. On the stick,
+  next to more than one system, each gets its own "Remove" line ("Remove Windows from this PC · Remove Linux from this
+  PC"); two Windows get their versions ("Remove Windows 10 from this PC"). The stick's menu is written at its normal
+  starts, so it shows what the PC it last started on has: start the stick normally once on the PC first.
 - **After an update:** the first start runs the new version, with no menu. If it does not come up, the PC starts the
   previous version by itself at the next start (no menu either), and the next support report says so (`thinclient-stick
   status`). Once the new version is marked good (90 seconds after the kiosk is up), the previous version's line goes.
 - **An update started by hand right after a start** (support, `thinclient-stick update` within 90 seconds): it is kept
   and starts at the next restart (P259).
-- **Remove Windows from this PC** (an office's administrator or support, on the PC itself; SOP
+- **Remove Windows from this PC** (an office's administrator or support, on the PC itself, from a thin-client stick; SOP
   [Removing Windows or Linux from a thin-client PC](../sop/thin-client-remove-other-system.md)):
 
   | Step | Text | Choices |
@@ -1652,8 +1696,9 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
   The word "Windows" follows the system found ("Linux"; "the other system on this PC" when it cannot be told). Any
   other answer than ERASE at either step stops with nothing changed. Afterwards the PC restarts into the thin client,
   which then has the thin-client-only menu.
-- **Remove the thin client from this PC** (desktop next to another system): the same remove screen as from a stick
-  (REMOVE typed); the PC then starts Windows (or Linux) again.
+- **Remove the thin client from this PC** (from a stick, on a PC with the thin client next to another system): the
+  desktop's remove screen ("This removes the thin client's boot entry ...", REMOVE typed), acting on the PC's disk; the
+  PC then starts Windows (or Linux) again. The upgrade choice stays on "Install on this PC (keep Windows)".
 - **A disk behind Intel VMD** (Windows shows "Intel(R) ... RST Premium Controller"): the installers list it (P270).
   Older RST "remapping" (PCs of 2017 to 2020) still needs the BIOS set to AHCI.
 
@@ -1662,9 +1707,11 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
 - **The menu by how the PC started** (P265, owner, 15 December 2026): lines that make no sense on a PC were confusing,
   and "Remove" on a thin-client-only PC would leave a PC that starts nothing. A thin-client-only PC goes back to
   Windows only through Windows' own installer.
-- **Install, erase and remove always refuse the disk the PC started from**, whatever the menu shows. The one exception,
-  by design: an office desktop removes its own setup ("Remove the thin client from this PC"), and only when another
-  system is on the PC to start instead.
+- **Install, erase and remove always refuse the disk the PC started from**, whatever the menu shows. The desktop's own
+  removal (P265) was the one exception; since the 16 December menu change the removals run from a stick, so the stick
+  never removes from itself and the PC's own disk is not running while it is changed. "Remove the thin client from this
+  PC" still needs another system on the PC to start instead ("This PC has no other system to start: the thin client
+  stays. Nothing was changed.").
 - **"Thin Client" on every line** (owner: "keep 'Thin Client'"; before: the brand, "(new version)", "(new boot
   files)", "(GRUB)"). systemd-boot shows two lines of the same name with their versions. GRUB starts a trial from the
   one line; systemd-boot has no hidden lines, so while a new version is on trial its Shift menu also lists the previous
@@ -1693,12 +1740,12 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
 
 | Where | What it does |
 |:--|:--|
-| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries` with `case` and `installed_here`, `desktop_entries` with `others`, `os_entry_id`, `other_entries`) | systemd-boot's lines per case; ids `tc-m4-install`, `tc-m3-erase`, `tc-m1-remove`, `tc-m0-makestick`, `tc-l0-reset`, `tc-k1-removetc`, `tc-k0-os<n>-<id>` (sorted highest first; never the default) |
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries` with `case`, `installed_here` and `others`, `desktop_entries`, `os_entry_id`, `other_entries`) | systemd-boot's lines per case; ids `tc-m4-install`, `tc-m3-erase`, `tc-m0-makestick`, `tc-l0-reset`, and on a stick on a PC with the thin client next to another system `tc-k1-removetc`, `tc-k0-os<n>-<id>` (sorted highest first; never the default). `tc-m1-remove` (P265) is gone |
 | `rootfs/usr/local/lib/thinclient/tcothers.py` (`find`, `name_them`, `plan`, `windows_version`) | The other systems, looked at read-only; their names; what "Remove" deletes |
 | `rootfs/usr/local/sbin/thinclient-stick` (`boot_case`, `installed_here`, `other_systems`, `grub_menu_files`, `sd_wanted`, `good`, `trial_pending`, `update`) | Writes the menu for the case at every good start; P259's kept trial and `untried` retry |
 | `templates/stick-grub.cfg` (`tc_case`, `tcinst`, `tcown`), `templates/desktop-grub.cfg` (`tc_remove_tc`, `tc_remove_os`, `menu-extra.cfg`, `menu_once`) | GRUB's menus per case |
 | `rootfs/usr/local/sbin/thinclient-remove-system` | The agreed screens; exit 0 removed, 1 stopped, 3 failed (the PC restarts into its menu: `systemctl reboot --boot-loader-menu=30`, or `menu_once` for GRUB); device names and errors go to `make-stick.log` on TC_DATA (sent by the support report), never on the screen |
-| `rootfs/usr/local/sbin/thinclient-install` (`main`, `do_remove_self`, `remove_setup`) | `tc_mode=remove` with `tc_os=` → `thinclient-remove-system`; on a desktop → its own removal with `/usr/local/share/thinclient/linux/uninstall-thinclient.sh` (`thinclient.SELF_UNINSTALL`) |
+| `rootfs/usr/local/sbin/thinclient-install` (`main`, `do_remove`, `do_remove_self`, `remove_setup`) | `tc_mode=remove` with `tc_os=` → `thinclient-remove-system`; from a stick (`do_remove`) → the PC's setup, the desktop's remove screen, refused when no other system is on the PC; on a desktop (menus written before the 16 December change) → its own removal with `/usr/local/share/thinclient/linux/uninstall-thinclient.sh` (`thinclient.SELF_UNINSTALL`) |
 | `thinclient.py` (`STICK_MODULES`, `KEEP_MODULE_DIRS`), `rootfs/etc/modules-load.d/thinclient-disks.conf` | P270: `vmd` |
 
 Tests: `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_stick.py` (P259, P270), `tests/test_thinclient_install.py`,
@@ -1707,6 +1754,70 @@ Tests: `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_stick.py` (
 ### Setup checklist
 
 1. Publish the update (SOP [The thin-client image](../sop/thin-client-image.md)); nothing to set.
-2. On a PC next to Windows: hold Space at the start and compare the menu with the table; on a stick and on an
-   erase-installed PC the same.
+2. On a PC next to Windows: hold Space at the start and compare the menu with the table (no "Remove" line); start a
+   stick normally on it once, then hold Space at the stick's start: both "Remove" lines. On an erase-installed PC and
+   a stick on it the same, without "Remove" lines.
 3. Before removing Windows on a real PC: follow the SOP (its data saved, the person's agreement written down).
+
+## 12. Each start uses only its own device's partitions (P274)
+
+The virtual-PC round of 16 December 2026 found it (case c3): a stick started on a PC that "Erase this PC and install the
+thin client only" had written ran the stick's kernel with the PC disk's system, while its data and vault came from the
+stick. Sticks and such disks carry the same partition names (`TC_EFI`, `TC_A`, `TC_B`, `TC_DATA`, `TC_VAULT`,
+`TC_INSTALL`), and the menus named the system by name (`live-media=/dev/disk/by-label/TC_A`); two sticks in at one start
+could mix the same way. The published version does too. Owner, 16 December 2026: "Into this update".
+
+### Workflow
+
+Nothing changes for anyone: no new screen, no new text, no setting. A stick in a PC that has the thin client on its
+own disk, two sticks in at once, or a stick left in while the PC starts from its disk, each start runs the kernel,
+system, data, vault and menu of the device it started from. The other device is not written. Existing sticks and
+disks get it with the update: no new approval code, no re-enrolment.
+
+### Logic
+
+- **The loader says which device it started from.** systemd-boot (UEFI) keeps the ID of the EFI partition it started
+  from in its EFI variable `LoaderDevicePartUUID`; GRUB (old BIOS PCs, and the way back on UEFI) reads its EFI
+  partition's ID on the disk it started from and passes it as `tc_esp=`. GRUB also loads the kernel from partition 2
+  (slot A) or 3 (slot B) of that same disk when that partition has the slot's name, and the BIOS loader reads the menu
+  of the disk the BIOS started. Every stick and erase-installed disk has the same partition numbers.
+- **The start-up image takes the slot of that disk** (`0032-thinclient-own-device`): the partition with that ID, its
+  disk, and on it the partition named as the menu says (`TC_A` or `TC_B`). It waits up to 20 seconds for the disk. The
+  image check mounts `TC_EFI` and the other slot on the same disk. When the loader names no partition (a menu from
+  before this update) or that disk is not found, it finds the slot by name, as before; the outcome is in
+  `/run/thinclient-own-device` (`result=own` or `result=by-name`, with the reason), never on the screen.
+- **The running system finds every other partition on the disk of the slot it runs from** (`tcown.py`): `TC_EFI`,
+  `TC_DATA`, `TC_VAULT`, the other slot, `TC_INSTALL`. When that disk is known and lacks a partition, a namesake on
+  another disk is never taken.
+- **Sticks written from the downloaded image are copies of one image** and share their partition IDs. So a stick's
+  first good start after the update gives its own disk new IDs (the GPT's disk and partition GUIDs, in both copies of
+  the table; names, places, attributes and the start code stay), once (`tc_ids=own` in its state file). Only a disk the
+  kernel calls removable or USB: a PC's own disk keeps its IDs (its firmware entry names its EFI partition by its ID).
+  The loaders read the IDs at every start, so no menu needs rewriting, and the vault's seal does not use the partition
+  table (PCR 5 is left out, P224): the PC stays enrolled.
+- **Two fresh sticks from the image in at their very first start** still share IDs at that start: the start-up image
+  takes the first it finds (both hold the same version and nothing of their own yet), and the stick it ran from then
+  gets its own IDs.
+- **An office desktop** (the thin client next to Windows) names its `TC_DATA` by its own ID since P195: not concerned.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/lib/live/boot/0032-thinclient-own-device` | The start-up image's step: the loader's EFI partition (`tc_esp=` or `LoaderDevicePartUUID`), its disk, the slot partition on it (`LIVE_MEDIA`), `TC_OWN_DISK`; hooked in by defining live-boot's `Debug` again (register THINCLIENT-17) |
+| `rootfs/usr/lib/live/boot/0031-thinclient-verify` (`Tc_own_or_label`) | The image check's `TC_EFI` and other slot on the same disk |
+| `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | `efivarfs` in the start-up image |
+| `templates/stick-grub.cfg` (`tcdisk`, `tcespid`, `tcroot_A`, `tcroot_B`), `build_stick.sh` (the BIOS loader's first menu) | GRUB's own-disk slot and `tc_esp=` |
+| `rootfs/usr/local/lib/thinclient/tcown.py` (`own_disk`, `own_partition`, `new_ids`, `read_ids`) | The running system's partitions; new GPT IDs |
+| `rootfs/usr/local/sbin/thinclient-stick` (`mounted`, `data_device`, `stick_disk`, `VAULT_PART`, `own_ids`, `good`), `thinclient-tailnet`, `thinclient-wifi`, `thinclient-settings`, `thinclient-reset`, `thinclient-enrol` | Use `tcown` instead of names |
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`OWN_KEYS`) | `tc_esp=` is never carried into another menu |
+
+Tests: `tests/test_thinclient_own_device.py`.
+
+### Setup checklist
+
+1. Nothing to set: the update brings it.
+2. After the update, a stick's support report (`thinclient-stick status`, the boot log) shows `partition IDs: this
+   stick has its own now` once; `/run/thinclient-own-device` says `result=own`.
+
+Written with AI assistance (Claude Code).

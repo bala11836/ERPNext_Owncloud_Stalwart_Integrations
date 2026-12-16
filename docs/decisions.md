@@ -10655,6 +10655,31 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
   value"). AI-assisted by Claude Code.
 
+### Spreadsheets: the filter window with the keyboard, and frozen panes that hide row 1 (P272, 16 December 2026)
+
+- **Why:** the owner (15 December 2026): "lets make filter keyboard friendly" (Tab into the values, Tab to the
+  menu, arrows, C clears like Excel, Enter closes, Tab cycles back); and with the first two rows frozen, row 1 was
+  hidden and did not obey "Unhide". On 10.0.0 build 169, Tab cannot reach the filter window's menu and there is no
+  key that clears a column's filter; a file saved with its view scrolled to row 2 and panes frozen opens with the
+  frozen area starting at row 2, so row 1 cannot be reached. The owner rejected the manual workaround (unfreeze, go
+  to the top, freeze again): "you can do better than this".
+- **Decision (owner, 16 December 2026: "2 B and C"; frozen panes added the same day):** both in our "Visible cells"
+  plugin (version 1.1.0), as option B; option C is a feature request and a pull request to ONLYOFFICE, after which
+  our filter keys are dropped. The keys are in the guide's table, to be agreed by the owner before merging (what a
+  person sees and does is agreed before it ships). Frozen panes: when a sheet opens or is chosen with panes frozen
+  and its view starting below row 1 (or right of column A), and the rows (columns) before it are not hidden, the
+  same number of rows and columns is frozen again from the top; the selection stays. A view change only, saved with
+  the file like a freeze made by hand.
+- **Also (owner, 16 December 2026):** an empty pasted value clears only the cell's contents (`ClearContents()`), as
+  ONLYOFFICE's review of the marketplace copy pointed out; plugin 1.0.1, its own pull request.
+- **Alternatives set aside:** patching ONLYOFFICE's own `AutoFilterDialog.js` in our image (a patch to carry at every
+  upgrade, and a new image; the plugin needs neither); a key in the search box for Clear (C is typed there);
+  re-freezing every frozen sheet at every opening (would move every sheet's view to the top).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/filterkeys.js` (new), `scripts/frozenview.js`
+  (new), `scripts/code.js`, `index.html`, `config.json`, `CHANGELOG.md`, `README.md`; tests
+  `tests/onlyoffice_visiblecells.test.js`, `tests/test_onlyoffice_visiblecells.py`; guide
+  `docs/guides/visible-cells.md`; register entry OFFICE-9. AI-assisted by Claude Code.
+
 ### Desk: the Web button is there at sign-in, not only after a click (P263, 15 December 2026)
 
 - **Why:** on thin clients the Web (globe) button was missing after sign-in and appeared only after clicking some
@@ -10802,3 +10827,122 @@ check themselves in keep their existing workflows.
   separately).
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
+
+- **Why:** the owner's screenshot of the editor's Open dialog (Drive's ⋮ → Open) at about two thirds of the screen,
+  closed only by its Cancel bar; and one set of keys for sheets and open files on PCs and thin clients.
+- **Decision (owner, "agreed, go"):**
+  1. The Open dialog covers about 75% of the screen (87% of its width and height); Esc closes it like Cancel; Cancel
+     stays.
+  2. Its left pane shows "Files changed recently": the person's last ten changed files, newest first; hidden when
+     there are none (first version of P268). Drive records no opens, and its search has no "changed by", so the list
+     holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
+     file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
+     pick in the dialog does.
+  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+     lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
+     first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
+     first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
+     Alt+PageDown no longer switch sheets: the editor only posts `{source: 'cloud-editor-keys', type: 'file-tab', step}`
+     to the top page, for P277's file tabs. Ctrl+PageUp / Ctrl+PageDown unchanged. The release of Alt after these keys,
+     Alt+; and Alt+↑ / Alt+↓ is kept from the editor, so its key tips do not take the next letter. Done in our "Visible
+     cells" plugin (1.2.0), not in ONLYOFFICE.
+  4. The extra views in a production workbook ("Temporary View 1–4", "View1–5"): checked on the test site whether
+     views still multiply (two test people, several openings each, together and apart, across an editor restart):
+     they do not; one "Private - <name>" per person and sheet, also in the saved file. The live file's extra views are
+     leftovers from before the fixes of 21 and 28 November; removing them needs the owner's word
+     (`sheetview_sanitize.py`).
+- **Alternatives set aside:** patching ONLYOFFICE's key handling (an upgrade would drop it); a record of opens of our
+  own (not asked; "changed" agreed); changing ownCloud Web's code (our overlay script instead, register DRIVE-1).
+- **Where:** `integrations/drive/workspace.js` (last block), `integrations/onlyoffice/plugins/visiblecells/scripts/
+  sheetkeys.js`; tests `tests/test_drive_open_dialog.py`, `tests/onlyoffice_visiblecells.test.js`; guides
+  `docs/guides/office-editor.md`, `docs/guides/visible-cells.md`; register DRIVE-1, OFFICE-9. AI-assisted by Claude Code.
+
+### Thin client: each start uses only the partitions of the device it started from — P274 (owner, 16 December 2026)
+
+- **Why:** the virtual-PC round of 16 December 2026 (case c3) found a stick started on an erase-installed PC running the
+  stick's kernel with the PC disk's system, and the stick's data and vault: sticks and the disks "Erase this PC and
+  install the thin client only" writes carry the same partition names, and the menus named the system by name
+  (`live-media=/dev/disk/by-label/TC_A`; the start-up image mounted `TC_EFI` by name too). Two sticks in at one start
+  could mix the same way; the published version does too. Owner: "Into this update" (fixed before the release).
+- **Decision:** the loader says which EFI partition it started from (systemd-boot: `LoaderDevicePartUUID`; GRUB:
+  `tc_esp=`, read on its own disk, and the kernel from its own disk's slot; the BIOS loader reads the menu of the disk
+  the BIOS started); the start-up image takes the slot of that disk (`0032-thinclient-own-device`), the image check
+  its `TC_EFI` and other slot there; the running system finds every partition on the disk of the slot it runs from
+  (`tcown.py`), never a namesake. Sticks written from the image share partition IDs, so a stick's first good start
+  gives its disk new GPT IDs once (removable or USB disks only; a PC's own disk keeps its IDs, which its firmware entry
+  uses). The IDs are read at every start, so no menu is rewritten for them; the vault's seal does not use the
+  partition table, so PCs stay enrolled. Without the loader's word (a menu from before) the slot is found by name, as
+  before. No new screen text.
+- **Alternatives set aside:** the partition IDs written into the systemd-boot entries (an entry naming an ID that a
+  power cut left unchanged would not start); a per-device ID file read by the start-up image (it would have to mount
+  every namesake to read it); renaming the partitions per device (every older start-up image and installer finds them
+  by these names).
+- **Where:** `integrations/thinclient/rootfs/usr/lib/live/boot/0032-thinclient-own-device` (new),
+  `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify`,
+  `templates/stick-grub.cfg`, `build_stick.sh`, `rootfs/usr/local/lib/thinclient/tcown.py` (new), `tcsdboot.py`,
+  `thinclient-stick`, `thinclient-tailnet`, `thinclient-wifi`, `thinclient-settings`, `thinclient-reset`,
+  `thinclient-enrol`; tests `tests/test_thinclient_own_device.py`; guide `docs/guides/thin-clients.md` §12; register
+  THINCLIENT-17. AI-assisted by Claude Code.
+
+### Thin client: the two "Remove" lines move from the PC's own menu to the stick's (owner, 16 December 2026)
+
+- **Why:** removing Windows, or the thin client, from the PC's own menu changes the disk the PC is running from; from a
+  stick, which with P274 uses only its own partitions, the PC's disk is changed only by these two removals.
+- **Decision (agreed table, owner: "agreed. add it to this update"):** a PC with Windows (or Linux) and the thin client,
+  started from its own disk: Thin Client · Windows · Make a new stick · Reset this thin client (no "Remove" line). The
+  same PC started from a thin-client stick: the stick's usual menu plus "Remove the thin client from this PC" and
+  "Remove Windows from this PC" (Linux named as found; one line per system found). A PC without another system next to
+  the thin client, or with nothing installed, started from a stick: the stick's usual menu without them. The remove
+  screens keep their agreed texts (P266's two warnings and ERASE twice; the desktop's remove screen of #397 for the
+  thin client, now from the stick acting on the PC's disk); "Reset this thin client" stays on the PC's own menu; the
+  thin-client-only menu is unchanged. Existing installs get the shorter menu when their entries are rewritten at the
+  update's first good start. **Replaces** the P265/P266 decisions above on these lines: the PC's own "Remove" lines,
+  and the stick's "Remove the thin client from this PC" whenever the thin client was installed on the PC. The GRUB
+  stick menu (old BIOS PCs, and the way back on UEFI) has no "Remove" line any more (the thin client is installed next
+  to another system on UEFI PCs only).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries`, `desktop_entries`),
+  `rootfs/usr/local/sbin/thinclient-stick` (`sd_wanted`, `grub_extra`), `thinclient-install` (`do_remove`),
+  `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`; tests `tests/test_thinclient_start_menu.py`,
+  `tests/test_thinclient_install.py`; SOP `docs/sop/thin-client-remove-other-system.md`; guide
+  `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Thin client: nothing beside the Desk; links to the Desk open in the Desk; Alt+PageUp/PageDown between Web tabs — P276 (owner, 16 December 2026)
+
+- **Why:** the owner's photos of a thin client on the published 20261215 version: the Desk bar shrank to the left half
+  of the screen while the browser was open, and an ordinary browser window (its own tabs and address bar) showing the
+  Desk's Drive was tiled beside the Desk. The support report had no window or link log to say what opened it.
+- **Cause (from the code, checked on the virtual PC; see the pull request):** a Desk application opened a place in a new
+  window. Chromium opens a page's link to a new window from an app window (the Desk runs as one with the Web app) as an
+  ordinary browser window. tcwindow made it full screen; sway ends a full screen as soon as another window gets the
+  keyboard (the Web window shown), and the window fell back to sway's default: tiled beside the Desk, which shrank. The
+  Web browser could not have loaded the Desk (its sites can never be our domains), so the window was the kiosk's own.
+- **Decision (owner's "agreed, go", 16 December 2026):**
+  1. The Desk bar always keeps its full width: the Desk is the only window ever tiled. A kiosk window other than the
+     Desk floats under the Desk bar before it is made full screen and goes back there when its full screen ends; after
+     every window event any window found tiled beside the Desk is placed again (a Web window as the Web app is).
+  2. Any window the Web browser opens stays under the Desk bar in our tab strip, never tiled; a site's second window
+     opened as an ordinary window is moved into one without tabs or an address bar.
+  3. Links to our own ERP open in the Desk: the kiosk's extension loads an address of the Desk (the Desk page or a page
+     of the business system) that opened in an ordinary new window in the Desk's own window through its deep links, and
+     closes that window; the Web browser's policy refuses the Desk's host, and the Web extension hands such an address
+     to the Desk (strip title, thinclient-web-ctl, the kiosk browser).
+  4. Alt+PageUp / Alt+PageDown move to the previous / next tab of the Web browser's strip (the tiles, then the sites,
+     round), as the Web extension's own keys: sway still has no key binding. Replaces "no extra keyboard shortcut"
+     (10 December 2026) for these two keys.
+  5. The support report includes the Web app's window and link log: who opened each window and its host, every window
+     placed again, every address handed to the Desk; never a title, a path or a page's contents.
+- **Alternatives set aside:** a sway rule floating every new window (it would float the Desk too, and sway has no
+  criteria for who a window belongs to); a sway key binding for Alt+PageUp/PageDown (it would take the keys from the
+  Desk, whose editor uses them for its file tabs, P275/P277); opening a Desk address in place without reloading the
+  Desk (needs a change on the Desk page, an ERP release; the Desk reloads to the place for now); keeping the second
+  window as an ordinary window (the photos' look).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwindow.py` (`keep_desk_alone`, `_under_bar`,
+  `refuse_fullscreen`, `label`, `desk_path`, `STRIP_TITLE`), `rootfs/usr/local/sbin/thinclient-web-ctl`
+  (`open_in_desk`), `rootfs/usr/share/thinclient/web-extension/` (`manifest.json` `commands`, `background.js`,
+  `tabs.js`), `rootfs/usr/share/thinclient/consent-extension/background.js` (`deskTarget`, `toDesk`),
+  `rootfs/usr/local/sbin/thinclient-consent-host` (`link_line`), `rootfs/usr/local/lib/thinclient/tcsettings.py`
+  (`web_policy`, `desk_host`, `desk_origin`), `rootfs/usr/local/sbin/thinclient-support-report`; register
+  THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
+  manual step: no SOP. AI-assisted by Claude Code.

@@ -98,3 +98,198 @@ test('fill down copies the first visible row with formulas moved', () => {
         { r: 7, c: 8, value: '=C7*2' }, { r: 7, c: 9, value: 'Paid' }
     ]);
 });
+
+// ---- P272: keyboard use of the filter window (scripts/filterkeys.js) ----
+const keys = require('../integrations/onlyoffice/plugins/visiblecells/scripts/filterkeys.js');
+
+test('filter window: keys are named, modified keys are left alone', () => {
+    assert.equal(keys.keyName({ key: 'Tab' }), 'Tab');
+    assert.equal(keys.keyName({ key: 'Tab', shiftKey: true }), 'ShiftTab');
+    assert.equal(keys.keyName({ key: 'ArrowDown' }), 'Down');
+    assert.equal(keys.keyName({ key: 'Enter' }), 'Enter');
+    assert.equal(keys.keyName({ key: 'Escape' }), 'Escape');
+    assert.equal(keys.keyName({ key: 'c' }), 'C');
+    assert.equal(keys.keyName({ key: 'C' }), 'C');
+    assert.equal(keys.keyName({ key: 'C', shiftKey: true }), null);
+    assert.equal(keys.keyName({ key: 'c', ctrlKey: true }), null);   // Ctrl+C stays copy
+    assert.equal(keys.keyName({ key: 'Tab', altKey: true }), null);
+    assert.equal(keys.keyName({ key: ' ' }), null);                  // Space stays ONLYOFFICE's tick
+    assert.equal(keys.keyName({ key: 'x' }), null);
+});
+
+test('filter window: the agreed key table', () => {
+    const table = [
+        // part, key, action (null: ONLYOFFICE's own behaviour)
+        ['search', 'Tab', 'focusList'], ['search', 'ShiftTab', 'focusMenu'], ['search', 'Down', 'focusList'],
+        ['search', 'Enter', 'apply'], ['search', 'C', null], ['search', 'Escape', null],
+        ['list', 'Tab', 'focusMenu'], ['list', 'ShiftTab', 'focusSearch'], ['list', 'Up', null], ['list', 'Down', null],
+        ['list', 'Enter', 'apply'], ['list', 'C', 'clear'], ['list', 'Escape', null],
+        ['menu', 'Tab', 'focusSearch'], ['menu', 'ShiftTab', 'focusList'], ['menu', 'Up', 'menuPrevious'],
+        ['menu', 'Down', 'menuNext'], ['menu', 'Enter', 'menuPick'], ['menu', 'Right', 'menuOpen'],
+        ['menu', 'C', 'clear'], ['menu', 'Escape', null],
+        ['submenu', 'Up', 'menuPrevious'], ['submenu', 'Down', 'menuNext'], ['submenu', 'Enter', 'menuPick'],
+        ['submenu', 'Left', 'menuBack'], ['submenu', 'Escape', 'menuBack'], ['submenu', 'Tab', 'focusSearch'],
+        ['submenu', 'C', 'clear'],
+        ['other', 'Tab', 'focusSearch'], ['other', 'ShiftTab', 'focusMenu'], ['other', 'Enter', null],
+        [null, 'Tab', null]
+    ];
+    for (const [zone, key, expected] of table) {
+        assert.equal(keys.action(zone, key), expected, zone + ' ' + key);
+    }
+});
+
+test('filter window: menu steps wrap round', () => {
+    assert.equal(keys.step(-1, 5, true), 0);
+    assert.equal(keys.step(-1, 5, false), 4);
+    assert.equal(keys.step(4, 5, true), 0);
+    assert.equal(keys.step(0, 5, false), 4);
+    assert.equal(keys.step(2, 5, true), 3);
+    assert.equal(keys.step(0, 0, true), -1);
+});
+
+// ---- P272: frozen panes with rows out of reach (scripts/frozenview.js) ----
+const frozen = require('../integrations/onlyoffice/plugins/visiblecells/scripts/frozenview.js');
+
+test('frozen view: freeze again from the top only when rows or columns are out of reach', () => {
+    const no = () => false;
+    const yes = () => true;
+    assert.deepEqual(frozen.parseCell('A4'), { row: 4, col: 1 });
+    assert.deepEqual(frozen.parseCell('$C$10'), { row: 10, col: 3 });
+    assert.equal(frozen.parseCell('nonsense'), null);
+    // the reported case: two rows frozen, the view starts at row 2, row 1 out of reach
+    assert.deepEqual(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'A4' }, no, no), { rows: 2, cols: 0 });
+    // rows and columns
+    assert.deepEqual(frozen.plan({ frozen: true, top: { row: 3, col: 2 }, paneTopLeft: 'D5' }, no, no), { rows: 2, cols: 2 });
+    // a normal freeze from the top: nothing to do
+    assert.equal(frozen.plan({ frozen: true, top: { row: 1, col: 1 }, paneTopLeft: 'A3' }, no, no), null);
+    // row 1 hidden on purpose: left alone
+    assert.equal(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'A4' }, yes, no), null);
+    // nothing frozen, or the view cannot be read
+    assert.equal(frozen.plan({ frozen: false }, no, no), null);
+    assert.equal(frozen.plan(null, no, no), null);
+    assert.equal(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: null }, no, no), null);
+    // only columns frozen while the view starts at row 2: rows are not cut, nothing frozen to redo there
+    assert.equal(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'C2' }, no, no), null);
+});
+
+test('frozen view: the view is read by shape from the editor settings', () => {
+    // as the built editor gives it (10.0.0 build 169): minified names, r1 and r2 kept, c1 the key before r1
+    const settings = {
+        pane: { state: 'frozen', S1: 'A4', Oqc: 0, Qqc: 2 },
+        top: { ka: 0, r1: 1, sa: 0, r2: 1, xX: 3, yX: 3 },
+        asc_getIsFreezePane: () => true
+    };
+    const editor = { Asc: { editor: { asc_getSheetViewSettings: () => settings } } };
+    assert.deepEqual(frozen.readView(editor), { frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'A4' });
+    settings.asc_getIsFreezePane = () => false;
+    assert.deepEqual(frozen.readView(editor), { frozen: false });
+    assert.equal(frozen.readView({}), null);
+});
+
+// ---- P275: sheet and file keys (scripts/sheetkeys.js) ----
+const sheets = require('../integrations/onlyoffice/plugins/visiblecells/scripts/sheetkeys.js');
+const alt = (key, extra) => Object.assign({ key, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false }, extra);
+const plain = { editing: false };
+
+test('sheet keys: Alt+Home and Alt+End go to the previous and next sheet', () => {
+    assert.equal(sheets.decide(alt('Home'), plain), 'previousSheet');
+    assert.equal(sheets.decide(alt('End'), plain), 'nextSheet');
+    assert.equal(sheets.decide(alt('', { keyCode: 35 }), plain), 'nextSheet');
+});
+
+test('sheet keys: Alt+Up and Alt+Down are ONLYOFFICE\'s (lists, pick from list, filter); only Alt\'s release is kept', () => {
+    assert.equal(sheets.decide(alt('ArrowDown'), plain), 'quiet');
+    assert.equal(sheets.decide(alt('ArrowUp'), plain), 'quiet');
+    assert.equal(sheets.decide(alt('ArrowDown'), { editing: true }), null);
+});
+
+test('sheet keys: Alt+PageUp and Alt+PageDown never switch sheets, they go to the page', () => {
+    assert.equal(sheets.decide(alt('PageUp'), plain), 'previousFile');
+    assert.equal(sheets.decide(alt('PageDown'), plain), 'nextFile');
+    // also while a cell is typed in: the sheet never switches with these keys
+    assert.equal(sheets.decide(alt('PageDown'), { editing: true }), 'nextFile');
+});
+
+test('sheet keys: other keys are left to ONLYOFFICE', () => {
+    // Ctrl+PageUp / Ctrl+PageDown unchanged
+    assert.equal(sheets.decide({ key: 'PageUp', ctrlKey: true }, plain), null);
+    assert.equal(sheets.decide({ key: 'PageDown', ctrlKey: true }, plain), null);
+    assert.equal(sheets.decide(alt('PageDown', { ctrlKey: true }), plain), null);
+    assert.equal(sheets.decide(alt('PageDown', { shiftKey: true }), plain), null);
+    assert.equal(sheets.decide(alt('End', { shiftKey: true }), plain), null);
+    assert.equal(sheets.decide({ key: 'Home' }, plain), null);
+    assert.equal(sheets.decide(alt('ArrowLeft'), plain), null);
+    // a cell being typed in, or another editor window: Alt+Home / Alt+End are ONLYOFFICE's
+    assert.equal(sheets.decide(alt('Home'), { editing: true }), null);
+    assert.equal(sheets.decide(alt('End'), { editing: true }), null);
+});
+
+test('sheet keys: hidden sheets are skipped, the ends stop', () => {
+    const hidden = (i) => i === 1;
+    assert.equal(sheets.nextSheet(0, 4, 1, hidden), 2);
+    assert.equal(sheets.nextSheet(2, 4, -1, hidden), 0);
+    assert.equal(sheets.nextSheet(3, 4, 1, hidden), -1);
+    assert.equal(sheets.nextSheet(0, 4, -1, hidden), -1);
+    assert.equal(sheets.nextSheet(0, 2, 1, hidden), -1);
+});
+
+function fakeEditor(posted, sheetState) {
+    const listeners = { keydown: [], keyup: [] };
+    const editor = {
+        document: { querySelector: () => null, querySelectorAll: () => [] },
+        top: { postMessage: (data, origin) => posted.push([data, origin]) },
+        addEventListener: (type, fn) => { listeners[type].push(fn); },
+        removeEventListener: () => {},
+        Asc: { editor: {
+            asc_getWorksheetsCount: () => 3,
+            asc_getActiveWorksheetIndex: () => sheetState.active,
+            asc_isWorksheetHidden: (i) => i === 1,
+            asc_showWorksheet: (i) => { sheetState.active = i; }
+        } }
+    };
+    const fire = (type, ev) => {
+        const e = Object.assign({ stopped: false, target: { tagName: 'TEXTAREA', id: 'area_id' },
+            preventDefault() {}, stopImmediatePropagation() { this.stopped = true; } }, ev);
+        for (const fn of listeners[type]) { fn(e); if (e.stopped) break; }
+        return e.stopped;
+    };
+    return { editor, fire };
+}
+
+test('sheet keys: in the editor, Alt+End and Alt+Home switch sheets past a hidden one; Alt+PageDown posts', () => {
+    const posted = [];
+    const state = { active: 0 };
+    const { editor, fire } = fakeEditor(posted, state);
+    sheets.attach(editor, () => false);
+    assert.equal(fire('keydown', alt('End')), true);
+    assert.equal(state.active, 2);
+    assert.equal(fire('keydown', alt('End')), true);
+    assert.equal(state.active, 2);
+    assert.equal(fire('keydown', alt('Home')), true);
+    assert.equal(state.active, 0);
+    assert.equal(fire('keydown', alt('PageDown')), true);
+    assert.deepEqual(posted, [[{ source: 'cloud-editor-keys', type: 'file-tab', step: 1 }, '*']]);
+    assert.equal(state.active, 0);
+    // Alt+Down goes on to ONLYOFFICE
+    assert.equal(fire('keydown', alt('ArrowDown')), false);
+});
+
+test('sheet keys: the release of Alt after a key of ours is kept from the editor (no key tips)', () => {
+    const { editor, fire } = fakeEditor([], { active: 0 });
+    sheets.attach(editor, () => false);
+    // Alt, Alt+PageDown (ours), release Alt: the release is swallowed
+    fire('keydown', { key: 'Alt', altKey: true });
+    assert.equal(fire('keydown', alt('PageDown')), true);
+    assert.equal(fire('keyup', { key: 'Alt' }), true);
+    // Alt pressed and released alone: the editor sees the release (its own key tips)
+    fire('keydown', { key: 'Alt', altKey: true });
+    assert.equal(fire('keyup', { key: 'Alt' }), false);
+    // Alt+Down (ONLYOFFICE's list or filter): the key goes on, the release of Alt does not
+    fire('keydown', { key: 'Alt', altKey: true });
+    assert.equal(fire('keydown', alt('ArrowDown')), false);
+    assert.equal(fire('keyup', { key: 'Alt' }), true);
+    // Alt+; from code.js marks it too
+    fire('keydown', { key: 'Alt', altKey: true });
+    sheets.markAltHandled(editor);
+    assert.equal(fire('keyup', { key: 'Alt' }), true);
+});

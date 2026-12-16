@@ -185,12 +185,32 @@ class SystemdBootMenu(unittest.TestCase):
         entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, {'A': 'v1'})
         self.assertEqual(self.titles(entries), ['Thin Client', 'Install on this PC (keep Windows)',
                                                 'Erase this PC and install the thin client only',
-                                                'Remove the thin client from this PC', 'Make a new stick',
-                                                'Reset this thin client'])
+                                                'Make a new stick', 'Reset this thin client'])
 
-    def test_a_stick_without_the_thin_client_on_this_pc_has_no_remove_line(self):
-        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, installed_here=False)
-        self.assertNotIn('tc-m1-remove', entries)
+    def test_a_stick_on_a_pc_with_the_thin_client_next_to_windows_shows_both_remove_lines(self):
+        # The P274 update (owner, 16 December 2026: "agreed. add it to this update"): the agreed table.
+        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, {'A': 'v1'}, installed_here=True,
+                                   others=[('Windows', WIN), ('Linux', LNX)])
+        self.assertEqual(self.titles(entries), ['Thin Client', 'Install on this PC (keep Windows)',
+                                                'Erase this PC and install the thin client only',
+                                                'Make a new stick', 'Reset this thin client',
+                                                'Remove the thin client from this PC',
+                                                'Remove Windows from this PC', 'Remove Linux from this PC'])
+        windows = entries[SD.os_entry_id(0, WIN)][1]
+        self.assertIn(f'tc_mode=remove tc_os={WIN} systemd.unit=thinclient-install.target', windows)
+        self.assertNotIn('tc_route=desktop', windows, 'the stick acts on the PC\'s disk from its own system')
+        self.assertNotIn('tc_slot=', entries['tc-k1-removetc'][1])
+        for name in entries:
+            if name.startswith('tc-k'):
+                self.assertFalse(fnmatch.fnmatch(name, SD.DEFAULT), name)
+
+    def test_a_stick_without_both_has_no_remove_line(self):
+        for here, others in ((False, [('Windows', WIN)]), (True, []), (True, None), (False, None)):
+            entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, installed_here=here, others=others)
+            self.assertFalse([n for n in entries if n.startswith(('tc-k', 'tc-m1'))], (here, others))
+        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, case='disk', installed_here=True,
+                                   others=[('Windows', WIN)])
+        self.assertFalse([n for n in entries if n.startswith('tc-k')], 'a PC\'s own disk: never')
 
     def test_the_pcs_own_disk_has_the_thin_client_only_menu(self):
         entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, case='disk')
@@ -208,6 +228,7 @@ class SystemdBootMenu(unittest.TestCase):
         self.assertNotIn('new version', ''.join(t for _, t in entries.values()))
 
     def test_a_desktop_next_to_windows_and_linux(self):
+        # The P274 update (owner, 16 December 2026): no "Remove" line on the PC's own menu any more.
         entries = SD.desktop_entries({'slot': 'A'}, {}, SD.BOOT_NAME, 'ABCD-1234', {'A': 'v1'},
                                      [('Windows', WIN), ('Linux', LNX)])
         with tempfile.TemporaryDirectory() as esp:
@@ -217,15 +238,7 @@ class SystemdBootMenu(unittest.TestCase):
             Path(esp, 'EFI', 'ubuntu', 'shimx64.efi').write_bytes(b's')
             entries.update(SD.other_entries(esp))
         self.assertEqual(self.titles(entries), ['Thin Client', 'Windows', 'Linux', 'Make a new stick',
-                                                'Reset this thin client', 'Remove the thin client from this PC',
-                                                'Remove Windows from this PC', 'Remove Linux from this PC'])
-        windows = entries[SD.os_entry_id(0, WIN)][1]
-        self.assertIn(f'tc_mode=remove tc_os={WIN} systemd.unit=thinclient-install.target', windows)
-        self.assertNotIn('tc_slot=', windows, 'no slot helpers, vault or private network in that mode')
-        for name in entries:
-            if name.startswith('tc-k'):
-                self.assertFalse(fnmatch.fnmatch(name, SD.DEFAULT) or fnmatch.fnmatch(name, SD.OTHER_DEFAULT), name)
-                self.assertTrue(SD.NAME.match(name) and SD.PLAIN.match(name + '.conf'), name)
+                                                'Reset this thin client'])
 
     def test_a_thin_client_only_desktop_has_no_remove_line(self):
         entries = SD.desktop_entries({'slot': 'A'}, {}, SD.BOOT_NAME, 'ABCD-1234', None, [])
@@ -293,7 +306,7 @@ class RunningSystem(unittest.TestCase):
             self.assertNotIn('tc_case', state)
             _slots, entries, _ = mod.sd_wanted(state, 'stick')
         self.assertIn('tc-m4-install', entries)
-        self.assertNotIn('tc-m1-remove', entries, 'not installed on the PC the stick runs on')
+        self.assertFalse([n for n in entries if n.startswith(('tc-k', 'tc-m1'))], 'not installed on this PC')
 
     def test_installed_here_reads_the_firmware_entries(self):
         mod = self.stick()
@@ -316,8 +329,7 @@ class RunningSystem(unittest.TestCase):
             mod.grub_menu_files()
         text = (self.root / 'TC_DATA' / mod.MENU_EXTRA).read_text(encoding='utf-8')
         calls = [line for line in text.splitlines() if not line.startswith('#')]
-        self.assertEqual(calls, ['tc_remove_tc', f'tc_remove_os "Remove Windows from this PC" {WIN}',
-                                 f'tc_remove_os "Remove Linux from this PC" {LNX}'])
+        self.assertEqual(calls, [], 'the P274 update: the "Remove" lines are the stick\'s')
         with mock.patch.object(mod, 'other_systems', return_value=[]):
             mod.grub_menu_files()
         text = (self.root / 'TC_DATA' / mod.MENU_EXTRA).read_text(encoding='utf-8')

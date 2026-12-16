@@ -76,7 +76,7 @@ class KeyFlow(
         val address = executor ?: AuthFlow.executor(signInBase, Signup.FLOW, AuthFlow.invitationQuery(invitation)) ?: return unknown("executor-null")
         executor = address
         // Opened again after the key was sent: the key exists, and only its answer is missing.
-        return answer(http.hop(jar, address), lost = if (made == null) ENROL_LOST else KEY_SENT_LOST)
+        return answer(hop("open", address), lost = if (made == null) ENROL_LOST else KEY_SENT_LOST)
     }
 
     /** Contract 2.2, then 2.3 when the service asks for the prompt step. */
@@ -107,9 +107,20 @@ class KeyFlow(
     /** [what]: the step's name for the one line of [note] (b121). */
     private fun post(body: Map<String, Any?>, lost: String, what: String): Step {
         val address = executor ?: return unknown("post-no-executor")
+        return answer(hop(what, address, body), lost)
+    }
+
+    /**
+     * b121: one step to the service and its one line: [what] (a fixed name), the answer's shape, and the whole seconds it
+     * took (a lost answer: "status=none"; near the call's time limit, the service was slow, not away).
+     */
+    private fun hop(what: String, address: String, body: Map<String, Any?>? = null): Page? {
+        val began = System.nanoTime()
         val page = http.hop(jar, address, body)
-        note(sentLine(what, page))
-        return answer(page, lost)
+        val seconds = (System.nanoTime() - began) / 1_000_000_000
+        val line = sentLine(what, page)
+        note("$line s=$seconds")
+        return page
     }
 
     /** One answer of the flow API to what the app does next (core `AuthFlow.stage`). */
@@ -125,7 +136,7 @@ class KeyFlow(
             val to = AuthFlow.executorRedirect(at, page.location, signInBase) ?: return unknown("redirect-off-executor")
             note("executor 302 followed")
             executor = to
-            return answer(http.hop(jar, to), lost)
+            return answer(hop("follow", to), lost)
         }
         return when (val stage = AuthFlow.stage(page.body)) {
             Stage.Identify -> userName?.let { post(AuthFlow.identify(it), lost, "identify") } ?: unknown("identify-no-user")
@@ -174,7 +185,7 @@ class KeyFlow(
                 is Hop.Flow -> {
                     val flow = AuthFlow.executor(signInBase, hop.slug, hop.query) ?: return Step.Stop(AuthFlow.ELSEWHERE)
                     executor = flow
-                    return answer(http.hop(jar, flow), SignInFailure.NO_CONNECTION.sentence)
+                    return answer(hop("flow", flow), SignInFailure.NO_CONNECTION.sentence)
                 }
             }
         }

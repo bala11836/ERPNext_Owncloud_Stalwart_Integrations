@@ -666,6 +666,23 @@ class SignUpTest {
         }
     }
 
+    /**
+     * b121 (Samsung, 16 Dec, third run): signed out, the tap on the invitation page sends its first step to the sign-in
+     * service's executor with the invitation (the build's own sign-in host, never one from a start answer).
+     */
+    @Test
+    fun signedOutTheInvitationsFirstStepGoesToTheSignInService() {
+        assertNull(account.user)
+        assertTrue(desk.link(inviteLink, keys))
+        desk.testInvitation(desk.offered!!, keys)
+        val first = sso.requests.first()
+        assertEquals("GET", first.method)
+        assertEquals("/api/v3/flows/executor/${Signup.FLOW}/", first.path)
+        assertEquals("itoken=$token", first.param("query"))
+        assertTrue("nothing to the ERP before it", server.requests.none { it.path.contains(Signup.STATUS) })
+        assertTrue(desk.hasKey)
+    }
+
     /** b102 review 4: signed in, with this phone's own request still pending, a link is not offered. */
     @Test
     fun aLinkWhileTheOwnRequestIsPendingIsNotOffered() {

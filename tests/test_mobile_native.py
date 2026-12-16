@@ -685,8 +685,12 @@ class MobileNativeTests(unittest.TestCase):
         two = '            android.util.Log.i("KeyFlow", line)\n'
         self.assertEqual(flow.count(two), 1)
         # Every note( takes fixed words, sentLine(what, page), or only these values (yes/no and fixed names; never a value).
-        allowed = {'$enrolment', '${made != null}', '$enrolling', '${stop.refusal?.name ?: "none"}', '${stop.again}', '${session.prompted}'}
+        allowed = {'$enrolment', '${made != null}', '$enrolling', '${stop.refusal?.name ?: "none"}', '${stop.again}', '${session.prompted}',
+                   '$line', '$seconds'}
         desk = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
+        # $line is only ever the shape line of KeyFlow.sentLine (status, body yes/no, component).
+        self.assertEqual(flow.count('val line = '), 1)
+        self.assertIn('        val line = sentLine(what, page)\n', flow)
         notes = re.findall(r'(?<!fun )\bnote\((.*?)\)(?: else |\n| ?\})', flow + desk)
         self.assertEqual(len(notes), len(re.findall(r'(?<!fun )\bnote\(', flow + desk)), notes)  # none missed by the pattern
         for arg in notes:

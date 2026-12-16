@@ -144,6 +144,7 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the first-start page on 127.0.0.1:8769 (since the one code, 15 December 2026: the company server's address only; the approval keeps the company, `complete`). See "The Universal Client". |
 | `rootfs/usr/local/lib/thinclient/tcfwentry.py` | The PC's firmware boot entry named "Thin Client" (15 December 2026): our entries (by loader) made again under that name in the same BootOrder place, the old one deleted; Windows-managed entries left. Called once by `thinclient-stick good`. |
 | `rootfs/usr/local/sbin/thinclient-remove-system` | "Remove Windows from this PC" (P266, 15 December 2026; `tc_mode=remove tc_os=<ID>`, handed over by `thinclient-install`): the agreed screens with ERASE typed twice; removes only that system's partitions, boot folder and firmware entries (`tcothers.plan`); notes go to `make-stick.log` on TC_DATA. |
+| `rootfs/usr/local/lib/thinclient/tcown.py`, `rootfs/usr/lib/live/boot/0032-thinclient-own-device` | P274 (16 December 2026): each start uses only the partitions of the device it started from. The start-up image takes the slot of the disk whose EFI partition the loader names (systemd-boot's `LoaderDevicePartUUID`, GRUB's `tc_esp=`); the running system finds `TC_EFI`, `TC_DATA`, `TC_VAULT`, the other slot and `TC_INSTALL` on the disk of the slot it runs from, never a namesake on another stick or an erase-installed disk; a stick written from the image gets GPT partition IDs of its own at its first good start (`tc_ids=own`). Guide §12. |
 | `rootfs/usr/local/lib/thinclient/tcothers.py` | The other systems on a PC next to the thin client (P266): found read-only, named (Windows, Linux, versions), and what removing one deletes. Used by `thinclient-stick` (the start menu, P265) and `thinclient-remove-system`. |
 | `rootfs/etc/modules-load.d/thinclient-disks.conf` | P270: loads `vmd` so disks behind Intel VMD are seen (also in the start-up image, `STICK_MODULES`). |
 | `rootfs/usr/local/sbin/thinclient-reset` | "Reset this thin client" (P235 follow-up, 15 December 2026; `tc_mode=reset`, handed over by `thinclient-install`): asks for RESET typed and leaves a mark on TC_DATA; at the next start `thinclient-enrol start` removes the company and shows the first-start page. |
@@ -331,6 +332,13 @@ does not open on a trial start, `thinclient-stick giveup` hands back to the good
 the boot programs, the systemd-boot entries or a slot's kernel or initrd on the EFI partition calls `seal_refresh()`
 before the restart. The support report's `vault lock:` line names what changed when the vault did not open
 (`/run/thinclient/seal-failed`). GRUB starts keep the PCR 7 seal; PCs without a TPM 2.0 keep the fingerprint.
+
+**Two devices with the same partition names (P274, 16 December 2026).** Sticks and the disks "Erase this PC and install
+the thin client only" writes carry the same names (`TC_EFI`, `TC_A`, ...). Each start uses only the partitions of the
+device it started from: the loader says which EFI partition it started from, the start-up image takes the slot on that
+disk, and the running system finds the rest there (`tcown.py`). A stick left in a PC that starts from its own disk,
+a stick on an erase-installed PC, and two sticks in at once each run their own kernel, system, data and vault. Sticks
+written from the image give themselves partition IDs of their own once, at their first good start.
 
 ## One download: the stick, its install drive and its install mode (P218, owner, 10 December 2026)
 

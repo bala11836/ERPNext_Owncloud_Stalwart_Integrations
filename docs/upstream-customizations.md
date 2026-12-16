@@ -585,11 +585,15 @@ Made against: v16.60.2 (`2df0425`).
 ### FRAPPE-21 Mail health check uses an Email Account internal
 
 - **What:** `Email Account.get_smtp_server().session.noop()`, plus queries on `Error
-  Log` and `Email Queue`.
+  Log` and `Email Queue`. Since P261 (15 December 2026) also Frappe's "suspend sending" switch (the default
+  `suspend_email_queue`, `1` while suspended, as Email Queue's `toggle_sending` writes it), the site config's
+  `mute_emails`, and `Email Queue` rows with `status = 'Not Sent'`, `creation` and `send_after`. The same sender
+  check is the after-release check `tools/check_erp_mail.py` (`operations/release_checks.outgoing_mail`).
 - **How:** `erpnext_drive_integrations/onboarding/monitor.py`.
 - **Upgrade:** **re-check:** a change turns into a false "mail server does not answer"
-  alert.
-- **Tests:** `tests/onboarding/test_monitor.py`.
+  alert, or a renamed switch, status or field silently hides suspended or stuck mail (check that
+  `frappe.email.queue` still reads `suspend_email_queue` and that queued mail still starts as "Not Sent").
+- **Tests:** `tests/onboarding/test_monitor.py`, `tests/test_check_erp_mail.py`.
 
 ### FRAPPE-22 One-time module rename patches
 
@@ -2074,13 +2078,17 @@ re-checked on the test site from main before that release, and again for the fin
   for the open page (classes `oc-button-primary oc-button-primary-raw-inverse active` on Preferences, passive on
   the others, `#nav-highlighter` moved under Preferences; before, the highlight stayed under the page Drive had
   open and Preferences' icon turned white on white under the mouse) and is hidden below 640 px, where Drive
-  itself draws no pane. On a narrow screen `/files/spaces/projects` is switched from tiles to Drive's table view
-  by pressing the hidden view buttons (`.viewmode-switch-buttons`, labels "…table view" and "…tiles view"),
-  and back when the window is wide again (`sessionStorage` `uf-drive-narrow-table`). The script tells the Desk
+  itself draws no pane. `/files/spaces/projects` is switched to Drive's table view whenever the person has not
+  pressed the tiles button since signing in (P267, 15 December 2026; before, only on a narrow screen), by pressing
+  Drive's view buttons (`.viewmode-switch-buttons button`, classes `resource-table` and `resource-tiles`, the shown
+  one `aria-pressed="true"`; labels as a fallback). The person's own press (a trusted click) is kept in
+  `sessionStorage` `uf-drive-view` with the sign-out mark `cloud_logout_epoch`; a narrow screen always gets the
+  table. The script tells the Desk
   `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening Drive's own results page
   `/files/search/list?term=<text>&provider=files.sdk` (`{type: 'found', round, ok}`). It answers the editor's
   mode question and colours its ✕, ⋮ and file menu over a dark editor (`body.uf-editor-dark`). **Upgrade:
-  re-check** the Preferences highlight, the narrow width (640 px), the view buttons and the search route;
+  re-check** the Preferences highlight, the narrow width (640 px), the view buttons (their classes and
+  `aria-pressed`) and the search route;
   **silent** if any of them changes. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DRIVE-2 Mail attachment picker

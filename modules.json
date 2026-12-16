@@ -1024,6 +1024,8 @@
         "tools/archive_container_logs.py",
         "tests/test_archive_container_logs.py",
         "tools/drift_check.py",
+        "tools/check_erp_mail.py",
+        "tests/test_check_erp_mail.py",
         "tests/test_promotion_plan.py",
         "tests/test_drift_mounts.py",
         "tools/initialize_erp.py",

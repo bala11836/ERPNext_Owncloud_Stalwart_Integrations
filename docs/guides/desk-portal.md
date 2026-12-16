@@ -180,6 +180,14 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Not for other computers:** only a browser the thin client marked (`?thinclient=1`) shows the button or calls the
   thin client; Desk App Access (application Web) decides who sees it.
 - **Settings and code:** the guide [The Web app on thin clients](thin-client-web.md).
+- **The button is there at sign-in** (P263; owner, 15 December 2026, after it showed only after a click on some
+  icons). The Desk asks the thin client whether the Web app is available only after the thin client's browser
+  extension has handed the page its token (it waits at most five seconds), asks again the moment the token arrives,
+  and until the first answer asks every five seconds for a minute (then every 30 seconds). Before, the first question
+  went without the token, the thin client refused it, and the next one came 30 seconds later or when the Desk got the
+  focus back. When the button appears past the right edge of a full bar, the bar's arrow appears with it.
+  Code: `www/place_holder.html` (block "P219": `tokenReady`, `tick`; the strip's arrows: `edges`); tests
+  `tests/test_desk_web_app.py` (`WebButtonAtSignIn`).
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

@@ -22,6 +22,7 @@ import urllib.request
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcsettings  # noqa: E402
 import tcenrol  # noqa: E402  P235: the Universal Client's enrolment
+import tcown  # noqa: E402  P274: the partitions of the device this start came from
 
 SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
 KEYRING = os.environ.get('THINCLIENT_SETTINGS_KEYRING', '/etc/thinclient/settings-keyring.gpg')
@@ -44,7 +45,11 @@ RESTART = {                # what each group of changed files needs
     'web': [['systemctl', 'daemon-reload']],
     # P236: the personal profile reads its files at its next start (a running one is never restarted under the person).
     'personal': [['systemctl', 'daemon-reload']],
+    # P247: the touchpad is set in the running sway at once ("input type:touchpad ..."), never by a kiosk restart.
+    'touchpad': [['/usr/local/lib/thinclient/tctouchpad']],
     'update': [],
+    # P251: thinclient-power reads its file at every round, so a new monitor or power-off time applies within seconds.
+    'power': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
 }
 
@@ -61,11 +66,12 @@ def kernel_value(key):
 
 def data_device():
     """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
-    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) the one on the disk this start came
+    from (P274), by the label only when that disk is not known."""
     uuid = kernel_value('tc_data')
     if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
         return f'/dev/disk/by-uuid/{uuid}'
-    return '/dev/disk/by-label/TC_DATA'
+    return tcown.own_partition('TC_DATA')
 
 
 DATA_LABEL = data_device()

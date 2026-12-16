@@ -94,6 +94,7 @@ package com.example.erp.core
  * | B72 | decision_resend_hours            | 24                 | 12          | 1, 72           | 0, 73         | "24"       |
  * | B73 | private_network_fallback         | yes                | no          | 0               | 2             | "nein"     |
  * | B74 | private_network_pins             | none               | [two pins]  | []              | [not a pin]   | a pin      |
+ * | B75 | hr_attendance_on_phone           | no                 | yes         | 1               | 2             | "nein"     |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
@@ -290,6 +291,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val decisionResendHours: Int get() = this[DECISION_RESEND_HOURS]
     val privateNetworkFallback: Boolean get() = this[PRIVATE_NETWORK_FALLBACK]
     val privateNetworkPins: List<String> get() = this[PRIVATE_NETWORK_PINS]
+    val hrAttendanceOnPhone: Boolean get() = this[HR_ATTENDANCE_ON_PHONE]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -382,6 +384,12 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         /** B72 (S10, owner only): how long a signed decision kept on the phone is sent again by itself (core `SignedDecision` SD7). */
         val DECISION_RESEND_HOURS = Whole("decision_resend_hours", "B72", "Approvals kept on the phone are sent again by themselves for", 24, 1, 72, "hours")
 
+        /**
+         * B75 (owner-only on the server, Q4 on #383): HR marks and corrects an employee's day on the key phone; no: People
+         * in HR offers neither "Mark a day" nor "Correct this day" (core HrWrites HW13). The server refuses either way.
+         */
+        val HR_ATTENDANCE_ON_PHONE = YesNo("hr_attendance_on_phone", "B75", "HR marks and corrects days on the phone", false)
+
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
             CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
@@ -394,7 +402,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             CHECK_IN_OFFLINE_ALLOWED,
             LATE_SAVE_MAX_DAYS,
             FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT, PRIVATE_NETWORK, DECISION_RESEND_HOURS,
-            PRIVATE_NETWORK_FALLBACK, PRIVATE_NETWORK_PINS,
+            PRIVATE_NETWORK_FALLBACK, PRIVATE_NETWORK_PINS, HR_ATTENDANCE_ON_PHONE,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

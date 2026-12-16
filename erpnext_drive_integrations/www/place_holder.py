@@ -7,6 +7,17 @@ from frappe.utils.oauth import get_oauth2_authorize_url
 no_cache = 1
 
 
+def chat_address(value):
+    """The chat screen's address from the site settings as the Desk opens it: https, a host name, ending in "/".
+
+    A missing slash at the end is added, and the host name is taken in any case (owner, 15 December 2026: a missing
+    slash must not hide an application); anything else (another scheme, a path, a port) gives None: no entry."""
+    if not isinstance(value, str):
+        return None
+    found = re.fullmatch(r'https://([A-Za-z0-9.-]+)/?', value.strip())
+    return 'https://' + found.group(1).lower() + '/' if found else None
+
+
 def get_context(context):
     if frappe.session.user == 'Guest':
         frappe.local.response['type'] = 'redirect'
@@ -58,8 +69,8 @@ def get_context(context):
     ])
     # The chat screen (P73) is one more application inside the Desk (P111); the proxy lets its sign-in pages
     # show there. Listed only where the site names its address.
-    chat = frappe.conf.get('cloud_chat_web_url')
-    if isinstance(chat, str) and re.fullmatch(r'https://[a-z0-9.-]+/', chat):
+    chat = chat_address(frappe.conf.get('cloud_chat_web_url'))
+    if chat:
         # P140: chat has calls, so its frame may use the camera, the microphone and screen sharing (the browser
         # still asks the person first); no other application's frame may.
         apps.append({'id': 'chat', 'name': 'Chat', 'url': chat, 'calls': True,

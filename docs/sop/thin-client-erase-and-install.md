@@ -11,9 +11,9 @@ thin client that starts from its own disk, so it needs no stick plugged in for g
 it with the stick's own layout. It erases **everything** on that disk (Windows, programs, files): a person decides that
 the PC's old system and files are no longer needed, and backs them up first. No code can decide that, so this SOP exists.
 
-Use "Install on this PC" instead when the PC's own system must stay (it adds the thin client beside Windows or Linux,
+Use "Install on this PC (keep Windows)" instead when the PC's own system must stay (it adds the thin client beside Windows or Linux,
 never erases). Use this procedure when the PC is to be a thin client only, and always for an old BIOS PC with an MBR
-disk, which "Install on this PC" does not touch.
+disk, which "Install on this PC (keep Windows)" does not touch.
 
 ## Who
 
@@ -40,7 +40,7 @@ wrong").
 
 1. Plug the stick into the PC and start it from the stick (an old BIOS PC: USB first in the BIOS setup's boot order,
    see "An old BIOS PC" in the [thin-client image SOP](thin-client-image.md)).
-2. Hold **Space** while the stick starts (**Shift** or Esc on an old BIOS PC) and choose
+2. Hold **Space** while the stick starts (every PC since P249; on an old BIOS PC **Shift** or Esc work too) and choose
    **"Erase this PC and install the thin client only"**.
 3. The screen shows the stick's version and its image check ("verified" is expected; "unverified" means the PC starts
    unchecked until its first update online: carry on only if no current stick is at hand).

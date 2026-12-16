@@ -217,7 +217,9 @@ class BiosLoader(unittest.TestCase):
 
     def test_the_menu_offers_the_pcs_own_disk_on_bios_only(self):
         text = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
-        self.assertIn('if [ "$grub_platform" = pc ]; then', text)
+        # P265: and only on a PC started from a stick, when that disk has a partition table
+        self.assertIn('if [ "$tc_case" != disk -a "$grub_platform" = pc ]; then', text)
+        self.assertIn('probe --set=tcown --partmap (hd1)', text)
         self.assertIn('drivemap -s (hd0) (hd1)', text)
 
 

@@ -1,6 +1,7 @@
 package com.example.erp.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -421,6 +422,14 @@ class AppSettingsTest {
             AppSettings.PRIVATE_NETWORK_PINS, listOf(current, next) to listOf(current, next), listOf(emptyList<String>() to emptyList()),
             listOf(listOf(current, "not-a-pin"), listOf(current.dropLast(1)), listOf("A".repeat(44)), listOf("AAAA" + "=".repeat(40))), current,
         )
+    }
+
+    /** Q4 on #383: off by default, so "Mark a day" is hidden until the owner turns it on. */
+    @Test
+    fun b75HrAttendanceOnPhone() {
+        yesNo(AppSettings.HR_ATTENDANCE_ON_PHONE)
+        assertFalse(AppSettings.DEFAULTS.hrAttendanceOnPhone)
+        assertTrue(AppSettings.parse(mapOf("hr_attendance_on_phone" to "yes")).settings.hrAttendanceOnPhone)
     }
 
     @Test

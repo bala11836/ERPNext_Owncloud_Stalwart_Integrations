@@ -97,7 +97,10 @@ strip.addEventListener('wheel',e=>{if(strip.scrollWidth>strip.clientWidth&&Math.
    bar is hidden for phones). An arrow shows at each end that has more, and a faded edge; phones keep the swipe. */
 {const prev=$('ph-strip-prev'),next=$('ph-strip-next');const edges=()=>{const max=strip.scrollWidth-strip.clientWidth,l=strip.scrollLeft>2,r=strip.scrollLeft<max-2;prev.hidden=!l;next.hidden=!r;strip.classList.toggle('ph-more-left',l);strip.classList.toggle('ph-more-right',r);};
 prev.addEventListener('click',()=>strip.scrollBy({left:-Math.max(80,strip.clientWidth*.8),behavior:'smooth'}));next.addEventListener('click',()=>strip.scrollBy({left:Math.max(80,strip.clientWidth*.8),behavior:'smooth'}));
-strip.addEventListener('scroll',edges,{passive:true});addEventListener('resize',edges);if(window.ResizeObserver)new ResizeObserver(edges).observe(strip);edges();}
+strip.addEventListener('scroll',edges,{passive:true});addEventListener('resize',edges);if(window.ResizeObserver)new ResizeObserver(edges).observe(strip);
+/* P263: a button that appears later (Web, once the thin client answers) widens the strip without resizing it: the
+   arrows are worked out again, so a button past the right edge gets its arrow. */
+new MutationObserver(edges).observe(strip,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']});edges();}
 /* The address after # names the application, and after a colon a path inside it: "#drive:/files/…". */
 const fromHash=()=>{const h=location.hash.slice(1),i=h.indexOf(':');let id=h,path='';if(i>0){id=h.slice(0,i);path=h.slice(i+1);}try{id=decodeURIComponent(id);}catch(_){}return{id,path};};
 addEventListener('popstate',()=>show(fromHash().id,false));
@@ -193,7 +196,9 @@ if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',locat
    company knows who used its connection and when. This page then asks the server for a ticket for the session and
    hands it to the thin client's helper (127.0.0.1:8768), which writes the session's start, beats and end itself. For
    Personal the page then signs the person out at once: the Personal browser carries nothing of this sign-in. Only
-   who, which thin client, which profile and when is recorded (owner: "Your time here is recorded under your name"). */
+   who, which thin client, which profile and when is recorded. The notice "Your time here is recorded under your name"
+   is no longer shown (P236 follow-up, owner, 15 December 2026): it moves into the user agreement (P269); the record
+   itself goes on. */
 if(thinClient){let T={};try{T=JSON.parse(($('ph-tc-data')||{}).textContent||'{}')||{};}catch(_){}
 const HELP='http://127.0.0.1:8768',TICKET='/api/method/erpnext_drive_integrations.thinclient_sessions.api.ticket';
 let personalStarting=false;
@@ -213,12 +218,12 @@ const PLAIN={tc_personal_off:'Personal is not offered on this computer.',tc_pers
 /* Work: a ticket, then the thin client starts the session's record. A server or network that does not answer is asked
    again, waiting longer each time, for up to 5 minutes; the Desk is never held up. */
 const tcWork=async first=>{const t0=Date.now();let wait=5000,st=first;for(;;){try{st=st||await tcStatus();if(!st)return;const k=await tcTicket('work',st);
-await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'work',user:T.user});tcNote('Your time here is recorded under your name.');return;}
+await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'work',user:T.user});return;}
 catch(e){if(e.status&&e.status<500&&e.status!==429&&e.status!==408)return;if(Date.now()-t0>300000)return;}st=null;await new Promise(r=>setTimeout(r,wait));wait=Math.min(60000,wait*2);}};
 /* Personal: the admin's rules are applied by the server (who, where, when); the thin client starts the Personal
    browser, then this page signs out without the usual notices (nothing of the person's work is open yet). */
 const tcPersonal=async st=>{try{const k=await tcTicket('personal',st);await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'personal',user:T.user});
-personalStarting=true;tcNote('Personal is starting. Nothing is saved. Your time here is recorded under your name.');setTimeout(finish,1500);}
+personalStarting=true;tcNote('Personal is starting. Nothing is saved.');setTimeout(finish,1500);}
 catch(e){tcNote((PLAIN[e.code]||('Personal could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}});}};
 /* The thin client's browser extension hands this page the helper's token a moment after it loads (event thinclient-web-token); the first call waits for it, at most five seconds, or the helper would refuse it. */
 const tcTokenReady=()=>window.thinclientWebToken?Promise.resolve():new Promise(r=>{addEventListener('thinclient-web-token',r,{once:true});setTimeout(r,5000);});
@@ -278,9 +283,16 @@ state.sites=(Array.isArray(s?.sites)?s.sites:[]).filter(x=>x&&typeof x.id==='str
 state.unsaved=(Array.isArray(s?.unsaved)?s.unsaved:[]).filter(x=>x&&typeof x.id==='string').slice(0,200);button.hidden=!state.available;return state.available;}
 async function sweep(force){if(!force&&!state.open&&!state.unsaved.length)return;let list;try{list=await (await helper('/web/downloads')).json();}catch(_){return;}if(!Array.isArray(list))return;
 const now=Date.now();let waiting=0;for(const f of list){if(!f||typeof f.id!=='string'||f.saved===true)continue;waiting++;if(!force&&(later.get(f.id)||0)>now)continue;void save(f);}state.waiting=waiting;paintState();}
-let timer=0,running=null,started=false;
-function tick(force){if(running)return running;running=(async()=>{const up=await look();if(up){if(!started){started=true;if(manifest.has('drive'))frameFor('drive');}await sweep(force);}clearTimeout(timer);timer=setTimeout(()=>void tick(),up?EVERY:30000);})().finally(()=>{running=null;});return running;}
-addEventListener('focus',()=>void tick(true));document.addEventListener('visibilitychange',()=>{if(!document.hidden)void tick(true);});void tick();
+let timer=0,running=null,started=false,misses=0;
+function tick(force){if(running)return running;running=(async()=>{const up=await look();if(up){if(!started){started=true;if(manifest.has('drive'))frameFor('drive');}await sweep(force);}clearTimeout(timer);timer=setTimeout(()=>void tick(),up?EVERY:(started||++misses>12?30000:5000));})().finally(()=>{running=null;});return running;}
+addEventListener('focus',()=>void tick(true));document.addEventListener('visibilitychange',()=>{if(!document.hidden)void tick(true);});
+/* P263 (owner, 15 December 2026): the Web button was missing after sign-in and appeared only after a click. The first
+   look went out before the thin client's extension had handed over the token, the helper refused it, and the next
+   look came 30 seconds later or at the next focus (a click back on the bar from an app). The first look now waits
+   for the token (at most five seconds), the token's arrival looks again at once, and until the first answer the
+   look is repeated every five seconds for a minute. */
+const tokenReady=()=>window.thinclientWebToken?Promise.resolve():new Promise(r=>{addEventListener('thinclient-web-token',r,{once:true});setTimeout(r,5000);});
+addEventListener('thinclient-web-token',()=>void tick(true));void tokenReady().then(()=>tick());
 /* The menu under the Web button. Sites and names are written as text; an icon only as a picture the thin client
    sends inline. */
 const sites=$('ph-web-sites'),stateLine=$('ph-web-state');

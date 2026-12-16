@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -287,6 +288,22 @@ class FakeWindow(tcwindow.Compositor):
     def __init__(self):
         self.front, self.focused, self.tops = 'desk', False, []
         self.sandboxes, self.sandbox_fails = [], False
+        self.open_sites, self.pending, self.activated, self.expected, self.resets = set(), set(), [], [], 0
+
+    def activate(self, site):
+        if site in self.open_sites:
+            self.activated.append(site)
+            return True
+        return False
+
+    def is_open(self, site):
+        return site in self.pending
+
+    def expect(self, site):
+        self.expected.append(site)
+
+    def reset_tabs(self):
+        self.resets += 1
 
     def show_desk(self):
         self.front = 'desk'
@@ -365,7 +382,7 @@ class RootService(CtlCase):
         self.assertIsNone(status['sites'][0]['icon'])
         self.kiosk('show')
         env = (Path(self.tmp.name) / 'session' / 'env').read_text()
-        self.assertEqual(env, f'TCWEB_START={tcsettings.WEB_TILES}\n')
+        self.assertEqual(env, f'TCWEB_START={tcsettings.WEB_STRIP}\n')       # P257: the tab strip first
         self.assertIn(('firewall', (80, 443)), self.system.calls)
         self.assertLess(self.system.calls.index(('firewall', (80, 443))), self.system.calls.index(('start',)))
         self.assertEqual(self.window.front, 'web')
@@ -379,7 +396,36 @@ class RootService(CtlCase):
     def test_a_site_from_the_start(self):
         self.kiosk('show', {'site': 'tax'})
         env = (Path(self.tmp.name) / 'session' / 'env').read_text()
-        self.assertEqual(env, 'TCWEB_START=https://www.tax.example.org/login\n')
+        self.assertEqual(env, f'TCWEB_START={tcsettings.WEB_STRIP}#open=tax\n')   # P257: the site as the first tab
+
+    def test_a_site_already_open_comes_to_the_front_and_is_not_opened_again(self):
+        # P257: the Desk's menu on an open site brings its tab to the front; a new site gets its own window
+        self.kiosk('show')
+        self.window.open_sites = {'gst'}
+        self.kiosk('show', {'site': 'gst'})
+        self.assertEqual(self.window.activated, ['gst'])
+        self.assertNotIn(('open', 'https://sales.example.net/'), self.system.calls)
+        self.kiosk('show', {'site': 'tax'})
+        self.assertEqual(self.window.expected, ['tax'])
+        self.assertIn(('open', 'https://www.tax.example.org/login'), self.system.calls)
+        self.window.pending = {'tax'}                # on its way: not opened twice
+        self.kiosk('show', {'site': 'tax'})
+        self.assertEqual(self.system.calls.count(('open', 'https://www.tax.example.org/login')), 1)
+
+    def test_the_strip_asks_for_a_site(self):
+        self.assertEqual(self.window.on_open, self.ctl.open_from_strip)
+        self.ctl.open_from_strip('tax')              # no Web browser yet: nothing
+        self.assertNotIn(('open', 'https://www.tax.example.org/login'), self.system.calls)
+        self.kiosk('show')
+        self.ctl.open_from_strip('tax')
+        self.assertIn(('open', 'https://www.tax.example.org/login'), self.system.calls)
+        self.ctl.open_from_strip('nope')             # not in the settings: nothing
+        self.assertEqual(len([c for c in self.system.calls if c[0] == 'open']), 1)
+
+    def test_the_wipe_forgets_the_tabs(self):
+        self.kiosk('show')
+        self.kiosk('end')
+        self.assertGreaterEqual(self.window.resets, 1)
 
     def test_no_browser_without_its_firewall_rule(self):
         self.system.firewall_ok = False
@@ -902,65 +948,139 @@ EXTENSION_HARNESS = r"""
 const fs = require('fs'), vm = require('vm');
 const [script, scenario] = process.argv.slice(2);
 const code = fs.readFileSync(script, 'utf8');
-const SITES = {hosts: ['tax.example.org', 'pay.example.net'], tiles: 'file:///usr/share/thinclient/web/tiles.html'};
+const STRIP = 'chrome-extension://x/tabs.html';
+const SITES = {hosts: ['tax.example.org', 'pay.example.net', 'sales.example.net'],
+  tiles: 'file:///usr/share/thinclient/web/tiles.html', strip: STRIP, desk: 'https://erp.example.com',
+  sites: [{id: 'tax', name: 'Tax', url: 'https://www.tax.example.org/login', hosts: ['tax.example.org']},
+          {id: 'gst', name: 'GST', url: 'https://sales.example.net/', hosts: ['sales.example.net']}]};
 
-function world(store, tabs) {
+function world(store, tabs, types) {
   const ev = () => { const l = []; return {addListener: (f) => l.push(f), fire: (...a) => l.forEach((f) => f(...a))}; };
   const T = new Map(), W = new Map();
-  const removed = [];
-  const chrome = {runtime: {lastError: undefined, getURL: (p) => 'chrome-extension://x/' + p},
-    storage: {session: {get: (k, cb) => setImmediate(() => cb(Object.assign({}, store))), set: (o) => Object.assign(store, o)}},
+  const removed = [], closedWins = [];
+  const dropWin = (id) => { if (!W.has(id)) return; W.get(id).tabs.forEach((t) => { T.delete(t); removed.push(t); });
+    W.delete(id); closedWins.push(id); chrome.windows.onRemoved.fire(id); };
+  const chrome = {runtime: {id: 'x', lastError: undefined, getURL: (p) => 'chrome-extension://x/' + p, onMessage: ev()},
+    storage: {session: {get: (k, cb) => setImmediate(() => cb(Object.assign({}, JSON.parse(JSON.stringify(store))))),
+                        set: (o) => Object.assign(store, JSON.parse(JSON.stringify(o)))}},
     tabs: {onCreated: ev(), onUpdated: ev(),
       remove: (id, cb) => { const t = T.get(id); if (t) { T.delete(id); removed.push(id); const w = W.get(t.windowId);
-        w.tabs = w.tabs.filter((x) => x !== id); if (!w.tabs.length) { W.delete(w.id); chrome.windows.onRemoved.fire(w.id); } }
+        w.tabs = w.tabs.filter((x) => x !== id); if (!w.tabs.length) { W.delete(w.id); closedWins.push(w.id);
+        chrome.windows.onRemoved.fire(w.id); } }
         cb && cb(); },
       update: (id, o, cb) => { if (T.has(id)) Object.assign(T.get(id), o); cb && cb(); },
       query: (q, cb) => setImmediate(() => cb([...T.values()])),
       goBack: (id, cb) => { chrome.runtime.lastError = {message: 'no history'}; cb && cb(); chrome.runtime.lastError = undefined; }},
-    windows: {onRemoved: ev(),
-      get: (id, o, cb) => setImmediate(() => cb(W.has(id) ? {id, tabs: W.get(id).tabs.map((x) => T.get(x))} : null)),
+    windows: {WINDOW_ID_NONE: -1, onRemoved: ev(), onFocusChanged: ev(),
+      get: (id, o, cb) => setImmediate(() => cb(W.has(id) ? {id, type: W.get(id).type, tabs: W.get(id).tabs.map((x) => T.get(x))} : null)),
+      getAll: (o, cb) => setImmediate(() => cb([...W.values()].map((w) => ({id: w.id})))),
+      remove: (id, cb) => { dropWin(id); cb && cb(); },
       update: (id, o, cb) => { cb && cb(); },
       create: (o, cb) => { const id = 100 + W.size; const t = T.get(o.tabId); const old = W.get(t.windowId);
-        old.tabs = old.tabs.filter((x) => x !== t.id); W.set(id, {id, tabs: [t.id]}); t.windowId = id; cb && cb({id}); }},
-    webNavigation: {onErrorOccurred: ev()}};
-  const add = (t) => { T.set(t.id, t); if (!W.has(t.windowId)) W.set(t.windowId, {id: t.windowId, tabs: []});
+        old.tabs = old.tabs.filter((x) => x !== t.id); W.set(id, {id, type: 'popup', tabs: [t.id]}); t.windowId = id; cb && cb({id}); }},
+    webNavigation: {onErrorOccurred: ev()}, commands: {onCommand: ev()}};
+  const add = (t, type) => { T.set(t.id, t); if (!W.has(t.windowId)) W.set(t.windowId, {id: t.windowId, type: type || 'normal', tabs: []});
     W.get(t.windowId).tabs.push(t.id); };
-  tabs.forEach(add);
-  const open = (t) => { add(t); chrome.tabs.onCreated.fire(Object.assign({}, t, {pendingUrl: t.url})); };
-  const ctx = {chrome, fetch: async () => ({json: async () => SITES}), URL, setImmediate, Date, Map, Set, Promise};
+  tabs.forEach((t) => add(t, (types || {})[t.windowId]));
+  const open = (t, type) => { add(t, type); chrome.tabs.onCreated.fire(Object.assign({}, t, {pendingUrl: t.url})); };
+  const say = (msg) => new Promise((r) => chrome.runtime.onMessage.fire(msg, {id: 'x'}, r));
+  const ctx = {chrome, fetch: async () => ({json: async () => SITES}), URL, setImmediate, setTimeout, Date, Map, Set, Promise, JSON};
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
-  return {chrome, T, W, removed, open, store};
+  return {chrome, T, W, removed, closedWins, open, store, say};
 }
 const settle = () => new Promise((r) => setTimeout(r, 30));
+const summary = (st) => ({tabs: st.tabs.map((t) => [t.site, t.win]), active: st.active, second: st.second, open: st.open});
 
 (async () => {
   const out = {};
-  const MAIN = {id: 1, windowId: 1, url: SITES.tiles};
+  const STRIPTAB = {id: 1, windowId: 1, url: STRIP};
   if (scenario === 'awake') {
-    const w = world({}, [MAIN]);
+    const w = world({}, [STRIPTAB], {1: 'app'});
     await settle();
-    w.open({id: 2, windowId: 2, openerTabId: 1, url: 'about:blank'});          // a site opens its sign-in window
+    out.strip = w.store.st && w.store.st.strip;
+    w.open({id: 2, windowId: 2, url: 'https://www.tax.example.org/login'}, 'app');   // thinclient-web-ctl opens a site
     await settle();
-    const t2 = Object.assign(w.T.get(2), {url: 'https://pay.example.net/login'});
-    w.chrome.tabs.onUpdated.fire(2, {url: t2.url}, t2);
+    out.afterTax = summary(w.store.st);
+    w.open({id: 3, windowId: 3, openerTabId: 2, url: 'about:blank'}, 'popup');        // the site's sign-in window
     await settle();
-    out.second = w.store.second;
-    w.open({id: 3, windowId: 3, url: 'chrome://newtab/'});                     // Ctrl+N in the sign-in window
-    w.open({id: 4, windowId: 2, url: ''});                                      // Ctrl+T in the sign-in window
-    w.open({id: 5, windowId: 1, url: ''});                                      // Ctrl+T in the first window
-    w.open({id: 6, windowId: 6, openerTabId: 2, url: 'https://pay.example.net/other'});   // a third site window
+    const t3 = Object.assign(w.T.get(3), {url: 'https://pay.example.net/login'});
+    w.chrome.tabs.onUpdated.fire(3, {url: t3.url}, t3);
     await settle();
-    w.open({id: 7, windowId: 7, url: 'https://www.tax.example.org/'});         // the Desk asks for a site
+    out.second = w.store.st.second;
+    w.open({id: 4, windowId: 4, url: 'chrome://newtab/'});                             // Ctrl+N
+    w.open({id: 5, windowId: 2, url: ''});                                              // Ctrl+T in the site's window
+    w.open({id: 6, windowId: 6, openerTabId: 3, url: 'https://pay.example.net/other'}, 'popup');   // a third window
     await settle();
-    out.removed = w.removed; out.windows = [...w.W.keys()]; out.main = w.store.main; out.mainUrl = w.T.get(1).url;
-  } else {
-    // The worker was stopped; the Ctrl+N in the site's window wakes it, before the state is read back.
-    const w = world({main: {win: 1, tab: 1}, second: {win: 2, tab: 2}},
-                    [MAIN, {id: 2, windowId: 2, openerTabId: 1, url: 'https://pay.example.net/login'}]);
+    w.open({id: 7, windowId: 7, url: 'https://sales.example.net/'});                   // a plain tab from outside
+    await settle();
+    out.request = summary(w.store.st);
+    w.open({id: 8, windowId: 8, url: 'https://sales.example.net/'}, 'app');           // its own window arrives
+    await settle();
+    out.afterGst = summary(w.store.st);
+    w.open({id: 9, windowId: 9, url: 'https://sales.example.net/'}, 'app');           // the same site again
+    await settle();
+    w.chrome.windows.onFocusChanged.fire(2);                                            // tcwindow focused the tax site
+    await settle();
+    out.focused = w.store.st.active;
+    await w.say({cmd: 'open', site: 'tax'});                                           // a tile of an open site
+    await w.say({cmd: 'open', site: 'nope'});                                          // not a site: nothing
+    out.openAgain = summary(w.store.st);
+    await w.say({cmd: 'close', site: 'tax'});                                          // the x on the tax tab
+    await settle();
+    out.afterClose = summary(w.store.st);
+    await w.say({cmd: 'activate', site: ''});
+    out.home = w.store.st.active;
+    await w.say({cmd: 'activate', site: 'nope'});
+    out.homeStill = w.store.st.active;
+    out.removed = w.removed; out.windows = [...w.W.keys()];
+  } else if (scenario === 'asleep') {
+    // The worker was stopped; a Ctrl+N in a site's window wakes it, before the state is read back.
+    const st = {strip: {win: 1, tab: 1}, tabs: [{site: 'tax', win: 2, tab: 2}], active: 'tax', second: null, open: null, seq: 0};
+    const w = world({st}, [STRIPTAB, {id: 2, windowId: 2, url: 'https://www.tax.example.org/x'}], {1: 'app', 2: 'app'});
     w.open({id: 3, windowId: 3, url: ''});
     await settle();
-    out.removed = w.removed; out.windows = [...w.W.keys()]; out.main = w.store.main; out.second = w.store.second;
+    out.removed = w.removed; out.windows = [...w.W.keys()]; out.tabs = summary(w.store.st).tabs;
+  } else if (scenario === 'p276') {
+    const st = {strip: {win: 1, tab: 1}, tabs: [{site: 'tax', win: 2, tab: 2}, {site: 'gst', win: 3, tab: 3}],
+                active: 'tax', second: null, open: null, seq: 0};
+    const w = world({st}, [STRIPTAB, {id: 2, windowId: 2, url: 'https://www.tax.example.org/x'},
+                           {id: 3, windowId: 3, url: 'https://sales.example.net/'}], {1: 'app', 2: 'app', 3: 'app'});
+    await settle();
+    const key = async (k) => { w.chrome.commands.onCommand.fire(k); await settle(); return w.store.st.active; };
+    out.keys = [await key('next-tab'), await key('next-tab'), await key('next-tab'), await key('previous-tab'),
+                await key('previous-tab')];
+    // a site's link to a new window from its app window comes in an ordinary window (tabs, address bar): moved
+    w.open({id: 4, windowId: 4, openerTabId: 3, url: 'https://sales.example.net/pay'}, 'normal');
+    await settle();
+    out.second = w.store.st.second;
+    out.secondType = w.W.get(w.store.st.second.win).type;
+    // a link to our own ERP in a new window: closed here, handed to the Desk
+    w.open({id: 5, windowId: 5, openerTabId: 2, url: 'https://erp.example.com/place_holder#drive:/files/a'}, 'normal');
+    await settle();
+    out.desk = w.store.st.desk;
+    out.closed5 = w.removed.includes(5);
+    // a site's page refused because it is the Desk's: handed over once (reported as its address and its error)
+    const t2 = w.T.get(2);
+    w.chrome.tabs.onUpdated.fire(2, {url: 'https://erp.example.com/desk/sales-invoice/X?a=1'}, t2);
+    w.chrome.webNavigation.onErrorOccurred.fire({frameId: 0, tabId: 2, url: 'https://erp.example.com/desk/sales-invoice/X?a=1',
+                                                 error: 'net::ERR_BLOCKED_BY_ADMINISTRATOR'});
+    await settle();
+    out.desk2 = w.store.st.desk;
+    out.tabsAfter = summary(w.store.st).tabs;
+    // another host is not the Desk
+    w.chrome.webNavigation.onErrorOccurred.fire({frameId: 0, tabId: 2, url: 'https://erp.example.com.evil.example/x',
+                                                 error: 'net::ERR_BLOCKED_BY_ADMINISTRATOR'});
+    await settle();
+    out.desk3 = w.store.st.desk;
+  } else {
+    // Ctrl+W in the strip: every window goes, so the Web browser ends (thinclient-web-ctl wipes the session).
+    const st = {strip: {win: 1, tab: 1}, tabs: [{site: 'tax', win: 2, tab: 2}], active: 'tax', second: null, open: null, seq: 0};
+    const w = world({st}, [STRIPTAB, {id: 2, windowId: 2, url: 'https://www.tax.example.org/x'}], {1: 'app', 2: 'app'});
+    await settle();
+    w.chrome.tabs.remove(1);
+    await settle();
+    out.windows = [...w.W.keys()];
   }
   console.log(JSON.stringify(out));
 })();
@@ -969,8 +1089,10 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
 class WebExtensionWindows(unittest.TestCase):
-    """The owner's rule (11 December 2026, "block it"): a new window or tab that no page opened closes at once, from
-    whichever window is in front; the windows a site opens itself stay (one second window)."""
+    """The owner's rules: a new window or tab that no page opened closes at once, from whichever window is in front;
+    the windows a site opens itself stay (one second window) (11 December 2026, "block it"); one tab per open site,
+    each in a window of its own that thinclient-web-ctl opened, kept loaded while another is in front (P257, 15
+    December 2026)."""
     SCRIPT = RFS / 'usr/share/thinclient/web-extension/background.js'
 
     def run_scenario(self, name):
@@ -982,13 +1104,25 @@ class WebExtensionWindows(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[:600])
         return json.loads(done.stdout.strip().splitlines()[-1])
 
-    def test_only_the_windows_a_site_opens_stay(self):
+    def test_one_tab_per_site_and_only_the_windows_a_site_opens_stay(self):
         out = self.run_scenario('awake')
-        self.assertEqual(out['second'], {'win': 2, 'tab': 2})                 # the site's sign-in window stays
-        self.assertEqual(sorted(out['removed']), [3, 4, 5, 6, 7])             # Ctrl+N, Ctrl+T, a third window
-        self.assertEqual(sorted(out['windows']), [1, 2])
-        self.assertEqual(out['main'], {'win': 1, 'tab': 1})
-        self.assertEqual(out['mainUrl'], 'https://www.tax.example.org/')     # the Desk's request, in the first window
+        self.assertEqual(out['strip'], {'win': 1, 'tab': 1})
+        self.assertEqual(out['afterTax'], {'tabs': [['tax', 2]], 'active': 'tax', 'second': None, 'open': None})
+        self.assertEqual(out['second'], {'win': 3, 'tab': 3, 'site': 'tax'})   # the site's sign-in window is its own
+        # a plain tab from outside with a site's address is closed and becomes a request to open the site's window
+        self.assertEqual(out['request']['tabs'], [['tax', 2], ['gst', None]])
+        self.assertEqual(out['request']['open'], {'site': 'gst', 'seq': 1})
+        self.assertEqual(out['request']['active'], 'gst')
+        self.assertEqual(out['afterGst']['tabs'], [['tax', 2], ['gst', 8]])
+        self.assertEqual(out['focused'], 'tax')                               # the window in front is the tab in front
+        self.assertEqual(out['openAgain']['tabs'], [['tax', 2], ['gst', 8]])  # an open site is not opened twice
+        self.assertEqual(out['openAgain']['open'], {'site': 'gst', 'seq': 1})
+        # the x: the site's window and its second window go; the next tab comes to the front
+        self.assertEqual(out['afterClose'], {'tabs': [['gst', 8]], 'active': 'gst', 'second': None,
+                                             'open': {'site': 'gst', 'seq': 1}})
+        self.assertEqual((out['home'], out['homeStill']), ('', ''))
+        self.assertEqual(sorted(out['removed']), [2, 3, 4, 5, 6, 7, 9])      # Ctrl+N, Ctrl+T, a third window, extras
+        self.assertEqual(sorted(out['windows']), [1, 8])
 
     def test_a_new_window_that_wakes_the_worker_is_closed(self):
         # Seen on the virtual PC (11 December 2026): Ctrl+N in the site's window after a quiet minute was taken for the
@@ -996,8 +1130,61 @@ class WebExtensionWindows(unittest.TestCase):
         out = self.run_scenario('asleep')
         self.assertEqual(out['removed'], [3])
         self.assertEqual(sorted(out['windows']), [1, 2])
-        self.assertEqual(out['main'], {'win': 1, 'tab': 1})
-        self.assertEqual(out['second'], {'win': 2, 'tab': 2})
+        self.assertEqual(out['tabs'], [['tax', 2]])
+
+    def test_p276_keys_ordinary_windows_and_links_to_the_desk(self):
+        out = self.run_scenario('p276')
+        # Alt+PageDown / Alt+PageUp: tiles, tax, gst, round (from tax: gst, tiles, tax; back: tiles, gst)
+        self.assertEqual(out['keys'], ['gst', '', 'tax', '', 'gst'])
+        # the site's second window is never an ordinary window with tabs and an address bar
+        self.assertEqual(out['second']['site'], 'gst')
+        self.assertEqual(out['secondType'], 'popup')
+        # our own ERP opens in the Desk, never here
+        self.assertEqual(out['desk'], {'seq': 1, 'path': '/place_holder#drive:/files/a'})
+        self.assertTrue(out['closed5'])
+        self.assertEqual(out['desk2'], {'seq': 2, 'path': '/desk/sales-invoice/X?a=1'})
+        self.assertEqual(out['tabsAfter'], [['tax', 2], ['gst', 3]])
+        self.assertEqual(out['desk3'], out['desk2'])
+
+    def test_closing_the_strip_ends_the_web_browser(self):
+        self.assertEqual(self.run_scenario('strip-closed')['windows'], [])
+
+
+class StripPage(unittest.TestCase):
+    """P257: the strip's page puts the settings in as text only, and its title is what tcwindow reads."""
+    EXT = RFS / 'usr/share/thinclient/web-extension'
+
+    def test_text_only_and_the_title_tcwindow_reads(self):
+        page = (self.EXT / 'tabs.js').read_text()
+        self.assertNotIn('innerHTML', page)
+        self.assertNotIn('insertAdjacentHTML', page)
+        self.assertIn("tcweb-tabs ${st.active || '-'} ${h} ${open}", page)
+        html = (self.EXT / 'tabs.html').read_text()
+        self.assertIn('<title>tcweb-tabs - 0 -</title>', html)
+        self.assertNotIn('<script>', html)                 # no inline script (the extension's page policy)
+        self.assertRegex('tcweb-tabs - 0 -', tcwindow.STRIP_TITLE)
+        self.assertEqual(tcwindow.STRIP_APP, tcsettings.WEB_EXTENSION_ID)
+        self.assertEqual(tcsettings.WEB_STRIP, f'chrome-extension://{tcsettings.WEB_EXTENSION_ID}/tabs.html')
+        launcher = (RFS / 'usr/local/bin/thinclient-web-browser').read_text()
+        self.assertIn(tcsettings.WEB_STRIP, launcher)
+
+    def test_the_tiles_button_is_the_grid_icon_without_a_word(self):
+        # P257 follow-up (owner, 15 December 2026): the strip keeps its grid icon but drops the word "Sites"; the name
+        # stays for screen readers and as the tooltip.
+        html = (self.EXT / 'tabs.html').read_text()
+        button = re.search(r'(?s)<button id="home".*?</button>', html).group(0)
+        self.assertIn('<svg viewBox="0 0 20 20" aria-hidden="true">', button)
+        self.assertIn('aria-label="Sites"', button)
+        self.assertEqual(re.sub(r'(?s)<[^>]*>', '', button).strip(), '', 'no visible word on the button')
+
+    def test_the_policy_allows_the_strip_and_the_extension_knows_the_sites(self):
+        s = settings()
+        self.assertIn('chrome-extension://' + tcsettings.WEB_EXTENSION_ID, tcsettings.web_policy(s)['URLAllowlist'])
+        ext = json.loads(tcsettings.files(s)['usr/share/thinclient/web-extension/sites.json'][0])
+        self.assertEqual(ext['strip'], tcsettings.WEB_STRIP)
+        self.assertEqual([x['id'] for x in ext['sites']], [x['id'] for x in SITES])
+        self.assertEqual(sorted(ext['sites'][0]), ['hosts', 'icon', 'id', 'name', 'url'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -6,13 +6,15 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             minute after the kiosk is up)
   thinclient-stick update   fetch a newer system from the update address, check it, write it into the idle slot and
                             make it the next start's trial (grub falls back to the good slot after two failed tries)
-  thinclient-stick status   print the slot we are running and grub's state
+  thinclient-stick status   print the slot we are running and grub's state (P250: a boot state that cannot be read
+                            is reported as such, the rest is still printed)
   thinclient-stick install  (a stick) bring the TC_INSTALL drive up to the good slot's version (P218): its install
                             bundle (install.tar, kept in the slot with the update) and the slot's system files; on a
                             stick made before P218, first add TC_INSTALL as partition 6 when there is room after the
                             last partition (else it is logged and skipped: such a stick is rewritten once)
   thinclient-stick menu     (a desktop) write the boot menu's wait and default line from the signed settings
-                            (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218)
+                            (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218;
+                            P249: a wait of 0, the default, keeps the menu hidden until Space, Shift or Esc is held)
   thinclient-stick boot     (a stick or a desktop) take the good slot's boot files (shim, grub, the menu) when they
                             are newer: the menu is tried at the next starts and falls back by itself; shim and grub
                             only when this PC's firmware would start them (P222)
@@ -20,6 +22,8 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             "update" and "boot" do it themselves)
   thinclient-stick giveup   (thinclient-tailnet, P224) the vault does not open for a trial: give the trial up and
                             restart into the good start instead of making a new vault
+  thinclient-stick trial    (thinclient-tailnet, P227 follow-up) exit 0 when this start is a trial (a new version, or
+                            new boot files, not yet marked good), 1 when it is not, 3 when it cannot tell
 
 The stick's boot partition keeps grub's small state file (EFI/debian/grubenv): slot (good), trial (a slot just
 written), tries (starts left), version_a, version_b. Nothing secret is on the stick.
@@ -49,6 +53,17 @@ for), the next try asks the server for the rest (an HTTP range), and only a file
 its own name. Another version, or other checksums, clear the idle slot first, as before. A run tries up to five times
 in a row; after that it exits 5 and systemd tries again 15 minutes later (thinclient-stick-update.service).
 
+Delta updates (P240; owner, 13 December 2026: "yes", to "Should I build delta updates as a new item, with full
+downloads kept as the fall-back?"). When the signed list names a piece index of the new system image ("chunks",
+filesystem.squashfs.chunks; tcchunks.py), the update cuts the running slot's image the same way, keeps every piece the
+new image shares with it, and fetches only the other pieces, as byte ranges of the published full image (slowly, as
+above, and continued after a break the same way: what is written is always the verified start of the new image).
+Kernel, start-up image and bundles that did not change are copied from the running slot instead of fetched. The whole
+image is then checked against its signed SHA-256, as for a full download. Anything that stops the delta way (no index,
+an index or piece that does not match, a server without byte ranges) hands over to the full download, which continues
+from the verified start already written. The slot keeps how it was fetched (update-fetched.json); "status" prints it,
+so the support report shows the bytes fetched against the full size. An older system ignores the index.
+
 The image check at every start (P221; owner, 11 December 2026): an update keeps its signed list (latest.json and
 latest.json.sig) in the slot it wrote, and the start-up image checks the slot's system against it before using it
 (/usr/local/lib/thinclient/tc-verify-slot, live-boot step 0031-thinclient-verify; the result is /run/thinclient-verify).
@@ -73,6 +88,10 @@ import http.client
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcsdboot  # noqa: E402  (P223: systemd-boot's menu)
 import tcseal  # noqa: E402  P224: the vault's seal to what started
+import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
+import tcfwentry  # noqa: E402  the firmware boot entry named "Thin Client" (15 December 2026)
+import tcothers  # noqa: E402  P265/P266: the other systems on the PC, for the start menu
+import tcown  # noqa: E402  P274: the partitions of the device this start came from
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -91,14 +110,24 @@ INSTALL_MAX = 64 * 1024 * 1024       # the install bundle without its system fil
 BASIC_DATA = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 MENU_CONF = os.environ.get('THINCLIENT_MENU_CONF', '/etc/thinclient/boot-menu.json')
-MENU_DEFAULTS = {'seconds': 5, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu']
+MENU_DEFAULTS = {'seconds': 0, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu'] (P249: 0, hidden)
+MENU_SECONDS = (0, 30)                                     # as tcsettings.LIMITS['menu_seconds']
 LIST_NAMES = ('latest.json', 'latest.json.sig')   # P221: the signed list kept in each slot
 RELEASE_MARK = 'release-stick'   # P221 (owner, 12 December 2026): a slot without a signed list is refused on such a stick
 PARTIAL = '.download.json'   # P225: in the idle slot, what a broken-off update was fetching (version and checksums)
 PART = '.part'               # P225: a file being fetched; renamed to its own name once its checksum matched
 DOWNLOAD_TRIES = int(os.environ.get('THINCLIENT_DOWNLOAD_TRIES', '5'))      # within one run, after a break
 DOWNLOAD_PAUSE = float(os.environ.get('THINCLIENT_DOWNLOAD_PAUSE', '30'))   # seconds between those tries
+FETCHED = 'update-fetched.json'   # P240: in the slot an update wrote: how its files were fetched (support report)
+CHUNKS_KEPT = '.chunks'          # P240: in the idle slot while an update runs: the new image's piece index
 VERIFY = os.environ.get('THINCLIENT_VERIFY', '/run/thinclient-verify')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+# P235 fix (14 December 2026): a Universal Client trial that did not get its company back from the system it updated
+# from (thinclient-enrol leaves both signs) is not marked good while the enrolment page is shown: it goes back to that
+# system after its two starts, unless someone enrols it first (enrolling asks for the good mark again).
+ENROL_NEEDED = os.path.join(RUN, 'enrol-needed')
+NOT_MIGRATED = os.path.join(RUN, 'earlier-company-not-taken')
+UPDATE_READY = os.environ.get('THINCLIENT_UPDATE_READY', os.path.join(RUN, 'update-ready.json'))   # P258
 MEDIUM = os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium')   # live-boot's mount of the running slot (a stick)
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
 
@@ -121,9 +150,10 @@ def desktop():
 
 
 def data_device():
-    """The desktop's TC_DATA, by the ID its menu passed (tc_data=); the label only for a desktop set up before."""
+    """The desktop's TC_DATA, by the ID its menu passed (tc_data=); a stick's (and a desktop's set up before), the one
+    on the disk this start came from (P274: never a namesake on another stick or disk)."""
     uuid = cmdline_value('tc_data')
-    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else '/dev/disk/by-label/TC_DATA'
+    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else tcown.own_partition('TC_DATA')
 
 
 def read_state(path):
@@ -150,6 +180,20 @@ def write_state(path, state):
         os.fsync(handle.fileno())
 
 
+def mount_point(device, mounts='/proc/self/mounts'):
+    """Where a partition is mounted already ('' when it is not): the first line of the mount table for its device."""
+    want = os.path.realpath(device)
+    try:
+        with open(mounts, encoding='utf-8', errors='replace') as handle:
+            for line in handle:
+                fields = line.split()
+                if len(fields) >= 2 and fields[0].startswith('/dev/') and os.path.realpath(fields[0]) == want:
+                    return fields[1].replace('\\040', ' ')
+    except OSError:
+        pass
+    return ''
+
+
 @contextlib.contextmanager
 def mounted(label, rw=True):
     if label == 'TC_DATA':
@@ -159,9 +203,17 @@ def mounted(label, rw=True):
             return
         device = data_device()
     else:
-        device = f'/dev/disk/by-label/{label}'
-    if not os.path.exists(device):
+        device = tcown.own_partition(label)   # P274: on the disk this start came from
+    if not device or not os.path.exists(device):
         raise RuntimeError(f'the stick partition {label} is not there')
+    if not rw:
+        # P250: a partition that is mounted already (an update or a menu refresh writing to it at this moment) cannot be
+        # mounted a second time read-only (the kernel refuses another mount of it with other read-only flags): read it
+        # where it is. "thinclient-stick status" stopped with a traceback there.
+        where = mount_point(device)
+        if where:
+            yield where
+            return
     with tempfile.TemporaryDirectory() as folder:
         opts = ('rw' if rw else 'ro') + ',nosuid,nodev,noexec'
         subprocess.run(['mount', '-o', opts, device, folder], check=True, capture_output=True)
@@ -212,9 +264,24 @@ def good():
     slot = my_slot()
     if not slot:
         return 0   # not started from a stick
+    with mounted(state_label(), rw=False) as efi:
+        pending = trial_pending(read_state(state_path(efi)), slot)
     with mounted(state_label()) as efi:
         state = read_state(state_path(efi))
-        if state.get('slot') != slot or state.get('trial'):
+        if state.get('trial') == slot and os.path.exists(ENROL_NEEDED) and os.path.exists(NOT_MIGRATED):
+            print(f'slot {slot} is on trial and did not get its company back from the version before (the enrolment '
+                  'page is shown): not marked good. It is marked good once enrolled; else the PC goes back to the '
+                  'version before after its tries', file=sys.stderr)
+            return 0
+        if pending and state.get('trial') == pending:
+            # P259: an update started by hand before this mark wrote the other slot and made it the next start's trial;
+            # that trial is left alone (it was cleared here before, and the PC never tried that version).
+            if state.get('slot') != slot:
+                state['slot'] = slot
+                write_state(state_path(efi), state)
+                print(f'slot {slot} is now the good slot')
+            print(f'slot {pending} stays the next start\'s trial (an update written during this start)')
+        elif state.get('slot') != slot or state.get('trial'):
             state.update(slot=slot, trial='', tries='0')
             write_state(state_path(efi), state)
             print(f'slot {slot} is now the good slot')
@@ -245,11 +312,51 @@ def good():
         sd_sync()   # P223: systemd-boot's entries follow the new state (the trial's entry goes, the good one stays)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
         print(f'systemd-boot entries not written: {exc}', file=sys.stderr)
+    try:   # P265/P266: GRUB's menus show what applies to how this PC started
+        grub_menu_files()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'start menu files not written: {exc}', file=sys.stderr)
+    try:   # 15 December 2026: the PC's firmware boot entry named "Thin Client", once
+        firmware_name()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'firmware boot entry not renamed: {exc}', file=sys.stderr)
     try:   # P224: this start was good; seal the vault to it and to every start that can come next (after sd_sync)
         seal_refresh()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tcseal.SealError) as exc:
         print(f'vault seal not brought up to date: {exc}', file=sys.stderr)
+    try:   # P274: a stick written from the image gets partition IDs of its own, once (after the seal: nothing uses them)
+        own_ids()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'partition IDs not made this stick\'s own: {exc}', file=sys.stderr)
+    if os.path.exists(WEAK_KEPT):   # P227 follow-up: a weak PC kept its old vault for the trial; now it is good
+        try:
+            subprocess.run([TAILNET, 'weak-wipe'], timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:   # never stops the good mark; the next start wipes it
+            print(f'the weak PC\'s old vault not wiped yet: {exc}', file=sys.stderr)
     return 0
+
+
+UNTRIED = 'untried'   # P259: grubenv: the slot whose new version was written but whose trial was cleared unstarted
+
+
+def trial_pending(state, slot):
+    """P259: the other slot when it is on trial and has not been started yet (an update written during this start,
+    before the good mark), else ''. GRUB counts a trial's tries down at each start (update writes 2); systemd-boot
+    counts in its entry's name (+2-0 until it is started), so on a PC systemd-boot started the entry is looked at too.
+    A trial that was started and did not come up (systemd-boot went back to this slot) is not pending: it is cleared,
+    as before. When it cannot be told, it is cleared as before."""
+    trial = state.get('trial') or ''
+    if trial not in ('A', 'B') or trial == slot or state.get('tries') != str(tcsdboot.TRIES):
+        return ''
+    if loader_running() != 'sdboot':
+        return trial
+    try:
+        with boot_esp() as (esp, kind), sd_entries(esp, kind) as folder:
+            name = tcsdboot.existing(folder).get(f'tc-z2-trial-{trial}', '')
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f'the trial\'s line could not be read ({exc}): the trial is cleared', file=sys.stderr)
+        return ''
+    return trial if name == f'tc-z2-trial-{trial}+{tcsdboot.TRIES}-0.conf' else ''
 
 
 def throttled(response, kbps):
@@ -291,12 +398,13 @@ def server_total(response, have):
     return have + int(length) if length and length.isdigit() else None
 
 
-def download(url, part, expect, kbps):
+def download(url, part, expect, kbps, tally=None):
     """Fetch url into part, continuing what an earlier try left there (P225; owner, 12 December 2026: "project sites
     has flaky internet. make the download resumable"). A server that answers a range request with 200 sends the whole
     file again, so part starts over; 416 means the part is past the file's end, so it starts over too. Never more than
     the listed size is written. Raises Broken when it could not finish after DOWNLOAD_TRIES tries, ValueError when the
-    file does not match its signed size or checksum (the part is then deleted)."""
+    file does not match its signed size or checksum (the part is then deleted). tally['fetched'] counts the bytes that
+    came over the network (P240)."""
     size = int(expect['size'])
     last = None
     for attempt in range(DOWNLOAD_TRIES):
@@ -323,6 +431,8 @@ def download(url, part, expect, kbps):
                             if written > size:
                                 raise ValueError('more bytes than its signed size')
                             handle.write(chunk)
+                            if tally is not None:
+                                tally['fetched'] = tally.get('fetched', 0) + len(chunk)
                     finally:
                         handle.flush()
                         os.fsync(handle.fileno())
@@ -349,6 +459,214 @@ def download(url, part, expect, kbps):
     if os.path.getsize(part) != size or file_sha256(part) != expect['sha256']:
         os.unlink(part)
         raise ValueError('does not match its signed checksum')
+
+
+# ---------- delta updates (P240) ----------
+
+class DeltaFailed(Exception):
+    """The delta way cannot finish: the full download takes over, from the verified start already written."""
+
+
+def chunks_entry_ok(entry):
+    """The signed list's "chunks" entry: the piece index of the new system image (no "version" key: tc-verify-slot
+    reads the list's version as the last "version" in it)."""
+    return (isinstance(entry, dict) and entry.get('name') == tcchunks.INDEX_NAME and isinstance(entry.get('size'), int)
+            and not isinstance(entry.get('size'), bool) and 0 < entry['size'] <= tcchunks.INDEX_MAX
+            and isinstance(entry.get('sha256'), str) and bool(SHA256.match(entry['sha256'])))
+
+
+def verified_start(part, pieces):
+    """How many of the pieces the part already holds, each checked against its SHA-256; the part is cut back to the
+    end of the last good one (a full download that broke off leaves the same kind of start)."""
+    if not os.path.exists(part):
+        return 0
+    have, count = os.path.getsize(part), 0
+    with open(part, 'rb') as handle:
+        for offset, length, digest in pieces:
+            if offset + length > have or hashlib.sha256(handle.read(length)).hexdigest() != digest:
+                break
+            count += 1
+    keep = pieces[count][0] if count < len(pieces) else sum(length for _, length, _ in pieces)
+    if keep != have:   # also a part longer than the image: what is past its end goes
+        with open(part, 'r+b') as handle:
+            handle.truncate(keep)
+    return count
+
+
+def fetch_pieces(url, pieces, first, last, out, size, kbps, tally):
+    """Fetch pieces[first:last] as one byte range of the full image at url and append each to out once its SHA-256
+    matches. Returns the index after the last piece written; OSError when the line breaks off (what was written
+    stays); DeltaFailed when the server does not answer the range or sends a piece that does not match."""
+    start, end = pieces[first][0], pieces[last - 1][0] + pieces[last - 1][1] - 1
+    request = urllib.request.Request(url, headers={'Range': f'bytes={start}-{end}'})
+    try:
+        response = urllib.request.urlopen(request, timeout=60)   # noqa: S310 (the address is a setting)
+    except urllib.error.HTTPError as exc:
+        raise DeltaFailed(f'the server answered a range with HTTP {exc.code}') from None
+    with response:
+        if getattr(response, 'status', None) != 206 or range_start(response.headers.get('Content-Range')) != start \
+                or server_total(response, 0) not in (size, end - start + 1):
+            raise DeltaFailed('the server does not answer byte ranges of the full image')
+        buf, index = bytearray(), first
+        for chunk in throttled(response, kbps):
+            buf += chunk
+            tally['fetched'] = tally.get('fetched', 0) + len(chunk)
+            while index < last and len(buf) >= pieces[index][1]:
+                length, digest = pieces[index][1], pieces[index][2]
+                if hashlib.sha256(buf[:length]).hexdigest() != digest:
+                    raise DeltaFailed('a fetched piece does not match the signed index')
+                out.write(buf[:length])
+                del buf[:length]
+                index += 1
+            if index == last and buf:
+                raise DeltaFailed('the server sent more than the range')
+    if index < last:
+        raise OSError('the connection ended early')
+    return index
+
+
+def delta_download(url, part, expect, index, seed, kbps, tally):
+    """Write part as the new image from the running image's pieces (seed) and fetched ranges (P240). Raises Broken
+    when the line broke off DOWNLOAD_TRIES times (the verified start stays for the next try), DeltaFailed when the
+    delta way cannot finish (the full download takes over from the verified start)."""
+    if index['size'] != int(expect['size']) or index['sha256'] != expect['sha256']:
+        raise DeltaFailed('the piece index is for another image')
+    pieces = index['pieces']
+    have = tcchunks.seeds(seed, index['marker'])
+    if not have:
+        raise DeltaFailed('the running system image could not be read')
+    position, tries, last_error = verified_start(part, pieces), 0, ''
+    with open(part, 'ab') as out, open(seed, 'rb') as source:
+        try:
+            while position < len(pieces):
+                offset, length, digest = pieces[position]
+                if digest in have:
+                    source.seek(have[digest][0])
+                    data = source.read(length)
+                    if hashlib.sha256(data).hexdigest() == digest:
+                        out.write(data)
+                        tally['kept'] = tally.get('kept', 0) + length
+                        position += 1
+                        continue
+                    del have[digest]   # the running image read back differently: fetch this piece instead
+                stop = position + 1
+                while stop < len(pieces) and pieces[stop][2] not in have:
+                    stop += 1
+                try:
+                    position = fetch_pieces(url, pieces, position, stop, out, index['size'], kbps, tally)
+                except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+                    out.flush()
+                    position = verified_count(out, pieces, position)
+                    last_error = str(exc) or exc.__class__.__name__
+                    tries += 1
+                    if tries >= DOWNLOAD_TRIES:
+                        raise Broken(f'{pieces[position][0] if position < len(pieces) else index["size"]} of '
+                                     f'{index["size"]} bytes after {tries} tries ({last_error})') from None
+                    time.sleep(DOWNLOAD_PAUSE)
+        finally:
+            out.flush()
+            os.fsync(out.fileno())
+    if os.path.getsize(part) != int(expect['size']) or file_sha256(part) != expect['sha256']:
+        os.unlink(part)
+        raise DeltaFailed('the assembled image does not match its signed checksum')
+
+
+def fetch_file(base, version, target, name, dest, expect, chunks, seed, kbps, tally):
+    """Fetch one file of the update into dest + PART: the system image the delta way when the list names its piece
+    index and the running slot has an image to take pieces from, else (and whenever the delta way stops) the full
+    file, continued from what is already written. Returns how: 'delta', 'delta, then full' or 'full'. Raises Broken
+    and ValueError as download() does."""
+    url = f'{base}/{version}/{name}'
+    way = 'full'
+    if name == 'filesystem.squashfs' and chunks and seed and os.path.isfile(seed):
+        try:
+            index = fetch_index(base, version, target, chunks, kbps, tally)
+            delta_download(url, dest + PART, expect, index, seed, kbps, tally)
+            return 'delta'
+        except DeltaFailed as exc:
+            print(f'delta update not used for {name}: {exc}; the full file is fetched instead, from the verified '
+                  'start already written', file=sys.stderr)
+            way = 'delta, then full'
+    download(url, dest + PART, expect, kbps, tally)
+    return way
+
+
+def verified_count(out, pieces, position):
+    """After a break inside a range: the pieces written so far, from the file's length (each was checked before it
+    was written)."""
+    written = out.tell()
+    while position < len(pieces) and pieces[position][0] + pieces[position][1] <= written:
+        position += 1
+    return position
+
+
+def fetch_index(base, version, target, entry, kbps, tally):
+    """The new image's piece index, fetched into the idle slot (continued after a break like any file) and checked
+    against the signed list; DeltaFailed when it cannot be had or read."""
+    path = os.path.join(target, CHUNKS_KEPT)
+    if not (os.path.isfile(path) and os.path.getsize(path) == entry['size'] and file_sha256(path) == entry['sha256']):
+        try:
+            download(f'{base}/{version}/{tcchunks.INDEX_NAME}', path + PART, entry, kbps, tally)
+        except (ValueError, Broken) as exc:
+            raise DeltaFailed(f'the piece index could not be fetched ({exc})') from None
+        os.replace(path + PART, path)
+    try:
+        with open(path, encoding='ascii') as handle:
+            return tcchunks.read_index(handle.read())
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise DeltaFailed(f'the piece index is not readable ({exc})') from None
+
+
+def copy_unchanged(seed, dest, expect, tally):
+    """A file the running slot holds unchanged (same size and SHA-256 as the signed list says): copied instead of
+    fetched (P240). True when it was."""
+    try:
+        if not seed or not os.path.isfile(seed) or os.path.getsize(seed) != int(expect['size']):
+            return False
+        if file_sha256(seed) != expect['sha256']:
+            return False
+        shutil.copyfile(seed, dest + PART)
+        with open(dest + PART, 'rb+') as handle:
+            os.fsync(handle.fileno())
+        if file_sha256(dest + PART) != expect['sha256']:
+            os.unlink(dest + PART)
+            return False
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(dest + PART)
+        return False
+    tally['kept'] = tally.get('kept', 0) + int(expect['size'])
+    return True
+
+
+@contextlib.contextmanager
+def running_files(target):
+    """A function name -> path of that file in the running slot, or None (P240: the seeds of a delta update). The
+    running slot is never written. On a desktop it is the other slot folder beside target, on TC_DATA."""
+    slot = my_slot()
+    if desktop():
+        folder = os.path.join(os.path.dirname(target), DESKTOP_DIRS.get(slot, ''))
+        if not slot or os.path.normpath(folder) == os.path.normpath(target) or not os.path.isdir(folder):
+            yield lambda name: None
+        else:
+            yield lambda name: file_path(folder, name)
+        return
+    try:
+        with slot_reader(slot) as folder:
+            yield lambda name: file_path(folder, name)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        yield lambda name: None
+
+
+def write_fetched(target, note):
+    path = os.path.join(target, FETCHED)
+    with open(path, 'w', encoding='utf-8') as handle:
+        json.dump(note, handle, sort_keys=True)
+        handle.write('\n')
+
+
+def megabytes(count):
+    return f'{count / 1e6:.0f} MB'
 
 
 def read_partial(folder):
@@ -410,6 +728,10 @@ def update(conf=None):
         if boot_set is not None and not boot_entry_ok(boot_set):
             print('update refused: the boot files in the list are not in the expected shape', file=sys.stderr)
             return 3
+        chunks = info.get('chunks')   # P240: the new image's piece index; a list without one is fetched in full
+        if chunks is not None and not chunks_entry_ok(chunks):
+            print('delta update not used: the piece index in the list is not in the expected shape', file=sys.stderr)
+            chunks = None
         if desktop():
             bundle = None   # a desktop has no TC_INSTALL drive
         with mounted(state_label()) as efi:
@@ -418,67 +740,105 @@ def update(conf=None):
         idle = 'B' if good_slot == 'A' else 'A'
         if state.get('trial') or state.get('boot_trial'):
             return 0   # a trial (of a slot or of boot files) is still running: one at a time
-        if version in (state.get('version_a'), state.get('version_b')):
+        # P259: a version written into the idle slot whose trial was cleared before it was ever started (the vault
+        # could not be sealed for it) is tried again, without fetching it again when the slot still holds it whole.
+        again = state.get(UNTRIED) == idle and state.get(f'version_{idle.lower()}') == version
+        if version in (state.get('version_a'), state.get('version_b')) and not again:
             return 0   # already on it
-        with slot_folder(idle) as target:
-            need = sum(int(files[f]['size']) for f in FILES) + (int(bundle['size']) if bundle else 0) + \
-                (int(boot_set['size']) if boot_set else 0)
-            if shutil.disk_usage(target).free + used(target) < need * 1.05:
-                print('update skipped: the idle slot is too small', file=sys.stderr)
-                return 4
-            wanted = [(name, file_path(target, name), files[name]) for name in FILES]
-            if bundle:   # P218: kept in the slot; TC_INSTALL is refreshed from it once this version has started well
-                wanted.append((INSTALL_TAR, os.path.join(target, INSTALL_TAR), bundle))
-            if boot_set:   # P222: kept in the slot; the boot files are taken from it once this version started well
-                wanted.append((BOOT_TAR, os.path.join(target, BOOT_TAR), boot_set))
-            # P225: a download that broke off is continued, not started again, while the slot still holds the same
-            # version and the same checksums; anything else in the idle slot (an older version, another try) goes.
-            key = {'version': version, 'files': {name: expect['sha256'] for name, _, expect in wanted}}
-            partial = read_partial(target)
-            if {k: partial.get(k) for k in key} != key:
-                clear(target)
-                partial = dict(key, done=[])
-                write_partial(target, partial)
-            if not desktop():
-                os.makedirs(os.path.join(target, 'live'), exist_ok=True)
-            for name, dest, expect in wanted:
-                if name in partial.get('done', []) and os.path.exists(dest):
-                    continue
-                try:
-                    download(f'{base}/{version}/{name}', dest + PART, expect, kbps)
-                except ValueError:
-                    print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
+        if again:
+            with slot_folder(idle) as target:
+                held = read_or_empty(os.path.join(target, 'version')).decode('ascii', 'replace').strip()
+                again = held == version and slot_matches(target, info)
+            if again:
+                print(f'version {version} is still whole in slot {idle}: tried again without fetching it')
+        if not again:
+            with slot_folder(idle) as target:
+                need = sum(int(files[f]['size']) for f in FILES) + (int(bundle['size']) if bundle else 0) + \
+                    (int(boot_set['size']) if boot_set else 0)
+                if shutil.disk_usage(target).free + used(target) < need * 1.05:
+                    print('update skipped: the idle slot is too small', file=sys.stderr)
+                    return 4
+                wanted = [(name, file_path(target, name), files[name]) for name in FILES]
+                if bundle:   # P218: kept in the slot; TC_INSTALL is refreshed from it once this version has started well
+                    wanted.append((INSTALL_TAR, os.path.join(target, INSTALL_TAR), bundle))
+                if boot_set:   # P222: kept in the slot; the boot files are taken from it once this version started well
+                    wanted.append((BOOT_TAR, os.path.join(target, BOOT_TAR), boot_set))
+                # P225: a download that broke off is continued, not started again, while the slot still holds the same
+                # version and the same checksums; anything else in the idle slot (an older version, another try) goes.
+                key = {'version': version, 'files': {name: expect['sha256'] for name, _, expect in wanted}}
+                partial = read_partial(target)
+                if {k: partial.get(k) for k in key} != key:
                     clear(target)
-                    return 3
-                except Broken as exc:
-                    print(f'update paused: {name}: {exc}; it continues at the next try', file=sys.stderr)
-                    return 5
-                os.replace(dest + PART, dest)
-                partial.setdefault('done', []).append(name)
-                write_partial(target, partial)
-            for name, path in zip(LIST_NAMES, (manifest, signature)):   # P221: checked again at every start
-                shutil.copyfile(path, os.path.join(target, name))
-            if release_stick():   # a release stick stays one: the slot it updates carries the mark too
-                with open(os.path.join(target, RELEASE_MARK), 'w', encoding='utf-8') as handle:
-                    handle.write(f'release stick, updated to {version}\n')
-            with open(os.path.join(target, 'version'), 'w', encoding='utf-8') as handle:
-                handle.write(version + '\n')
-            os.unlink(os.path.join(target, PARTIAL))
+                    partial = dict(key, done=[])
+                    write_partial(target, partial)
+                if not desktop():
+                    os.makedirs(os.path.join(target, 'live'), exist_ok=True)
+                # P240: what the running slot already holds is copied or reused, not fetched; the tally is kept across
+                # tries in .download.json, so the note at the end counts every byte this update took from the network.
+                tally = {'fetched': int(partial.get('fetched', 0)), 'kept': int(partial.get('kept', 0))}
+                ways = dict(partial.get('ways', {}))
+                with running_files(target) as running:
+                    for name, dest, expect in wanted:
+                        if name in partial.get('done', []) and os.path.exists(dest):
+                            continue
+                        try:
+                            if copy_unchanged(running(name), dest, expect, tally):
+                                ways[name] = 'kept'
+                            else:
+                                ways[name] = fetch_file(base, version, target, name, dest, expect, chunks,
+                                                        running(name), kbps, tally)
+                        except ValueError:
+                            print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
+                            clear(target)
+                            return 3
+                        except Broken as exc:
+                            partial.update(fetched=tally['fetched'], kept=tally['kept'], ways=ways)
+                            write_partial(target, partial)
+                            print(f'update paused: {name}: {exc}; it continues at the next try', file=sys.stderr)
+                            return 5
+                        os.replace(dest + PART, dest)
+                        partial.setdefault('done', []).append(name)
+                        partial.update(fetched=tally['fetched'], kept=tally['kept'], ways=ways)
+                        write_partial(target, partial)
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(os.path.join(target, CHUNKS_KEPT))
+                whole = sum(int(expect['size']) for _, _, expect in wanted)
+                write_fetched(target, {'version': version, 'size': whole, 'fetched': tally['fetched'],
+                                       'kept': tally['kept'], 'ways': ways})
+                print(f'update {version}: fetched {megabytes(tally["fetched"])} of {megabytes(whole)} '
+                      f'({100 * tally["fetched"] / max(whole, 1):.0f}%), {megabytes(tally["kept"])} from the running '
+                      'system; ' + ', '.join(f'{n} {w}' for n, w in ways.items()))
+                for name, path in zip(LIST_NAMES, (manifest, signature)):   # P221: checked again at every start
+                    shutil.copyfile(path, os.path.join(target, name))
+                if release_stick():   # a release stick stays one: the slot it updates carries the mark too
+                    with open(os.path.join(target, RELEASE_MARK), 'w', encoding='utf-8') as handle:
+                        handle.write(f'release stick, updated to {version}\n')
+                with open(os.path.join(target, 'version'), 'w', encoding='utf-8') as handle:
+                    handle.write(version + '\n')
+                os.unlink(os.path.join(target, PARTIAL))
         with mounted(state_label()) as efi:
             state = read_state(state_path(efi))
             state.update(trial=idle, tries='2')
             state[f'version_{idle.lower()}'] = version
+            state.pop(UNTRIED, None)
             write_state(state_path(efi), state)
         sd_sync()   # P223: the trial's entry (and, on a stick, its kernel copied to TC_EFI)
         if not sealed_for_next('update'):   # P224: after sd_sync, so the trial's entry and kernel are there to seal
             with mounted(state_label()) as efi:
                 state = read_state(state_path(efi))
                 state.update(trial='', tries='0')
+                state[UNTRIED] = idle   # P259: never started, so the next update check tries it again
                 write_state(state_path(efi), state)
             sd_sync()
             print(f'update held: version {version} is in slot {idle}, but the vault could not be sealed for its start; '
                   'tried again at the next update check', file=sys.stderr)
             return 5
+        try:   # P258: the kiosk now shows "An update is ready. Restart to finish it." (never stops the update)
+            if os.path.isdir(os.path.dirname(UPDATE_READY)):   # made by the thin client's services at every start
+                import tcupdate   # (imported here: the notice is not needed for anything else in this helper)
+                tcupdate.write_ready(version, idle, UPDATE_READY)
+        except OSError as exc:
+            print(f'the restart notice not shown: {exc.__class__.__name__}', file=sys.stderr)
         print(f'version {version} written to slot {idle}; it starts at the next restart')
     return 0
 
@@ -587,16 +947,27 @@ def menu_settings():
             conf = json.load(handle)
     except (OSError, ValueError):
         return dict(MENU_DEFAULTS)
+    if not isinstance(conf, dict):
+        return dict(MENU_DEFAULTS)
     seconds, default = conf.get('seconds'), conf.get('default')
-    if isinstance(seconds, bool) or not isinstance(seconds, int) or not 1 <= seconds <= 30:
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not MENU_SECONDS[0] <= seconds <= MENU_SECONDS[1]:
         seconds = MENU_DEFAULTS['seconds']
     if default not in ('thinclient', 'other'):
         default = MENU_DEFAULTS['default']
     return {'seconds': seconds, 'default': default}
 
 
+def menu_state(wanted):
+    """grubenv's menu keys for the signed boot_menu. menu_wait (P249) is the wait the menu reads, 0 to 30 (0: hidden
+    until Space, Shift or Esc is held). menu_seconds stays for a menu from before P249 (still the menu of a boot-file
+    set kept as the way back): it reads only menu_seconds and would start at once at 0, with no key that shows it, so
+    it gets 1 second there."""
+    return {'menu_wait': str(wanted['seconds']), 'menu_seconds': str(max(1, wanted['seconds'])),
+            'menu_default': wanted['default']}
+
+
 def menu():
-    """Write menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
+    """Write menu_wait, menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
     if not desktop() or not my_slot():
         return 0
     wanted = menu_settings()
@@ -604,7 +975,7 @@ def menu():
         path = state_path(data)
         state = read_state(path)
         new = dict(state)
-        new.update(menu_seconds=str(wanted['seconds']), menu_default=wanted['default'])
+        new.update(menu_state(wanted))
         if new != state:
             new.setdefault('slot', my_slot())
             write_state(path, new)
@@ -632,7 +1003,11 @@ def lsblk(device):
 
 
 def stick_disk(slot):
-    """The whole disk this stick's running slot is on (never another stick's: found from the slot we started)."""
+    """The whole disk this stick's running slot is on (never another stick's: found from the slot we started; P274:
+    the disk of the slot live-boot mounted, by the name only when that is not known)."""
+    disk = tcown.own_disk()
+    if disk:
+        return disk
     device = os.path.realpath(f'/dev/disk/by-label/TC_{slot}')
     parent = run(['lsblk', '-ndo', 'PKNAME', device]).stdout.strip()
     if not parent:
@@ -1288,11 +1663,14 @@ def boot():
 
 SEAL_ENTRIES = 'loader/entries'
 SEAL_SKIP = ('tc-z0-grub', 'tc-m')   # the way back to GRUB (never sealed: GRUB measures differently), install/remove
-VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
+VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART') or tcown.own_partition('TC_VAULT')   # P274: this device's
 VAULT_FILE = 'vault.img'
 
 
 VAULT_OPEN = os.path.join(os.environ.get('THINCLIENT_RUN', '/run/thinclient'), 'vault-lock')   # thinclient-tailnet
+# P227 follow-up: thinclient-tailnet notes that a weak PC kept its old vault untouched because this start is a trial
+WEAK_KEPT = os.path.join(os.environ.get('THINCLIENT_RUN', '/run/thinclient'), 'weak-vault-kept')
+TAILNET = os.environ.get('THINCLIENT_TAILNET', '/usr/local/sbin/thinclient-tailnet')
 
 
 def vault_target():
@@ -1355,6 +1733,31 @@ def seal():
     return 0
 
 
+def trial_kind(state, slot):
+    """'slot' when this start is a new version on trial, 'boot' when it came from new boot files on trial, else ''."""
+    if state.get('trial') == slot:
+        return 'slot'
+    if cmdline_value('tc_boot') == 'next' and state.get('boot_trial'):
+        return 'boot'
+    return ''
+
+
+def trial():
+    """thinclient-stick trial (P227 follow-up, 14 December 2026, called by thinclient-tailnet): is this start a trial,
+    not yet marked good? Exit 0 when it is, 1 when it is not (or not started from a slot), 3 when the state cannot be
+    read. Changes nothing. A weak PC keeps its old vault untouched during a trial, so a fallback needs no approval."""
+    slot = my_slot()
+    if not slot:
+        return 1
+    try:
+        with mounted(state_label(), rw=False) as folder:
+            state = read_state(state_path(folder))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f'the start state could not be read: {exc}', file=sys.stderr)
+        return 3
+    return 0 if trial_kind(state, slot) else 1
+
+
 def giveup():
     """thinclient-stick giveup (P224, called by thinclient-tailnet): this start is a trial and the vault does not open
     for it. The trial is given up as a failed one (the version or boot files stay recorded, so they are not tried
@@ -1365,10 +1768,11 @@ def giveup():
         return 1
     with mounted(state_label()) as folder:
         state = read_state(state_path(folder))
-        if state.get('trial') == slot:
+        kind = trial_kind(state, slot)
+        if kind == 'slot':
             state.update(trial='', tries='0')
             what = f'version {state.get("version_" + slot.lower(), "?")} in slot {slot}'
-        elif cmdline_value('tc_boot') == 'next' and state.get('boot_trial'):
+        elif kind == 'boot':
             what = f'boot files {state["boot_trial"]}'
             state.update(boot_trial='', boot_tries='0')
         else:
@@ -1558,7 +1962,8 @@ def slot_info(slot):
     if not line:
         with open(CMDLINE, encoding='utf-8') as handle:
             line = handle.read()
-    return version, tcsdboot.base_cmdline(line), name or 'Unformat'
+    # The boot name is always tcsdboot.BOOT_NAME (15 December 2026): a slot's boot set from before names the brand.
+    return version, tcsdboot.base_cmdline(line), tcsdboot.BOOT_NAME
 
 
 def copy_slot_files(efi, slot):
@@ -1614,11 +2019,151 @@ def apply_plan(folder, wanted):
                 os.unlink(os.path.join(folder, file_name))
 
 
+# ---------- P274: partition IDs of its own for a stick written from the image ----------
+
+def removable_disk(disk):
+    """True only when the kernel says the disk is removable or on USB (a stick); False when it cannot tell."""
+    words = run(['lsblk', '-ndo', 'RM,TRAN', disk], check=False).stdout.split()
+    return bool(words) and (words[0] == '1' or 'usb' in words[1:])
+
+
+def own_ids():
+    """P274 (owner, 16 December 2026): sticks written from the downloaded image are copies of one image and share its
+    partition IDs, which the start-up image uses to find the disk the loader started from (0032-thinclient-own-device).
+    So a stick's first good start gives its disk new IDs (tcown.new_ids: the GPT's disk and partition GUIDs, in both
+    copies of the table; names, places, the start code and every file stay as they are), and notes it in the stick's
+    state (tc_ids=own) so it is done once. Only on a stick the kernel calls removable or USB: a PC's own disk keeps its
+    IDs (its firmware entry names its EFI partition by its ID, and nothing at a start rewrites its GPT, P221), and an
+    office desktop is not concerned. The loaders read the IDs at each start, so nothing else is written."""
+    if desktop() or not my_slot():
+        return 0
+    disk = tcown.own_disk()
+    if not disk or not removable_disk(disk):
+        return 0
+    with mounted('TC_EFI', rw=False) as efi:
+        if read_state(state_path(efi)).get(tcown.IDS_KEY) == tcown.IDS_OWN:
+            return 0
+    before, after = tcown.new_ids(disk, tcown.sector_size(disk))
+    with mounted('TC_EFI') as efi:
+        state = read_state(state_path(efi))
+        state[tcown.IDS_KEY] = tcown.IDS_OWN
+        write_state(state_path(efi), state)
+    run(['udevadm', 'trigger', '--action=change', disk], check=False)
+    print(f'partition IDs: this stick has its own now ({len(after[1])} partitions; '
+          f'EFI partition {before[1][0] if before[1] else "?"} -> {after[1][0] if after[1] else "?"})')
+    return 0
+
+
+# ---------- what the start menu shows, by how the PC started (P265, P266) ----------
+
+MENU_EXTRA = 'menu-extra.cfg'   # a desktop's TC_DATA: GRUB's "Remove" lines (desktop-grub.cfg sources it)
+CASE_KEY = 'tc_case'            # a stick's grubenv: "disk" on the PC's own disk (thin client only); stick-grub.cfg
+_found = {}                     # what was found once in this run (the disks do not change within one run)
+
+
+def running_disk():
+    """The whole disk the running system started from: live-boot's medium's disk, else the running slot's."""
+    source = run(['findmnt', '-nvo', 'SOURCE', MEDIUM], check=False).stdout.strip()
+    if source.startswith('/dev/'):
+        parent = run(['lsblk', '-ndo', 'PKNAME', source], check=False).stdout.strip()
+        if parent:
+            return '/dev/' + parent
+    return stick_disk(my_slot())
+
+
+def boot_case():
+    """P265: 'desktop' (the thin client next to another system, or after it was removed), 'disk' (the stick's layout
+    on the PC's own disk: "Erase this PC and install the thin client only") or 'stick'. A disk that cannot be told is
+    a stick: its menu is the fuller one, and install, erase and remove refuse the disk the PC started from anyway."""
+    if desktop():
+        return 'desktop'
+    if 'case' not in _found:
+        try:
+            _found['case'] = 'disk' if fixed_disk(running_disk()) else 'stick'
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            _found['case'] = 'stick'
+    return _found['case']
+
+
+def installed_here():
+    """P265, a stick: the thin client is installed on this PC (a firmware entry starts \\EFI\\thinclient\\shimx64.efi from
+    a partition on the PC's own disk), so the stick's menu offers "Remove the thin client from this PC". The menu is
+    written while the stick runs, so it shows what the PC the stick last started on has. Unknown (a PC started the BIOS
+    way, efibootmgr failing): the line is shown, as before; the remove screen then says when there is nothing."""
+    if 'installed' in _found:
+        return _found['installed']
+    answer = True
+    if os.path.isdir(EFIVARS):
+        try:
+            answer = False
+            for entry in tcfwentry.parse(efibootmgr(['-v'])):
+                if entry['path'].lower() == tcfwentry.DESKTOP_LOADER.lower():
+                    disk = partuuid_disk(entry['uuid'])
+                    if disk and fixed_disk(disk):
+                        answer = True
+                        break
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            answer = True
+    _found['installed'] = answer
+    return answer
+
+
+def other_systems():
+    """P266, a desktop: the other systems on the PC (tcothers.find), each once per run; [] when they cannot be looked
+    at (then no "Remove" line is offered: never one for a system not really found)."""
+    if 'others' not in _found:
+        if hasattr(os, 'geteuid') and os.geteuid() != 0:   # the look mounts partitions: root only (the good mark is)
+            _found['others'] = []
+            return _found['others']
+        try:
+            devices = json.loads(run(tcothers.LSBLK).stdout)['blockdevices']
+            _found['others'] = tcothers.find(devices, run)
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f'the other systems on this PC could not be looked at: {exc}', file=sys.stderr)
+            _found['others'] = []
+    return _found['others']
+
+
+def grub_extra():
+    """P265/P266: a desktop's GRUB lines for "Remove" (desktop-grub.cfg defines the two functions). Since the P274
+    update (owner, 16 December 2026: "agreed. add it to this update") the "Remove" lines are on the stick's menu, so
+    the file holds none: a desktop's GRUB menu shows Thin Client, its other systems, Make a new stick and Reset."""
+    lines = ['# thinclient-desktop: the start menu\'s "Remove" lines (P265, P266), written by thinclient-stick at each',
+             '# good start. Since the P274 update (owner, 16 December 2026) they are on the stick\'s menu: none here.',
+             '# Written with AI assistance (Claude Code).']
+    return ('\n'.join(lines) + '\n').encode()
+
+
+def grub_menu_files():
+    """P265/P266: what GRUB's menus read besides the boot files: a stick's tc_case in its grubenv ("disk" on the PC's
+    own disk), a desktop's menu-extra.cfg on TC_DATA. Written when they differ; GRUB menus from before ignore them."""
+    if not my_slot():
+        return 0
+    if desktop():
+        blob = grub_extra()
+        with mounted('TC_DATA') as data:
+            path = os.path.join(data, MENU_EXTRA)
+            if read_or_empty(path) != blob:
+                safe_write(path, blob)
+        return 0
+    case = boot_case()
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        if (state.get(CASE_KEY) or 'stick') != case:
+            if case == 'stick':
+                state.pop(CASE_KEY, None)
+            else:
+                state[CASE_KEY] = case
+            write_state(state_path(folder), state)
+            print('start menu: written for ' + ("the PC's own disk (thin client only)" if case == 'disk' else 'a stick'))
+    return 0
+
+
 def sd_wanted(state, kind, data_uuid=''):
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
     slots = [good] + ([trial] if trial in ('A', 'B') and trial != good else [])
-    versions, lines, name = {}, {}, 'Unformat'
+    versions, lines, name = {}, {}, tcsdboot.BOOT_NAME
     for slot in slots:
         version, line, slot_name = slot_info(slot)
         versions[slot], lines[slot] = version, line
@@ -1626,16 +2171,22 @@ def sd_wanted(state, kind, data_uuid=''):
             name = slot_name
     fallback = state.get('sdboot') == 'trial'
     if kind == 'stick':
-        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback)
+        case = boot_case()
+        here = case == 'stick' and installed_here()
+        # The P274 update's menu change (owner, 16 December 2026): the "Remove" lines are the stick's, on a PC with the
+        # thin client next to another system
+        others = [(system['name'], system['key']) for system in other_systems()] if here else []
+        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=case,
+                                         installed_here=here, others=others)
         if fallback:   # the first start through systemd-boot is a trial too
             good_id = f'tc-z1-good-{good}'
             entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
         return slots, entries, {}
-    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions)
+    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions)   # no "Remove" lines (P274 update)
     if fallback:
         good_id = f'tc-z1-good-{good}'
         entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
-    return slots, entries, ({'tc-z0-grub': (0, tcsdboot._efi_entry(f'{name} (GRUB)', '/' + GRUB_KEPT))}
+    return slots, entries, ({'tc-z0-grub': (0, tcsdboot._efi_entry(name, '/' + GRUB_KEPT))}
                             if fallback else {})
 
 
@@ -1645,8 +2196,74 @@ def sd_conf(state, kind):
     wanted = menu_settings()
     default = tcsdboot.DEFAULT
     if wanted['default'] == 'other' and not state.get('trial') and not state.get('boot_trial'):
-        default = 'auto-windows'
+        default = tcsdboot.OTHER_DEFAULT   # P249: our own lines (Windows first); systemd-boot's own lines are off
     return tcsdboot.loader_conf(wanted['seconds'], default)
+
+
+FW_NAMED = 'fw_name'   # grubenv: the firmware boot entries were named "Thin Client" (once; 15 December 2026)
+EFIVARS = os.environ.get('THINCLIENT_EFIVARS', '/sys/firmware/efi/efivars')
+RECORD_ON_ESP = 'EFI/thinclient-record/install.json'   # install-thinclient.sh's record copy (P218)
+
+
+def efibootmgr(args):
+    return run(['efibootmgr'] + list(args)).stdout
+
+
+def partuuid_disk(uuid):
+    device = f'/dev/disk/by-partuuid/{uuid}'
+    if not os.path.exists(device):
+        return ''
+    parent = run(['lsblk', '-ndo', 'PKNAME', os.path.realpath(device)], check=False).stdout.strip()
+    return '/dev/' + parent if parent else ''
+
+
+def partuuid_label(uuid):
+    """The partition's label, or '' on a removable or USB disk: a stick's TC_EFI may have an entry the firmware made
+    for it while it was plugged in, which is not this PC's own (only an erased PC's internal disk counts, P233)."""
+    device = f'/dev/disk/by-partuuid/{uuid}'
+    disk = partuuid_disk(uuid)
+    if not disk:
+        return ''
+    removable, _, transport = run(['lsblk', '-ndo', 'RM,TRAN', disk], check=False).stdout.strip().partition(' ')
+    if removable.strip() == '1' or transport.strip() == 'usb':
+        return ''
+    return run(['blkid', '-s', 'LABEL', '-o', 'value', device], check=False).stdout.strip()
+
+
+def firmware_name():
+    """Once, after a good start: the PC's firmware entries that start our loader are named tcsdboot.BOOT_NAME, each
+    in its old place in the boot order (tcfwentry). A record of install-thinclient.sh on the EFI partition follows
+    the new entry number, so "Remove from this PC" still finds it. Nothing on a PC started the BIOS way."""
+    with mounted(state_label(), rw=False) as folder:
+        if read_state(state_path(folder)).get(FW_NAMED):
+            return 0
+    if os.path.isdir(EFIVARS):
+        done = tcfwentry.relabel(efibootmgr, partuuid_disk, partuuid_label)
+        if done['renamed'] and desktop():
+            with contextlib.suppress(OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                with boot_esp() as (esp, _kind):
+                    record_follows(os.path.join(esp, RECORD_ON_ESP), dict(done['renamed']))
+        if done['windows']:
+            print('firmware boot entries managed by Windows keep their name until install.cmd runs again: '
+                  + ', '.join(done['windows']))
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        state[FW_NAMED] = '1'
+        write_state(state_path(folder), state)
+    return 0
+
+
+def record_follows(path, renamed):
+    """install-thinclient.sh's record copy names the entry by number: the renamed one's new number."""
+    try:
+        with open(path, encoding='utf-8') as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return
+    entry = str(record.get('entry') or '').upper()
+    if entry in renamed:
+        record['entry'] = renamed[entry]
+        safe_write(path, (json.dumps(record, indent=2) + '\n').encode())
 
 
 def sd_sync():
@@ -1656,9 +2273,8 @@ def sd_sync():
     if not my_slot():
         return 0
     try:
-        with mounted(state_label(), rw=False) as folder:
-            if read_state(state_path(folder)).get('sdboot') not in ('on', 'trial'):
-                return 0
+        if not sd_in_use():
+            return 0
         with boot_esp() as (esp, kind):
             if sdboot_live(esp, kind):
                 sd_write(esp, kind)
@@ -1666,6 +2282,27 @@ def sd_sync():
         print(f'systemd-boot\'s menu not refreshed: {error}', file=sys.stderr)
         return 1
     return 0
+
+
+def sd_in_use():
+    """grubenv says systemd-boot starts this PC (sdboot on or trial). 15 December 2026 (P235 follow-up, found on the
+    test VM): a boot state with no sdboot value at all, on a PC that systemd-boot did start (tc_loader=sdboot), is
+    noted as "on" here. Without it an update wrote its slot and its trial into grubenv only, systemd-boot never saw a
+    trial line and the PC kept starting the version before. "failed" and "unsupported" are never overridden."""
+    with mounted(state_label(), rw=False) as folder:
+        value = read_state(state_path(folder)).get('sdboot') or ''
+    if value in ('on', 'trial'):
+        return True
+    if value or loader_running() != 'sdboot':
+        return False
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        if state.get('sdboot'):
+            return state['sdboot'] in ('on', 'trial')
+        state['sdboot'] = 'on'
+        write_state(state_path(folder), state)
+    print('systemd-boot started this PC but its boot state did not say so: noted (sdboot=on)')
+    return True
 
 
 def sd_write(esp, kind):
@@ -1773,23 +2410,50 @@ def sd_good():
         sd_sync()
 
 
+def why(error):
+    """One line for a failure: a mount's own message rather than the command line."""
+    if isinstance(error, subprocess.CalledProcessError):
+        text = error.stderr.decode('utf-8', 'replace') if isinstance(error.stderr, bytes) else (error.stderr or '')
+        return (text.strip().splitlines() or [f'exit {error.returncode}'])[-1]
+    return str(error) or type(error).__name__
+
+
+def fetched_line(slot):
+    """P240: how the running slot's update was fetched (update-fetched.json), for the support report."""
+    try:
+        with slot_reader(slot) as folder:
+            with open(os.path.join(folder, FETCHED), encoding='utf-8') as handle:
+                note = json.load(handle)
+        whole, fetched = int(note['size']), int(note['fetched'])
+        ways = ', '.join(f'{n} {w}' for n, w in sorted((note.get('ways') or {}).items()))
+        return (f"{note.get('version', '?')}: fetched {megabytes(fetched)} of {megabytes(whole)} "
+                f"({100 * fetched / max(whole, 1):.0f}%), {megabytes(int(note.get('kept', 0)))} from the system "
+                f'it replaced; {ways}')
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        return 'no note (written by hand, or by a system from before P240)'
+
+
 def status():
     slot = my_slot()
     print('not started from a stick or a desktop slot' if not slot else
           f"running {'desktop' if desktop() else 'stick'} slot {slot}")
     if slot:
-        with mounted(state_label(), rw=False) as efi:
-            print(read_state(state_path(efi)))
+        try:
+            with mounted(state_label(), rw=False) as efi:
+                print(read_state(state_path(efi)))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:   # P250: never a traceback
+            print(f'boot state: not read ({state_label()}: {why(error)})')
         print(f"started by {loader_running() or 'a menu from before P223'}")
         check = verify_result()
         print('image check at start: ' + (f"{check.get('result', '')} ({check.get('seconds', '?')} s)" if check
                                           else 'did not run (a system from before P221)'))
+        print('this slot\'s update: ' + fetched_line(slot))
     return 0
 
 
 def main(argv):
     commands = {'good': good, 'update': update, 'status': status, 'install': install, 'menu': menu, 'boot': boot,
-                'seal': seal, 'giveup': giveup}
+                'seal': seal, 'giveup': giveup, 'trial': trial}
     if len(argv) == 2 and argv[1] in commands:
         return commands[argv[1]]()
     print(__doc__.split('\n\n')[0], file=sys.stderr)

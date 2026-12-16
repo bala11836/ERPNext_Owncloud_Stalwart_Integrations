@@ -293,6 +293,54 @@ class StickGlue(unittest.TestCase):
         self.assertEqual((code, saved), (1, {}))
         run.assert_not_called()
 
+    def trial(self, state, cmdline_boot=''):
+        import contextlib
+
+        @contextlib.contextmanager
+        def mounted(label, rw=True):
+            yield '/nowhere'
+        with mock.patch.multiple(self.stick, my_slot=mock.Mock(return_value='B'), mounted=mounted,
+                                 read_state=mock.Mock(return_value=dict(state)), write_state=mock.Mock(),
+                                 cmdline_value=mock.Mock(return_value=cmdline_boot)):
+            return self.stick.main(['thinclient-stick', 'trial']), self.stick.write_state.call_count
+
+    def test_trial_tells_a_trial_from_a_good_start_and_changes_nothing(self):
+        # P227 follow-up (owner, 14 December 2026): thinclient-tailnet asks before it wipes a weak PC's old vault
+        self.assertEqual(self.trial({'slot': 'A', 'trial': 'B', 'tries': '1'}), (0, 0))
+        self.assertEqual(self.trial({'slot': 'B', 'boot_trial': 'x', 'boot_tries': '1'}, 'next'), (0, 0))
+        self.assertEqual(self.trial({'slot': 'B', 'trial': ''}), (1, 0))
+
+    def test_trial_that_cannot_read_the_state_says_so(self):
+        import contextlib
+
+        @contextlib.contextmanager
+        def mounted(label, rw=True):
+            raise RuntimeError('the stick partition TC_EFI is not there')
+            yield
+        with mock.patch.multiple(self.stick, my_slot=mock.Mock(return_value='B'), mounted=mounted):
+            self.assertEqual(self.stick.trial(), 3)
+
+    def test_good_wipes_a_weak_pcs_old_vault_only_after_a_trial_kept_it(self):
+        import contextlib
+        with tempfile.TemporaryDirectory() as run_dir:
+            kept = os.path.join(run_dir, 'weak-vault-kept')
+
+            @contextlib.contextmanager
+            def mounted(label, rw=True):
+                yield run_dir
+            quiet = {name: mock.Mock() for name in ('backfill_list', 'sd_good', 'sd_sync', 'seal_refresh')}
+            for note in (False, True):
+                if note:
+                    open(kept, 'w').close()
+                with mock.patch.multiple(self.stick, my_slot=mock.Mock(return_value='B'), mounted=mounted,
+                                         read_state=mock.Mock(return_value={'slot': 'A', 'trial': 'B'}),
+                                         write_state=mock.Mock(), cmdline_value=mock.Mock(return_value=''),
+                                         desktop=mock.Mock(return_value=False), WEAK_KEPT=kept, **quiet), \
+                        mock.patch.object(self.stick.subprocess, 'run') as run:
+                    self.stick.good()
+                wiped = [c.args[0] for c in run.call_args_list if c.args[0][-1:] == ['weak-wipe']]
+                self.assertEqual(wiped, [[self.stick.TAILNET, 'weak-wipe']] if note else [])
+
     def test_every_tc_z_entry_is_sealed_but_not_the_way_back_to_grub(self):
         with tempfile.TemporaryDirectory() as esp:
             root = Path(esp)
@@ -307,7 +355,7 @@ class StickGlue(unittest.TestCase):
             entries = root / 'loader/entries'
             entries.mkdir(parents=True)
             for name, slot in (('tc-z1-good-A.conf', 'A'), ('tc-z2-trial-B+2-0.conf', 'B'), ('tc-z0-grub.conf', 'A'),
-                               ('tc-m2-install.conf', 'A')):
+                               ('tc-m4-install.conf', 'A')):
                 (entries / name).write_text(f'# thinclient-sdboot\ntitle x\nlinux /EFI/thinclient/slots/{slot}/vmlinuz\n'
                                             f'initrd /EFI/thinclient/slots/{slot}/initrd.img\noptions tc_slot={slot}\n',
                                             encoding='utf-8')

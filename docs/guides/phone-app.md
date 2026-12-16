@@ -10,16 +10,18 @@ this guide covers what the server and the people around the app must know. Field
 **One app** (owner and management, 1 December 2026: "its only one app. not two") for every employee: what a person's
 roles allow on the web, they can do in the app (owner, 22 November 2026). The face part is an add-on download for the
 people who mark attendance or register faces. Used by every employee; built by the developer (the colleague's team);
-set up by the admin; signed by the colleague (owner, 1 December 2026: "my colleague signs the app and we exchange the
-keys after the development").
+set up by the admin; signed by the owner with the owner's release key (owner, 12 December 2026, P228; replaces "my
+colleague signs the app and we exchange the keys after the development", 1 December 2026).
 
 ## 2. Setting it up from scratch
 
 1. **The sign-in client and the app link** ([native app link](../sop/native-app-link.md)): the private profile names
    the app's client ID, package (`in.unformat.erp`) and signing-key fingerprints; the migrate makes the OAuth client
    by code and the server answers `/.well-known/assetlinks.json`.
-2. **The release key:** the colleague signs the app; only the key's SHA-256 comes to us, before the pilot, into
-   production's attestation setting and `assetlinks.json` in the same deploy (owner, 1 December 2026).
+2. **The release key** ([app signing](../sop/app-signing.md), P228): the owner makes it once and keeps it in their
+   password manager; its SHA-256 goes, before the pilot, into production's attestation setting and `assetlinks.json`
+   in the same deploy. Release builds come from the private repository's build from `main`; the owner signs them on
+   their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only.
 3. **The minimum version** (`mobile_minimum_app_version`), raised when a release needs it.
 4. **Phones that mark attendance:** [field phones](../sop/field-phones.md).
 5. **The test site:** the test client, made-up accounts per role and the debug key's fingerprint (private
@@ -56,6 +58,18 @@ keys after the development").
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
 - **Sign-in** (owner, 30 November 2026; P134): the app's OAuth client is made by code, public, PKCE S256 required;
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
+- **HR's work for other people** (developer, 14 December 2026; P282; decided by the owner, 16 December 2026): HR asks for leave for an employee and withdraws or
+  cancels it, marks or corrects an office employee's day, and changes an employee's emergency contact and addresses,
+  each as a signed decision on the key phone with a reason, never on their own record, and never for a field worker's
+  attendance (the site's marking and the exception path stay the only way). Calls: `custom_hr/API.md` "HR's work for
+  other people". The owner's answers on #383 (15 December 2026): HR also gives leave days (Leave Allocation) and changes
+  an employee's mobile and personal mail; a mobile another active employee has is refused (one number, one person),
+  and after a new mobile the person verifies it with "Verify my number" in More (a duplicate mobile is refused on the
+  Desk too). Marking and correcting days on the phone waits for the owner's switch `hr_attendance_on_phone` (off by
+  default: HR marks days on the computer's Attendance screen); Work From Home only on an approved work-from-home day.
+  The owner's records are never changed from the phone. The HR person who asked for a leave for someone never
+  approves it, on the phone or the Desk. A write made without signal and sent later is marked "made offline at
+  <time>" in the Activity Log. Guide [HR acting for someone](hr-writes.md); every text in [the texts](hr-writes-texts.md).
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on
@@ -94,6 +108,11 @@ keys after the development").
   Settings on App Crash Settings (`docs/sop/phone-app-settings.md` step 5).
 - **Cockpit's figures are ERPNext's own Number Cards, read as the person** (owner, 1 December 2026, S7): our call only
   lists which cards a role sees (Cockpit Settings); a Custom card calls only a method the admin listed.
+- **Leave from the phone, own requests only** (P145, P237; S-A on #225, 13 December 2026): the person asks for leave,
+  reads their own requests and withdraws one still Open, on Frappe HR's own Leave Application as themselves; the
+  employee is always their own, a resend never makes two (`request_id`), a request made without signal goes later
+  (late save); an approved leave is cancelled by the leave approver or HR. Own check-ins are read by month and the
+  team sheet in pages of 500, so nothing needs the web because of a size limit.
 
 ## 5. In the code
 
@@ -103,12 +122,16 @@ keys after the development").
   `portal/mobile.py` (the OAuth client, the app link, the token gate), `mobile_push/` (alerts).
 - **Calls the app makes:** `bootstrap`, `request_status`, the field attendance calls, `face_phone_challenge`,
   `face_phone_register`, `face_phone_status`, `face_download`, `face_sync`, `face_reregistration_request`,
-  `face_standing`, `face_addon_manifest`, `face_addon_file`, the team tasks and Inbox calls, the notification and push
-  calls. Answers and codes: `custom_hr/API.md`.
+  `face_standing`, `face_addon_manifest`, `face_addon_file`, `leave_apply`, `leave_cancel`, `my_leave`, the team tasks
+  and Inbox calls, the notification and push calls. Answers and codes: `custom_hr/API.md`.
 - **Codes the app handles:** `no_access` (403), `account_disabled` (401, a disabled user, in the body and in the header `X-Unformat-Code`; the app wipes the faces it holds only on this code, never on a 401 without it), `sign_in_expired` (401), `refresh_reused` (401, P216: an old renewal token was used again after its newer pair; the sign-in was ended for safety, the person signs in again), `refresh_raced` (401, P216: another renewal of the same token won; ignored when the app's other request holds the new pair), `client_revoked` (401, P216: the app may not sign in now; nothing was ended, the app tries again later), `in_progress` (409), `request_id_used`,
   `limit_reached` (429), `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported`,
   `face_part_not_granted`, `attestation_list_stale`, `challenge_expired`, `phone_sync_too_old`, `offline_too_old`,
   `clock_invalid`, `mock_location`, and the attendance codes in [field attendance](field-attendance.md).
+- **Release signing (P228):** `tools/sign_app_release.sh` (refuses: a file whose SHA-256 is not the build's, a
+  commit not on `main`, a `-test` version, a key item without exactly one key store, a result without exactly one
+  signer or without a v2 or v3 signature); tested by `tests/test_sign_app_release.py`. The unsigned build: the private
+  repository's workflow "App release build (P228)".
 - **Settings:**
 
 | Where | Setting | Default | Range |
@@ -120,7 +143,7 @@ keys after the development").
 
 ## 6. SOPs and related guides
 
-- SOPs: [native app link](../sop/native-app-link.md), [field phones](../sop/field-phones.md),
+- SOPs: [app signing](../sop/app-signing.md), [app release](../sop/app-release.md), [native app link](../sop/native-app-link.md), [field phones](../sop/field-phones.md),
   [own check-in](../sop/own-check-in.md), [team capture](../sop/team-capture.md),
   [onboarding](../sop/onboarding-identity-and-biometrics.md), [leavers](../sop/leaver-offboarding.md), and "how we use
   the system" (the developer's, being rewritten on #212).

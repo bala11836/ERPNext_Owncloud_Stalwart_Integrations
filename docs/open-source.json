@@ -1578,6 +1578,18 @@
       "note": "thin clients (P235): considered 13 December 2026 as the QR reader and set aside for zxing-cpp: its Debian tools pull in ImageMagick, and OSV lists five Debian entries for it"
     },
     {
+      "name": "USB_ModeSwitch (usb-modeswitch, usb-modeswitch-data)",
+      "repo": "https://www.draisberghof.de/usb_modeswitch/",
+      "licence": "GPL-2.0-or-later, the dispatcher BSD-2-Clause (Debian copyright files of usb-modeswitch 2.6.1-4 and usb-modeswitch-data 20191128-7, read 14 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P248"
+      ],
+      "status": "evaluating",
+      "not_watched": "Debian 13 packages from the thin-client image's pinned snapshot, not an image or a lock entry: their Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP; register THINCLIENT-16)",
+      "note": "thin clients (P248, owner 14 December 2026): switches a USB Wi-Fi adapter out of its \"driver CD\" mode (Realtek 0bda:1a2b, which the kernel's usb-storage ignores on purpose for usb_modeswitch), in every image with Wi-Fi. Debian 13's usb-modeswitch 2.6.1-4 and usb-modeswitch-data 20191128-7 (with jimtcl 0.83-2 for its dispatcher). Already covered? Nothing we run switches the mode; the alternative on record is our own udev rule with the kernel's usb-storage quirk overridden and an eject, set aside (it undoes the kernel's own choice and needs its own list of IDs). OSV for Debian 13: none open for usb-modeswitch, usb-modeswitch-data or jimtcl, 14 December 2026. To be tried on the owner's old PC with the TP-Link dongle"
+    },
+    {
       "name": "FusionPBX",
       "repo": "https://github.com/fusionpbx/fusionpbx",
       "licence": "MPL-1.1",
@@ -1689,6 +1701,18 @@
       ],
       "status": "evaluating",
       "note": "considered for the personal profile's block list (P236, 13 December 2026) and set aside: archived"
+    },
+    {
+      "name": "ClamAV",
+      "repo": "https://github.com/Cisco-Talos/clamav",
+      "licence": "GPL-2.0",
+      "used_in": [
+        "scanner"
+      ],
+      "status": "adopted",
+      "watch": [
+        "clamav/clamav"
+      ]
     }
   ]
 }

@@ -157,6 +157,11 @@ internal fun heldDecision(methods: Set<String>, value: String?, arg: String = "n
 internal fun heldWhere(methods: Set<String>, matches: (Map<String, String?>) -> Boolean = { true }): Boolean =
     OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.any { it.decision != null && it.method in methods && matches(it.args) }
 
+/** When the held decision of [heldWhere] was made (its `madeAt`), or null: none held (core HrWrites HW17). */
+@androidx.compose.runtime.Composable
+internal fun heldMadeAt(methods: Set<String>, matches: (Map<String, String?>) -> Boolean = { true }): Long? =
+    OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.firstOrNull { it.decision != null && it.method in methods && matches(it.args) }?.madeAt
+
 /**
  * SD13 (Opus review 4): the outbox finished the page's held decision (sent, or closed) while the page is open: [then]
  * leads back to the list or reads the page again, so the old page never offers its buttons once more.

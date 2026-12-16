@@ -121,6 +121,9 @@ const GEAR='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" 
 const DOTS='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></svg>';
 let savedNav='';try{savedNav=sessionStorage.getItem('cloud-drive-nav')||'';}catch(_){}
 const SIDE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm12 2H4v12h11V6Zm2 0v12h3V6h-3Z"/></svg>';
+/* P267: the person's own choice of view on the spaces page (a real press, not one of ours), for this sign-in only. */
+const VIEW='uf-drive-view',mark=()=>encodeURIComponent(document.cookie.split(';').find(v=>v.trim().startsWith('cloud_logout_epoch='))?.trim()||''),viewChosen=()=>{try{const v=(sessionStorage.getItem(VIEW)||'').split(' ');return v.length===2&&v[1]===mark()&&(v[0]==='table'||v[0]==='tiles')?v[0]:'';}catch(_){return '';}};
+document.addEventListener('click',e=>{if(!e.isTrusted||!location.pathname.startsWith('/files/spaces/projects'))return;const b=e.target?.closest?.('.viewmode-switch-buttons button');const kind=b?.classList.contains('resource-tiles')?'tiles':b?.classList.contains('resource-table')?'table':'';if(kind)try{sessionStorage.setItem(VIEW,kind+' '+mark());}catch(_){}},true);
 const arrange=()=>{
 /* Preferences: one more row in the left pane, beneath Deleted files. */
 const list=document.querySelector('#web-nav-sidebar nav ul');if(list&&!document.getElementById('uf-nav-preferences')){const last=[...list.children].find(li=>li.querySelector('a[href^="/files/trash"]'))||list.lastElementChild,link=last?.querySelector('a');if(link){const li=last.cloneNode(true),a=li.querySelector('a');li.id='uf-nav-preferences';a.setAttribute('href','/account');a.removeAttribute('data-nav-id');a.setAttribute('data-nav-name','account');a.classList.remove('active','router-link-active','router-link-exact-active','oc-button-primary','oc-button-primary-raw-inverse');a.classList.add('oc-button-passive','oc-button-passive-raw');a.removeAttribute('aria-current');const text=a.querySelector('.text'),icon=a.querySelector('.oc-icon');if(text)text.textContent='Preferences';if(icon)icon.innerHTML=GEAR;a.addEventListener('click',ev=>{if(ev.button!==0||ev.ctrlKey||ev.metaKey||ev.shiftKey)return;ev.preventDefault();go('/account');});last.after(li);}}
@@ -130,12 +133,16 @@ const views=document.querySelector('.viewmode-switch-buttons');if(views&&!docume
    name (so it moves with it) and opens the space's own menu at that place. */
 const menu=document.getElementById('space-context-btn'),crumb=document.querySelector('#files-breadcrumb li:last-child'),stand=document.getElementById('uf-space-menu');
 if(menu&&crumb){if(!stand||stand.parentElement!==crumb){stand?.remove();const b=document.createElement('button');b.id='uf-space-menu';b.type='button';b.title='Show context menu';b.setAttribute('aria-label','Show context menu');b.innerHTML=DOTS;b.addEventListener('click',ev=>{ev.stopPropagation();const own=document.getElementById('space-context-btn');if(!own)return;const r=b.getBoundingClientRect();own.style.left=Math.round(r.left)+'px';own.style.top=Math.round(r.top)+'px';own.click();});crumb.append(b);}}else stand?.remove();
-/* Spaces on a narrow screen (P111): Drive's table view instead of big tiles; widening the window again brings
-   back the view the person had. Drive hides its view buttons there; they are pressed for the person. */
-if(location.pathname.startsWith('/files/spaces/projects')){const narrow=innerWidth<640,tiles=/view-mode=resource-tiles/.test(location.search),buttons=[...document.querySelectorAll('.viewmode-switch-buttons button')];let switched='';try{switched=sessionStorage.getItem('uf-drive-narrow-table')||'';}catch(_){}
-const press=kind=>{const b=buttons.find(x=>new RegExp(kind,'i').test(x.getAttribute('aria-label')||x.title||''))||buttons[kind==='table'?0:1];if(b)b.click();};
-if(narrow&&tiles&&buttons.length){try{sessionStorage.setItem('uf-drive-narrow-table','1');}catch(_){}press('table');}
-else if(!narrow&&switched&&buttons.length){try{sessionStorage.removeItem('uf-drive-narrow-table');}catch(_){}if(!tiles)press('tiles');}}
+/* Spaces open in Drive's table view (P267, owner, 15 December 2026: "need the spaces to start in table view in
+   default"): a thin client starts every session with a clean browser, where Drive would fall back to tiles. Table
+   whenever the person has not chosen a view since signing in; a person who presses the tiles button keeps tiles
+   until sign-out (the choice is kept with this sign-in's sign-out mark, so a sign-out forgets it). On a narrow screen
+   (P111) always the table, and the person's choice comes back when the window is wide again. Drive hides its view
+   buttons there; they are pressed for the person (a press of ours is not a choice). */
+if(location.pathname.startsWith('/files/spaces/projects')){const narrow=innerWidth<640,buttons=[...document.querySelectorAll('.viewmode-switch-buttons button')];
+const tiles=buttons.some(b=>b.classList.contains('resource-tiles')&&b.getAttribute('aria-pressed')==='true')||(!buttons.some(b=>b.hasAttribute('aria-pressed'))&&/view-mode=resource-tiles/.test(location.search));
+const press=kind=>{const b=buttons.find(x=>x.classList.contains('resource-'+kind))||buttons.find(x=>new RegExp(kind==='table'?'table|default':'tile','i').test(x.getAttribute('aria-label')||x.title||''));if(b)b.click();};
+const want=narrow?'table':(viewChosen()||'table');if(buttons.length&&(want==='tiles')!==tiles)press(want);}
 /* The left pane has no fold button; a pane folded earlier is opened once. */
 const pane=document.getElementById('web-nav-sidebar'),fold=pane?.querySelector(':scope>button');if(pane&&fold&&pane.classList.contains('oc-app-navigation-collapsed')&&!fold.dataset.ufOpened){fold.dataset.ufOpened='1';fold.click();}
 /* Preferences: Drive draws that page without its left pane. A copy of the pane is shown beside it, so the
@@ -231,4 +238,58 @@ const arrange=()=>{const button=document.getElementById('mobile-nav-button');
  fitDetails();};
 let waiting=false;new MutationObserver(()=>{if(!waiting){waiting=true;requestAnimationFrame(()=>{waiting=false;arrange();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});arrange();
 addEventListener('resize',fitDetails);
+})();
+/* P275 (owner, 16 December 2026, "agreed, go"): the Open dialog over the editor (Drive's "Open" in the file menu, its
+   modal `.open-with-app-modal` holding Drive's file list in embed mode) covers about 75% of the screen (87% of its
+   width and height); Esc closes it as Cancel does (Cancel stays); its left pane lists "Files changed recently": the
+   ten files the person can reach in Drive that changed last, newest first, of the kinds the editor opens, from
+   Drive's own search (Drive keeps no record of opens). Hidden when there are none. A click opens the file as
+   Drive's own link /f/<file id> does, in a new tab, as a pick in the dialog does; the dialog closes. */
+(()=>{'use strict';if(window.__ufOpenDialog)return;window.__ufOpenDialog=true;
+const ASKED={'X-Requested-With':'XMLHttpRequest'},MAX=10,WINDOWS=['last 7 days','last 30 days','this year','last year'],OC='http://owncloud.org/ns';
+const q=new URLSearchParams(location.search),PICKER=q.get('embed')==='true'&&q.get('embed-target')==='file';
+const cancelIn=doc=>doc?.querySelector('.files-embed-actions [data-testid="button-cancel"]');
+const otherLayer=doc=>[...doc.querySelectorAll('.oc-modal,.tippy-box,.oc-drop')].some(n=>n.offsetParent!==null||getComputedStyle(n).position==='fixed'&&n.getBoundingClientRect().width>0);
+if(!PICKER){
+ /* the page that holds the dialog: its size, and Esc while the keyboard is outside Drive's list */
+ const css=document.createElement('style');css.id='uf-open-dialog-style';
+ css.textContent='.oc-modal.open-with-app-modal{width:87vw!important;max-width:87vw!important;height:87vh!important;max-height:87vh!important;display:flex!important;flex-direction:column}'+
+  '.oc-modal.open-with-app-modal .oc-modal-body{flex:1 1 auto;min-height:0;max-height:none!important;height:auto!important;display:flex;flex-direction:column}'+
+  '.oc-modal.open-with-app-modal .oc-modal-body-message{flex:1 1 auto;min-height:0;height:100%!important;margin:0}'+
+  '.oc-modal.open-with-app-modal .oc-modal-body-message>div,.oc-modal.open-with-app-modal iframe{height:100%!important}';
+ const add=()=>{if(!document.getElementById(css.id))document.head.appendChild(css);};if(document.head)add();else document.addEventListener('DOMContentLoaded',add);
+ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented)return;const m=document.querySelector('.open-with-app-modal');if(!m)return;
+  let c=null;try{c=cancelIn(m.querySelector('iframe')?.contentDocument);}catch(_){}if(c){e.preventDefault();e.stopPropagation();c.click();}},true);
+ return;}
+/* inside the dialog: Esc as Cancel, unless one of Drive's own menus or windows is open in the list (Esc closes that first) */
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented||otherLayer(document))return;const c=cancelIn(document);if(c){e.preventDefault();e.stopPropagation();c.click();}},true);
+/* the kinds of file the editor opens: the dialog's own list (extensions and content types) */
+const kinds=(q.get('embed-file-types')||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+const opens=(name,type)=>!kinds.length||kinds.includes((name.split('.').pop()||'').toLowerCase())||kinds.includes((type||'').toLowerCase());
+const token=()=>{try{for(const s of[localStorage,sessionStorage]){const k=Object.keys(s).find(x=>x.startsWith('oc_oAuth.user:'));if(k){const u=JSON.parse(s.getItem(k)||'null');return u?.access_token&&!(u.expires_at&&u.expires_at*1000<Date.now()+5000)?u.access_token:'';}}}catch(_){}return '';};
+let openId='';try{openId=new URLSearchParams(window.parent.location.search).get('fileId')||'';}catch(_){}
+async function changed(){const t=token();if(!t)return[];const found=new Map();
+ for(const w of WINDOWS){const body='<?xml version="1.0"?><oc:search-files xmlns:oc="'+OC+'" xmlns:d="DAV:"><d:prop><oc:fileid/><oc:name/><d:getlastmodified/><d:getcontenttype/><d:resourcetype/></d:prop><oc:search><oc:pattern>mtime:"'+w+'"</oc:pattern><oc:limit>500</oc:limit></oc:search></oc:search-files>';
+  const r=await fetch('/remote.php/dav/spaces/',{method:'REPORT',headers:{...ASKED,Authorization:'Bearer '+t,'Content-Type':'application/xml'},body});if(!r.ok)break;
+  const xml=new DOMParser().parseFromString(await r.text(),'application/xml');
+  for(const res of xml.getElementsByTagNameNS('DAV:','response')){const v=(ns,n)=>res.getElementsByTagNameNS(ns,n)[0]?.textContent||'';
+   if(res.getElementsByTagNameNS('DAV:','collection').length)continue;const id=v(OC,'fileid'),name=v(OC,'name'),when=Date.parse(v('DAV:','getlastmodified'))||0;
+   let where=name;try{where=decodeURIComponent(v('DAV:','href').replace(/^\/remote\.php\/dav\/spaces\/[^/]+\//,''));}catch(_){}
+   if(id&&name&&id!==openId&&opens(name,v('DAV:','getcontenttype')))found.set(id,{id,name,when,where});}
+  if(found.size>=MAX)break;}
+ return [...found.values()].sort((a,b)=>b.when-a.when).slice(0,MAX);}
+const css=document.createElement('style');
+css.textContent='#uf-recent{margin:0 0 8px;padding:0 8px;min-height:0;overflow-y:auto;flex:0 1 auto}#uf-recent h3{margin:4px 8px 6px;font-size:13px;font-weight:600;color:var(--oc-color-text-muted,#5f6368)}'+
+ '#uf-recent ul{list-style:none;margin:0;padding:0}#uf-recent button{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 8px;border-radius:5px;font:inherit;font-size:13px;color:var(--oc-color-text-default,inherit);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
+ '#uf-recent button:hover,#uf-recent button:focus-visible{background:var(--oc-color-background-hover,#e8eaed);outline:none}';
+let list=null,asked=false;
+const place=()=>{const pane=document.getElementById('web-nav-sidebar'),nav=pane?.querySelector('.oc-sidebar-nav');if(!nav)return;
+ if(!asked){asked=true;changed().then(files=>{list=files;place();}).catch(()=>{list=[];});return;}
+ if(!list||!list.length||document.getElementById('uf-recent'))return;
+ if(!css.isConnected)document.head.appendChild(css);
+ const box=document.createElement('section');box.id='uf-recent';const h=document.createElement('h3');h.textContent='Files changed recently';box.append(h);const ul=document.createElement('ul');
+ for(const f of list){const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=f.name;b.title=f.where;
+  b.addEventListener('click',()=>{window.open(location.origin+'/f/'+encodeURIComponent(f.id),'_blank');cancelIn(document)?.click();});li.append(b);ul.append(li);}
+ box.append(ul);nav.after(box);};
+let busy=false;new MutationObserver(()=>{if(!busy){busy=true;requestAnimationFrame(()=>{busy=false;place();});}}).observe(document.documentElement,{childList:true,subtree:true});place();
 })();

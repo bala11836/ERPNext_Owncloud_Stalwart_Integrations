@@ -831,7 +831,7 @@ class WhereItIsChecked(unittest.TestCase):
     CALLS = {
         'custom_hr/service.py': {'submit_entry': 'submit', 'verify_entry': 'verify', 'hr_confirm': 'approve',
                                  'review_many': 'approve', 'review_entry': 'approve'},
-        'custom_hr/attendance_exception.py': {'review': 'approve'},
+        'custom_hr/attendance_exception.py': {'review': 'approve', 'record_day': 'approve'},  # P243 (R18)
         'custom_hr/face_service.py': {'confirm_registration': 'approve'},
         'custom_hr/face_queue.py': {'resolve': 'verify', 'reject': 'verify'},
         'custom_hr/teams.py': {'decide': 'approve'},
@@ -847,11 +847,25 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/work_from_home.py': {'before_submit_leave': 'approve'},
         # P196: an administrator admits a thin-client stick; the other changes of that page call the guard the same way
         'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
+        # P234: the admin's page of waiting thin clients, after the admin check and the site's setup
+        'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
+        # P2xx (R29): HR's writes for other people from the key phone
+        'custom_hr/hr_writes.py': {'leave_apply': 'approve', 'leave_cancel': 'approve', 'attendance_mark': 'approve',
+                                   'attendance_correct': 'approve', 'contact_save': 'approve',
+                                   'leave_allocate': 'approve', 'allocation_decide': 'approve'},
+        # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
+        'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
+                                     'site_change': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (
-        'verify', 'review', 'hr_confirm', 'review_many', 'attendance_exception_review', 'team_request_decide',
-        'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide')} | {
+        'verify', 'review', 'hr_confirm', 'review_many', 'attendance_exception_review',
+        'attendance_exception_record_day', 'team_request_decide',
+        'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide',
+        # needs 8, 9, 10 on #225 (admin_phone; save_site and create_shifts only on the key phone's path)
+        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts',
+        # Q5 on #383: the second HR manager's decision on leave days (hr_writes.allocation_decide)
+        'hr_leave_allocation_decide')} | {
         ('notifications/api.py', 'approval_decide')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
@@ -1187,8 +1201,8 @@ DECIDED = ('Field Team Request', 'Field Attendance Entry')
 class SignedDecisions(Site):
     """P217 (S10), part 1: a verify, approve or pay from the key phone's app carries the phone key's signature over that
     very request. These fail if an unsigned, changed, moved, late, reused or wrongly kinded signature passes; if a
-    web page or an Apple sign-in passes while their owner-only switch has its stricter default; or if the switch
-    `decision_signature = no` is obeyed outside a test site."""
+    web page or an Apple sign-in passes while their owner-only switch has its stricter default; or if an unsigned
+    decision is refused while the owner's switch `decision_signature` is no (the owner's exception, any site)."""
 
     METHOD = 'erpnext_drive_integrations.custom_hr.api.verify'
 
@@ -1230,6 +1244,54 @@ class SignedDecisions(Site):
         presence.guard('approve')  # one check per request: the same signature covers every action in it
         self.app_request(header=value)
         self.refused('signature_used', presence.guard, 'verify')
+
+    def test_a_strict_signature_counts_once_even_with_a_kept_answer_P241(self):
+        # pn_join: its answer (a join key) is never kept, so a kept App Request under the same ID never lets it repeat.
+        value = self.header()
+        with mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, filters=None: doctype == 'App Request'):
+            self.app_request(header=value)
+            presence.require_signed_decision('approve', strict=True)
+            self.app_request(header=value)
+            presence.require_signed_decision('approve')  # a decision: the kept answer lets the resend pass
+            self.app_request(header=value)
+            self.refused('signature_used', lambda: presence.require_signed_decision('approve', strict=True))
+
+    def test_pn_join_through_the_real_signed_decision_P241(self):
+        # Review of #360: the join key is made only after the real P217 check passed, and once per signature.
+        from erpnext_drive_integrations.custom_hr import app_settings, send_token
+        from erpnext_drive_integrations.private_network import phone
+        method = 'erpnext_drive_integrations.custom_hr.api.pn_join'
+        body = b'{"request_id":"rrrrrrrrrrrrrrrrrrrr"}'
+        made = []
+        maker = types.SimpleNamespace(
+            phone_key=lambda tag, seconds, ephemeral: made.append(seconds) or ('one-time-key-value', '17'),
+            expire_phone_key=lambda *a: None)
+        values = {'private_network': 'yes', 'private_network_roles': [], 'private_network_key_minutes': 10,
+                  'private_network_joins_per_day': 6}
+        config = {'phones': {'control_url': 'https://vpn.example.com', 'server_address': '100.100.0.1:443'}}
+        for patch in (mock.patch.object(app_settings, 'values', return_value=values),
+                      mock.patch.object(phone, '_config', return_value=config),
+                      mock.patch.object(phone, '_maker', return_value=maker),
+                      mock.patch.object(phone, 'count_join', return_value=1),
+                      mock.patch.object(send_token, 'in_use', return_value=False),
+                      mock.patch.object(send_token, 'key_mark', return_value='f' * 64),
+                      mock.patch.object(send_token, '_sign_in_ends_at',
+                                        return_value=NOW[0] + datetime.timedelta(days=1)),
+                      mock.patch.object(presence, 'suspended', return_value=False),
+                      mock.patch.object(fake, 'get_roles', create=True, return_value=['Employee'])):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app_request(body=body, path='/api/method/' + method)
+        self.refused('signature_needed', phone.join)
+        self.app_request(body=body, path='/api/method/' + method, header=self.header(body=b'{}', method=method))
+        self.refused('signature_mismatch', phone.join)
+        self.assertEqual(made, [], 'no key without a valid signature')
+        value = self.header(body=body, method=method)
+        self.app_request(body=body, path='/api/method/' + method, header=value)
+        self.assertEqual(phone.join()['key'], 'one-time-key-value')
+        self.app_request(body=body, path='/api/method/' + method, header=value)
+        self.refused('signature_used', phone.join)
+        self.assertEqual(len(made), 1, 'one key per signature')
 
     def test_the_one_use_mark_outlives_every_time_the_signature_could_still_pass_M5(self):
         kept = []
@@ -1395,6 +1457,20 @@ class SignedDecisions(Site):
         self.late()
         presence.decides('Phone Sign-up Request', 'PSU-1')
         self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_a_late_resend_says_when_it_was_made_offline_Q8(self):
+        # Owner's answer Q8 on #383: a decision sent past the window carries the moment the phone made it.
+        self.stored({'modified': datetime.datetime(2026, 12, 2, 14, 0)})
+        fake.local.p217_made_offline = None
+        self.late()
+        presence.decides('Employee', 'EMP-1', protective=True)
+        presence.require_signed_decision('approve')
+        self.assertEqual(presence.made_offline_at(), '2026-12-02 10:59')  # signed at 10:59:30
+        fake.local.p217_made_offline = None
+        NOW[0] = datetime.datetime(2026, 12, 2, 11, 0)
+        self.app_request(header=self.header())  # within the window: not made offline
+        presence.require_signed_decision('approve')
+        self.assertIsNone(presence.made_offline_at())
 
     def test_every_call_in_the_late_resend_table_names_its_document_fifth_review_6(self):
         # Sixth review, 3: per call, the document it names and the field it is compared on, as the table says.
@@ -1709,14 +1785,21 @@ class SignedDecisions(Site):
                     recorded.assert_called_once()  # in the owner's daily summary (apple_daily_digest)
             self.forget_device()
 
-    def test_switched_off_only_on_a_test_site_O1(self):
+    def test_switched_off_by_the_owners_exception_on_any_site(self):
+        # O1 (no only on a test site) replaced by the owner's exception (owner, 14 December 2026: "ok"): the setting
+        # as it applies (the owner's own save; a write around the page is held, app_settings.values) is obeyed on
+        # every tier, and an unsigned decision passes while it is no.
         from erpnext_drive_integrations.custom_hr import app_settings
-        SETTINGS['decision_signature'] = 'no'
         self.app_request()
-        self.refused('signature_needed', presence.guard, 'verify')  # production: a stored no is not obeyed
-        with mock.patch.object(app_settings, 'test_tier', return_value=True):
-            self.app_request()
-            presence.guard('verify')
+        self.refused('signature_needed', presence.guard, 'verify')  # the default: signed
+        SETTINGS['decision_signature'] = 'no'
+        for tier in (False, True):
+            with mock.patch.object(app_settings, 'test_tier', return_value=tier):
+                self.app_request()
+                presence.guard('verify')
+        SETTINGS['decision_signature'] = 'yes'
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'verify')
         with mock.patch.dict('os.environ', {'CLOUD_DEPLOYMENT_TIER': 'test'}):
             fake.conf = Bag(cloud_sso_enforced=True, cloud_test_copy=True)
             self.assertTrue(app_settings.test_tier())

@@ -265,6 +265,9 @@ class Site:
         self.queued = []
         frappe.enqueue = lambda method, **kw: self.queued.append((method, kw))
         frappe.get_doc = self.get_doc
+        self.readable = None  # None: HR may read every Employee
+        frappe.has_permission = lambda doctype, ptype, doc=None, user=None: (
+            self.readable is None or doc in self.readable) if self.find(doctype, doc) else (_ for _ in ()).throw(Missing(doc))
         frappe.copy_doc = lambda doc: self.new(dict((k, v) for k, v in doc.items() if k not in ('name', 'docstatus', 'modified')))
         self.frappe = frappe
 
@@ -461,6 +464,21 @@ class Calls(unittest.TestCase):
             self.assertEqual(self.refused(self.w.attendance_mark, employee, '2026-12-14', 'Present', 'Came in'), 'own_record')
             self.assertTrue(self.w.contact(employee)['own'], employee)
         self.assertFalse(self.w.contact('EMP-1')['own'])
+
+    def test_read_permission_first_so_nothing_is_revealed(self):
+        # Owner's agent's review of #383: missing, unreadable, inactive, HR's own, the owner's, or nothing: one answer.
+        self.site.put(doctype='Employee', name='EMP-OLD', company='Co', status='Left', user_id='old@x')
+        self.site.readable = set()
+        for employee in ('EMP-1', 'EMP-OLD', 'EMP-HR', 'EMP-OWN', 'EMP-NONE', None, ''):
+            self.assertEqual(self.refused(self.w.leave_apply, employee, self.LEAVE, 'Asked at the office'), 'not_allowed', employee)
+            self.assertEqual(self.refused(self.w.leave_allocate, employee, self.ALLOCATE, 'Asked at the office'), 'not_allowed', employee)
+            self.assertEqual(self.refused(self.w.attendance_mark, employee, '2026-12-14', 'Present', 'Came in'), 'not_allowed', employee)
+            self.assertEqual(self.refused(self.w.contact_save, employee, '2026-12-10 10:00:00', '{"relation": "Father"}', 'Asked'), 'not_allowed', employee)
+            self.assertEqual(self.refused(self.w.contact, employee), 'not_allowed', employee)
+        self.site.readable = {'EMP-HR', 'EMP-OWN', 'EMP-1'}  # readable: now the real rules answer
+        self.assertEqual(self.refused(self.w.leave_apply, 'EMP-HR', self.LEAVE, 'Asked at the office'), 'own_record')
+        self.assertEqual(self.refused(self.w.leave_apply, 'EMP-OWN', self.LEAVE, 'Asked at the office'), 'owner_record')
+        self.assertEqual(self.w.leave_apply('EMP-1', self.LEAVE, 'Asked at the office')['status'], 'Open')
 
     def test_frappe_hrs_refusal_comes_with_its_code_and_sentence(self):
         self.site.refuse_insert = 'Overlapping leave'

@@ -234,9 +234,27 @@ def require_hr():
     return user
 
 
+NO_READ = Invalid('You may not act for this person.', 'not_allowed')
+
+
+def may_read(employee):
+    """Frappe's read permission on the Employee first (owner's agent's review of #383, as #391), so nothing tells
+    whether someone exists, is active, is HR's own or the owner's record: one refusal (`not_allowed`) for a missing
+    record, one HR may not read, and an empty one."""
+    try:
+        allowed = isinstance(employee, str) and bool(employee) and frappe.has_permission(EMPLOYEE, 'read', doc=employee)
+    except frappe.DoesNotExistError:
+        allowed = False
+    if not allowed:
+        frappe.clear_messages()
+        stop(NO_READ, frappe.PermissionError)
+
+
 def other_employee(employee, user):
-    """(name, company) of the active employee HR acts for; never HR's own record (`own_record`)."""
-    row = isinstance(employee, str) and employee and frappe.db.get_value(
+    """(name, company) of the active employee HR acts for, read permission first (`may_read`); never HR's own record
+    (`own_record`)."""
+    may_read(employee)
+    row = frappe.db.get_value(
         EMPLOYEE, employee, ['name', 'company', 'status', 'user_id'], as_dict=True)
     if not row or row.get('status') != 'Active':
         stop(Invalid('This employee is not found or not active.', 'not_found'), frappe.DoesNotExistError)
@@ -1231,8 +1249,7 @@ def attendance_correct(name, status, modified, reason):
 def contact(employee):
     """The safe fields of an employee's record, read as HR (Frappe's read permission decides)."""
     user = require_hr()
-    if not (isinstance(employee, str) and employee and frappe.db.exists(EMPLOYEE, employee)):
-        stop(Invalid('This employee is not found.', 'not_found'), frappe.DoesNotExistError)
+    may_read(employee)
     doc = frappe.get_doc(EMPLOYEE, employee)
     doc.check_permission('read')
     return dict({f: doc.get(f) or '' for f in CONTACT_FIELDS}, employee=doc.name,

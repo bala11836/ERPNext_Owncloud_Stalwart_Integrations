@@ -204,10 +204,23 @@ def _amount(doc):
 
 
 def _line_values(doc):
-    """Every Currency value in the document's lines (read lazily)."""
-    return (row.get(field.get('fieldname')) for table_field in doc.meta.get_table_fields()
-            for field in frappe.get_meta(table_field.get('options')).fields if field.get('fieldtype') == 'Currency'
-            for row in doc.get(table_field.get('fieldname')) or ())
+    """The value columns of the document's lines (`rules.VALUE_COLUMNS`, Currency), read lazily; a table or column
+    the person may not read gives `rules.UNREAD` (counted as value) and is not read."""
+    check = getattr(doc, 'has_permlevel_access_to', None)
+    for table_field in doc.meta.get_table_fields():
+        name = table_field.get('fieldname')
+        columns = [field for field in frappe.get_meta(table_field.get('options')).fields
+                   if field.get('fieldtype') == 'Currency' and field.get('fieldname') in rules.VALUE_COLUMNS]
+        rows = doc.get(name) or ()
+        if columns and rows and not _may_read_field(doc, name):
+            yield rules.UNREAD
+            continue
+        for column in columns:
+            if not (check and check(column.get('fieldname'), df=column)):
+                yield rules.UNREAD
+                continue
+            for row in rows:
+                yield row.get(column.get('fieldname'))
 
 
 def _read_amount(doc):
@@ -447,7 +460,10 @@ def decide(doctype, name, action, version, state=None):
         if money and (amount is None or currency is None):
             # Also for an older app or another client of our approval calls: money is never approved here without its
             # amount and currency. Frappe's own apply_workflow and bulk approval on the Desk stay outside this guard.
-            _refuse(_("This document's amount cannot be shown to you, so this step cannot be taken here."),
+            if amount is None and _read_amount(doc)[0] is not None:   # a 0 on lines that carry value
+                _refuse(_('The amount reads 0 while its lines carry value, so it cannot be approved here.'),
+                        'amount_missing', frappe.PermissionError)
+            _refuse(_("This document's amount cannot be read by you, so this step cannot be taken here."),
                     'amount_missing', frappe.PermissionError)
     from frappe.model.workflow import apply_workflow
     try:
@@ -610,6 +626,9 @@ def document(doctype, name):
             table['truncated'] += cuts
         tables.append(table)
     amount, currency, money = _amount(doc)
+    if money and amount is None:
+        # As `approval`: no amount, so no header total reading 0 either (the page never shows "0.00" for it).
+        fields = [item for item in fields if not (item['type'] == 'Currency' and rules.is_zero(item['value']))]
     files = frappe.get_all('File', filters={'attached_to_doctype': doctype, 'attached_to_name': name, 'is_folder': 0},
                            fields=['name', 'file_name', 'file_url', 'file_size', 'is_private'], order_by='creation asc')
     return {'doctype': doctype, 'name': doc.name, 'title': _title(doc), 'state': _state(doc),

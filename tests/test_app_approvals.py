@@ -1532,24 +1532,40 @@ class MoneyDocuments(unittest.TestCase):
         self.assertEqual(rules.purpose_field('Purchase Order', 'grand_total', 'Manufacture'), 'grand_total')
 
     def test_a_zero_amount_on_lines_that_carry_value_is_missing_and_never_approved(self):
-        line = types.SimpleNamespace(fields=[Row(fieldname='rate', fieldtype='Currency'),
-                                             Row(fieldname='qty', fieldtype='Float')])
+        line = types.SimpleNamespace(fields=[Row(fieldname=name, fieldtype='Currency') for name in (
+            'amount', 'price_list_rate', 'last_purchase_rate', 'discount_amount')] + [Row(fieldname='qty')])
         with unittest.mock.patch.object(fake, 'get_meta', lambda doctype: line, create=True):
             site = Site()
-            site.docs[('Purchase Order', 'PO-1')].update(grand_total=0, items=[Row(rate=None, qty=3), Row(rate='62.5')])
+            site.docs[('Purchase Order', 'PO-1')].update(grand_total=0, items=[Row(amount=None, qty=3),
+                                                                               Row(amount='62.5')])
             view = api.approval('Purchase Order', 'PO-1')
             self.assertEqual((view['amount'], view['money']), (None, True), 'not "0.00" on a valuable document')
-            with self.assertRaises(fake.PermissionError):
+            with self.assertRaisesRegex(fake.PermissionError, 'reads 0 while its lines carry value'):
                 decide()
             self.assertEqual((code(), site.applied), ('amount_missing', []))
             fake.local.response = {}
             self.assertEqual(decide(action='Reject', request_id=RID2)['code'], 'done', 'a reject needs no amount')
+            # A real 0: free items, a 100% discount. Rates and discounts are not the value.
             site = Site()
-            site.docs[('Purchase Order', 'PO-1')].update(grand_total=0, items=[Row(rate=0, qty=3), Row(rate='')])
-            self.assertEqual(api.approval('Purchase Order', 'PO-1')['amount'], '0.00', 'lines without value: a real 0')
+            site.docs[('Purchase Order', 'PO-1')].update(grand_total=0, items=[Row(
+                amount=0, qty=3, price_list_rate='450', last_purchase_rate='440', discount_amount='450')])
+            self.assertEqual(api.approval('Purchase Order', 'PO-1')['amount'], '0.00', 'a real 0 is shown')
+            self.assertEqual(decide()['code'], 'done', 'and decided')
+            # A value column the person may not read counts as value, unread: no amount, not decided.
+            site = Site()
+            site.docs[('Purchase Order', 'PO-1')].update(grand_total=0, items=[Row(amount=0, qty=3)])
+            Doc.hidden = {'amount'}
+            self.assertEqual(api.approval('Purchase Order', 'PO-1')['amount'], None, 'fails closed')
+            with self.assertRaisesRegex(fake.PermissionError, 'reads 0'):
+                decide()
+            self.assertEqual(code(), 'amount_missing')
+            Doc.hidden = {'items'}
+            self.assertEqual(api.approval('Purchase Order', 'PO-1')['amount'], None, 'nor the table')
+            Doc.hidden = set()
         self.assertFalse(rules.empty_amount('0.01', iter(['5'])))
         self.assertFalse(rules.empty_amount(None, iter(['5'])), 'missing already')
         self.assertTrue(rules.empty_amount('0.00', iter([None, '0', '-1'])))
+        self.assertTrue(rules.empty_amount('0.00', iter([rules.UNREAD])))
 
     def test_an_admin_line_adds_a_type_and_a_stored_line_that_cannot_be_read_keeps_the_defaults(self):
         site = Site()
@@ -1765,6 +1781,25 @@ class TheWholeDocument(unittest.TestCase):
                    Doc(item_code='SAND', qty=1.5, rate=1000, cost_center='Main', margin=None)]))
         self.site.files = [{'name': 'F1', 'file_name': 'quote.pdf', 'file_url': '/private/files/quote.pdf',
                             'file_size': 2048, 'is_private': 1, 'attached_to_name': 'PO-1'}]
+
+    def test_no_zero_total_on_the_page_where_the_approval_shows_no_amount(self):
+        columns = ITEM_FIELDS + [Row(fieldname='amount', label='Amount', fieldtype='Currency', options='currency')]
+        fake.get_meta = lambda doctype: types.SimpleNamespace(fields=columns)
+        doc = self.site.docs[('Purchase Order', 'PO-1')]
+        doc.update(grand_total=0, base_grand_total=0)
+        for row in doc['items']:
+            row['amount'] = 0
+        for hidden, value in ((set(), '1500'), ({'amount'}, 0)):   # a value in the lines, or one the person may not read
+            Doc.hidden = hidden
+            doc['items'][1]['amount'] = value
+            view, page = api.approval('Purchase Order', 'PO-1'), api.approval_document('Purchase Order', 'PO-1')
+            self.assertEqual((view['amount'], page['amount'], page['money']), (None, None, True), hidden)
+            self.assertEqual([f['field'] for f in page['fields'] if f['type'] == 'Currency'], [], 'no "0.00" total')
+        Doc.hidden = set()
+        doc['items'][1]['amount'] = 0
+        page = api.approval_document('Purchase Order', 'PO-1')
+        self.assertEqual((page['amount'], [f['value'] for f in page['fields'] if f['field'] == 'grand_total']),
+                         ('0.00', ['0.00']), 'a real 0 is shown as 0')
 
     def test_header_lines_and_attachments_with_exact_numbers(self):
         answer = api.approval_document('Purchase Order', 'PO-1')

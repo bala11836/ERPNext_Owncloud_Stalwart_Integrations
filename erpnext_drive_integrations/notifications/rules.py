@@ -313,7 +313,8 @@ AMOUNTS = {'Payment Entry': ('paid_amount', 'paid_from_account_currency'),
            'Material Request': ('items.amount', None)}
 # The amount field by a document's purpose: ERPNext leaves a Stock Entry's `total_amount` empty (stored as 0) for
 # Manufacture and Repack (`StockEntry.set_total_amount`); the value received, consumed value plus added costs, is in
-# `total_incoming_value`. Used only while the type keeps its built-in field; an admin's own field stays as written.
+# `total_incoming_value`. Used whenever the type's field is the built-in `total_amount`, also when an admin's line names
+# it again; an admin's line naming another field stays as written. Disassemble keeps `total_amount` (ERPNext fills it).
 PURPOSE_AMOUNTS = {('Stock Entry', 'Manufacture'): 'total_incoming_value',
                    ('Stock Entry', 'Repack'): 'total_incoming_value'}
 APPROVALS_LIMIT = 100   # items in one answer of `approvals`; `more` says when there are others
@@ -389,13 +390,24 @@ def purpose_field(doctype, field, purpose):
     return field
 
 
+# The line columns that make up a document's value (ERPNext's item tables; Stock Entry Detail: `amount`,
+# `basic_amount`). Rates, price list rates, discounts and last purchase rates are not counted: a real 0 (free items,
+# a 100% discount) stays decidable.
+VALUE_COLUMNS = ('amount', 'base_amount', 'net_amount', 'base_net_amount', 'basic_amount')
+UNREAD = object()   # a value column the person may not read: counted as carrying value (fails closed)
+
+
 def empty_amount(amount, line_values):
-    """True when a money document's amount reads exactly 0 while a line carries value (any non-zero Currency value
-    in its lines): the amount field is not the one that carries the money, so the app is never shown "0.00" for it and
-    nothing is approved on it. `line_values` is read only for a 0 amount."""
-    if amount is None or Decimal(str(amount)) != 0:
+    """True when a money document's amount reads exactly 0 while a line carries value (a non-zero value column,
+    `VALUE_COLUMNS`, or one the person may not read, `UNREAD`): the amount field is not the one that carries the money,
+    so the app is never shown "0.00" for it and nothing is approved on it. `line_values` is read only for a 0 amount."""
+    if amount is None or not is_zero(amount):
         return False
-    return any(value not in (None, '') and Decimal(str(value)) != 0 for value in line_values)
+    return any(value is UNREAD or (value not in (None, '') and not is_zero(value)) for value in line_values)
+
+
+def is_zero(value):
+    return Decimal(str(value)) == 0
 
 
 # P238: a cancelled document is amended from the phone only for these types by default; an admin changes the list in

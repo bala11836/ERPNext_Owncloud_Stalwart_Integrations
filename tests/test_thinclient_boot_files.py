@@ -448,7 +448,7 @@ class LoaderAndBuild(unittest.TestCase):
                         .startswith('# thinclient-stick-loader'))
 
     def test_the_menus_say_which_boot_set_started(self):
-        self.assertIn('tc_slot=$pick tc_boot=$tc_bootset tc_loader=grub-$grub_platform; then',
+        self.assertIn('tc_slot=$pick tc_boot=$tc_bootset tc_loader=grub-$grub_platform tc_esp=$tcespid; then',
                       (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8'))
         self.assertIn('tc_data=@DATA_UUID@ tc_boot=$tc_bootset tc_loader=grub-efi; then',
                       (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8'))

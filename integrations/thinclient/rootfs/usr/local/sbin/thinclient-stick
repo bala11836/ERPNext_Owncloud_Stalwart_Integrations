@@ -91,6 +91,7 @@ import tcseal  # noqa: E402  P224: the vault's seal to what started
 import tcchunks  # noqa: E402  P240: the system image's pieces, for delta updates
 import tcfwentry  # noqa: E402  the firmware boot entry named "Thin Client" (15 December 2026)
 import tcothers  # noqa: E402  P265/P266: the other systems on the PC, for the start menu
+import tcown  # noqa: E402  P274: the partitions of the device this start came from
 
 CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
@@ -149,9 +150,10 @@ def desktop():
 
 
 def data_device():
-    """The desktop's TC_DATA, by the ID its menu passed (tc_data=); the label only for a desktop set up before."""
+    """The desktop's TC_DATA, by the ID its menu passed (tc_data=); a stick's (and a desktop's set up before), the one
+    on the disk this start came from (P274: never a namesake on another stick or disk)."""
     uuid = cmdline_value('tc_data')
-    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else '/dev/disk/by-label/TC_DATA'
+    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else tcown.own_partition('TC_DATA')
 
 
 def read_state(path):
@@ -201,8 +203,8 @@ def mounted(label, rw=True):
             return
         device = data_device()
     else:
-        device = f'/dev/disk/by-label/{label}'
-    if not os.path.exists(device):
+        device = tcown.own_partition(label)   # P274: on the disk this start came from
+    if not device or not os.path.exists(device):
         raise RuntimeError(f'the stick partition {label} is not there')
     if not rw:
         # P250: a partition that is mounted already (an update or a menu refresh writing to it at this moment) cannot be
@@ -322,6 +324,10 @@ def good():
         seal_refresh()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tcseal.SealError) as exc:
         print(f'vault seal not brought up to date: {exc}', file=sys.stderr)
+    try:   # P274: a stick written from the image gets partition IDs of its own, once (after the seal: nothing uses them)
+        own_ids()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'partition IDs not made this stick\'s own: {exc}', file=sys.stderr)
     if os.path.exists(WEAK_KEPT):   # P227 follow-up: a weak PC kept its old vault for the trial; now it is good
         try:
             subprocess.run([TAILNET, 'weak-wipe'], timeout=120)
@@ -997,7 +1003,11 @@ def lsblk(device):
 
 
 def stick_disk(slot):
-    """The whole disk this stick's running slot is on (never another stick's: found from the slot we started)."""
+    """The whole disk this stick's running slot is on (never another stick's: found from the slot we started; P274:
+    the disk of the slot live-boot mounted, by the name only when that is not known)."""
+    disk = tcown.own_disk()
+    if disk:
+        return disk
     device = os.path.realpath(f'/dev/disk/by-label/TC_{slot}')
     parent = run(['lsblk', '-ndo', 'PKNAME', device]).stdout.strip()
     if not parent:
@@ -1653,7 +1663,7 @@ def boot():
 
 SEAL_ENTRIES = 'loader/entries'
 SEAL_SKIP = ('tc-z0-grub', 'tc-m')   # the way back to GRUB (never sealed: GRUB measures differently), install/remove
-VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
+VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART') or tcown.own_partition('TC_VAULT')   # P274: this device's
 VAULT_FILE = 'vault.img'
 
 
@@ -2009,6 +2019,41 @@ def apply_plan(folder, wanted):
                 os.unlink(os.path.join(folder, file_name))
 
 
+# ---------- P274: partition IDs of its own for a stick written from the image ----------
+
+def removable_disk(disk):
+    """True only when the kernel says the disk is removable or on USB (a stick); False when it cannot tell."""
+    words = run(['lsblk', '-ndo', 'RM,TRAN', disk], check=False).stdout.split()
+    return bool(words) and (words[0] == '1' or 'usb' in words[1:])
+
+
+def own_ids():
+    """P274 (owner, 16 December 2026): sticks written from the downloaded image are copies of one image and share its
+    partition IDs, which the start-up image uses to find the disk the loader started from (0032-thinclient-own-device).
+    So a stick's first good start gives its disk new IDs (tcown.new_ids: the GPT's disk and partition GUIDs, in both
+    copies of the table; names, places, the start code and every file stay as they are), and notes it in the stick's
+    state (tc_ids=own) so it is done once. Only on a stick the kernel calls removable or USB: a PC's own disk keeps its
+    IDs (its firmware entry names its EFI partition by its ID, and nothing at a start rewrites its GPT, P221), and an
+    office desktop is not concerned. The loaders read the IDs at each start, so nothing else is written."""
+    if desktop() or not my_slot():
+        return 0
+    disk = tcown.own_disk()
+    if not disk or not removable_disk(disk):
+        return 0
+    with mounted('TC_EFI', rw=False) as efi:
+        if read_state(state_path(efi)).get(tcown.IDS_KEY) == tcown.IDS_OWN:
+            return 0
+    before, after = tcown.new_ids(disk, tcown.sector_size(disk))
+    with mounted('TC_EFI') as efi:
+        state = read_state(state_path(efi))
+        state[tcown.IDS_KEY] = tcown.IDS_OWN
+        write_state(state_path(efi), state)
+    run(['udevadm', 'trigger', '--action=change', disk], check=False)
+    print(f'partition IDs: this stick has its own now ({len(after[1])} partitions; '
+          f'EFI partition {before[1][0] if before[1] else "?"} -> {after[1][0] if after[1] else "?"})')
+    return 0
+
+
 # ---------- what the start menu shows, by how the PC started (P265, P266) ----------
 
 MENU_EXTRA = 'menu-extra.cfg'   # a desktop's TC_DATA: GRUB's "Remove" lines (desktop-grub.cfg sources it)
@@ -2079,16 +2124,13 @@ def other_systems():
     return _found['others']
 
 
-def grub_extra(systems):
-    """P265/P266: a desktop's GRUB lines for "Remove" (desktop-grub.cfg defines the two functions): none on a
-    thin-client-only PC."""
+def grub_extra():
+    """P265/P266: a desktop's GRUB lines for "Remove" (desktop-grub.cfg defines the two functions). Since the P274
+    update (owner, 16 December 2026: "agreed. add it to this update") the "Remove" lines are on the stick's menu, so
+    the file holds none: a desktop's GRUB menu shows Thin Client, its other systems, Make a new stick and Reset."""
     lines = ['# thinclient-desktop: the start menu\'s "Remove" lines (P265, P266), written by thinclient-stick at each',
-             '# good start from the other systems found on this PC. Written with AI assistance (Claude Code).']
-    if systems:
-        lines.append('tc_remove_tc')
-        for system in systems:
-            title = tcothers.line_title(system['name']).replace('"', '')
-            lines.append(f'tc_remove_os "{title}" {system["key"]}')
+             '# good start. Since the P274 update (owner, 16 December 2026) they are on the stick\'s menu: none here.',
+             '# Written with AI assistance (Claude Code).']
     return ('\n'.join(lines) + '\n').encode()
 
 
@@ -2098,7 +2140,7 @@ def grub_menu_files():
     if not my_slot():
         return 0
     if desktop():
-        blob = grub_extra(other_systems())
+        blob = grub_extra()
         with mounted('TC_DATA') as data:
             path = os.path.join(data, MENU_EXTRA)
             if read_or_empty(path) != blob:
@@ -2130,14 +2172,17 @@ def sd_wanted(state, kind, data_uuid=''):
     fallback = state.get('sdboot') == 'trial'
     if kind == 'stick':
         case = boot_case()
+        here = case == 'stick' and installed_here()
+        # The P274 update's menu change (owner, 16 December 2026): the "Remove" lines are the stick's, on a PC with the
+        # thin client next to another system
+        others = [(system['name'], system['key']) for system in other_systems()] if here else []
         entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=case,
-                                         installed_here=case == 'stick' and installed_here())
+                                         installed_here=here, others=others)
         if fallback:   # the first start through systemd-boot is a trial too
             good_id = f'tc-z1-good-{good}'
             entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
         return slots, entries, {}
-    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions,
-                                       [(system['name'], system['key']) for system in other_systems()])
+    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions)   # no "Remove" lines (P274 update)
     if fallback:
         good_id = f'tc-z1-good-{good}'
         entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])

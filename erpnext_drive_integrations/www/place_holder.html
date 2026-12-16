@@ -260,7 +260,9 @@ var fileTabs=null;
 function openFileFrames(){return fileTabs?fileTabs.frames():[];}
 {const app=manifest.get('drive');let DRIVE_AT='';try{DRIVE_AT=app?new URL(app.url,location.href).origin:'';}catch(_){}
 if(app&&DRIVE_AT&&$('ph-filetabs')){
-const model=fileTabsModel(),row=$('ph-filetabs'),tiles=$('ph-filetiles'),NOTE='Saving… the file closes when it\'s saved.';let front='';
+const model=fileTabsModel(),row=$('ph-filetabs'),tiles=$('ph-filetiles'),NOTE='Saving… the file closes when it\'s saved.';
+/* The application in front when this block starts (the Desk showed one already, from its address). */
+let front=body.classList.contains('ph-active')?(strip.querySelector('[data-app-id][aria-current=page]')?.dataset.appId||''):'';
 const browser=()=>frames.get('drive')||null;
 const make=f=>{const frame=document.createElement('iframe');frame.className='ph-frame';frame.title=app.name;frame.name='place-holder-drive-file-'+f.id;frame.hidden=true;frame.src=inside(app,f.path)||app.url;frame.setAttribute('allow','fullscreen; clipboard-read; clipboard-write');frame.setAttribute('sandbox',SANDBOX);frame.addEventListener('load',()=>{sendLook(frame);for(const ms of[1500,5000])setTimeout(()=>sendLook(frame),ms);});container.append(frame);return frame;};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};

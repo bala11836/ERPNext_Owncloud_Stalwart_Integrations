@@ -311,6 +311,11 @@ class DeskGlue(unittest.TestCase):
         self.assertIn('.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}', PAGE)
         self.assertIn('<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div>', PAGE)
 
+    def test_the_app_already_in_front_is_known_from_the_start(self):
+        # found on the test site (16 December 2026): the Desk opened at "#drive" shows Drive before this block runs;
+        # without this the first file's page was hidden as soon as it reported its file
+        self.assertIn("let front=body.classList.contains('ph-active')?(strip.querySelector('[data-app-id][aria-current=page]')?.dataset.appId||''):'';", GLUE)
+
     def test_the_desk_shows_files_through_its_one_show(self):
         self.assertIn("else{if(!(fileTabs&&fileTabs.holds(id)))frameFor(id);", SCRIPT)
         self.assertIn("if(fileTabs)fileTabs.shown(id);for(const h of appShown)", SCRIPT)

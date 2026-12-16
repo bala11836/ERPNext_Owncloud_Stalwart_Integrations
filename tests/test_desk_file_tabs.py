@@ -277,16 +277,16 @@ const out={};
                          "out.same=nav('/external-onlyoffice/personal/admin/x.xlsx?fileId=f1&mode=edit',true);")
         self.assertTrue(out['same'])
 
-    def test_keys_and_saving_state_from_the_editor_reach_the_desk(self):
+    def test_keys_in_drive_and_the_editors_saving_state_reach_the_desk(self):
         out = self.probe(
             "desk({type:'file-tabs'});path='/external-onlyoffice/personal/admin/x.xlsx';search='?fileId=f1';sent.length=0;"
-            "office(editorWin,{type:'saving',value:true});office(inner,{type:'file-tab',step:-1});"
-            "office({},{type:'file-tab',step:1});office(editorWin,{type:'file-tab',step:5});"
+            "office(editorWin,{type:'saving',value:true});office({},{type:'saving',value:false});"
             "let stopped=0;docListeners.keydown({altKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
             "docListeners.keydown({altKey:true,ctrlKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
-            "office(editorWin,{type:'saving',value:false});"
+            "office(inner,{type:'saving',value:false});"
             "out.sent=sent.map(s=>[s[0],s[1].step||s[1].saving||false]);out.stopped=stopped;")
-        self.assertEqual(out['sent'], [['file', True], ['file-tab', -1], ['file-tab', 1], ['file', False]])
+        # a window that is not inside this page's frames is not listened to; one inside the editor's frame is
+        self.assertEqual(out['sent'], [['file', True], ['file-tab', 1], ['file', False]])
         self.assertEqual(out['stopped'], 1)
 
     def test_the_desk_can_ask_a_page_to_go_back_or_save(self):
@@ -326,6 +326,12 @@ class DeskGlue(unittest.TestCase):
         self.assertIn("if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-session')return;const b=browser(),ref=[b,...model.frames()].find(f=>f&&f.contentWindow===e.source);if(!ref)return;", GLUE)
         self.assertIn("frame.setAttribute('sandbox',SANDBOX)", GLUE)
         self.assertIn("frame.src=inside(app,f.path)||app.url", GLUE)
+
+    def test_keys_from_the_editor_add_on_of_p275(self):
+        # P275 (branch p275/editor-dialog-keys, scripts/sheetkeys.js): editor.top.postMessage({source:'cloud-editor-keys',
+        # type:'file-tab',step},'*'). Taken only from a window inside the Drive page that is shown.
+        self.assertIn("if(d?.source!=='cloud-editor-keys'||d.type!=='file-tab'||(d.step!==1&&d.step!==-1))return;let w=e.source;", GLUE)
+        self.assertIn("const f=[browser(),...model.frames()].find(x=>x&&x.contentWindow===w);if(f){if(front==='drive'&&!f.hidden)run(model.step(d.step));return;}let p=null;try{p=w.parent;}catch(_){return;}", GLUE)
 
     def test_keys_on_the_desk_itself(self):
         self.assertIn("document.addEventListener('keydown',e=>{if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||model.list().length<2)return;", GLUE)

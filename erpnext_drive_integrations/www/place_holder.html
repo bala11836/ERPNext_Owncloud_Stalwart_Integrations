@@ -210,7 +210,8 @@ if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',locat
    One file open: no tab row. Two or more: a row under the Desk bar, ▦ and one tab per file (click switches, × closes
    that file); ▦ shows every open file as a tile. A file with changes still saving closes once they are saved, and the
    row says "Saving… the file closes when it's saved." Alt+PageUp / Alt+PageDown move between the file tabs, from the
-   Desk, from Drive and (P275) from the editor. Every open file keeps its own Drive page with its editor alive while
+   Desk, from Drive and from the editor (P275's add-on: {source:'cloud-editor-keys',type:'file-tab',step:-1|1} to
+   window.top). Every open file keeps its own Drive page with its editor alive while
    another is shown: Drive's page that holds the first file becomes that file's page, and a file opened from inside
    an open file gets a page of its own (Drive asks the Desk first, "open-file"; the Desk answers "open-here" or
    "open-elsewhere"). The Drive page for browsing is made again only when it is needed. */
@@ -299,6 +300,9 @@ addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-s
  else if(!isBrowser&&d.type==='unsaved'){if(asking&&d.value===true)asking.add(e.source);}
  else if(!isBrowser&&d.type==='logout'){if(leaving){leaving.delete(e.source);if(!leaving.size)finish();}else finish();}});
 document.addEventListener('keydown',e=>{if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||model.list().length<2)return;e.preventDefault();run(model.step(e.key==='PageUp'?-1:1));});
+/* The keys pressed in the editor (P275): only from a window inside one of Drive's pages, the one shown. */
+addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-editor-keys'||d.type!=='file-tab'||(d.step!==1&&d.step!==-1))return;let w=e.source;
+ for(let i=0;w&&i<8;i++){const f=[browser(),...model.frames()].find(x=>x&&x.contentWindow===w);if(f){if(front==='drive'&&!f.hidden)run(model.step(d.step));return;}let p=null;try{p=w.parent;}catch(_){return;}if(!p||p===w)return;w=p;}});
 }}
 /* P236 (owner, 13 December 2026): Work and Personal on a thin client, and the session log. The thin client's start
    screen offers Work (this Desk) and, where the admin allows it, Personal: a separate browser for the person's own use

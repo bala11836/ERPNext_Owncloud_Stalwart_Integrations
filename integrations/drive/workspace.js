@@ -245,7 +245,8 @@ addEventListener('resize',fitDetails);
    ("open-file"): it answers "open-here" or "open-elsewhere" (the file is already open, or gets a page of its own, so
    the file open here stays alive). Drive's router (vue-router) is reached through ownCloud Web's Vue app; without it,
    files open here as before. The first page the router shows is never held back. Alt+PageUp / Alt+PageDown pressed
-   here, or sent by the editor (P275: {source:'cloud-editor-ui',type:'file-tab',step:-1|1}), go to the Desk.
+   here go to the Desk (pressed in the editor, P275's add-on tells the Desk itself: {source:'cloud-editor-keys',
+   type:'file-tab',step:-1|1} to window.top).
    The editor's start page also says when its changes are saving ({type:'saving',value}). */
 (()=>{if(window.self===window.top||window.__ufFileTabs)return;window.__ufFileTabs=true;
 const DESK='https://erp.example.com',OFFICE='https://office.example.com',EDIT=/^\/(vault\/)?(external(-[a-z0-9-]+)?|text-editor)\/./;
@@ -272,8 +273,7 @@ addEventListener('message',e=>{const d=e.data;
   else if(d.type==='save-now'&&textUnsaved())document.getElementById('app-save-action')?.click();
   return;}
  if(e.origin===OFFICE&&d?.source==='cloud-editor-ui'&&fromEditor(e.source)){
-  if(d.type==='saving'){saving=d.value===true;savingAt=location.pathname;report();}
-  else if(d.type==='file-tab'&&(d.step===1||d.step===-1)&&on)say('file-tab',{step:d.step});}});
+  if(d.type==='saving'){saving=d.value===true;savingAt=location.pathname;report();}}});
 document.addEventListener('keydown',e=>{if(!on||!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;e.preventDefault();e.stopPropagation();say('file-tab',{step:e.key==='PageUp'?-1:1});},true);
 let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
 })();

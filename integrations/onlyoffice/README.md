@@ -106,8 +106,8 @@ and within seconds of closing (`deployment/config/onlyoffice-local-production-li
 The start page always tells Drive when the document's changes are saving and when they are saved
 (`{source: 'cloud-editor-ui', type: 'saving', value}`), from ONLYOFFICE's `onDocumentStateChange`. The Desk closes
 a file from its tab row only once its changes are saved ("Saving… the file closes when it's saved."). The editor
-add-on (P275) sends Alt+PageUp / Alt+PageDown to Drive as `{source: 'cloud-editor-ui', type: 'file-tab', step: -1 | 1}`;
-Drive passes them to the Desk. See `docs/guides/desk-portal.md`, "Files open at once".
+add-on (P275) sends Alt+PageUp / Alt+PageDown to the Desk (`window.top`) as
+`{source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}`. See `docs/guides/desk-portal.md`, "Files open at once".
 
 ## Contents
 

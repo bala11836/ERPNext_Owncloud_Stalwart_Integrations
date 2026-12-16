@@ -245,7 +245,7 @@ the person sees at the limit.
   markup `#ph-filetabs` (the row) and `#ph-filetiles` (the ▦ tiles); `show()` and `openIn()` ask `fileTabs` first.
 - Drive: `integrations/drive/workspace.js`, block "P277": reports what the page shows, asks the Desk before a file
   opens (through ownCloud Web's router, `beforeEach`; the first page the router shows is never held back; without an
-  answer in two seconds the file opens in place), passes on the keys and the editor's saving state.
+  answer in two seconds the file opens in place), passes on the keys pressed in Drive and the editor's saving state.
 - Editor: `integrations/onlyoffice/editor-wopi.ejs` (`onDocumentStateChange`, always on) tells Drive when changes are
   saving.
 - Messages (all `postMessage`, each side checks the other's origin and that the sender is one of its own frames):
@@ -258,8 +258,8 @@ the person sees at the limit.
 | Desk → Drive | `{source:'cloud-desk', type:'file-tabs'}` | the Desk keeps file tabs (sent when Drive says it is ready); until then Drive holds nothing back |
 | Desk → Drive | `{source:'cloud-desk', type:'leave-file'}` / `'save-now'` | go back from a file already open elsewhere / save the text editor before closing |
 | Editor → Drive | `{source:'cloud-editor-ui', type:'saving', value}` | changes are saving (true) or saved (false) |
-| Editor add-on → Drive (P275) | `{source:'cloud-editor-ui', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor |
-| Drive → Desk | `{source:'cloud-session', type:'file-tab', step}` | the same keys, passed on (or pressed in Drive) |
+| Editor add-on → Desk (P275, to `window.top`) | `{source:'cloud-editor-keys', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor; the Desk takes it only from a window inside the Drive page that is shown |
+| Drive → Desk | `{source:'cloud-session', type:'file-tab', step}` | the same keys pressed in Drive's own page |
 
 - No settings: nothing here is an operational choice.
 - Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as

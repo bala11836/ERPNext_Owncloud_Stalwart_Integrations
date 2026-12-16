@@ -10588,7 +10588,7 @@ check themselves in keep their existing workflows.
   (Drive's router `beforeEach`), which opens it in a page of its own or shows its tab if it is already open. A page
   for browsing Drive is made again only when needed. The editor's start page now always reports its document state
   (saving or saved), so a × waits for the save. The keys work on the Desk, in Drive and (with P275's add-on, message
-  `{source:'cloud-editor-ui', type:'file-tab', step}`) in the editor. Drive's script gets a new file name
+  `{source:'cloud-editor-keys', type:'file-tab', step}` to the Desk) in the editor. Drive's script gets a new file name
   (`workspace-20261217-p277.js`), so browsers load the new one.
 - **Alternatives set aside:** one Drive page with the editors moved between pages (an iframe moved in the page
   reloads); reopening the earlier file when its tab is chosen (loses the editor's place, undo and unsaved work);

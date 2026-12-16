@@ -45,7 +45,7 @@ Desk bar stays visible and works as usual: a click on another app (or Home) hide
 **Web** shows it again as it was. The web window has no bar or buttons of its own.
 
 **Tabs (P257, thin client side; nothing changes on the Desk):** the top of the web window is a row of tabs that looks
-like the Desk bar: **Sites** (the tiles of every allowed site) and one tab per open site, with its icon, its name and
+like the Desk bar: the grid icon (the tiles of every allowed site; the word "Sites" dropped on 15 December 2026, it stays as the tooltip) and one tab per open site, with its icon, its name and
 an ×. A tile opens the site as a new tab; a click on a tab switches to it, and every open site keeps its page as it was
 (no reload); the × closes that site. The Desk's own menu (below) still works: a site there opens as a new tab, or
 brings its tab to the front when it is open.

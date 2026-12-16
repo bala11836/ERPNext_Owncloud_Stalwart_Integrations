@@ -121,10 +121,28 @@ class TheStickMenu(unittest.TestCase):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
         names = re.findall(r'^ *menuentry "([^"]+)"', self.cfg, re.M)
-        self.assertEqual(names, ['@NAME@', 'Erase this PC and install the thin client only', 'Install on this PC',
-                                 'Remove from this PC', 'Make a new stick', 'Reset this thin client',
+        # P265 (owner, 15 December 2026): the agreed order and words for a PC started from a stick.
+        self.assertEqual(names, ['@NAME@', 'Install on this PC (keep Windows)',
+                                 'Erase this PC and install the thin client only',
+                                 'Remove the thin client from this PC', 'Make a new stick', 'Reset this thin client',
                                  "This PC's own system"],
                          'install is never the default')
+
+    def test_the_pcs_own_disk_gets_the_thin_client_only_menu(self):
+        # P265: tc_case=disk (noted by thinclient-stick on a disk written by "Erase this PC and install") leaves only
+        # Thin Client, Make a new stick and Reset this thin client.
+        tools = self.cfg.split('function tc_tools {')[1].split('\nsubmenu')[0]
+        guarded = tools.split('if [ "$tc_case" != disk ]; then')[1].split('\n  fi\n  # P226')[0]
+        for name in ('Install on this PC (keep Windows)', 'Erase this PC and install the thin client only',
+                     'Remove the thin client from this PC'):
+            self.assertIn(f'menuentry "{name}"', guarded)
+        self.assertNotIn('Make a new stick', guarded)
+        self.assertIn('if [ "$tc_case" != disk -a "$grub_platform" = pc ]; then', self.cfg, 'no "own system" there')
+        self.assertIn('export slot pick tc_bootset tc_case', self.cfg, 'the submenu sees tc_case')
+
+    def test_remove_shows_only_when_the_thin_client_is_installed_here(self):
+        self.assertIn('search --no-floppy --file --set=tcinst /EFI/thinclient/shimx64.efi', self.cfg)
+        self.assertIn('if [ -n "$tcinst" ]; then\n      menuentry "Remove the thin client from this PC"', self.cfg)
 
     def test_space_shift_and_esc_show_the_menu(self):
         # P249 (owner, 14 December 2026): GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line

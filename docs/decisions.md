@@ -52,6 +52,69 @@ discussion that led to a decision is not repeated here.
   `integrations/monitoring/scanner_probe.py`; register DRIVE-10, MAIL-9, CHAT-14, DMS-6, CLAMAV-1; open-source list
   (ClamAV, adopted).
 
+### Thin client: "Make a new stick" says only what applies (P264, 15 December 2026)
+
+- **Decision:** the owner agreed the screen as a table (15 December 2026: "ok, agreed. add it to next update"): Start,
+  No stick found, Stick too small, One stick found, Several found, Writing, Done, Failed, each with one short text and
+  its keys; the texts are word for word in `integrations/thinclient/README.md`. The stick the PC started from is never
+  listed, counted, written or asked to be removed; the PC's own disks and the floppy are never shown; any failure ends
+  on "Failed" (never a traceback); device paths, labels, serials and errors go to the support report only. YES on
+  "Found: <maker model>, N GB." replaces ERASE; a number under "Several found" leads to that screen, so YES is always
+  typed. **Replaces** P226's screen (every disk listed with its refusal, version and image-check lines, ERASE, four
+  closing lines and "take out the stick or disk this started from").
+- **Why:** on a PC started from its own disk the old screen told the person to re-plug "a thin-client stick that was in
+  when this screen started" and listed the floppy and the PC's own disk without numbers. On another PC the stick it
+  started from was taken out (as the old closing lines suggested), which broke the running system; plugged back in under
+  a new name it was offered as choice 1, the write failed with an input/output error, and the restart crashed with
+  "LookupError: unknown encoding: ascii" (Python could no longer load a codec from the missing stick).
+- **How:** the started-from disk is known by its path and, if plugged back in, by its serial (or its partition table's
+  ID and size); a thin-client stick in at the start is still not offered on a stick start (it may hold the boot files
+  the PC used), now silently. Sizes are rounded down to one decimal, so a stick just short of 8 GB never shows as
+  "8 GB". Before writing, the chosen stick is looked up again and the started-from stick must still be there. The
+  kernel restart writes bytes with `os.open`/`os.write`, needing no codec, and skips a key that fails. "Erase this PC"
+  (which uses the same writer) still shows its progress lines.
+- **Added 16 December 2026 (virtual-PC test of the update):** Enter on "Done" restarts the PC only once the new stick is
+  out; with it still in, the same Done screen shows again. A stick whose write failed and is still in is wiped again
+  (signatures and partition table). **Why:** the new stick left in at the restart carries the same partition names as
+  the stick the PC runs from (TC_EFI, TC_A, TC_B...): the PC started the kernel of one with the system of the other and
+  wrote its boot state on the new stick. The texts are unchanged.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick`, `thinclient-install`
+  (`kernel_restart`, the `makestick` branch); [thin clients](guides/thin-clients.md); SOP
+  [thin-client image](sop/thin-client-image.md) ("Make a new stick"); tests `tests/test_thinclient_make_stick.py`
+  (`TheAgreedScreens`, `TheKernelRestartNeedsNoCodec`, `Targets`, `TheRestart`).
+
+### Windows installer: an empty or damaged note from an earlier try (P271, 15 December 2026)
+
+- **Decision:** owner, 15 December 2026: "you include this in next build", after `install.cmd` stopped with
+  "ConvertFrom-Json : Invalid JSON primitive" because an earlier, failed try left `C:\ProgramData\ThinClient\install.json`
+  empty. Both Windows scripts read the note safely; an empty, cut or unreadable note is an earlier setup that stopped
+  part-way. The uninstaller's `-Survey` finds what that setup left on the disk (only what is certainly ours); the
+  installer lists it and offers "Clean up and start again" or "Remove it" (Enter stops). The uninstaller turns what it
+  found into a new note (keeping the damaged one) and undoes it as usual. No PowerShell error on the screen.
+- **Why the disk and not a guess:** the note is the only record of what was changed; without it, only partitions,
+  boot files and the firmware entry that carry our marks are touched. C: grows back only over a TC_DATA right after it
+  or over room of a setup's size (1 to 8 GB) right after it; Fast startup is left as it is, because how it was is lost.
+- **Open:** the screen texts are not agreed yet; they are listed in the pull request for the owner, and change there
+  before the merge if the owner changes them.
+- **Where:** `integrations/thinclient/windows/install-thinclient.ps1` (`Read-Record`, `Leftover-Words`),
+  `windows/uninstall-thinclient.ps1` (`Read-Record`, `Find-Leftovers`, `-Survey`), `windows/README.txt`;
+  [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md); tests
+  `tests/test_thinclient_desktop.py` (`DamagedRecord`).
+
+### Thin client: the Web app's tiles button without the word "Sites"; no "your time is recorded" notice (15 December 2026)
+
+- **Decision:** the tab strip keeps the grid icon for the tiles and drops the word "Sites" (owner, 15 December 2026, a
+  P257 follow-up); the name stays as the tooltip and for screen readers. The thin client no longer shows "Your time
+  here is recorded under your name." (owner, 15 December 2026, a P236 follow-up): not on the start screen's Work and
+  Personal buttons, the Personal bar, the Personal start page, nor the Desk's note on a thin client. These notices move
+  into the one user agreement (P269), which is not built yet; until then they are not shown, a known exception the
+  owner accepted. The session record itself is unchanged.
+- **Where:** `integrations/thinclient/rootfs/usr/share/thinclient/web-extension/tabs.html`;
+  `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/share/thinclient/personal/start.html`,
+  `rootfs/usr/local/lib/thinclient/tcpersonal.py` (`NOTICE`), `erpnext_drive_integrations/www/place_holder.html` (reaches
+  the screen with the next ERP release); [Personal](guides/thin-client-personal.md); tests
+  `tests/test_thinclient_web.py`, `tests/test_thinclient_personal.py`, `tests/test_thinclient_sessions.py`.
+
 ### Thin client: the Web app's tabs, one window per open site (P257, 15 December 2026)
 
 - **Decision:** P257 (owner, 15 December 2026: "the browser is working but its a bit inconvenient to switch between
@@ -10337,3 +10400,151 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`sd_in_use`, `sd_sync`); tests
   `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
   value"). AI-assisted by Claude Code.
+
+### Desk: the Web button is there at sign-in, not only after a click (P263, 15 December 2026)
+
+- **Why:** on thin clients the Web (globe) button was missing after sign-in and appeared only after clicking some
+  icons (owner, 15 December 2026, with photos). Cause found in the Desk page: the first question to the thin client
+  ("is the Web app available?", `/web/status`) went out before the thin client's browser extension had handed the
+  page its token; the thin client's helper refuses a call without it, the button stayed hidden, and the next question
+  came only 30 seconds later or when the Desk window got the focus back (a click on the bar after an app had it).
+- **Decision (built here):** the first question waits for the token (at most five seconds, as the session ticket's
+  call already did); the token's arrival asks at once; until the first answer the Desk asks every five seconds for a
+  minute, then every 30 seconds as before. The bar's arrows are worked out again whenever a button in it appears or
+  disappears, so a button that appears past the right edge of a full bar gets its arrow.
+- **Alternatives set aside:** drawing the button always and hiding it on a refusal (a button that may vanish under
+  the person's finger, and shown on thin clients without the Web app); asking the helper without the token (the
+  helper's rule, P219).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P219": `tokenReady`, `tick`; the strip's
+  `edges`); tests `tests/test_desk_web_app.py` (`WebButtonAtSignIn`); guide `docs/guides/desk-portal.md` ("The Web
+  app on thin clients"). AI-assisted by Claude Code.
+
+### Drive: spaces open in table view (P267, 15 December 2026)
+
+- **Why:** owner, 15 December 2026, with a photo from a thin client: "need the spaces to start in table view in
+  default. this setting sticks in normal PC but thinclient defaults to tile. chnge this to table". A thin client
+  starts every session with a clean browser, so Drive's remembered view is gone and it falls back to tiles.
+- **Decision (built here):** inside the Desk, Drive's spaces page is switched to the table whenever the person has
+  not chosen a view since signing in. A person who presses the tiles button keeps tiles until sign-out: the choice is
+  kept in the browser tab with the sign-in's sign-out mark, so the next sign-in starts with the table again. A narrow
+  screen always shows the table (P111) and gives the person's choice back when it is wide again. The view buttons are
+  found by Drive's own classes and their pressed state (labels only as a fallback). No setting: the owner chose the
+  default.
+- **Alternatives set aside:** writing Drive's own stored view before it starts (Drive reads it before our script
+  runs, and its storage name follows its route names); keeping the person's choice across sign-outs (a thin client
+  forgets it anyway, and the owner asked for table at each start).
+- **Where:** `integrations/drive/workspace.js` ("Spaces open in Drive's table view", `viewChosen`); test
+  `tests/test_desk_top_bar.py`; register DRIVE entry ("The owner's look, 29 November 2026"); guide
+  `docs/guides/drive-and-work-photos.md`. AI-assisted by Claude Code.
+
+### Desk: the chat address is taken with or without its last slash (15 December 2026)
+
+- **Why:** the Desk showed Chat only when `cloud_chat_web_url` was exactly `https://<host>/`; the same address
+  without the slash at the end hid the application without any message (discussed with the owner,
+  15 December 2026).
+- **Decision (built here):** `chat_address()` in the Desk page's code takes `https://` and a host name, with or
+  without the slash, in any letter case and with spaces around, and gives the address with the slash; anything else
+  (another scheme, a path, a port) still gives no entry.
+- **Where:** `erpnext_drive_integrations/www/place_holder.py` (`chat_address`); test `tests/test_chat_stack.py`;
+  guide `docs/guides/chat.md` (set-up step 7, settings). AI-assisted by Claude Code.
+
+### The ERP's mail check sees mail that silently stops, and reports to the alert inbox (P261, 15 December 2026)
+
+- **Why:** production sent no mail for about a month and nobody acted. Two causes together: the ERP containers had
+  no route to the mail server's private port (the mail server's name led to its public address, where that port is
+  closed; no ERP compose ever carried the host entry), and Frappe's "Suspend Sending" had been switched on, reason
+  not on record. The hourly check saw the first, but told only the System Managers' bell, which went unanswered; it
+  did not look at the second at all, nor at mail that stays queued.
+- **Decision (built here):**
+  - The hourly check (production only) also reports sending suspended (Frappe's `suspend_email_queue`) or muted
+    (`mute_emails`), and mail still "Not Sent" after `stuck_after_minutes` (mail waiting for a later send time does
+    not count).
+  - It keeps one critical alert `erp-mail:outgoing` in the admin alert inbox, open while anything is wrong and
+    resolved when mail works again, besides the bell. A broken inbox never stops the bell.
+  - Two settings on the new screen **Mail Check Settings** (System Manager, changes tracked): `stuck_after_minutes`
+    60 (15 to 1440: an hour is the owner's "after an hour"; under 15 minutes ordinary queue delays would alert) and
+    `bell_repeat_hours` 6 (1 to 24; the earlier fixed six hours). Refusals `mail_check_setting_out_of_range`,
+    `mail_check_setting_not_a_number`.
+  - **After every ERP release** `tools/check_erp_mail.py` runs the sender check (`release_checks.outgoing_mail`: TLS
+    session and NOOP, no message) in every role that sends mail; one failing or missing role fails the step.
+- **Alternatives set aside:** a test message to a mailbox (a real send every hour, and a mailbox to watch); checking
+  only the backend container (the workers send the queued mail; a route can be missing in one role only).
+- **Where:** `erpnext_drive_integrations/onboarding/monitor.py`, `onboarding/doctype/mail_check_settings/`,
+  `operations/release_checks.py`, `tools/check_erp_mail.py`; tests `tests/onboarding/test_monitor.py`,
+  `tests/test_check_erp_mail.py`; register FRAPPE-21; SOP `docs/sop/production-release.md` (step 8); guides
+  `docs/guides/operations-monitoring-and-alerts.md`, `docs/guides/operations-release-and-promotion.md`; module README.
+  AI-assisted by Claude Code.
+
+### Thin client: an update started in the first 90 seconds is no longer dropped — P259 (owner, 15 December 2026)
+
+- **Why:** the virtual-PC test of the 20261215 update: an update started by hand before the good mark (90 seconds after
+  a start) wrote the spare slot and made it the next start's trial; the good mark then cleared that trial, and the PC
+  never tried that version again ("already on it"). The owner: "record this exception and remember to include this in
+  next update".
+- **Decision (built here):** the good mark leaves the other slot's trial alone while it has not been started (GRUB: its
+  tries are still 2; systemd-boot: its line is still `+2-0`). A trial that was started and came back to this slot, or
+  one that cannot be told, is cleared as before. A version whose trial was cleared before it ever started (the vault
+  could not be sealed for it, "update held") is marked `untried` in the boot state and tried again at the next update
+  check, without fetching it again when the slot still holds it whole; a version whose trial failed is never retried.
+- **Alternatives set aside:** making the update wait until the good mark is done (a hand-started update would then
+  silently do nothing for up to 90 seconds).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`good`, `trial_pending`, `update`,
+  `UNTRIED`); tests `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Thin client: the start menu by how the PC started — P265 (owner, 15 December 2026)
+
+- **Why:** an old PC installed on its own disk with "Erase this PC and install" showed the stick's menu: install,
+  erase, remove and "This PC's own system" make no sense there, and Remove could leave a PC that starts nothing.
+- **Decision (agreed table, owner: "ok, agreed. add it to next update"):** a stick: Thin Client · Install on this PC
+  (keep Windows) · Erase this PC and install the thin client only · Remove the thin client from this PC (only if it is
+  installed on this PC) · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one).
+  The PC's disk next to Windows or Linux: Thin Client · the other systems · Make a new stick · Reset this thin client ·
+  Remove the thin client from this PC · Remove Windows from this PC (P266's table, the more detailed of the two). The
+  PC's disk, thin client only: Thin Client · Make a new stick · Reset this thin client. The running system writes the
+  menu for its case at every good start, so an update moves an erase-installed disk to the third menu (`tc_case=disk`
+  in its grubenv; systemd-boot's lines per case). "Only if it is installed on this PC" on a stick: systemd-boot cannot
+  look at other disks, so the stick notes it from the firmware entries of the PC it last ran on (an entry starting
+  `\EFI\thinclient\shimx64.efi` on the PC's own disk); GRUB searches for that file itself. "This PC's own system" stays
+  GRUB's (old BIOS PCs), shown when the second disk has a partition table. Install, erase and remove refuse the disk
+  the PC started from, whatever the menu shows; an office desktop's own "Remove the thin client from this PC" is the
+  one exception and needs another system on the PC (it uses the uninstaller now carried in the image).
+- **Alternatives set aside:** one menu for every case with refusals on the screens (the confusion the owner reported).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `rootfs/usr/local/sbin/thinclient-stick`
+  (`boot_case`, `installed_here`, `grub_menu_files`, `sd_wanted`), `templates/stick-grub.cfg`,
+  `templates/desktop-grub.cfg`, `rootfs/usr/local/sbin/thinclient-install` (`do_remove_self`), `thinclient.py`
+  (`SELF_UNINSTALL`), `customize.sh`; tests `tests/test_thinclient_start_menu.py`; guide `docs/guides/thin-clients.md`
+  §11. AI-assisted by Claude Code.
+
+### Thin client next to Windows: a quiet menu named "Thin Client", and "Remove Windows from this PC" — P266 (owner, 15 December 2026)
+
+- **Why:** an all-in-one next to Windows showed its menu at every start (an older installer's 1-second wait), with
+  "<brand> (new version)" and "<brand>"; the owner wants only the new version, generic names, Reset and Remove in the
+  menu, and a way to remove the host system.
+- **Decision (agreed tables, owner: "agreed. add it to next update"; "keep 'Thin Client'"):** no menu unless a key is
+  held; every thin-client line is called "Thin Client" ("(new version)", "(new boot files)", "(GRUB)" and the brand
+  gone); after an update the new version starts with no menu, the previous one is the automatic way back and its line
+  goes once the new one is marked good; a failed start falls back silently. The Shift menu: Thin Client · Windows ·
+  Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC, with one
+  line per other system found (named Windows, Linux, the Windows version when there are two, "the other system on this
+  PC" when it cannot be told). "Remove Windows from this PC": two warnings, ERASE typed twice, "This cannot be undone."
+  on both, the agreed texts word for word; only that system's partitions (signatures wiped, entries deleted, space
+  left unused), and with the last Windows its reserved and recovery partitions, `\EFI\Microsoft` and its firmware
+  entries; then the thin-client-only menu. systemd-boot has no hidden lines: during the one start of a trial its Shift
+  menu lists both "Thin Client" lines with their versions (GRUB shows one).
+- **Alternatives set aside:** a "remove all" line (owner: no); keeping folder names ("ubuntu") as line names (the owner
+  asked for "Windows" or "Linux"); deleting a Windows data partition (D:) with it (not asked; kept).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcothers.py` (new), `rootfs/usr/local/sbin/thinclient-remove-system`
+  (new), `tcsdboot.py`, `thinclient-stick`, `thinclient-install`, `templates/desktop-grub.cfg`; tests
+  `tests/test_thinclient_start_menu.py`; SOP `docs/sop/thin-client-remove-other-system.md`; guide
+  `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Thin client: the vmd driver for disks behind Intel VMD — P270 (owner, 15 December 2026)
+
+- **Why:** a PC with an "Intel(R) Chipset SATA/PCIe RST Premium Controller" showed no disk in the installers ("No disk
+  here can take the thin client"): disks behind Intel VMD need the `vmd` driver, which the image did not load.
+- **Decision (owner: "add vmd driver to next update"):** `vmd` in the start-up image's module list and in
+  `/etc/modules-load.d/thinclient-disks.conf`; a profile can no longer drop `kernel/drivers/pci/controller`. Older RST
+  "remapping" (2017 to 2020) has no Linux driver: those PCs still need AHCI in the BIOS (a clearer message is proposed
+  separately).
+- **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
+  `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.

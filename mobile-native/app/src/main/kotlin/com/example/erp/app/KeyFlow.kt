@@ -123,6 +123,7 @@ class KeyFlow(
         if (page.status in 300..399 && page.body == null) {
             val at = executor ?: return unknown("post-no-executor")
             val to = AuthFlow.executorRedirect(at, page.location, signInBase) ?: return unknown("redirect-off-executor")
+            note("executor 302 followed")
             executor = to
             return answer(http.hop(jar, to), lost)
         }

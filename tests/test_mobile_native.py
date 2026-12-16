@@ -684,6 +684,17 @@ class MobileNativeTests(unittest.TestCase):
         # b121: and the one helper of the step lines after the fingerprint (fixed words and shapes; tested in KeyFlowLineTest).
         two = '            android.util.Log.i("KeyFlow", line)\n'
         self.assertEqual(flow.count(two), 1)
+        # Every note( takes fixed words, sentLine(what, page), or only these values (yes/no and fixed names; never a value).
+        allowed = {'$enrolment', '${made != null}', '$enrolling', '${stop.refusal?.name ?: "none"}', '${stop.again}', '${session.prompted}'}
+        desk = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
+        notes = re.findall(r'(?<!fun )\bnote\((.*?)\)(?: else |\n| ?\})', flow + desk)
+        self.assertEqual(len(notes), len(re.findall(r'(?<!fun )\bnote\(', flow + desk)), notes)  # none missed by the pattern
+        for arg in notes:
+            if arg == 'sentLine(what, page)':
+                continue
+            self.assertRegex(arg, r'^"[^"]*(?:"none"[^"]*)?"$', arg)
+            for used in re.findall(r'\$\{[^}]*\}|\$[A-Za-z]+', arg):
+                self.assertIn(used, allowed, arg)
         self.assertNotIn('Step.Stop(AuthFlow.UNKNOWN_STEP)', flow.replace('        return Step.Stop(AuthFlow.UNKNOWN_STEP)\n', '', 1))
         for name in ('KeyFlow.kt', 'SignUp.kt'):
             self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8').replace(one, '').replace(two, ''), r'\bLog\.|println|HttpURLConnection', name)

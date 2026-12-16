@@ -626,6 +626,30 @@ class SignUpTest {
         assertNull(SignupStore(app).record)
     }
 
+    /**
+     * b121 (Samsung, 16 Dec): the erase before a key for another person never touches the flow's own session: the key
+     * goes to the same executor with the flow's cookie after the wipe, and is taken. A name in another case is the same
+     * person; a name with a non-ASCII letter is another person.
+     */
+    @Test
+    fun theKeyAfterTheEraseGoesInTheFlowsOwnSession() {
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
+        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        fresh.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        assertEquals("other@example.com", fresh.erases)
+        val opened = sso.requests.last { it.method == "GET" && it.path.endsWith("/${Signup.FLOW}/") }
+        fresh.makeAgain(keys)
+        assertNull("the earlier person was wiped", account.user)
+        val sent = sso.requests.first { it.method == "POST" && it.path.endsWith("/${Signup.FLOW}/") }
+        assertEquals("the same executor", opened.target, sent.target)
+        assertTrue("the flow's cookie after the wipe", sent.headers["cookie"].orEmpty().contains("authentik_csrf=$csrf"))
+        assertTrue(fresh.hasKey)
+        assertFalse(Account.samePerson("a@example.com", "b@example.com"))
+        assertTrue(Account.samePerson("A@Example.COM", "a@example.com"))
+        assertFalse("a non-ASCII letter is never the same", Account.samePerson("İlker", "i̇lker"))
+        assertFalse(Account.samePerson("ilker", "ılker"))
+    }
+
     /** b102 review 4: signed in, with this phone's own request still pending, a link is not offered. */
     @Test
     fun aLinkWhileTheOwnRequestIsPendingIsNotOffered() {

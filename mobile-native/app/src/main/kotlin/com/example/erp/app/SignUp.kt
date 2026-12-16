@@ -751,7 +751,7 @@ class SignupDesk internal constructor(
                 enrolName = next.userName
                 // Another person's data on this phone: said first, erased only on the person's tap ([makeAgain]).
                 val kept = account.user
-                if (kept != null && !kept.equals(next.userName, ignoreCase = true)) erases = kept else make(next, keys)
+                if (kept != null && !Account.samePerson(kept, next.userName)) erases = kept else make(next, keys)
             }
             is KeyFlow.Step.Enrolled -> {
                 keys.confirmed(next.credentialId)
@@ -765,6 +765,7 @@ class SignupDesk internal constructor(
                 when (outcome) {
                     is KeyOutcome.Done -> run(keys) { it.sendSignature(outcome.value) }
                     KeyOutcome.Gone -> {
+                        KeyFlow.note("sign-in key: gone")
                         store.forgetKey()
                         keyChanged++
                         stopSignIn(KEY_GONE)
@@ -772,11 +773,16 @@ class SignupDesk internal constructor(
                     // The service named other keys, not this one: as its "no key" refusal, the key is kept and giving
                     // it up is the person's own, confirmed choice ("Ask for a new key").
                     KeyOutcome.NotNamed -> {
+                        KeyFlow.note("sign-in key: not named")
                         newKey = true
                         stopSignIn(NOT_NAMED)
                     }
-                    KeyOutcome.Cancelled -> stopSignIn(null)
+                    KeyOutcome.Cancelled -> {
+                        KeyFlow.note("sign-in key: cancelled")
+                        stopSignIn(null)
+                    }
                     is KeyOutcome.Trouble -> {
+                        KeyFlow.note("sign-in key: trouble")
                         newKey = outcome.sentence == AppKey.NO_COUNT || outcome.sentence == AppKey.DAMAGED
                         stopSignIn(outcome.sentence)
                     }

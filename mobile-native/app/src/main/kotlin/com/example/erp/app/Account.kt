@@ -293,7 +293,7 @@ class Account(
     @Synchronized
     fun forgetEarlier(user: String) {
         val kept = this.user ?: return
-        if (kept.equals(user, ignoreCase = true)) return
+        if (samePerson(kept, user)) return
         wipe()
         show(Door.Out())
     }
@@ -1133,6 +1133,13 @@ class Account(
     }
 
     companion object {
+        /**
+         * b121: the same user name: ASCII only, compared in lower case with the root locale (never the phone's language).
+         * A name with any other letter is taken as a different person (never wrongly the same).
+         */
+        internal fun samePerson(a: String, b: String): Boolean =
+            a.all { it.code < 128 } && b.all { it.code < 128 } && a.lowercase(java.util.Locale.ROOT) == b.lowercase(java.util.Locale.ROOT)
+
         /** G4 for the team's marks (b38), registered once; it uses the newest account. */
         internal val teamLastSync = com.example.erp.face.PhoneFaces.LastSync { context, _, sameSignIn, progress ->
             val account = teamAccount ?: return@LastSync

@@ -72,6 +72,12 @@ class VisibleCellsPlugin(unittest.TestCase):
         self.assertIn('${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/' + entry['path'] + ':' + TARGET + ':ro', volumes)
         self.assertEqual(runtime_mounts.source_of(entry), 'integrations/onlyoffice/plugins/visiblecells')
 
+    def test_empty_value_clears_contents_only(self):
+        # P272: Clear() would also drop formatting, comments, validation and conditional formatting
+        code = (PLUGIN / 'scripts/code.js').read_text(encoding='utf-8')
+        self.assertIn('.ClearContents()', code)
+        self.assertNotRegex(code, r'\.Clear\(\)')
+
     def test_register_entry(self):
         register = (ROOT / 'docs/upstream-customizations.md').read_text(encoding='utf-8')
         self.assertIn('Visible cells', register)

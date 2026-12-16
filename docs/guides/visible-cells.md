@@ -107,6 +107,9 @@ opening is already right, and Ctrl+Z straight after opening would bring the old 
 Hidden sheets are skipped; on the first or last sheet Alt+↑ or Alt+↓ does nothing. While a cell is being typed in,
 or one of the editor's own windows is open, Alt+↑ and Alt+↓ do what the editor normally does. A filter heading cell
 is a cell in the heading row of the sheet's filter, or of a formatted table that shows its filter buttons.
+After one of these keys, and after Alt+;, letting go of Alt no longer shows ONLYOFFICE's key tips (the letters over
+the toolbar); Alt pressed and released on its own still shows them (found with real key presses, 16 December 2026:
+until then the key tips showed after Alt+; and the next letter typed went to them).
 
 ## 4. The logic
 

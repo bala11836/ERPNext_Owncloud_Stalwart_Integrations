@@ -2483,7 +2483,9 @@ on the pinned image 26 November 2026).
     formatted tables with `asc_getCellInfo().asc_getFormatTableInfo()` (`asc_getTableRange`, `asc_getFirstRow`,
     `asc_getFilterButton`); one of the editor's own windows open is seen by `.asc-window.modal`. ONLYOFFICE's own
     Alt+↓ (filter, data-validation list, pick from list) and Alt+PageUp / Alt+PageDown (switch sheets) are replaced by
-    ours except on a filter heading cell. Checked on 10.0.0 build 169: Alt+PageDown switched to the next sheet before;
+    ours except on a filter heading cell. ONLYOFFICE shows its key tips when Alt is released with no other key seen
+    in between; after a key of ours (and after Alt+;) the plugin also swallows that release of Alt (keyup). Checked on
+    10.0.0 build 169: Alt+PageDown switched to the next sheet before;
     Ctrl+PageUp / Ctrl+PageDown do not reach the page in Chrome (the browser's own tab keys). **Silent** if it goes:
     the keys keep ONLYOFFICE's own behaviour;
   - **plugin updates and the editor's caches (found 16 December 2026):** the editor serves `sdkjs-plugins/` under

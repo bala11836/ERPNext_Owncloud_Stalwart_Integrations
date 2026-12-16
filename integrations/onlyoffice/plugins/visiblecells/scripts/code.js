@@ -400,6 +400,10 @@
             if (event.altKey && !event.ctrlKey && !event.metaKey && semicolon) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
+                // P275: the release of Alt that follows must not show ONLYOFFICE's key tips (scripts/sheetkeys.js)
+                if (window.VisibleCellsSheetKeys) {
+                    window.VisibleCellsSheetKeys.markAltHandled(editor);
+                }
                 selectVisible();
             } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
                        (event.code === 'KeyD' || event.key === 'd' || event.key === 'D') && hasSeveralAreas(editor)) {

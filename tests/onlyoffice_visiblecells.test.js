@@ -263,3 +263,32 @@ test('sheet keys: the message to the page', () => {
     assert.deepEqual(posted, [[{ source: 'cloud-editor-keys', type: 'file-tab', step: 1 }, '*']]);
     assert.equal(stopped, 2);
 });
+
+test('sheet keys: the release of Alt after a key of ours is kept from the editor (no key tips)', () => {
+    const listeners = { keydown: [], keyup: [] };
+    const editor = {
+        document: { querySelector: () => null, querySelectorAll: () => [] },
+        top: { postMessage: () => {} },
+        addEventListener: (type, fn) => { listeners[type].push(fn); },
+        removeEventListener: () => {},
+        Asc: { editor: {} }
+    };
+    sheets.attach(editor, () => false);
+    const fire = (type, ev) => {
+        const e = Object.assign({ stopped: false, target: { tagName: 'TEXTAREA', id: 'area_id' },
+            preventDefault() {}, stopImmediatePropagation() { this.stopped = true; } }, ev);
+        for (const fn of listeners[type]) { fn(e); if (e.stopped) break; }
+        return e.stopped;
+    };
+    // Alt, Alt+PageDown (ours), release Alt: the release is swallowed
+    fire('keydown', { key: 'Alt', altKey: true });
+    assert.equal(fire('keydown', alt('PageDown')), true);
+    assert.equal(fire('keyup', { key: 'Alt' }), true);
+    // Alt pressed and released alone: the editor sees the release (its own key tips)
+    fire('keydown', { key: 'Alt', altKey: true });
+    assert.equal(fire('keyup', { key: 'Alt' }), false);
+    // Alt; from code.js marks it too
+    fire('keydown', { key: 'Alt', altKey: true });
+    sheets.markAltHandled(editor);
+    assert.equal(fire('keyup', { key: 'Alt' }), true);
+});

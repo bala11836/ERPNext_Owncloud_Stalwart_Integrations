@@ -5,6 +5,7 @@
 - Alt+↑ / Alt+↓ go to the previous / next sheet; on a filter heading cell Alt+↓ still opens the column's filter.
   Alt+PageUp / Alt+PageDown no longer switch sheets: the editor posts a `file-tab` message to the top page instead,
   for file tabs (P275).
+- Letting go of Alt after Alt+; or one of these keys no longer shows ONLYOFFICE's key tips (P275).
 
 ## 1.1.0
 

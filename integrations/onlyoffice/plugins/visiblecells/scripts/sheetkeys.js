@@ -174,6 +174,22 @@
         }
     }
 
+    /*
+     * ONLYOFFICE shows its key tips (letters over the toolbar) when Alt is released with no other key seen in between.
+     * A key of ours is swallowed before ONLYOFFICE sees it, so the release of Alt that follows is swallowed too
+     * (found with real key presses, 16 December 2026: after Alt+Down, and after Alt+; since P253, the key tips showed
+     * and the next letter typed went to them).
+     */
+    var ALT_HANDLED = '__visibleCellsAltHandled';
+
+    function markAltHandled(editor) {
+        editor[ALT_HANDLED] = true;
+    }
+
+    function isAltRelease(event) {
+        return event.key === 'Alt' || event.keyCode === 18;
+    }
+
     function tellPage(editor, step) {
         try {
             editor.top.postMessage({ source: MESSAGE_SOURCE, type: 'file-tab', step: step }, '*');
@@ -200,6 +216,7 @@
             }
             event.preventDefault();
             event.stopImmediatePropagation();
+            markAltHandled(editor);
             try {
                 if (name === 'previousSheet' || name === 'nextSheet') {
                     showSheet(editor, name === 'nextSheet' ? 1 : -1);
@@ -212,9 +229,25 @@
                 }
             }
         };
+        var onAltDown = function (event) {
+            if (isAltRelease(event) && !event.repeat) {
+                editor[ALT_HANDLED] = false;
+            }
+        };
+        var onKeyUp = function (event) {
+            if (isAltRelease(event) && editor[ALT_HANDLED]) {
+                editor[ALT_HANDLED] = false;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        };
+        editor.addEventListener('keydown', onAltDown, true);
         editor.addEventListener('keydown', onKey, true);
+        editor.addEventListener('keyup', onKeyUp, true);
         return function () {
+            editor.removeEventListener('keydown', onAltDown, true);
             editor.removeEventListener('keydown', onKey, true);
+            editor.removeEventListener('keyup', onKeyUp, true);
         };
     }
 
@@ -224,6 +257,7 @@
         nextSheet: nextSheet,
         parseRange: parseRange,
         inHeading: inHeading,
-        attach: attach
+        attach: attach,
+        markAltHandled: markAltHandled
     };
 }));

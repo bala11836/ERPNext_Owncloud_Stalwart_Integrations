@@ -298,6 +298,33 @@ class OfflineCopiesScreensTest {
         assertTrue(writes.isEmpty())
     }
 
+    /**
+     * b120 (Opus review): a live read whose book equals the kept copy still turns the bar's number live; the book
+     * compares equal, so only the copy's time going away can say it. The bar's two states as AppFrame keeps them.
+     */
+    @Test
+    fun aLiveReadEqualToTheKeptCopyTurnsTheBarLive() {
+        val tasks = ServerTasks(reader, writer, Tracer())
+        var count: Int? = null
+        var asLastRead = false
+        show {
+            ServerTasksScreen(tasks, ME, { _, done -> done(true, null) }, AppSettings.DEFAULTS,
+                onCountLost = { last -> if (!last) { count = null; asLastRead = false } else if (count != null) asLastRead = true },
+            ) { count = it; asLastRead = false }
+        }
+        shown("Order safety helmets")
+        compose.waitUntil(WAIT_MS) { count == 1 }
+        offline()
+        shown(AS_OF_LINE)
+        compose.waitUntil(WAIT_MS) { asLastRead }
+        // Back online, and the server's answer is the very book that was kept.
+        connected = true
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { !asLastRead }
+        absent(AS_OF_LINE)
+        assertEquals(1, count)
+    }
+
     /** Review fix 2: a copy kept late on day 1 and shown on day 2 never moves the phone's day back: day 1's task is late. */
     @Test
     fun aCopyFromYesterdayNeverSetsTheDay() {

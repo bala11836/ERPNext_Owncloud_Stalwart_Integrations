@@ -1,0 +1,362 @@
+package com.example.erp.app
+
+import android.content.Context
+import com.example.erp.core.Asserted
+import com.example.erp.core.AttestationCheck
+import com.example.erp.core.CreateRequest
+import com.example.erp.core.Created
+import com.example.erp.core.GetRequest
+import com.example.erp.core.KeyScope
+import com.example.erp.core.Page
+import com.example.erp.core.SignInConfig
+import com.example.erp.core.Signup
+import com.example.erp.core.Tracer
+import com.example.erp.core.WebAuthn
+import java.math.BigInteger
+import java.net.CookieManager
+import java.net.URLDecoder
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+import java.util.UUID
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+/** Addresses are written from parts, so no host stands in the source as a link (repository rule). */
+private const val WEB = "https:" + "//"
+
+/**
+ * b122: the sign-in service refused a phone key with py_webauthn's "Could not verify attestation statement signature
+ * (Android Key)". These run the app's real enrolment (SignupDesk, KeyFlow, the real JSON of HttpTransport, AppKey's
+ * makeCredential) against a pretend authentik that redoes py_webauthn 3.0's registration checks in the same order,
+ * with a software key and a self-signed X.509 leaf standing in for the Keystore's. Two relying parties of the two real
+ * hosts' lengths (stand-in names), and the real try's order: a first invitation refused at its first step, then a new one.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AndroidKeyAttestationTest {
+    private val app: Context get() = RuntimeEnvironment.getApplication()
+    private val erpHost = "erp.example.com"
+
+    /** The same lengths as the two real sign-in hosts (17 and 20 characters). */
+    private val hosts = listOf("ptest.examplex.in", "test-sso.examplex.in")
+
+    @Before
+    fun clean() {
+        for (file in listOf(SignupStore.FILE, Account.FILE, AppKey.FILE)) app.getSharedPreferences(file, Context.MODE_PRIVATE).edit().clear().commit()
+        java.io.File(app.noBackupFilesDir, AppKey.COUNTERS).delete()
+        ShadowLog.clear()
+    }
+
+    @Test
+    fun bothRelyingPartiesKeysPassTheServersSignatureCheckEveryTime() {
+        for (rp in hosts) repeat(10) {
+            clean()
+            val run = Run(rp)
+            run.desk.testInvitation(run.invitation(), run.keys)
+            assertEquals("$rp: one key, accepted", listOf<String?>(null), run.server.results)
+            assertTrue(run.desk.hasKey)
+        }
+    }
+
+    @Test
+    fun aFirstInvitationRefusedAtItsFirstStepThenANewOneVerifies() {
+        for (rp in hosts) {
+            clean()
+            val run = Run(rp)
+            val first = run.invitation()
+            run.server.refused += first.token
+            run.desk.testInvitation(first, run.keys)
+            assertFalse(run.desk.enrolling)
+            assertEquals("nothing made at a refused first step", 0, run.chip.keys.size)
+            run.desk.testInvitation(run.invitation(), run.keys)
+            assertEquals("$rp: the second invitation's key is accepted", listOf<String?>(null), run.server.results)
+            assertTrue(run.desk.hasKey)
+        }
+    }
+
+    /** The service answers the key stage again with an error: the test build's one line; the next key passes. */
+    @Test
+    fun aKeyAnsweredWithAnErrorLogsTheCheckAndTheNextKeyVerifies() {
+        val run = Run(hosts[1])
+        run.server.refuseNext = 1
+        val given = run.invitation()
+        run.desk.testInvitation(given, run.keys)
+        val line = ShadowLog.getLogsForTag("KeyFlow").map { it.msg }.single { it.startsWith("key check:") }
+        assertTrue(line, Regex("key check: authData=\\d+ clientData=\\d+ attestation=\\d+ verifies=true sameKey=true strictDer=true").matches(line))
+        run.desk.makeAgain(run.keys)
+        assertEquals(listOf<String?>(null, null), run.server.results)
+        assertTrue(run.desk.hasKey)
+        // Fixed words, lengths and true/false only: no token, challenge or key in any line.
+        val logs = ShadowLog.getLogs().joinToString("\n") { it.msg.orEmpty() }
+        assertFalse(given.token in logs || run.server.issued.any { WebAuthn.b64url(it) in logs })
+    }
+
+    /** The reported refusal, reproduced: a signature by another key than x5c[0]'s. The line says exactly that. */
+    @Test
+    fun aSignatureNotByTheAttestedKeyIsTheServersRefusalAndTheLineSaysSo() {
+        val run = Run(hosts[1])
+        run.chip.signWith = pair()
+        run.desk.testInvitation(run.invitation(), run.keys)
+        assertEquals(listOf<String?>(SIGNATURE_REFUSED), run.server.results)
+        val line = ShadowLog.getLogsForTag("KeyFlow").map { it.msg }.single { it.startsWith("key check:") }
+        assertTrue(line, line.endsWith("verifies=false sameKey=true strictDer=true"))
+    }
+
+    /** OpenSSL (the server) refuses a non-canonical DER signature that some verifiers take; the check sees it. */
+    @Test
+    fun theCheckSeesANonCanonicalSignature() {
+        val chip = CertChip()
+        val rp = hosts[0]
+        val scope = KeyScope.of(rp)!!
+        val key = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope })
+        var made: KeyOutcome<Created>? = null
+        val challenge = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        key.makeCredential(CreateRequest.own(scope, rp, WEB + rp, challenge, ByteArray(64) { 0x61 }, listOf(-7L), emptyList())!!, touch) { made = it }
+        val good = (made as KeyOutcome.Done).value
+        assertTrue(AttestationCheck.of(good).run { verifies && sameKey && strictDer })
+        assertTrue(canonicalDer(good.signature))
+        val padded = Created(good.credentialId, good.clientDataJson, good.authenticatorData, padR(good.signature), good.chain)
+        assertFalse(AttestationCheck.of(padded).strictDer)
+        assertFalse("the server's own reading refuses it too", canonicalDer(padded.signature))
+        val otherLeaf = Created(good.credentialId, good.clientDataJson, good.authenticatorData, good.signature, listOf(selfSigned(pair())))
+        assertFalse(AttestationCheck.of(otherLeaf).run { verifies || sameKey })
+    }
+
+    // ---- the run: the app's real enrolment against the pretend service ----
+
+    private val touch: AskFingerprint = { _, signature, done, onMatch -> done(onMatch(signature)) }
+
+    private inner class Run(rp: String) {
+        val chip = CertChip()
+        val scope = KeyScope.of(rp)!!
+        val server = Authentik(rp)
+        private val appKey = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope })
+        val keys = object : KeyAsk {
+            override fun confirm(what: String, done: (Boolean, String?) -> Unit) = done(true, null)
+            override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) = appKey.makeCredential(request, touch, done = done)
+            override fun sign(request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) = appKey.getAssertion(request, touch, route = AppKey.Route.OWN, done = done)
+            override fun confirmed(credentialId: ByteArray) = appKey.confirmed(credentialId)
+            override fun discard(credentialId: ByteArray) = appKey.discard(credentialId)
+            override fun giveUp(credentialId: ByteArray) = appKey.giveUp(credentialId)
+        }
+        private val erp = WEB + erpHost
+        private val sso = WEB + rp
+        private val account = Account(app, SignInConfig(erp, "client-1", erpHost, "/signed-in"), "0.1.0", PhoneLock(app), Tracer())
+        val desk = SignupDesk(app, account, Wire(erp, sso, server::answer), scope, erp to sso, erpHost, main = { it() }, worker = { it() }, invitations = true)
+
+        fun invitation() = Signup.invitation("$erp${Signup.INVITE_PATH}#itoken=${UUID.randomUUID()}&flow=${Signup.FLOW}", erpHost)!!
+    }
+
+    /** The real transport's JSON (`JSONObject(json).toString()`, read back with `settingsMap`), without a network. */
+    private class Wire(erp: String, sso: String, private val server: (String, String?) -> String?) : HttpTransport(erp, "0.1.0", sso) {
+        override fun hop(jar: CookieManager, address: String, json: Map<String, Any?>?, enrol: Boolean): Page? {
+            val text = server(address, json?.let { JSONObject(it).toString() }) ?: return null
+            return Page(200, null, settingsMap(JSONObject(text)))
+        }
+    }
+
+    /**
+     * authentik 2026.8's enrolment flow as the app meets it, with py_webauthn 3.0's `verify_registration_response` order:
+     * client data (type, challenge, origin), the attestation object, rpIdHash, flags, then `verify_android_key`'s
+     * signature over authData || SHA-256(clientDataJSON) with x5c[0]'s key and the leaf-key match. [results]: per key
+     * sent, null when accepted, else py_webauthn's words.
+     */
+    private inner class Authentik(private val rp: String) {
+        val refused = mutableSetOf<String>()
+        val results = mutableListOf<String?>()
+        val issued = mutableListOf<ByteArray>()
+        var refuseNext = -1
+        private val challenges = mutableMapOf<String, ByteArray>()
+        private val taken = mutableSetOf<String>()
+
+        /** user.id: authentik's `uid`, a SHA-256 hex digest, as UTF-8 (64 bytes). */
+        private val userId = WebAuthn.sha256("user".toByteArray()).joinToString("") { "%02x".format(it) }.toByteArray()
+        private val prompt = """{"component": "ak-stage-prompt", "fields": [{"field_key": "app_key_attestation_object"}, {"field_key": "app_key_client_data"}]}"""
+
+        fun answer(address: String, body: String?): String? {
+            val executor = "$WEB$rp/api/v3/flows/executor/${Signup.FLOW}/?query="
+            if (!address.startsWith(executor)) return null // the ERP's sign-in after the enrolment: not part of this check
+            val token = URLDecoder.decode(address.removePrefix(executor), "UTF-8").removePrefix("itoken=")
+            if (token in refused) return """{"component": "ak-stage-access-denied", "error_message": "Invalid invite/invite not found"}"""
+            if (body == null) return if (token in taken) prompt else registration(token)
+            val json = JSONObject(body)
+            return when (json.getString("component")) {
+                "ak-stage-authenticator-webauthn" -> {
+                    val response = json.getJSONObject("response").getJSONObject("response")
+                    val why = verify(response.getString("clientDataJSON"), response.getString("attestationObject"), challenges.getValue(token))
+                    results += why
+                    val refuse = refuseNext-- == 1
+                    if (why != null || refuse) {
+                        JSONObject(JSONObject(registration(token)).toMap() + ("response_errors" to mapOf("response" to listOf(mapOf("string" to (why ?: "refused"), "code" to "invalid"))))).toString()
+                    } else {
+                        taken += token
+                        prompt
+                    }
+                }
+                "ak-stage-prompt" -> """{"component": "xak-flow-redirect", "to": "/if/user/"}"""
+                else -> null
+            }
+        }
+
+        private fun registration(token: String): String {
+            val challenge = ByteArray(32).also { SecureRandom().nextBytes(it) }
+            challenges[token] = challenge
+            issued += challenge
+            return JSONObject(
+                mapOf(
+                    "component" to "ak-stage-authenticator-webauthn",
+                    "registration" to mapOf(
+                        "rp" to mapOf("id" to rp, "name" to "authentik"),
+                        "user" to mapOf("id" to WebAuthn.b64url(userId), "name" to "name@example.com", "displayName" to "Name"),
+                        "challenge" to WebAuthn.b64url(challenge),
+                        // py_webauthn's default order: EdDSA first.
+                        "pubKeyCredParams" to listOf(-8, -7, -36, -37, -38, -39, -257, -258, -259).map { mapOf("type" to "public-key", "alg" to it) },
+                        "timeout" to 60000, "excludeCredentials" to emptyList<Any>(),
+                        "authenticatorSelection" to mapOf("residentKey" to "required", "requireResidentKey" to true, "userVerification" to "required"),
+                        "attestation" to "direct",
+                    ),
+                ),
+            ).toString()
+        }
+
+        private fun verify(clientDataText: String, attestationText: String, challenge: ByteArray): String? {
+            val clientData = Base64.getUrlDecoder().decode(clientDataText)
+            val parsed = JSONObject(String(clientData, Charsets.UTF_8))
+            if (parsed.getString("type") != "webauthn.create") return "type"
+            if (!Base64.getUrlDecoder().decode(parsed.getString("challenge")).contentEquals(challenge)) return "challenge"
+            if (parsed.getString("origin") != WEB + rp) return "origin"
+            val attestation = CborIn(Base64.getUrlDecoder().decode(attestationText)).read() as Map<*, *>
+            val authData = attestation["authData"] as ByteArray
+            if (!authData.copyOfRange(0, 32).contentEquals(WebAuthn.sha256(rp.toByteArray()))) return "rpIdHash"
+            val flags = authData[32].toInt()
+            if (flags and 0x01 == 0 || flags and 0x04 == 0 || flags and 0x40 == 0) return "flags"
+            if (attestation["fmt"] != "android-key") return "fmt"
+            val statement = attestation["attStmt"] as Map<*, *>
+            if (statement["alg"] != -7L) return "alg"
+            val sig = statement["sig"] as ByteArray
+            val leaf = CertificateFactory.getInstance("X.509").generateCertificate(((statement["x5c"] as List<*>).first() as ByteArray).inputStream()).publicKey as ECPublicKey
+            val signed = authData + WebAuthn.sha256(clientData)
+            val verifies = canonicalDer(sig) && Signature.getInstance("SHA256withECDSA").run {
+                initVerify(leaf)
+                update(signed)
+                verify(sig)
+            }
+            if (!verifies) return SIGNATURE_REFUSED
+            val idLength = ((authData[53].toInt() and 0xFF) shl 8) or (authData[54].toInt() and 0xFF)
+            val cose = CborIn(authData, 55 + idLength).read() as Map<*, *>
+            if (BigInteger(1, cose[-2L] as ByteArray) != leaf.w.affineX || BigInteger(1, cose[-3L] as ByteArray) != leaf.w.affineY) {
+                return "Certificate public key did not match credential public key (Android Key)"
+            }
+            return null
+        }
+    }
+
+    private fun JSONObject.toMap(): Map<String, Any?> = settingsMap(this)
+
+    companion object {
+        const val SIGNATURE_REFUSED = "Could not verify attestation statement signature (Android Key)"
+
+        fun pair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+        /** OpenSSL's reading of an ECDSA signature: two positive INTEGERs whose canonical re-encoding is the same bytes. */
+        fun canonicalDer(sig: ByteArray): Boolean = runCatching {
+            require(sig[0] == 0x30.toByte())
+            var at = 2
+            val values = List(2) {
+                require(sig[at] == 0x02.toByte())
+                val length = sig[at + 1].toInt()
+                BigInteger(sig.copyOfRange(at + 2, at + 2 + length)).also { at += 2 + length }
+            }
+            val body = values.flatMap { v -> v.toByteArray().let { listOf(0x02.toByte(), it.size.toByte()) + it.toList() } }
+            values.all { it.signum() > 0 } && (listOf(0x30.toByte(), body.size.toByte()) + body).toByteArray().contentEquals(sig)
+        }.getOrDefault(false)
+
+        /** The same signature with a needless 0x00 before r (r was minimal, so now it is not): non-canonical, same value. */
+        fun padR(sig: ByteArray): ByteArray {
+            val end = 4 + sig[3]
+            val wider = byteArrayOf(0) + sig.copyOfRange(4, end)
+            val body = byteArrayOf(0x02, wider.size.toByte()) + wider + sig.copyOfRange(end, sig.size)
+            return byteArrayOf(0x30, body.size.toByte()) + body
+        }
+
+        private fun der(tag: Int, vararg parts: ByteArray): ByteArray {
+            val body = parts.fold(ByteArray(0)) { all, part -> all + part }
+            val length = when {
+                body.size < 0x80 -> byteArrayOf(body.size.toByte())
+                body.size < 0x100 -> byteArrayOf(0x81.toByte(), body.size.toByte())
+                else -> byteArrayOf(0x82.toByte(), (body.size shr 8).toByte(), body.size.toByte())
+            }
+            return byteArrayOf(tag.toByte()) + length + body
+        }
+
+        private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+        /** A self-signed X.509 v3 leaf for [pair] (ecdsa-with-SHA256): the stand-in for the Keystore's attestation leaf. */
+        fun selfSigned(pair: KeyPair): ByteArray {
+            val algorithm = der(0x30, der(0x06, bytes(0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02)))
+            val name = der(0x30, der(0x31, der(0x30, der(0x06, bytes(0x55, 0x04, 0x03)), der(0x0C, "Android Keystore Key".toByteArray()))))
+            val validity = der(0x30, der(0x17, "260101000000Z".toByteArray()), der(0x17, "360101000000Z".toByteArray()))
+            val tbs = der(0x30, der(0xA0, der(0x02, bytes(2))), der(0x02, bytes(1)), algorithm, name, validity, name, pair.public.encoded)
+            val sig = Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private); update(tbs) }.sign()
+            return der(0x30, tbs, algorithm, der(0x03, bytes(0) + sig))
+        }
+    }
+
+    /** The Keystore's stand-in: a software key, its self-signed leaf first in the chain. [signWith]: a chip signing with another key. */
+    private class CertChip : KeyChip {
+        val keys = mutableMapOf<String, KeyPair>()
+        var signWith: KeyPair? = null
+
+        override fun make(alias: String, challenge: ByteArray): Pair<ECPublicKey, List<ByteArray>> {
+            val made = pair()
+            keys[alias] = made
+            return made.public as ECPublicKey to listOf(selfSigned(made), selfSigned(pair()))
+        }
+
+        override fun signer(alias: String): Signature? = keys[alias]?.let { Signature.getInstance("SHA256withECDSA").apply { initSign((signWith ?: it).private) } }
+
+        override fun delete(alias: String) {
+            keys.remove(alias)
+        }
+
+        override fun aliases(): List<String> = keys.keys.toList()
+    }
+
+    /** A CBOR reader for the server's side (definite lengths only, as the app writes). */
+    private class CborIn(private val bytes: ByteArray, private var at: Int = 0) {
+        fun read(): Any {
+            val head = bytes[at++].toInt() and 0xFF
+            val info = head and 31
+            val n = when {
+                info < 24 -> info.toLong()
+                info in 24..27 -> (0 until (1 shl (info - 24))).fold(0L) { v, _ -> (v shl 8) or (bytes[at++].toLong() and 0xFF) }
+                else -> error("not definite")
+            }
+            return when (head shr 5) {
+                0 -> n
+                1 -> -1 - n
+                2 -> bytes.copyOfRange(at, at + n.toInt()).also { at += n.toInt() }
+                3 -> String(bytes, at, n.toInt(), Charsets.UTF_8).also { at += n.toInt() }
+                4 -> List(n.toInt()) { read() }
+                5 -> (0 until n).associate { read() to read() }
+                else -> error("not WebAuthn CBOR")
+            }
+        }
+    }
+}

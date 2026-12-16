@@ -694,11 +694,16 @@ class MobileNativeTests(unittest.TestCase):
         notes = re.findall(r'(?<!fun )\bnote\((.*?)\)(?: else |\n| ?\})', flow + desk)
         self.assertEqual(len(notes), len(re.findall(r'(?<!fun )\bnote\(', flow + desk)), notes)  # none missed by the pattern
         for arg in notes:
-            if arg == 'sentLine(what, page)':
+            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()'):
                 continue
             self.assertRegex(arg, r'^"[^"]*(?:"none"[^"]*)?"$', arg)
             for used in re.findall(r'\$\{[^}]*\}|\$[A-Za-z]+', arg):
                 self.assertIn(used, allowed, arg)
+        # b122: the key check's line (test builds only): three lengths and three true/false facts, nothing else.
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
+        self.assertIn('    fun line(): String = "key check: authData=$authDataBytes clientData=$clientDataBytes attestation=$attestationBytes '
+                      'verifies=$verifies sameKey=$sameKey strictDer=$strictDer"\n', core)
+        self.assertIn('        if (keyChecks && enrolment) note(AttestationCheck.of(key).line())\n', flow)
         self.assertNotIn('Step.Stop(AuthFlow.UNKNOWN_STEP)', flow.replace('        return Step.Stop(AuthFlow.UNKNOWN_STEP)\n', '', 1))
         for name in ('KeyFlow.kt', 'SignUp.kt'):
             self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8').replace(one, '').replace(two, ''), r'\bLog\.|println|HttpURLConnection', name)

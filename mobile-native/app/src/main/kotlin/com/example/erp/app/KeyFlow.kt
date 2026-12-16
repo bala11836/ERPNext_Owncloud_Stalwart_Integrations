@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import com.example.erp.core.Asserted
+import com.example.erp.core.AttestationCheck
 import com.example.erp.core.AuthFlow
 import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
@@ -36,6 +37,8 @@ class KeyFlow(
     private val returnAddress: String,
     /** The session's cookies: the one place where they are kept (in memory only, the MD deciding; see [newJar]). */
     private val jar: CookieManager = newJar(),
+    /** b122: test builds only ([TestParts.keyChecks]; never in a release): the key check's one line when the key is refused. */
+    private val keyChecks: Boolean = TestParts.keyChecks,
 ) {
     /** What the caller does next. */
     sealed interface Step {
@@ -164,10 +167,26 @@ class KeyFlow(
                     else -> walk(executor!!, Page(302, stage.to, null))
                 }
             }
-            is Stage.Denied -> Step.Stop(if (stage.refusal == FlowRefusal.OTHER) "${stage.refusal.sentence} ${stage.text}".trim() else stage.refusal.sentence, stage.refusal)
-            is Stage.Rejected -> Step.Stop("The login service did not accept this: ${stage.text}", again = true)
+            is Stage.Denied -> {
+                keyCheck()
+                Step.Stop(if (stage.refusal == FlowRefusal.OTHER) "${stage.refusal.sentence} ${stage.text}".trim() else stage.refusal.sentence, stage.refusal)
+            }
+            is Stage.Rejected -> {
+                keyCheck()
+                Step.Stop("The login service did not accept this: ${stage.text}", again = true)
+            }
             is Stage.Unreadable -> unknown("unreadable", stage.why)
         }
+    }
+
+    /**
+     * b122, test builds only: the service refused or answered again with an error after this enrolment's key was made: the
+     * one line of core [AttestationCheck] (lengths and true/false, never a value), so a refused key shows on the next try
+     * whether the phone's own signature holds against x5c[0] and whether x5c[0] is the key in authData.
+     */
+    private fun keyCheck() {
+        val key = made ?: return
+        if (keyChecks && enrolment) note(AttestationCheck.of(key).line())
     }
 
     /** FL12 to FL16: from [address] (or from [first], an answer already in hand at that address) until the return or a flow. */

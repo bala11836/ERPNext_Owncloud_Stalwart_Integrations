@@ -323,6 +323,66 @@ class Created(
     val attestationObject: ByteArray = WebAuthn.attestationObject(authenticatorData, signature, chain)
 }
 
+/**
+ * b122: the server's `android-key` signature check (py_webauthn `verify_android_key`, whose ECDSA check is OpenSSL's,
+ * strict DER), redone on the phone over the very bytes sent, so a refused key says which part did not hold. Facts only:
+ * three true/false answers and three lengths, never a value. [verifies]: [Created.signature] verifies over authData ||
+ * SHA-256(clientDataJSON) with x5c[0]'s public key and ES256. [sameKey]: x5c[0]'s public key is the COSE key in
+ * authData. [strictDer]: the signature is canonical DER (minimal, non-negative integers, nothing after).
+ */
+class AttestationCheck private constructor(
+    val verifies: Boolean, val sameKey: Boolean, val strictDer: Boolean, val authDataBytes: Int, val clientDataBytes: Int, val attestationBytes: Int,
+) {
+    /** The one log line: fixed words, lengths and true/false only. */
+    fun line(): String = "key check: authData=$authDataBytes clientData=$clientDataBytes attestation=$attestationBytes verifies=$verifies sameKey=$sameKey strictDer=$strictDer"
+
+    companion object {
+        fun of(created: Created): AttestationCheck {
+            val clientData = created.clientDataJson
+            val leaf = try {
+                java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(created.chain.first().inputStream()).publicKey
+            } catch (e: Exception) { // an unreadable leaf is a fact too (false, false), never a crash of the enrolment
+                null
+            }
+            val verifies = leaf != null && clientData != null && try {
+                java.security.Signature.getInstance("SHA256withECDSA").run {
+                    initVerify(leaf)
+                    update(WebAuthn.signedBytes(created.authenticatorData, WebAuthn.sha256(clientData)))
+                    verify(created.signature)
+                }
+            } catch (e: Exception) {
+                false
+            }
+            val sameKey = (leaf as? ECPublicKey)?.let { key -> runCatching { WebAuthn.coseKey(key) }.getOrNull() }
+                ?.contentEquals(coseKeyIn(created.authenticatorData)) == true
+            return AttestationCheck(verifies, sameKey, strictDer(created.signature), created.authenticatorData.size, clientData?.size ?: 0, created.attestationObject.size)
+        }
+
+        /** The COSE key of registration authData (PK8): after rpIdHash, flags, counter, AAGUID, the ID length and the ID. */
+        private fun coseKeyIn(authData: ByteArray): ByteArray? {
+            if (authData.size < 55) return null
+            val start = 55 + (((authData[53].toInt() and 0xFF) shl 8) or (authData[54].toInt() and 0xFF))
+            return if (start < authData.size) authData.copyOfRange(start, authData.size) else null
+        }
+
+        /** An ECDSA signature as OpenSSL takes it: SEQUENCE { INTEGER r, INTEGER s }, short lengths, minimal, positive. */
+        internal fun strictDer(sig: ByteArray): Boolean {
+            if (sig.size < 8 || sig[0] != 0x30.toByte() || (sig[1].toInt() and 0xFF) != sig.size - 2) return false
+            var at = 2
+            repeat(2) {
+                if (at + 2 > sig.size || sig[at] != 0x02.toByte()) return false
+                val len = sig[at + 1].toInt() and 0xFF
+                val first = at + 2
+                if (len !in 1..33 || first + len > sig.size) return false
+                if (sig[first] < 0) return false // negative
+                if (len > 1 && sig[first] == 0.toByte() && sig[first + 1] >= 0) return false // a needless leading zero
+                at = first + len
+            }
+            return at == sig.size
+        }
+    }
+}
+
 /** One sign-in, as the server receives it. [clientDataJson] is null when a verified caller wrote the client data. */
 class Asserted(
     val credentialId: ByteArray,

@@ -209,8 +209,10 @@ Screen readers also hear two labels that are not shown: "Open files" (the ▦ ta
 
 **Workflow:**
 1. The person opens a file in Drive as before. It opens in Drive's page; no tab row.
-2. From inside that file (the editor's Open dialog, P275, or any other way Drive opens a file) they open a second
-   file. It opens in a page of its own; the first stays open, with its editor alive. The tab row appears under the
+2. From inside that file (the editor's Open dialog and its "Files changed recently", P275, or any other way Drive
+   opens a file, also where Drive would open it in a new browser window) they open a second file. It opens in a page
+   of its own (a file asked for by Drive's link `/f/<id>` gets its tab once Drive has opened it and its name is
+   known); the first stays open, with its editor alive. The tab row appears under the
    Desk bar: ▦, then the files in the order they were opened, the shown one marked.
 3. A click on a file's tab, or Alt+PageUp / Alt+PageDown (previous / next, round the end), shows that file. The keys
    work with the focus on the Desk itself, in Drive, and in the editor (in spreadsheets sent by the editor add-on of
@@ -256,6 +258,7 @@ the person sees at the limit.
 | --- | --- | --- |
 | Drive → Desk | `{source:'cloud-session', type:'file', open, path, at, saving}` | what the page shows (a file in an editor, or the place `at`) and whether its changes are saving |
 | Drive → Desk | `{source:'cloud-session', type:'open-file', path}` | a file is about to open in this page |
+| Drive → Desk | `{source:'cloud-session', type:'open-file', path, link:true}` | a file (an editor address or Drive's link `/f/<id>`) asked for in a new window: it gets a tab, never opens in the asking page |
 | Desk → Drive | `{source:'cloud-desk', type:'open-here' \| 'open-elsewhere', path}` | the answer: open it here, or not (shown elsewhere) |
 | Desk → Drive | `{source:'cloud-desk', type:'file-tabs'}` | the Desk keeps file tabs (sent when Drive says it is ready); until then Drive holds nothing back |
 | Desk → Drive | `{source:'cloud-desk', type:'leave-file'}` / `'save-now'` | go back from a file already open elsewhere / save the text editor before closing |

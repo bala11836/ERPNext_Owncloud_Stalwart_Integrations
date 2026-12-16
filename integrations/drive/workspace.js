@@ -275,5 +275,13 @@ addEventListener('message',e=>{const d=e.data;
  if(e.origin===OFFICE&&d?.source==='cloud-editor-ui'&&fromEditor(e.source)){
   if(d.type==='saving'){saving=d.value===true;savingAt=location.pathname;report();}}});
 document.addEventListener('keydown',e=>{if(!on||!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;e.preventDefault();e.stopPropagation();say('file-tab',{step:e.key==='PageUp'?-1:1});},true);
+/* A file of this Drive asked for in a new window (Drive's Open dialog, P275's "Files changed recently", a link) opens as
+   a file tab instead, once the Desk keeps file tabs; the dialog inside this page (another Drive page in a frame) hands
+   it over through window.__ufOpenFile. Anything else, or without the Desk, opens as before. */
+window.__ufOpenFile=p=>{if(!on||typeof p!=='string')return false;say('open-file',{path:p,link:true});return true;};
+{const open0=window.open;window.open=function(url){try{const u=new URL(String(url),location.href),p=u.pathname+u.search;
+ if(u.origin===location.origin&&(EDIT.test(u.pathname)||/^\/f\/[^/?#]+$/.test(u.pathname))){if(window.__ufOpenFile(p))return null;
+  let up=null;try{up=window.parent!==window?window.parent.__ufOpenFile:null;}catch(_){}if(typeof up==='function'&&up(p))return null;}}catch(_){}
+ return open0.apply(window,arguments);};}
 let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
 })();

@@ -217,44 +217,54 @@ if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',locat
    "open-elsewhere"). The Drive page for browsing is made again only when it is needed. */
 /* P277-MODEL-BEGIN */
 function fileTabsModel(){
-const EDIT=/^\/(vault\/)?(external(-[a-z0-9-]+)?|text-editor)\/./;
+const EDIT=/^\/(vault\/)?(external(-[a-z0-9-]+)?|text-editor)\/./,LINK=/^\/f\/([^/?#]{1,400})$/;
 const fileOf=path=>{if(typeof path!=='string'||path.length>4000)return null;let u;try{u=new URL(path,'https://drive.invalid');}catch(_){return null;}if(u.origin!=='https://drive.invalid'||!EDIT.test(u.pathname))return null;
  const id=u.searchParams.get('fileId');let name=u.pathname.split('/').filter(Boolean).pop()||'';try{name=decodeURIComponent(name);}catch(_){}
  return{key:id?'id:'+id:'path:'+u.pathname,name:name.slice(0,200),path:u.pathname+u.search};};
+/* Drive's own link to a file (/f/<file id>), as its Open dialog and P275's recent files open it: which file it is shows
+   only once Drive has opened it, so its tab appears then. */
+const linkOf=path=>{if(typeof path!=='string')return null;let u;try{u=new URL(path,'https://drive.invalid');}catch(_){return null;}const m=u.origin==='https://drive.invalid'&&u.pathname.match(LINK);return m?{key:'link:'+m[1],name:'',path:u.pathname}:null;};
 const files=[];let view='browser',seq=0;
+const listed=f=>!(f.link&&!f.opened),shown=()=>files.filter(listed);
 const byRef=ref=>ref?files.find(f=>f.ref===ref):undefined,byKey=key=>files.find(f=>f.key===key);
-const add=(k,ref,opened)=>{const f={key:k.key,name:k.name,path:k.path,ref,saving:false,closing:false,opened,id:++seq};files.push(f);view=f.key;return f;};
+const add=(k,ref,opened,link)=>{const f={key:k.key,name:k.name,path:k.path,ref,saving:false,closing:false,opened,link:!!link,id:++seq};files.push(f);view=f.key;return f;};
 /* A file leaves the list; the tab to its right (or else its left) is shown in its place, unless told otherwise. */
-const drop=(f,then)=>{const i=files.indexOf(f);if(i<0)return;files.splice(i,1);if(view===f.key){const n=files[Math.min(i,files.length-1)];view=then||(n?n.key:'browser');}if(!files.length)view='browser';else if(view==='all'&&files.length<2)view=files[0].key;};
-return{fileOf,
+const drop=(f,then)=>{const i=files.indexOf(f);if(i<0)return;files.splice(i,1);if(view===f.key){const n=files[Math.min(i,files.length-1)];view=then||(n?n.key:'browser');}if(!files.length)view='browser';else if(view==='all'&&shown().length<2)view=(shown()[0]||files[0]).key;};
+return{fileOf,linkOf,
  get view(){return view;},
- list:()=>files.slice(),
+ list:shown,
+ all:()=>files.slice(),
  frames:()=>files.map(f=>f.ref).filter(Boolean),
  closing:()=>files.some(f=>f.closing),
  holds:()=>view!=='browser'&&files.length>0,
- /* Drive asks before it opens a file (isBrowser: the asking page is Drive's page for browsing). */
- ask(ref,isBrowser,path){const k=fileOf(path);if(!k)return[{do:'here',ref,path}];const mine=byRef(ref);
-  if(mine&&mine.key===k.key)return[{do:'here',ref,path}];
-  const known=byKey(k.key);if(known){view=known.key;return[{do:'elsewhere',ref,path},{do:'show',focus:true}];}
-  if(isBrowser&&!mine)return[{do:'here',ref,path}];
-  return[{do:'elsewhere',ref,path},{do:'create',file:add(k,null,false)},{do:'show'}];},
+ /* Drive asks before it opens a file (isBrowser: the asking page is Drive's page for browsing; link: the file was
+    asked for in a new window, so it never opens in the asking page). */
+ ask(ref,isBrowser,path,link){const k=fileOf(path);
+  if(!k){const l=link&&linkOf(path);if(!l)return link?[]:[{do:'here',ref,path}];return[{do:'create',file:add(l,null,false,true)},{do:'show'}];}
+  const mine=byRef(ref);
+  if(!link&&mine&&mine.key===k.key)return[{do:'here',ref,path}];
+  const known=byKey(k.key);if(known){view=known.key;return[...(link?[]:[{do:'elsewhere',ref,path}]),{do:'show',focus:true}];}
+  if(!link&&isBrowser&&!mine)return[{do:'here',ref,path}];
+  return[...(link?[]:[{do:'elsewhere',ref,path}]),{do:'create',file:add(k,null,false)},{do:'show'}];},
  /* A link or search result opened from the Desk: a file gets its tab; any other place is shown in the browsing page. */
  open(path){const k=fileOf(path);if(!k){if(files.length)view='browser';return null;}const known=byKey(k.key);if(known){view=known.key;return[{do:'show'}];}
   return[{do:'create',file:add(k,null,false)},{do:'show'}];},
  /* Drive says what a page shows: a file (open), with changes still saving or not, or another place (at). */
  report(ref,isBrowser,hasBrowser,d){const f=byRef(ref),k=d.open?fileOf(d.path):null;
-  if(k){if(f){if(f.key!==k.key){const other=byKey(k.key);if(other){drop(f,other.key);return[{do:'remove',ref},{do:'show'}];}if(view===f.key)view=k.key;Object.assign(f,{key:k.key,name:k.name,path:k.path});}
+  if(k){if(f){if(f.key!==k.key){const other=byKey(k.key);if(other){drop(f,other.key);view=other.key;return[{do:'remove',ref},{do:'show'}];}if(view===f.key)view=k.key;Object.assign(f,{key:k.key,name:k.name,path:k.path});}
     f.opened=true;f.saving=!!d.saving;if(f.closing&&!f.saving){drop(f);return[{do:'remove',ref},{do:'show'}];}return[{do:'show'}];}
    if(!isBrowser)return[];
    const known=byKey(k.key);if(known){view=known.key;return[{do:'leave',ref},{do:'show'}];}
    add(k,ref,true).saving=!!d.saving;return[{do:'promote',ref},{do:'show'}];}
-  /* The file was closed (or left) inside its own page: that page's place is shown, as before P277. */
-  if(f&&f.opened){if(!hasBrowser){drop(f,'browser');return[{do:'demote',ref},{do:'show'}];}
-   const shown=view===f.key;drop(f,'browser');return[{do:'remove',ref},...(shown&&d.at?[{do:'browse',path:d.at}]:[]),{do:'show'}];}
+  /* The file was closed (or left) inside its own page: that page's place is shown, as before P277. A link that did
+     not open a file (gone, no access) shows the place Drive went to instead. */
+  const leftLink=f&&!f.opened&&f.link&&d.at&&!linkOf(d.at);
+  if(f&&(f.opened||leftLink)){if(!hasBrowser){drop(f,'browser');return[{do:'demote',ref},{do:'show'}];}
+   const was=view===f.key;drop(f,'browser');return[{do:'remove',ref},...(was&&d.at?[{do:'browse',path:d.at}]:[]),{do:'show'}];}
   return[];},
  close(key){const f=byKey(key);if(!f)return[];if(f.saving){f.closing=true;return[{do:'save',ref:f.ref},{do:'show'}];}drop(f);return[{do:'remove',ref:f.ref},{do:'show'}];},
- select(key){if(key==='all'?files.length>1:byKey(key)){view=key;return[{do:'show',focus:true}];}return[];},
- step(dir){if(files.length<2)return[];const i=files.findIndex(f=>f.key===view);const n=i<0?(dir>0?0:files.length-1):(i+dir+files.length)%files.length;view=files[n].key;return[{do:'show',focus:true}];}};}
+ select(key){if(key==='all'?shown().length>1:byKey(key)){view=key;return[{do:'show',focus:true}];}return[];},
+ step(dir){const list=shown();if(list.length<2)return[];const i=list.findIndex(f=>f.key===view);const n=i<0?(dir>0?0:list.length-1):(i+dir+list.length)%list.length;view=list[n].key;return[{do:'show',focus:true}];}};}
 /* P277-MODEL-END */
 var fileTabs=null;
 function openFileFrames(){return fileTabs?fileTabs.frames():[];}
@@ -266,7 +276,7 @@ let front=body.classList.contains('ph-active')?(strip.querySelector('[data-app-i
 const browser=()=>frames.get('drive')||null;
 const make=f=>{const frame=document.createElement('iframe');frame.className='ph-frame';frame.title=app.name;frame.name='place-holder-drive-file-'+f.id;frame.hidden=true;frame.src=inside(app,f.path)||app.url;frame.setAttribute('allow','fullscreen; clipboard-read; clipboard-write');frame.setAttribute('sandbox',SANDBOX);frame.addEventListener('load',()=>{sendLook(frame);for(const ms of[1500,5000])setTimeout(()=>sendLook(frame),ms);});container.append(frame);return frame;};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
-const shownFrame=()=>{const v=model.view;return v==='browser'?browser():(model.list().find(f=>f.key===v)||{}).ref||null;};
+const shownFrame=()=>{const v=model.view;return v==='browser'?browser():(model.all().find(f=>f.key===v)||{}).ref||null;};
 function paint(focus){const list=model.list(),v=model.view,inFront=front==='drive'&&body.classList.contains('ph-active'),many=list.length>1;
  row.replaceChildren();tiles.replaceChildren();
  if(many){const all=el('div','ph-ftab ph-ftab-all'),b=el('button','','▦');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-label','Open files');b.setAttribute('aria-selected',String(v==='all'));if(v==='all')all.dataset.current='';b.addEventListener('click',()=>run(model.select('all')));all.append(b);row.append(all);
@@ -275,9 +285,9 @@ function paint(focus){const list=model.list(),v=model.view,inFront=front==='driv
    const tile=el('button','',f.name);tile.type='button';tile.addEventListener('click',()=>run(model.select(f.key)));tiles.append(tile);}
   const note=el('span','ph-ftab-note',model.closing()?NOTE:'');note.setAttribute('role','status');row.append(note);}
  row.hidden=!(inFront&&many);body.classList.toggle('ph-filetabs-on',inFront&&many);
- if(inFront){let b=browser();if(model.view==='browser'&&!b)b=frameFor('drive');if(b)b.hidden=model.view!=='browser';for(const f of list)if(f.ref)f.ref.hidden=f.key!==v;tiles.hidden=v!=='all';
+ if(inFront){let b=browser();if(model.view==='browser'&&!b)b=frameFor('drive');if(b)b.hidden=model.view!=='browser';for(const f of model.all())if(f.ref)f.ref.hidden=f.key!==v;tiles.hidden=v!=='all';
   const cur=row.querySelector('[data-current]');if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'});if(focus){if(v==='all')tiles.querySelector('button')?.focus();else shownFrame()?.focus();}}
- else{for(const f of list)if(f.ref)f.ref.hidden=true;tiles.hidden=true;}
+ else{for(const f of model.all())if(f.ref)f.ref.hidden=true;tiles.hidden=true;}
  showCovers();}
 function run(effects){let again=false,focus=false;for(const x of effects||[]){
  if(x.do==='here')tell(x.ref,'open-here',{path:x.path});
@@ -297,7 +307,7 @@ fileTabs={frames:()=>model.frames(),holds:id=>id==='drive'&&model.holds(),shown:
 addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-session')return;const b=browser(),ref=[b,...model.frames()].find(f=>f&&f.contentWindow===e.source);if(!ref)return;const d=e.data,isBrowser=ref===b;
  if(d.type==='ready')tell(ref,'file-tabs');
  else if(d.type==='file')run(model.report(ref,isBrowser,!isBrowser&&!!b,{open:d.open===true,path:typeof d.path==='string'?d.path:'',at:typeof d.at==='string'&&inside(app,d.at)?d.at:'',saving:d.saving===true}));
- else if(d.type==='open-file'&&typeof d.path==='string')run(model.ask(ref,isBrowser,d.path));
+ else if(d.type==='open-file'&&typeof d.path==='string')run(model.ask(ref,isBrowser,d.path,d.link===true));
  else if(d.type==='file-tab'&&(d.step===1||d.step===-1)){if(front==='drive'&&!ref.hidden)run(model.step(d.step));}
  else if(!isBrowser&&d.type==='unsaved'){if(asking&&d.value===true)asking.add(e.source);}
  else if(!isBrowser&&d.type==='logout'){if(leaving){leaving.delete(e.source);if(!leaving.size)finish();}else finish();}});

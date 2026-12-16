@@ -2111,7 +2111,10 @@ re-checked on the test site from main before that release, and again for the fin
   (`/external-onlyoffice/…`, `/external/…`, `/text-editor/…`, also under `/vault/`) of another file than the one open
   is held and offered to the Desk, which answers "open here" or "elsewhere"; the router's first navigation is never
   held. The file is told apart by the route's `fileId` query. It reports the page's address and, for the text editor,
-  whether `#app-save-action` is enabled (unsaved), and presses it before the Desk closes the file. **Upgrade:
+  whether `#app-save-action` is enabled (unsaved), and presses it before the Desk closes the file. It wraps
+  `window.open`: a same-origin editor address or `/f/<id>` link (Drive's Open dialog, P275's recent files) goes to
+  the Desk as a file tab; a Drive page inside a Drive page (the dialog's file list) hands it to its parent page
+  (`window.__ufOpenFile`); anything else, or without the Desk, opens as before. **Upgrade:
   re-check** opening a second file from inside an open one (the tab row appears, the first file stays alive), the
   route names and the `fileId` query; **silent** if `__vue_app__` or the router go (files then open in place as
   before P277, one replacing the other). Test: `tests/test_desk_file_tabs.py` (node, with a stand-in router).

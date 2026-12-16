@@ -51,7 +51,8 @@ Deploy ONLYOFFICE Docs on `office.example.com` (module `onlyoffice-editor`, `int
 File tabs (P277): inside the Desk the workspace adapter tells the Desk what its page shows (a file open in an
 editor, whether its changes are still saving, or the place it is at) and, once the Desk keeps file tabs, offers a
 file about to open in a page that already holds another file to the Desk first (through ownCloud Web's router), so
-every open file keeps its own page and editor. Alt+PageUp / Alt+PageDown pressed in Drive go to the Desk. See `docs/guides/desk-portal.md`, "Files open at once", and register DRIVE-1.
+every open file keeps its own page and editor; a file Drive would open in a new window (its Open dialog, a link)
+becomes a file tab too. Alt+PageUp / Alt+PageDown pressed in Drive go to the Desk. See `docs/guides/desk-portal.md`, "Files open at once", and register DRIVE-1.
 
 Thin clients (P190, P219): inside the Desk the workspace adapter saves a file the Desk hands over into the person's
 Personal space, folder Downloads (`save-download`), and for the Desk's "Add a file from Drive" lists the person's

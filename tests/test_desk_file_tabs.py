@@ -58,11 +58,11 @@ const pages={browser:{name:'browser'},p1:{name:'p1'},p2:{name:'p2'},p3:{name:'p3
 const clean=fx=>fx.map(x=>{const o=Object.assign({},x);if(o.ref)o.ref=name(o.ref);if(o.file){o.file=o.file.name;}return o;});
 const state=()=>({view:m.view,files:m.list().map(f=>[f.name,f.ref&&f.ref.name||null,f.saving,f.closing]),holds:m.holds(),closing:m.closing()});
 for(const [what,...args] of STEPS){let fx;
- if(what==='ask')fx=m.ask(pages[args[0]],args[1],args[2]);
+ if(what==='ask')fx=m.ask(pages[args[0]],args[1],args[2],args[3]===true);
  else if(what==='report')fx=m.report(pages[args[0]],args[1],args[2],args[3]);
  else if(what==='open')fx=m.open(args[0]);
  else fx=m[what](...args);
- if(fx)for(const x of fx)if(x.do==='create')x.file.ref=pages[args[3]||'p'+(m.list().length)]||x.file.ref;
+ if(fx)for(const x of fx)if(x.do==='create')x.file.ref=pages['p'+(m.all().length)]||x.file.ref;
  out.push({fx:fx&&clean(fx),state:state()});}
 console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps))
         return node(code)
@@ -206,6 +206,48 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps))
         self.assertEqual(out[1]['state']['files'], [['Notes.docx', 'browser', False, False]])
         self.assertEqual(out[1]['state']['view'], 'id:a$b!2')
 
+    def test_a_file_asked_for_in_a_new_window_gets_its_tab_once_drive_opened_it(self):
+        # Drive's Open dialog and P275's recent files open /f/<id> in a new window; Drive hands it to the Desk instead
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, '/f/a%24b%212', True],
+            ['report', 'p2', False, False, {'open': False, 'path': '', 'at': '/f/a%24b%212'}],
+            ['report', 'p2', False, False, {'open': True, 'path': B}],
+            ['ask', 'p2', False, '/f/a%24b%211', True],
+            ['report', 'p3', False, False, {'open': True, 'path': A}],
+        ])
+        self.assertEqual(out[1]['fx'][0]['do'], 'create')                 # a page of its own, nothing told to the asker
+        self.assertEqual(len(out[1]['fx']), 2)
+        self.assertEqual(len(out[1]['state']['files']), 1)                # no tab until Drive says which file
+        self.assertEqual(out[2]['fx'], [])                                # still on Drive's link: waiting
+        self.assertEqual(out[3]['state']['files'][1][0], 'Notes.docx')     # its tab, with its name, once opened
+        self.assertEqual(out[3]['state']['view'], 'id:a$b!2')
+        # a link to a file already open: the new page goes and that file's tab is shown
+        self.assertEqual(out[5]['fx'], [{'do': 'remove', 'ref': 'p3'}, {'do': 'show'}])
+        self.assertEqual(out[5]['state']['view'], 'id:a$b!1')
+        self.assertEqual([f[0] for f in out[5]['state']['files']], ['Budget 2027.xlsx', 'Notes.docx'])
+
+    def test_a_new_window_for_an_editor_address_never_opens_in_the_asking_page(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, A, True],
+            ['ask', 'browser', False, B, True],
+            ['ask', 'browser', False, '/files/spaces/personal', True],
+        ])
+        self.assertEqual(out[1]['fx'], [{'do': 'show', 'focus': True}])
+        self.assertEqual(out[2]['fx'][0]['do'], 'create')
+        self.assertEqual(out[3]['fx'], [])
+
+    def test_a_link_that_opens_no_file_shows_where_drive_went(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, '/f/gone', True],
+            ['report', 'p2', False, True, {'open': False, 'path': '', 'at': '/files/spaces/personal/admin'}],
+        ])
+        self.assertEqual(out[2]['fx'], [{'do': 'remove', 'ref': 'p2'}, {'do': 'browse', 'path': '/files/spaces/personal/admin'},
+                                        {'do': 'show'}])
+        self.assertEqual(out[2]['state']['view'], 'browser')
+
     def test_a_desk_link_to_a_place_shows_the_browsing_page(self):
         out = self.run_model([
             ['report', 'browser', True, False, {'open': True, 'path': A}],
@@ -223,14 +265,14 @@ class DriveHalf(unittest.TestCase):
     def probe(self, scenario):
         stubs = r"""
 const sent=[],listeners={},docListeners={};let path='/files/spaces/personal/admin',search='';
-const location={get pathname(){return path;},get search(){return search;},href:'https://drive.example.com/'};
+const location={get pathname(){return path;},get search(){return search;},href:'https://drive.example.com/',origin:'https://drive.example.com'};
 const guards=[],after=[];let pushed=[];
 const router={beforeEach:g=>guards.push(g),afterEach:g=>after.push(g),push:p=>{pushed.push(p);return Promise.resolve();}};
 const app={__vue_app__:{config:{globalProperties:{$router:router}}}};
 const editorWin={},editorFrame={contentWindow:editorWin},inner={parent:editorWin};
 const document={getElementById:id=>id==='owncloud'?app:null,body:{children:[]},documentElement:{},querySelector:()=>null,querySelectorAll:q=>q==='iframe'?[editorFrame]:[],addEventListener:(t,f)=>{docListeners[t]=f;}};
 const parent={postMessage:(m,o)=>sent.push([m.type,Object.assign({},m,{source:undefined,type:undefined}),o])};
-const window={top:{},parent,__ufFileTabs:false};window.self=window;
+const opened=[];const window={top:{},parent,__ufFileTabs:false,open:(u,t)=>{opened.push(String(u));return {};}};window.self=window;
 const addEventListener=(t,f)=>{listeners[t]=f;};
 const history={back:()=>sent.push(['back'])};
 class MutationObserver{observe(){}}const requestAnimationFrame=f=>f();
@@ -288,6 +330,24 @@ const out={};
         # a window that is not inside this page's frames is not listened to; one inside the editor's frame is
         self.assertEqual(out['sent'], [['file', True], ['file-tab', 1], ['file', False]])
         self.assertEqual(out['stopped'], 1)
+
+    def test_a_new_window_for_a_file_becomes_a_tab_only_with_the_desk(self):
+        out = self.probe(
+            "window.open('/f/abc','_blank');out.before=opened.slice();sent.length=0;desk({type:'file-tabs'});sent.length=0;"
+            "window.open('https://drive.example.com/f/abc','_blank');window.open('/files/spaces/personal','_blank');"
+            "window.open('https://elsewhere.example/f/abc','_blank');"
+            "out.sent=sent.map(s=>[s[0],s[1].path,s[1].link]);out.opened=opened;"
+            "out.helper=typeof window.__ufOpenFile;")
+        self.assertEqual(out['before'], ['/f/abc'])                     # without the Desk's file tabs: as before
+        self.assertEqual(out['sent'], [['open-file', '/f/abc', True]])
+        self.assertEqual(out['opened'], ['/f/abc', '/files/spaces/personal', 'https://elsewhere.example/f/abc'])
+        self.assertEqual(out['helper'], 'function')
+
+    def test_the_dialog_inside_drive_hands_the_file_to_drives_page(self):
+        out = self.probe("let handed=[];parent.__ufOpenFile=p=>{handed.push(p);return true;};"
+                         "window.open('/f/xyz?x=1','_blank');out.handed=handed;out.opened=opened;")
+        self.assertEqual(out['handed'], ['/f/xyz?x=1'])
+        self.assertEqual(out['opened'], [])
 
     def test_the_desk_can_ask_a_page_to_go_back_or_save(self):
         self.assertIn("else if(d.type==='leave-file'&&EDIT.test(location.pathname))history.back();", DRIVE_TABS)

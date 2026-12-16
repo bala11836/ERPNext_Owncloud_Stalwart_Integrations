@@ -1,10 +1,10 @@
 # HR's requests for other people
 
-**Status:** proposed; waiting for the owner's acceptance (#391) · **Owner of this SOP:** HR · **Last reviewed:** 16 December 2026
+**Status:** decided (owner, 16 December 2026; #391, P283) · **Owner of this SOP:** HR · **Last reviewed:** 16 December 2026
 
 The workflow and its rules are in the guide [HR's requests for other people](../guides/hr-requests.md); every text is in
-[the texts](../guides/hr-requests-texts.md). Who approves these requests, and the computer-side rules, are **pending the
-owner's decision**; this SOP follows what the system does today.
+[the texts](../guides/hr-requests-texts.md). Who approves these requests (another HR person, never
+the maker) and the computer-side rules (kept on every path) are decided by the owner, 16 December 2026.
 
 ## Purpose
 

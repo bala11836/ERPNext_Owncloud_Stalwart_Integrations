@@ -1,11 +1,11 @@
 # HR's requests for other people (day off for holiday work, attendance requests, shifts)
 
-**Proposed; waiting for the owner's acceptance** (#391, Q6 on #383; built on #383's HR writes). Every text a person
-sees is in [the texts for the owner to agree](hr-requests-texts.md).
+**Decided (owner, 16 December 2026)** (#391, P283, Q6 on #383; built on #383's HR writes). Every text a person
+sees is in [the texts, agreed as written](hr-requests-texts.md).
 
-**Two things are pending the owner's decision and are not decided here:** (1) who approves a request HR made (today
-another HR person does); (2) the computer-side rules called "the MD's rules" (section 6). This guide says what the
-code does today.
+**The owner's decisions (16 December 2026):** (1) a request HR made is approved by another HR person, never its maker
+(as built); (2) the computer-side rules called "the MD's rules" (section 6) are kept for every Compensatory Leave
+Request and Attendance Request, on every path.
 
 ## 1. What it is for, and who uses it
 
@@ -65,10 +65,12 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | Tests | `tests/test_custom_hr_hr_requests.py`; phone: `HrRequestsTest.kt` |
 | Upstream register | HRMS-10 in `docs/upstream-customizations.md` |
 
-## 6. On the computer: the hooks ("the MD's rules", pending the owner's decision)
+## 6. On the computer: the hooks ("the MD's rules", decided by the owner, 16 December 2026)
 
-These hold on the Desk, the list's bulk Submit, a workflow and an import alike; they are current behaviour, **pending the
-owner's decision** whether they stay, are loosened or are tightened (for shifts too):
+These hold on the Desk, the list's bulk Submit, a workflow and an import alike. **Decided (owner, 16 December 2026):
+kept for every Compensatory Leave Request and Attendance Request, on every path:** the maker never submits, the rules
+of making one hold at every submit, and only the maker changes a waiting request; an employee's own Attendance Request
+on the Desk is then submitted by another person. Shifts keep the narrower rule (only a shift made on the phone):
 
 | Doctype, event | Hook | Does |
 |:--|:--|:--|

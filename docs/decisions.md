@@ -4,16 +4,17 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### HR's requests for other people: compensatory leave, attendance requests and shifts on the phone (Q6 on #383, 15 December 2026)
+### HR's requests for other people: compensatory leave, attendance requests and shifts on the phone (P283; Q6 on #383, 15 December 2026)
 
-- **Status: two decisions are pending the owner's decision (16 December 2026); the behaviour below is the current one
-  and stays as it is until the owner decides.** (1) **Who approves an HR-made Compensatory Leave Request or Attendance
-  Request:** today another HR person (HR Manager or HR User) approves it, never the one who made it; whether it should
-  be an HR Manager only, the employee's own approver or someone else is the owner's to decide. (2) **The computer-side
-  rules, listed below as "the MD's rules"** (what the Desk now refuses at every submit: a future day, Work From Home on
-  a day without an approved work-from-home request, a field worker, days payroll is done; and the maker never
-  submits): pending the owner's decision whether they stay, are loosened or are tightened (also for shifts). Neither is
-  decided in code, in the guide or in the SOP: they describe what the code does today. Rebuilt on #383 (16 December
+- **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #391 accepted by name,
+  with the #383 commits it carries).** (1) **Who approves an HR-made Compensatory Leave Request or Attendance
+  Request:** as built, another HR person (HR Manager or HR User), never the one who made it. (2) **The computer-side
+  rules (section 6 of the guide, "the MD's rules" below): kept** for every Compensatory Leave Request and Attendance
+  Request, on the Desk, bulk submit, a workflow or an import: the maker never submits, the rules of making one (a
+  future day, Work From Home on a day without an approved work-from-home request, a field worker, days payroll is
+  done) hold at every submit, and only the maker changes a waiting request. An employee's own Attendance Request on the
+  Desk is then submitted by another person. Shifts keep the narrower rule below. (3) The texts in
+  [hr-requests-texts](guides/hr-requests-texts.md): agreed as written. Rebuilt on #383 (16 December
   2026): this entry now sits on #383's `hr_writes` helpers (one copy of the reason, own and owner's-record checks,
   payroll, field-worker, save and Activity Log rules) and is merged after #383.
 - **Decision (Q6 on #383; the owner's agent agreed it as its own pull request after #383):** HR makes a Compensatory
@@ -71,11 +72,12 @@ discussion that led to a decision is not repeated here.
     empty one), and (third recheck) when someone other than the owner sends one over an empty saved one, told apart
     from Frappe HR's own fill by a `before_validate` hook that runs first; `company` and a shift's `shift_schedule_assignment` are owner-only too; the person a phone-made shift is
     for never submits it on the Desk either; one who only changed a request is told "You changed this request".
-  - **What this means on the Desk, plainly (the MD's rules, kept as they are; pending the owner's decision):** HR submitting an Attendance Request on
+  - **What this means on the Desk, plainly (the MD's rules, kept as they are; decided, owner, 16 December 2026):** HR submitting an Attendance Request on
     the Desk is now refused for a future day, for Work From Home on a day without an approved work-from-home request,
     for a field worker and on days payroll is done; a Compensatory Leave Request for a future worked day. These are the
     rules of making one on the phone (the MD: the app and the web work the same; Q4), so a Desk habit that relied on
-    them being missing stops. The owner may ask to loosen any of them. **Pending the owner's decision: nothing here is final.**
+    them being missing stops. **Decided (owner, 16 December 2026): kept for every Compensatory Leave Request and Attendance Request, on every
+    path.**
   - **For the owner (no code change):** two accounts of one person without Employee records cannot be matched as one
     human; the key-phone rule (one phone, one fingerprint per person) is what limits that. A draft discarded or deleted
     on the Desk follows Frappe's own Write and Delete permissions; our calls never delete.

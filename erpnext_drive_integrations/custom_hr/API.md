@@ -1258,7 +1258,7 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | no such Attendance; it is cancelled; it is not for the rejected entry's employee and date |
 | `correction_not_for_kind` | a supervisor review has no attendance to link |
 
-## HR's requests for other people (Q6 on #383)
+## HR's requests for other people (P283; Q6 on #383)
 
 For HR (HR Manager, HR User: `hr` of `bootstrap`), on the key phone: a **Compensatory Leave Request** (a day off for
 holiday work), an **Attendance Request** (on duty, or work from home) or a **Shift Assignment** for another employee.

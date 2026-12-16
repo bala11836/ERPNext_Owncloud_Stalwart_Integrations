@@ -58,7 +58,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
 - **Sign-in** (owner, 30 November 2026; P134): the app's OAuth client is made by code, public, PKCE S256 required;
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
-- **HR's requests for other people** (Q6 on #383, 15 December 2026): in "People in HR", HR asks for a day off for
+- **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
   with the fingerprint and a reason; another HR person approves or rejects it under "Requests waiting for a decision";
   the one who asked never decides it (and never submits a day off or an attendance request on the Desk either). A

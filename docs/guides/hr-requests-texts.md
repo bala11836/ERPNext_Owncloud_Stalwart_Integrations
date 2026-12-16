@@ -1,6 +1,6 @@
-# HR's requests for other people: every new text, for the owner to agree
+# HR's requests for other people: every new text, agreed by the owner
 
-**Status:** proposed; waiting for the owner's acceptance (#391) · **Last reviewed:** 16 December 2026
+**Status:** agreed as written (owner, 16 December 2026; #391, P283) · **Last reviewed:** 16 December 2026
 
 Every sentence a person sees that HR's requests for other people add: on the phone (`mobile-native`,
 `core/HrRequests.kt` and `app/HrRequestsScreen.kt`, with the two buttons and the person's page in
@@ -14,9 +14,8 @@ How a refusal reaches the person: the server answers a sentence and a `code`. Th
 the code (section 8) where it has one; where its column says "server's", it shows the server's sentence. On the Desk
 the person sees the server's sentence. `{...}` is filled in at the time.
 
-Two things in the rules behind these texts are **pending the owner's decision** and are not decided here: who approves
-a request HR made (today another HR person), and the computer-side rules (section 9). The texts say what the code does
-today.
+The rules behind these texts are decided (owner, 16 December 2026): another HR person approves a request HR made, and
+the computer-side rules (section 9) are kept for every Compensatory Leave Request and Attendance Request.
 
 ## 1. HR's home, "People in HR"
 

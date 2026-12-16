@@ -1267,7 +1267,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
-### HRMS-10 HR's requests for other people from the phone (Q6 on #383, 15 December 2026)
+### HRMS-10 HR's requests for other people from the phone (P283; Q6 on #383, 15 December 2026)
 
 - **What and why:** HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another
   employee from the key phone, as a draft another HR person submits or rejects (kept with Frappe's Discard, the reason

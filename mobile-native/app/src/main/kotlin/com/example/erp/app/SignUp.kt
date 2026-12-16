@@ -734,11 +734,11 @@ class SignupDesk internal constructor(
     }
 
     private fun run(keys: KeyAsk, work: (KeyFlow) -> KeyFlow.Step) {
-        val session = flow ?: return
+        val session = flow ?: return KeyFlow.note("no-session")
         busy = WORKING
         later {
             val next = work(session)
-            main { if (flow === session) handle(next, keys) }
+            main { if (flow === session) handle(next, keys) else KeyFlow.note("answer-dropped") }
         }
     }
 
@@ -837,6 +837,7 @@ class SignupDesk internal constructor(
     }
 
     private fun stopped(stop: KeyFlow.Step.Stop, session: KeyFlow, keys: KeyAsk) {
+        KeyFlow.note("stop enrolling=$enrolling refusal=${stop.refusal?.name ?: "none"} again=${stop.again} prompted=${session.prompted}")
         if (enrolling && stop.refusal == FlowRefusal.INVITE_UNKNOWN && session.prompted) {
             // The prompt step's answer was lost after the service finished: the invitation is spent because the key
             // was taken. `status` says so (enrolled), and the key is confirmed there.
@@ -900,6 +901,7 @@ class SignupDesk internal constructor(
 
     private fun keyTaken() {
         store.taken()
+        KeyFlow.note("enrolled-saved")
         record = null
         words = null
         enrolling = false

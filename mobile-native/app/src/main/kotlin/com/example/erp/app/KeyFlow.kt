@@ -23,7 +23,7 @@ import java.net.CookiePolicy
  * connection ([HttpTransport.hop]), https only, no redirect followed by the connection: each step is decided by
  * core `AuthFlow` and taken here. The key itself is made and used by the caller ([AppKey], with the fingerprint)
  * between the steps. Every function blocks: off the main thread. Nothing is logged but [unknown]'s one line per stop
- * (the branch and the last answer's shape, never a value).
+ * and (b121) [note]'s one line per step sent and per redirect (the step's name and the answer's shape, never a value).
  *
  * @param erpBase the ERP's https address (scheme and host) and [signInBase] the sign-in service's: the only two places it goes.
  * @param returnAddress the sign-in's App Link return: a redirect there ends the walk and is handed back, never opened.
@@ -85,7 +85,7 @@ class KeyFlow(
         hops = 0
         last = null
         val body = AuthFlow.registration(created) ?: return unknown("registration-body")
-        return post(body, KEY_SENT_LOST)
+        return post(body, KEY_SENT_LOST, "key")
     }
 
     /** Contract 3a: from the sign-in's start address to the return, as [name] (the user name the key was made for). */
@@ -101,12 +101,15 @@ class KeyFlow(
         hops = 0
         last = null
         val body = AuthFlow.signature(asserted) ?: return unknown("signature-body")
-        return post(body, SignInFailure.NO_CONNECTION.sentence)
+        return post(body, SignInFailure.NO_CONNECTION.sentence, "signature")
     }
 
-    private fun post(body: Map<String, Any?>, lost: String): Step {
+    /** [what]: the step's name for the one line of [note] (b121). */
+    private fun post(body: Map<String, Any?>, lost: String, what: String): Step {
         val address = executor ?: return unknown("post-no-executor")
-        return answer(http.hop(jar, address, body), lost)
+        val page = http.hop(jar, address, body)
+        note(sentLine(what, page))
+        return answer(page, lost)
     }
 
     /** One answer of the flow API to what the app does next (core `AuthFlow.stage`). */
@@ -124,7 +127,7 @@ class KeyFlow(
             return answer(http.hop(jar, to), lost)
         }
         return when (val stage = AuthFlow.stage(page.body)) {
-            Stage.Identify -> userName?.let { post(AuthFlow.identify(it), lost) } ?: unknown("identify-no-user")
+            Stage.Identify -> userName?.let { post(AuthFlow.identify(it), lost, "identify") } ?: unknown("identify-no-user")
             is Stage.Register -> {
                 if (!enrolment) return unknown("register-not-enrolment")
                 // The relying party must be this build's sign-in host, the origin exactly its https address (K1-K3).
@@ -134,15 +137,19 @@ class KeyFlow(
             Stage.Prompt -> {
                 val key = made ?: return unknown("prompt-before-key")
                 prompted = true
-                post(AuthFlow.prompt(key) ?: return unknown("prompt-body"), lost)
+                post(AuthFlow.prompt(key) ?: return unknown("prompt-body"), lost, "prompt")
             }
             is Stage.Validate -> GetRequest.own(scope, stage.rpId, origin, stage.challenge, stage.allow)?.let { Step.SignKey(it) } ?: Step.Stop(WRONG_SERVICE)
-            is Stage.Consent -> if (enrolment) unknown("consent-in-enrolment") else post(AuthFlow.consent(stage.token), lost)
-            is Stage.Redirect -> when {
-                // FL18: after a lost connection the same session may already be done: the key that was sent is enrolled.
-                enrolment && made != null -> Step.Enrolled(made!!.credentialId)
-                enrolment -> unknown("redirect-before-key")
-                else -> walk(executor!!, Page(302, stage.to, null))
+            is Stage.Consent -> if (enrolment) unknown("consent-in-enrolment") else post(AuthFlow.consent(stage.token), lost, "consent")
+            is Stage.Redirect -> {
+                // b121: one line at the flow's end: whether this is an enrolment and a key was sent (never the address).
+                note("redirect enrolment=$enrolment key=${made != null}")
+                when {
+                    // FL18: after a lost connection the same session may already be done: the key that was sent is enrolled.
+                    enrolment && made != null -> Step.Enrolled(made!!.credentialId)
+                    enrolment -> unknown("redirect-before-key")
+                    else -> walk(executor!!, Page(302, stage.to, null))
+                }
             }
             is Stage.Denied -> Step.Stop(if (stage.refusal == FlowRefusal.OTHER) "${stage.refusal.sentence} ${stage.text}".trim() else stage.refusal.sentence, stage.refusal)
             is Stage.Rejected -> Step.Stop("The login service did not accept this: ${stage.text}", again = true)
@@ -183,10 +190,21 @@ class KeyFlow(
          * The line of [unknown]: the branch, the last answer's HTTP status, whether it had a body, its component when it is a
          * plain stage name, and [why] (core's field name and shape, FL2). Never an address, token, challenge, id or value.
          */
-        internal fun unknownLine(branch: String, page: Page?, why: String? = null): String {
+        internal fun unknownLine(branch: String, page: Page?, why: String? = null): String =
+            "unknown step: branch=$branch ${shape(page)}" + (why?.let { " why=$it" } ?: "")
+
+        /** b121: the line of a step sent ([what]: its fixed name) and its answer's shape, as [unknownLine]'s. */
+        internal fun sentLine(what: String, page: Page?): String = "sent: $what ${shape(page)}"
+
+        /** The answer's HTTP status, whether it had a body, and its component when that is a plain stage name. */
+        private fun shape(page: Page?): String {
             val component = page?.body?.get("component")?.let { c -> (c as? String)?.takeIf { it.length in 1..64 && it.all { ch -> ch in 'a'..'z' || ch in '0'..'9' || ch == '-' } } ?: "other" }
-            return "unknown step: branch=$branch status=${page?.status ?: "none"} body=${if (page?.body != null) "yes" else "no"}" +
-                (component?.let { " component=$it" } ?: "") + (why?.let { " why=$it" } ?: "")
+            return "status=${page?.status ?: "none"} body=${if (page?.body != null) "yes" else "no"}" + (component?.let { " component=$it" } ?: "")
+        }
+
+        /** b121: one step's line (fixed words and shapes only, never a value), so a stop after the fingerprint shows where. */
+        internal fun note(line: String) {
+            android.util.Log.i("KeyFlow", line)
         }
 
         /** The cookie jar of one session. In memory only (the MD decides whether it may be kept sealed): change it here. */

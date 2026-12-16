@@ -94,7 +94,9 @@ class Configuration(unittest.TestCase):
 
     def test_no_room_is_ever_encrypted(self):
         import asyncio
-        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules', 'config': {}}])
+        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules',
+                                                     'config': {'virus_scan': configure.SCANNER}}],
+                         'P273: uploads are scanned unless VIRUS_SCAN is off')
         self.assertEqual(self.synapse['extra_well_known_client_content'],
                          {'io.element.e2ee': {'default': False, 'force_disable': True}},
                          'chat apps are told not to offer encryption')
@@ -256,7 +258,7 @@ class Configuration(unittest.TestCase):
 class Stack(unittest.TestCase):
     def test_every_setting_the_script_needs_is_passed_and_declared(self):
         passed = STACK['services']['configure']['environment']
-        self.assertEqual(set(passed), set(configure.REQUIRED))
+        self.assertEqual(set(passed), set(configure.REQUIRED) | set(configure.OPTIONAL))
         for name, value in passed.items():
             declared = re.fullmatch(r'\$\{(CI_CHAT_CONFIGURE_[A-Z_]+):\?[^}]*\}', value)
             self.assertTrue(declared, name)
@@ -402,14 +404,33 @@ class Rendering(unittest.TestCase):
     def test_the_menu_entry_is_an_application_of_the_desk_only_where_the_site_names_the_address(self):
         page = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
         source = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
-        self.assertIn("chat = frappe.conf.get('cloud_chat_web_url')", source)
-        self.assertIn("re.fullmatch(r'https://[a-z0-9.-]+/', chat)", source, 'an https address and nothing else')
+        self.assertIn("chat = chat_address(frappe.conf.get('cloud_chat_web_url'))", source)
+        self.assertIn("re.fullmatch(r'https://([A-Za-z0-9.-]+)/?', value.strip())", source, 'an https address only')
         self.assertNotIn("'external': True", source, 'P111: the chat screen is inside the Desk')
         self.assertIn('{% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}'
                       'data-app-id="{{ app.id | e }}"{% endif %}', page)
         self.assertIn(".filter(a=>!a.external)", page, 'an entry marked external would still open in its own tab')
         logo = (ROOT / 'erpnext_drive_integrations/public/app-logos/external-chat.svg').read_text(encoding='utf-8')
         self.assertTrue(logo.startswith('<svg ') and 'script' not in logo and 'href' not in logo)
+
+    def test_the_chat_address_is_taken_with_or_without_the_slash(self):
+        # Owner, 15 December 2026: a missing slash at the end must not hide the Chat application.
+        frappe = types.ModuleType('frappe')
+        boot, utils, oauth = (types.ModuleType(n) for n in ('frappe.boot', 'frappe.utils', 'frappe.utils.oauth'))
+        boot.get_app_data = lambda: []
+        oauth.get_oauth2_authorize_url = lambda *a: ''
+        spec = importlib.util.spec_from_file_location('place_holder_chat', ROOT / 'erpnext_drive_integrations/www/place_holder.py')
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {'frappe': frappe, 'frappe.boot': boot, 'frappe.utils': utils,
+                                           'frappe.utils.oauth': oauth}):
+            spec.loader.exec_module(module)
+        for given, expected in (('https://chat-web.example.net/', 'https://chat-web.example.net/'),
+                                ('https://chat-web.example.net', 'https://chat-web.example.net/'),
+                                (' https://Chat-Web.example.net ', 'https://chat-web.example.net/'),
+                                ('http://chat-web.example.net/', None), ('https://chat-web.example.net/x', None),
+                                ('https://chat-web.example.net:8443/', None), ('javascript:alert(1)', None),
+                                ('', None), (None, None), (['https://chat-web.example.net/'], None)):
+            self.assertEqual(module.chat_address(given), expected, given)
 
     def test_the_relay_carries_the_chat_screen_s_name_only_when_the_profile_has_it(self):
         try:

@@ -1701,6 +1701,18 @@
       ],
       "status": "evaluating",
       "note": "considered for the personal profile's block list (P236, 13 December 2026) and set aside: archived"
+    },
+    {
+      "name": "ClamAV",
+      "repo": "https://github.com/Cisco-Talos/clamav",
+      "licence": "GPL-2.0",
+      "used_in": [
+        "scanner"
+      ],
+      "status": "adopted",
+      "watch": [
+        "clamav/clamav"
+      ]
     }
   ]
 }

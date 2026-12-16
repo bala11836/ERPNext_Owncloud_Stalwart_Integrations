@@ -293,7 +293,7 @@ class Downloads(unittest.TestCase):
         # a browser may slow the timers of the Desk while the web window is in front
         self.assertIn("addEventListener('focus',()=>void tick(true))", BLOCK)
         self.assertIn("document.addEventListener('visibilitychange',()=>{if(!document.hidden)void tick(true);})", BLOCK)
-        self.assertIn('timer=setTimeout(()=>void tick(),up?EVERY:30000)', BLOCK)
+        self.assertIn('timer=setTimeout(()=>void tick(),up?EVERY:(started||++misses>12?30000:5000))', BLOCK)
         self.assertIn('if(running)return running;', BLOCK)
 
     def test_the_interval_is_the_setting_within_its_range(self):
@@ -367,6 +367,60 @@ class SignOut(unittest.TestCase):
         self.assertIn('const leave=()=>{if(leaving)return;for(const h of signoutEnds)try{h();}catch(_){}leaving=new Set();', SCRIPT)
         self.assertIn('signoutEnds.push(()=>end(false));', BLOCK)
         self.assertIn("addEventListener('pagehide',()=>{if(window.__cloudSigningOut)end(true);});", BLOCK)
+
+
+TOKEN_PROBE = r"""
+const listeners={},timers=[],looks=[];const window={};
+const addEventListener=(t,f)=>{(listeners[t]=listeners[t]||[]).push(f);};
+const document={hidden:false,addEventListener(){}};
+const setTimeout=(f,ms)=>{timers.push([f,ms]);return timers.length;};const clearTimeout=()=>{};
+const look=async()=>{looks.push(window.thinclientWebToken||null);return !!window.thinclientWebToken;};
+const sweep=async()=>{};const manifest=new Map();const frameFor=()=>{};const EVERY=4000;
+const settle=async()=>{for(let i=0;i<20;i++)await null;};
+"""
+
+
+class WebButtonAtSignIn(unittest.TestCase):
+    """P263 (owner, 15 December 2026): the Web button shows at sign-in, not only after a click on the bar."""
+
+    def part(self):
+        start = BLOCK.index('let timer=0,running=null')
+        end = BLOCK.index("void tokenReady().then(()=>tick());") + len("void tokenReady().then(()=>tick());")
+        return BLOCK[start:end]
+
+    def run_probe(self, scenario):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'probe.js'
+            path.write_text(TOKEN_PROBE + self.part() + '\n(async()=>{' + scenario + '})();', encoding='utf-8')
+            done = subprocess.run(['node', str(path)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[:600])
+        return json.loads(done.stdout)
+
+    def test_the_first_look_waits_for_the_token(self):
+        self.assertLess(BLOCK.index('const tokenReady='), BLOCK.index('void tokenReady().then(()=>tick());'))
+        self.assertNotIn('void tick();', BLOCK)          # no look before the token (the helper refuses it)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_token_s_arrival_looks_at_once_and_only_once(self):
+        out = self.run_probe(
+            "await settle();const before=looks.slice();"
+            "window.thinclientWebToken='t';for(const f of listeners['thinclient-web-token'])f();await settle();"
+            "console.log(JSON.stringify({before,looks,next:timers.map(t=>t[1])}));")
+        self.assertEqual(out['before'], [])              # nothing asked before the token
+        self.assertEqual(out['looks'], ['t'])            # one look, with the token
+        self.assertIn(4000, out['next'])                 # then the usual interval
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_without_a_token_it_looks_after_five_seconds_and_again_soon(self):
+        out = self.run_probe(
+            "await settle();timers.shift()[0]();await settle();"
+            "console.log(JSON.stringify({looks,next:timers.map(t=>t[1])}));")
+        self.assertEqual(out['looks'], [None])
+        self.assertEqual(out['next'], [5000])            # not 30 seconds: until the first answer, every five
+
+    def test_a_button_that_appears_later_gets_the_strip_s_arrows(self):
+        self.assertIn("new MutationObserver(edges).observe(strip,{subtree:true,childList:true,attributes:true,"
+                      "attributeFilter:['hidden']});edges();}", SCRIPT)
 
 
 class WholeScript(unittest.TestCase):

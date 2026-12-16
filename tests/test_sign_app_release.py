@@ -108,7 +108,14 @@ class SignAppRelease(unittest.TestCase):
         self.record['production'] = False
         self.write_record()
         args = ('--dir', str(self.release), '--keystore', str(self.keystore), '--alias', 'release', '--out', str(self.out))
-        self.assertRefused(self.run_script(*args), 'production: false')
+        # A release run needs gh before it reads the record; a stand-in (never called here) so the test does not depend
+        # on gh being installed (the test ERP image has none).
+        bin_dir = self.tmp / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'gh').write_text('#!/bin/sh\nexit 1\n', newline='\n')
+        (bin_dir / 'gh').chmod(0o755)
+        path = str(bin_dir) + os.pathsep + self.env.get('PATH', '')
+        self.assertRefused(self.run_script(*args, PATH=path), 'production: false')
 
     def test_refuses_two_signers(self):
         self.assertRefused(self.run_script(TWO_SIGNERS='1'), 'not exactly one')

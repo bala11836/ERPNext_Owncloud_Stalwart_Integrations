@@ -79,14 +79,16 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 - **A PC that does not start:** the table in the SOP, by what the screen shows.
 - **Setting a PC up** (P218): plug any current stick into the running PC and run the installer from its TC_INSTALL
   drive (Windows: `install.cmd`; Linux: `linux/install-thinclient.sh`), or start the PC from the stick, hold Space
-  (every PC since P249; Shift or Esc also work on an old BIOS PC), and choose "Install on this PC" (a blank disk, or unallocated space next to an EFI partition). The new PC shows a
+  (every PC since P249; Shift or Esc also work on an old BIOS PC), and choose "Install on this PC (keep Windows)" (a blank disk, or unallocated space next to an EFI partition). The new PC shows a
   code; an administrator approves it. The installed PC's menu lists every system it has.
 - **A new stick from a thin client** (P226): when the downloaded image is lost or a stick is needed in a hurry, an
   administrator starts any thin client's stick holding Space, or holds Space while an office desktop starts (its menu
-  is hidden too since P249) and picks "Make a new stick". The screen shows the version and its image check, asks to
-  plug in a USB stick of 8 GB or more, lists the disks with the reason any is refused, and writes the chosen stick
-  after ERASE is typed. At its first start the new stick shows its own approval code; a Universal Client shows its
-  enrolment page first (SOP "Make a new stick").
+  is hidden too since P249) and picks "Make a new stick". The screen asks to plug in a USB stick of at least 8 GB,
+  shows only the sticks it can write (maker, model, size) and writes the chosen one after YES is typed; it ends on
+  "Done. Remove the new stick and press Enter to restart the PC." (P264: the agreed texts, in the module README); the
+  PC restarts only once the new stick is out (Enter with it still in shows Done again). At
+  its first start the new stick shows its own approval code; a Universal Client shows its enrolment page first (SOP
+  "Make a new stick").
 - **An old PC turned into a thin client only** (P233, owner 13 December 2026): an operator backs up what the PC's last
   user still needs, starts the PC from a stick holding Space (on every PC since P249) and picks "Erase this PC and
   install the thin client only". The screen lists the PC's internal disks only (model, size, partition table, the
@@ -319,6 +321,19 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   if it already has earlier efi image"; before: it refused and asked for an uninstall first, which also cost the PC
   its approval). It writes the new system into the idle slot, replaces the boot files and the menu, and makes the new
   version a trial; the vault (approval, saved Wi-Fi) stays. A setup that stopped part-way is still undone first.
+  **An empty or damaged note from an earlier try** (P271, owner, 15 December 2026: "you include this in next build",
+  after `install.cmd` stopped with "ConvertFrom-Json : Invalid JSON primitive" on a PC whose first try had failed):
+  the note (`C:\ProgramData\ThinClient\install.json`) is read safely in both scripts (`Read-Record`). An empty, cut
+  or unreadable one is an earlier setup that stopped part-way: the uninstaller's `-Survey` (`Find-Leftovers`) looks
+  at the disk for what is certainly ours (a partition labelled TC_DATA or of systemd-boot's type after C:, room taken
+  from C: of a setup's size, 1 to 8 GB, our marked boot files, a firmware entry starting `\EFI\thinclient\shimx64.efi`),
+  the installer shows it and offers "1. Clean up and start again" or "2. Remove it", Enter stops with nothing
+  changed. Either choice runs the uninstaller, which writes what it found as a new note (the damaged one kept as
+  `install.json.damaged`) and undoes it as usual; C: grows back only over that TC_DATA or that room; Fast startup is
+  left as it is (how it was is lost with the note). Nothing left: the note is set aside and the setup starts again.
+  No PowerShell error on the screen: a failed survey or clean-up says so in one line and writes the error to
+  `C:\ProgramData\ThinClient\install-errors.log`. The texts are not agreed yet (listed in the pull request for the
+  owner). Run directly with a damaged note, the uninstaller removes what it finds the same way.
   **Version names are kept as plain text** (P204, 10 December 2026, from a laptop's first support report): the
   installer before P195 kept PowerShell's whole answer as the version, with the path of the share it was read from,
   and an upgrade copied that into the boot settings as the old slot's version. The installer now keeps only a version
@@ -372,15 +387,30 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
       thin-client stick that was already in when the screen started (two sticks at start share their partition names,
       so the system may have started from either: take it out and plug it in again). The chosen disk is shown with its
       model, size, serial and what it holds; ERASE typed; it is looked up again before writing (same size and serial).
+      **Replaced on 15 December 2026 by P264** (the agreed screen, owner: "ok, agreed. add it to next update", after a
+      PC started from its own disk was told to take out "a thin-client stick that was in when this screen started", the
+      floppy and the PC's own disk were listed, and on another PC the stick it started from, taken out and plugged back
+      in, was offered as choice 1, the write failed and the restart crashed): only the sticks that can be written are
+      listed (maker, model, size); the stick the PC started from is never listed, counted, written or asked to be
+      removed, and is known again by its serial (or its table's ID and size) if it is plugged back in; the PC's own
+      disks, the floppy and CD drives are never shown; a stick too small is the only refusal shown ("This stick is too
+      small"); the other reasons go to the support report. A thin-client stick that was in at the start is still not
+      offered on a PC started from a stick, now without a word. YES typed on "Found: <maker model>, N GB." replaces
+      ERASE. Every failure ends on the agreed "Failed" text, never a traceback. The texts are the table in
+      `integrations/thinclient/README.md` ("Make a new stick": what the screen says).
     - **Read back:** the boot files, the BIOS loader, the system files and the image check are read again from the new
       stick before it is called ready.
-    - **The restart after it** (fixed 13 December 2026, with P233's finding): the screen asks to take out the stick or
-      disk the PC started from, then Enter. With that stick gone, the kernel restarts the PC (`/proc/sysrq-trigger`:
+    - **The restart after it** (fixed 13 December 2026, with P233's finding): the screen asked to take out the stick or
+      disk the PC started from, then Enter. Since P264 nothing asks for that: "Done" asks to remove the new stick, and
+      the PC restarts after Enter (or straight away after Q on the Start screen); the restart below still covers a
+      stick taken out anyway. With that stick gone, the kernel restarts the PC (`/proc/sysrq-trigger`:
       sync, read-only, restart), as in P233: `systemctl reboot` hangs once the stick is out, because systemd reads its
       restart units from the stick's system image. With the medium still there (an office desktop, or the stick left
       in), systemd restarts it as before, and the kernel does if systemd refuses or has not restarted the PC within
       90 seconds (`thinclient-install`'s `restart_after`; test `test_thinclient_make_stick.TheRestart`). Install,
-      Remove and a stopped "Erase this PC" end with the same request and restart the same way.
+      Remove and a stopped "Erase this PC" end with the same request and restart the same way. P264: the kernel
+      restart writes bytes with `os.write` only; with the stick gone Python could not load a text codec, and the
+      restart stopped with "LookupError: unknown encoding: ascii" (test `TheKernelRestartNeedsNoCodec`).
     - **Noted for the support report:** each run adds a line to `make-stick.log` on this thin client's TC_DATA (time,
       version, the disk's model, size and serial, written or failed and why; the last 50 kept); the support report
       sends the last 10 at the next normal start.
@@ -984,6 +1014,7 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 - SOP: [Enrolling a company's thin clients](../sop/thin-client-enrolment.md) (P235: the company's enrolment, a PC's
   first start with the address and one approval code, the reset, the refusals).
 - SOP: [Approving a thin client](../sop/thin-client-approval.md) (on the page, over the phone, or with the typed code; P234).
+- SOP: [Removing Windows or Linux from a thin-client PC](../sop/thin-client-remove-other-system.md) (P266).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
   P218 (the stick as the one download and installer), P226 (a new stick from a thin client), P233 (erase an old PC and
@@ -1006,7 +1037,8 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   bar, like any other app; it has no bar or buttons of its own. The
   Desk bar stays visible and clickable: another app hides the Web window, which keeps its pages, and "Web" shows it
   again as it was.
-- **Tabs (P257):** the top of the Web window is a row of tabs, like the Desk bar: **Sites** (the tiles of every allowed
+- **Tabs (P257):** the top of the Web window is a row of tabs, like the Desk bar: the grid icon (no word since 15 December
+  2026, owner: drop "Sites", keep the icon; the name stays as the tooltip) for the tiles of every allowed
   site), then one tab per open site with its icon and name and an ×. A tile, or a site in the Desk's Web menu, opens
   the site as a new tab, or brings its tab to the front when it is already open. A click on a tab switches to it; every
   open site keeps running with its page as it was (a half-filled form, a signed-in page), with no reload. The × (or a
@@ -1579,3 +1611,102 @@ test; it is never set on a thin client.
 3. On one thin client: wait for the notice (or run `thinclient-stick update` from support), press Later and check that
    it goes; then press Restart now on the Desk and check that the sign-out runs and the PC comes back on the new
    version (`thinclient-stick status`).
+
+## 11. The start menu by how the PC started, and "Remove Windows from this PC" (P265, P266, P259, P270)
+
+The owner, 15 December 2026, with photos of an old PC installed on its own disk (it showed the stick's menu) and of an
+all-in-one next to Windows (its menu showed by itself at every start, with the old version and a company's name):
+"ok, agreed. add it to next update" for both tables below; "keep 'Thin Client'"; and for removing Windows: "this is such
+a dangerous task. pl add multiple warnings.. atleast make the user type ERASE two times. tell him this can't be undone".
+
+### Workflow
+
+- **Every start:** no menu; the thin client starts. Holding **Space** (every PC) or **Shift**/**Esc** (a PC that GRUB
+  starts) shows the menu. The menu shows only what applies to how the PC started:
+
+  | How the PC started | Menu (Shift) |
+  |---|---|
+  | From a USB stick | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Remove the thin client from this PC (only if it is installed on this PC) · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one) |
+  | From this PC's disk, next to Windows or Linux | Thin Client · Windows · Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC |
+  | From this PC's disk, thin client only | Thin Client · Make a new stick · Reset this thin client |
+
+  Next to more than one system, each gets its own lines ("Thin Client · Windows · Linux · Make a new stick · Reset this
+  thin client · Remove the thin client from this PC · Remove Windows from this PC · Remove Linux from this PC"); two
+  Windows get their versions in the "Remove" lines ("Remove Windows 10 from this PC").
+- **After an update:** the first start runs the new version, with no menu. If it does not come up, the PC starts the
+  previous version by itself at the next start (no menu either), and the next support report says so (`thinclient-stick
+  status`). Once the new version is marked good (90 seconds after the kiosk is up), the previous version's line goes.
+- **An update started by hand right after a start** (support, `thinclient-stick update` within 90 seconds): it is kept
+  and starts at the next restart (P259).
+- **Remove Windows from this PC** (an office's administrator or support, on the PC itself; SOP
+  [Removing Windows or Linux from a thin-client PC](../sop/thin-client-remove-other-system.md)):
+
+  | Step | Text | Choices |
+  |---|---|---|
+  | Start | **Remove Windows from this PC.** WARNING: this erases Windows and everything stored in it: programs, files, documents. **This cannot be undone.** The thin client stays and keeps working. | type ERASE: next · Enter: stop |
+  | Second warning | **Last check.** Windows and all its files will be erased now. **This cannot be undone.** Make sure nothing on Windows is still needed. | type ERASE again: go ahead · Enter: stop |
+  | Working | Removing Windows… about 1 minute. Don't switch off the PC. | wait |
+  | Done | **Done.** Windows is removed. Press Enter to restart the PC. | Enter: restart |
+  | Failed | Windows could not be removed. The thin client still works. | Enter: back to the menu |
+
+  The word "Windows" follows the system found ("Linux"; "the other system on this PC" when it cannot be told). Any
+  other answer than ERASE at either step stops with nothing changed. Afterwards the PC restarts into the thin client,
+  which then has the thin-client-only menu.
+- **Remove the thin client from this PC** (desktop next to another system): the same remove screen as from a stick
+  (REMOVE typed); the PC then starts Windows (or Linux) again.
+- **A disk behind Intel VMD** (Windows shows "Intel(R) ... RST Premium Controller"): the installers list it (P270).
+  Older RST "remapping" (PCs of 2017 to 2020) still needs the BIOS set to AHCI.
+
+### Logic
+
+- **The menu by how the PC started** (P265, owner, 15 December 2026): lines that make no sense on a PC were confusing,
+  and "Remove" on a thin-client-only PC would leave a PC that starts nothing. A thin-client-only PC goes back to
+  Windows only through Windows' own installer.
+- **Install, erase and remove always refuse the disk the PC started from**, whatever the menu shows. The one exception,
+  by design: an office desktop removes its own setup ("Remove the thin client from this PC"), and only when another
+  system is on the PC to start instead.
+- **"Thin Client" on every line** (owner: "keep 'Thin Client'"; before: the brand, "(new version)", "(new boot
+  files)", "(GRUB)"). systemd-boot shows two lines of the same name with their versions. GRUB starts a trial from the
+  one line; systemd-boot has no hidden lines, so while a new version is on trial its Shift menu also lists the previous
+  one (the hidden menu starts the new one; the old line goes once the new one is marked good).
+- **The update writes the menu for the case the PC is in** at every good start: a stick's or an erased PC's grubenv
+  gets `tc_case=disk` on the PC's own disk; systemd-boot's lines are written for the case; a desktop's GRUB reads its
+  "Remove" lines from `menu-extra.cfg` on TC_DATA. So an erase-installed disk gets the thin-client-only menu, and
+  older installs lose the brand names. The wait comes from the signed settings (`boot_menu.seconds`, default 0:
+  hidden; P249), so an older installer's 1-second wait goes with the update.
+- **"Remove Windows" deletes only that system:** its partition (signatures wiped, then the entry deleted; the space
+  stays unused); with the last Windows also the disk's Microsoft reserved and recovery partitions, `\EFI\Microsoft` and
+  the firmware entries that start Windows Boot Manager (a second Windows keeps them: they start it too). Linux: its
+  root and the Linux partitions its `/etc/fstab` names (never one under `/mnt`, `/media` or `/run`, never an EFI
+  partition), its `\EFI\<id>` folder (never `debian`, ours) and the entries that start it. Never: TC_* partitions, an
+  EFI partition, a mounted partition, a removable or USB disk, a disk without GPT. A partition that changed since it
+  was found stops the removal before anything. Data partitions of Windows (a D: drive) are not removed.
+- **Two warnings and ERASE twice** (owner), with "This cannot be undone." on both. No "remove all".
+- **P259:** the good mark leaves the other slot's trial alone while it was not started (GRUB: its tries still 2;
+  systemd-boot: its line still `+2-0`); a trial that was started and came back is cleared as before. A version whose
+  trial was cleared before it ever started (the vault could not be sealed for it) is marked `untried` and tried again
+  at the next update check, without fetching it again.
+- **P270:** `vmd` is loaded in the start-up image and the running system; a profile cannot drop
+  `kernel/drivers/pci/controller`.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries` with `case` and `installed_here`, `desktop_entries` with `others`, `os_entry_id`, `other_entries`) | systemd-boot's lines per case; ids `tc-m4-install`, `tc-m3-erase`, `tc-m1-remove`, `tc-m0-makestick`, `tc-l0-reset`, `tc-k1-removetc`, `tc-k0-os<n>-<id>` (sorted highest first; never the default) |
+| `rootfs/usr/local/lib/thinclient/tcothers.py` (`find`, `name_them`, `plan`, `windows_version`) | The other systems, looked at read-only; their names; what "Remove" deletes |
+| `rootfs/usr/local/sbin/thinclient-stick` (`boot_case`, `installed_here`, `other_systems`, `grub_menu_files`, `sd_wanted`, `good`, `trial_pending`, `update`) | Writes the menu for the case at every good start; P259's kept trial and `untried` retry |
+| `templates/stick-grub.cfg` (`tc_case`, `tcinst`, `tcown`), `templates/desktop-grub.cfg` (`tc_remove_tc`, `tc_remove_os`, `menu-extra.cfg`, `menu_once`) | GRUB's menus per case |
+| `rootfs/usr/local/sbin/thinclient-remove-system` | The agreed screens; exit 0 removed, 1 stopped, 3 failed (the PC restarts into its menu: `systemctl reboot --boot-loader-menu=30`, or `menu_once` for GRUB); device names and errors go to `make-stick.log` on TC_DATA (sent by the support report), never on the screen |
+| `rootfs/usr/local/sbin/thinclient-install` (`main`, `do_remove_self`, `remove_setup`) | `tc_mode=remove` with `tc_os=` → `thinclient-remove-system`; on a desktop → its own removal with `/usr/local/share/thinclient/linux/uninstall-thinclient.sh` (`thinclient.SELF_UNINSTALL`) |
+| `thinclient.py` (`STICK_MODULES`, `KEEP_MODULE_DIRS`), `rootfs/etc/modules-load.d/thinclient-disks.conf` | P270: `vmd` |
+
+Tests: `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_stick.py` (P259, P270), `tests/test_thinclient_install.py`,
+`tests/test_thinclient_sdboot.py`.
+
+### Setup checklist
+
+1. Publish the update (SOP [The thin-client image](../sop/thin-client-image.md)); nothing to set.
+2. On a PC next to Windows: hold Space at the start and compare the menu with the table; on a stick and on an
+   erase-installed PC the same.
+3. Before removing Windows on a real PC: follow the SOP (its data saved, the person's agreement written down).

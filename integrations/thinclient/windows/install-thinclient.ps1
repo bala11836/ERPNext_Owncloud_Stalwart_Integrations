@@ -266,9 +266,68 @@ if ((-not (Test-Path $state)) -and (Test-Path "$state.removed-from-stick")) {
   Say 'The thin client was removed from this PC with the stick: finishing that in Windows first'
   & (Join-Path $here 'uninstall-thinclient.ps1')
 }
+# The record, read safely (P271): $null when it is missing, empty, not JSON, or not one of our records (no disk).
+function Read-Record($path) {
+  try { $raw = [IO.File]::ReadAllText($path) } catch { return $null }
+  if (-not $raw -or -not $raw.Trim()) { return $null }
+  try { $r = $raw | ConvertFrom-Json } catch { return $null }
+  if ($r -isnot [pscustomobject] -or -not $r.PSObject.Properties['disk']) { return $null }
+  return $r
+}
+# What Find-Leftovers found, in words for the screen (P271).
+function Leftover-Words($found) {
+  foreach ($item in @($found)) {
+    $kind, $size = ([string]$item) -split '\|', 2
+    switch ($kind) {
+      'partition' { "  - the thin client's partition ($size GB)" }
+      'shrunk' { "  - $size GB taken from C:" }
+      'efi' { "  - its start files" }
+      'entry' { "  - its entry in the PC's start list" }
+    }
+  }
+}
 $upgrade = $null
-if (Test-Path $state) {
-  $upgrade = Get-Content $state -Raw | ConvertFrom-Json
+$damaged = (Test-Path $state) -and -not (Read-Record $state)
+if ($damaged) {
+  # P271 (15 December 2026): an earlier try stopped and left its note empty or damaged ("ConvertFrom-Json : Invalid
+  # JSON primitive" stopped this script). It is treated as an earlier setup that stopped part-way: what it left is
+  # looked for on the disk and shown; the person chooses to clean up and start again, or to remove it. The texts are
+  # in the module's README (P271 table).
+  try { $left = & (Join-Path $here 'uninstall-thinclient.ps1') -Survey }
+  catch {
+    New-Item -ItemType Directory -Force $stateDir | Out-Null
+    Add-Content -Path (Join-Path $stateDir 'install-errors.log') -Value "$((Get-Date).ToString('s')) survey: $_"
+    Say 'This PC could not be checked. Nothing was changed. Run install.cmd again, or tell IT.'
+    return
+  }
+  $found = @($left.found | Where-Object { $_ })
+  Write-Host ''
+  if (-not $found.Count) {
+    Say 'An earlier setup stopped before it changed anything. Setting up the thin client again.'
+    Move-Item -Force $state "$state.damaged"
+  } else {
+    Say 'An earlier setup stopped part-way. It left on this PC:'
+    Leftover-Words $found | ForEach-Object { Write-Host $_ }
+    $choice = switch ($Action) { 'Remove' { 'Remove' } 'Upgrade' { 'Cancel' } default { '' } }
+    if (-not $choice) {
+      Say '  1. Clean up and start again'
+      Say '  2. Remove it (the PC starts Windows as before)'
+      $choice = switch (Ask-Choice 'Type 1 or 2, or press Enter to stop' @('1', '2')) { '1' { 'Again' } '2' { 'Remove' } default { 'Cancel' } }
+    }
+    if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return }
+    Say 'Cleaning up what the earlier setup left (this can take a few minutes)'
+    try { & (Join-Path $here 'uninstall-thinclient.ps1') 6>$null | Out-Null }   # its own lines go unseen here
+    catch {
+      New-Item -ItemType Directory -Force $stateDir | Out-Null
+      Add-Content -Path (Join-Path $stateDir 'install-errors.log') -Value "$((Get-Date).ToString('s')) clean-up: $_"
+      Say 'The clean-up did not finish. Nothing more was changed. Run install.cmd again, or tell IT.'
+      return
+    }
+    if ($choice -eq 'Remove') { Say 'Done. What the earlier setup left is removed. The PC starts Windows as before.'; return }
+    Say 'Cleaned up. Setting up the thin client again.'
+  }
+} elseif (Test-Path $state) {
+  $upgrade = Read-Record $state
   $upgrade.version = Plain-Version $upgrade.version
   $was = if ($upgrade.stage) { $upgrade.stage } else { 'done' }
   $bundleVersion = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)
@@ -290,7 +349,7 @@ if (Test-Path $state) {
   if ($choice -eq 'Remove') { & (Join-Path $here 'uninstall-thinclient.ps1'); return }
   if ($was -ne 'done' -and -not $regrowing) { throw "A setup on this PC stopped part-way (stage $was): choose Remove (or run uninstall-thinclient.ps1), then set it up again." }
   if (-not $upgrade.partition_offset) { throw "The record ($state) does not say where TC_DATA is: run uninstall-thinclient.ps1 first, then this again." }
-} elseif ($Action -ne 'Ask') {
+} elseif ($Action -ne 'Ask' -and -not $damaged) {
   throw "-Action ${Action}: the thin client is not set up on this PC ($state is missing)."
 }
 $uefi = $true

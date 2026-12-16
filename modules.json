@@ -73,9 +73,9 @@
       "title": "Thin clients",
       "summary": "A Debian 13 system that a PC loads into memory from a USB stick or from its own desktop-option partition and that shows one full-screen browser on the Desk: the image build, the kiosk, printers by fixed address, the stick and the Windows desktop option, and the private-network node with the support screen. Network boot was built and tried out, then retired (7 December 2026).",
       "readme": "integrations/thinclient/README.md",
-      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py"],
+      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py"],
       "depends_on": [],
-      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py"],
+      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py"],
       "upstream": [
         {"name": "Debian", "license": "free software (DFSG), per package", "url": "https://www.debian.org"},
         {"name": "Chromium", "license": "BSD-3-Clause and bundled licences", "url": "https://chromium.googlesource.com/chromium/src"},
@@ -1024,6 +1024,8 @@
         "tools/archive_container_logs.py",
         "tests/test_archive_container_logs.py",
         "tools/drift_check.py",
+        "tools/check_erp_mail.py",
+        "tests/test_check_erp_mail.py",
         "tests/test_promotion_plan.py",
         "tests/test_drift_mounts.py",
         "tools/initialize_erp.py",
@@ -1072,6 +1074,7 @@
         "deployment/stacks/chat.compose.json",
         "deployment/stacks/dms.compose.json",
         "deployment/stacks/processing.compose.json",
+        "deployment/stacks/scanner.compose.json",
         "deployment/stacks/identity.compose.json",
         "deployment/stacks/identity-support.compose.json",
         "deployment/stacks/website.compose.json",
@@ -1378,6 +1381,28 @@
           "name": "Headscale",
           "license": "BSD-3-Clause",
           "url": "https://github.com/juanfont/headscale"
+        }
+      ]
+    },
+    {
+      "id": "scanner",
+      "title": "Shared virus scanner",
+      "summary": "One ClamAV service (P273) that Drive, mail, chat and the documents app hand every incoming file to; its own internal network, signature updates and monitor.",
+      "readme": "integrations/scanner/README.md",
+      "paths": [
+        "integrations/scanner/**",
+        "deployment/stacks/scanner.compose.json",
+        "tests/test_virus_scanning.py"
+      ],
+      "depends_on": [],
+      "tests": [
+        "tests/test_virus_scanning.py"
+      ],
+      "upstream": [
+        {
+          "name": "ClamAV",
+          "license": "GPL-2.0-only",
+          "url": "https://github.com/Cisco-Talos/clamav"
         }
       ]
     }

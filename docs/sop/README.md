@@ -70,6 +70,7 @@ private companion.
 | B14 | Personal on thin clients: a site off or on, restricted hours and short sessions, taking the role from a person, a misuse report (P236) | admin, owner decides | weak connection; owner decides; a misuse report | designed | [Personal on thin clients](thin-client-personal.md) | yes |
 | B15 | Approving a waiting thin client: the person at the PC phones the admin and reads the code; the admin finds it on the page "Thin clients waiting", types its last six characters and approves; refusing an entry nobody expected and checking for a lost stick; the typed-code command as the fallback; installing the approval service and rotating its secret and key (P234) | person at the PC, admin, operator | a new or moved PC, 30 days passed | designed | [approving a thin client](thin-client-approval.md) | yes |
 | B16 | Sign a phone app release with the owner's key: making the key once, building the release from `main`, signing on the owner's computer, the yearly backup check (P228) | owner | once; each release; yearly | designed | [app signing](app-signing.md) | yes |
+| B17 | Removing Windows or Linux from a thin-client PC: the last user's written agreement, the files saved, "Remove Windows from this PC" with ERASE typed twice, the check afterwards (P266) | operator; last user or manager agrees | a PC next to Windows to become a thin client only | built, not released | [remove the other system](thin-client-remove-other-system.md) | no |
 
 ### C. Attendance and HR
 
@@ -160,6 +161,7 @@ private companion.
 | H10 | Work from home, asked and approved with the leave application (P172) | person, approver, HR | leave with work | designed | [work from home](work-from-home.md) | no |
 | H11 | Promoters exempt from check-in: the admin's list (P172) | admin, owner | promoter set up or removed; quarterly | designed | [promoters exemption](promoters-check-in-exemption.md) | no |
 | H12 | Recording a site's boundary by walking its edge; inviting someone to do it (P177) | admin, site engineer, project manager | new site, changed site, wrong boundary | designed | [site boundary](site-boundary.md) | yes |
+| H13 | A reported or found infected file; files that came in while the scanner was down (P273) | employee, admin, operator | a report, a refused file, the scanner alert resolved | designed | [infected file](infected-file-report.md) | no |
 
 ### I. Records and publication
 

@@ -39,6 +39,13 @@ The register entry WEBMAIL-1 in `docs/upstream-customizations.md` lists what ups
 
 Webmail OIDC settings are rendered by the runtime renderer into the mail stack; Stalwart is initialised with `integrations/mail/stalwart_bootstrap.py`. Credentials stay in Stalwart's native store.
 
+## Virus scanning (P273)
+
+The set-up (`stalwart_bootstrap.py`, `virus_scan_filter`) hands every message arriving over SMTP to the shared
+scanner's mail filter; an infected message is refused, and while the scanner is down mail is deferred (profile
+`virus_scan`: `host`, `port`, `when_down` `tempfail` or `accept`, or `enabled` false). Guide
+[Virus scanning](../../docs/guides/virus-scanning.md); register MAIL-9.
+
 ## Mail retention (P69)
 
 Company mail is kept and users cannot delete it for good. This uses Stalwart Community only; the

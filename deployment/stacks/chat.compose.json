@@ -37,7 +37,8 @@
         "CALL_KEY": "${CI_CHAT_CONFIGURE_CALL_KEY:?Set CI_CHAT_CONFIGURE_CALL_KEY}",
         "CALL_SECRET": "${CI_CHAT_CONFIGURE_CALL_SECRET:?Set CI_CHAT_CONFIGURE_CALL_SECRET}",
         "CALL_INTERFACES": "${CI_CHAT_CONFIGURE_CALL_INTERFACES:?Set CI_CHAT_CONFIGURE_CALL_INTERFACES}",
-        "CALL_SIGNAL_ADDRESS": "${CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS:?Set CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS}"
+        "CALL_SIGNAL_ADDRESS": "${CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS:?Set CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS}",
+        "VIRUS_SCAN": "${CI_CHAT_CONFIGURE_VIRUS_SCAN:?Set CI_CHAT_CONFIGURE_VIRUS_SCAN}"
       },
       "volumes": [
         "${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/chat_configure_0:/configure.py:ro",
@@ -186,7 +187,8 @@
           "aliases": [
             "chat-synapse"
           ]
-        }
+        },
+        "scanner": {}
       },
       "stop_grace_period": "30s"
     },
@@ -327,7 +329,11 @@
         ]
       }
     },
-    "outbound": {}
+    "outbound": {},
+    "scanner": {
+      "external": true,
+      "name": "${SCANNER_NETWORK:?Render with tools/prepare_runtime.py}"
+    }
   },
   "volumes": {
     "synapse-config": {},

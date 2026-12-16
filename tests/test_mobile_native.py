@@ -704,6 +704,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('    fun line(): String = "key check: authData=$authDataBytes clientData=$clientDataBytes attestation=$attestationBytes '
                       'verifies=$verifies sameKey=$sameKey strictDer=$strictDer"\n', core)
         self.assertIn('        if (keyChecks && enrolment) note(AttestationCheck.of(key).line())\n', flow)
+        # Opus review of b122: the line is test builds only. A release's TestParts says false, KeyFlow's default is that flag,
+        # and the sign-up never passes its own value.
+        release = (APP.parent / 'release/kotlin/com/example/erp/app/TestParts.kt').read_text(encoding='utf-8')
+        self.assertIn('    const val keyChecks = false\n', release)
+        self.assertIn('    private val keyChecks: Boolean = TestParts.keyChecks,\n', flow)
+        self.assertNotIn('keyChecks', desk)
         self.assertNotIn('Step.Stop(AuthFlow.UNKNOWN_STEP)', flow.replace('        return Step.Stop(AuthFlow.UNKNOWN_STEP)\n', '', 1))
         for name in ('KeyFlow.kt', 'SignUp.kt'):
             self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8').replace(one, '').replace(two, ''), r'\bLog\.|println|HttpURLConnection', name)

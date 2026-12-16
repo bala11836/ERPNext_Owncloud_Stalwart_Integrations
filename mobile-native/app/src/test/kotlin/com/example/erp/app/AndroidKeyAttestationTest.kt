@@ -36,16 +36,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowLooper.idleMainLooper
 
 /** Addresses are written from parts, so no host stands in the source as a link (repository rule). */
 private const val WEB = "https:" + "//"
 
 /**
  * b122: the sign-in service refused a phone key with py_webauthn's "Could not verify attestation statement signature
- * (Android Key)". These run the app's real enrolment (SignupDesk, KeyFlow, the real JSON of HttpTransport, AppKey's
- * makeCredential) against a pretend authentik that redoes py_webauthn 3.0's registration checks in the same order,
- * with a software key and a self-signed X.509 leaf standing in for the Keystore's. Two relying parties of the two real
- * hosts' lengths (stand-in names), and the real try's order: a first invitation refused at its first step, then a new one.
+ * (Android Key)", on about half the tries of a real Samsung. These run the app's real enrolment (SignupDesk, KeyFlow,
+ * the real JSON of HttpTransport, AppKey's makeCredential) against a pretend authentik that redoes py_webauthn 3.0's
+ * registration checks in the same order, with the signature and leaf-key checks of `verify_android_key` (the chain and
+ * extension checks are not reproduced), with a software key and a self-signed X.509 leaf standing in for the Keystore's.
+ * Two relying parties of the two real hosts' lengths (stand-in names), and the real try's order: a first invitation
+ * refused at its first step, then a new one. PK36: the app checks its own attestation before it sends it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -107,15 +110,49 @@ class AndroidKeyAttestationTest {
         assertFalse(given.token in logs || run.server.issued.any { WebAuthn.b64url(it) in logs })
     }
 
-    /** The reported refusal, reproduced: a signature by another key than x5c[0]'s. The line says exactly that. */
+    /** PK36: a signature in loose DER (the same r and s) is re-encoded by the app, and the server takes it at once. */
     @Test
-    fun aSignatureNotByTheAttestedKeyIsTheServersRefusalAndTheLineSaysSo() {
+    fun aLooseDerSignatureIsReEncodedAndVerifies() {
         val run = Run(hosts[1])
-        run.chip.signWith = pair()
+        run.chip.looseDer = 1
         run.desk.testInvitation(run.invitation(), run.keys)
-        assertEquals(listOf<String?>(SIGNATURE_REFUSED), run.server.results)
-        val line = ShadowLog.getLogsForTag("KeyFlow").map { it.msg }.single { it.startsWith("key check:") }
-        assertTrue(line, line.endsWith("verifies=false sameKey=true strictDer=true"))
+        assertEquals("one key, accepted; no second fingerprint", listOf<String?>(null), run.server.results)
+        assertEquals(1, run.asked)
+        assertTrue(run.desk.hasKey)
+        assertEquals(listOf("key self-check: der fixed"), selfCheckLines())
+    }
+
+    /** PK36: a signature not by x5c[0]'s key (the server's refusal) is never sent: one new key, and it is accepted. */
+    @Test
+    fun aSignatureThatDoesNotVerifyIsRemadeOnceThenSent() {
+        val run = Run(hosts[1])
+        run.chip.otherKey = 1
+        run.desk.testInvitation(run.invitation(), run.keys)
+        idleMainLooper()
+        assertEquals(listOf<String?>(null), run.server.results)
+        assertEquals(listOf("key self-check: failed, remade once"), selfCheckLines())
+        assertEquals("the first question, then the remake's", listOf(AppKey.MAKE, AppKey.MAKE_AGAIN), run.titles)
+        assertTrue(run.desk.hasKey)
+        assertEquals("only the accepted key is left", 1, run.chip.keys.size)
+    }
+
+    /** PK36: two keys that do not verify: exactly one remake, then a stop with nothing sent and nothing kept. */
+    @Test
+    fun twoSignaturesThatDoNotVerifyStopWithNothingSent() {
+        val run = Run(hosts[1])
+        run.chip.otherKey = 5
+        val given = run.invitation()
+        run.desk.testInvitation(given, run.keys)
+        idleMainLooper()
+        assertEquals("nothing sent", emptyList<String?>(), run.server.results)
+        assertEquals(2, run.asked)
+        assertEquals(AppKey.SELF_CHECK, run.desk.trouble)
+        assertFalse(run.desk.hasKey)
+        assertEquals("no key left on the chip", 0, run.chip.keys.size)
+        assertTrue(app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).all.isEmpty())
+        assertEquals(listOf("key self-check: failed, remade once", "key self-check: failed again, nothing sent"), selfCheckLines())
+        val logs = ShadowLog.getLogs().joinToString("\n") { it.msg.orEmpty() + " " + it.throwable?.toString().orEmpty() }
+        assertFalse(given.token in logs || run.server.issued.any { WebAuthn.b64url(it) in logs })
     }
 
     /** OpenSSL (the server) refuses a non-canonical DER signature that some verifiers take; the check sees it. */
@@ -134,6 +171,9 @@ class AndroidKeyAttestationTest {
         val padded = Created(good.credentialId, good.clientDataJson, good.authenticatorData, padR(good.signature), good.chain)
         assertFalse(AttestationCheck.of(padded).strictDer)
         assertFalse("the server's own reading refuses it too", canonicalDer(padded.signature))
+        // The lossless re-encoding gives back exactly the chip's canonical bytes, which verify.
+        assertTrue(AttestationCheck.canonical(padded.signature)!!.contentEquals(good.signature))
+        assertTrue(AttestationCheck.canonical(byteArrayOf(0x30, 0x03, 0x02, 0x01, 0x00)) == null)
         val otherLeaf = Created(good.credentialId, good.clientDataJson, good.authenticatorData, good.signature, listOf(selfSigned(pair())))
         assertFalse(AttestationCheck.of(otherLeaf).run { verifies || sameKey })
     }
@@ -142,14 +182,23 @@ class AndroidKeyAttestationTest {
 
     private val touch: AskFingerprint = { _, signature, done, onMatch -> done(onMatch(signature)) }
 
+    private fun selfCheckLines() = ShadowLog.getLogsForTag("AppKey").map { it.msg }.filter { it.startsWith("key self-check:") }
+
     private inner class Run(rp: String) {
         val chip = CertChip()
+        var asked = 0
+        val titles = mutableListOf<String>()
+        private val counted: AskFingerprint = { title, signature, done, onMatch ->
+            asked++
+            titles += title
+            done(onMatch(signature))
+        }
         val scope = KeyScope.of(rp)!!
         val server = Authentik(rp)
         private val appKey = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope })
         val keys = object : KeyAsk {
             override fun confirm(what: String, done: (Boolean, String?) -> Unit) = done(true, null)
-            override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) = appKey.makeCredential(request, touch, done = done)
+            override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) = appKey.makeCredential(request, counted, done = done)
             override fun sign(request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) = appKey.getAssertion(request, touch, route = AppKey.Route.OWN, done = done)
             override fun confirmed(credentialId: ByteArray) = appKey.confirmed(credentialId)
             override fun discard(credentialId: ByteArray) = appKey.discard(credentialId)
@@ -318,10 +367,14 @@ class AndroidKeyAttestationTest {
         }
     }
 
-    /** The Keystore's stand-in: a software key, its self-signed leaf first in the chain. [signWith]: a chip signing with another key. */
+    /**
+     * The Keystore's stand-in: a software key, its self-signed leaf first in the chain. [otherKey]: the next signers sign
+     * with another key than the one attested; [looseDer]: the next signatures come with a needless 0x00 before r.
+     */
     private class CertChip : KeyChip {
         val keys = mutableMapOf<String, KeyPair>()
-        var signWith: KeyPair? = null
+        var otherKey = 0
+        var looseDer = 0
 
         override fun make(alias: String, challenge: ByteArray): Pair<ECPublicKey, List<ByteArray>> {
             val made = pair()
@@ -329,13 +382,32 @@ class AndroidKeyAttestationTest {
             return made.public as ECPublicKey to listOf(selfSigned(made), selfSigned(pair()))
         }
 
-        override fun signer(alias: String): Signature? = keys[alias]?.let { Signature.getInstance("SHA256withECDSA").apply { initSign((signWith ?: it).private) } }
+        override fun signer(alias: String): Signature? {
+            val key = keys[alias] ?: return null
+            val signing = if (otherKey-- > 0) pair() else key
+            val loose = looseDer-- > 0
+            return Loose(loose).apply { initSign(signing.private) }
+        }
 
         override fun delete(alias: String) {
             keys.remove(alias)
         }
 
         override fun aliases(): List<String> = keys.keys.toList()
+    }
+
+    /** SHA256withECDSA whose output is made loose DER when [loose] (the chip's bytes, before the app's own check). */
+    private class Loose(private val loose: Boolean) : Signature("SHA256withECDSA") {
+        private val inner = Signature.getInstance("SHA256withECDSA")
+
+        override fun engineInitSign(privateKey: java.security.PrivateKey) = inner.initSign(privateKey)
+        override fun engineInitVerify(publicKey: java.security.PublicKey) = inner.initVerify(publicKey)
+        override fun engineUpdate(b: Byte) = inner.update(b)
+        override fun engineUpdate(b: ByteArray, off: Int, len: Int) = inner.update(b, off, len)
+        override fun engineSign(): ByteArray = inner.sign().let { if (loose) padR(it) else it }
+        override fun engineVerify(sigBytes: ByteArray): Boolean = inner.verify(sigBytes)
+        @Deprecated("not used") override fun engineSetParameter(param: String?, value: Any?) = Unit
+        @Deprecated("not used") override fun engineGetParameter(param: String?): Any? = null
     }
 
     /** A CBOR reader for the server's side (definite lengths only, as the app writes). */

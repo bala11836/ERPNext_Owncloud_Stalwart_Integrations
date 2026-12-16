@@ -424,6 +424,9 @@
         editor.addEventListener('paste', onPaste, true);
         // P272: Tab, arrows, Enter and C in the filter window (scripts/filterkeys.js)
         var filterKeys = window.VisibleCellsFilterKeys ? window.VisibleCellsFilterKeys.attach(editor) : null;
+        // P275: Alt+Up / Alt+Down between sheets; Alt+PageUp / Alt+PageDown told to the page (scripts/sheetkeys.js)
+        var sheetKeys = window.VisibleCellsSheetKeys ?
+            window.VisibleCellsSheetKeys.attach(editor, function () { return editingCell; }) : null;
         // P272: frozen panes that leave rows above them out of reach (scripts/frozenview.js)
         watchFrozenView(editor);
         // the plugin can be switched off while the file stays open: take the shortcut away with it
@@ -432,6 +435,9 @@
             editor.removeEventListener('paste', onPaste, true);
             if (filterKeys) {
                 filterKeys();
+            }
+            if (sheetKeys) {
+                sheetKeys();
             }
         });
         return true;

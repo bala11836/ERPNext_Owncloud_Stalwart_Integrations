@@ -1,5 +1,11 @@
 # Change log
 
+## 1.2.0
+
+- Alt+↑ / Alt+↓ go to the previous / next sheet; on a filter heading cell Alt+↓ still opens the column's filter.
+  Alt+PageUp / Alt+PageDown no longer switch sheets: the editor posts a `file-tab` message to the top page instead,
+  for file tabs (P275).
+
 ## 1.1.0
 
 - The spreadsheet's filter window works with the keyboard alone: Tab cycles search box, list of values and menu;

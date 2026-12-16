@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockRules
@@ -354,6 +355,9 @@ class PhoneLock(context: Context) {
             when {
                 finished -> Unit
                 activity.isFinishing || activity.isDestroyed -> finish(LockResult.Cancelled) // the screen went: an answer, never silence
+                // b123: stopped with its state saved: androidx refuses to show the prompt then and never answers.
+                activity.supportFragmentManager.isStateSaved || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ->
+                    finish(LockResult.Cancelled)
                 else -> open()
             }
         }

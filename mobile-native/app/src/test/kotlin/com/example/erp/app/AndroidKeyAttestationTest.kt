@@ -133,6 +133,7 @@ class AndroidKeyAttestationTest {
         assertEquals(listOf<String?>(null), run.server.results)
         assertEquals(listOf("key self-check: failed, remade once"), selfCheckLines())
         assertEquals("the first question, then the remake's", listOf(AppKey.MAKE, AppKey.MAKE_AGAIN), run.titles)
+        assertEquals("the remake says why as its second line", listOf(AppKey.MAKE_AGAIN_WHAT), run.whats)
         assertTrue(run.desk.hasKey)
         assertEquals("only the accepted key is left", 1, run.chip.keys.size)
     }
@@ -337,6 +338,8 @@ class AndroidKeyAttestationTest {
         var now = 0L
         var asked = 0
         val titles = mutableListOf<String>()
+        /** The second line each PK36 remake was asked with. */
+        val whats = mutableListOf<String>()
         private val counted: AskFingerprint = { title, signature, done, onMatch ->
             asked++
             titles += title
@@ -347,7 +350,7 @@ class AndroidKeyAttestationTest {
         private val appKey = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope })
         val keys = object : KeyAsk {
             override fun confirm(what: String, done: (Boolean, String?) -> Unit) = done(true, null)
-            override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) = appKey.makeCredential(request, ask ?: counted, done = done)
+            override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) = appKey.makeCredential(request, ask ?: counted, remake = { what -> whats += what; ask ?: counted }, done = done)
             override fun sign(request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) = appKey.getAssertion(request, touch, route = AppKey.Route.OWN, done = done)
             override fun confirmed(credentialId: ByteArray) = appKey.confirmed(credentialId)
             override fun discard(credentialId: ByteArray) = appKey.discard(credentialId)

@@ -82,6 +82,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [The test site](operations-test-site.md) | The permanent test site and its one-way refresh |
 | [Backups and recovery](operations-backups-and-recovery.md) | Backups, restore drills and the quarterly check |
 | [Monitoring and alerts](operations-monitoring-and-alerts.md) | Checks, metrics, logs and alert mail |
+| [Virus scanning](virus-scanning.md) | The shared scanner: what happens to an infected file in Drive, mail, chat and documents (P273) |
 | [The upstream watch and our copies](operations-upstream-watch-and-copies.md) | Findings, our own copies, licence changes |
 | [Our changes upstream and our posts](operations-upstream-changes-and-posts.md) | The register, upstream posts, the open-source list |
 | [Branding and client identity](operations-branding-and-client-identity.md) | Our branding, replacing it, keeping client identity out |

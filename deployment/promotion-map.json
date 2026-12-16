@@ -71,6 +71,13 @@
       "restart": ["webmail and, for stack changes, the mail server"]
     },
     {
+      "name": "Mail set-up (P273 and earlier)",
+      "paths": ["integrations/mail/stalwart_bootstrap.py"],
+      "stacks": ["mail"],
+      "steps": ["after the mail stack is redeployed: run integrations/mail/stalwart_bootstrap.py with the deployment's private mail profile (it keeps the sign-in directory, the people policy, the alert webhook and, since P273, the virus scanner's mail filter; it restarts the mail server when any of them changed)", "P273: check the mail server's start-up log has no \"Unable to resolve milter hostname\" line"],
+      "restart": ["the mail server, when the set-up changed something"]
+    },
+    {
       "name": "DMS",
       "paths": ["integrations/dms/**", "deployment/stacks/dms.compose.json"],
       "stacks": ["dms"],
@@ -83,6 +90,14 @@
       "stacks": ["chat"],
       "steps": ["render the chat stack and redeploy it (the configure service rewrites both configuration files; the signing key is kept)"],
       "restart": ["Synapse", "Matrix Authentication Service"]
+    },
+    {
+      "name": "Virus scanner (P273)",
+      "paths": ["integrations/scanner/**", "deployment/stacks/scanner.compose.json"],
+      "stacks": ["scanner"],
+      "steps": ["first release only: add scanner to the profile's projects (if the profile lists them) and deploy the scanner stack before drive, mail, chat and dms, which join its network", "render the scanner stack and redeploy it; the signature volume is kept (a new volume downloads the signatures again, about 300 MB)", "check that the scanner is healthy and answers (integrations/monitoring/scanner_probe.py), and install the cloud-scanner-monitor timer on the host"],
+      "restart": ["virus scanner (Drive uploads wait, mail is deferred, chat and document uploads are refused for about a minute)"],
+      "not_covered": "the scanner's signature updates from the internet on production's own network: check the freshclam lines in the scanner's log after promotion"
     },
     {
       "name": "Document worker",
@@ -169,7 +184,7 @@
     {
       "name": "Rendering of every stack",
       "paths": ["tools/prepare_runtime.py", "tools/runtime_mounts.py", "tools/render_runtime.py", "tools/coolify_native.py", "deployment/stacks/inputs.json", "deployment/stacks/mounts.json"],
-      "stacks": ["erp", "website", "drive", "editor", "mail", "dms", "processing", "private-dns", "identity", "identity-support", "chat"],
+      "stacks": ["erp", "website", "drive", "editor", "mail", "dms", "processing", "private-dns", "identity", "identity-support", "chat", "scanner"],
       "steps": ["render every stack and compare the result with what runs; redeploy the stacks whose rendered files changed"]
     },
     {

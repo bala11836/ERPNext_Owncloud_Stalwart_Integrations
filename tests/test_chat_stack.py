@@ -94,7 +94,9 @@ class Configuration(unittest.TestCase):
 
     def test_no_room_is_ever_encrypted(self):
         import asyncio
-        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules', 'config': {}}])
+        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules',
+                                                     'config': {'virus_scan': configure.SCANNER}}],
+                         'P273: uploads are scanned unless VIRUS_SCAN is off')
         self.assertEqual(self.synapse['extra_well_known_client_content'],
                          {'io.element.e2ee': {'default': False, 'force_disable': True}},
                          'chat apps are told not to offer encryption')
@@ -256,7 +258,7 @@ class Configuration(unittest.TestCase):
 class Stack(unittest.TestCase):
     def test_every_setting_the_script_needs_is_passed_and_declared(self):
         passed = STACK['services']['configure']['environment']
-        self.assertEqual(set(passed), set(configure.REQUIRED))
+        self.assertEqual(set(passed), set(configure.REQUIRED) | set(configure.OPTIONAL))
         for name, value in passed.items():
             declared = re.fullmatch(r'\$\{(CI_CHAT_CONFIGURE_[A-Z_]+):\?[^}]*\}', value)
             self.assertTrue(declared, name)

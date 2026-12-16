@@ -4,6 +4,8 @@
 # admin's build machines (tag:admin-builder) and the administrators reach this port. Not enabled in the image:
 # thinclient-buildvm check enables it for this start (--runtime) only when every condition holds, and it then follows
 # tailscale0. Each connection starts the VM (thinclient-buildvm-proxy@.service needs thinclient-buildvm.service).
+# Its name must be the connection template's (thinclient-buildvm-proxy@.service): with Accept=yes, systemd starts
+# <socket name>@.service for each connection (the virtual PC, 16 December 2026: a socket of another name failed).
 [Unit]
 Description=Thin client build VM, the admin's way in (private network only, P279)
 BindsTo=sys-subsystem-net-devices-tailscale0.device

@@ -1,5 +1,5 @@
 # The build VM itself (P279; owner, 16 December 2026). Never started at boot: a connection to
-# thinclient-buildvm.socket (the private-network interface only) starts it through thinclient-buildvm-proxy@.service,
+# thinclient-buildvm-proxy.socket (the private-network interface only) starts it through thinclient-buildvm-proxy@.service,
 # and thinclient-buildvm-idle.timer stops it after builds.idle_stop_minutes without a connection or work, so nothing is
 # held while it is not in use. thinclient-buildvm run decides once more, then sets this unit's ceilings (CPUQuota,
 # MemoryMax) from the settings and becomes QEMU; the person at the PC always comes first (lowest processor weight, nice

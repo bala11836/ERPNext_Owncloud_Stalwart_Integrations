@@ -50,7 +50,7 @@ import tcsettings
 import tcweb
 
 UNIT = 'thinclient-buildvm.service'
-SOCKET_UNIT = 'thinclient-buildvm.socket'
+SOCKET_UNIT = 'thinclient-buildvm-proxy.socket'
 PROXY_UNITS = 'thinclient-buildvm-proxy@*.service'
 RUN = os.environ.get('THINCLIENT_BUILDVM_RUN', '/run/thinclient/buildvm')   # root only (0700)
 STATUS_FILE = os.path.join(RUN, 'status.json')
@@ -58,7 +58,7 @@ IDLE_FILE = os.path.join(RUN, 'idle.json')
 KEYS_FILE = os.path.join(RUN, 'authorized_keys')
 QMP_SOCKET = os.path.join(RUN, 'qmp.sock')
 CGROUP = os.environ.get('THINCLIENT_BUILDVM_CGROUP', '/sys/fs/cgroup/system.slice/thinclient-buildvm.service')
-PORT = 2222                # the admin's way in: on the private-network interface only (thinclient-buildvm.socket)
+PORT = 2222                # the admin's way in: on the private-network interface only (thinclient-buildvm-proxy.socket)
 SSH_PORT = 22220           # QEMU's forward to the VM's SSH, on this machine's loopback; the proxy's user only
 INTERFACE = 'tailscale0'
 FW_CFG_KEYS = 'opt/in.unformat.builder/authorized_keys'   # the VM's image reads the admin's keys from here

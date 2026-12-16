@@ -346,11 +346,14 @@ class Units(unittest.TestCase):
         return (UNITS / name).read_text(encoding='utf-8')
 
     def test_socket_on_the_private_network_only(self):
-        sock = self.unit('thinclient-buildvm.socket')
+        sock = self.unit('thinclient-buildvm-proxy.socket')
         self.assertIn('ListenStream=2222\n', sock)
         self.assertIn('BindToDevice=tailscale0', sock)
         self.assertIn('Accept=yes', sock)
         self.assertIn('BindsTo=sys-subsystem-net-devices-tailscale0.device', sock)
+        # Accept=yes: systemd starts <socket name>@.service for each connection
+        self.assertTrue((UNITS / 'thinclient-buildvm-proxy@.service').exists())
+        self.assertEqual(tcbuildvm.SOCKET_UNIT, 'thinclient-buildvm-proxy.socket')
         self.assertEqual(tcbuildvm.PORT, 2222)
 
     def test_vm_service_lowest_priority_and_not_at_boot(self):

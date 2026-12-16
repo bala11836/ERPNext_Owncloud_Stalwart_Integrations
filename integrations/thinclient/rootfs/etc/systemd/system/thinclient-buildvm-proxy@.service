@@ -1,4 +1,4 @@
-# One connection to the build VM (P279): started by thinclient-buildvm.socket, it starts the VM when it is not running,
+# One connection to the build VM (P279): started by thinclient-buildvm-proxy.socket, it starts the VM when it is not running,
 # logs the connection's source address (never what passes) and passes it to the VM's SSH on this machine's loopback,
 # which the firewall rule opens to this user only.
 [Unit]

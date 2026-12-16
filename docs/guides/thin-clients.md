@@ -1871,7 +1871,7 @@ hold the resources. all of it goes to thinclient".
 | `rootfs/usr/local/lib/thinclient/tcbuildvm.py` | Settings in force, `decide` (the order above), `shares`, `largest_free` (GPT, read only), `image_info`, `qemu_command`, `firewall_rules`, `input_rules`, `idle_step`, `report` |
 | `rootfs/usr/local/sbin/thinclient-buildvm` (`check`, `run`, `proxy`, `idle`, `stop`, `status`) | The check at start; the VM's start (ceilings, firewall, keys, QEMU); one proxy per connection; the idle stop; the clean shutdown (QMP); the report section |
 | `rootfs/etc/systemd/system/thinclient-buildvm-check.service` | Enabled: the check at every start (and on a settings change) |
-| `thinclient-buildvm.socket`, `thinclient-buildvm-proxy@.service` | Port 2222 on `tailscale0` only (runtime-enabled by the check); a connection starts the VM |
+| `thinclient-buildvm-proxy.socket`, `thinclient-buildvm-proxy@.service` | Port 2222 on `tailscale0` only (runtime-enabled by the check); a connection starts the VM |
 | `thinclient-buildvm.service`, `thinclient-buildvm-idle.timer` | The VM at the lowest priority; the idle check every minute while it runs |
 | `tcsettings.py` (`DEFAULTS['builds']`, `LIMITS['builds.*']`, `builds_errors`, `BUILDS_FILE`) | The settings, their defaults and ranges, `/etc/thinclient/builds.json` |
 | `tcpower.py` (`BUSY_UNITS`) | The idle power-off waits while the VM runs |

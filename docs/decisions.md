@@ -10730,7 +10730,7 @@ check themselves in keep their existing workflows.
   partition size, and the kiosk's data partition is the wrong place); Firecracker or Cloud Hypervisor (not Debian 13
   packages).
 - **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcbuildvm.py`, `rootfs/usr/local/sbin/thinclient-buildvm`,
-  `rootfs/etc/systemd/system/thinclient-buildvm{-check.service,.socket,-proxy@.service,.service,-idle.timer,-idle.service}`,
+  `rootfs/etc/systemd/system/thinclient-buildvm{-check.service,-proxy.socket,-proxy@.service,.service,-idle.timer,-idle.service}`,
   `tcsettings.py` (`builds`), `tcpower.py` (`BUSY_UNITS`), `thinclient-settings` (`builds` group),
   `thinclient-support-report` ("Build VM (P279)"), `thinclient.py` (package, profile), `customize.sh` (users, units),
   `integrations/headscale/policy.hujson` (`tag:admin-builder`); tests `tests/test_thinclient_buildvm.py`; guide

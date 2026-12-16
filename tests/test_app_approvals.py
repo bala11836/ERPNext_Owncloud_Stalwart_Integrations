@@ -1807,11 +1807,12 @@ class TheWholeDocument(unittest.TestCase):
             meta = Doc.meta
         MODULES['Stock Entry'], WORKFLOWS['Stock Entry'] = 'Buying', WORKFLOWS['Payment Entry']
         try:
-            for purpose, amount, total in (('Manufacture', '84000.50', []), ('Repack', '84000.50', []),
-                                           ('Material Transfer', '0.00', ['0.00'])):
+            for purpose, given, amount, total in (('Manufacture', 0, '84000.50', []), ('Repack', 0, '84000.50', []),
+                                                  ('Manufacture', '10', '84000.50', ['10.00']),
+                                                  ('Material Transfer', 0, '0.00', ['0.00'])):
                 self.site.docs[('Stock Entry', 'STE-1')] = StockEntry(
                     doctype='Stock Entry', name='STE-1', owner='acc@x', modified=T0, docstatus=0,
-                    workflow_state='Pending', purpose=purpose, total_amount=0, total_incoming_value='84000.5',
+                    workflow_state='Pending', purpose=purpose, total_amount=given, total_incoming_value='84000.5',
                     company='C1')
                 self.site.readable.add(('pm@x', 'STE-1'))
                 page = api.approval_document('Stock Entry', 'STE-1')

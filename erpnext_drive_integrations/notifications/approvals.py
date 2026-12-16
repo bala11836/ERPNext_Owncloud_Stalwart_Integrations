@@ -185,8 +185,8 @@ def amount_table():
 
 
 def amend_doctypes():
-    """The document types amended from the phone. A stored list that cannot be used (it names a payment type, which
-    waits for the owner) is logged and nothing is amended: this one fails closed."""
+    """The document types amended from the phone. A stored list that cannot be used (it names a payment type; payments
+    are amended on the Desk only, owner, 16 December 2026) is logged and nothing is amended: this one fails closed."""
     try:
         return rules.amend_doctypes(_setting('approval_amend_doctypes'))
     except rules.RuleError as error:

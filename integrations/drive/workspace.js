@@ -121,6 +121,9 @@ const GEAR='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" 
 const DOTS='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></svg>';
 let savedNav='';try{savedNav=sessionStorage.getItem('cloud-drive-nav')||'';}catch(_){}
 const SIDE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm12 2H4v12h11V6Zm2 0v12h3V6h-3Z"/></svg>';
+/* P267: the person's own choice of view on the spaces page (a real press, not one of ours), for this sign-in only. */
+const VIEW='uf-drive-view',mark=()=>encodeURIComponent(document.cookie.split(';').find(v=>v.trim().startsWith('cloud_logout_epoch='))?.trim()||''),viewChosen=()=>{try{const v=(sessionStorage.getItem(VIEW)||'').split(' ');return v.length===2&&v[1]===mark()&&(v[0]==='table'||v[0]==='tiles')?v[0]:'';}catch(_){return '';}};
+document.addEventListener('click',e=>{if(!e.isTrusted||!location.pathname.startsWith('/files/spaces/projects'))return;const b=e.target?.closest?.('.viewmode-switch-buttons button');const kind=b?.classList.contains('resource-tiles')?'tiles':b?.classList.contains('resource-table')?'table':'';if(kind)try{sessionStorage.setItem(VIEW,kind+' '+mark());}catch(_){}},true);
 const arrange=()=>{
 /* Preferences: one more row in the left pane, beneath Deleted files. */
 const list=document.querySelector('#web-nav-sidebar nav ul');if(list&&!document.getElementById('uf-nav-preferences')){const last=[...list.children].find(li=>li.querySelector('a[href^="/files/trash"]'))||list.lastElementChild,link=last?.querySelector('a');if(link){const li=last.cloneNode(true),a=li.querySelector('a');li.id='uf-nav-preferences';a.setAttribute('href','/account');a.removeAttribute('data-nav-id');a.setAttribute('data-nav-name','account');a.classList.remove('active','router-link-active','router-link-exact-active','oc-button-primary','oc-button-primary-raw-inverse');a.classList.add('oc-button-passive','oc-button-passive-raw');a.removeAttribute('aria-current');const text=a.querySelector('.text'),icon=a.querySelector('.oc-icon');if(text)text.textContent='Preferences';if(icon)icon.innerHTML=GEAR;a.addEventListener('click',ev=>{if(ev.button!==0||ev.ctrlKey||ev.metaKey||ev.shiftKey)return;ev.preventDefault();go('/account');});last.after(li);}}
@@ -130,12 +133,16 @@ const views=document.querySelector('.viewmode-switch-buttons');if(views&&!docume
    name (so it moves with it) and opens the space's own menu at that place. */
 const menu=document.getElementById('space-context-btn'),crumb=document.querySelector('#files-breadcrumb li:last-child'),stand=document.getElementById('uf-space-menu');
 if(menu&&crumb){if(!stand||stand.parentElement!==crumb){stand?.remove();const b=document.createElement('button');b.id='uf-space-menu';b.type='button';b.title='Show context menu';b.setAttribute('aria-label','Show context menu');b.innerHTML=DOTS;b.addEventListener('click',ev=>{ev.stopPropagation();const own=document.getElementById('space-context-btn');if(!own)return;const r=b.getBoundingClientRect();own.style.left=Math.round(r.left)+'px';own.style.top=Math.round(r.top)+'px';own.click();});crumb.append(b);}}else stand?.remove();
-/* Spaces on a narrow screen (P111): Drive's table view instead of big tiles; widening the window again brings
-   back the view the person had. Drive hides its view buttons there; they are pressed for the person. */
-if(location.pathname.startsWith('/files/spaces/projects')){const narrow=innerWidth<640,tiles=/view-mode=resource-tiles/.test(location.search),buttons=[...document.querySelectorAll('.viewmode-switch-buttons button')];let switched='';try{switched=sessionStorage.getItem('uf-drive-narrow-table')||'';}catch(_){}
-const press=kind=>{const b=buttons.find(x=>new RegExp(kind,'i').test(x.getAttribute('aria-label')||x.title||''))||buttons[kind==='table'?0:1];if(b)b.click();};
-if(narrow&&tiles&&buttons.length){try{sessionStorage.setItem('uf-drive-narrow-table','1');}catch(_){}press('table');}
-else if(!narrow&&switched&&buttons.length){try{sessionStorage.removeItem('uf-drive-narrow-table');}catch(_){}if(!tiles)press('tiles');}}
+/* Spaces open in Drive's table view (P267, owner, 15 December 2026: "need the spaces to start in table view in
+   default"): a thin client starts every session with a clean browser, where Drive would fall back to tiles. Table
+   whenever the person has not chosen a view since signing in; a person who presses the tiles button keeps tiles
+   until sign-out (the choice is kept with this sign-in's sign-out mark, so a sign-out forgets it). On a narrow screen
+   (P111) always the table, and the person's choice comes back when the window is wide again. Drive hides its view
+   buttons there; they are pressed for the person (a press of ours is not a choice). */
+if(location.pathname.startsWith('/files/spaces/projects')){const narrow=innerWidth<640,buttons=[...document.querySelectorAll('.viewmode-switch-buttons button')];
+const tiles=buttons.some(b=>b.classList.contains('resource-tiles')&&b.getAttribute('aria-pressed')==='true')||(!buttons.some(b=>b.hasAttribute('aria-pressed'))&&/view-mode=resource-tiles/.test(location.search));
+const press=kind=>{const b=buttons.find(x=>x.classList.contains('resource-'+kind))||buttons.find(x=>new RegExp(kind==='table'?'table|default':'tile','i').test(x.getAttribute('aria-label')||x.title||''));if(b)b.click();};
+const want=narrow?'table':(viewChosen()||'table');if(buttons.length&&(want==='tiles')!==tiles)press(want);}
 /* The left pane has no fold button; a pane folded earlier is opened once. */
 const pane=document.getElementById('web-nav-sidebar'),fold=pane?.querySelector(':scope>button');if(pane&&fold&&pane.classList.contains('oc-app-navigation-collapsed')&&!fold.dataset.ufOpened){fold.dataset.ufOpened='1';fold.click();}
 /* Preferences: Drive draws that page without its left pane. A copy of the pane is shown beside it, so the

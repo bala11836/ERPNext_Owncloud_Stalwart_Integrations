@@ -79,6 +79,15 @@ open in the editor; a click in the editor closes Drive's open file menu.
   owner's look" and "Search in every business application", P111, P115, P138): our copy of the left pane folds
   below 640 px; narrow screens show spaces as compact rows; Drive's own search is shown over its pane, never moved
   into it.
+- **Spaces open in table view** (P267; owner, 15 December 2026: "need the spaces to start in table view in default.
+  this setting sticks in normal PC but thinclient defaults to tile"). A thin client starts every session with a clean
+  browser, where Drive falls back to tiles. Inside the Desk, the spaces page (`/files/spaces/projects`) is switched to
+  the table whenever the person has not chosen a view since signing in. A person who presses the tiles button keeps
+  tiles until sign-out; the choice is kept in the browser tab together with the sign-in's sign-out mark
+  (`cloud_logout_epoch`), so the next sign-in starts with the table again. A narrow screen always shows the table and
+  gives the person's choice back when it is wide again. No setting: the owner decided the default. Code:
+  `integrations/drive/workspace.js` ("Spaces open in Drive's table view", `viewChosen`); test
+  `tests/test_desk_top_bar.py` (`test_drive_spaces_open_in_table_view_until_the_person_chooses_tiles`).
 - **The sign-in page is plain white, without the upstream logo** (theme `cloud`).
 - **The owner's Drive account holds Drive's Admin role, not Space Admin; only the owner says who joins a new
   space** (owner, 28 November 2026: "I'll not sign into administration role for usual work anyway"; decision

@@ -10692,3 +10692,47 @@ check themselves in keep their existing workflows.
   (`web_policy`, `desk_host`, `desk_origin`), `rootfs/usr/local/sbin/thinclient-support-report`; register
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
+
+## Thin clients as build machines: the build VM, on demand, for the admin only (P279, 16 December 2026)
+
+- **Why:** owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make use
+  of total fleet of thinclients for build purposes when needed"; "anytime with low priority"; "lets drop WOL"; "you add
+  this vm into image we're pushing to night"; then "set switchon as default. admin is the only person using this
+  anyway. setup strict mechanism only admin can access it. also setup that if not under use, the vm will not hold the
+  resources. all of it goes to thinclient".
+- **Decision:**
+  1. Every thin-client image carries QEMU for x86 (Debian 13's `qemu-system-x86`, no Recommends) and the build VM's
+     units. New signed settings `builds.*` with defaults and ranges in `tcsettings` (`enabled` true, `machines` and
+     `skip_machines` [] (0 to 500), `memory_percent` 50 (25 to 75), `cpu_percent` 50 (10 to 90), `disk_gb` 60 (30 to
+     200), `idle_stop_minutes` 10 (5 to 120), `admin_keys` [] (0 to 10 SSH public keys)); left out of the signed file at
+     their defaults, so older images still take it.
+  2. It is offered only on a PC installed on its own disk (never a stick or a USB disk; P274's own-device lookup), with
+     `/dev/kvm`, its disk `TC_BUILD` (a partition of our own on the same disk, at least `disk_gb`, made only in free
+     space), the VM's image on it, and at least one admin key. Otherwise the reason goes to the journal and the support
+     report, never the screen, and nothing listens.
+  3. On demand: nothing runs and nothing is held until the admin's build machine connects to port 2222 on the thin
+     client's private-network interface (bound to `tailscale0`, dropped on every other interface). The connection
+     starts the VM and is passed to its SSH; the VM stops itself after `idle_stop_minutes` without a connection or work,
+     and its memory and processor time go back to the thin client. While it runs, a balloon gives free memory back.
+  4. The person at the PC first: lowest processor weight (`CPUWeight=idle`, nice 19, idle I/O), `CPUQuota` and
+     `MemoryMax` from the settings, no swap, the first thing ended when memory runs out. The idle power-off (P251) waits
+     while it runs; the monitor still goes off.
+  5. Admin only: the private network's rule lets only `tag:admin-builder` reach `tag:thinclient:2222` (administrators
+     reach every node already); the VM takes only the admin's keys (no passwords, no root, by fw_cfg); the VM's SSH on
+     the thin client's loopback is open to the proxy's user only; its control socket and keys are root's; no folder is
+     shared with the kiosk; its own traffic reaches only the outside world. Every start, stop and connection's source is
+     logged (never what passes).
+  6. No screen text; admin screens come later, each agreed with the owner as a table first. Making `TC_BUILD`, the VM's
+     own image (signed, from our update server) and whether the VM joins the private network itself come later.
+- **Alternatives set aside:** wake-on-LAN (owner: "lets drop WOL"); a VM running whenever the PC is on (holds memory
+  the person needs; owner: "if not under use, the vm will not hold the resources"); the VM joining the private network
+  with the thin client's identity (never: its own identity or none); a file on `TC_DATA` for the VM's disk (a stick's
+  partition size, and the kiosk's data partition is the wrong place); Firecracker or Cloud Hypervisor (not Debian 13
+  packages).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcbuildvm.py`, `rootfs/usr/local/sbin/thinclient-buildvm`,
+  `rootfs/etc/systemd/system/thinclient-buildvm{-check.service,.socket,-proxy@.service,.service,-idle.timer,-idle.service}`,
+  `tcsettings.py` (`builds`), `tcpower.py` (`BUSY_UNITS`), `thinclient-settings` (`builds` group),
+  `thinclient-support-report` ("Build VM (P279)"), `thinclient.py` (package, profile), `customize.sh` (users, units),
+  `integrations/headscale/policy.hujson` (`tag:admin-builder`); tests `tests/test_thinclient_buildvm.py`; guide
+  `docs/guides/thin-clients.md` section 13; SOP `docs/sop/private-network-devices.md` (the admin's build machine). The
+  private-network rule reaches production only with the owner's word. AI-assisted by Claude Code.

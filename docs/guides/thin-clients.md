@@ -1821,3 +1821,90 @@ Tests: `tests/test_thinclient_own_device.py`.
    stick has its own now` once; `/run/thinclient-own-device` says `result=own`.
 
 Written with AI assistance (Claude Code).
+
+## 13. The build VM: thin clients as build machines, for the admin only (P279)
+
+The owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make use of
+total fleet of thinclients for build purposes when needed"; then "set switchon as default. admin is the only person
+using this anyway. setup strict mechanism only admin can access it. also setup that if not under use, the vm will not
+hold the resources. all of it goes to thinclient".
+
+### Workflow
+
+- **The person at the PC:** nothing changes, nothing is shown. While a build runs the PC may be a little slower; the
+  person always comes first, and the PC does not power itself off while the VM runs (the monitor still goes dark).
+- **The admin, once per fleet:** (later, not in this version) makes `TC_BUILD` and puts the VM's signed image on the PCs
+  installed on their own disk; gives the admin's build machine a private-network key with `tag:admin-builder` (SOP
+  `docs/sop/private-network-devices.md`); puts the build machine's SSH public key in the signed settings
+  (`builds.admin_keys`); and applies the private network's rule (`integrations/headscale/policy.hujson`) with the
+  owner's word.
+- **The admin, for a build:** connects from the build machine to `THIN-CLIENT:2222` over the private network (for
+  example `ssh -p 2222 build@thinclient-1a2b3c`). The first connection starts the VM (up to four minutes); the build runs
+  over SSH. When nothing is connected and the VM does no work for `builds.idle_stop_minutes`, it shuts down by itself.
+- **Switching it off:** `builds.enabled: false` (every thin client), or a thin client in `builds.skip_machines`, or a list
+  in `builds.machines`; the next settings round stops a running VM.
+- **When it does not start:** the support report's "Build VM (P279)" section says why (the first condition that fails).
+
+### Logic
+
+- The build VM may run any time, at the lowest priority with a capped share (owner: "anytime with low priority"). No
+  wake-on-LAN (owner: "lets drop WOL").
+- On by default (owner: "set switchon as default"), and still only where every condition holds, checked in this order:
+  on for this thin client; started from this PC's own disk, never a stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
+  the same disk and at least `builds.disk_gb`; the VM's image on it; at least one admin key; at least 1024 MB for the VM.
+- Nothing held while not in use (owner: "if not under use, the vm will not hold the resources"): only a socket waits;
+  the VM starts with a connection and stops after `builds.idle_stop_minutes` without a connection or work (under 10 % of
+  one processor thread); its memory and processor time go back to the thin client.
+- The admin only (owner: "setup strict mechanism only admin can access it"): the port listens on the private-network
+  interface only (never the office network, never this machine's own addresses); the private network's rule lets only
+  `tag:admin-builder` reach it (administrators reach every node already); SSH by key only, only the admin's keys, no root;
+  the kiosk's user and every other user cannot reach the VM's SSH forward, its control socket, its keys or its disk.
+- The VM is a separate machine: no shared folder, outbound-only network, its traffic never reaches the thin client, the
+  office networks or the private network. It never uses the thin client's private-network identity.
+- No screen text (owner's rule of 15 December 2026): reasons, starts, stops and connections' sources go to the journal
+  and the support report only. Admin screens come later, each agreed as a table first.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcbuildvm.py` | Settings in force, `decide` (the order above), `shares`, `largest_free` (GPT, read only), `image_info`, `qemu_command`, `firewall_rules`, `input_rules`, `idle_step`, `report` |
+| `rootfs/usr/local/sbin/thinclient-buildvm` (`check`, `run`, `proxy`, `idle`, `stop`, `status`) | The check at start; the VM's start (ceilings, firewall, keys, QEMU); one proxy per connection; the idle stop; the clean shutdown (QMP); the report section |
+| `rootfs/etc/systemd/system/thinclient-buildvm-check.service` | Enabled: the check at every start (and on a settings change) |
+| `thinclient-buildvm.socket`, `thinclient-buildvm-proxy@.service` | Port 2222 on `tailscale0` only (runtime-enabled by the check); a connection starts the VM |
+| `thinclient-buildvm.service`, `thinclient-buildvm-idle.timer` | The VM at the lowest priority; the idle check every minute while it runs |
+| `tcsettings.py` (`DEFAULTS['builds']`, `LIMITS['builds.*']`, `builds_errors`, `BUILDS_FILE`) | The settings, their defaults and ranges, `/etc/thinclient/builds.json` |
+| `tcpower.py` (`BUSY_UNITS`) | The idle power-off waits while the VM runs |
+| `thinclient-settings` (`RESTART['builds']`) | A settings change runs the check again |
+| `thinclient-support-report` | "Build VM (P279)": on or not, `/dev/kvm`, disk space, image, keys, shares, waiting, running, why not; the units' log |
+| `integrations/headscale/policy.hujson` | `tag:admin-builder` reaches `tag:thinclient:2222` only |
+
+Settings (signed file, group `builds`; default, range): `enabled` (true), `machines` ([], 0 to 500),
+`skip_machines` ([], 0 to 500), `memory_percent` (50, 25 to 75), `cpu_percent` (50, 10 to 90), `disk_gb` (60, 30 to 200),
+`idle_stop_minutes` (10, 5 to 120), `admin_keys` ([], 0 to 10 SSH public keys). Who changes them: the administrator,
+through the signed settings file (no admin screen yet).
+
+Reasons (journal and report): `builds are switched off`, `not for this thin client`, `the device this thin client
+started from is not known`, `started from a stick or USB disk`, `no virtualization on this PC (/dev/kvm is missing ...)`,
+`QEMU is not in this image`, `no build VM disk (TC_BUILD) ... yet`, `... has no GPT to make one in`, `the build VM disk
+... less than`, `no build VM disk image on TC_BUILD`, `no admin build key in the settings`, `too little memory`.
+
+Tests: `tests/test_thinclient_buildvm.py`.
+
+### Not in this version (planned, each with the owner)
+
+- Making `TC_BUILD` in the disk's free space, and the VM's own image: a signed download from our update server, checked
+  like an update, then `image.json` beside it. The image reads the admin's keys from fw_cfg
+  (`opt/in.unformat.builder/authorized_keys`) into a non-root build user; SSH by key only, no root login, no passwords.
+- Whether the VM also joins the private network itself, as its own builder machine with a single-use `tag:builder` key
+  (never the thin client's identity).
+- Admin screens (each agreed as a table first).
+
+### Setup checklist
+
+1. Nothing to set for the update: the image brings it; every PC refuses cleanly until `TC_BUILD` and the image exist.
+2. To switch it off everywhere: `"builds": {"enabled": false}` in the signed settings.
+3. Before the first build (later): the SOP's admin build machine key, the private network's rule applied (owner's
+   word), `builds.admin_keys`, `TC_BUILD` and the image.
+
+Written with AI assistance (Claude Code).

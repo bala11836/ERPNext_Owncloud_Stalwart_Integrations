@@ -43,6 +43,24 @@ Who: an administrator. When: the owner agreed to a build VM for a developer (own
 4. **Record:** the two node numbers, the date and who agreed, in the private records.
 5. **Remove:** delete both nodes when the work ends or the developer leaves (as below).
 
+## The admin's build machine for the thin clients' build VMs (P279)
+
+Who: an administrator. When: the owner agreed to use the thin clients as build machines (owner, 16 December 2026), and
+the private network's rule `tag:admin-builder` → `tag:thinclient:2222` (`integrations/headscale/policy.hujson`) has
+been applied with the owner's word. Guide: `docs/guides/thin-clients.md` section 13.
+
+1. **The build machine:** the administrator runs `tailscale login --login-server <the network's address>` on it and
+   leaves the code on screen; register it on the Headscale host (`headscale auth register`) and tag the node
+   `tag:admin-builder` (never `tag:thinclient`, `tag:admin` or a phone's tag).
+2. **Its key:** the build machine's SSH **public** key goes into the signed settings, `builds.admin_keys` (at most 10;
+   never a private key), and the settings are signed and published as usual.
+3. **Check:** from the build machine, `ssh -p 2222 <user>@<thin client's name>` reaches a thin client that offers the
+   build VM (its support report: "waiting for the admin ... yes"); from a phone or another thin client the port does not
+   answer; the thin client's report lists the connection's source address.
+4. **Record:** the node number, the key's comment, the date and who agreed, in the private records.
+5. **Remove:** when the machine is retired or its key is lost, delete the node (as below) and take its key out of
+   `builds.admin_keys` in the next signed settings.
+
 ## A device is lost, stolen or retired
 
 1. Open **Devices**, find it, **Remove** (type its name). It is off the network at once; a stick can come back only

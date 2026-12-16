@@ -1547,13 +1547,15 @@
     {
       "name": "QEMU",
       "repo": "https://gitlab.com/qemu-project/qemu",
-      "licence": "GPL-2.0-only (to verify)",
+      "licence": "GPL-2.0-only as a whole, parts under GPL-compatible licences (Debian copyright file of qemu-system-common 1:10.0.13+ds-0+deb13u1, read 16 December 2026)",
       "used_in": [
-        "thinclient",
-        "P166"
+        "P166",
+        "P279",
+        "thinclient"
       ],
-      "status": "evaluating",
-      "note": "thin clients (P166): the virtual machine that tries each image on the test VM before a PC gets it (testing only, not shipped)"
+      "status": "adopted",
+      "note": "thin clients: the virtual machine that tries each image on the test VM (P166, testing), and since P279 (owner, 16 December 2026) shipped in every thin-client image for the build VM, with KVM, on demand and for the admin only; no screen, sound, USB-redirection or SPICE modules (no Recommends). Alternative on record: Firecracker or Cloud Hypervisor (not in Debian 13 as packages; would add a download to pin and patch)",
+      "not_watched": "a Debian 13 package (qemu-system-x86 1:10.0.13+ds-0+deb13u1, with SeaBIOS and iPXE ROMs) from the thin-client image's pinned snapshot, not an image or a lock entry: its Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP)"
     },
     {
       "name": "zxing-cpp",

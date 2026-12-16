@@ -1232,6 +1232,47 @@ class HttpTransportTest {
     }
 
     /**
+     * b124: a cookie set with Max-Age and no Expires (the ERP gate's) goes back through the real hop as `name=value`,
+     * never java.net's RFC 2965 form (`$Version="1"; x="v";$Path="/"`), which the gate reads as another value.
+     */
+    @Test
+    fun aMaxAgeCookieGoesBackPlain() {
+        val socket = ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))
+        val cookies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val worker = thread(isDaemon = true) {
+            repeat(2) {
+                runCatching {
+                    socket.accept().use { client ->
+                        val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Cookie:", ignoreCase = true)) cookies += line
+                        }
+                        val body = "{}".toByteArray()
+                        client.getOutputStream().apply {
+                            write(("HTTP/1.1 302 Found\r\nSet-Cookie: x=v; Path=/; Max-Age=3601\r\nLocation: /next\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray() + body)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val base = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+            val http = HttpTransport(base)
+            val jar = KeyFlow.newJar()
+            assertEquals(302, http.hop(jar, "$base/start")?.status)
+            assertEquals(302, http.hop(jar, "$base/outpost.goauthentik.io/callback")?.status)
+            worker.join(3000)
+            assertEquals(listOf("Cookie: x=v"), cookies)
+        } finally {
+            worker.join(3000)
+            socket.close()
+        }
+    }
+
+    /**
      * b121 review: an enrolment's step waits as long for its connection and each read as its total (CallLimits.SAVE_MS),
      * so a silent service is not cut by the 30 s per-read limit before the 60 s total; any other step keeps its own.
      */

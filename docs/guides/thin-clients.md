@@ -1626,19 +1626,24 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
 
   | How the PC started | Menu (Shift) |
   |---|---|
-  | From a USB stick | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Remove the thin client from this PC (only if it is installed on this PC) · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one) |
-  | From this PC's disk, next to Windows or Linux | Thin Client · Windows · Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC |
+  | From a USB stick, on a PC with the thin client next to Windows or Linux | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC |
+  | From a USB stick, on any other PC (no other system next to the thin client, or nothing installed) | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one) |
+  | From this PC's disk, next to Windows or Linux | Thin Client · Windows · Make a new stick · Reset this thin client |
   | From this PC's disk, thin client only | Thin Client · Make a new stick · Reset this thin client |
 
-  Next to more than one system, each gets its own lines ("Thin Client · Windows · Linux · Make a new stick · Reset this
-  thin client · Remove the thin client from this PC · Remove Windows from this PC · Remove Linux from this PC"); two
-  Windows get their versions in the "Remove" lines ("Remove Windows 10 from this PC").
+  The menu change of 16 December 2026 (owner: "agreed. add it to this update", with the P274 update): the two "Remove"
+  lines moved from the PC's own menu to the stick's. **Replaced:** P265/P266 of 15 December 2026 had them on the PC's
+  own menu ("... · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC"), and the
+  stick showed "Remove the thin client from this PC" whenever the thin client was installed on the PC. On the stick,
+  next to more than one system, each gets its own "Remove" line ("Remove Windows from this PC · Remove Linux from this
+  PC"); two Windows get their versions ("Remove Windows 10 from this PC"). The stick's menu is written at its normal
+  starts, so it shows what the PC it last started on has: start the stick normally once on the PC first.
 - **After an update:** the first start runs the new version, with no menu. If it does not come up, the PC starts the
   previous version by itself at the next start (no menu either), and the next support report says so (`thinclient-stick
   status`). Once the new version is marked good (90 seconds after the kiosk is up), the previous version's line goes.
 - **An update started by hand right after a start** (support, `thinclient-stick update` within 90 seconds): it is kept
   and starts at the next restart (P259).
-- **Remove Windows from this PC** (an office's administrator or support, on the PC itself; SOP
+- **Remove Windows from this PC** (an office's administrator or support, on the PC itself, from a thin-client stick; SOP
   [Removing Windows or Linux from a thin-client PC](../sop/thin-client-remove-other-system.md)):
 
   | Step | Text | Choices |
@@ -1652,8 +1657,9 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
   The word "Windows" follows the system found ("Linux"; "the other system on this PC" when it cannot be told). Any
   other answer than ERASE at either step stops with nothing changed. Afterwards the PC restarts into the thin client,
   which then has the thin-client-only menu.
-- **Remove the thin client from this PC** (desktop next to another system): the same remove screen as from a stick
-  (REMOVE typed); the PC then starts Windows (or Linux) again.
+- **Remove the thin client from this PC** (from a stick, on a PC with the thin client next to another system): the
+  desktop's remove screen ("This removes the thin client's boot entry ...", REMOVE typed), acting on the PC's disk; the
+  PC then starts Windows (or Linux) again. The upgrade choice stays on "Install on this PC (keep Windows)".
 - **A disk behind Intel VMD** (Windows shows "Intel(R) ... RST Premium Controller"): the installers list it (P270).
   Older RST "remapping" (PCs of 2017 to 2020) still needs the BIOS set to AHCI.
 
@@ -1662,9 +1668,11 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
 - **The menu by how the PC started** (P265, owner, 15 December 2026): lines that make no sense on a PC were confusing,
   and "Remove" on a thin-client-only PC would leave a PC that starts nothing. A thin-client-only PC goes back to
   Windows only through Windows' own installer.
-- **Install, erase and remove always refuse the disk the PC started from**, whatever the menu shows. The one exception,
-  by design: an office desktop removes its own setup ("Remove the thin client from this PC"), and only when another
-  system is on the PC to start instead.
+- **Install, erase and remove always refuse the disk the PC started from**, whatever the menu shows. The desktop's own
+  removal (P265) was the one exception; since the 16 December menu change the removals run from a stick, so the stick
+  never removes from itself and the PC's own disk is not running while it is changed. "Remove the thin client from this
+  PC" still needs another system on the PC to start instead ("This PC has no other system to start: the thin client
+  stays. Nothing was changed.").
 - **"Thin Client" on every line** (owner: "keep 'Thin Client'"; before: the brand, "(new version)", "(new boot
   files)", "(GRUB)"). systemd-boot shows two lines of the same name with their versions. GRUB starts a trial from the
   one line; systemd-boot has no hidden lines, so while a new version is on trial its Shift menu also lists the previous
@@ -1693,12 +1701,12 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
 
 | Where | What it does |
 |:--|:--|
-| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries` with `case` and `installed_here`, `desktop_entries` with `others`, `os_entry_id`, `other_entries`) | systemd-boot's lines per case; ids `tc-m4-install`, `tc-m3-erase`, `tc-m1-remove`, `tc-m0-makestick`, `tc-l0-reset`, `tc-k1-removetc`, `tc-k0-os<n>-<id>` (sorted highest first; never the default) |
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries` with `case`, `installed_here` and `others`, `desktop_entries`, `os_entry_id`, `other_entries`) | systemd-boot's lines per case; ids `tc-m4-install`, `tc-m3-erase`, `tc-m0-makestick`, `tc-l0-reset`, and on a stick on a PC with the thin client next to another system `tc-k1-removetc`, `tc-k0-os<n>-<id>` (sorted highest first; never the default). `tc-m1-remove` (P265) is gone |
 | `rootfs/usr/local/lib/thinclient/tcothers.py` (`find`, `name_them`, `plan`, `windows_version`) | The other systems, looked at read-only; their names; what "Remove" deletes |
 | `rootfs/usr/local/sbin/thinclient-stick` (`boot_case`, `installed_here`, `other_systems`, `grub_menu_files`, `sd_wanted`, `good`, `trial_pending`, `update`) | Writes the menu for the case at every good start; P259's kept trial and `untried` retry |
 | `templates/stick-grub.cfg` (`tc_case`, `tcinst`, `tcown`), `templates/desktop-grub.cfg` (`tc_remove_tc`, `tc_remove_os`, `menu-extra.cfg`, `menu_once`) | GRUB's menus per case |
 | `rootfs/usr/local/sbin/thinclient-remove-system` | The agreed screens; exit 0 removed, 1 stopped, 3 failed (the PC restarts into its menu: `systemctl reboot --boot-loader-menu=30`, or `menu_once` for GRUB); device names and errors go to `make-stick.log` on TC_DATA (sent by the support report), never on the screen |
-| `rootfs/usr/local/sbin/thinclient-install` (`main`, `do_remove_self`, `remove_setup`) | `tc_mode=remove` with `tc_os=` → `thinclient-remove-system`; on a desktop → its own removal with `/usr/local/share/thinclient/linux/uninstall-thinclient.sh` (`thinclient.SELF_UNINSTALL`) |
+| `rootfs/usr/local/sbin/thinclient-install` (`main`, `do_remove`, `do_remove_self`, `remove_setup`) | `tc_mode=remove` with `tc_os=` → `thinclient-remove-system`; from a stick (`do_remove`) → the PC's setup, the desktop's remove screen, refused when no other system is on the PC; on a desktop (menus written before the 16 December change) → its own removal with `/usr/local/share/thinclient/linux/uninstall-thinclient.sh` (`thinclient.SELF_UNINSTALL`) |
 | `thinclient.py` (`STICK_MODULES`, `KEEP_MODULE_DIRS`), `rootfs/etc/modules-load.d/thinclient-disks.conf` | P270: `vmd` |
 
 Tests: `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_stick.py` (P259, P270), `tests/test_thinclient_install.py`,
@@ -1707,6 +1715,70 @@ Tests: `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_stick.py` (
 ### Setup checklist
 
 1. Publish the update (SOP [The thin-client image](../sop/thin-client-image.md)); nothing to set.
-2. On a PC next to Windows: hold Space at the start and compare the menu with the table; on a stick and on an
-   erase-installed PC the same.
+2. On a PC next to Windows: hold Space at the start and compare the menu with the table (no "Remove" line); start a
+   stick normally on it once, then hold Space at the stick's start: both "Remove" lines. On an erase-installed PC and
+   a stick on it the same, without "Remove" lines.
 3. Before removing Windows on a real PC: follow the SOP (its data saved, the person's agreement written down).
+
+## 12. Each start uses only its own device's partitions (P274)
+
+The virtual-PC round of 16 December 2026 found it (case c3): a stick started on a PC that "Erase this PC and install the
+thin client only" had written ran the stick's kernel with the PC disk's system, while its data and vault came from the
+stick. Sticks and such disks carry the same partition names (`TC_EFI`, `TC_A`, `TC_B`, `TC_DATA`, `TC_VAULT`,
+`TC_INSTALL`), and the menus named the system by name (`live-media=/dev/disk/by-label/TC_A`); two sticks in at one start
+could mix the same way. The published version does too. Owner, 16 December 2026: "Into this update".
+
+### Workflow
+
+Nothing changes for anyone: no new screen, no new text, no setting. A stick in a PC that has the thin client on its
+own disk, two sticks in at once, or a stick left in while the PC starts from its disk, each start runs the kernel,
+system, data, vault and menu of the device it started from. The other device is not written. Existing sticks and
+disks get it with the update: no new approval code, no re-enrolment.
+
+### Logic
+
+- **The loader says which device it started from.** systemd-boot (UEFI) keeps the ID of the EFI partition it started
+  from in its EFI variable `LoaderDevicePartUUID`; GRUB (old BIOS PCs, and the way back on UEFI) reads its EFI
+  partition's ID on the disk it started from and passes it as `tc_esp=`. GRUB also loads the kernel from partition 2
+  (slot A) or 3 (slot B) of that same disk when that partition has the slot's name, and the BIOS loader reads the menu
+  of the disk the BIOS started. Every stick and erase-installed disk has the same partition numbers.
+- **The start-up image takes the slot of that disk** (`0032-thinclient-own-device`): the partition with that ID, its
+  disk, and on it the partition named as the menu says (`TC_A` or `TC_B`). It waits up to 20 seconds for the disk. The
+  image check mounts `TC_EFI` and the other slot on the same disk. When the loader names no partition (a menu from
+  before this update) or that disk is not found, it finds the slot by name, as before; the outcome is in
+  `/run/thinclient-own-device` (`result=own` or `result=by-name`, with the reason), never on the screen.
+- **The running system finds every other partition on the disk of the slot it runs from** (`tcown.py`): `TC_EFI`,
+  `TC_DATA`, `TC_VAULT`, the other slot, `TC_INSTALL`. When that disk is known and lacks a partition, a namesake on
+  another disk is never taken.
+- **Sticks written from the downloaded image are copies of one image** and share their partition IDs. So a stick's
+  first good start after the update gives its own disk new IDs (the GPT's disk and partition GUIDs, in both copies of
+  the table; names, places, attributes and the start code stay), once (`tc_ids=own` in its state file). Only a disk the
+  kernel calls removable or USB: a PC's own disk keeps its IDs (its firmware entry names its EFI partition by its ID).
+  The loaders read the IDs at every start, so no menu needs rewriting, and the vault's seal does not use the partition
+  table (PCR 5 is left out, P224): the PC stays enrolled.
+- **Two fresh sticks from the image in at their very first start** still share IDs at that start: the start-up image
+  takes the first it finds (both hold the same version and nothing of their own yet), and the stick it ran from then
+  gets its own IDs.
+- **An office desktop** (the thin client next to Windows) names its `TC_DATA` by its own ID since P195: not concerned.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/lib/live/boot/0032-thinclient-own-device` | The start-up image's step: the loader's EFI partition (`tc_esp=` or `LoaderDevicePartUUID`), its disk, the slot partition on it (`LIVE_MEDIA`), `TC_OWN_DISK`; hooked in by defining live-boot's `Debug` again (register THINCLIENT-17) |
+| `rootfs/usr/lib/live/boot/0031-thinclient-verify` (`Tc_own_or_label`) | The image check's `TC_EFI` and other slot on the same disk |
+| `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | `efivarfs` in the start-up image |
+| `templates/stick-grub.cfg` (`tcdisk`, `tcespid`, `tcroot_A`, `tcroot_B`), `build_stick.sh` (the BIOS loader's first menu) | GRUB's own-disk slot and `tc_esp=` |
+| `rootfs/usr/local/lib/thinclient/tcown.py` (`own_disk`, `own_partition`, `new_ids`, `read_ids`) | The running system's partitions; new GPT IDs |
+| `rootfs/usr/local/sbin/thinclient-stick` (`mounted`, `data_device`, `stick_disk`, `VAULT_PART`, `own_ids`, `good`), `thinclient-tailnet`, `thinclient-wifi`, `thinclient-settings`, `thinclient-reset`, `thinclient-enrol` | Use `tcown` instead of names |
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`OWN_KEYS`) | `tc_esp=` is never carried into another menu |
+
+Tests: `tests/test_thinclient_own_device.py`.
+
+### Setup checklist
+
+1. Nothing to set: the update brings it.
+2. After the update, a stick's support report (`thinclient-stick status`, the boot log) shows `partition IDs: this
+   stick has its own now` once; `/run/thinclient-own-device` says `result=own`.
+
+Written with AI assistance (Claude Code).

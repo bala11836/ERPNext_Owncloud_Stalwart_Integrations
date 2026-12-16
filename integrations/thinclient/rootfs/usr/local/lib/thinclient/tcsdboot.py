@@ -17,12 +17,12 @@ the right one:
   tc-z0-grub           only while a stick or desktop moves from GRUB to systemd-boot: GRUB, the way back
   tc-m4-install                 (a stick) "Install on this PC (keep Windows)"
   tc-m3-erase                   (a stick, P233) "Erase this PC and install the thin client only"
-  tc-m1-remove                  (a stick) "Remove the thin client from this PC", only when it is installed on the PC
-                                the stick last started on (P265)
+  tc-k1-removetc                (a stick on a PC with the thin client next to another system, P274 menu change)
+                                "Remove the thin client from this PC"
+  tc-k0-os<n>-<id>              (the same stick, P266 and P274 menu change) "Remove Windows from this PC", one line for
+                                each other system found
   tc-m0-makestick               (every PC, P226) "Make a new stick"
   tc-l0-reset                   (every PC, P235 follow-up) "Reset this thin client"
-  tc-k1-removetc                (a desktop next to another system, P265) "Remove the thin client from this PC"
-  tc-k0-os<n>-<id>              (a desktop, P266) "Remove Windows from this PC", one line for each other system found
 None of the m, l and k lines is ever the default.
 
 P265 (owner, 15 December 2026: "ok, agreed. add it to next update"): the menu shows only what applies to how the PC
@@ -33,6 +33,15 @@ client, Remove the thin client from this PC, Remove <system> from this PC (P266)
 only (a disk erased and written by "Erase this PC and install the thin client only", or a desktop whose other system
 was removed): Thin Client, Make a new stick, Reset this thin client. (The stick's "This PC's own system" line is GRUB's,
 on old BIOS PCs: systemd-boot cannot start a program on another disk.)
+
+Menu change in the P274 update (owner, 16 December 2026: "agreed. add it to this update"): the two removal lines
+move from the PC's own menu to the stick's. A PC with the thin client next to Windows or Linux, started from its own
+disk: Thin Client, its other systems, Make a new stick, Reset this thin client (no "Remove" line). The same PC started
+from a thin-client stick: the stick's usual lines, plus "Remove the thin client from this PC" and "Remove Windows from
+this PC" (one for each other system found, named as found). A stick on a PC without another system next to the thin
+client, or with nothing installed: the stick's usual lines only. This replaces the stick's line "Remove the thin client
+from this PC" that was shown whenever the thin client was installed on the PC (P265) and the desktop's own "Remove"
+lines (P265, P266).
 
 P266 (owner, 15 December 2026: "keep 'Thin Client'"): every line that starts the thin client is called "Thin Client",
 also a new version on trial and new boot files on trial. systemd-boot shows two lines with the same name with their
@@ -78,7 +87,8 @@ BOOT_NAME = 'Thin Client'
 RESET_TITLE = 'Reset this thin client'
 # Keys a start adds to the command line; the rest is the version's own line (boot.tar's cmdline, or the running one).
 OWN_KEYS = ('panic', 'live-media', 'live-media-path', 'tc_slot', 'tc_boot', 'tc_loader', 'tc_mode', 'tc_route',
-            'tc_data', 'systemd.unit', 'vt.global_cursor_default', 'BOOT_IMAGE', 'initrd')
+            'tc_data', 'systemd.unit', 'vt.global_cursor_default', 'BOOT_IMAGE', 'initrd',
+            'tc_esp')   # P274: GRUB's ID of the EFI partition it started from, never carried into another menu
 SDBOOT_MAGIC = b'.sdmagic'
 
 
@@ -117,12 +127,15 @@ MAKESTICK_TITLE = 'Make a new stick'                                # P226
 CASES = ('stick', 'disk')                                           # P265: a stick, or the stick layout on a PC's disk
 
 
-def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case='stick', installed_here=True):
+def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case='stick', installed_here=True,
+                  others=None):
     """{entry id: (tries or 0, text)} for a stick. state is grubenv's (slot, trial, boot_trial); cmdline maps a slot to
     its version's own command line; versions maps a slot to its version. case (P265): 'stick' (a USB stick), or 'disk'
     (the stick's layout on the PC's own disk, written by "Erase this PC and install the thin client only": the thin
     client only, so no install, erase or remove lines). installed_here: the thin client is installed on the PC the
-    stick last started on (its "Remove the thin client from this PC" line)."""
+    stick last started on; others: [(name, key)] of the other systems found on that PC. Only with both (the P274
+    update's menu change) does the stick show "Remove the thin client from this PC" and "Remove <system> from this
+    PC"."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
@@ -150,10 +163,13 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case
     if case == 'stick':
         out['tc-m4-install'] = (0, tool('install', INSTALL_TITLE))
         out['tc-m3-erase'] = (0, tool('erase', ERASE_TITLE))   # P233
-        if installed_here:
-            out['tc-m1-remove'] = (0, tool('remove', REMOVE_TC_TITLE))
     out['tc-m0-makestick'] = (0, tool('makestick', MAKESTICK_TITLE))   # P226
     out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
+    if case == 'stick' and installed_here and others:   # the P274 update's menu change (owner, 16 December 2026)
+        out['tc-k1-removetc'] = (0, tool('remove', REMOVE_TC_TITLE))
+        for number, (system, key) in enumerate(others):
+            text = tool('remove', f'Remove {system} from this PC')
+            out[os_entry_id(number, key)] = (0, text.replace(' tc_mode=remove ', f' tc_mode=remove tc_os={key} '))
     return out
 
 
@@ -165,8 +181,8 @@ def os_entry_id(number, key):
 
 def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None):
     """{entry id: (tries or 0, text)} for an office desktop: on TC_DATA (systemd-boot's XBOOTLDR partition), each
-    slot a folder there (live/, live-b/), the system copied into memory (toram). others (P265, P266): [(name, key)]
-    of the other systems found on the PC; with none (a thin-client-only PC) there is no "Remove" line."""
+    slot a folder there (live/, live-b/), the system copied into memory (toram). others: no longer used (the P274
+    update's menu change, owner 16 December 2026: the "Remove" lines of P265 and P266 are on the stick's menu now)."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
@@ -194,11 +210,6 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None)
                                      if versions.get(good) else run(good, 'next', name))
     out['tc-m0-makestick'] = (0, tool('makestick', MAKESTICK_TITLE))   # P226
     out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
-    if others:   # P265: the thin client can go only when another system is left to start
-        out['tc-k1-removetc'] = (0, tool('remove', REMOVE_TC_TITLE))
-        for number, (system, key) in enumerate(others):   # P266: "Remove Windows from this PC", one for each
-            text = tool('remove', f'Remove {system} from this PC')
-            out[os_entry_id(number, key)] = (0, text.replace(' tc_mode=remove ', f' tc_mode=remove tc_os={key} '))
     return out
 
 

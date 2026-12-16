@@ -46,6 +46,10 @@ this), with the uninstaller the image carries (/usr/local/share/thinclient/linux
 the PC: a thin-client-only PC would start nothing (it goes back to Windows only through Windows' own installer).
 Install, erase and remove never offer the disk the PC started from (a stick, or the PC's own disk written by "Erase
 this PC and install the thin client only"); the desktop's own removal above is the one exception, by design.
+The P274 update (owner, 16 December 2026: "agreed. add it to this update"): both removal lines are on the stick's menu
+now, shown only on a PC with the thin client next to another system; the stick's "Remove the thin client from this PC"
+shows the desktop's remove screens for the PC's setup (do_remove). The desktop's own menu no longer offers them (its
+code stays for menus written before).
 Written with AI assistance (Claude Code).
 """
 import json
@@ -551,21 +555,33 @@ def do_install(devices, medium, bundle):
 
 
 def do_remove(devices, medium, bundle):
+    """The stick's "Remove the thin client from this PC" (the P274 update's menu change, owner 16 December 2026: "agreed.
+    add it to this update"): the line is on the stick's menu only on a PC with the thin client next to another system,
+    and shows the desktop's own remove screens (P265), acting on the PC's disk: no upgrade choice here ("Install on
+    this PC (keep Windows)" still offers it). A PC with several setups gets the list to pick from first, as before."""
     setups = find_setups(devices, medium)
     if not setups:
         say('The thin client was not found on this PC. Nothing was changed.')
         return 1
-    mine = stick_version(bundle)
-    options = []
-    for number, found in enumerate(setups, 1):
-        options.append((number, found['disk']))
-        say(f'  {number}. {setup_line(found, mine)}')
-    say()
-    dev = pick(options)
-    if dev is None:
-        say('Stopped. Nothing was changed.')
+    if not tcothers.find(other_devices(), run):
+        say('This PC has no other system to start: the thin client stays. Nothing was changed.')
         return 1
-    return choose(next(s for s in setups if s['disk'] is dev), bundle)
+    found = setups[0]
+    if len(setups) > 1:
+        mine = stick_version(bundle)
+        options = []
+        for number, setup in enumerate(setups, 1):
+            options.append((number, setup['disk']))
+            say(f'  {number}. {setup_line(setup, mine)}')
+        say()
+        dev = pick(options)
+        if dev is None:
+            say('Stopped. Nothing was changed.')
+            return 1
+        found = next(s for s in setups if s['disk'] is dev)
+    if found['bitlocker'] or found['part'] is None:
+        return choose(found, bundle)   # its own words for both (nothing is changed from here)
+    return remove_setup(found, bundle)
 
 
 def other_devices():
@@ -684,7 +700,7 @@ def main():
         restart_after(None)
         return code
     say('\033[2J\033[H' + ('Install the thin client on this PC (or upgrade or remove it)' if which == 'install' else
-                           'Remove or upgrade the thin client on this PC'))
+                           'Remove the thin client from this PC'))   # the P274 update: the desktop's remove screens
     say('=' * 60)
     code = 1
     bundle = ''

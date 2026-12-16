@@ -1358,7 +1358,7 @@ cannot be read).
 Takes `doctype`, `name`, `decision` (`approve` or `reject`), `modified` (as the list gave it), `reason`, `request_id`.
 Approve submits the draft as the caller; reject keeps it (Frappe's Discard) with the reason as a Comment. Answers
 `name`, `doctype`, `decision`, `docstatus` (1 after an approve, 2 after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `raised_by_you`, `own_record`,
-`owner_record`, `not_found`, `not_pending` (not a draft any more), `decision_unknown`, `changed`, `duplicate`,
+`owner_record`, `not_pending` (not a draft any more), `decision_unknown`, `changed`, `duplicate`,
 `payroll_done`, `field_managed`, `wfh_not_approved`, `day_invalid`, `reason_needed`, `reason_too_long`, `refused`,
 `in_progress`.
 
@@ -1368,7 +1368,7 @@ Takes `doctype`, `name`, `modified`, `reason`, `request_id`. A draft is withdraw
 who asked for it or an HR Manager), a submitted request cancelled (Frappe's Cancel: Frappe HR takes back the days or
 the attendance it gave); either way the reason is a Comment on the document. Answers `name`, `doctype`, `docstatus`
 (2), `outcome` (`withdrawn` or `cancelled`), `already` (true when it was closed already). Refusals: `kind_unknown`,
-`not_allowed` (withdrawing someone else's request as an HR User), `own_record`, `owner_record`, `not_found`,
+`not_allowed` (withdrawing someone else's request as an HR User), `own_record`, `owner_record`,
 `changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
 
 ### `hr_request_outcome` (GET)
@@ -1378,7 +1378,7 @@ Takes `doctype`, `name`; read as HR (Frappe's read permission on the request dec
 the server's own newest closing Activity Log line `hr-phone: request <outcome> <name>`, else `closed`) and `reason`
 (that line's reason, or none). Comments are for people to read on the Desk; a Comment anyone adds or edits changes
 nothing here.
-Refusals: `kind_unknown`, `not_allowed`, `not_found`.
+Refusals: `kind_unknown`, `not_allowed`.
 
 ## HR's work for other people (HR on the key phone, P2xx; R29, 14 December 2026)
 

@@ -725,7 +725,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
   changes to these records are not in the app yet (cleanup list).
 - **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
-  People in HR, only on a server with `hr_request_make` (contract `dc5d92087e8c` or newer). A person's page lists their
+  People in HR, only on a server with `hr_request_make` (contract `4ff46edf2d2c` or newer). A person's page lists their
   days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and
   shifts (Shift Assignment), each with its status as a pill (mark and words: Waiting for a decision, Approved,
   Closed), "Ask ..." for each kind, and on a row "Withdraw this request" (waiting) or "Cancel this request"

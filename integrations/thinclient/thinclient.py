@@ -160,6 +160,8 @@ DEFAULTS = {
     'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
     # P258: "Later" on the update notice hides it for update.remind_hours (1 to 24). Defaults in tcsettings.
     'update': copy.deepcopy(tcsettings.DEFAULTS['update']),
+    # P279: the build VM, off by default (switch, thin clients, shares, disk size); defaults and ranges in tcsettings.
+    'builds': copy.deepcopy(tcsettings.DEFAULTS['builds']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -183,6 +185,10 @@ CORE_PACKAGES = [
     'sbsigntool',
     # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
     'zxing-cpp-tools',
+    # P279 (owner, 16 December 2026): the build VM, off unless the signed settings switch it on. QEMU for x86 only,
+    # without its screen, sound, USB-redirection or SPICE modules (Recommends are never installed): the VM has no
+    # screen. KVM itself is in the kernel.
+    'qemu-system-x86',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
@@ -271,7 +277,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update'):
+                   'touchpad', 'power', 'update', 'builds'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -565,6 +571,7 @@ def operational(s):
         'touchpad': dict(s['touchpad']),
         'power': dict(s['power']),
         'update': dict(s['update']),
+        'builds': copy.deepcopy(s['builds']),
     }
 
 
@@ -738,6 +745,14 @@ def leave_out_defaults(out):
             out['update'] = update
         else:
             del out['update']
+    # The build VM (P279, 16 December 2026): the same, so images built before P279 still take the file while it is off
+    # with its defaults.
+    if 'builds' in out:
+        builds = {k: v for k, v in out['builds'].items() if v != tcsettings.DEFAULTS['builds'][k]}
+        if builds:
+            out['builds'] = builds
+        else:
+            del out['builds']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

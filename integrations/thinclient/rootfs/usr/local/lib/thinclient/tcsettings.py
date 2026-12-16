@@ -138,6 +138,28 @@ DEFAULTS = {
     'update': {
         'remind_hours': 4,
     },
+    # P279 (owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make
+    # use of total fleet of thinclients for build purposes when needed"; "anytime with low priority"; then "set switchon
+    # as default. admin is the only person using this anyway. setup strict mechanism only admin can access it. also
+    # setup that if not under use, the vm will not hold the resources. all of it goes to thinclient"). A build VM, a
+    # separate machine, on a thin client installed on its own disk. On by default, but it holds nothing until the
+    # admin's build machine connects over the private network: then it starts, at the lowest priority with a capped
+    # share, and it stops itself after idle_stop_minutes without a connection or work. Read by thinclient-buildvm
+    # (tcbuildvm.py). Left out of the signed file at its defaults, so images built before P279 still take the file.
+    'builds': {
+        'enabled': True,             # the switch; false = never on any thin client
+        # The thin clients it is on for: their private-network names (thinclient-1a2b3c) or the last six hex digits of
+        # the wired card's address (1a2b3c). [] = every thin client that qualifies.
+        'machines': [],
+        'skip_machines': [],         # thin clients it is off for (the same names), whatever machines says
+        'memory_percent': 50,        # the VM's memory ceiling: this share of the PC's memory (the VM gets a little less)
+        'cpu_percent': 50,           # the VM's processor ceiling: this share of all the PC's processor threads
+        'disk_gb': 60,               # the VM's disk (TC_BUILD on the PC's own disk) must be at least this big
+        'idle_stop_minutes': 10,     # no connection and no work for this long: the VM shuts down, all goes back
+        # The admin's build keys: SSH public keys (one line each: type, key, an optional comment). The VM takes only
+        # these, for its build user (no passwords, no root). None: the VM never starts.
+        'admin_keys': [],
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
@@ -151,12 +173,22 @@ LIMITS = {
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
     'update.remind_hours': (1, 24),
+    'builds.machines': (0, 500), 'builds.skip_machines': (0, 500), 'builds.memory_percent': (25, 75),
+    'builds.cpu_percent': (10, 90), 'builds.disk_gb': (30, 200), 'builds.idle_stop_minutes': (5, 120),
+    'builds.admin_keys': (0, 10),
 }
-GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update')
+GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
+          'builds')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 UPDATE_NOTICE_FILE = '/etc/thinclient/update-notice.json'   # P258: what thinclient-profile-ctl reads at "Later"
+BUILDS_FILE = '/etc/thinclient/builds.json'   # P279: what thinclient-buildvm reads at every start
+BUILD_MACHINE = re.compile(r'^([a-z][a-z0-9-]{0,30}-)?[0-9a-f]{6}$')   # thinclient-1a2b3c, or 1a2b3c
+# An SSH public key line: its type, the key (base64), an optional plain comment. No options (from=, command=): the VM
+# writes the lines as they are.
+SSH_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
+                     r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -416,6 +448,7 @@ def check(raw, ignored=None):
     for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
+    errors.extend(builds_errors(s))     # P279
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -426,6 +459,29 @@ def check(raw, ignored=None):
     s['web']['sites'] = [dict(site, hosts=[h.lower() for h in site.get('hosts') or [urlsplit(site['url']).hostname]],
                               icon=site.get('icon', '')) for site in s['web']['sites']]
     return s
+
+
+def builds_errors(s):
+    """P279: the build VM's switch, the thin clients it is on and off for, its shares, idle time and the admin's keys."""
+    errors, b = [], s['builds']
+    if not isinstance(b['enabled'], bool):
+        errors.append('builds.enabled must be true or false')
+    for name in ('machines', 'skip_machines'):
+        if _list(errors, 'builds.' + name, b[name]):
+            for m in b[name]:
+                if not isinstance(m, str) or not BUILD_MACHINE.match(m):
+                    errors.append(f"builds.{name}: {m!r} is not a thin client's name (thinclient-1a2b3c) or the end of "
+                                  'its address (1a2b3c)')
+            if all(isinstance(m, str) for m in b[name]) and len(set(b[name])) != len(b[name]):
+                errors.append(f'builds.{name}: a thin client is listed twice')
+    for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes'):
+        _int(errors, 'builds.' + key, b[key])
+    if _list(errors, 'builds.admin_keys', b['admin_keys']):
+        for i, key in enumerate(b['admin_keys']):
+            if not isinstance(key, str) or not SSH_KEY.match(key):
+                errors.append(f'builds.admin_keys[{i}]: one SSH public key line (type, key, optional comment; no '
+                              'options, never a private key)')
+    return errors
 
 
 def _under(host, domain):
@@ -850,6 +906,8 @@ def files(s, build=None):
         POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
         # P258: the update notice's reminder. thinclient-profile-ctl reads it at every "Later": nothing restarts.
         UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
+        # P279: the build VM. thinclient-settings restarts thinclient-buildvm when this changes (it reads it at start).
+        BUILDS_FILE.lstrip('/'): (json.dumps(s['builds'], indent=2) + '\n', 'builds'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

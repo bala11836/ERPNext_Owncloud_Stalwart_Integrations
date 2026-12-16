@@ -88,6 +88,15 @@ echo "== the monitor off and the power-off when idle (P251)"
 chmod 755 "$root/usr/local/sbin/thinclient-power" "$root/usr/local/lib/thinclient/tcpower-bar"
 in_root systemctl enable thinclient-power.service
 
+echo "== the build VM (P279): on demand, the admin only; its check, QEMU's user and the connection proxy's user"
+chmod 755 "$root/usr/local/sbin/thinclient-buildvm"
+in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tcbuild
+in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tcbuildproxy
+in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is missing (P279)" >&2; exit 1; }
+# Only the check runs at start; the socket is enabled for one start by the check when every condition holds, the VM
+# itself only by a connection.
+in_root systemctl enable thinclient-buildvm-check.service
+
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"

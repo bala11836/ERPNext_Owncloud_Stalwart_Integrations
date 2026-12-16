@@ -536,8 +536,11 @@ class SignUpTest {
 
     @Test
     fun anInvitationLinkForNoRequestOfThisPhoneIsNotUsed() {
-        assertTrue(desk.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
-        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
+        // A real build (no test invitations): not used, signed out as signed in.
+        val real = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() }, invitations = false)
+        assertTrue(real.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertEquals(SignupDesk.NOT_ASKED, real.trouble)
+        assertNull(real.offered)
         assertTrue(server.requests.isEmpty() && sso.requests.isEmpty())
         assertFalse("another link is not the sign-up's", desk.link("${WEB}erp.example.com/signed-in?code=1", keys))
         // Nor while this phone's request still waits for the project manager (second review: an invitation slipped in).
@@ -606,7 +609,7 @@ class SignUpTest {
         account.forgetEarlier("someone-else@example.com") // the wipe of another person's sign-in
         assertNull(desk.offered)
         assertTrue(desk.link(inviteLink, keys))
-        assertNull(desk.offered)
+        assertNotNull("b121: offered again signed out, only on its own new opening", desk.offered)
         desk.keyLost()
         assertNull(desk.offered)
     }
@@ -699,13 +702,18 @@ class SignUpTest {
         assertEquals("nothing went to the login service", requests, sso.requests.size)
     }
 
-    /** b102: in a test build, signed in with no open request, the link waits for the test page; a wrong one does not. */
+    /**
+     * b102, b121: in a test build with no open request the link waits for the test page, signed out (b121, Samsung 16 Dec:
+     * the Welcome screens read it as a sign-up's link) as signed in; nothing is used before the tap. A wrong one does not.
+     */
     @Test
-    fun aTestBuildSendsTheLinkToTheTestPageOnlyWhenSignedIn() {
-        // Not signed in: as before.
+    fun aTestBuildSendsTheLinkToTheTestPageSignedOutAndSignedIn() {
+        assertNull(account.user)
         assertTrue(desk.link(inviteLink, keys))
-        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
-        assertNull(desk.offered)
+        assertNull(desk.trouble)
+        assertEquals(token, desk.offered?.token)
+        assertFalse(desk.enrolling)
+        assertTrue("nothing is used before the tap", server.requests.isEmpty() && sso.requests.isEmpty())
         approve()
         val requests = sso.requests.size
         desk.trouble = null

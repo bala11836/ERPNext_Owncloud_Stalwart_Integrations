@@ -623,9 +623,9 @@ class SignupDesk internal constructor(
         offered = null
         when {
             enrolling || busy != null -> trouble = ALREADY_MAKING
-            // b102: a test build, signed in (someone's data is held; a cold start is not yet unlocked), with no open request of
-            // its own: the link waits for More → Test builds only.
-            invitations && found != null && record?.state?.closed != false && account.user != null -> offered = found
+            // b102: a test build with no open request of its own: the link waits for More → Test builds only, or (b121, signed
+            // out) for the same page in place of the Welcome screens. Nothing of it is used before the tap.
+            invitations && found != null && record?.state?.closed != false -> offered = found
             found == null || record?.state != SignupState.APPROVED -> trouble = NOT_ASKED
             else -> enrol(found, keys)
         }

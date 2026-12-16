@@ -109,8 +109,10 @@ class Shape(unittest.TestCase):
 
     def test_no_business_document_skips_permissions(self):
         source = (HR / 'hr_requests.py').read_text(encoding='utf-8')
-        self.assertEqual(source.count('ignore_permissions=True'), 1)  # only the Activity Log line
-        self.assertIn("'doctype': 'Activity Log'", source)
+        # None here: the Activity Log line is written by #383's `hr_writes.log` (the one place that skips permissions).
+        self.assertEqual(source.count('ignore_permissions=True'), 0)
+        self.assertNotIn("'doctype': 'Activity Log'", source.replace("'doctype': 'Activity Log'}", '').split('def made_by')[0])
+        self.assertRegex(source, r'\blog,')
 
     def test_writes_with_post_once_per_request_id(self):
         source = (HR / 'api.py').read_text(encoding='utf-8')
@@ -122,8 +124,12 @@ class Shape(unittest.TestCase):
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
         h = 'erpnext_drive_integrations.custom_hr.hr_requests.'
         line = {d: next(x for x in hooks.splitlines() if x.strip().startswith(f'"{d}":')) for d in (COMP, ATT, SHIFT)}
+        w = 'erpnext_drive_integrations.custom_hr.hr_writes.'
+        self.assertIn(f'"before_submit": ["{h}maker_never_submits", "{h}submit_rules"]', line[ATT])
+        # #383's own comp-off hooks stay with ours: its starts-after check and its leave given on submit.
+        self.assertIn(f'"before_submit": ["{h}maker_never_submits", "{h}submit_rules", "{w}comp_off_starts"]', line[COMP])
+        self.assertIn(f'"on_submit": "{w}comp_off_done"', line[COMP])
         for doctype in (COMP, ATT):
-            self.assertIn(f'"before_submit": ["{h}maker_never_submits", "{h}submit_rules"]', line[doctype], doctype)
             self.assertRegex(line[doctype], rf'"validate": (\[[^\]]*)?"{h}owner_only_edits"')
         self.assertIn(f'"before_submit": "{h}maker_never_submits"', line[SHIFT])
         self.assertIn(f'"validate": "{h}owner_only_edits"', line[SHIFT])
@@ -306,6 +312,7 @@ class Calls(unittest.TestCase):
 
     def setUp(self):
         self.flags = {}
+        self.offline = None  # Q8: when the phone says a write was made, if it was sent late
         self.site = site = Site(self)
         site.put(doctype='Employee', name='EMP-1', company='Co', status='Active', user_id='worker@x')
         site.put(doctype='Employee', name='EMP-HR', company='Co', status='Active', user_id='hr@x')
@@ -335,7 +342,8 @@ class Calls(unittest.TestCase):
         presence = types.SimpleNamespace(
             guard=lambda action: self.decided.append(action),
             decides=lambda doctype, name, field=None, protective=False: self.decided.append((doctype, name, protective)),
-            same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current))
+            same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current),
+            made_offline_at=lambda: self.offline)
         modules = {
             'frappe': site.frappe,
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
@@ -351,6 +359,12 @@ class Calls(unittest.TestCase):
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
         self.addCleanup(patch.stop)
+        # #383's helpers are the real module (hr_requests uses them), over the same fake Frappe.
+        writes_spec = importlib.util.spec_from_file_location('erpnext_drive_integrations.custom_hr.hr_writes', HR / 'hr_writes.py')
+        writes = importlib.util.module_from_spec(writes_spec)
+        sys.modules['erpnext_drive_integrations.custom_hr.hr_writes'] = writes
+        modules['erpnext_drive_integrations.custom_hr'].hr_writes = writes
+        writes_spec.loader.exec_module(writes)
         spec = importlib.util.spec_from_file_location('hr_requests_site', HR / 'hr_requests.py')
         self.r = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.r)
@@ -541,7 +555,8 @@ class Calls(unittest.TestCase):
         self.assertEqual({k: self.r.outcome(SHIFT, 'S-1')[k] for k in ('state', 'reason')},
                          {'state': 'cancelled', 'reason': 'Shift not needed'})
         self.assertTrue(self.r.cancel(SHIFT, 'S-1', 'any', 'Shift not needed')['already'])
-        self.assertEqual(self.refused(self.r.cancel, SHIFT, 'S-9', 'any', 'Shift not needed'), 'not_found')
+        # Read permission comes first, so a missing request answers as one HR may not read (`not_allowed`): see below.
+        self.assertEqual(self.refused(self.r.cancel, SHIFT, 'S-9', 'any', 'Shift not needed'), 'not_allowed')
 
     def test_only_the_one_who_asked_or_an_hr_manager_withdraws(self):
         name = self.made(SHIFT)['name']
@@ -830,6 +845,40 @@ class Calls(unittest.TestCase):
             self.assertEqual(self.refused(self.made, ATT, None, employee), 'not_allowed', employee)
         self.site.readable = {'EMP-1'}
         self.assertEqual(self.refused(self.made, ATT), 'payroll_done')  # readable: now the real rule answers
+
+    def test_a_missing_request_and_one_the_caller_may_not_read_get_the_same_answer(self):
+        # `found` checks read permission before it says anything about existence (as #383's may_read_doc does).
+        self.site.put(doctype=SHIFT, name='S-1', employee='EMP-1', start_date='2027-01-01', owner='hr2@x', docstatus=0)
+        self.site.put(doctype=COMP, name='C-1', employee='EMP-1', owner='hr2@x', docstatus=0)
+        self.site.readable = set()  # HR may read neither
+        calls = (lambda name, doctype=SHIFT: self.r.outcome(doctype, name),
+                 lambda name, doctype=SHIFT: self.r.cancel(doctype, name, 'any', 'Not needed'),
+                 lambda name, doctype=SHIFT: self.r.decide(doctype, name, 'approve', 'any', None))
+        for call in calls:
+            answers = []
+            for name in ('S-1', 'S-9', '', None):  # unreadable, missing, empty, nothing
+                self.site.frappe.local.response = {}
+                with self.assertRaises(Refused) as caught:
+                    call(name)
+                answers.append((self.site.frappe.local.response.get('code'), str(caught.exception)))
+            self.assertEqual(set(answers), {('not_allowed', 'You may not act for this person.')}, answers)
+        # Readable, the real answers come back: a missing one is still refused, the same way (it cannot be read).
+        self.site.readable = {'S-1', 'C-1'}
+        self.assertEqual(self.r.outcome(SHIFT, 'S-1')['doctype'], SHIFT)
+        self.assertEqual(self.refused(self.r.outcome, SHIFT, 'S-9'), 'not_allowed')
+        # The kind is checked first and says nothing about any record.
+        self.assertEqual(self.refused(self.r.outcome, 'Salary Slip', 'S-1'), 'kind_unknown')
+
+    def test_a_write_sent_late_keeps_its_maker_and_its_outcome_readable(self):
+        # #383's log adds "(phone says made offline at ...)" to the line (Q8): the maker and the reason still read back.
+        self.offline = '2026-12-14 08:00:00'
+        name = self.made(COMP)['name']
+        self.assertIn('made offline at', self.site.logs[-1]['subject'])
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Fine reason'), 'raised_by_you')  # still the maker
+        self.as_user('hr2@x')
+        self.r.decide(COMP, name, 'reject', '2026-12-14 09:00:00', 'Not worked on')
+        got = self.r.outcome(COMP, name)
+        self.assertEqual((got['state'], got['reason']), ('rejected', 'Not worked on'))
 
 
 if __name__ == '__main__':

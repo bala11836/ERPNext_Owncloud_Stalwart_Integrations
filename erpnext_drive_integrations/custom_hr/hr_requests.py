@@ -44,44 +44,30 @@ Compensatory leave has no second-approver limit (the holidays worked cap it; Fra
 The rules that need no Frappe (`fields_of`, `reason_of`, `step`, `overlaps`) are tested on their own
 (tests/test_custom_hr_hr_requests.py).
 """
+import re
 from datetime import date
 
 import frappe
 
+from erpnext_drive_integrations.custom_hr.hr_writes import (  # noqa: F401  (#383's helpers, one copy)
+    ACTIVITY, EMPLOYEE, FIELD_MANAGED, HR_MANAGER, NO_READ, PAYROLL_DONE, REASON_MAX, REASON_MIN, Invalid, _date,
+    _setup_work, _yes, checked, field_managed, log, may_read, not_own, other_employee, owners_record, parsed, reason_of,
+    require_hr, stop, unchanged)
+from erpnext_drive_integrations.custom_hr import hr_writes
+
 COMP_OFF = 'Compensatory Leave Request'
 ATTENDANCE_REQUEST = 'Attendance Request'
 SHIFT = 'Shift Assignment'
-EMPLOYEE = 'Employee'
 KINDS = (COMP_OFF, ATTENDANCE_REQUEST, SHIFT)
 # Each kind's first and last day (a Shift Assignment without an end runs on).
 SPAN = {COMP_OFF: ('work_from_date', 'work_end_date'), ATTENDANCE_REQUEST: ('from_date', 'to_date'),
         SHIFT: ('start_date', 'end_date')}
 ON_DUTY, WFH = 'On Duty', 'Work From Home'
-REASON_MIN, REASON_MAX = 5, 1000
-ACTIVITY = 'hr-phone'
 MADE = 'request made'
 OPEN_END = '9999-12-31'
 
 
-class Invalid(ValueError):
-    def __init__(self, message, code='hr_invalid'):
-        super().__init__(message)
-        self.code = code
-
-
 # ---------- the rules (no Frappe) ----------
-
-def _date(value, name):
-    if value in (None, ''):
-        return None
-    try:
-        return date.fromisoformat(str(value)).isoformat()
-    except ValueError:
-        raise Invalid(f'The date {name} cannot be read. Update the app.')
-
-
-def _yes(value):
-    return value in (1, True) or str(value).strip().lower() in ('1', 'true', 'yes')
 
 
 def _text(payload, name):
@@ -91,19 +77,6 @@ def _text(payload, name):
     if not isinstance(value, str):
         raise Invalid(f'The field {name} cannot be read. Update the app.')
     return value.strip() or None
-
-
-def reason_of(value):
-    """HR's reason for the act, trimmed: 5 to 1,000 characters (`reason_needed`, `reason_too_long`)."""
-    # after #383 merges: use hr_writes.reason_of
-    if not isinstance(value, (str, type(None))):
-        raise Invalid('The reason cannot be read. Update the app.')
-    text = (value or '').strip()
-    if len(text) < REASON_MIN:
-        raise Invalid('Say why, in at least 5 characters.', 'reason_needed')
-    if len(text) > REASON_MAX:
-        raise Invalid('Keep the reason under 1,000 characters.', 'reason_too_long')
-    return text
 
 
 def kind_of(doctype):
@@ -182,80 +155,6 @@ def step(docstatus):
 
 # ---------- on a site ----------
 
-def stop(error, exc=None):
-    from erpnext_drive_integrations.custom_hr import service
-    service.stop(str(error), error.code, exc or frappe.ValidationError)
-
-
-def checked(fn, *args):
-    try:
-        return fn(*args)
-    except Invalid as error:
-        stop(error)
-
-
-def parsed(value):
-    try:
-        return frappe.parse_json(value) if isinstance(value, str) else value
-    except ValueError:
-        stop(Invalid('The request cannot be read. Update the app.'))
-
-
-def require_hr():
-    # after #383 merges: use hr_writes.require_hr
-    from erpnext_drive_integrations.custom_hr.access import is_hr, require_user
-    user = require_user()
-    if not is_hr(user):
-        stop(Invalid('Only HR does this.', 'not_allowed'), frappe.PermissionError)
-    return user
-
-
-def owners_record(employee):
-    """The employee is one of the owners named in the site config `custom_hr_owners` (any of their accounts)."""
-    # after #383 merges: use hr_writes.owners_record
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    from erpnext_drive_integrations.custom_hr.access import OWNERS_KEY
-    owners = frappe.conf.get(OWNERS_KEY) or []
-    return bool(employee) and any(isinstance(entry, dict) and entry.get('user')
-                                  and work_from_home.same_human(entry['user'], employee)
-                                  for entry in (owners if isinstance(owners, (list, tuple)) else ()))
-
-
-def not_own(employee, user):
-    """Never HR's own record under any account, never an owner's."""
-    # after #383 merges: use hr_writes.not_own
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    if user and employee and work_from_home.same_human(user, employee):
-        stop(Invalid('This is your own record, or the record shares your mobile or mail. Another HR person can do this.',
-                     'own_record'), frappe.PermissionError)
-    if owners_record(employee):
-        stop(Invalid('This is the owner\'s record. HR does not change it.', 'owner_record'), frappe.PermissionError)
-
-
-NO_READ = Invalid('You may not act for this person.', 'not_allowed')
-
-
-def may_read(employee):
-    """Frappe's read permission on the Employee first (Opus review of Q6), so nothing tells whether someone exists, is
-    active or has payroll done: one refusal for a missing record and one HR may not read."""
-    try:
-        allowed = isinstance(employee, str) and bool(employee) and frappe.has_permission(EMPLOYEE, 'read', doc=employee)
-    except frappe.DoesNotExistError:
-        allowed = False
-    if not allowed:
-        frappe.clear_messages()
-        stop(NO_READ, frappe.PermissionError)
-
-
-def other_employee(employee, user):
-    """(name, company) of the active employee HR acts for, never HR's own nor an owner's."""
-    row = isinstance(employee, str) and employee and frappe.db.get_value(
-        EMPLOYEE, employee, ['name', 'company', 'status'], as_dict=True)
-    if not row or row.get('status') != 'Active':
-        stop(Invalid('This employee is not found or not active.', 'not_found'), frappe.DoesNotExistError)
-    not_own(row.get('name'), user)
-    return row.get('name'), row.get('company')
-
 
 def same_person(user, other):
     """[user] and [other] are one human: the same account, or one is the same human as the other's employee record
@@ -274,14 +173,23 @@ def made_by(doc):
     <name>`): kept even when someone rewrites the document's `owner` (Opus recheck of Q6, 1)."""
     if not doc.get('name'):
         return None
-    return frappe.db.get_value('Activity Log', {'reference_doctype': doc.doctype, 'reference_name': doc.name,
-                                                'subject': f'{ACTIVITY}: {MADE} {doc.name}'[:140]}, 'user')
+    # The line is ours alone (`log` writes it as the server); a write the phone sent late carries "(phone says made
+    # offline at ...)" after `request made` (`hr_writes.log`, Q8), so the subject is matched by its start and its end.
+    head = f'{ACTIVITY}: {MADE}'
+    for row in frappe.get_all('Activity Log', filters={'reference_doctype': doc.doctype, 'reference_name': doc.name,
+                                                       'subject': ['like', f'{head}%']},
+                              fields=['subject', 'user'], order_by='creation asc'):
+        subject = str(row.get('subject') or '')
+        if subject.startswith(head) and (subject.endswith(f' {doc.name}') or len(subject) >= 140):
+            return row.get('user')
+    return None
 
 
 def is_maker(doc, user):
     """The one who made the request under any account: its owner, and the one our Activity Log names as its maker
     (`same_person`). Who may withdraw it."""
-    # after #383 merges: use hr_writes.is_maker
+    # Not hr_writes.is_maker: that one reads the hands on a leave allocation (`makers`); a request's maker is the one our
+    # own `request made` Activity Log line names (`made_by`), and who changed it is `editors`.
     return same_person(user, doc.get('owner')) or same_person(user, made_by(doc))
 
 
@@ -327,32 +235,18 @@ def shaped_by(doc, user):
 # reads it back.
 OUTCOMES = {'rejected': 'Rejected by HR. Reason: ', 'withdrawn': 'Withdrawn by HR. Reason: ',
             'cancelled': 'Cancelled by HR. Reason: '}
-HR_MANAGER = 'HR Manager'
 NOT_YOURS = Invalid('Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it '
                     'instead.', 'not_allowed')
 RAISED_BY_YOU = Invalid('You made this request, so another HR person decides it.', 'raised_by_you')
 CHANGED_BY_YOU = Invalid('You changed this request, so another HR person decides it.', 'raised_by_you')
-PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip covers them), so they are not changed '
-                       'here. Ask the owner.', 'payroll_done')
 
 
 def not_paid(employee, first, last, doctype=None):
     """A submitted Salary Slip of the employee covers a day from [first] to [last] (money: fail closed; a draft slip
     does not block, Q9 and Q14 of #383). A day off for holiday work ([doctype] COMP_OFF) is not checked: it adds leave
-    from after the worked days and changes no paid day."""
-    # after #383 merges: use hr_writes.not_paid
-    if doctype == COMP_OFF:
-        return
-    if frappe.db.exists('Salary Slip', {'employee': employee, 'docstatus': 1,
-                                        'start_date': ['<=', str(last)], 'end_date': ['>=', str(first)]}):
-        stop(PAYROLL_DONE)
-
-
-def field_managed(employee):
-    """A field worker: attendance only from the site's marking (guards.validate_attendance's own test)."""
-    # after #383 merges: use hr_writes.field_managed
-    return bool(frappe.db.exists('Field Worker Assignment', {'employee': employee})
-                or frappe.db.get_value(EMPLOYEE, employee, 'custom_field_attendance_required'))
+    from after the worked days and changes no paid day (the check itself is `hr_writes.not_paid`)."""
+    if doctype != COMP_OFF:
+        hr_writes.not_paid(employee, first, last)
 
 
 def wfh_days(employee, first, last):
@@ -384,50 +278,24 @@ def no_duplicate(doctype, employee, values, exclude=None):
             stop(Invalid(f'This person already has such a request for these days ({row.get("name")}).', 'duplicate'))
 
 
-def unchanged(sent, current):
-    from erpnext_drive_integrations.custom_hr import presence
-    if not presence.same_value(sent, current, moment=True):
-        stop(Invalid('This changed meanwhile. Read it again.', 'changed'), frappe.TimestampMismatchError)
-
-
 def saved(write):
-    """One save by Frappe as HR; its refusals with a code: `changed`, `not_allowed`, `refused` (Frappe HR's sentence
-    kept). A document another save holds (`DocumentLockedError`) is the busy answer `in_progress`: the phone keeps the
-    request and sends it again by itself. Anything else (read-only mode) passes unchanged."""
-    # after #383 merges: use hr_writes.saved
+    """One save by Frappe as HR (`hr_writes.saved`: `changed`, `not_allowed`, `refused`, Frappe HR's sentence kept). Here a
+    document another save holds (`DocumentLockedError`) is also the busy answer `in_progress`: the phone keeps the
+    request and sends it again by itself."""
     try:
-        return write()
+        return hr_writes.saved(write)
     except frappe.DocumentLockedError:
         frappe.clear_messages()
         from erpnext_drive_integrations.custom_hr import request_log
         request_log.in_progress()
-    except (frappe.TimestampMismatchError, frappe.PermissionError, frappe.ValidationError) as error:
-        if (frappe.local.response.get('code') or getattr(error, 'http_status_code', 417) not in (403, 417)
-                or isinstance(error, frappe.DocumentLockedError)):
-            raise
-        frappe.clear_messages()
-        if isinstance(error, frappe.TimestampMismatchError):
-            stop(Invalid('This changed meanwhile. Read it again.', 'changed'), frappe.TimestampMismatchError)
-        if isinstance(error, frappe.PermissionError):
-            stop(Invalid(str(error) or 'You are not allowed to do this.', 'not_allowed'), frappe.PermissionError)
-        stop(Invalid(str(error) or 'Frappe HR did not accept this.', 'refused'))
-
-
-def log(user, doctype, name, what, reason):
-    # after #383 merges: use hr_writes.log (with Q8's "made offline at")
-    frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{ACTIVITY}: {what} {name}'[:140],
-                    'content': f'{what} {doctype} {name} by {user}: {reason}'[:2000], 'operation': '',
-                    'status': 'Success', 'user': user, 'reference_doctype': doctype,
-                    'reference_name': name}).insert(ignore_permissions=True)
 
 
 def found(doctype, name):
+    """The request, read permission first (`hr_writes.may_read_doc`): a request the caller may not read and one that is
+    not there get the same answer (`not_allowed`), so nothing tells whether it exists."""
     checked(kind_of, doctype)
-    if not (isinstance(name, str) and name and frappe.db.exists(doctype, name)):
-        stop(Invalid('This request is not found.', 'not_found'), frappe.DoesNotExistError)
-    doc = frappe.get_doc(doctype, name, for_update=True)
-    doc.check_permission('read')
-    return doc
+    hr_writes.may_read_doc(doctype, name)
+    return frappe.get_doc(doctype, name, for_update=True)
 
 
 def answer(doc, **more):
@@ -552,29 +420,23 @@ def outcome(doctype, name):
                               fields=['subject', 'content', 'user'], order_by='creation desc'):
         for state in OUTCOMES:
             what = f'request {state}'
-            head = f'{what} {doctype} {doc.name} by {row.get("user")}: '
+            head = re.compile(rf'{re.escape(what)}(?: \(phone says made offline at [^)]*\))? {re.escape(doctype)} '
+                              rf'{re.escape(doc.name)} by {re.escape(str(row.get("user")))}: ', re.S)
             content = str(row.get('content') or '')
-            if row.get('subject') == f'{ACTIVITY}: {what} {doc.name}'[:140] and content.startswith(head):
-                return dict(out, state=state, reason=content[len(head):])
+            subject = str(row.get('subject') or '')
+            found_head = head.match(content)
+            if subject.startswith(f'{ACTIVITY}: {what}') and (subject.endswith(f' {doc.name}') or len(subject) >= 140) and found_head:
+                return dict(out, state=state, reason=content[found_head.end():])
     return out
 
 
 # ---------- every path (doc events) ----------
-
-def _setup_work():
-    """Installs, migrations, patches and the Administrator: not people deciding."""
-    # after #383 merges: use hr_writes._setup_work
-    flags = frappe.flags
-    return bool(flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch')
-                or frappe.session.user in ('Administrator', None))
 
 
 MAKER_CHECKED = (COMP_OFF, ATTENDANCE_REQUEST)
 OWNER_ONLY = Invalid('Only the person who made this request changes what it asks for. Approve or reject it as it is.',
                      'not_allowed')
 OWN_REQUEST = Invalid('This request is for you, so another person submits it.', 'own_record')
-FIELD_MANAGED = Invalid('This worker\'s attendance comes from the site\'s marking. Use Attendance exceptions.',
-                        'field_managed')
 FUTURE = Invalid('Days in the future cannot be asked for here.', 'day_invalid')
 
 

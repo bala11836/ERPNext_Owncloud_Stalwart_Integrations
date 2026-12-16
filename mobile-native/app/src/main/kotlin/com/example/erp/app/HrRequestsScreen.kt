@@ -62,14 +62,6 @@ private fun RequestRows(paged: Paged, kind: HrKind, empty: String, onOpen: ((Lis
     }
 }
 
-/** HR's reason for a write (5 to 1,000 characters), with its problem under it. */
-// after #383 merges: use DocListPage's HrReason
-@Composable
-private fun RequestReason(reason: String, onChange: (String) -> Unit) {
-    ReasonField(reason, { onChange(Presence.limit(it)) }, "Your reason (5 to 1,000 characters)")
-    if (reason.isNotEmpty()) Presence.reasonProblem(reason)?.let { Status(StatusKind.WARN, it) }
-}
-
 private fun change(method: String, label: String, args: Map<String, String?>?, says: String) =
     args?.let { AdminChange(HrRequests.key(method, it), method, label, it, "$says Reason: ${it["reason"]}") }
 
@@ -135,7 +127,7 @@ internal fun AskRequestPage(server: ServerHrPeople, writes: ServerAdminLists, si
             }
         }
         Text("Another HR person approves or rejects it. You cannot decide your own request.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-        RequestReason(reason) { reason = it }
+        HrReason(reason) { reason = it }
         MainButton("Ask with your fingerprint", {
             val args = HrRequests.makeArgs(person.name, form, reason, today)
             val days = form.to?.let { com.example.erp.core.MyHr.span(from, it) } ?: "from ${Format.date(from)}"
@@ -181,13 +173,13 @@ internal fun RequestPage(server: ServerHrPeople, writes: ServerAdminLists, sign:
         pill(row)?.let { (kind, words) -> Status(kind, words) }
         if (decide) {
             Text(HrRequests.NOT_MINE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            RequestReason(reason) { reason = it }
+            HrReason(reason) { reason = it }
             MainButton("Approve with your fingerprint", { submit(change(method, "Approve", HrRequests.decideArgs(row, true, reason), "Approve ${row.title}, ${row.line}."), Presence.reasonProblem(reason)) })
             OutlineButton("Reject with your fingerprint", { submit(change(method, "Reject", HrRequests.decideArgs(row, false, reason), "Reject ${row.title}, ${row.line}."), Presence.reasonProblem(reason)) }, danger = true)
         } else {
             val button = step!!.button
             if (step == HrRequests.Step.CANCEL) Notice(StatusKind.WARN, "This request was approved. Cancelling it takes back what it gave in the company system.")
-            RequestReason(reason) { reason = it }
+            HrReason(reason) { reason = it }
             OutlineButton("$button with your fingerprint", { submit(change(method, button, HrRequests.cancelArgs(row, reason), "$button: ${row.title}, ${row.line}."), Presence.reasonProblem(reason)) }, danger = true)
         }
     }

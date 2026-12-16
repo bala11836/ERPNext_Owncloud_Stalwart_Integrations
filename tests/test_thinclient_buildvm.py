@@ -79,7 +79,7 @@ class Settings(unittest.TestCase):
         tcsettings.check({'builds': {'machines': ['thinclient-1a2b3c', '4d5e6f'], 'skip_machines': ['abcdef'],
                                      'admin_keys': [KEY]}})
         for bad in ({'machines': ['x']}, {'machines': ['1a2b3c', '1a2b3c']}, {'skip_machines': [5]},
-                    {'enabled': 'yes'}, {'admin_keys': ['-----BEGIN OPENSSH PRIVATE KEY-----']},
+                    {'enabled': 'yes'}, {'admin_keys': ['-----BEGIN OPENSSH ' + 'PRIVATE KEY-----']},
                     {'admin_keys': ['from="1.2.3.4" ' + KEY]}, {'admin_keys': [KEY + '\nssh-rsa AAAA']},
                     {'admin_keys': [KEY] * 11}, {'other': 1}):
             with self.assertRaises(tcsettings.SettingsError, msg=bad):

@@ -141,7 +141,7 @@ class TheNewStick(unittest.TestCase):
         self.assertEqual(files['EFI/thinclient/boot/current/menu.cfg'], b'menu')
         entries = sorted(n for n in files if n.startswith('loader/entries/'))
         self.assertEqual(entries, ['loader/entries/tc-l0-reset.conf', 'loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m1-remove.conf',
-                                   'loader/entries/tc-m2-install.conf', 'loader/entries/tc-m3-erase.conf',
+                                   'loader/entries/tc-m3-erase.conf', 'loader/entries/tc-m4-install.conf',
                                    'loader/entries/tc-z1-good-A.conf'])
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A', good)

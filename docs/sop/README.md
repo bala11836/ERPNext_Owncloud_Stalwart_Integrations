@@ -161,6 +161,7 @@ private companion.
 | H10 | Work from home, asked and approved with the leave application (P172) | person, approver, HR | leave with work | designed | [work from home](work-from-home.md) | no |
 | H11 | Promoters exempt from check-in: the admin's list (P172) | admin, owner | promoter set up or removed; quarterly | designed | [promoters exemption](promoters-check-in-exemption.md) | no |
 | H12 | Recording a site's boundary by walking its edge; inviting someone to do it (P177) | admin, site engineer, project manager | new site, changed site, wrong boundary | designed | [site boundary](site-boundary.md) | yes |
+| H13 | A reported or found infected file; files that came in while the scanner was down (P273) | employee, admin, operator | a report, a refused file, the scanner alert resolved | designed | [infected file](infected-file-report.md) | no |
 
 ### I. Records and publication
 

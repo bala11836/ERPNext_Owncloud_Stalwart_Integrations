@@ -585,11 +585,15 @@ Made against: v16.60.2 (`2df0425`).
 ### FRAPPE-21 Mail health check uses an Email Account internal
 
 - **What:** `Email Account.get_smtp_server().session.noop()`, plus queries on `Error
-  Log` and `Email Queue`.
+  Log` and `Email Queue`. Since P261 (15 December 2026) also Frappe's "suspend sending" switch (the default
+  `suspend_email_queue`, `1` while suspended, as Email Queue's `toggle_sending` writes it), the site config's
+  `mute_emails`, and `Email Queue` rows with `status = 'Not Sent'`, `creation` and `send_after`. The same sender
+  check is the after-release check `tools/check_erp_mail.py` (`operations/release_checks.outgoing_mail`).
 - **How:** `erpnext_drive_integrations/onboarding/monitor.py`.
 - **Upgrade:** **re-check:** a change turns into a false "mail server does not answer"
-  alert.
-- **Tests:** `tests/onboarding/test_monitor.py`.
+  alert, or a renamed switch, status or field silently hides suspended or stuck mail (check that
+  `frappe.email.queue` still reads `suspend_email_queue` and that queued mail still starts as "Not Sent").
+- **Tests:** `tests/onboarding/test_monitor.py`, `tests/test_check_erp_mail.py`.
 
 ### FRAPPE-22 One-time module rename patches
 
@@ -1594,6 +1598,20 @@ configuration we write (`integrations/chat/configure.py`).
 - **Workaround to retire:** no. Not built here: the chat server refusing a direct upload from another client
   (P181); that is a change to Synapse's settings and gets its own entry.
 
+### CHAT-14 Every upload scanned through Synapse's media spam-check callback (P273; made against Synapse 1.166.0)
+
+- **What:** our rules module (`company_rules.py`, written by `integrations/chat/configure.py`) registers
+  `check_media_file_for_spam` when its configuration has `virus_scan` (setting `VIRUS_SCAN`, default `on`). It streams
+  the stored upload (`ReadableFileWrapper.path`) to the shared scanner (`clamav:3310`, clamd's `INSTREAM`) in a worker
+  thread (`ModuleApi.defer_to_thread`) and returns `Codes.FORBIDDEN` when the file is infected or could not be scanned;
+  thumbnails (`file_info.thumbnail`) are not scanned again.
+- **What we rely on** (`synapse/media/media_storage.py`, `synapse/rest/media/upload_resource.py` at v1.166.0): a
+  refusal deletes the stored file, stores nothing in the database and answers the upload with **400 "Bad content"**;
+  the callback also runs for remote media and URL previews (both off here).
+- **Upgrade:** **re-check** on the test site with the EICAR test file (refused), a clean file (accepted) and the
+  scanner stopped (refused). **Silent** if the callback's arguments or the wrapper's `path` change.
+- **Tests:** `tests/test_virus_scanning.py`, `tests/test_chat_stack.py`.
+
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
 - **What:** `/_matrix`, `/_synapse/client` and `/_synapse/mas` go to Synapse; `/_matrix/client/*/login`, `logout`
@@ -2100,13 +2118,17 @@ re-checked on the test site from main before that release, and again for the fin
   for the open page (classes `oc-button-primary oc-button-primary-raw-inverse active` on Preferences, passive on
   the others, `#nav-highlighter` moved under Preferences; before, the highlight stayed under the page Drive had
   open and Preferences' icon turned white on white under the mouse) and is hidden below 640 px, where Drive
-  itself draws no pane. On a narrow screen `/files/spaces/projects` is switched from tiles to Drive's table view
-  by pressing the hidden view buttons (`.viewmode-switch-buttons`, labels "…table view" and "…tiles view"),
-  and back when the window is wide again (`sessionStorage` `uf-drive-narrow-table`). The script tells the Desk
+  itself draws no pane. `/files/spaces/projects` is switched to Drive's table view whenever the person has not
+  pressed the tiles button since signing in (P267, 15 December 2026; before, only on a narrow screen), by pressing
+  Drive's view buttons (`.viewmode-switch-buttons button`, classes `resource-table` and `resource-tiles`, the shown
+  one `aria-pressed="true"`; labels as a fallback). The person's own press (a trusted click) is kept in
+  `sessionStorage` `uf-drive-view` with the sign-out mark `cloud_logout_epoch`; a narrow screen always gets the
+  table. The script tells the Desk
   `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening Drive's own results page
   `/files/search/list?term=<text>&provider=files.sdk` (`{type: 'found', round, ok}`). It answers the editor's
   mode question and colours its ✕, ⋮ and file menu over a dark editor (`body.uf-editor-dark`). **Upgrade:
-  re-check** the Preferences highlight, the narrow width (640 px), the view buttons and the search route;
+  re-check** the Preferences highlight, the narrow width (640 px), the view buttons (their classes and
+  `aria-pressed`) and the search route;
   **silent** if any of them changes. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DRIVE-2 Mail attachment picker
@@ -2275,6 +2297,32 @@ re-checked on the test site from main before that release, and again for the fin
   `deployment/native-clients-lock.json` with a checksum and used by
   `tools/prepare_native_drive_clients.py`.
 - **Upgrade:** **re-check** when a client release changes them. Loud (client sign-in fails).
+
+### DRIVE-10 Every upload scanned by oCIS's antivirus service; an infected file deleted (P273; made against oCIS 9.0.0-rc.3)
+
+- **What:** oCIS runs its `antivirus` service (`OCIS_ADD_RUN_SERVICES` gets `,antivirus` appended in the stack, so a
+  profile cannot drop it) with `ANTIVIRUS_SCANNER_TYPE=clamav`, `ANTIVIRUS_CLAMAV_SOCKET=tcp://clamav:3310` (the
+  shared scanner on the scanner network; the client is `dutchcoders/go-clamd`, which takes `tcp://`),
+  `ANTIVIRUS_INFECTED_FILE_HANDLING=delete` and `ANTIVIRUS_MAX_SCAN_SIZE` (a setting, default `100MB`: only that many
+  bytes of a larger file are scanned). `POSTPROCESSING_STEPS` (a setting, default `virusscan`) makes every upload, in
+  every space, wait for the scan before it is usable.
+- **What we rely on** (`services/antivirus/pkg/service/service.go` at v9.0.0-rc.3): infected → the outcome set by
+  `ANTIVIRUS_INFECTED_FILE_HANDLING` (`delete` removes the upload) and oCIS's own "virus found" notification to the
+  uploader; a scanner error → outcome `retry`, so the upload stays "processing" and postprocessing tries again with
+  back-off (`POSTPROCESSING_MAX_RETRIES`, `POSTPROCESSING_RETRY_BACKOFF_DURATION`, upstream defaults).
+- **The download address:** the antivirus service fetches each upload from the address in its event, built from
+  `STORAGE_USERS_DATA_GATEWAY_URL` (upstream default `https://localhost:9200/data`). Our oCIS serves plain HTTP behind
+  the proxy (`PROXY_TLS=false`), so that default fails ("server gave HTTP response to HTTPS client", seen on the test
+  site, 16 December 2026) and every upload waits for ever.
+- **Stuck uploads:** uploads whose scan retries ran out, or that waited across an oCIS restart, stay "processing"
+  (seen on the test site); `ocis storage-users uploads sessions --processing --restart` scans them again. Set to `http://localhost:9200/data` (setting
+  `CI_DRIVE_OCIS_STORAGE_USERS_DATA_GATEWAY_URL`, which must follow `PROXY_TLS` and `PROXY_HTTP_ADDR`).
+- **How:** `deployment/stacks/drive.compose.json`, `deployment/stacks/inputs.json`; ranges checked by
+  `tools/prepare_runtime.py` (`check_scanner_settings`).
+- **Upgrade:** **re-check** on the test site with the EICAR test file: refused and deleted, the uploader told, a clean
+  file usable, uploads held while the scanner is stopped. **Silent** if the variable names, the outcome on errors or
+  the `tcp://` address form change.
+- **Tests:** `tests/test_virus_scanning.py`.
 
 ## ONLYOFFICE Docs (office editor)
 
@@ -2563,6 +2611,24 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2
   step never re-adds a permission listed in `disabledPermissions`.
 - **Tests:** `tests/test_mail_retention.py` (fake server).
 
+### MAIL-9 Incoming mail handed to the virus scanner's mail filter at DATA (P273; made against Stalwart 1.2.4)
+
+- **What:** `virus_scan_filter` in `integrations/mail/stalwart_bootstrap.py` keeps one `x:MtaMilter` on port 7357:
+  `host` = the scanner's fixed address on the scanner network (profile `virus_scan.host`, default `172.30.252.10`,
+  the same as `CI_SCANNER_CLAMAV_ADDRESS`), `stages` `{"data": true}`, `protocolVersion` `v6`, `tempFailOnError` true
+  (profile `virus_scan.when_down`: `tempfail`, or `accept`), timeouts 10 s / 30 s / 120 s (milliseconds in the API),
+  `enable` `{"match": {}, "else": "true"}`. Any other filter on that port is removed; `{"enabled": false}` removes
+  ours. A change restarts the mail server (filters are read when it loads its settings).
+- **What we rely on** (Stalwart 1.2.4, `crates/common/src/config/smtp/session.rs`, and the object's defaults seen on
+  the test server, 16 December 2026): a filter's host name is resolved **once, at load**, and a filter whose name does
+  not resolve is **left out** (mail then flows unscanned), hence the fixed address; with `tempFailOnError` a filter
+  that cannot be reached defers the message (4xx). The filter (clamav-milter) refuses an infected message with 5xx
+  and its `RejectMsg`. Filters run only on SMTP sessions: the test server has no SMTP listener (MAIL-6), so the test
+  round adds one for the test and the set-up removes it again.
+- **Upgrade:** **re-check** (1.3.0 renames settings; the object's field names and the resolve-at-load behaviour).
+  **Silent** if the filter is dropped: check the mail server's start-up log for "Unable to resolve milter hostname".
+- **Tests:** `tests/test_virus_scanning.py`.
+
 ## Bulwark webmail
 
 Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `integrations/mail/upstream.json`.
@@ -2821,8 +2887,28 @@ Made against: 3.4.2.
   (`deployment/config/proxy/place-holder-frames.yaml`, `deployment/production/dms.traefik.yaml`).
 - **Upgrade:** **re-check.** **Silent:** CSP directives Paperless adds are dropped by ours.
 
+### DMS-6 A pre-consume script refuses an infected document (P273; made against Paperless-ngx 3.4.2)
+
+- **What:** `PAPERLESS_PRE_CONSUME_SCRIPT=/opt/cloud-extension/virus_scan.py` (`integrations/dms/virus_scan.py`, an
+  executable file in the mounted folder of DMS-1). It streams `DOCUMENT_WORKING_PATH` to the shared scanner
+  (`clamav:3310`) and exits 1 when infected, 2 when it could not scan (fail closed).
+- **What we rely on** (`src/documents/consumer.py` at v3.4.2): the script runs before the document is parsed, with
+  `DOCUMENT_SOURCE_PATH`, `DOCUMENT_WORKING_PATH` and `TASK_ID`; a non-zero exit fails the task
+  (`pre_consume_script_error`) and nothing is stored. A file dropped in the consume folder stays there after a failure.
+- **Upgrade:** **re-check** on the test site with the EICAR test file and a clean PDF. **Silent** if the variable
+  names change (the script then refuses everything: loud for people, so noticed).
+- **Tests:** `tests/test_virus_scanning.py`.
+
 ## Processing, databases and small components
 
+- **CLAMAV-1** ClamAV 1.5.5 (`_base`, Alpine), the `scanner` stack (P273): our own start script
+  (`integrations/scanner/start.sh`) replaces the image's `/init-unprivileged` so the container runs as `clamav`
+  (100:101) with a read-only root: it writes `clamd.conf`, `freshclam.conf` and `clamav-milter.conf` to `/tmp` from the
+  stack's settings and starts freshclam, clamd and clamav-milter like that script does (first download without
+  `NotifyClamd`). Choices: `ConcurrentDatabaseReload no`, `TestDatabases no` (memory), `OnInfected Reject`,
+  `OnFail Defer` (or `Accept`), `StreamMaxLength`/`MaxFileSize` from `CI_SCANNER_CLAMAV_MAX_SCAN_MB`. **Re-check** at
+  every upgrade: the image's init script, option names, and that `tini`, `nc`, user 100:101 and the clamav binaries
+  are where the script expects them (loud: the container does not start).
 - **TIKA-1** Apache Tika 3.2.3: plain image. **None.**
 - **GOTENBERG-1** Gotenberg 8.40.0: `--chromium-disable-javascript=true`,
   `--chromium-allow-list=^file:///tmp/.*` (hardening; anchored with `^` since P164, which Gotenberg 9 asks for).

@@ -1,4 +1,4 @@
-# The Web app on thin clients (P219, P231)
+# The Web app on thin clients (P219, P231, P257)
 
 **State:** the Desk's side is built on its branch (11 December 2026) and not yet tried on the test site; the thin
 client's side (the sandboxed web window, its helper and switching between the windows) is built separately and is
@@ -44,8 +44,14 @@ like any other app, and **Web** is marked as the app in front (it starts on its 
 Desk bar stays visible and works as usual: a click on another app (or Home) hides the web window, its pages kept, and
 **Web** shows it again as it was. The web window has no bar or buttons of its own.
 
+**Tabs (P257, thin client side; nothing changes on the Desk):** the top of the web window is a row of tabs that looks
+like the Desk bar: the grid icon (the tiles of every allowed site; the word "Sites" dropped on 15 December 2026, it stays as the tooltip) and one tab per open site, with its icon, its name and
+an ×. A tile opens the site as a new tab; a click on a tab switches to it, and every open site keeps its page as it was
+(no reload); the × closes that site. The Desk's own menu (below) still works: a site there opens as a new tab, or
+brings its tab to the front when it is open.
+
 **Its menu:** pressing **Web** while the web window is in front opens a menu:
-- one row per site: the web window shows that site;
+- one row per site: the web window shows that site (its tab; a new tab when it is not open, P257);
 - **Add a file from Drive…**;
 - a line saying whether downloads are waiting to be saved.
 
@@ -99,6 +105,7 @@ ahead, the Desk tells the thin client to end the web session (the window closes,
 | Who sees the Web button is an admin choice (Desk App Access), not code. | Owner, 5 December 2026 (P189) for every application. | "Only the applications a person may use (P189)" |
 | The web window opens below the Desk bar like any other app, with no Close or back button; another app hides it (its pages kept), **Web** shows it again. Replaces the 11 December design (the web window on its own screen with a bar holding "← Desk" and "Close", and the menu item "Open the web browser"). | Owner, 12 December 2026 (P231): "the browser should be opened as any other app below the desk bar without needing close or back buttons". | "Thin client: the Web window opens below the Desk bar (P231)" |
 | **Web** pressed while the web window is in front opens its menu (the sites, "Add a file from Drive"). | Design (P231): the menu needs a place, and the button already shows the window. | same |
+| Open sites are tabs in the web window (a row like the Desk bar, an × on each); switching keeps every site loaded. A site from the Desk's menu opens as a tab, or comes to the front when open. Replaces switching sites with the menu alone, which reloaded the one window. Built on the thin client only: the Desk's calls and menu are unchanged. | Owner, 15 December 2026 (P257): "can you keep the tabbed view so a user can switch tabs? pl add this in your next delta". | "Thin client: the Web app's tabs (P257)" |
 | The web window is hidden while a Desk menu or dialog is open. | Design (P231): it would cover them. | same |
 
 ## 5. In the code
@@ -127,7 +134,7 @@ carries the start's token as `X-Thinclient-Web-Token` when the thin client gave 
 | Call | Used for |
 |:--|:--|
 | `GET /web/status` | the button (available), the window (open; `shown`: on the screen), the sites, the downloads not saved yet |
-| `POST /web/show` `{"site": id, "top": px}` (both optional) | open or show the web window below the Desk bar; `top`: the bar's height in screen pixels (CSS pixels times `devicePixelRatio`, rounded up), a whole number from 24 to 400 (refused otherwise: `bad-request`) |
+| `POST /web/show` `{"site": id, "top": px}` (both optional) | open or show the web window below the Desk bar (with `site`: that site's tab, opened when it is not open; P257); `top`: the bar's height in screen pixels (CSS pixels times `devicePixelRatio`, rounded up), a whole number from 24 to 400 (refused otherwise: `bad-request`) |
 | `POST /web/hide` | hide the web window, its pages kept (P231) |
 | `POST /web/handover?name=` (bytes, at most 100 MB) | a file from Drive into the web browser |
 | `GET /web/downloads`, `GET /web/downloads/<id>` | the downloads, and one download's bytes |
@@ -166,5 +173,5 @@ with node); `tests/test_desk_app_access.py` (Web in the list).
 
 - **SOPs:** no manual step: the admin's choices are the settings above, and the person's steps are in the workflow.
 - **Guides:** [Thin clients](thin-clients.md), [The Desk](desk-portal.md), [Drive and work photos](drive-and-work-photos.md).
-- **Work items:** P219, P231; P190 (downloads from the Desk itself), P189 (Desk App Access).
+- **Work items:** P219, P231, P257; P190 (downloads from the Desk itself), P189 (Desk App Access).
 - **Register entries:** DRIVE-7a, DRIVE-7d.

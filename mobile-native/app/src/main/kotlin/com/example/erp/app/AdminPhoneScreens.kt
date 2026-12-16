@@ -57,6 +57,8 @@ internal fun ChangePage(
     server: ServerAdminLists, sign: Sign, title: String, held: Boolean, onBack: () -> Unit, onFresh: () -> Unit,
     result: (Map<String, String?>) -> Pair<Boolean, String>,
     refusal: (String?, String) -> String = { code, sentence -> AdminPhone.refusal(code) ?: sentence },
+    /** The kept-notice in this page's own words (HR's writes: when it was made offline, core HrWrites HW17); null: SignedDecision.KEPT. */
+    keptWords: (() -> String)? = null,
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -93,7 +95,7 @@ internal fun ChangePage(
                     if (got.kept) {
                         kept = null
                         done = true
-                        answer = StatusKind.WAIT to got.sentence
+                        answer = StatusKind.WAIT to (keptWords?.invoke() ?: got.sentence)
                     } else when (got.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             AdminListIds.forget(change.key)
@@ -134,7 +136,7 @@ internal fun ChangePage(
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Read the list again", back)
-            held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
+            held -> Notice(StatusKind.WAIT, keptWords?.invoke() ?: SignedDecision.KEPT)
             again != null -> {
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(again) })

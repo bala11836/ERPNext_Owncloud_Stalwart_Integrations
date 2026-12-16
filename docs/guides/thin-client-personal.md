@@ -25,7 +25,12 @@ by default, a per-site switch that is on by default, restricted hours, and short
 **What is recorded, for both profiles:** who, which thin client, which site, which profile, the start, the end, the
 duration and how it ended. **Never** the sites visited, page titles, searches, downloads or anything typed. The thin
 client has no record of them to send: the DNS filter counts refusals but keeps no names, and the profile is wiped. The
-start screen says under each button: "Your time here is recorded under your name."; Personal adds "Nothing is saved".
+start screen said under each button: "Your time here is recorded under your name."; Personal adds "Nothing is saved".
+**Replaced on 15 December 2026** (owner: the notices go into one user agreement, accepted at registration and once a
+month, which is not built yet; until then they are not shown, a known exception on the private record): the start
+screen, the Personal bar, the Personal start page and the Desk's note on a thin client no longer say that time or use
+is recorded. Personal still says "Nothing is saved". The record itself is unchanged. The Desk's part reaches the
+screen with the next ERP release; the thin client's part with the next thin-client update.
 
 ## 2. Setting it up from scratch
 

@@ -34,9 +34,11 @@ class HeadscaleModuleTest(unittest.TestCase):
         for rule in policy["acls"]:
             self.assertEqual(rule["action"], "accept")
         client_rules = [r for r in policy["acls"] if "tag:phone" in r["src"]]
-        self.assertEqual(len(client_rules), 1)
-        self.assertEqual(client_rules[0]["dst"], ["tag:server:443"])
-        for tag in ("tag:admin", "tag:phone", "tag:thinclient", "tag:server"):
+        self.assertEqual(client_rules, [{"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]}],
+                         "P241: phones reach the ERP only, on 443")
+        self.assertEqual([r for r in policy["acls"] if r["src"] == ["tag:thinclient"]][0]["dst"], ["tag:server:443"])
+        self.assertEqual(policy["tagOwners"]["tag:erp"], ["group:admins"])
+        for tag in ("tag:admin", "tag:phone", "tag:thinclient", "tag:server", "tag:erp"):
             self.assertIn(tag, policy["tagOwners"])
 
 
@@ -89,7 +91,7 @@ class RenderTest(unittest.TestCase):
         policy = _policy(render.render_policy(PROFILE))
         self.assertEqual(policy["groups"]["group:admins"], ["admin@", "admin-person@example.com"])
         self.assertIn({"action": "accept", "src": ["group:admins"], "dst": ["*:*"]}, policy["acls"])
-        self.assertEqual([r for r in policy["acls"] if "tag:phone" in r["src"]][0]["dst"], ["tag:server:443"])
+        self.assertEqual([r for r in policy["acls"] if "tag:phone" in r["src"]][0]["dst"], ["tag:erp:443"])
 
     def test_the_build_vm_is_reached_only_by_the_developer_pc_on_ssh(self):
         policy = _policy((MODULE / "policy.hujson").read_text(encoding="utf-8"))
@@ -198,7 +200,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn(r"^/thinclient/updates/(latest\.json|latest\.json\.sig)$", conf)
         # quoted, or nginx reads the {0,63} as the start of the block and refuses to start
         # P218: and the version's install bundle, with which a stick refreshes its TC_INSTALL drive; P222: its boot files
-        self.assertIn(r'location ~ "^/thinclient/updates/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(vmlinuz|initrd\.img|filesystem\.squashfs|install\.tar|boot\.tar)$" {',
+        self.assertIn(r'location ~ "^/thinclient/updates/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(vmlinuz|initrd\.img|filesystem\.squashfs|filesystem\.squashfs\.chunks|install\.tar|boot\.tar)$" {',
                       conf)
         self.assertEqual(conf.count("root /srv/thinclient-updates;"), 2)
         self.assertEqual(conf.count("limit_except GET HEAD { deny all; }"), 4)   # settings, updates x2, sticks (P225)
@@ -214,11 +216,13 @@ class RenderTest(unittest.TestCase):
         # P225 (owner, 12 December 2026): each release's stick image, its checksum and version, and a latest link,
         # with range requests (a download continued after a break); the public route never sends that path there.
         conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
-        self.assertIn(r'location ~ "^/thinclient/sticks/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stick\.img|stick\.img\.sha256|version\.txt)$" {',
+        # P239: the compressed image and its checksum first; the raw image is still served where a folder has it
+        self.assertIn(r'location ~ "^/thinclient/sticks/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stick\.img\.xz|stick\.img\.xz\.sha256|stick\.img|stick\.img\.sha256|version\.txt)$" {',
                       conf)
         block = conf.split("^/thinclient/sticks/")[1].split("\n    }\n")[0]
         self.assertIn("root /srv/thinclient-sticks;", block)
         self.assertIn("gzip off;", block)
+        self.assertIn("max_ranges 1;", block)   # P239: a broken .xz download continues as before
         self.assertNotIn("proxy_pass", conf)
         compose = yaml.safe_load((MODULE / "settings.compose.yml").read_text(encoding="utf-8"))["services"]["settings"]
         self.assertIn("${STICKS_FOLDER:-./thinclient-sticks}:/srv/thinclient-sticks:ro", compose["volumes"])

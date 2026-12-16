@@ -191,7 +191,8 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             if path == '/session/status':
                 try:
-                    answer, _ = self.profile.call('status')
+                    # desk: the Desk asks (only a signed-in person gets its page); P251 counts it as signed in
+                    answer, _ = self.profile.call('status', {'desk': True})
                 except CtlError as exc:
                     if exc.code != 'not-running':
                         raise

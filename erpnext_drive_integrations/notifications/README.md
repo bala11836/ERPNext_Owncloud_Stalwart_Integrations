@@ -79,8 +79,8 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   the document as it is now (field permissions respected), the state, the version (`modified`), the actions this
   person may take, and who else it waits for. A decision takes one of those actions through ERPNext's own
   `apply_workflow`, on the version (required) and state the person saw, under a row lock, once per request ID
-  (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `not_allowed`,
-  `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
+  (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `raised_by_you` (the HR
+  person who made a leave for someone, Q11 on #383), `not_allowed`, `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
 - `entry_points` (through `override_whitelisted_methods` on Frappe's client, form, bulk and `run_doc_method` calls,
   and an auth hook on the REST, v2 `run_doc_method` and MCP routes, after the caller is signed in): where a person's
   own request names a document under an active workflow,

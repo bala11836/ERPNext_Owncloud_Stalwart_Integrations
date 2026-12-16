@@ -82,6 +82,13 @@ Editor (this module, `editor-wopi.ejs`):
   button.
 - **Click relay:** a click in the editor tells Drive to close its open file
   menu (no data sent).
+- **Open another file (P275, owner, 16 December 2026):** Drive's ⋮ → Open shows Drive's file list over the
+  editor at about 75% of the screen; Esc closes it like Cancel; its left pane lists the person's ten files changed
+  recently (Drive's `workspace.js`, register DRIVE-1).
+- **Sheet keys (P275):** Alt+Home / Alt+End previous and next sheet; Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+  lists, pick from list, filter); Alt+PageUp / Alt+PageDown no longer switch sheets and are told to the page around the
+  editor for its file tabs (P277); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
+  not in ONLYOFFICE; guide `docs/guides/visible-cells.md`.
 
 Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open):
 - Drive's top bar is hidden; its ⋮ (file menu) and ✕ (close) float in the
@@ -107,6 +114,9 @@ and within seconds of closing (`deployment/config/onlyoffice-local-production-li
 - `integrations/onlyoffice/editor-wopi.original.ejs`: the unmodified page from the pinned image, for review and diff
 - `deployment/stacks/editor-onlyoffice.compose.json`, `deployment/config/onlyoffice-local-production-linux.json`
 - `tests/test_onlyoffice_editor.py`
+- `integrations/onlyoffice/plugins/visiblecells/`: our plugin "Visible cells" (Alt+; and paste or fill into visible
+  rows only, P253), mounted as the editor's plugin folder `sdkjs-plugins/visiblecells`; its own README, and the
+  guide `docs/guides/visible-cells.md`
 - `tools/editor_safety.py`, `integrations/onlyoffice/editor-safety.{service,timer}.example`,
   `integrations/onlyoffice/editor-safety.example.json`, `tests/test_editor_safety.py` (file safety, P61)
 

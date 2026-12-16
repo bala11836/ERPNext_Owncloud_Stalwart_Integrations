@@ -148,7 +148,7 @@ private companion) with why, the P item, the register entry and a log of every c
 3. A post stops being watched only when we no longer use that project: status `stopped` with the reason.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (76597df 2026-12-07); do not edit. -->
+<!-- Generated from the owner's working agreements (c1d8091 2026-12-16); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -247,6 +247,20 @@ the owner's private operations. A project's own rules above add what is specific
 - **Plain language.** Explain without jargon; give one recommendation rather than a long
   survey; do not assume things about the setup (for example where a machine runs) — check
   or ask.
+- **What a person sees is agreed with the owner before it is built** (owner, 15 December 2026,
+  after a thin-client screen showed texts and choices nobody had agreed: "which text to show in
+  the given situation. why didn't you run this with me before deciding yourself"). For every
+  screen, message, prompt and button a user meets:
+  - I first write a short table: each situation (normal, nothing found, wrong device, failure,
+    retry, done), the exact text shown, and what the person can do next. Only choices that apply
+    in that situation are shown; nothing the person cannot or must not pick is listed.
+  - The owner agrees the table before any build or image that carries the screen starts. Changing
+    a text or a situation later goes back to the owner the same way.
+  - Texts are plain and short: what happened and the one next step. No internal names (device
+    paths, partition labels, error codes, stack traces) on the person's screen; those go to the
+    log or the support report.
+  - A failure never leaves the screen in an unclear state: it says it did not work, that nothing
+    was changed (or what was), and the one safe next step.
 - **Report honestly.** Say what was done, what was tested and what was not; own mistakes and
   correct earlier wrong statements in the records.
 - **Never print secret values.** Do not cat or print profiles, env files, secret JSON or

@@ -15,6 +15,8 @@ MODULE = ROOT / 'integrations' / 'thinclient'
 WIN = MODULE / 'windows'
 sys.path.insert(0, str(MODULE))
 import thinclient as tc  # noqa: E402
+sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
+import tcsdboot  # noqa: E402
 
 
 class Bundle(unittest.TestCase):
@@ -43,14 +45,18 @@ class Bundle(unittest.TestCase):
 
     def test_the_wait_and_the_default_line_come_from_the_signed_settings(self):
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
-        self.assertLess(cfg.index('load_env -f ($tcroot)/grubenv'), cfg.index('set timeout=$menu_seconds'))
+        self.assertLess(cfg.index('load_env -f ($tcroot)/grubenv'), cfg.index('set timeout=$menu_wait'))
+        # P249: menu_wait first; menu_seconds (written for menus from before P249) only without it
+        self.assertIn('if [ -n "$menu_wait" ]; then set timeout=$menu_wait\nelif [ -n "$menu_seconds" ]; then '
+                      'set timeout=$menu_seconds; fi', cfg)
         self.assertIn('menuentry "@NAME@" --id thinclient {', cfg)
         self.assertEqual(cfg.count('--id tc-other'), 2, 'only the first other system can be the default')
         self.assertIn('if [ "$menu_default" = other ]; then', cfg)
         self.assertIn('-z "$trial"', cfg.split('if [ "$menu_default" = other ]')[1], 'never while a trial is pending')
 
-    def test_the_boot_name_comes_from_the_profile_everywhere_a_person_sees_it(self):
-        # P206 (owner, 10 December 2026): the boot showed the thin client's own name; it shows the deployment's brand
+    def test_the_boot_name_is_thin_client_everywhere_a_person_sees_it(self):
+        # P206 (owner, 10 December 2026) named the boot by the deployment's brand; replaced 15 December 2026 (owner:
+        # "its not <company> until its enrolled"): always "Thin Client", whatever the profile says
         for name in ('desktop-grub.cfg', 'stick-grub.cfg'):
             cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
             self.assertRegex(cfg, r'menuentry "@NAME@" (--id thinclient )?\{')
@@ -67,14 +73,20 @@ class Bundle(unittest.TestCase):
         self.assertIn('bcdedit /set $upgrade.entry description $bootName', install)
         self.assertNotIn("/d 'Thin client'", install)
         linux = (MODULE / 'linux' / 'install-thinclient.sh').read_bytes().decode('utf-8')
-        self.assertIn('entry_label=$(head -n1 "$bundle/boot-name"', linux)
+        self.assertIn("entry_label='Thin Client'", linux)
+        self.assertIn("$bootName = 'Thin Client'", install)
+        for text in (desktop, stick):
+            self.assertIn("boot_name='Thin Client'", text)
+            self.assertNotIn('boot_name=$(head', text)
+        self.assertEqual(tc.BOOT_NAME, 'Thin Client')
+        self.assertEqual(tcsdboot.BOOT_NAME, tc.BOOT_NAME)
         # one rule for the name in the profile check, the builders and both installers
         rule = "^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$"
-        for text in (desktop, stick, install, linux):
+        for text in (desktop, stick, linux):
             self.assertIn(rule, text)
         self.assertEqual(tc.BRAND_NAME.pattern, rule)
 
-    def test_the_profile_checks_the_boot_name_and_defaults_to_our_brand(self):
+    def test_the_profile_checks_the_brand_name_but_the_boot_name_is_always_thin_client(self):
         brand = json.loads((ROOT / 'branding/unformat/brand.json').read_text(encoding='utf-8'))
         self.assertEqual(tc.DEFAULTS['brand_name'], brand['name'])
         example = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
@@ -85,7 +97,7 @@ class Bundle(unittest.TestCase):
                 tc.check_profile(example | {'brand_name': bad})
         with tempfile.TemporaryDirectory() as out:
             tc.render(tc.check_profile(example | {'brand_name': 'Acme'}), Path(out), 'v1')
-            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Acme\n')
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Thin Client\n')
 
     def test_two_slots_with_a_trial_that_falls_back(self):
         # Updates for desktops (owner, 10 December 2026): slot A is /live, slot B /live-b, as the stick's slots.
@@ -108,7 +120,9 @@ class Bundle(unittest.TestCase):
 
     def test_the_builder_checks_its_setting_and_ships_no_key(self):
         text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
-        self.assertIn('--menu-seconds: 1 to 30', text)
+        self.assertIn('--menu-seconds: 0 to 30', text)
+        self.assertIn("out='' version='' seconds=0 dest=''", text, 'P249: hidden by default')
+        self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', text, "P249: Windows' own line")
         self.assertIn('shimx64.efi.signed', text)
         self.assertIn('SHA256SUMS', text)
         self.assertNotIn('authkey', text, 'no key in a desktop bundle: the first join is approved by an administrator')
@@ -119,7 +133,7 @@ class Bundle(unittest.TestCase):
 
     def test_the_builder_refuses_a_bad_menu_time(self):
         with tempfile.TemporaryDirectory() as out:
-            for bad in ('0', '31', 'x'):
+            for bad in ('-1', '31', 'x'):
                 done = subprocess.run(['bash', str(MODULE / 'build_desktop.sh'), '--out', out, '--version', 'v1',
                                        '--menu-seconds', bad], capture_output=True, text=True)
                 self.assertNotEqual(done.returncode, 0, bad)
@@ -395,3 +409,124 @@ class Linux(unittest.TestCase):
         for words in ('UNALLOCATED', 'GParted', '--dry-run', '--sums-sha256', 'approves the PC',
                       'uninstall-thinclient.sh', 'AI assistance'):
             self.assertIn(words, self.readme)
+
+
+def ps_function(text, name):
+    return re.search(r'(?ms)^function ' + re.escape(name) + r'\b.*?^\}$', text).group(0)
+
+
+POWERSHELL = shutil.which('pwsh') or (shutil.which('powershell') if sys.platform == 'win32' else None)
+
+
+class DamagedRecord(unittest.TestCase):
+    """P271 (owner, 15 December 2026): an empty or damaged install.json from an earlier try stopped the installer with
+    "ConvertFrom-Json : Invalid JSON primitive". It is now read safely, treated as an earlier setup that stopped
+    part-way: what it left is looked for on the disk, shown, and cleaned up (start again) or removed."""
+
+    def setUp(self):
+        self.install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.uninstall = (WIN / 'uninstall-thinclient.ps1').read_text(encoding='utf-8')
+
+    def test_the_record_is_never_parsed_unguarded(self):
+        for name, text in (('install', self.install), ('uninstall', self.uninstall)):
+            self.assertNotIn('Get-Content $state -Raw | ConvertFrom-Json', text, name)
+            self.assertIn('$raw | ConvertFrom-Json } catch { return $null }', text, name)
+        self.assertEqual(ps_function(self.install, 'Read-Record'), ps_function(self.uninstall, 'Read-Record'),
+                         'one way of reading the record')
+
+    def test_the_installer_offers_clean_up_and_start_again_or_remove(self):
+        part = self.install[self.install.index('if ($damaged) {'):self.install.index('} elseif (Test-Path $state) {')]
+        for text in ("Say 'An earlier setup stopped part-way. It left on this PC:'",
+                     "Say '  1. Clean up and start again'",
+                     "Say '  2. Remove it (the PC starts Windows as before)'",
+                     "'Type 1 or 2, or press Enter to stop'",
+                     "Say 'Stopped. Nothing was changed.'",
+                     "Say 'An earlier setup stopped before it changed anything. Setting up the thin client again.'",
+                     "Say 'Cleaned up. Setting up the thin client again.'",
+                     "Say 'Done. What the earlier setup left is removed. The PC starts Windows as before.'",
+                     "Say 'The clean-up did not finish. Nothing more was changed. Run install.cmd again, or tell IT.'",
+                     "-Survey"):
+            self.assertIn(text, part)
+        self.assertNotIn('throw', part, 'no PowerShell error on the screen')
+        self.assertLess(self.install.index('if ($damaged) {'), self.install.index('Confirm-SecureBootUEFI'))
+
+    def test_the_uninstaller_finds_what_was_left_when_the_record_is_damaged(self):
+        self.assertIn('param([switch]$Survey)', self.uninstall)
+        self.assertIn('if ($Survey) { return Find-Leftovers }', self.uninstall)
+        self.assertIn('$s = Find-Leftovers', self.uninstall)
+        self.assertLess(self.uninstall.index('$s = Read-Record $state'), self.uninstall.index('$s = Find-Leftovers'))
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_empty_truncated_and_valid_records(self):
+        check = ps_function(self.install, 'Read-Record') + '\n' + ps_function(self.install, 'Leftover-Words') + r"""
+$dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+New-Item -ItemType Directory $dir | Out-Null
+$out = @()
+foreach ($body in @('', '   ', '{"stage": "started", "disk": 0, "c_size', 'null', '[1,2]', '{"stage": "done"}',
+                    '{"stage": "shrunk", "disk": 0, "c_size_before": 5}')) {
+  $p = Join-Path $dir 'install.json'
+  [IO.File]::WriteAllText($p, $body)
+  $r = Read-Record $p
+  $out += $(if ($r) { "ok:$($r.stage)" } else { 'none' })
+}
+$out += $(if (Read-Record (Join-Path $dir 'missing.json')) { 'ok' } else { 'none' })
+Remove-Item -Recurse -Force $dir
+$out -join '|'
+(Leftover-Words @('partition|4', 'shrunk|2', 'efi|', 'entry|')) -join '|'
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'check.ps1'
+            path.write_text(check, encoding='utf-8')
+            run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                                  str(path)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        lines = run.stdout.strip().splitlines()
+        self.assertEqual(lines[0], 'none|none|none|none|none|none|ok:shrunk|none')
+        self.assertEqual(lines[1], "  - the thin client's partition (4 GB)|  - 2 GB taken from C:|  - its start files|"
+                                   "  - its entry in the PC's start list")
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_the_survey_finds_only_what_is_ours(self):
+        # The disk cmdlets are stood in for by functions (PowerShell prefers a function to a cmdlet or a program).
+        fakes = r"""
+$marker = '# thinclient-desktop'
+$xbootldrType = '{bc13c2ff-59e6-4262-a352-b275fd6f7172}'
+$sdMark = '# thinclient-sdboot'
+$MB = 1048576
+function Get-Partition { param($DriveLetter, $DiskNumber)
+  if ($DriveLetter) { return [pscustomobject]@{ DiskNumber = 0; Offset = 100 * $MB; Size = 1000 * $MB } }
+  $script:parts }
+function Get-Volume { param($Partition, $ErrorAction) [pscustomobject]@{ FileSystemLabel = $Partition.Label } }
+function Get-PartitionSupportedSize { param($DriveLetter) [pscustomobject]@{ SizeMax = 1000 * $MB + $script:gap } }
+function mountvol { }
+function Test-Path { param($Path) $script:esp -and $Path -like '*\EFI\thinclient' }
+function bcdedit { $script:bcd }
+"""
+        check = fakes + ps_function(self.uninstall, 'Find-Leftovers') + r"""
+$script:parts = @([pscustomobject]@{ Offset = 0; Size = 100 * $MB; GptType = 'esp'; Label = '' },
+                  [pscustomobject]@{ Offset = 100 * $MB; Size = 1000 * $MB; GptType = 'basic'; Label = 'Windows' },
+                  [pscustomobject]@{ Offset = 1100 * $MB; Size = 4095 * $MB; GptType = 'basic'; Label = 'TC_DATA' })
+$script:gap = 0; $script:esp = $true
+$script:bcd = @('Firmware Application (101fffff)', 'identifier {11111111-2222-3333-4444-555555555555}',
+                'path \EFI\thinclient\shimx64.efi', 'description Thin Client', '',
+                'Firmware Boot Manager', 'identifier {fwbootmgr}', 'displayorder {11111111-2222-3333-4444-555555555555}')
+$r = Find-Leftovers
+"$($r.stage)|$($r.partition_offset / $MB)|$($r.c_size_before / $MB)|$($r.entry)|$($r.found -join ',')"
+$script:parts = @($script:parts[0], $script:parts[1], [pscustomobject]@{ Offset = 1100 * $MB; Size = 500 * $MB; GptType = 'basic'; Label = 'DATA' })
+$script:gap = 4096 * $MB; $script:esp = $false; $script:bcd = @('Firmware Boot Manager', 'identifier {fwbootmgr}')
+$r = Find-Leftovers
+"$($r.stage)|$($r.partition_offset)|$($r.c_size_before / $MB)|$($r.entry)|$($r.found -join ',')"
+$script:gap = 20000 * $MB
+$r = Find-Leftovers
+"$($r.stage)|$($r.c_size_before / $MB)|$(@($r.found).Count)"
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'check.ps1'
+            path.write_text(check, encoding='utf-8')
+            run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                                  str(path)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        lines = run.stdout.strip().splitlines()
+        self.assertEqual(lines[0], 'entry|1100|5095|{11111111-2222-3333-4444-555555555555}|partition|4,efi|,entry|')
+        self.assertEqual(lines[1], 'shrunk||5096||shrunk|4', 'a partition that is not ours is never counted')
+        self.assertEqual(lines[2], 'started|1000|0', 'free room larger than a setup takes is not ours: C: stays')

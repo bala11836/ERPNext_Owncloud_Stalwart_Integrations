@@ -3,7 +3,12 @@
 # on a stick that boots any PC, with Secure Boot left on.
 #
 #   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 2560] [--wifi-name NAME] [--authkey-file FILE]
-#                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active]
+#                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active] [--xz]
+#
+# --xz (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): also write
+# stick.img.xz and stick.img.xz.sha256 (stick_xz.py: multi-threaded xz, checked by unpacking it again against
+# stick.img.sha256). The raw image is 6.7 GB but about 1.5 GB of data, so the .xz is the download; Rufus and
+# balenaEtcher write it directly. A release stick (--signed-list) is always compressed.
 #
 # --authkey-file (P194): a single-use key for the private network, put on the data partition (root-only). The PC
 # joins with it at its first start and removes it; the node's state is then kept there, so later starts re-join
@@ -24,7 +29,10 @@
 # stick with dd), stick.img.sha256 and install.tar (the install bundle without its system files, published with the
 # update so sticks in use refresh their TC_INSTALL; stick_manifest.py lists it). The stick image is the one download
 # (P218, owner 10 December 2026): the install bundle for Windows and Linux PCs is on it, not handed out separately.
-# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (1 to 30, default 5).
+# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (0 to 30; P249: 0, the default,
+# keeps the menu hidden until Space, Shift or Esc is held).
+# With --signed-list (P250), the build stops when the install bundle (install.tar) or the boot set (boot.tar) it has
+# just written, or a system file, is not the file the signed list names (stick_manifest.py --check).
 # --install-mb: TC_INSTALL's size; default the bundle's size plus a quarter and 64 MB, so a somewhat larger version
 # still fits when an update refreshes it (256 to 4096).
 # --slot-mb (P222, owner 11 December 2026): each slot's size, 2560 by default (1536 before: a slot holds the system and
@@ -61,7 +69,7 @@
 # by its own boot counting on UEFI PCs, P223; GRUB by grubenv's tries on BIOS PCs).
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=2560 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active=''
+out='' version='' slot_mb=2560 wifi='' authkey='' seconds=0 install_mb='' signed_list='' pmbr_active='' xz=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -73,6 +81,7 @@ while [ $# -gt 0 ]; do
     --install-mb) install_mb=$2; shift 2 ;;
     --signed-list) signed_list=$2; shift 2 ;;
     --pmbr-active) pmbr_active=1; shift ;;
+    --xz) xz=1; shift ;;
     *) die "unknown argument $1" ;;
   esac
 done
@@ -91,6 +100,8 @@ sdlib="$here/rootfs/usr/local/lib/thinclient/tcsdboot.py"
 pcgrub=/usr/lib/grub/i386-pc   # P221: GRUB's BIOS loader and modules
 for f in "$pcgrub/boot.img" "$pcgrub/diskboot.img" "$pcgrub/kernel.img"; do [ -e "$f" ] || die "$f is missing (apt install grub-pc-bin)"; done
 command -v grub-mkimage >/dev/null || die "grub-mkimage is missing (apt install grub-common)"
+[ -n "$signed_list" ] && xz=1   # P239: a release stick is always shipped compressed
+if [ -n "$xz" ]; then command -v xz >/dev/null || die "xz is missing (apt install xz-utils)"; fi
 if [ -n "$signed_list" ]; then
   for f in latest.json latest.json.sig; do [ -s "$signed_list/$f" ] || die "--signed-list: $signed_list/$f is missing"; done
   grep -q "\"version\": *\"$version\"" "$signed_list/latest.json" || die "--signed-list: the list is not for $version"
@@ -102,8 +113,9 @@ case "$wifi" in *[!A-Za-z0-9._\ -]*) die "--wifi-name: letters, digits, space, d
 
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/stick.XXXXXX"); trap 'rm -rf "$work"' EXIT
 cmdline=$(cat "$src/stick-cmdline.txt")
-# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
-boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+# The boot menu's name: always "Thin Client" (owner, 15 December 2026), whatever the build's boot-name.txt says
+# (P206 named it by the profile's brand_name until then).
+boot_name='Thin Client'
 printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
 # The install bundle (P218): made here, in this work folder, by the same script that made the separate download before.
 "$here/build_desktop.sh" --out "$out" --version "$version" --menu-seconds "$seconds" --dest "$work/install"
@@ -122,7 +134,7 @@ case "$slot_mb" in ''|*[!0-9]*) die "--slot-mb: a whole number from 1024 to 3072
 total=$((1 + efi_mb + 2 * slot_mb + data_mb + vault_mb + install_mb + 2))
 # An 8 GB stick holds about 7450 MiB; keep room for a stick that is a little smaller (P222).
 [ "$total" -le 7300 ] || die "the image needs $total MiB: more than an 8 GB stick holds (lower --slot-mb or --install-mb)"
-rm -f "$img"; truncate -s "${total}M" "$img"
+rm -f "$img" "$img.sha256" "$img.xz" "$img.xz.sha256" "$img.xz.part"; truncate -s "${total}M" "$img"
 sgdisk -o -n "1:1M:+${efi_mb}M" -t 1:ef00 -c 1:TC_EFI \
        -n "2:0:+${slot_mb}M" -t 2:8300 -c 2:TC_A \
        -n "3:0:+${slot_mb}M" -t 3:8300 -c 3:TC_B \
@@ -136,18 +148,26 @@ size() { sgdisk -i "$1" "$img" | awk '/Partition size/ {print $3}'; }
 put() { dd if="$work/p$1.img" of="$img" bs=512 seek="$(start "$1")" conv=notrunc status=none; }
 
 # 7 (P221): the BIOS loader, made before the boot set so updates carry it (P222's boot.tar, i386-pc/). core.img finds
-# TC_EFI by its label and reads the same grub.cfg as the UEFI way. It is written into the gap (below) and the start
+# TC_EFI on the disk the BIOS started (P274; before, by its label) and reads the same grub.cfg as the UEFI way. It is written into the gap (below) and the start
 # code into the protective MBR by hand (what grub-bios-setup does, which needs a real disk): the MBR's start code gets core.img's first sector (offset 0x5c) and "use the drive the BIOS started"
 # (0x64 = 0xff, and the floppy check at 0x66 turned off); the first sector of core.img (diskboot) gets the list of its
 # other sectors (one run, loaded at segment 0x820).
+# P274: TC_EFI of the disk the BIOS started (GRUB's first root: that disk, partition 1 on every stick and erase-installed
+# disk), never a namesake on another disk; by its name only when that disk has no menu there.
 cat > "$work/early.cfg" <<'EARLY'
-search --no-floppy --label --set=root TC_EFI
+set tcboot=""
+regexp --set=1:tcboot '^([^,]*)' "$root"
+if [ -n "$tcboot" -a -f ($tcboot,gpt1)/EFI/debian/grub.cfg ]; then
+  set root=$tcboot,gpt1
+else
+  search --no-floppy --label --set=root TC_EFI
+fi
 set prefix=($root)/EFI/debian
 configfile $prefix/grub.cfg
 EARLY
 grub-mkimage -O i386-pc -d "$pcgrub" -o "$work/core.img" -c "$work/early.cfg" -p /EFI/debian \
   biosdisk part_gpt part_msdos fat ext2 search search_label search_fs_uuid configfile normal loadenv linux echo \
-  test sleep reboot halt chain drivemap keystatus
+  test sleep reboot halt chain drivemap keystatus regexp probe
 core_start=34
 core_sectors=$(( ($(stat -c %s "$work/core.img") + 511) / 512 ))
 [ "$core_sectors" -le $((2047 - core_start + 1)) ] || die "the BIOS loader ($core_sectors sectors) does not fit the gap"
@@ -190,6 +210,12 @@ boot_files="shimx64.efi mmx64.efi grubx64.efi menu.cfg loader.cfg desktop-loader
 # shellcheck disable=SC2086
 ( cd "$work/boot" && LC_ALL=C sha256sum $boot_files > SHA256SUMS &&
   tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@315532800 -cf "$src/boot.tar" SHA256SUMS $boot_files )
+# P250 (owner, 14 December 2026): a release stick carries exactly what the update's signed list names, install.tar
+# and boot.tar (written again just above) included; the build stops here otherwise.
+if [ -n "$signed_list" ]; then
+  python3 "$here/stick_manifest.py" --out "$out" --version "$version" --check "$signed_list" ||
+    die "--signed-list: this build's files are not the files the signed list names (see above)"
+fi
 
 # 1: EFI system partition. shim looks for grubx64.efi beside itself: systemd-boot since P223, which reads loader/.
 # GRUB's BIOS loader reads grub.cfg from EFI/debian.
@@ -262,4 +288,6 @@ mcopy -s -i "$work/p6.img" "$work/install/"* ::/
 put 6
 
 ( cd "$src" && sha256sum stick.img > stick.img.sha256 )
+# P239: the download, compressed; stick_xz.py keeps it only when it unpacks to the image just written.
+if [ -n "$xz" ]; then python3 "$here/stick_xz.py" compress "$src" || die "stick.img.xz was not made"; fi
 echo "== stick image $(du -h "$img" | cut -f1) at $img (slot A = $version; TC_INSTALL ${install_mb} MB, bundle ${bundle_mb} MB; BIOS loader ${core_sectors} sectors; slot A $([ -n "$signed_list" ] && echo "with its signed list" || echo "without a signed list: unverified until its first good start online"))"

@@ -19,7 +19,7 @@
 #  4. Copies Debian's Microsoft-signed shim and signed grub to the EFI partition (/EFI/thinclient, the menu in
 #     /EFI/debian/grub.cfg), so Secure Boot stays on. The menu finds this PC's other systems by itself at each start
 #     (P218): Windows, this Linux and any other.
-#  5. Adds a firmware boot entry (named by the bundle's boot-name) first in BootOrder, the old order after it; a small boot-time service
+#  5. Adds a firmware boot entry ("Thin Client") first in BootOrder, the old order after it; a small boot-time service
 #     puts it first again if a system update moves it.
 # --dry-run prints every step and changes nothing. Undo everything with uninstall-thinclient.sh.
 # --from-stick (P218): run by the stick's install mode (thinclient-install), from the stick's own system, not from a
@@ -51,8 +51,9 @@ state=$state_dir/install.json
 esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 marker='# thinclient-desktop'
 loader='\EFI\thinclient\shimx64.efi'
-# The firmware boot entry's name: the bundle's boot-name (the profile's brand_name, P206); without one, ours.
-entry_label=$(head -n1 "$bundle/boot-name" 2>/dev/null || true); entry_label=${entry_label:-Unformat}
+# The firmware boot entry's name: always "Thin Client" (owner, 15 December 2026), whatever the bundle's boot-name says
+# (P206 named it by the profile's brand_name until then).
+entry_label='Thin Client'
 printf '%s' "$entry_label" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || { echo "boot-name: not a boot name" >&2; exit 1; }
 helper=/usr/local/sbin/thinclient-bootorder
 unit=/etc/systemd/system/thinclient-bootorder.service
@@ -263,6 +264,8 @@ upgrade_setup() {
     sd_entry "$idle" "$uuid" "$version" "$(sed -n 's/^title //p' "$bundle/efi/entries/tc-z1-good-A.conf") (new version)" \
       > "$tc_mnt/loader/entries/tc-z2-trial-$idle+2-0.conf"
     cp "$bundle/efi/loader.conf" "$esp_mnt/loader/loader.conf"
+    # P249: Windows' line (systemd-boot's own lines are off); a bundle from before P249 has none
+    for f in "$bundle"/efi/esp-entries/tc-*.conf; do if [ -f "$f" ]; then cp "$f" "$esp_mnt/loader/entries/"; fi; done
     if [ "$moving" = yes ]; then
       mkdir -p "$esp_mnt/EFI/thinclient/grub"
       cp "$esp_mnt/EFI/thinclient/grubx64.efi" "$esp_mnt/EFI/thinclient/grub/grubx64.efi"
@@ -606,6 +609,8 @@ run cp "$bundle/efi/shimx64.efi" "$bundle/efi/mmx64.efi" "$bundle/efi/grubx64.ef
 run cp "$menu" "$esp_mnt/EFI/debian/grub.cfg"
 run mkdir -p "$esp_mnt/loader/entries"
 run cp "$bundle/efi/loader.conf" "$esp_mnt/loader/loader.conf"   # P223: systemd-boot's wait and default
+# P249: Windows' line (systemd-boot's own lines are off); a bundle from before P249 has none
+for f in "$bundle"/efi/esp-entries/tc-*.conf; do if [ -f "$f" ]; then run cp "$f" "$esp_mnt/loader/entries/"; fi; done
 if [ "$dry" = 1 ]; then say '[dry-run] the menu (grub.cfg) would be:'; sed 's/^/    /' "$menu"; fi
 rm -f "$menu"; menu=''
 run sync

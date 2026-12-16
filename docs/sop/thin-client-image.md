@@ -2,7 +2,8 @@
 
 **Status:** in use for the trial (P166: the stick and the desktop option are built and tried in a virtual PC; no real
 office PC runs them yet; network boot was retired on 7 December 2026) · **Owner of this SOP:** operator ·
-**Last reviewed:** 10 December 2026 (P218: the stick is the one download and the installer)
+**Last reviewed:** 13 December 2026 (P239: the stick image is downloaded compressed and written with Rufus, balenaEtcher or
+`stick_xz.py`)
 
 ## Purpose
 
@@ -102,21 +103,43 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
      `https://<vpn host>/thinclient/updates/latest.json` answers with the new version.
+   - **Delta updates (P240):** the same command first writes the system image's piece index,
+     `thinclient-updates/<version>/filesystem.squashfs.chunks`, and the list names it under `chunks`; it needs no other
+     step. Check that the list has a `chunks` entry, that `https://<vpn host>/thinclient/updates/<version>/filesystem.squashfs.chunks`
+     answers 200, and that a range of the image answers 206 (`curl -r 0-99 -o /dev/null -w '%{http_code}'`). Record in
+     the release record what the update fetches from the version the thin clients run now: on the host,
+     `python3 integrations/thinclient/rootfs/usr/local/lib/thinclient/tcchunks.py measure
+     thinclient-updates/<old version>/filesystem.squashfs thinclient-updates/<version>/filesystem.squashfs`. Keep the
+     old version's folder until the thin clients have moved: nothing reads it, but it is the measurement's base and the
+     way back. If something is wrong with delta updates, publish again with `--no-chunks`: every thin client then
+     fetches the full files, as before P240. After the rollout, the support reports' `this slot's update:` line shows
+     what each thin client fetched.
    - **The stick image of the release** (P225; owner, 12 December 2026: keep each release's stick image downloadable,
      "project sites has flaky internet. make the download resumable"). With every thin-client release the stick image
      is built again from the released version, with the signed list just published (`stick_in_container.sh
-     --signed-list`, so a new stick's first slot starts "verified"), and kept in two places:
-     - on the host, in the folder `thinclient-sticks/<version>/` next to `thinclient-updates/`: `stick.img`,
-       `stick.img.sha256` (one line, `<sha256>  stick.img`) and `version.txt`. Then the link `thinclient-sticks/latest`
+     --signed-list`, so a new stick's first slot starts "verified"; since P250 the build stops with "SIGNED LIST
+     MISMATCH: ..." when install.tar, boot.tar or a system file is not the file the list names: then build the stick
+     from the released version's own folder, never sign a new list to make it pass), and kept in two places:
+     - **compressed** (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"):
+       the release stick is 6.7 GB raw but about 1.5 GB of data, so the build (a stick made with `--signed-list`, or
+       with `--xz`) also writes `stick.img.xz` (`stick_xz.py compress`: multi-threaded xz in 64 MiB blocks, at most a
+       quarter of the host's memory) and keeps it only when it unpacks to the image's own checksum. The raw
+       `stick.img` stays in the build folder; it is not published.
+     - on the host, in the folder `thinclient-sticks/<version>/` next to `thinclient-updates/`: `stick.img.xz`,
+       `stick.img.xz.sha256` (one line, `<sha256>  stick.img.xz`: checks the download), `stick.img.sha256` (one line,
+       `<sha256>  stick.img`: checks the image it unpacks to and a written stick) and `version.txt` (one line, the
+       version, as before). Versions published before P239 keep their raw `stick.img`. Then the link `thinclient-sticks/latest`
        is moved to that folder (`ln -sfn <version> latest.new && mv -T latest.new latest`, inside the folder, so it
        switches at once). Older versions stay; remove one from the host only when its disk passes 80 percent, never
        from the backup bucket.
      - in the protected backup bucket on the TrueNAS (`upstream-copies`, versioned; the test VM's writer key cannot
-       delete versions), under `own-builds/thinclient-sticks/<version>/`, with the same three files.
+       delete versions), under `own-builds/thinclient-sticks/<version>/`, with the same four files.
      The settings server serves the host folder at `http://<host's private-network address>:<settings port>/thinclient/sticks/`
      only on the private network: the public route sends only `/thinclient/settings/` and `/thinclient/updates/` there.
      Check that `.../thinclient/sticks/latest/version.txt` names the new version and that a range request for
-     `.../latest/stick.img` (`curl -r 0-99 -o /dev/null -w '%{http_code}'`) answers 206.
+     `.../latest/stick.img.xz` (`curl -r 0-99 -o /dev/null -w '%{http_code}'`) answers 206. On the host, before the
+     `latest` link moves: `sha256sum -c stick.img.xz.sha256` and `python3 integrations/thinclient/stick_xz.py verify
+     stick.img.xz` (it also unpacks it against `stick.img.sha256`).
 2. **The desktops** (owner, 10 December 2026: "capability for admin to push live upgrades for windows efi image
    too"): a desktop set up with a bundle from 10 December 2026 on takes **the same published update as the sticks**,
    at the same times; it writes the idle slot's folder on its TC_DATA partition (`\live` or `\live-b`) and nothing
@@ -144,32 +167,56 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    rewritten stick shows it from the first second. Check on the virtual PC's first screen that the logo is the
    deployment's, not ours.
 
-### Download a stick image (P225)
+### Download a stick image (P225) and write a stick (P239)
 
 An administrator on the private network downloads the current release's stick image from the settings server; the
-address is in the private companion. The download continues after a break: run the same command again and it fetches
-only the rest.
+address is in the private companion. Since P239 (owner, 13 December 2026: "stop the download and do it now / should've
+done it long ago") the download is the compressed `stick.img.xz`, about 1.5 GB instead of 6.7 GB. It continues after a
+break: run the same command again and it fetches only the rest. There is no need to unpack it: Rufus and balenaEtcher
+write the `.xz` directly.
 
-- **Windows** (curl is built into Windows 10 and 11), in a folder with about 8 GB free:
+- **Windows** (curl is built into Windows 10 and 11), in a folder with about 2 GB free:
 
-      curl.exe -C - -o stick.img http://<address>/thinclient/sticks/latest/stick.img
+      curl.exe -C - -o stick.img.xz http://<address>/thinclient/sticks/latest/stick.img.xz
+      curl.exe -o stick.img.xz.sha256 http://<address>/thinclient/sticks/latest/stick.img.xz.sha256
       curl.exe -o stick.img.sha256 http://<address>/thinclient/sticks/latest/stick.img.sha256
       curl.exe http://<address>/thinclient/sticks/latest/version.txt
-      certutil -hashfile stick.img SHA256
+      certutil -hashfile stick.img.xz SHA256
 
-  If the line breaks, run the first command again. `Start-BitsTransfer -Source <url> -Destination stick.img` also
-  continues by itself. The number `certutil` prints must equal the one in `stick.img.sha256`; if it does not, delete
-  `stick.img` and download it again.
+  If the line breaks, run the first command again. `Start-BitsTransfer -Source <url> -Destination stick.img.xz` also
+  continues by itself. The number `certutil` prints must equal the one in `stick.img.xz.sha256`; if it does not,
+  delete `stick.img.xz` and download it again.
 - **Linux:**
 
-      curl -C - -o stick.img http://<address>/thinclient/sticks/latest/stick.img
+      curl -C - -o stick.img.xz http://<address>/thinclient/sticks/latest/stick.img.xz
+      curl -o stick.img.xz.sha256 http://<address>/thinclient/sticks/latest/stick.img.xz.sha256
       curl -o stick.img.sha256 http://<address>/thinclient/sticks/latest/stick.img.sha256
-      sha256sum -c stick.img.sha256
+      sha256sum -c stick.img.xz.sha256
 
 - An older version: replace `latest` with the version (`version.txt` names it; the folder names are the versions).
-- Name the file after its version (for example `thinclient-stick-<version>.img`) before writing sticks with it, and
-  write it as in "A USB stick that joins the private network" below. Never copy a stick that has been used to make
-  another: it carries that PC's identity and saved state.
+  Versions published before P239 have only the raw `stick.img` (download it as `stick.img` with the same commands,
+  check it against `stick.img.sha256`, and write it the same way).
+- Name the file after its version (for example `thinclient-stick-<version>.img.xz`) before writing sticks with it.
+  Never copy a stick that has been used to make another: it carries that PC's identity and saved state.
+
+**Write a stick** (8 GB or larger; everything on it is replaced):
+
+- **Windows, balenaEtcher** (recommended: it checks the stick after writing): "Flash from file", choose the `.img.xz`,
+  "Select target", the USB stick, "Flash!". Wait for "Flash Complete!" after its validation. A validation failure
+  means a faulty stick or port: use another.
+- **Windows, Rufus:** "Device", the USB stick; "SELECT", the `.img.xz` (Rufus unpacks it as it writes, as a disk
+  image); "START". Rufus is not relied on to check the stick after writing: start the stick once in a PC (below)
+  before handing it out.
+- **Linux:** `sudo python3 integrations/thinclient/stick_xz.py write stick.img.xz /dev/sdX` (the stick's whole disk,
+  from `lsblk`; the two `.sha256` files beside the `.xz`). It checks the download, refuses a disk that is not
+  removable (USB), mounted, read-only or too small, asks you to type the disk's path, unpacks onto the stick as it
+  streams, and reads the stick back against `stick.img.sha256`. Without the repository: `xz -dc stick.img.xz | sudo dd
+  of=/dev/sdX bs=4M conv=fsync status=progress`, then `sudo head -c <size of stick.img> /dev/sdX | sha256sum` must
+  equal `stick.img.sha256` (the size: `xz --robot --list stick.img.xz`, the "totals" line's fifth field).
+- **Every way:** a release stick checks its own system against the signed list at its first start; the boot screen or
+  the support report says "verified". A stick that says otherwise is written again.
+- **Without a download:** a running thin client makes a new stick from its own good version ("Make a new stick",
+  P226; below). It writes from its own files, not from the image, so P239 does not change it.
 
 ### A USB stick that joins the private network (P194)
 
@@ -213,7 +260,15 @@ only the rest.
     approval code**: approve it as in step 8 only when you know the PC is the one at its place and someone is at it.
     A Wi-Fi network is not saved either (it lives in the vault): give such a PC a cable where you can.
     Each start makes a new node: delete the PC's older `-weak` nodes that are offline (`headscale nodes list`, then
-    `headscale nodes delete -i <id>`). A vault such a PC had before is wiped at its next start.
+    `headscale nodes delete -i <id>`). A vault such a PC had before is wiped once the new version is marked good (not
+    while it is on trial, so a fallback to the old version needs no approval; P227 follow-up, 14 December 2026). The
+    support report's `hardware IDs found:` line names which IDs the PC has, by label: the missing ones are what makes
+    it weak.
+    - **Started from a stick** (P227 follow-up, owner, 14 December 2026): when the PC has fewer than two of those IDs,
+      the stick's own USB serial number counts as one (`stick_serial` in that line). Such a PC is not weak: it keeps
+      its vault and is approved once, like any PC, but only with that stick: a copy on another stick asks for
+      approval. A stick whose serial is empty or generic does not help; use another stick model. A PC that moves to
+      this rule from an older version asks for one approval, at the start after the new version is marked good.
     - **At set-up:** check whether the maker left the IDs empty (a `-weak` name at the first approval); record it
       with the device record. If the PC is to stay a thin client, prefer one with a TPM 2.0 or with real IDs: a
       weak PC needs an administrator at every start.
@@ -282,7 +337,7 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
    PC" below.
 3. **A PC with no system, or with unallocated space** (a new PC, a spare disk): start the PC from the stick and **hold
    Space** (or press it repeatedly) as it starts; the stick's menu shows (P223: systemd-boot's menu; on an old BIOS PC
-   GRUB's, with Shift or Esc). Choose **"Install on this PC"** (never the default: the
+   GRUB's, which also opens on Space since P249, and on Shift or Esc). Choose **"Install on this PC"** (never the default: the
    thin client is). A text screen lists the PC's disks and what it would do on each:
    - a **blank disk**: a new GPT, an EFI partition (512 MB) and `TC_DATA` (4 GB; 2 GB when that is all the room, with
      a note); the rest stays unallocated;
@@ -299,7 +354,7 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
 4. Then as for any new PC: the approval code on the screen, `approve-thinclient.sh 'CODE'`, the device record. Nothing
    of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
 5. **A PC that already has the thin client** (owner, 11 December 2026), set up from a stick, inside Windows or inside
-   Linux: start from the stick, hold Space (Shift on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
+   Linux: start from the stick, hold Space (on every PC; Shift or Esc too on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
    pick the disk. The screen shows **"Installed: X · This stick: Y"** and **1 Upgrade, 2 Remove, 3 Cancel**:
    - **Upgrade** (type 1): the new system goes into the slot not in use and is checked, the boot files and the menu are
      replaced, the boot entry is put first, and the trial is written last. Restart: the new version starts; **no new
@@ -316,9 +371,11 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
      stopped part-way (only Remove).
    Delete the PC's node on the private network's server after a Remove.
 6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
-   Its wait and default line are the signed settings `boot_menu.seconds` (1 to 30, default 5) and `boot_menu.default`
-   (`thinclient` or `other`); change them in the private profile and sign the settings again (below). Set them only
-   once every thin client runs a P218 image (an older image refuses a file that carries them).
+   It is hidden (P249): **hold Space** while the PC starts to see it (Shift or Esc too on a desktop that starts GRUB).
+   Its wait and default line are the signed settings `boot_menu.seconds` (0 to 30, default 0: hidden) and
+   `boot_menu.default` (`thinclient` or `other`); change them in the private profile and sign the settings again
+   (below). Set them only once every thin client runs a P218 image (an older image refuses a file that carries them);
+   a 0 is never written into the file (it is the default), so images from before P249 keep their 5 seconds.
 
 **A stick without TC_INSTALL** (written before P218): after its first update to a P218 version it adds TC_INSTALL as
 partition 6 by itself when the stick has room after its last partition (a stick larger than the image). Without room,
@@ -339,7 +396,7 @@ administrator. It needs at least 4 GB of memory.
 
 1. In the PC's BIOS setup (often F10, F2 or Del at power-on), put USB first in the boot order, save.
 2. Plug in a current stick and start the PC. The thin client starts from the stick, as on any PC; the stick stays in.
-   The PC's own system is untouched: hold Shift while the stick starts and choose "This PC's own system", or take the
+   The PC's own system is untouched: hold Space (or Shift) while the stick starts and choose "This PC's own system", or take the
    stick out.
 3. The first start shows a code: approve it as for any new stick (step 8 of "A USB stick that joins the private
    network"). Record the PC with the device record, with "BIOS" in its notes.
@@ -359,34 +416,36 @@ When it goes wrong:
 
 When a stick is needed and the downloaded image is not at hand (lost, or no internet at a project site). Who: the
 operator (IT or the administrator). It needs a running thin client (a stick or an office desktop) and an empty USB
-stick of 8 GB or more; everything on that stick is erased.
+stick of 8 GB or more; everything on that stick is erased. The screen texts are the agreed table (P264) in
+`integrations/thinclient/README.md`.
 
-1. A stick: start the PC from it and hold Space while it starts (Shift on an old BIOS PC), then choose
-   **"Make a new stick"**. An office desktop: choose **"Make a new stick"** in its start menu.
-2. The screen shows the version and its image check. "verified": the new stick starts checked too. "unverified":
-   it starts unchecked until its first update online; carry on only if no current stick or download is at hand.
-   "Stopped: the image check refused this slot": the stick is changed or damaged; do not use it, and tell the
-   administrator (an incident).
-3. Plug in the empty stick **now** (not before: a thin-client stick that was in at the start is refused), and press
-   Enter. The screen lists the disks; the one to write has a number, every other one says why it is refused. Check
-   the model and size against the stick in your hand.
-4. Type its number, read the line "Write the new stick on: …", and type **ERASE**. Writing takes a few minutes; the
-   screen ends with "The new stick is ready: version …, image check on it: verified".
-5. Take out the stick or disk the PC started from, press Enter: the PC restarts from the new stick, which shows an
-   approval code. Approve it as for any new stick (step 8 of "A USB stick that joins the private network"), and record
-   the stick with the device record.
+1. A stick: start the PC from it and hold Space while it starts (on every PC since P249; Shift or Esc too on an old
+   BIOS PC), then choose **"Make a new stick"**. An office desktop: hold Space while it starts and choose **"Make a
+   new stick"** in its start menu (hidden by default since P249).
+2. The screen says "Make a new thin-client stick. Plug in the USB stick you want to make (at least 8 GB). Everything
+   on it will be erased." Plug in the empty stick and press Enter. Leave the stick the PC started from where it is:
+   the screen never offers it and never asks for it.
+3. With one stick in, the screen says "Found: <maker model>, N GB. Make the new stick on it?". Check the maker and
+   size against the stick in your hand, then type **YES** and Enter (Enter alone goes back to the start). With several
+   sticks in, type the number of the one to make, then YES.
+4. "Making the new stick… about 5 minutes. Don't remove any stick." Wait.
+5. "Done. Remove the new stick and press Enter to restart the PC." Take out the new stick and press Enter (with the
+   new stick still in, Enter only shows the same screen again: the PC does not restart until it is out). Start a
+   PC from the new stick: it shows an approval code. Approve it as for any new stick (step 8 of "A USB stick that
+   joins the private network"), and record the stick with the device record.
 
 What to record: the new stick in the device record; the support report of the thin client it was made from lists the
-run under "Sticks made from this thin client".
+run under "Sticks made from this thin client" (with the stick's serial and, after a failure, the step and the error).
 
 When it goes wrong:
-- **"No disk can be written"**: each disk's reason is on the screen. "too small": use an 8 GB stick or larger; "not a
-  removable (USB) disk": the program never writes a PC's own disk; "plug it in again": take the stick out, press
-  Enter, plug it in, press Enter.
-- **"this version carries no set of boot files"** (a version from before 11 December 2026): let the thin client update
-  first, or write a stick from the image.
-- **"Stopped" while writing, or "did not read back as written":** the new stick is not usable; try another stick.
-  The run is in `make-stick.log`.
+- **"No new USB stick found"**: the stick is not seen. Plug it into another port and press Enter. A thin-client stick
+  that was already in when the PC started is not offered on a PC started from a stick: take it out, press Enter, plug
+  it in again, press Enter. A read-only or broken stick is not offered either: try another one.
+- **"This stick is too small"**: use a stick of 8 GB or more.
+- **"The new stick could not be made"**: Enter goes back to the start; try another stick. If it fails again with a
+  good stick, tell the administrator: the support report of this thin client says why (for example a version from
+  before 11 December 2026, which has no set of boot files: let it update first, or write a stick from the image, or a
+  slot the image check refused, which is an incident).
 
 ### Office desktop without a stick (P195)
 
@@ -402,7 +461,8 @@ partition. One partition is also the simplest to remove.
 
 **The bundle is on every stick** (P218, 10 December 2026; **replaces** the separate download, P195): the stick image
 from `stick_in_container.sh` carries it on its TC_INSTALL drive, which Windows shows as a drive (read-only). The
-menu's wait is `--menu-seconds N` there (default 5, 1 to 30) until the signed `boot_menu.seconds` says otherwise. It
+menu's wait is `--menu-seconds N` there (default 0, hidden until Space is held; 0 to 30; P249) until the signed
+`boot_menu.seconds` says otherwise. It
 holds **no key**: each desktop's first join is approved by an administrator.
 
 **On each desktop** (owner or IT, signed in to Windows as an administrator):
@@ -470,7 +530,12 @@ earlier efi image"). Who: the owner or IT, signed in to Windows as an administra
 2. Restart. The new version starts; **no new approval** (the vault is kept). If it does not start twice, the PC goes
    back to the version before by itself.
 3. A setup that stopped part-way is not upgraded: choose Remove (or run `.\uninstall-thinclient.ps1`), then
-   `install.cmd`.
+   `install.cmd`. **If its note is empty or damaged** (P271; before, `install.cmd` stopped with "ConvertFrom-Json :
+   Invalid JSON primitive"), `install.cmd` says "An earlier setup stopped part-way. It left on this PC:" and lists
+   what it found (its partition, space taken from C:, its start files, its entry in the PC's start list). Type 1 to
+   clean up and start again (a new approval is needed afterwards), 2 to remove it, or Enter to stop. If it says "The
+   clean-up did not finish" or "This PC could not be checked", run `install.cmd` again once; if it says so again,
+   tell the administrator and send `C:\ProgramData\ThinClient\install-errors.log` and `install.json.damaged`.
 4. If the script says TC_DATA has no room for a second version, free space on C: and run `install.cmd` again (an
    upgrade makes it 4 GB when C: can give the room), or remove it and set it up again (4 GB by default). A new setup
    needs a new approval.

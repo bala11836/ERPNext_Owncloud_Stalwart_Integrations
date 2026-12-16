@@ -8,7 +8,7 @@
   rootfs/     files copied over the Debian system before it is packed (kiosk, browser policy, printers, network)
   build.env   the shell variables build.sh reads (suite, mirrors, packages, compression); values are shell-quoted
   stick-cmdline.txt   the kernel command line of the stick and the desktop option
-  boot-name.txt       the name on the boot menu and the PC's boot list (brand_name)
+  boot-name.txt       the name on the boot menu and the PC's boot list (always "Thin Client", 15 December 2026)
 
 Every setting has a default (DEFAULTS) and a checked range (check_profile). Addresses and the Desk address come
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / 'templates'
 STATIC = HERE / 'rootfs'
+SELF_UNINSTALL = 'usr/local/share/thinclient/linux/uninstall-thinclient.sh'   # P265: thinclient-install's SELF_BUNDLE
 # The runtime settings rules live inside the image (P194: a signed settings file); the build uses the same module.
 sys.path.insert(0, str(STATIC / 'usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True   # never a cache file inside the image's own folder
@@ -133,10 +134,11 @@ DEFAULTS = {
         # again and again, the other way each time. 'alternate' (left to right, right to left, ...) or 'once'.
         'repeat': 'alternate',
     },
-    # P218: the office desktop's boot menu (in the signed file; see tcsettings): how long it waits (1 to 30 seconds)
-    # and which line starts when nobody chooses ('thinclient', or 'other': the first other system found).
+    # P218: the office desktop's boot menu (in the signed file; see tcsettings): how long it waits (0 to 30 seconds;
+    # P249: 0, the default, keeps it hidden until Space is held) and which line starts when nobody chooses
+    # ('thinclient', or 'other': the first other system found).
     'boot_menu': {
-        'seconds': 5,
+        'seconds': 0,
         'default': 'thinclient',
     },
     'boot': {
@@ -151,6 +153,13 @@ DEFAULTS = {
     # P236: what this machine gives the personal profile (memory, its folder's size, ports, extension sources); who may
     # use it and when are the company's ERP settings.
     'personal': copy.deepcopy(tcsettings.DEFAULTS['personal']),
+    # P247: touchpads as on Windows (tap to click, natural scrolling); defaults and ranges in tcsettings.
+    'touchpad': copy.deepcopy(tcsettings.DEFAULTS['touchpad']),
+    # P251: the monitor goes off after screen_off_minutes without input (0 to 120; 0 = never), and the PC powers off
+    # after poweroff_minutes at the sign-in page with nobody signed in (0 to 1440; 0 = never). Defaults in tcsettings.
+    'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
+    # P258: "Later" on the update notice hides it for update.remind_hours (1 to 24). Defaults in tcsettings.
+    'update': copy.deepcopy(tcsettings.DEFAULTS['update']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -183,7 +192,10 @@ TAILNET_RESERVED_PORTS = {41641}
 COMPOSITOR = 'sway'   # the kiosk's compositor (thinclient-kiosk.service; owner, 11 December 2026: sway replaces cage)
 HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 BLUETOOTH_PACKAGES = ['bluez']
-WIFI_PACKAGES = ['iwd', 'wireless-regdb']
+# P248 (owner, 14 December 2026): usb_modeswitch switches a USB Wi-Fi adapter out of its "driver CD" mode (a small disk
+# with its Windows driver; Realtek's is 0bda:1a2b, which the kernel's usb-storage ignores on purpose so usb_modeswitch
+# can switch it). Debian 13's usb-modeswitch-data has the rule; without the two packages such an adapter never shows.
+WIFI_PACKAGES = ['iwd', 'wireless-regdb', 'usb-modeswitch', 'usb-modeswitch-data']
 # The start-up image is built with the small network driver set (MODULES=netboot in its initramfs settings). A stick needs the drivers that make a USB disk
 # and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
 STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',
@@ -195,7 +207,12 @@ STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_p
     # PCs have virtio. A module the kernel does not have is skipped by update-initramfs.
     'ata_piix', 'ata_generic', 'pata_acpi', 'pata_amd', 'pata_atiixp', 'pata_jmicron', 'pata_via', 'sata_nv',
     'sata_sil', 'sata_sis', 'sata_via', 'sata_promise', 'mmc_block', 'sdhci_pci', 'sdhci_acpi', 'virtio_blk',
-    'virtio_scsi']
+    'virtio_scsi'] + [
+    # P270 (owner, 15 December 2026: "add vmd driver to next update"): disks behind Intel VMD (shown in Windows as
+    # "Intel(R) ... RST Premium Controller") are seen only once the vmd driver is loaded; without it the installers
+    # listed no disk. Also loaded in the running system (rootfs/etc/modules-load.d/thinclient-disks.conf). Older RST
+    # "remapping" (2017-2020 PCs) has no Linux driver: those PCs still need the BIOS set to AHCI.
+    'vmd']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
@@ -228,10 +245,14 @@ RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 
 KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/hid', 'kernel/drivers/usb',
                     'kernel/drivers/bluetooth', 'kernel/net/bluetooth', 'kernel/drivers/media/cec',
                     'kernel/drivers/media/rc', 'kernel/drivers/media/mc', 'kernel/drivers/video',
-                    'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
+                    'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c',
+                    'kernel/drivers/pci/controller')   # P270: vmd (disks behind Intel VMD)
 
 
-UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name on the boot menu and the PC's boot list
+UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name (brand_name) for the Universal profile
+# The boot menus' and the PC's boot entry's name (owner, 15 December 2026: "its not <company> until its enrolled"):
+# the same on every image, whatever brand_name says. Replaces P206's brand-named boot entries (10 December 2026).
+BOOT_NAME = 'Thin Client'
 # What a company profile sets and a Universal Client image must not carry (P235): each comes from the enrolment.
 UNIVERSAL_REFUSED = ('update_url', 'printers', 'default_printer', 'allowed_hosts')
 
@@ -249,7 +270,8 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
+                   'touchpad', 'power', 'update'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -540,6 +562,9 @@ def operational(s):
         'boot_menu': dict(s['boot_menu']),
         'web': copy.deepcopy(s['web']),
         'personal': copy.deepcopy(s['personal']),
+        'touchpad': dict(s['touchpad']),
+        'power': dict(s['power']),
+        'update': dict(s['update']),
     }
 
 
@@ -666,9 +691,15 @@ def leave_out_defaults(out):
     # The same for the support report's interval (10 December 2026): only when it is not the default.
     if out['support'].get('report_minutes') == tcsettings.DEFAULTS['support']['report_minutes']:
         out['support'] = {k: v for k, v in out['support'].items() if k != 'report_minutes'}
-    # The desktop's boot menu (P218, 10 December 2026): only when it is not the default.
-    if out.get('boot_menu') == tcsettings.DEFAULTS['boot_menu']:
-        del out['boot_menu']
+    # The desktop's boot menu (P218, 10 December 2026): only the keys that are not at their defaults, and no group at
+    # all while both hold them. P249 (14 December 2026): the wait's default is 0, which images from before P249 refuse
+    # (their range is 1 to 30, and a refused value refuses the whole file); left out, they keep their own default.
+    if 'boot_menu' in out:
+        menu = {k: v for k, v in out['boot_menu'].items() if v != tcsettings.DEFAULTS['boot_menu'][k]}
+        if menu:
+            out['boot_menu'] = menu
+        else:
+            del out['boot_menu']
     # The Web app (P219, 10 December 2026): only the keys that are not at their defaults, and no group at all while
     # every key holds its default (no sites: the Web app is off), so images built before it still take the file.
     if 'web' in out:
@@ -684,6 +715,29 @@ def leave_out_defaults(out):
             out['personal'] = personal
         else:
             del out['personal']
+    # The touchpad (P247, 14 December 2026): the same, so images built before it still take the file.
+    if 'touchpad' in out:
+        touchpad = {k: v for k, v in out['touchpad'].items() if v != tcsettings.DEFAULTS['touchpad'][k]}
+        if touchpad:
+            out['touchpad'] = touchpad
+        else:
+            del out['touchpad']
+    # The monitor and power-off times (P251, 14 December 2026): the same, so images built before P251 still take the
+    # file while both hold their defaults.
+    if 'power' in out:
+        power = {k: v for k, v in out['power'].items() if v != tcsettings.DEFAULTS['power'][k]}
+        if power:
+            out['power'] = power
+        else:
+            del out['power']
+    # The update notice's reminder (P258, 15 December 2026): the same, so images built before P258 (and before P222,
+    # which refuse names they do not know) still take the file while it holds its default.
+    if 'update' in out:
+        update = {k: v for k, v in out['update'].items() if v != tcsettings.DEFAULTS['update'][k]}
+        if update:
+            out['update'] = update
+        else:
+            del out['update']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}
@@ -722,6 +776,11 @@ def render(s, out, version, logo=None):
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
+    # P265: an office desktop removes the thin client from its own start menu ("Remove the thin client from this PC")
+    # with the same uninstaller a stick's bundle carries.
+    own = out / 'rootfs' / SELF_UNINSTALL
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_bytes((HERE / 'linux' / 'uninstall-thinclient.sh').read_bytes().replace(b'\r\n', b'\n'))
     if logo:   # the deployment's own logo, shown until (or without) a signed one
         blob, name = logo
         pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')
@@ -729,7 +788,8 @@ def render(s, out, version, logo=None):
         (pages / 'logo.js').write_text(tcsettings.logo_script(name), encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
-    (out / 'boot-name.txt').write_text(s['brand_name'] + '\n', encoding='utf-8', newline='\n')   # the boot menus (P206)
+    # The boot menus and the PC's boot entry: always BOOT_NAME (15 December 2026; P206 named them by brand_name).
+    (out / 'boot-name.txt').write_text(BOOT_NAME + '\n', encoding='utf-8', newline='\n')
 
 
 def main(argv=None):

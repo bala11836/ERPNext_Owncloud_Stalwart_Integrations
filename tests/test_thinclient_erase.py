@@ -265,7 +265,7 @@ class Run(unittest.TestCase):
         kinds = [d[0] for d in self.done]
         self.assertEqual(kinds, ['quick', 'write', 'entry', 'note', 'out', 'restart'])
         self.assertEqual(self.done[1], ('write', '/dev/sda'))
-        self.assertEqual(self.done[2][2], 'Unformat')
+        self.assertEqual(self.done[2][2], 'Thin Client')
         self.assertEqual(len(self.done[2][3]), 2, 'the erased partitions, so their boot entries go')
         self.assertIn('erase and install (quick): version v9 -> WDC WD2500 250.0 GB serial WD-1: written', self.done[3][1])
         self.assertEqual(self.done[4], ('out', '/dev/sdb'))
@@ -468,17 +468,17 @@ class Wiring(unittest.TestCase):
 
     def test_the_grub_menu_has_the_line(self):
         cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
-        body = cfg.split('menuentry "Erase this PC and install the thin client only" {')[1].split('\n}')[0]
+        body = cfg.split('menuentry "Erase this PC and install the thin client only" {')[1].split('\n    }')[0]
         self.assertIn('live-media=/dev/disk/by-label/TC_$slot tc_mode=erase systemd.unit=thinclient-install.target', body)
         self.assertNotIn('tc_slot', body)
         erase = cfg.index('menuentry "Erase this PC')
-        self.assertEqual(cfg.index('menuentry "Install on this PC"'), cfg.index('menuentry', erase + 1),
-                         'next to Install and Remove')
+        self.assertEqual(cfg.index('menuentry "Make a new stick"'), cfg.index('menuentry', erase + 1),
+                         'P265: after Install; the P274 update: no Remove line in GRUB')
         self.assertLess(cfg.index('menuentry "@NAME@"'), erase, 'never the default')
 
     def test_the_install_program_hands_it_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
-        self.assertIn('tc_mode=(install|remove|makestick|erase)', text)
+        self.assertIn('tc_mode=(install|remove|makestick|erase|reset)', text)
         self.assertIn("if which == 'erase':", text)
         self.assertIn("'/usr/local/sbin/thinclient-erase-install'", text)
         mod = load('boot=live tc_mode=erase systemd.unit=thinclient-install.target\n', 'thinclient-install')

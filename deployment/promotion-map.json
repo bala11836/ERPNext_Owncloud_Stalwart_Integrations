@@ -57,11 +57,25 @@
       "restart": ["editor (it saves open documents first; up to five minutes)"]
     },
     {
+      "name": "Office editor plugins (P253)",
+      "paths": ["integrations/onlyoffice/plugins/**"],
+      "stacks": ["editor"],
+      "steps": ["render the editor stack: the plugin folder mount is refreshed in place (no editor restart; the editor lists the folder whenever a file is opened)", "people reopen their spreadsheets to load the new plugin version"],
+      "restart": []
+    },
+    {
       "name": "Mail",
       "paths": ["integrations/mail/**", "deployment/stacks/mail.compose.json", "tools/prepare_mail.py"],
       "stacks": ["mail"],
       "steps": ["build the Mail image (tools/prepare_mail.py) when the overlay or pin changed", "render the Mail stack and redeploy it"],
       "restart": ["webmail and, for stack changes, the mail server"]
+    },
+    {
+      "name": "Mail set-up (P273 and earlier)",
+      "paths": ["integrations/mail/stalwart_bootstrap.py"],
+      "stacks": ["mail"],
+      "steps": ["after the mail stack is redeployed: run integrations/mail/stalwart_bootstrap.py with the deployment's private mail profile (it keeps the sign-in directory, the people policy, the alert webhook and, since P273, the virus scanner's mail filter; it restarts the mail server when any of them changed)", "P273: check the mail server's start-up log has no \"Unable to resolve milter hostname\" line"],
+      "restart": ["the mail server, when the set-up changed something"]
     },
     {
       "name": "DMS",
@@ -76,6 +90,14 @@
       "stacks": ["chat"],
       "steps": ["render the chat stack and redeploy it (the configure service rewrites both configuration files; the signing key is kept)"],
       "restart": ["Synapse", "Matrix Authentication Service"]
+    },
+    {
+      "name": "Virus scanner (P273)",
+      "paths": ["integrations/scanner/**", "deployment/stacks/scanner.compose.json"],
+      "stacks": ["scanner"],
+      "steps": ["first release only: add scanner to the profile's projects (if the profile lists them) and deploy the scanner stack before drive, mail, chat and dms, which join its network", "render the scanner stack and redeploy it; the signature volume is kept (a new volume downloads the signatures again, about 300 MB)", "check that the scanner is healthy and answers (integrations/monitoring/scanner_probe.py), and install the cloud-scanner-monitor timer on the host"],
+      "restart": ["virus scanner (Drive uploads wait, mail is deferred, chat and document uploads are refused for about a minute)"],
+      "not_covered": "the scanner's signature updates from the internet on production's own network: check the freshclam lines in the scanner's log after promotion"
     },
     {
       "name": "Document worker",
@@ -162,7 +184,7 @@
     {
       "name": "Rendering of every stack",
       "paths": ["tools/prepare_runtime.py", "tools/runtime_mounts.py", "tools/render_runtime.py", "tools/coolify_native.py", "deployment/stacks/inputs.json", "deployment/stacks/mounts.json"],
-      "stacks": ["erp", "website", "drive", "editor", "mail", "dms", "processing", "private-dns", "identity", "identity-support", "chat"],
+      "stacks": ["erp", "website", "drive", "editor", "mail", "dms", "processing", "private-dns", "identity", "identity-support", "chat", "scanner"],
       "steps": ["render every stack and compare the result with what runs; redeploy the stacks whose rendered files changed"]
     },
     {
@@ -184,6 +206,12 @@
       "steps": ["build and distribute the app (no server stack)"]
     },
     {
+      "name": "App release signing (P228)",
+      "paths": ["tools/sign_app_release.sh"],
+      "stacks": [],
+      "steps": ["none on any server: the owner runs it on their own computer from a checkout of main when signing a release (SOP docs/sop/app-signing.md)"]
+    },
+    {
       "name": "Camera recorder (Frigate TrueNAS app, P46)",
       "paths": ["integrations/frigate/**"],
       "stacks": ["host"],
@@ -200,7 +228,7 @@
       "name": "Private network control server (Headscale, P29; on production since 7 December 2026, P201: backed up, probed, in the drift check)",
       "paths": ["integrations/headscale/**"],
       "stacks": ["headscale"],
-      "steps": ["render config.yaml, policy.hujson and the proxy route with integrations/headscale/render.py from the private profile (no secret) and copy them and the compose file to the host folder; install cloud-headscale.yaml in the proxy's dynamic folder", "start the stack with HEADSCALE_BIND set to the host's private-network address (it refuses to start without it), run the program's config test, and check that the health check passes and that the server answers only on that address", "copy rendered-from.json (written by render.py) to the host folder: the drift check reads it (stack headscale)", "keep the stack in the nightly backup (stop_and_copy group headscale and the host folder) and its database in the restore drill (sqlite_files)", "with settings_port in the profile (P194): put the signed settings.json and settings.json.sig in the host folder's thinclient-settings/, start settings.compose.yml with SETTINGS_BIND set to the same address, and check that https://<vpn host>/thinclient/settings/settings.json answers 200 and any other path under it 404", "the sticks' updates (P194, 9 December 2026): settings.compose.yml also mounts the host folder's thinclient-updates/ (UPDATES_FOLDER); recreate the settings container (save its logs first) and check that https://<vpn host>/thinclient/updates/latest.json answers and any other name under it 404; from P218 a version folder's install.tar answers too (the nginx settings changed: reload or recreate the settings container)", "the sign-in gate (P193): render the policy with tag:signin-gate and reload Headscale (SIGHUP); in a host folder (mode 700) start signin-gate.compose.yml with GATE_ADDRESS (a free fixed address on the proxy's internal network) and HEADSCALE_URL, its single-use key written straight into key/authkey and replaced by an empty file after the join; check from a thin-client node that the sign-in host answers through the gate, and from another node that it does not (docs/guides/thin-client-only.md)", "the duplicate-connection alert (P227): with the alert sender installed (docs/guides/admin-alerts.md), copy duplicate_nodes.py to /opt/headscale/ and systemd/headscale-duplicate-nodes.service and .timer to /etc/systemd/system/, set HEADSCALE_CONTAINER in /etc/headscale-thinclient.env, then systemctl enable --now headscale-duplicate-nodes.timer; check that one run of the service passes (journalctl -u headscale-duplicate-nodes: 'none from two machines') and that the page is still not published (only 127.0.0.1:9090 inside the container)"]
+      "steps": ["render config.yaml, policy.hujson and the proxy route with integrations/headscale/render.py from the private profile (no secret) and copy them and the compose file to the host folder; install cloud-headscale.yaml in the proxy's dynamic folder", "start the stack with HEADSCALE_BIND set to the host's private-network address (it refuses to start without it), run the program's config test, and check that the health check passes and that the server answers only on that address", "copy rendered-from.json (written by render.py) to the host folder: the drift check reads it (stack headscale)", "keep the stack in the nightly backup (stop_and_copy group headscale and the host folder) and its database in the restore drill (sqlite_files)", "with settings_port in the profile (P194): put the signed settings.json and settings.json.sig in the host folder's thinclient-settings/, start settings.compose.yml with SETTINGS_BIND set to the same address, and check that https://<vpn host>/thinclient/settings/settings.json answers 200 and any other path under it 404", "the sticks' updates (P194, 9 December 2026): settings.compose.yml also mounts the host folder's thinclient-updates/ (UPDATES_FOLDER); recreate the settings container (save its logs first) and check that https://<vpn host>/thinclient/updates/latest.json answers and any other name under it 404; from P218 a version folder's install.tar answers too (the nginx settings changed: reload or recreate the settings container)", "the sign-in gate (P193): render the policy with tag:signin-gate and reload Headscale (SIGHUP); in a host folder (mode 700) start signin-gate.compose.yml with GATE_ADDRESS (a free fixed address on the proxy's internal network) and HEADSCALE_URL, its single-use key written straight into key/authkey and replaced by an empty file after the join; check from a thin-client node that the sign-in host answers through the gate, and from another node that it does not (docs/guides/thin-client-only.md)", "the duplicate-connection alert (P227): with the alert sender installed (docs/guides/admin-alerts.md), copy duplicate_nodes.py to /opt/headscale/ and systemd/headscale-duplicate-nodes.service and .timer to /etc/systemd/system/, set HEADSCALE_CONTAINER in /etc/headscale-thinclient.env, then systemctl enable --now headscale-duplicate-nodes.timer; check that one run of the service passes (journalctl -u headscale-duplicate-nodes: 'none from two machines') and that the page is still not published (only 127.0.0.1:9090 inside the container)", "the thin-client approval service (P234): copy thinclient_approval.py to /opt/headscale/ and the unit to /etc/systemd/system/; the first time, follow docs/sop/thin-client-approval.md section C (its Headscale user, the key and the ERP token's SHA-256 written straight into root-only files, the settings file, the firewall drop-in with the ERP's and the Headscale container's addresses); then systemctl daemon-reload and restart headscale-thinclient-approval.service, and check /healthz answers from the ERP's backend and nothing answers from elsewhere"]
     },
     {
       "name": "Office phone system (FusionPBX on its own TrueNAS VM, P167)",
@@ -210,7 +238,7 @@
     },
     {
       "name": "No running stack (documents, tests, checks, operator tools)",
-      "paths": ["*.md", "**/*.md", "LICENSE", ".github/**", ".gitignore", ".gitattributes", ".dockerignore", "modules.json", "docs/**", "tests/**", "tools/check_repository.py", "tools/check_client_identity.py", "tools/check_foreign_commits.py", ".client-identity-fingerprints", "tools/open_source.py", "tools/run_unit_tests.py", "tools/refresh_editor_original.py", "tools/refresh_webmail_overlay_base.py", "tools/make_face_test_crowd.py", "tools/load_test_field.py", "integrations/onlyoffice/upstream.json", "tools/promotion_plan.py", "tools/archive_container_logs.py", "tools/initialize_erp.py", "tools/migrate_asset_references.py", "tools/verify_erp_assets.py", "deployment/runtime.example.json", "deployment/promotion-map.json", "integrations/onlyoffice/sheetview_sanitize.py", "integrations/onlyoffice/editor-wopi.original.ejs", "integrations/authentik/invite-recovery/test_*", "integrations/authentik/invite-recovery/smoke_*", "branding/**", "deployment/face-models/minifasnet-litert/**", "tools/check_decisions_documented.py", "integrations/onlyoffice/filter-view-check.json", "tools/onlyoffice_filter_check.py"],
+      "paths": ["*.md", "**/*.md", "LICENSE", ".github/**", ".gitignore", ".gitattributes", ".dockerignore", "modules.json", "docs/**", "tests/**", "tools/check_repository.py", "tools/check_client_identity.py", "tools/check_foreign_commits.py", ".client-identity-fingerprints", "tools/open_source.py", "tools/run_unit_tests.py", "tools/refresh_editor_original.py", "tools/refresh_webmail_overlay_base.py", "tools/make_face_test_crowd.py", "tools/load_test_field.py", "integrations/onlyoffice/upstream.json", "tools/promotion_plan.py", "tools/archive_container_logs.py", "tools/initialize_erp.py", "tools/migrate_asset_references.py", "tools/verify_erp_assets.py", "tools/check_erp_mail.py", "deployment/runtime.example.json", "deployment/promotion-map.json", "integrations/onlyoffice/sheetview_sanitize.py", "integrations/onlyoffice/editor-wopi.original.ejs", "integrations/authentik/invite-recovery/test_*", "integrations/authentik/invite-recovery/smoke_*", "branding/**", "deployment/face-models/minifasnet-litert/**", "tools/check_decisions_documented.py", "integrations/onlyoffice/filter-view-check.json", "tools/onlyoffice_filter_check.py"],
       "stacks": []
     },
     {

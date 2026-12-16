@@ -409,3 +409,124 @@ class Linux(unittest.TestCase):
         for words in ('UNALLOCATED', 'GParted', '--dry-run', '--sums-sha256', 'approves the PC',
                       'uninstall-thinclient.sh', 'AI assistance'):
             self.assertIn(words, self.readme)
+
+
+def ps_function(text, name):
+    return re.search(r'(?ms)^function ' + re.escape(name) + r'\b.*?^\}$', text).group(0)
+
+
+POWERSHELL = shutil.which('pwsh') or (shutil.which('powershell') if sys.platform == 'win32' else None)
+
+
+class DamagedRecord(unittest.TestCase):
+    """P271 (owner, 15 December 2026): an empty or damaged install.json from an earlier try stopped the installer with
+    "ConvertFrom-Json : Invalid JSON primitive". It is now read safely, treated as an earlier setup that stopped
+    part-way: what it left is looked for on the disk, shown, and cleaned up (start again) or removed."""
+
+    def setUp(self):
+        self.install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.uninstall = (WIN / 'uninstall-thinclient.ps1').read_text(encoding='utf-8')
+
+    def test_the_record_is_never_parsed_unguarded(self):
+        for name, text in (('install', self.install), ('uninstall', self.uninstall)):
+            self.assertNotIn('Get-Content $state -Raw | ConvertFrom-Json', text, name)
+            self.assertIn('$raw | ConvertFrom-Json } catch { return $null }', text, name)
+        self.assertEqual(ps_function(self.install, 'Read-Record'), ps_function(self.uninstall, 'Read-Record'),
+                         'one way of reading the record')
+
+    def test_the_installer_offers_clean_up_and_start_again_or_remove(self):
+        part = self.install[self.install.index('if ($damaged) {'):self.install.index('} elseif (Test-Path $state) {')]
+        for text in ("Say 'An earlier setup stopped part-way. It left on this PC:'",
+                     "Say '  1. Clean up and start again'",
+                     "Say '  2. Remove it (the PC starts Windows as before)'",
+                     "'Type 1 or 2, or press Enter to stop'",
+                     "Say 'Stopped. Nothing was changed.'",
+                     "Say 'An earlier setup stopped before it changed anything. Setting up the thin client again.'",
+                     "Say 'Cleaned up. Setting up the thin client again.'",
+                     "Say 'Done. What the earlier setup left is removed. The PC starts Windows as before.'",
+                     "Say 'The clean-up did not finish. Nothing more was changed. Run install.cmd again, or tell IT.'",
+                     "-Survey"):
+            self.assertIn(text, part)
+        self.assertNotIn('throw', part, 'no PowerShell error on the screen')
+        self.assertLess(self.install.index('if ($damaged) {'), self.install.index('Confirm-SecureBootUEFI'))
+
+    def test_the_uninstaller_finds_what_was_left_when_the_record_is_damaged(self):
+        self.assertIn('param([switch]$Survey)', self.uninstall)
+        self.assertIn('if ($Survey) { return Find-Leftovers }', self.uninstall)
+        self.assertIn('$s = Find-Leftovers', self.uninstall)
+        self.assertLess(self.uninstall.index('$s = Read-Record $state'), self.uninstall.index('$s = Find-Leftovers'))
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_empty_truncated_and_valid_records(self):
+        check = ps_function(self.install, 'Read-Record') + '\n' + ps_function(self.install, 'Leftover-Words') + r"""
+$dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+New-Item -ItemType Directory $dir | Out-Null
+$out = @()
+foreach ($body in @('', '   ', '{"stage": "started", "disk": 0, "c_size', 'null', '[1,2]', '{"stage": "done"}',
+                    '{"stage": "shrunk", "disk": 0, "c_size_before": 5}')) {
+  $p = Join-Path $dir 'install.json'
+  [IO.File]::WriteAllText($p, $body)
+  $r = Read-Record $p
+  $out += $(if ($r) { "ok:$($r.stage)" } else { 'none' })
+}
+$out += $(if (Read-Record (Join-Path $dir 'missing.json')) { 'ok' } else { 'none' })
+Remove-Item -Recurse -Force $dir
+$out -join '|'
+(Leftover-Words @('partition|4', 'shrunk|2', 'efi|', 'entry|')) -join '|'
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'check.ps1'
+            path.write_text(check, encoding='utf-8')
+            run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                                  str(path)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        lines = run.stdout.strip().splitlines()
+        self.assertEqual(lines[0], 'none|none|none|none|none|none|ok:shrunk|none')
+        self.assertEqual(lines[1], "  - the thin client's partition (4 GB)|  - 2 GB taken from C:|  - its start files|"
+                                   "  - its entry in the PC's start list")
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_the_survey_finds_only_what_is_ours(self):
+        # The disk cmdlets are stood in for by functions (PowerShell prefers a function to a cmdlet or a program).
+        fakes = r"""
+$marker = '# thinclient-desktop'
+$xbootldrType = '{bc13c2ff-59e6-4262-a352-b275fd6f7172}'
+$sdMark = '# thinclient-sdboot'
+$MB = 1048576
+function Get-Partition { param($DriveLetter, $DiskNumber)
+  if ($DriveLetter) { return [pscustomobject]@{ DiskNumber = 0; Offset = 100 * $MB; Size = 1000 * $MB } }
+  $script:parts }
+function Get-Volume { param($Partition, $ErrorAction) [pscustomobject]@{ FileSystemLabel = $Partition.Label } }
+function Get-PartitionSupportedSize { param($DriveLetter) [pscustomobject]@{ SizeMax = 1000 * $MB + $script:gap } }
+function mountvol { }
+function Test-Path { param($Path) $script:esp -and $Path -like '*\EFI\thinclient' }
+function bcdedit { $script:bcd }
+"""
+        check = fakes + ps_function(self.uninstall, 'Find-Leftovers') + r"""
+$script:parts = @([pscustomobject]@{ Offset = 0; Size = 100 * $MB; GptType = 'esp'; Label = '' },
+                  [pscustomobject]@{ Offset = 100 * $MB; Size = 1000 * $MB; GptType = 'basic'; Label = 'Windows' },
+                  [pscustomobject]@{ Offset = 1100 * $MB; Size = 4095 * $MB; GptType = 'basic'; Label = 'TC_DATA' })
+$script:gap = 0; $script:esp = $true
+$script:bcd = @('Firmware Application (101fffff)', 'identifier {11111111-2222-3333-4444-555555555555}',
+                'path \EFI\thinclient\shimx64.efi', 'description Thin Client', '',
+                'Firmware Boot Manager', 'identifier {fwbootmgr}', 'displayorder {11111111-2222-3333-4444-555555555555}')
+$r = Find-Leftovers
+"$($r.stage)|$($r.partition_offset / $MB)|$($r.c_size_before / $MB)|$($r.entry)|$($r.found -join ',')"
+$script:parts = @($script:parts[0], $script:parts[1], [pscustomobject]@{ Offset = 1100 * $MB; Size = 500 * $MB; GptType = 'basic'; Label = 'DATA' })
+$script:gap = 4096 * $MB; $script:esp = $false; $script:bcd = @('Firmware Boot Manager', 'identifier {fwbootmgr}')
+$r = Find-Leftovers
+"$($r.stage)|$($r.partition_offset)|$($r.c_size_before / $MB)|$($r.entry)|$($r.found -join ',')"
+$script:gap = 20000 * $MB
+$r = Find-Leftovers
+"$($r.stage)|$($r.c_size_before / $MB)|$(@($r.found).Count)"
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'check.ps1'
+            path.write_text(check, encoding='utf-8')
+            run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                                  str(path)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        lines = run.stdout.strip().splitlines()
+        self.assertEqual(lines[0], 'entry|1100|5095|{11111111-2222-3333-4444-555555555555}|partition|4,efi|,entry|')
+        self.assertEqual(lines[1], 'shrunk||5096||shrunk|4', 'a partition that is not ours is never counted')
+        self.assertEqual(lines[2], 'started|1000|0', 'free room larger than a setup takes is not ours: C: stays')

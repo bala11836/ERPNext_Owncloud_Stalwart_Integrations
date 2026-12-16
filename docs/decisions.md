@@ -4,6 +4,69 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin client: "Make a new stick" says only what applies (P264, 15 December 2026)
+
+- **Decision:** the owner agreed the screen as a table (15 December 2026: "ok, agreed. add it to next update"): Start,
+  No stick found, Stick too small, One stick found, Several found, Writing, Done, Failed, each with one short text and
+  its keys; the texts are word for word in `integrations/thinclient/README.md`. The stick the PC started from is never
+  listed, counted, written or asked to be removed; the PC's own disks and the floppy are never shown; any failure ends
+  on "Failed" (never a traceback); device paths, labels, serials and errors go to the support report only. YES on
+  "Found: <maker model>, N GB." replaces ERASE; a number under "Several found" leads to that screen, so YES is always
+  typed. **Replaces** P226's screen (every disk listed with its refusal, version and image-check lines, ERASE, four
+  closing lines and "take out the stick or disk this started from").
+- **Why:** on a PC started from its own disk the old screen told the person to re-plug "a thin-client stick that was in
+  when this screen started" and listed the floppy and the PC's own disk without numbers. On another PC the stick it
+  started from was taken out (as the old closing lines suggested), which broke the running system; plugged back in under
+  a new name it was offered as choice 1, the write failed with an input/output error, and the restart crashed with
+  "LookupError: unknown encoding: ascii" (Python could no longer load a codec from the missing stick).
+- **How:** the started-from disk is known by its path and, if plugged back in, by its serial (or its partition table's
+  ID and size); a thin-client stick in at the start is still not offered on a stick start (it may hold the boot files
+  the PC used), now silently. Sizes are rounded down to one decimal, so a stick just short of 8 GB never shows as
+  "8 GB". Before writing, the chosen stick is looked up again and the started-from stick must still be there. The
+  kernel restart writes bytes with `os.open`/`os.write`, needing no codec, and skips a key that fails. "Erase this PC"
+  (which uses the same writer) still shows its progress lines.
+- **Added 16 December 2026 (virtual-PC test of the update):** Enter on "Done" restarts the PC only once the new stick is
+  out; with it still in, the same Done screen shows again. A stick whose write failed and is still in is wiped again
+  (signatures and partition table). **Why:** the new stick left in at the restart carries the same partition names as
+  the stick the PC runs from (TC_EFI, TC_A, TC_B...): the PC started the kernel of one with the system of the other and
+  wrote its boot state on the new stick. The texts are unchanged.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick`, `thinclient-install`
+  (`kernel_restart`, the `makestick` branch); [thin clients](guides/thin-clients.md); SOP
+  [thin-client image](sop/thin-client-image.md) ("Make a new stick"); tests `tests/test_thinclient_make_stick.py`
+  (`TheAgreedScreens`, `TheKernelRestartNeedsNoCodec`, `Targets`, `TheRestart`).
+
+### Windows installer: an empty or damaged note from an earlier try (P271, 15 December 2026)
+
+- **Decision:** owner, 15 December 2026: "you include this in next build", after `install.cmd` stopped with
+  "ConvertFrom-Json : Invalid JSON primitive" because an earlier, failed try left `C:\ProgramData\ThinClient\install.json`
+  empty. Both Windows scripts read the note safely; an empty, cut or unreadable note is an earlier setup that stopped
+  part-way. The uninstaller's `-Survey` finds what that setup left on the disk (only what is certainly ours); the
+  installer lists it and offers "Clean up and start again" or "Remove it" (Enter stops). The uninstaller turns what it
+  found into a new note (keeping the damaged one) and undoes it as usual. No PowerShell error on the screen.
+- **Why the disk and not a guess:** the note is the only record of what was changed; without it, only partitions,
+  boot files and the firmware entry that carry our marks are touched. C: grows back only over a TC_DATA right after it
+  or over room of a setup's size (1 to 8 GB) right after it; Fast startup is left as it is, because how it was is lost.
+- **Open:** the screen texts are not agreed yet; they are listed in the pull request for the owner, and change there
+  before the merge if the owner changes them.
+- **Where:** `integrations/thinclient/windows/install-thinclient.ps1` (`Read-Record`, `Leftover-Words`),
+  `windows/uninstall-thinclient.ps1` (`Read-Record`, `Find-Leftovers`, `-Survey`), `windows/README.txt`;
+  [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md); tests
+  `tests/test_thinclient_desktop.py` (`DamagedRecord`).
+
+### Thin client: the Web app's tiles button without the word "Sites"; no "your time is recorded" notice (15 December 2026)
+
+- **Decision:** the tab strip keeps the grid icon for the tiles and drops the word "Sites" (owner, 15 December 2026, a
+  P257 follow-up); the name stays as the tooltip and for screen readers. The thin client no longer shows "Your time
+  here is recorded under your name." (owner, 15 December 2026, a P236 follow-up): not on the start screen's Work and
+  Personal buttons, the Personal bar, the Personal start page, nor the Desk's note on a thin client. These notices move
+  into the one user agreement (P269), which is not built yet; until then they are not shown, a known exception the
+  owner accepted. The session record itself is unchanged.
+- **Where:** `integrations/thinclient/rootfs/usr/share/thinclient/web-extension/tabs.html`;
+  `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/share/thinclient/personal/start.html`,
+  `rootfs/usr/local/lib/thinclient/tcpersonal.py` (`NOTICE`), `erpnext_drive_integrations/www/place_holder.html` (reaches
+  the screen with the next ERP release); [Personal](guides/thin-client-personal.md); tests
+  `tests/test_thinclient_web.py`, `tests/test_thinclient_personal.py`, `tests/test_thinclient_sessions.py`.
+
 ### Thin client: the Web app's tabs, one window per open site (P257, 15 December 2026)
 
 - **Decision:** P257 (owner, 15 December 2026: "the browser is working but its a bit inconvenient to switch between

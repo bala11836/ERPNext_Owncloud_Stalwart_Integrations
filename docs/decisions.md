@@ -10708,3 +10708,5 @@ check themselves in keep their existing workflows.
   their own; no project manager). The list's `may_enrol` and `face_enrol` share one rule (`registrar_gap`).
 - **Not changed:** the phone contract (the change is in `face_service`, not in a call's signature); older apps show
   staff members as workers.
+- **Where:** guide `docs/guides/field-attendance.md` (Faces: "Staff faces are registered the same way"); SOP
+  `docs/sop/` unchanged, because the registrar's manual steps are the same as for a worker.

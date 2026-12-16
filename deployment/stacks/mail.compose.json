@@ -19,7 +19,8 @@
             "mail-stalwart",
             "office-stalwart"
           ]
-        }
+        },
+        "scanner": {}
       },
       "mem_limit": "2g",
       "environment": {
@@ -80,6 +81,10 @@
     },
     "default": {
       "internal": true
+    },
+    "scanner": {
+      "external": true,
+      "name": "${SCANNER_NETWORK:?Render with tools/prepare_runtime.py}"
     }
   },
   "volumes": {

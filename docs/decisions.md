@@ -74,6 +74,54 @@ discussion that led to a decision is not repeated here.
   (`maker_never_submits`), `custom_hr/API.md` "HR's requests for other people", `docs/upstream-customizations.md`
   HRMS-10, the app's `HrRequests.kt` and `HrRequestsScreen.kt`; the workflow in [the phone app guide](guides/phone-app.md);
   tests `tests/test_custom_hr_hr_requests.py`.
+### Virus scanning: one shared ClamAV for Drive, mail, chat and documents (P273, 16 December 2026)
+
+- **Decision:** P273 (owner, 15 December 2026: "virus & malware chk on all files landing from email and chat
+  channels. how do you deal with this? the files uploaded by users to private spaces also need a check"; 16 December
+  2026: "3 go", the recommended set-up, built and tried on the test site). One shared ClamAV scanner, its own stack
+  (`scanner`), used by:
+  - **Drive:** oCIS's antivirus service as a processing step of every upload in every space; an infected file is
+    **deleted** and the uploader gets oCIS's notification; while the scanner is down uploads wait as "processing";
+  - **mail:** ClamAV's mail filter (clamav-milter) at the end of DATA: an infected message is **refused** (5xx);
+    while the scanner is down mail is **deferred** (4xx) by default, or accepted unscanned if the administrator sets
+    `accept`;
+  - **chat:** our Synapse rules module checks every upload before it is stored and **refuses** an infected one, and
+    one it could not check;
+  - **documents:** a Paperless pre-consume script; the import **fails** when infected or not checked.
+  - **Alerts:** a five-minute monitor (daemon answers, mail filter listens, signatures not older than 48 hours, a
+    setting) through the alert sender to the alert inbox, critical.
+- **Why one shared scanner:** one set of signatures to keep fresh, one thing to watch, one memory cost (about
+  1.2 GB for the signatures, whichever app asks). Each app's own hook only hands it the file.
+- **Why it runs locked down and is patched quickly:** a virus scanner opens hostile files by design. ClamAV's 2026
+  releases each fixed parser bugs that a crafted file could use (1.5.2: CVE-2026-20031; 1.5.3: seven CVEs, among them
+  out-of-bounds writes in archive and executable unpackers; 1.5.4: eight; 1.5.5, 18 November 2026: ten, heap writes in
+  ZIP, XAR and packed-executable parsers). So: its own internal network that only the four apps join
+  (`tools/prepare_runtime.py` refuses any other member), no published port, the image's own `clamav` user, a
+  read-only root, no capabilities, no new privileges, 2 GiB memory limit; and ClamAV releases are upgrade-now items in
+  the upstream watch.
+- **Memory choices:** `ConcurrentDatabaseReload no` (during a signature reload scans wait about half a minute rather
+  than the daemon holding two copies) and `TestDatabases no` (freshclam does not load a second copy to test it). Both
+  keep the scanner under 2 GiB. Measured on the test site (16 December 2026): about 1.05 GB with the signatures
+  loaded, peak 1.17 GB during the first download and during a reload; a reload took 19 s and a scan sent during it
+  waited for it (about 28 s).
+- **Mail detail:** the mail server resolves a filter's host name only when it loads its settings and leaves the filter
+  out when the name does not resolve (Stalwart 1.2.4), which a stopped scanner would cause and which would let mail
+  through unscanned. So the scanner has a fixed address on its network and the mail filter is set to that address.
+- **Choosing a tool** (checked 16 December 2026):
+
+  | Candidate | Already covered? | Open source | Commercial use | SSO (free) | Maintained | Platform | Security (12 months) | Fits | Connects | Size | Upkeep |
+  |:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|
+  | **ClamAV 1.5.5** (chosen) | nothing we run scans for viruses; oCIS, Stalwart (milter), Synapse (callback) and Paperless (script) all call out to a scanner | GPL-2.0 ([COPYING.txt](https://github.com/Cisco-Talos/clamav/blob/main/COPYING.txt), read 16 December) | yes; run unchanged as a separate service, nothing linked into our code | not applicable (no screens, internal only) | Cisco Talos; releases 1.5.3 (1 July), 1.5.4 (7 August), 1.5.5 (18 November 2026); signatures several times a day | C/Rust; official image `clamav/clamav:1.5.5_base` (Alpine) | ~26 CVEs fixed in 2026 releases (above), none open at 1.5.5 ([releases](https://github.com/Cisco-Talos/clamav/releases)) | official image, pinned by digest, health check, our copy through the upstream watch inventory | clamd protocol (TCP), milter | about 1.2 to 1.5 GB memory, 300 MB disk | our start script (register CLAMAV-1), the monitor |
+  | c-icap with ClamAV (alternative, for oCIS's `icap` scanner type) | no | LGPL-2.1 / GPL-2.0 | yes | n/a | small team, slow releases | C | few | no official image | ICAP for Drive only; mail and chat still need clamd | ClamAV's cost plus its own | one more service to patch |
+  | Commercial ICAP engines | no | **no** (fails must 2) | — | — | — | — | — | — | — | — | — |
+
+  Not checked: rspamd's antivirus module (it calls ClamAV too, so it adds a component without adding a scanner).
+- **Where:** [virus scanning](guides/virus-scanning.md); [infected file](sop/infected-file-report.md);
+  `deployment/stacks/scanner.compose.json`, `integrations/scanner/`, `deployment/stacks/drive.compose.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `integrations/chat/configure.py`, `integrations/dms/virus_scan.py`,
+  `integrations/monitoring/scanner_probe.py`; register DRIVE-10, MAIL-9, CHAT-14, DMS-6, CLAMAV-1; open-source list
+  (ClamAV, adopted).
+
 ### Thin client: "Make a new stick" says only what applies (P264, 15 December 2026)
 
 - **Decision:** the owner agreed the screen as a table (15 December 2026: "ok, agreed. add it to next update"): Start,
@@ -10422,6 +10470,80 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`sd_in_use`, `sd_sync`); tests
   `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
   value"). AI-assisted by Claude Code.
+
+### Desk: the Web button is there at sign-in, not only after a click (P263, 15 December 2026)
+
+- **Why:** on thin clients the Web (globe) button was missing after sign-in and appeared only after clicking some
+  icons (owner, 15 December 2026, with photos). Cause found in the Desk page: the first question to the thin client
+  ("is the Web app available?", `/web/status`) went out before the thin client's browser extension had handed the
+  page its token; the thin client's helper refuses a call without it, the button stayed hidden, and the next question
+  came only 30 seconds later or when the Desk window got the focus back (a click on the bar after an app had it).
+- **Decision (built here):** the first question waits for the token (at most five seconds, as the session ticket's
+  call already did); the token's arrival asks at once; until the first answer the Desk asks every five seconds for a
+  minute, then every 30 seconds as before. The bar's arrows are worked out again whenever a button in it appears or
+  disappears, so a button that appears past the right edge of a full bar gets its arrow.
+- **Alternatives set aside:** drawing the button always and hiding it on a refusal (a button that may vanish under
+  the person's finger, and shown on thin clients without the Web app); asking the helper without the token (the
+  helper's rule, P219).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P219": `tokenReady`, `tick`; the strip's
+  `edges`); tests `tests/test_desk_web_app.py` (`WebButtonAtSignIn`); guide `docs/guides/desk-portal.md` ("The Web
+  app on thin clients"). AI-assisted by Claude Code.
+
+### Drive: spaces open in table view (P267, 15 December 2026)
+
+- **Why:** owner, 15 December 2026, with a photo from a thin client: "need the spaces to start in table view in
+  default. this setting sticks in normal PC but thinclient defaults to tile. chnge this to table". A thin client
+  starts every session with a clean browser, so Drive's remembered view is gone and it falls back to tiles.
+- **Decision (built here):** inside the Desk, Drive's spaces page is switched to the table whenever the person has
+  not chosen a view since signing in. A person who presses the tiles button keeps tiles until sign-out: the choice is
+  kept in the browser tab with the sign-in's sign-out mark, so the next sign-in starts with the table again. A narrow
+  screen always shows the table (P111) and gives the person's choice back when it is wide again. The view buttons are
+  found by Drive's own classes and their pressed state (labels only as a fallback). No setting: the owner chose the
+  default.
+- **Alternatives set aside:** writing Drive's own stored view before it starts (Drive reads it before our script
+  runs, and its storage name follows its route names); keeping the person's choice across sign-outs (a thin client
+  forgets it anyway, and the owner asked for table at each start).
+- **Where:** `integrations/drive/workspace.js` ("Spaces open in Drive's table view", `viewChosen`); test
+  `tests/test_desk_top_bar.py`; register DRIVE entry ("The owner's look, 29 November 2026"); guide
+  `docs/guides/drive-and-work-photos.md`. AI-assisted by Claude Code.
+
+### Desk: the chat address is taken with or without its last slash (15 December 2026)
+
+- **Why:** the Desk showed Chat only when `cloud_chat_web_url` was exactly `https://<host>/`; the same address
+  without the slash at the end hid the application without any message (discussed with the owner,
+  15 December 2026).
+- **Decision (built here):** `chat_address()` in the Desk page's code takes `https://` and a host name, with or
+  without the slash, in any letter case and with spaces around, and gives the address with the slash; anything else
+  (another scheme, a path, a port) still gives no entry.
+- **Where:** `erpnext_drive_integrations/www/place_holder.py` (`chat_address`); test `tests/test_chat_stack.py`;
+  guide `docs/guides/chat.md` (set-up step 7, settings). AI-assisted by Claude Code.
+
+### The ERP's mail check sees mail that silently stops, and reports to the alert inbox (P261, 15 December 2026)
+
+- **Why:** production sent no mail for about a month and nobody acted. Two causes together: the ERP containers had
+  no route to the mail server's private port (the mail server's name led to its public address, where that port is
+  closed; no ERP compose ever carried the host entry), and Frappe's "Suspend Sending" had been switched on, reason
+  not on record. The hourly check saw the first, but told only the System Managers' bell, which went unanswered; it
+  did not look at the second at all, nor at mail that stays queued.
+- **Decision (built here):**
+  - The hourly check (production only) also reports sending suspended (Frappe's `suspend_email_queue`) or muted
+    (`mute_emails`), and mail still "Not Sent" after `stuck_after_minutes` (mail waiting for a later send time does
+    not count).
+  - It keeps one critical alert `erp-mail:outgoing` in the admin alert inbox, open while anything is wrong and
+    resolved when mail works again, besides the bell. A broken inbox never stops the bell.
+  - Two settings on the new screen **Mail Check Settings** (System Manager, changes tracked): `stuck_after_minutes`
+    60 (15 to 1440: an hour is the owner's "after an hour"; under 15 minutes ordinary queue delays would alert) and
+    `bell_repeat_hours` 6 (1 to 24; the earlier fixed six hours). Refusals `mail_check_setting_out_of_range`,
+    `mail_check_setting_not_a_number`.
+  - **After every ERP release** `tools/check_erp_mail.py` runs the sender check (`release_checks.outgoing_mail`: TLS
+    session and NOOP, no message) in every role that sends mail; one failing or missing role fails the step.
+- **Alternatives set aside:** a test message to a mailbox (a real send every hour, and a mailbox to watch); checking
+  only the backend container (the workers send the queued mail; a route can be missing in one role only).
+- **Where:** `erpnext_drive_integrations/onboarding/monitor.py`, `onboarding/doctype/mail_check_settings/`,
+  `operations/release_checks.py`, `tools/check_erp_mail.py`; tests `tests/onboarding/test_monitor.py`,
+  `tests/test_check_erp_mail.py`; register FRAPPE-21; SOP `docs/sop/production-release.md` (step 8); guides
+  `docs/guides/operations-monitoring-and-alerts.md`, `docs/guides/operations-release-and-promotion.md`; module README.
+  AI-assisted by Claude Code.
 
 ### Thin client: an update started in the first 90 seconds is no longer dropped — P259 (owner, 15 December 2026)
 

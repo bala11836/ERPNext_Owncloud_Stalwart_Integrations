@@ -271,5 +271,12 @@
     "path": "chat_mas_0",
     "target": "/cloud-templates",
     "source_kind": "directory"
+  },
+  {
+    "stack": "scanner",
+    "service": "clamav",
+    "path": "scanner_clamav_0",
+    "target": "/scanner/start.sh",
+    "source_kind": "file"
   }
 ]

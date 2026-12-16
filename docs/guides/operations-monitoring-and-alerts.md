@@ -81,6 +81,15 @@ reads, with mail for what is serious.
   27 November 2026 (working agreements).
 - **Who receives alerts is a role in the deployment settings, not a name in code; alerts carry no secrets.** Owner,
   27 November 2026 (working agreements).
+- **The ERP's own mail check reports to the inbox too, and sees mail that silently stops** (P261; 15 December 2026,
+  after production sent no mail for about a month: the bell alert went unanswered, and "Suspend Sending" was on
+  without any check seeing it). The hourly check
+  (`onboarding/monitor.py`, production only) reports, besides the mail server not answering, mail errors and failed
+  mail: sending suspended (Frappe's "suspend sending", the default `suspend_email_queue`) or muted (`mute_emails`),
+  and mail still "Not Sent" after `stuck_after_minutes` (mail waiting for a later send time does not count). It keeps
+  one critical alert `erp-mail:outgoing` open in the inbox while anything is wrong and resolves it when mail works
+  again; the System Managers' bell (and phone) gets it at most once per `bell_repeat_hours`. The inbox's own mail
+  goes through the same broken mail, so the bell and the inbox page are the sure way to see it.
 - **Certificates are warned 21 days ahead; there is no separate reminder.** Owner, 1 December 2026 (decision "The owner's answers to the open points of the SOPs" (1 December 2026)): a
   failed renewal leaves three weeks. Replaces ~~14 days, and only for targets that set it~~.
 
@@ -92,6 +101,7 @@ reads, with mail for what is serious.
 | Part | Where |
 |:--|:--|
 | Inbox | `erpnext_drive_integrations/admin_alerts/` (`api.py`: `report`, mail, `daily_digest`; the System Alert DocType), `www/admin_alerts.*` |
+| ERP mail check | `erpnext_drive_integrations/onboarding/monitor.py` (`check_mail` hourly, `find_problems`, `tell_inbox`; settings screen **Mail Check Settings**); tests `tests/onboarding/test_monitor.py` |
 | Sender | `tools/send_alert.py` (`send`, `run` with `--severity`, `--warn-exit`, `--critical-exit`, `--link`, `--if-configured`) |
 | Host checks | `tools/host_check.py`, `tools/render_host_checks.py` |
 | Probes | `integrations/monitoring/https_probe.py` (exit 1 a probe failed, 2 invalid config), `job_probe.py`, their units |
@@ -103,7 +113,7 @@ reads, with mail for what is serious.
 (300), `state` (`open` or `resolved`). Anything else is refused.
 
 **Keys and severities:** `boot-check`, `restart-watch`, `https-probe`, `backup`, `editor-check` critical;
-`restore-drill` warning; `drift` critical, drift itself a warning; `editor-safety` critical; `upstream-watch` warning,
+`restore-drill` warning; `erp-mail:outgoing` (the ERP's mail check) critical; `drift` critical, drift itself a warning; `editor-safety` critical; `upstream-watch` warning,
 "upgrade now" critical; `upstream-copies` and `upstream-copies-sync` warning.
 
 **Settings:**
@@ -120,6 +130,8 @@ reads, with mail for what is serious.
 | Network check | every 2 minutes | `host_checks.network` names other targets | operator |
 | Prometheus | 14 days, up to 4 GB | compose | via pull request |
 | Loki | 7 days | `loki.yml` | via pull request |
+| Mail check: `stuck_after_minutes` | 60 | 15 to 1440 | admin (System Manager), **Mail Check Settings**; refusals `mail_check_setting_out_of_range`, `mail_check_setting_not_a_number`; changes logged |
+| Mail check: `bell_repeat_hours` | 6 | 1 to 24 | admin (System Manager), **Mail Check Settings** |
 
 ## 6. SOPs and related guides
 

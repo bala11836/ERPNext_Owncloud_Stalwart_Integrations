@@ -10586,10 +10586,14 @@ check themselves in keep their existing workflows.
      holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
      file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
      pick in the dialog does.
-  3. Alt+↑ / Alt+↓: previous / next sheet, except on a filter heading cell, where Alt+↓ keeps opening the column's
-     filter. Alt+PageUp / Alt+PageDown no longer switch sheets: the editor only posts
-     `{source: 'cloud-editor-keys', type: 'file-tab', step}` to the top page, for P277's file tabs. Ctrl+PageUp /
-     Ctrl+PageDown unchanged. Done in our "Visible cells" plugin (1.2.0), not in ONLYOFFICE.
+  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+     lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
+     first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
+     first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
+     Alt+PageDown no longer switch sheets: the editor only posts `{source: 'cloud-editor-keys', type: 'file-tab', step}`
+     to the top page, for P277's file tabs. Ctrl+PageUp / Ctrl+PageDown unchanged. The release of Alt after these keys,
+     Alt+; and Alt+↑ / Alt+↓ is kept from the editor, so its key tips do not take the next letter. Done in our "Visible
+     cells" plugin (1.2.0), not in ONLYOFFICE.
   4. The extra views in a production workbook ("Temporary View 1–4", "View1–5"): checked on the test site whether
      views still multiply (two test people, several openings each, together and apart, across an editor restart):
      they do not; one "Private - <name>" per person and sheet, also in the saved file. The live file's extra views are

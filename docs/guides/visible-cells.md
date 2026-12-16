@@ -95,22 +95,24 @@ row is not hidden. The plugin puts that right by itself:
 It is a change of view only (no cell changes). Like a freeze done by hand, it is saved with the file, so the next
 opening is already right, and Ctrl+Z straight after opening would bring the old view back.
 
-**Sheets and files with the keyboard** (P275, owner, 16 December 2026: "agreed, go"; the same on a PC and a thin client)
+**Sheets and files with the keyboard** (P275, owner, 16 December 2026: "agreed, go", then Alt+Home / Alt+End for
+sheets the same day: "we can't lose that feature" of Alt+↑ / Alt+↓; the same on a PC and a thin client)
 
 | Key | What happens |
 |---|---|
-| Alt+↑ | The previous sheet. |
-| Alt+↓ | The next sheet. On a filter heading cell it opens that column's filter, as before (ONLYOFFICE's own). |
+| Alt+Home | The previous sheet. |
+| Alt+End | The next sheet. |
+| Alt+↑ / Alt+↓ | ONLYOFFICE's own, as before: on a cell with a drop-down list it opens the list, on a filter heading cell the column's filter, elsewhere the pick-from-list. |
 | Alt+PageUp / Alt+PageDown | No longer switch sheets. In the editor they do nothing else; they are kept for moving between open files (the file tabs, P277). |
 | Ctrl+PageUp / Ctrl+PageDown | Unchanged (ONLYOFFICE's own sheet keys; in Chrome these keys move between the browser's tabs and do not reach the page). |
 
-Hidden sheets are skipped; on the first or last sheet Alt+↑ or Alt+↓ does nothing. While a cell is being typed in,
-or one of the editor's own windows is open, Alt+↑ and Alt+↓ do what the editor normally does. A filter heading cell
-is a cell in the heading row of the sheet's filter, or of a formatted table that shows its filter buttons.
-After one of these keys (also Alt+↓ opening a filter) and after Alt+;, letting go of Alt no longer shows ONLYOFFICE's key tips (the letters over
-the toolbar); Alt pressed and released on its own still shows them (found with real key presses, 16 December 2026:
-until then the key tips showed after Alt+; and over a filter window opened with Alt+↓, and the next letter typed went
-to them instead of the filter's search box).
+Hidden sheets are skipped; on the first or last sheet Alt+Home or Alt+End does nothing. While a cell is being typed in,
+or one of the editor's own windows is open, Alt+Home and Alt+End do what the editor normally does. Chrome's own Alt+Home
+(its home page) does not happen in the editor.
+After Alt+;, Alt+Home, Alt+End, Alt+PageUp, Alt+PageDown, Alt+↑ and Alt+↓, letting go of Alt no longer shows
+ONLYOFFICE's key tips (the letters over the toolbar); Alt pressed and released on its own still shows them (found with
+real key presses, 16 December 2026: until then the key tips showed after Alt+; and over a filter window or list opened
+with Alt+↓, and the next letter typed went to them instead of the filter's search box).
 
 ## 4. The logic
 
@@ -124,19 +126,21 @@ to them instead of the filter's search box).
 - **Plain text from the clipboard:** the plugin reads the clipboard's text (tab between cells, a line between rows),
   the same text any spreadsheet program puts there, so it also works for data copied from another file or program.
 - **One undo step per paste or fill**, so a mistake is one Ctrl+Z away.
-- **Sheets with Alt+↑ / Alt+↓, files with Alt+PageUp / Alt+PageDown** (owner, 16 December 2026, P275): one set of
-  keys on every PC and thin client. Alt+↓ keeps opening a column's filter on a filter heading cell, because that is
-  how the filter window is reached from the keyboard (P272). Alt+PageUp / Alt+PageDown used to switch sheets in
-  ONLYOFFICE; they now belong to the open files (P277) and, on a thin client, the browser's tabs (P276). Checked in
-  a real Chromium 156 window (X server key presses, 16 December 2026): the page receives Alt+↑, Alt+↓, Alt+PageUp
-  and Alt+PageDown; Ctrl+PageUp / Ctrl+PageDown are taken by the browser for its tabs.
+- **Sheets with Alt+Home / Alt+End, files with Alt+PageUp / Alt+PageDown** (owner, 16 December 2026, P275): one set
+  of keys on every PC and thin client. ~~Alt+↑ / Alt+↓ for sheets~~ (agreed first the same day, replaced: they open
+  drop-down lists and pick-from-list in ONLYOFFICE, and the owner: "we can't lose that feature"). Alt+PageUp /
+  Alt+PageDown used to switch sheets in ONLYOFFICE; they now belong to the open files (P277) and, on a thin client,
+  the browser's tabs (P276). Checked in a real Chromium 156 window (X server key presses, 16 December 2026): the page
+  receives Alt+Home, Alt+End, Alt+PageUp, Alt+PageDown (and Alt+Shift+PageUp / PageDown, the fallback considered),
+  also inside the editor, and stopping Alt+Home keeps Chrome from going to its home page (without the stop it does);
+  Ctrl+PageUp / Ctrl+PageDown are taken by the browser for its tabs.
 
 ## 5. The code, settings and the check
 
 - **Code:** `integrations/onlyoffice/plugins/visiblecells` (`scripts/core.js`: the logic, no editor needed;
   `scripts/code.js`: the commands, menu and keyboard; `paste.html` and `scripts/paste.js`: the paste window;
   `scripts/filterkeys.js`: the filter window's keys; `scripts/frozenview.js`: frozen panes frozen again from the
-  top; `scripts/sheetkeys.js`: Alt+↑ / Alt+↓ between sheets and Alt+PageUp / Alt+PageDown to the page, P275).
+  top; `scripts/sheetkeys.js`: Alt+Home / Alt+End between sheets and Alt+PageUp / Alt+PageDown to the page, P275).
   Register entry OFFICE-9 in `docs/upstream-customizations.md` lists what it relies on.
 - **The message for the file tabs (P275, for P277):** on Alt+PageUp / Alt+PageDown the editor posts
   `{source: 'cloud-editor-keys', type: 'file-tab', step: -1}` (PageUp) or `step: 1` (PageDown) to the topmost page
@@ -158,6 +162,8 @@ to them instead of the filter's search box).
      Space ticks; Enter applies; C clears; in the menu ↑ ↓ and Enter sort, → opens "Text filter", ← comes back;
   8. (P272) open a sample file frozen with its view at row 2 (`topLeftCell="A2"`, two rows frozen): row 1 shows above
      the frozen line; the same on a second such sheet when it is chosen; a sheet whose row 1 is hidden stays as saved.
-  9. (P275) a workbook of three sheets with a filter on the first: in A2, Alt+↓ goes to the next sheet, Alt+↑ back; on
-     the filter heading (A1) Alt+↓ opens the filter; Alt+PageUp / Alt+PageDown leave the sheet as it is and the top
-     page receives the `file-tab` message; Ctrl+PageUp / Ctrl+PageDown behave as before.
+  9. (P275) a workbook of four sheets (the second hidden) with a filter and a drop-down list on the first: Alt+End goes
+     to the next shown sheet, Alt+Home back, and the browser stays on the page; Alt+↓ on the drop-down cell opens its
+     list and on the filter heading the filter, typing then goes into the filter's search box, with no key tips;
+     Alt+PageUp / Alt+PageDown leave the sheet as it is and the top page receives the `file-tab` message; Alt+;
+     shows no key tips; Ctrl+PageUp / Ctrl+PageDown behave as before.

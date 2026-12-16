@@ -2,11 +2,10 @@
 
 ## 1.2.0
 
-- Alt+↑ / Alt+↓ go to the previous / next sheet; on a filter heading cell Alt+↓ still opens the column's filter.
-  Alt+PageUp / Alt+PageDown no longer switch sheets: the editor posts a `file-tab` message to the top page instead,
-  for file tabs (P275).
-- Letting go of Alt after Alt+;, one of these keys, or Alt+↓ opening a filter no longer shows ONLYOFFICE's key tips,
-  which took the next letter typed (P275).
+- Alt+Home / Alt+End go to the previous / next sheet (hidden sheets skipped). Alt+PageUp / Alt+PageDown no longer
+  switch sheets: the editor posts a `file-tab` message to the top page instead, for file tabs (P275).
+- Letting go of Alt after Alt+;, one of these keys, or Alt+↑ / Alt+↓ (ONLYOFFICE's own lists and filter) no longer
+  shows ONLYOFFICE's key tips, which took the next letter typed (P275).
 
 ## 1.1.0
 

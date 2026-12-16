@@ -2476,26 +2476,24 @@ on the pinned image 26 November 2026).
     with `state: "frozen"` and its first unfrozen cell); the fix uses the documented `ApiFreezePanes` (`Unfreeze`,
     `FreezeRows`, `FreezeColumns`, `FreezeAt`) and `Select`. Listens for `asc_onActiveSheetChanged`. **Silent** if it
     goes: the sheet opens as before (row 1 out of reach);
-  - **not documented, P275 (16 December 2026), sheet keys:** the plugin listens for Alt+↑, Alt+↓, Alt+PageUp and
+  - **not documented, P275 (16 December 2026), sheet keys:** the plugin listens for Alt+Home, Alt+End, Alt+PageUp and
     Alt+PageDown in the editor's window before ONLYOFFICE does. Sheets are switched with `asc_getWorksheetsCount`,
-    `asc_getActiveWorksheetIndex`, `asc_isWorksheetHidden` and `asc_showWorksheet`; a filter heading cell is found
-    with the documented `ApiWorksheet.GetAutoFilter().GetRange()` and `GetActiveCell()` / `GetSelection()`, and for
-    formatted tables with `asc_getCellInfo().asc_getFormatTableInfo()` (`asc_getTableRange`, `asc_getFirstRow`,
-    `asc_getFilterButton`); one of the editor's own windows open is seen by `.asc-window.modal`. ONLYOFFICE's own
-    Alt+↓ (filter, data-validation list, pick from list) and Alt+PageUp / Alt+PageDown (switch sheets) are replaced by
-    ours except on a filter heading cell. ONLYOFFICE shows its key tips when Alt is released with no other key seen
-    in between; after a key of ours (and after Alt+;, and after Alt+↓ on a filter heading, which still goes on to
-    ONLYOFFICE) the plugin swallows that release of Alt (keyup). Checked on
-    10.0.0 build 169: Alt+PageDown switched to the next sheet before;
-    Ctrl+PageUp / Ctrl+PageDown do not reach the page in Chrome (the browser's own tab keys). **Silent** if it goes:
-    the keys keep ONLYOFFICE's own behaviour;
+    `asc_getActiveWorksheetIndex`, `asc_isWorksheetHidden` and `asc_showWorksheet`; one of the editor's own windows
+    open is seen by `.asc-window.modal`. ONLYOFFICE's own Alt+Home / Alt+End (as Home / End) and Alt+PageUp /
+    Alt+PageDown (switch sheets) are replaced by ours; Alt+↑ / Alt+↓ (drop-down list, pick from list, filter) go on to
+    ONLYOFFICE untouched. ONLYOFFICE shows its key tips when Alt is released with no other key seen in between; after
+    a key of ours, after Alt+; and after Alt+↑ / Alt+↓ the plugin swallows that release of Alt (keyup). Checked on
+    10.0.0 build 169: Alt+PageDown switched to the next sheet before; Ctrl+PageUp / Ctrl+PageDown do not reach the page
+    in Chrome (the browser's own tab keys); Chrome's Alt+Home (home page) is stopped in the editor's page. **Silent**
+    if it goes: the keys keep ONLYOFFICE's own behaviour (and Alt+Home may open Chrome's home page);
   - **plugin updates and the editor's caches (found 16 December 2026):** the editor serves `sdkjs-plugins/` under
     its versioned path with `Cache-Control: immutable` (one year) and its service worker caches the same files. A
     browser that already opened a spreadsheet keeps the plugin files it had until the editor's version changes or
     the browser's site data are cleared; an in-place update of this folder does not reach it.
 - **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
   Delete, undo, copy to another sheet; P272: the filter window's keys and a file frozen with its view at row 2; P275:
-  Alt+↑ / Alt+↓ between sheets, Alt+↓ on a filter heading, Alt+PageUp / Alt+PageDown and their message).
+  Alt+Home / Alt+End between sheets, Alt+↓ on a drop-down cell and on a filter heading, Alt+PageUp / Alt+PageDown and
+  their message).
   Retire the filter keys once ONLYOFFICE's filter window has them itself (the upstream request and pull request
   are in the upstream posts list). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
   skips hidden rows of its own.

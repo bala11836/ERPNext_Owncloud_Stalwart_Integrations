@@ -85,9 +85,9 @@ Editor (this module, `editor-wopi.ejs`):
 - **Open another file (P275, owner, 16 December 2026):** Drive's ⋮ → Open shows Drive's file list over the
   editor at about 75% of the screen; Esc closes it like Cancel; its left pane lists the person's ten files changed
   recently (Drive's `workspace.js`, register DRIVE-1).
-- **Sheet keys (P275):** Alt+↑ / Alt+↓ previous and next sheet (Alt+↓ on a filter heading cell still opens the
-  filter); Alt+PageUp / Alt+PageDown no longer switch sheets and are told to the page around the editor for its
-  file tabs (P277); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
+- **Sheet keys (P275):** Alt+Home / Alt+End previous and next sheet; Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+  lists, pick from list, filter); Alt+PageUp / Alt+PageDown no longer switch sheets and are told to the page around the
+  editor for its file tabs (P277); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
   not in ONLYOFFICE; guide `docs/guides/visible-cells.md`.
 
 Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open):

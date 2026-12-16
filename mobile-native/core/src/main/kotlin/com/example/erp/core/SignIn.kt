@@ -373,6 +373,9 @@ object SignIn {
         // the record day; with #359's leave), 29d3a1b6e527 after #360 (P241, the private-network join), 215c6c8cbc7d after
         // #362 (P242, the admin's jobs; AdminPhone.ADMIN_CONTRACTS), the owner's main today. #361 (P238) is not merged.
         "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d",
+        // a3beb9083b9d: the owner's P284 (#407, 16 Dec 2026, additive): `/login` forwards the phone client's OAuth
+        // authorize to the sign-in service; `signin_user` in bootstrap. Carries everything 215c6c8cbc7d does.
+        "a3beb9083b9d",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

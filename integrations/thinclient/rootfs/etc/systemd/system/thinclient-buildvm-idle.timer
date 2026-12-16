@@ -3,6 +3,12 @@
 [Unit]
 Description=Thin client build VM idle check (P279)
 PartOf=thinclient-buildvm.service
+# Never in the install, remove, make-a-stick, erase or reset modes (timers.target comes with basic.target).
+ConditionKernelCommandLine=!tc_mode=install
+ConditionKernelCommandLine=!tc_mode=remove
+ConditionKernelCommandLine=!tc_mode=makestick
+ConditionKernelCommandLine=!tc_mode=erase
+ConditionKernelCommandLine=!tc_mode=reset
 
 [Timer]
 OnActiveSec=60

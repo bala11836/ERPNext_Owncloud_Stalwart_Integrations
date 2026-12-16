@@ -199,7 +199,7 @@ test('sheet keys: Alt+Up and Alt+Down go to the previous and next sheet', () => 
 
 test('sheet keys: Alt+Down on a filter heading cell is left to the filter', () => {
     const heading = { editing: false, onFilterHeading: () => true };
-    assert.equal(sheets.decide(alt('ArrowDown'), heading), null);
+    assert.equal(sheets.decide(alt('ArrowDown'), heading), 'filter');
     // Alt+Up has no exception
     assert.equal(sheets.decide(alt('ArrowUp'), heading), 'previousSheet');
 });
@@ -287,6 +287,13 @@ test('sheet keys: the release of Alt after a key of ours is kept from the editor
     // Alt pressed and released alone: the editor sees the release (its own key tips)
     fire('keydown', { key: 'Alt', altKey: true });
     assert.equal(fire('keyup', { key: 'Alt' }), false);
+    // Alt+Down on a filter heading: the key goes on to ONLYOFFICE (its filter), the release of Alt does not
+    editor.Asc.editor = { getJsApi: () => ({ GetActiveSheet: () => ({
+        GetActiveCell: () => ({ GetAddress: () => 'B1' }),
+        GetAutoFilter: () => ({ GetRange: () => ({ GetAddress: () => 'A1:D9' }) }) }) }) };
+    fire('keydown', { key: 'Alt', altKey: true });
+    assert.equal(fire('keydown', alt('ArrowDown')), false);
+    assert.equal(fire('keyup', { key: 'Alt' }), true);
     // Alt; from code.js marks it too
     fire('keydown', { key: 'Alt', altKey: true });
     sheets.markAltHandled(editor);

@@ -47,7 +47,8 @@
     }
 
     /**
-     * What a key does: 'previousSheet', 'nextSheet', 'previousFile', 'nextFile', or null (left to ONLYOFFICE).
+     * What a key does: 'previousSheet', 'nextSheet', 'previousFile', 'nextFile', 'filter' (left to ONLYOFFICE, which
+     * opens the column's filter) or null (left to ONLYOFFICE).
      * state: { editing: a cell is being typed in or another editor window has the keyboard,
      *          onFilterHeading: function () -> true when the active cell is a filter heading cell }
      */
@@ -69,7 +70,7 @@
             return 'previousSheet';
         }
         if (state && state.onFilterHeading && state.onFilterHeading()) {
-            return null; // ONLYOFFICE opens the column's filter
+            return 'filter'; // ONLYOFFICE opens the column's filter; only the release of Alt is kept from it
         }
         return 'nextSheet';
     }
@@ -214,9 +215,12 @@
             if (!name) {
                 return;
             }
+            markAltHandled(editor);
+            if (name === 'filter') {
+                return; // the key itself goes on to ONLYOFFICE
+            }
             event.preventDefault();
             event.stopImmediatePropagation();
-            markAltHandled(editor);
             try {
                 if (name === 'previousSheet' || name === 'nextSheet') {
                     showSheet(editor, name === 'nextSheet' ? 1 : -1);

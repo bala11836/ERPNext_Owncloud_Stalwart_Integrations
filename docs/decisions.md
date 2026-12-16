@@ -10574,6 +10574,37 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
 
+### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
+
+- **Why:** the owner's screenshot of the editor's Open dialog (Drive's ⋮ → Open) at about two thirds of the screen,
+  closed only by its Cancel bar; and one set of keys for sheets and open files on PCs and thin clients.
+- **Decision (owner, "agreed, go"):**
+  1. The Open dialog covers about 75% of the screen (87% of its width and height); Esc closes it like Cancel; Cancel
+     stays.
+  2. Its left pane shows "Files changed recently": the person's last ten changed files, newest first; hidden when
+     there are none (first version of P268). Drive records no opens, and its search has no "changed by", so the list
+     holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
+     file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
+     pick in the dialog does.
+  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+     lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
+     first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
+     first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
+     Alt+PageDown no longer switch sheets: the editor only posts `{source: 'cloud-editor-keys', type: 'file-tab', step}`
+     to the top page, for P277's file tabs. Ctrl+PageUp / Ctrl+PageDown unchanged. The release of Alt after these keys,
+     Alt+; and Alt+↑ / Alt+↓ is kept from the editor, so its key tips do not take the next letter. Done in our "Visible
+     cells" plugin (1.2.0), not in ONLYOFFICE.
+  4. The extra views in a production workbook ("Temporary View 1–4", "View1–5"): checked on the test site whether
+     views still multiply (two test people, several openings each, together and apart, across an editor restart):
+     they do not; one "Private - <name>" per person and sheet, also in the saved file. The live file's extra views are
+     leftovers from before the fixes of 21 and 28 November; removing them needs the owner's word
+     (`sheetview_sanitize.py`).
+- **Alternatives set aside:** patching ONLYOFFICE's key handling (an upgrade would drop it); a record of opens of our
+  own (not asked; "changed" agreed); changing ownCloud Web's code (our overlay script instead, register DRIVE-1).
+- **Where:** `integrations/drive/workspace.js` (last block), `integrations/onlyoffice/plugins/visiblecells/scripts/
+  sheetkeys.js`; tests `tests/test_drive_open_dialog.py`, `tests/onlyoffice_visiblecells.test.js`; guides
+  `docs/guides/office-editor.md`, `docs/guides/visible-cells.md`; register DRIVE-1, OFFICE-9. AI-assisted by Claude Code.
+
 ### Thin client: each start uses only the partitions of the device it started from — P274 (owner, 16 December 2026)
 
 - **Why:** the virtual-PC round of 16 December 2026 (case c3) found a stick started on an erase-installed PC running the

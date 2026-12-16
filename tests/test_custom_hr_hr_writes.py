@@ -480,6 +480,23 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.w.leave_apply, 'EMP-OWN', self.LEAVE, 'Asked at the office'), 'owner_record')
         self.assertEqual(self.w.leave_apply('EMP-1', self.LEAVE, 'Asked at the office')['status'], 'Open')
 
+    def test_read_permission_first_for_the_decided_documents_too(self):
+        # Missing, unreadable or empty: one answer, before anything tells whether the document exists.
+        self.site.put(doctype='Leave Allocation', name='LAL-1', employee='EMP-1', docstatus=1)
+        self.site.put(doctype='Leave Application', name='LA-1', employee='EMP-1', from_date='2026-12-20', to_date='2026-12-21',
+                      status='Open', docstatus=0)
+        self.site.put(doctype='Attendance', name='ATT-1', employee='EMP-1', attendance_date='2026-12-03', status='Present', docstatus=1)
+        self.site.readable = set()
+        for suffix in ('1', 'NONE', None, ''):
+            name = lambda prefix: prefix + suffix if suffix else suffix
+            self.assertEqual(self.refused(self.w.allocation_decide, name('LAL-'), 'approve', '2026-12-10 10:00:00', 'Checked it'), 'not_allowed', suffix)
+            self.assertEqual(self.refused(self.w.leave_cancel, name('LA-'), 'old', 'Not needed'), 'not_allowed', suffix)
+            self.assertEqual(self.refused(self.w.attendance_correct, name('ATT-'), 'Present', '2026-12-10 10:00:00', 'Was away'), 'not_allowed', suffix)
+        self.site.readable = {'LAL-1', 'LA-1', 'ATT-1'}  # readable: now the real rules answer
+        self.assertEqual(self.refused(self.w.allocation_decide, 'LAL-1', 'approve', '2026-12-10 10:00:00', 'Checked it'), 'not_pending')
+        self.assertEqual(self.refused(self.w.leave_cancel, 'LA-1', 'old', 'Not needed'), 'changed')
+        self.assertEqual(self.refused(self.w.attendance_correct, 'ATT-1', 'Present', '2026-12-10 10:00:00', 'Was away'), 'nothing_to_do')
+
     def test_frappe_hrs_refusal_comes_with_its_code_and_sentence(self):
         self.site.refuse_insert = 'Overlapping leave'
         self.assertEqual(self.refused(self.w.leave_apply, 'EMP-1', self.LEAVE, 'Asked at the office'), 'refused')

@@ -241,8 +241,14 @@ def may_read(employee):
     """Frappe's read permission on the Employee first (owner's agent's review of #383, as #391), so nothing tells
     whether someone exists, is active, is HR's own or the owner's record: one refusal (`not_allowed`) for a missing
     record, one HR may not read, and an empty one."""
+    may_read_doc(EMPLOYEE, employee)
+
+
+def may_read_doc(doctype, name):
+    """`may_read` for the document a call decides (an allocation, a leave, a day): read permission before any
+    existence check, one refusal (`not_allowed`) for a missing, unreadable or empty name."""
     try:
-        allowed = isinstance(employee, str) and bool(employee) and frappe.has_permission(EMPLOYEE, 'read', doc=employee)
+        allowed = isinstance(name, str) and bool(name) and frappe.has_permission(doctype, 'read', doc=name)
     except frappe.DoesNotExistError:
         allowed = False
     if not allowed:
@@ -1135,6 +1141,7 @@ def allocation_decide(name, decision, modified, reason):
     user = require_hr()
     if decision not in ('approve', 'reject'):
         stop(Invalid('Choose approve or reject. Update the app.', 'decision_unknown'))
+    may_read_doc(ALLOCATION, name)
     if not (isinstance(name, str) and name and frappe.db.exists(ALLOCATION, name)):
         stop(Invalid('This leave allocation is not found.', 'not_found'), frappe.DoesNotExistError)
     doc = frappe.get_doc(ALLOCATION, name, for_update=True)  # the allocation's row first, as Frappe's own submit
@@ -1167,6 +1174,7 @@ def leave_cancel(name, modified, reason):
     presence.decides(LEAVE, name)
     presence.guard('approve')
     user = require_hr()
+    may_read_doc(LEAVE, name)
     if not (isinstance(name, str) and name and frappe.db.exists(LEAVE, name)):
         stop(Invalid('This leave request is not found.', 'not_found'), frappe.DoesNotExistError)
     doc = frappe.get_doc(LEAVE, name, for_update=True)
@@ -1220,6 +1228,7 @@ def attendance_correct(name, status, modified, reason):
     presence.guard('approve')
     marking_on()
     user = require_hr()
+    may_read_doc(ATTENDANCE, name)
     if not (isinstance(name, str) and name and frappe.db.exists(ATTENDANCE, name)):
         stop(Invalid('This attendance day is not found.', 'not_found'), frappe.DoesNotExistError)
     old = frappe.get_doc(ATTENDANCE, name, for_update=True)

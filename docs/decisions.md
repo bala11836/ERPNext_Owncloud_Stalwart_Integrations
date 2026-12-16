@@ -10692,3 +10692,19 @@ check themselves in keep their existing workflows.
   (`web_policy`, `desk_host`, `desk_origin`), `rootfs/usr/local/sbin/thinclient-support-report`; register
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
+
+### Staff faces are registered like workers' faces — P285 (owner, 16 December 2026)
+
+- **Why:** face check-in is for everyone (K6/D3, 2 December 2026), but the phone's people list (`face_people`) showed
+  only the workers deployed on a site, from their Field Worker Assignment. A supervisor, an engineer, an HR Exec or a
+  project manager is a site member, never assigned as a worker, so nobody could ever register their face. Found on the
+  test site on 16 December 2026, when the test HR could not find the test supervisor to register him. Assigning staff
+  as workers was set aside: it makes them field-managed (their supervisor marks their attendance), which changes the
+  very check-in being tested.
+- **Decision (owner's "go", 16 December 2026):** the registrars see the project's staff members in the same list,
+  marked `staff`, never themselves; a staff member's face belongs to the site where they serve (the first by name
+  when several), so that site's HR Exec registers it and its project manager confirms it, as for a worker. Who may
+  register is unchanged (HR Exec of the site, HR Head, admin; an HR person's face by the HR Head or the admin; nobody
+  their own; no project manager). The list's `may_enrol` and `face_enrol` share one rule (`registrar_gap`).
+- **Not changed:** the phone contract (the change is in `face_service`, not in a call's signature); older apps show
+  staff members as workers.

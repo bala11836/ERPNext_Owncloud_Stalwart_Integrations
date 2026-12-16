@@ -69,7 +69,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   for a field worker, work from home only on approved work-from-home days. Calls: `custom_hr/API.md`
   "HR's requests for other people".
 
-- **HR's work for other people** (developer, 14 December 2026; P2xx): HR asks for leave for an employee and withdraws or
+- **HR's work for other people** (developer, 14 December 2026; P282; decided by the owner, 16 December 2026): HR asks for leave for an employee and withdraws or
   cancels it, marks or corrects an office employee's day, and changes an employee's emergency contact and addresses,
   each as a signed decision on the key phone with a reason, never on their own record, and never for a field worker's
   attendance (the site's marking and the exception path stay the only way). Calls: `custom_hr/API.md` "HR's work for

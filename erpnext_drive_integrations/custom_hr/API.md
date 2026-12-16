@@ -1380,7 +1380,7 @@ the server's own newest closing Activity Log line `hr-phone: request <outcome> <
 nothing here.
 Refusals: `kind_unknown`, `not_allowed`.
 
-## HR's work for other people (HR on the key phone, P2xx; R29, 14 December 2026)
+## HR's work for other people (HR on the key phone, P282; R29, 14 December 2026)
 
 For HR (HR Manager, HR User: `hr` of `bootstrap`). Every call runs as the signed-in HR person: Frappe HR's own
 permissions and rules decide again, as on the Desk. Never on one's own record under any account (`own_record`, matched by the linked user, mail or mobile; one's own leave is the

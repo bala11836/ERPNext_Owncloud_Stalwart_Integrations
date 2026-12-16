@@ -1,6 +1,6 @@
 # Second approver for leave allocations
 
-**Status:** proposed; waiting for the owner's acceptance (#383) · **Owner of this SOP:** owner (the setting), HR Managers · **Last reviewed:** 16 December 2026
+**Status:** decided (owner, 16 December 2026: yes, one HR person makes the allocation, another approves it; #383, P282) · **Owner of this SOP:** owner (the setting), HR Managers · **Last reviewed:** 16 December 2026
 
 The rules are in the guide [HR acting for someone](../guides/hr-writes.md) (rule Q5 and the hooks); the texts are in
 [the texts](../guides/hr-writes-texts.md), sections 4, 5 and 10.

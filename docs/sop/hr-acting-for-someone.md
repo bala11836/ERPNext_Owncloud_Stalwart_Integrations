@@ -1,6 +1,6 @@
 # HR acting for someone
 
-**Status:** proposed; waiting for the owner's acceptance (#383) · **Owner of this SOP:** HR · **Last reviewed:** 16 December 2026
+**Status:** decided (owner, 16 December 2026; #383, P282; risk accepted: HR may change a person's mobile and mail, the person is mailed at once) · **Owner of this SOP:** HR · **Last reviewed:** 16 December 2026
 
 The workflow and its rules are in the guide [HR acting for someone](../guides/hr-writes.md); every text is in
 [the texts](../guides/hr-writes-texts.md).

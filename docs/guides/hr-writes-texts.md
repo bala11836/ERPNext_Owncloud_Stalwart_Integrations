@@ -1,6 +1,6 @@
-# HR acting for someone: every text, for the owner to agree
+# HR acting for someone: every text, agreed by the owner
 
-**Status:** proposed; waiting for the owner's acceptance (#383) · **Last reviewed:** 16 December 2026
+**Status:** agreed as written (owner, 16 December 2026; #383, P282) · **Last reviewed:** 16 December 2026
 
 Every sentence a person sees for HR's work for other people: on the phone (`mobile-native`, `core/HrWrites.kt` and the
 HR screens in `app/DocListPage.kt`), from the server (`custom_hr/hr_writes.py`, through `custom_hr/api.py`) and the

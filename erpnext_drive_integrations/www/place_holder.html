@@ -196,7 +196,9 @@ if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',locat
    company knows who used its connection and when. This page then asks the server for a ticket for the session and
    hands it to the thin client's helper (127.0.0.1:8768), which writes the session's start, beats and end itself. For
    Personal the page then signs the person out at once: the Personal browser carries nothing of this sign-in. Only
-   who, which thin client, which profile and when is recorded (owner: "Your time here is recorded under your name"). */
+   who, which thin client, which profile and when is recorded. The notice "Your time here is recorded under your name"
+   is no longer shown (P236 follow-up, owner, 15 December 2026): it moves into the user agreement (P269); the record
+   itself goes on. */
 if(thinClient){let T={};try{T=JSON.parse(($('ph-tc-data')||{}).textContent||'{}')||{};}catch(_){}
 const HELP='http://127.0.0.1:8768',TICKET='/api/method/erpnext_drive_integrations.thinclient_sessions.api.ticket';
 let personalStarting=false;
@@ -216,12 +218,12 @@ const PLAIN={tc_personal_off:'Personal is not offered on this computer.',tc_pers
 /* Work: a ticket, then the thin client starts the session's record. A server or network that does not answer is asked
    again, waiting longer each time, for up to 5 minutes; the Desk is never held up. */
 const tcWork=async first=>{const t0=Date.now();let wait=5000,st=first;for(;;){try{st=st||await tcStatus();if(!st)return;const k=await tcTicket('work',st);
-await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'work',user:T.user});tcNote('Your time here is recorded under your name.');return;}
+await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'work',user:T.user});return;}
 catch(e){if(e.status&&e.status<500&&e.status!==429&&e.status!==408)return;if(Date.now()-t0>300000)return;}st=null;await new Promise(r=>setTimeout(r,wait));wait=Math.min(60000,wait*2);}};
 /* Personal: the admin's rules are applied by the server (who, where, when); the thin client starts the Personal
    browser, then this page signs out without the usual notices (nothing of the person's work is open yet). */
 const tcPersonal=async st=>{try{const k=await tcTicket('personal',st);await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'personal',user:T.user});
-personalStarting=true;tcNote('Personal is starting. Nothing is saved. Your time here is recorded under your name.');setTimeout(finish,1500);}
+personalStarting=true;tcNote('Personal is starting. Nothing is saved.');setTimeout(finish,1500);}
 catch(e){tcNote((PLAIN[e.code]||('Personal could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}});}};
 /* The thin client's browser extension hands this page the helper's token a moment after it loads (event thinclient-web-token); the first call waits for it, at most five seconds, or the helper would refuse it. */
 const tcTokenReady=()=>window.thinclientWebToken?Promise.resolve():new Promise(r=>{addEventListener('thinclient-web-token',r,{once:true});setTimeout(r,5000);});

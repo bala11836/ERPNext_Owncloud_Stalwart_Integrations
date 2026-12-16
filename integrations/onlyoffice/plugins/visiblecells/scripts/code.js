@@ -147,7 +147,8 @@
         for (var i = 0; i < cells.length; i++) {
             var cell = sheet.GetRangeByNumber(cells[i].r - 1, cells[i].c - 1);
             if (cells[i].value === '') {
-                cell.Clear();
+                // the value only: formatting, comments, validation and conditional formatting stay
+                cell.ClearContents();
             } else {
                 cell.SetValue(cells[i].value);
             }

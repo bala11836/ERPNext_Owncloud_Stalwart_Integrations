@@ -468,12 +468,12 @@ class Wiring(unittest.TestCase):
 
     def test_the_grub_menu_has_the_line(self):
         cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
-        body = cfg.split('menuentry "Erase this PC and install the thin client only" {')[1].split('\n}')[0]
+        body = cfg.split('menuentry "Erase this PC and install the thin client only" {')[1].split('\n    }')[0]
         self.assertIn('live-media=/dev/disk/by-label/TC_$slot tc_mode=erase systemd.unit=thinclient-install.target', body)
         self.assertNotIn('tc_slot', body)
         erase = cfg.index('menuentry "Erase this PC')
-        self.assertEqual(cfg.index('menuentry "Install on this PC"'), cfg.index('menuentry', erase + 1),
-                         'next to Install and Remove')
+        self.assertEqual(cfg.index('menuentry "Remove the thin client from this PC"'), cfg.index('menuentry', erase + 1),
+                         'P265: after Install, before Remove')
         self.assertLess(cfg.index('menuentry "@NAME@"'), erase, 'never the default')
 
     def test_the_install_program_hands_it_over(self):

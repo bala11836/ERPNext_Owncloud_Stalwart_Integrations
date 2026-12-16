@@ -1258,7 +1258,7 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | no such Attendance; it is cancelled; it is not for the rejected entry's employee and date |
 | `correction_not_for_kind` | a supervisor review has no attendance to link |
 
-## HR's work for other people (HR on the key phone, P2xx; R29, 14 December 2026)
+## HR's work for other people (HR on the key phone, P282; R29, 14 December 2026)
 
 For HR (HR Manager, HR User: `hr` of `bootstrap`). Every call runs as the signed-in HR person: Frappe HR's own
 permissions and rules decide again, as on the Desk. Never on one's own record under any account (`own_record`, matched by the linked user, mail or mobile; one's own leave is the

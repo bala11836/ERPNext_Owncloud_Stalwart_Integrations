@@ -1,8 +1,10 @@
 # HR acting for someone (HR's work for other people)
 
-**Proposed; waiting for the owner's acceptance** (#383, P2xx; the developer's R29 of 14 December 2026, the owner's
-answers Q1-Q14 of 15 December 2026, the owner's agent's review of 16 December 2026). Every text a person sees is in
-[the texts for the owner to agree](hr-writes-texts.md).
+**Decided (owner, 16 December 2026)** (#383, P282; the developer's R29 of 14 December 2026, the owner's
+answers Q1-Q14 of 15 December 2026, the owner's agent's review of 16 December 2026). The owner said yes to the second
+approver for leave allocations and to the three Desk rules (section 6), and accepted the risk that HR may change a
+person's mobile and mail, because the person is mailed at once. Every text a person sees is in
+[the texts, agreed as written](hr-writes-texts.md).
 
 ## 1. What it is for, and who uses it
 
@@ -63,7 +65,9 @@ SOP: [HR acting for someone](../sop/hr-acting-for-someone.md).
 | Nobody makes a leave for someone whose leave approver they are | `you_are_their_approver` | M1 |
 | Leave days above the setting wait for a second, different HR Manager; the total counts every positive ledger entry of every kind in the 12 months touching the period | `raised_by_you`, `not_pending` | Q5, Opus rechecks 1-8 |
 
-All proposed; waiting for the owner's acceptance (decision log, "HR's writes for other people").
+All decided (owner, 16 December 2026; decision log, "HR's writes for other people"). Accepted risk (owner, 16 December
+2026): HR may change a person's mobile and mail, so a dishonest HR person could redirect a sign-up; the mail to the
+old addresses at once is the mitigation.
 
 ## 5. In the code
 
@@ -80,7 +84,9 @@ All proposed; waiting for the owner's acceptance (decision log, "HR's writes for
 ## 6. On the computer: the hooks
 
 These hold on the Desk, an import and the phone alike (installs, migrations, patches and the Administrator excepted
-where noted in the code):
+where noted in the code). Decided (owner, 16 December 2026): yes to the three Desk rules (one mobile or mail per
+person, the contact-change mail, a leave approver never makes leave for their own approvees) and to the second
+approver for allocations:
 
 | Doctype, event | Hook | Does |
 |:--|:--|:--|

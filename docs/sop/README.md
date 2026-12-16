@@ -162,8 +162,8 @@ private companion.
 | H11 | Promoters exempt from check-in: the admin's list (P172) | admin, owner | promoter set up or removed; quarterly | designed | [promoters exemption](promoters-check-in-exemption.md) | no |
 | H12 | Recording a site's boundary by walking its edge; inviting someone to do it (P177) | admin, site engineer, project manager | new site, changed site, wrong boundary | designed | [site boundary](site-boundary.md) | yes |
 | H13 | A reported or found infected file; files that came in while the scanner was down (P273) | employee, admin, operator | a report, a refused file, the scanner alert resolved | designed | [infected file](infected-file-report.md) | no |
-| H14 | HR acting for someone: leave, leave days, days and contact details on the key phone, with a reason (#383) | HR | a person asks HR | proposed | [HR acting for someone](hr-acting-for-someone.md) | no |
-| H15 | Second approver for leave allocations above the owner's limit (#383) | owner, HR Managers | a waiting allocation | proposed | [second approver](hr-allocation-second-approver.md) | no |
+| H14 | HR acting for someone: leave, leave days, days and contact details on the key phone, with a reason (#383, P282) | HR | a person asks HR | decided | [HR acting for someone](hr-acting-for-someone.md) | no |
+| H15 | Second approver for leave allocations above the owner's limit (#383, P282) | owner, HR Managers | a waiting allocation | decided | [second approver](hr-allocation-second-approver.md) | no |
 
 ### I. Records and publication
 

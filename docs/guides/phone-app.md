@@ -69,7 +69,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   default: HR marks days on the computer's Attendance screen); Work From Home only on an approved work-from-home day.
   The owner's records are never changed from the phone. The HR person who asked for a leave for someone never
   approves it, on the phone or the Desk. A write made without signal and sent later is marked "made offline at
-  <time>" in the Activity Log.
+  <time>" in the Activity Log. Guide [HR acting for someone](hr-writes.md); every text in [the texts](hr-writes-texts.md).
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on

@@ -6,7 +6,10 @@ discussion that led to a decision is not repeated here.
 
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P2xx, 15 December 2026)
 
-- **Decision (the MD's answers on #383, 15 December 2026, as proposals for the owner to accept):** every HR write for
+- **Status: proposed; waiting for the owner's acceptance.** Everything in this entry is a proposal until the owner
+  accepts #383.
+
+- **Proposed (the MD's answers on #383, 15 December 2026; waiting for the owner's acceptance):** every HR write for
   another person stays a signed decision with a reason (Q1); cancelling an approved leave follows Frappe's Cancel
   permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
   longer verified at once (the number check compares the number on record), so the person verifies the new number.
@@ -29,7 +32,8 @@ discussion that led to a decision is not repeated here.
   Approved by the person who made the leave for someone else (`raised_by_you`), on the Desk too (installs,
   migrations, patches and Administrator excepted; an import is checked). Odoo-style second approval of large
   allocations (Q5): built after the owner's agent agreed (below).
-- **The owner's agent agreed all 14 answers (15 December 2026), with one addition for Q5:** an admin setting
+- **The owner's agent's review agreed all 14 answers (15 December 2026), with one addition for Q5, still proposed;
+  waiting for the owner's acceptance:** an admin setting
   `leave_allocation_second_approver_days` (0, off, by default). Above it, a leave allocation made on the phone stays a
   draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
   its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
@@ -115,17 +119,22 @@ discussion that led to a decision is not repeated here.
   changed mobile or personal mail is told to the person at their old addresses, with no new value, name or reason
   (`hr_writes.tell_contact_changed`); a record made Active again is checked for a taken mobile or mail; the Activity
   Log says "phone says made offline at"; the app says "made at <time>" and "made offline" only from the server.
+- **The owner's agent's review (16 December 2026), proposed:** Frappe's read permission on the Employee is checked
+  first (`hr_writes.may_read`, as #391), so a missing, unreadable or empty employee gets one answer, `not_allowed`,
+  before "not found", "own" or "owner" could tell whether someone exists. HR people therefore need no "own Employee
+  only" User Permission (setup checklist in the guide).
 - **Why:** checked against Frappe HR, Odoo, Zoho People, Keka, greytHR, SuccessFactors and Workday: where ours is
   stricter (the signature, the switch, one number per person, the maker never deciding) it is because the phone can
   be lost and the mobile is how a person is matched and verified.
 - **Where:** `custom_hr/hr_writes.py`, `custom_hr/presence.py` (`made_offline_at`), `custom_hr/app_settings.py`
   (`hr_attendance_on_phone`), `notifications/approvals.py` (`raised_for_someone`), `custom_hr/hooks.py`, register
-  HRMS-9 in `docs/upstream-customizations.md`, `custom_hr/API.md` "HR's work for other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guide
-  [phone app](guides/phone-app.md).
+  HRMS-9 in `docs/upstream-customizations.md`, `custom_hr/API.md` "HR's work for other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guides
+  [HR acting for someone](guides/hr-writes.md), [texts](guides/hr-writes-texts.md), [phone app](guides/phone-app.md);
+  SOPs [HR acting for someone](sop/hr-acting-for-someone.md), [second approver](sop/hr-allocation-second-approver.md).
 
 ### HR does its work for other people on the key phone, each act a signed decision (P2xx, 14 December 2026)
 
-- **Decision (developer, for the owner's review; R29 of the developer's web-only gaps):** HR (HR Manager, HR User)
+- **Proposed; waiting for the owner's acceptance (developer; R29 of the developer's web-only gaps):** HR (HR Manager, HR User)
   asks for leave for an employee (`hr_leave_apply`), withdraws or cancels it (`hr_leave_cancel`), marks an office
   employee's day (`hr_attendance_mark`), corrects a submitted day by Frappe's cancel and amend
   (`hr_attendance_correct`), and changes five safe fields of an employee's record: emergency contact and addresses
@@ -145,7 +154,9 @@ discussion that led to a decision is not repeated here.
 - **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
   bank, pay, salary, roles, user, status; Leave Allocation; work from home on a leave HR makes. No money edits.
 - **Where:** `custom_hr/hr_writes.py`, `custom_hr/api.py`, `custom_hr/API.md` "HR's work for other people",
-  `tests/test_custom_hr_hr_writes.py`; guide [phone app](guides/phone-app.md).
+  `tests/test_custom_hr_hr_writes.py`; guides [HR acting for someone](guides/hr-writes.md),
+  [phone app](guides/phone-app.md); SOP [HR acting for someone](sop/hr-acting-for-someone.md).
+
 ### Virus scanning: one shared ClamAV for Drive, mail, chat and documents (P273, 16 December 2026)
 
 - **Decision:** P273 (owner, 15 December 2026: "virus & malware chk on all files landing from email and chat

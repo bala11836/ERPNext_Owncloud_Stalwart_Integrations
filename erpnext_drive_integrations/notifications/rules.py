@@ -311,6 +311,11 @@ AMOUNTS = {'Payment Entry': ('paid_amount', 'paid_from_account_currency'),
            # `table.column`: the lines' column summed exactly, shown to the field's decimals, in the currency the
            # column's options give (Material Request has no currency field; its lines' amounts are the company's).
            'Material Request': ('items.amount', None)}
+# The amount field by a document's purpose: ERPNext leaves a Stock Entry's `total_amount` empty (stored as 0) for
+# Manufacture and Repack (`StockEntry.set_total_amount`); the value received, consumed value plus added costs, is in
+# `total_incoming_value`. Used only while the type keeps its built-in field; an admin's own field stays as written.
+PURPOSE_AMOUNTS = {('Stock Entry', 'Manufacture'): 'total_incoming_value',
+                   ('Stock Entry', 'Repack'): 'total_incoming_value'}
 APPROVALS_LIMIT = 100   # items in one answer of `approvals`; `more` says when there are others
 AMOUNT_LINES = 100      # lines an admin may write in `approval_amounts`
 
@@ -375,6 +380,22 @@ def judged_amount(header, child_types, paying=False):
 def amount_field(doctype, table=None):
     """(amount field, currency field) for the document type, or (None, None); `table` is `amounts()`'s answer."""
     return (AMOUNTS if table is None else table).get(doctype) or (None, None)
+
+
+def purpose_field(doctype, field, purpose):
+    """The amount field for a document of this purpose (`PURPOSE_AMOUNTS`), when `field` is the built-in one."""
+    if field and field == amount_field(doctype)[0]:
+        return PURPOSE_AMOUNTS.get((doctype, purpose), field)
+    return field
+
+
+def empty_amount(amount, line_values):
+    """True when a money document's amount reads exactly 0 while a line carries value (any non-zero Currency value
+    in its lines): the amount field is not the one that carries the money, so the app is never shown "0.00" for it and
+    nothing is approved on it. `line_values` is read only for a 0 amount."""
+    if amount is None or Decimal(str(amount)) != 0:
+        return False
+    return any(value not in (None, '') and Decimal(str(value)) != 0 for value in line_values)
 
 
 # P238: a cancelled document is amended from the phone only for these types by default; an admin changes the list in

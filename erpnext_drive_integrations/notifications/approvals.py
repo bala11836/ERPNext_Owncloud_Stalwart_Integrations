@@ -195,6 +195,22 @@ def amend_doctypes():
 
 
 def _amount(doc):
+    """`_read_amount`, with an amount of exactly 0 on a document whose lines carry value given as missing
+    (`rules.empty_amount`): the app shows no "0.00" for it and `decide` refuses (`amount_missing`)."""
+    amount, currency, money = _read_amount(doc)
+    if money and rules.empty_amount(amount, _line_values(doc)):
+        return None, currency, True
+    return amount, currency, money
+
+
+def _line_values(doc):
+    """Every Currency value in the document's lines (read lazily)."""
+    return (row.get(field.get('fieldname')) for table_field in doc.meta.get_table_fields()
+            for field in frappe.get_meta(table_field.get('options')).fields if field.get('fieldtype') == 'Currency'
+            for row in doc.get(table_field.get('fieldname')) or ())
+
+
+def _read_amount(doc):
     """(amount, currency, money): `money` is true for a money document type (P238), so the app knows an amount is
     missing (a field the person may not read, or one the type lacks) rather than not expected. A currency field the
     person may not read gives no currency (never the company's in its place: a dollar amount would read as rupees);
@@ -212,6 +228,7 @@ def _amount(doc):
         if doc.doctype in rules.AMOUNTS:
             table[doc.doctype] = rules.AMOUNTS[doc.doctype]
     field, currency_field = rules.amount_field(doc.doctype, table)
+    field = rules.purpose_field(doc.doctype, field, doc.get('purpose'))
     if doc.doctype not in table:
         header, children = _field_types(doc.meta)
         field, money = rules.judged_amount(header, children, doc.doctype in rules.PAY_DOCTYPES)
@@ -430,7 +447,7 @@ def decide(doctype, name, action, version, state=None):
         if money and (amount is None or currency is None):
             # Also for an older app or another client of our approval calls: money is never approved here without its
             # amount and currency. Frappe's own apply_workflow and bulk approval on the Desk stay outside this guard.
-            _refuse(_("This document's amount cannot be read by you, so this step cannot be taken here."),
+            _refuse(_("This document's amount cannot be shown to you, so this step cannot be taken here."),
                     'amount_missing', frappe.PermissionError)
     from frappe.model.workflow import apply_workflow
     try:

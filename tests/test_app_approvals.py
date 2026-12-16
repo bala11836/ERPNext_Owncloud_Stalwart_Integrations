@@ -1507,6 +1507,50 @@ class MoneyDocuments(unittest.TestCase):
         finally:
             del MODULES['Stock Entry'], WORKFLOWS['Stock Entry']
 
+    def test_a_manufacture_or_repack_entry_shows_the_value_received_never_an_empty_total(self):
+        # The owner's agent, 16 December 2026: ERPNext leaves `total_amount` empty (stored 0) for these purposes.
+        site = Site()
+        MODULES['Stock Entry'], WORKFLOWS['Stock Entry'] = 'Buying', WORKFLOWS['Payment Entry']
+        try:
+            for purpose in ('Manufacture', 'Repack'):
+                site.docs[('Stock Entry', 'STE-1')] = Doc(
+                    doctype='Stock Entry', name='STE-1', owner='acc@x', modified=T0, docstatus=0,
+                    workflow_state='Pending', purpose=purpose, total_amount=0, total_incoming_value='84000.5',
+                    total_outgoing_value='80000', company='C1')
+                site.readable.add(('pm@x', 'STE-1'))
+                view = api.approval('Stock Entry', 'STE-1')
+                self.assertEqual((view['amount'], view['currency'], view['money']), ('84000.50', 'INR', True), purpose)
+            site.docs[('Stock Entry', 'STE-1')]['purpose'] = 'Material Transfer'
+            self.assertEqual(api.approval('Stock Entry', 'STE-1')['amount'], '0.00', 'other purposes keep total_amount')
+            site.settings['approval_amounts'] = 'Stock Entry: total_outgoing_value'
+            site.docs[('Stock Entry', 'STE-1')]['purpose'] = 'Manufacture'
+            self.assertEqual(api.approval('Stock Entry', 'STE-1')['amount'], '80000.00', "an admin's field stays")
+        finally:
+            del MODULES['Stock Entry'], WORKFLOWS['Stock Entry']
+        self.assertEqual(rules.purpose_field('Stock Entry', 'total_amount', 'Repack'), 'total_incoming_value')
+        self.assertEqual(rules.purpose_field('Stock Entry', 'total_amount', 'Material Issue'), 'total_amount')
+        self.assertEqual(rules.purpose_field('Purchase Order', 'grand_total', 'Manufacture'), 'grand_total')
+
+    def test_a_zero_amount_on_lines_that_carry_value_is_missing_and_never_approved(self):
+        line = types.SimpleNamespace(fields=[Row(fieldname='rate', fieldtype='Currency'),
+                                             Row(fieldname='qty', fieldtype='Float')])
+        with unittest.mock.patch.object(fake, 'get_meta', lambda doctype: line, create=True):
+            site = Site()
+            site.docs[('Purchase Order', 'PO-1')].update(grand_total=0, items=[Row(rate=None, qty=3), Row(rate='62.5')])
+            view = api.approval('Purchase Order', 'PO-1')
+            self.assertEqual((view['amount'], view['money']), (None, True), 'not "0.00" on a valuable document')
+            with self.assertRaises(fake.PermissionError):
+                decide()
+            self.assertEqual((code(), site.applied), ('amount_missing', []))
+            fake.local.response = {}
+            self.assertEqual(decide(action='Reject', request_id=RID2)['code'], 'done', 'a reject needs no amount')
+            site = Site()
+            site.docs[('Purchase Order', 'PO-1')].update(grand_total=0, items=[Row(rate=0, qty=3), Row(rate='')])
+            self.assertEqual(api.approval('Purchase Order', 'PO-1')['amount'], '0.00', 'lines without value: a real 0')
+        self.assertFalse(rules.empty_amount('0.01', iter(['5'])))
+        self.assertFalse(rules.empty_amount(None, iter(['5'])), 'missing already')
+        self.assertTrue(rules.empty_amount('0.00', iter([None, '0', '-1'])))
+
     def test_an_admin_line_adds_a_type_and_a_stored_line_that_cannot_be_read_keeps_the_defaults(self):
         site = Site()
         site.settings['approval_amounts'] = 'Leave Application: leave_cost, currency'

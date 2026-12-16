@@ -6,20 +6,25 @@ discussion that led to a decision is not repeated here.
 
 ### Approvals: every amount, the whole document, and amend from the phone (P238, #225, 13 December 2026)
 
-Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner confirms or renumbers it.
+Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner confirms or renumbers it. **Status:
+proposed; waiting for the owner's acceptance.** The rulings quoted below from the owner and the owner's agent are
+theirs; everything else here is the agent's proposal.
 
 - **Why (the app's need 7 on #225, 13 December 2026):** the phone app refused petty cash, store and other money
   documents because `approval` sent an amount only for four document types; an approver could not read the lines of
   what they approve; and a mistaken decision could only be put right on a computer.
-- **Decision:**
+- **Decision (proposed; waiting for the owner's acceptance):**
   - **Every money document type sends `amount` and `currency`** from the document as it is now, as exact decimal
     text with the field's own decimals. Default list in one place (`rules.AMOUNTS`): Payment Entry, Payment Request,
     Journal Entry, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice,
     Delivery Note, Quotation, Stock Entry, Expense Claim, Employee Advance; Material Request its lines' `amount`
     summed exactly and shown to the field's decimals, in the currency the field's options give (the company's) (the owner's agent, 14 December 2026: so it stays decidable on the
-    phone; `rules.lines_total`). **Never approved without its amount** (the owner's agent, 14 December 2026): a move
-    towards approval (`rules.moves_forward`, from the person's own transitions for the action) of a money document whose amount or currency the person cannot read is
-    refused `amount_missing` by our approval calls, for older apps and other clients too (Frappe's own
+    phone; `rules.lines_total`). Stock Entry for Manufacture or Repack: `total_incoming_value` (the owner's agent,
+    16 December 2026: ERPNext leaves `total_amount` empty, stored 0, for these purposes; `rules.PURPOSE_AMOUNTS`,
+    used while the type keeps its built-in field). **Never approved without its amount** (the owner's agent, 14 December 2026): a move
+    towards approval (`rules.moves_forward`, from the person's own transitions for the action) of a money document whose amount or currency the person cannot read, or whose amount reads exactly 0
+    while its lines carry a non-zero Currency value (the owner's agent, 16 December 2026; `rules.empty_amount`: then
+    `amount` is `null`, never "0.00"), is refused `amount_missing` by our approval calls, for older apps and other clients too (Frappe's own
     `apply_workflow` for the Desk is outside this guard). **Any other workflow type** (the app's
     need of 14 December 2026: it decides any workflow document and fails closed on money) is judged from its fields
     (`rules.judged_amount`): failing closed (Opus review, 14 December 2026): a type listed as carrying no money is not money (`money: false`; default `rules.NOT_MONEY`: Task, whose only Currency fields are computed costing and billing totals, and Leave Application, Shift Request, Attendance Request and Appraisal, which have none; an admin adds one with the line `Document Type: -` in `approval_amounts`; such a line for a built-in money type or a paying type is refused, and on save also for any type with a Currency field in its header or lines (the `NOT_MONEY` defaults apart); a stored one is judged from the fields at every read); otherwise it is money when it has any Currency field in its header or its lines, read-only or not, or is a paying type (Payment Entry, Payment Order, Payroll Entry, Salary Slip); with no Currency field anywhere it is not money. The amount of such a money type is shown only when exactly one header Currency field is named `grand_total`, `base_grand_total`, `total`, `paid_amount` or `amount`, in the currency its field's `options` names (a currency field, or a link path such as `Company:company:default_currency` for `base_grand_total` or `Account:paid_from:account_currency`; nothing resolvable gives no currency, never the company's by guess, and the app does not decide); otherwise `amount` is `null`, the app does not decide, and the admin names the field in `approval_amounts`. **An admin extends it** in Notification
@@ -52,8 +57,8 @@ Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner co
     do it", then "yes, go to all, as recommended"):** the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names (any Link to Project, in its header or its lines; listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it or an earlier version it was amended from (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request"). The draft names the amender as its maker (its
     owner) and keeps `amended_from`, so neither they nor the first maker approves it. Refused `amend_approver` (an
     approver) or `amend_not_maker_colleague` (anyone else) (`rules.amend_refusal`, `approvals._who_amends`).
-  - **For the owner to decide (OWNER-AGENT):** the default amount fields (Stock Entry `total_amount` is empty for
-    Manufacture and Repack, so such entries show no amount; Journal Entry `total_debit`); whether payments may be
+  - **For the owner to decide (OWNER-AGENT):** the default amount fields (`rules.AMOUNTS`; Stock Entry `total_amount`, and
+    `total_incoming_value` for Manufacture and Repack; Journal Entry `total_debit`); whether payments may be
     amended from the phone; the default amend list; whether the whole-document view should leave out "print hide"
     fields as it does now.
 - **Replaces:** an amount only for Payment Entry, Purchase Order, Purchase Invoice and Expense Claim (P118, 28 November

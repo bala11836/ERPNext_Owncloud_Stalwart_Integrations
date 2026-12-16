@@ -189,6 +189,85 @@ There is no full-screen button, no bell and no search box. Each application keep
   Code: `www/place_holder.html` (block "P219": `tokenReady`, `tick`; the strip's arrows: `edges`); tests
   `tests/test_desk_web_app.py` (`WebButtonAtSignIn`).
 
+## Files open at once: the file tabs (P277; owner, 16 December 2026)
+
+**Why:** a second file opened in the editor covered the first one, and the only way back was to close it (owner,
+16 December 2026). The same on a PC and on a thin client.
+
+**What a person sees** (the agreed table, owner: "agreed, go", 16 December 2026; no other text on the screen):
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| One file open | No tab row | — |
+| Two or more files open | Tab row under the Desk bar: ▦ · file name · file name… | Click a tab to switch; × closes that file |
+| ▦ tab | Every open file as a tile with its name | Click a tile to open that file |
+| Closing a file with changes still saving | "Saving… the file closes when it's saved." | Wait |
+| Alt+PageUp / Alt+PageDown | Moves between the file tabs | — |
+
+Screen readers also hear two labels that are not shown: "Open files" (the ▦ tab and the row) and "Close <file name>"
+(the ×).
+
+**Workflow:**
+1. The person opens a file in Drive as before. It opens in Drive's page; no tab row.
+2. From inside that file (the editor's Open dialog, P275, or any other way Drive opens a file) they open a second
+   file. It opens in a page of its own; the first stays open, with its editor alive. The tab row appears under the
+   Desk bar: ▦, then the files in the order they were opened, the shown one marked.
+3. A click on a file's tab, or Alt+PageUp / Alt+PageDown (previous / next, round the end), shows that file. The keys
+   work with the focus on the Desk itself, in Drive, and in the editor (sent by the editor add-on, P275).
+4. ▦ shows every open file as a tile with its name; a click on a tile shows that file.
+5. × closes that file. If its changes are still being saved, the row says "Saving… the file closes when it's saved."
+   and the file closes as soon as they are saved; the person can go on working meanwhile. The tab to its right (or
+   else its left) is shown in its place. With one file left, the row goes.
+6. A file closed from inside its editor (the editor's own ✕) goes back to the place in Drive it came from, as before.
+7. Opening a file that is already open shows its tab; it is never opened twice.
+8. Links and search results that open a file from the Desk open it as a tab; a link to a folder shows Drive's own
+   page for browsing.
+
+**Rules:**
+- Each open file keeps its own page (and its own editor) while another is shown, so going back to it is instant and
+  loses nothing. Drive's page that opened the first file becomes that file's page; a new page for browsing Drive is
+  made only when it is needed (a link to a folder, the thin client's downloads, or after the last file closes in its
+  own page, when that page simply becomes the browsing page again).
+- A file is closed only when the editor says its changes are saved (ONLYOFFICE's own "document state"; the text editor's
+  Save button). For the text editor, × presses its Save first. For ONLYOFFICE "saved" means every change has reached
+  the editor's server; the server then writes the file to Drive within seconds, as when any file is closed.
+- The tab row exists only while Drive is the application in front.
+- Sign-out asks every open file's page for unsaved work and signs each one out, as for every application.
+- How many files can be open: see "Memory" below.
+
+**Memory:** every open file holds a Drive page and an editor. Measured on the test site (see the pull request of P277):
+the numbers and the proposal for a limit are in the P277 pull request; no limit is built until the owner agrees what
+the person sees at the limit.
+
+**In the code:**
+- Desk: `www/place_holder.html`, block "P277": the model `fileTabsModel()` (between `P277-MODEL-BEGIN` and `-END`:
+  which page holds which file, what is shown, what Drive is told) and its glue (`fileTabs`, `paint`, `run`); the
+  markup `#ph-filetabs` (the row) and `#ph-filetiles` (the ▦ tiles); `show()` and `openIn()` ask `fileTabs` first.
+- Drive: `integrations/drive/workspace.js`, block "P277": reports what the page shows, asks the Desk before a file
+  opens (through ownCloud Web's router, `beforeEach`; the first page the router shows is never held back; without an
+  answer in two seconds the file opens in place), passes on the keys and the editor's saving state.
+- Editor: `integrations/onlyoffice/editor-wopi.ejs` (`onDocumentStateChange`, always on) tells Drive when changes are
+  saving.
+- Messages (all `postMessage`, each side checks the other's origin and that the sender is one of its own frames):
+
+| From → to | Message | Meaning |
+| --- | --- | --- |
+| Drive → Desk | `{source:'cloud-session', type:'file', open, path, at, saving}` | what the page shows (a file in an editor, or the place `at`) and whether its changes are saving |
+| Drive → Desk | `{source:'cloud-session', type:'open-file', path}` | a file is about to open in this page |
+| Desk → Drive | `{source:'cloud-desk', type:'open-here' \| 'open-elsewhere', path}` | the answer: open it here, or not (shown elsewhere) |
+| Desk → Drive | `{source:'cloud-desk', type:'file-tabs'}` | the Desk keeps file tabs (sent when Drive says it is ready); until then Drive holds nothing back |
+| Desk → Drive | `{source:'cloud-desk', type:'leave-file'}` / `'save-now'` | go back from a file already open elsewhere / save the text editor before closing |
+| Editor → Drive | `{source:'cloud-editor-ui', type:'saving', value}` | changes are saving (true) or saved (false) |
+| Editor add-on → Drive (P275) | `{source:'cloud-editor-ui', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor |
+| Drive → Desk | `{source:'cloud-session', type:'file-tab', step}` | the same keys, passed on (or pressed in Drive) |
+
+- No settings: nothing here is an operational choice.
+- Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as
+  text).
+
+**Setup checklist:** nothing to set up. Deploy the Desk (ERP image), Drive's script (its new file name in
+`web-with-picker.json`) and the editor's start page together; any of them alone behaves as before.
+
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 
 | Icon | Number | Click |

@@ -184,6 +184,14 @@ About, font size, mode and Sign out. There is no search box and no bell.
   `/place_holder#open:/desk/...` a page of the business system. The proxy sends a person's page visit to an
   application's own address there (P112, register PROXY-7).
 
+### Files open at once: the file tabs (P277)
+
+With two or more files open in the editor, a row of file tabs under the Desk bar: ▦ (every open file as a tile),
+then one tab per file; a click switches, × closes that file (after its changes are saved:
+"Saving… the file closes when it's saved."); Alt+PageUp / Alt+PageDown move between the tabs. Each open file keeps
+its own Drive page and editor alive. No settings. Workflow, rules, messages and code: `docs/guides/desk-portal.md`,
+"Files open at once"; tests `tests/test_desk_file_tabs.py`.
+
 ### The Desk's own search, focused with "/" (P31)
 
 The earlier custom "Command" field was removed (owner, 2 December 2026: "lets live with default search as it was

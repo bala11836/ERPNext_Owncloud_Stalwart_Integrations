@@ -1,0 +1,349 @@
+"""P277: tabs for the files open at once (owner, 16 December 2026, agreed table).
+
+| Situation | What shows | Choices |
+| One file open | No tab row | — |
+| Two or more files open | Tab row under the Desk bar: ▦ · file name · file name… | Click a tab to switch; × closes that file |
+| ▦ tab | Every open file as a tile with its name | Click a tile to open that file |
+| Closing a file with changes still saving | "Saving… the file closes when it's saved." | Wait |
+| Alt+PageUp / Alt+PageDown | Moves between the file tabs | — |
+
+The Desk's file-tab model is run in node (the block between P277-MODEL-BEGIN and -END of the Desk page); Drive's half
+(integrations/drive/workspace.js) is run in node with a stand-in router; the rest is pinned as text.
+"""
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
+SCRIPT = re.search(r'<script>\{% raw %\}(.*?)\{% endraw %\}</script>', PAGE, re.S).group(1)
+MODEL = SCRIPT[SCRIPT.index('/* P277-MODEL-BEGIN */'):SCRIPT.index('/* P277-MODEL-END */')]
+GLUE = SCRIPT[SCRIPT.index('/* P277-MODEL-END */'):SCRIPT.index('/* P236 (owner, 13 December 2026)')]
+DRIVE = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')
+DRIVE_TABS = DRIVE[DRIVE.index('/* P277 (owner, 16 December 2026)'):]
+EDITOR = (ROOT / 'integrations/onlyoffice/editor-wopi.ejs').read_text(encoding='utf-8')
+
+A = '/external-onlyoffice/personal/admin/Budget%202027.xlsx?fileId=a%24b%211&contextRouteName=files-spaces-generic'
+B = '/external-onlyoffice/personal/admin/Notes.docx?fileId=a%24b%212'
+C = '/text-editor/personal/admin/readme.md?fileId=a%24b%213'
+
+
+def node(code):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / 'probe.js'
+        path.write_text(code, encoding='utf-8')
+        done = subprocess.run(['node', str(path)], capture_output=True, text=True, encoding='utf-8')
+    if done.returncode:
+        raise AssertionError(done.stderr[:1500])
+    return json.loads(done.stdout)
+
+
+def tidy(effects):
+    """Effects with the frames named, for comparing."""
+    return effects
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs node')
+class Model(unittest.TestCase):
+    """The Desk's model: which page holds which file, what is shown, what Drive is told."""
+
+    def run_model(self, steps):
+        code = MODEL + r"""
+const m=fileTabsModel(),out=[];const name=r=>r&&r.name||r;
+const pages={browser:{name:'browser'},p1:{name:'p1'},p2:{name:'p2'},p3:{name:'p3'}};
+const clean=fx=>fx.map(x=>{const o=Object.assign({},x);if(o.ref)o.ref=name(o.ref);if(o.file){o.file=o.file.name;}return o;});
+const state=()=>({view:m.view,files:m.list().map(f=>[f.name,f.ref&&f.ref.name||null,f.saving,f.closing]),holds:m.holds(),closing:m.closing()});
+for(const [what,...args] of STEPS){let fx;
+ if(what==='ask')fx=m.ask(pages[args[0]],args[1],args[2]);
+ else if(what==='report')fx=m.report(pages[args[0]],args[1],args[2],args[3]);
+ else if(what==='open')fx=m.open(args[0]);
+ else fx=m[what](...args);
+ if(fx)for(const x of fx)if(x.do==='create')x.file.ref=pages[args[3]||'p'+(m.list().length)]||x.file.ref;
+ out.push({fx:fx&&clean(fx),state:state()});}
+console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps))
+        return node(code)
+
+    def test_file_names_and_keys_come_from_the_editor_address(self):
+        out = node(MODEL + "const m=fileTabsModel();console.log(JSON.stringify([m.fileOf(%s),m.fileOf(%s),"
+                   "m.fileOf('/files/spaces/personal/admin'),m.fileOf('https://elsewhere.example/external-x/a'),"
+                   "m.fileOf('/external-onlyoffice/'),m.fileOf(null)]));" % (json.dumps(A), json.dumps(C)))
+        self.assertEqual(out[0], {'key': 'id:a$b!1', 'name': 'Budget 2027.xlsx', 'path': A})
+        self.assertEqual(out[1]['name'], 'readme.md')
+        self.assertEqual(out[2:], [None, None, None, None])
+
+    def test_one_file_no_row_two_files_each_alive_in_its_own_page(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A, 'saving': False}],
+            ['ask', 'p1', False, B],
+        ])
+        # the browsing page that opened the first file becomes that file's page
+        self.assertEqual(out[0]['fx'], [{'do': 'promote', 'ref': 'browser'}, {'do': 'show'}])
+        self.assertEqual(out[0]['state']['files'], [['Budget 2027.xlsx', 'browser', False, False]])
+        # a second file asked for from inside the first gets a new page; the first is told it opens elsewhere
+        self.assertEqual(out[1]['fx'][0], {'do': 'elsewhere', 'ref': 'p1', 'path': B})
+        self.assertEqual(out[1]['fx'][1]['do'], 'create')
+        self.assertEqual(out[1]['state']['view'], 'id:a$b!2')
+        self.assertEqual([f[0] for f in out[1]['state']['files']], ['Budget 2027.xlsx', 'Notes.docx'])
+
+    def test_the_browsing_page_opens_its_first_file_itself(self):
+        out = self.run_model([['ask', 'browser', True, A]])
+        self.assertEqual(out[0]['fx'], [{'do': 'here', 'ref': 'browser', 'path': A}])
+        self.assertEqual(out[0]['state']['files'], [])
+
+    def test_a_file_already_open_is_switched_to_never_opened_twice(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['ask', 'p2', False, A],
+            ['open', A],
+        ])
+        self.assertEqual(out[2]['fx'], [{'do': 'elsewhere', 'ref': 'p2', 'path': A}, {'do': 'show', 'focus': True}])
+        self.assertEqual(out[2]['state']['view'], 'id:a$b!1')
+        self.assertEqual(len(out[3]['state']['files']), 2)
+        # its own page asking again for its own file is let through
+        again = self.run_model([['report', 'browser', True, False, {'open': True, 'path': A}],
+                                ['ask', 'browser', False, A]])
+        self.assertEqual(again[1]['fx'], [{'do': 'here', 'ref': 'browser', 'path': A}])
+
+    def test_tabs_switch_by_click_tiles_and_keys(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['ask', 'p2', False, C],
+            ['step', 1], ['step', 1], ['step', -1],
+            ['select', 'all'], ['step', 1], ['select', 'id:a$b!2'], ['select', 'nothing'],
+        ])
+        views = [o['state']['view'] for o in out]
+        self.assertEqual(views[2:], ['id:a$b!3', 'id:a$b!1', 'id:a$b!2', 'id:a$b!1', 'all', 'id:a$b!1',
+                                     'id:a$b!2', 'id:a$b!2'])
+        self.assertEqual(out[3]['fx'], [{'do': 'show', 'focus': True}])
+        self.assertEqual(out[9]['fx'], [])
+
+    def test_keys_do_nothing_with_one_file(self):
+        out = self.run_model([['report', 'browser', True, False, {'open': True, 'path': A}], ['step', 1],
+                              ['select', 'all']])
+        self.assertEqual(out[1]['fx'], [])
+        self.assertEqual(out[2]['fx'], [])
+
+    def test_close_waits_while_changes_are_saving(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['report', 'p2', False, False, {'open': True, 'path': B, 'saving': True}],
+            ['close', 'id:a$b!2'],
+            ['report', 'p2', False, False, {'open': True, 'path': B, 'saving': True}],
+            ['report', 'p2', False, False, {'open': True, 'path': B, 'saving': False}],
+        ])
+        self.assertEqual(out[3]['fx'], [{'do': 'save', 'ref': 'p2'}, {'do': 'show'}])
+        self.assertTrue(out[3]['state']['closing'])
+        self.assertEqual(len(out[4]['state']['files']), 2)
+        self.assertEqual(out[5]['fx'], [{'do': 'remove', 'ref': 'p2'}, {'do': 'show'}])
+        self.assertEqual(out[5]['state']['files'], [['Budget 2027.xlsx', 'browser', False, False]])
+        self.assertFalse(out[5]['state']['closing'])
+
+    def test_close_without_changes_removes_the_page_and_shows_the_neighbour(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['ask', 'p2', False, C],
+            ['select', 'id:a$b!2'],
+            ['close', 'id:a$b!2'],
+            ['select', 'all'],
+            ['close', 'id:a$b!3'],
+        ])
+        self.assertEqual(out[4]['fx'], [{'do': 'remove', 'ref': 'p2'}, {'do': 'show'}])
+        self.assertEqual(out[4]['state']['view'], 'id:a$b!3')   # the tab to its right
+        # ▦ with one file left shows that file (no ▦ without the row)
+        self.assertEqual(out[6]['state']['view'], 'id:a$b!1')
+        self.assertTrue(out[6]['state']['holds'])
+
+    def test_a_file_closed_inside_its_page_shows_that_place_as_before(self):
+        # the only file, no other browsing page: its page becomes the browsing page again (no reload)
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['report', 'browser', False, False, {'open': False, 'path': '', 'at': '/files/spaces/personal/admin'}],
+        ])
+        self.assertEqual(out[1]['fx'], [{'do': 'demote', 'ref': 'browser'}, {'do': 'show'}])
+        self.assertEqual(out[1]['state'], {'view': 'browser', 'files': [], 'holds': False, 'closing': False})
+        # with a browsing page already there: the file's page goes and the browsing page goes to that place
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['report', 'p2', False, False, {'open': True, 'path': B}],
+            ['report', 'p2', False, True, {'open': False, 'path': '', 'at': '/files/spaces/personal/admin'}],
+        ])
+        self.assertEqual(out[3]['fx'], [{'do': 'remove', 'ref': 'p2'},
+                                        {'do': 'browse', 'path': '/files/spaces/personal/admin'}, {'do': 'show'}])
+        self.assertEqual(out[3]['state']['view'], 'browser')
+
+    def test_a_page_that_has_not_opened_its_file_yet_is_not_taken_as_closed(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['ask', 'browser', False, B],
+            ['report', 'p2', False, False, {'open': False, 'path': '', 'at': '/'}],
+        ])
+        self.assertEqual(out[2]['fx'], [])
+        self.assertEqual(len(out[2]['state']['files']), 2)
+
+    def test_a_browsing_page_opening_a_file_already_open_goes_back(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['report', 'p3', True, False, {'open': True, 'path': A}],
+        ])
+        self.assertEqual(out[1]['fx'], [{'do': 'leave', 'ref': 'p3'}, {'do': 'show'}])
+        self.assertEqual(len(out[1]['state']['files']), 1)
+
+    def test_a_page_whose_file_changed_without_asking_follows_it(self):
+        # Drive without its router hook (older or changed ownCloud Web): the tab follows the page, as before P277
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['report', 'browser', False, False, {'open': True, 'path': B}],
+        ])
+        self.assertEqual(out[1]['state']['files'], [['Notes.docx', 'browser', False, False]])
+        self.assertEqual(out[1]['state']['view'], 'id:a$b!2')
+
+    def test_a_desk_link_to_a_place_shows_the_browsing_page(self):
+        out = self.run_model([
+            ['report', 'browser', True, False, {'open': True, 'path': A}],
+            ['open', '/files/spaces/personal/admin'],
+        ])
+        self.assertIsNone(out[1]['fx'])
+        self.assertEqual(out[1]['state']['view'], 'browser')
+        self.assertFalse(out[1]['state']['holds'])
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs node')
+class DriveHalf(unittest.TestCase):
+    """Drive's page asks the Desk before it opens another file, and passes on the keys and the saving state."""
+
+    def probe(self, scenario):
+        stubs = r"""
+const sent=[],listeners={},docListeners={};let path='/files/spaces/personal/admin',search='';
+const location={get pathname(){return path;},get search(){return search;},href:'https://drive.example.com/'};
+const guards=[],after=[];let pushed=[];
+const router={beforeEach:g=>guards.push(g),afterEach:g=>after.push(g),push:p=>{pushed.push(p);return Promise.resolve();}};
+const app={__vue_app__:{config:{globalProperties:{$router:router}}}};
+const editorWin={},editorFrame={contentWindow:editorWin},inner={parent:editorWin};
+const document={getElementById:id=>id==='owncloud'?app:null,body:{children:[]},documentElement:{},querySelector:()=>null,querySelectorAll:q=>q==='iframe'?[editorFrame]:[],addEventListener:(t,f)=>{docListeners[t]=f;}};
+const parent={postMessage:(m,o)=>sent.push([m.type,Object.assign({},m,{source:undefined,type:undefined}),o])};
+const window={top:{},parent,__ufFileTabs:false};window.self=window;
+const addEventListener=(t,f)=>{listeners[t]=f;};
+const history={back:()=>sent.push(['back'])};
+class MutationObserver{observe(){}}const requestAnimationFrame=f=>f();
+const timers=[];const setTimeout=(f,ms)=>{timers.push(f);return timers.length;};const intervals=[];const setInterval=(f)=>{intervals.push(f);return 1;};const clearInterval=()=>{};
+const desk=d=>listeners.message({origin:'https://erp.example.com',source:parent,data:Object.assign({source:'cloud-desk'},d)});
+const office=(src,d)=>listeners.message({origin:'https://office.example.com',source:src,data:Object.assign({source:'cloud-editor-ui'},d)});
+const nav=(to,from)=>guards[0]({path:to.split('?')[0],fullPath:to},{matched:from?[1]:[]});
+const out={};
+"""
+        return node(stubs + DRIVE_TABS + 'intervals.forEach(f=>f());' + scenario + ';console.log(JSON.stringify(out));')
+
+    def test_nothing_is_held_back_until_the_desk_keeps_tabs(self):
+        out = self.probe(f"out.before=nav({json.dumps(A)},true);desk({{type:'file-tabs'}});"
+                         f"out.first=nav({json.dumps(A)},false);out.list=nav('/files/spaces/personal',true);"
+                         "out.sent=sent.map(s=>s[0]);")
+        self.assertTrue(out['before'])
+        self.assertTrue(out['first'], 'the first page the router shows is never held back')
+        self.assertTrue(out['list'])
+        self.assertEqual(out['sent'], ['file', 'file'])
+
+    def test_a_file_is_offered_to_the_desk_and_opened_here_only_when_it_says_so(self):
+        out = self.probe(
+            "desk({type:'file-tabs'});sent.length=0;"
+            f"out.held=nav({json.dumps(A)},true);out.asked=sent.map(s=>[s[0],s[1].path,s[2]]);"
+            f"desk({{type:'open-here',path:{json.dumps(A)}}});out.pushed=pushed.slice();"
+            f"out.let=nav({json.dumps(A)},true);"
+            f"out.held2=nav({json.dumps(B)},true);desk({{type:'open-elsewhere',path:{json.dumps(B)}}});"
+            "timers.forEach(f=>f());out.pushed2=pushed.slice();")
+        self.assertFalse(out['held'])
+        self.assertEqual(out['asked'], [['open-file', A, 'https://erp.example.com']])
+        self.assertEqual(out['pushed'], [A])
+        self.assertTrue(out['let'])
+        self.assertFalse(out['held2'])
+        self.assertEqual(out['pushed2'], [A], 'answered elsewhere: not opened here, even after the wait')
+
+    def test_without_an_answer_the_file_opens_here_after_two_seconds(self):
+        out = self.probe(f"desk({{type:'file-tabs'}});out.held=nav({json.dumps(A)},true);"
+                         "timers.forEach(f=>f());out.pushed=pushed;")
+        self.assertFalse(out['held'])
+        self.assertEqual(out['pushed'], [A])
+
+    def test_the_same_file_again_is_not_asked_about(self):
+        out = self.probe("desk({type:'file-tabs'});path='/external-onlyoffice/personal/admin/x.xlsx';search='?fileId=f1';"
+                         "out.same=nav('/external-onlyoffice/personal/admin/x.xlsx?fileId=f1&mode=edit',true);")
+        self.assertTrue(out['same'])
+
+    def test_keys_and_saving_state_from_the_editor_reach_the_desk(self):
+        out = self.probe(
+            "desk({type:'file-tabs'});path='/external-onlyoffice/personal/admin/x.xlsx';search='?fileId=f1';sent.length=0;"
+            "office(editorWin,{type:'saving',value:true});office(inner,{type:'file-tab',step:-1});"
+            "office({},{type:'file-tab',step:1});office(editorWin,{type:'file-tab',step:5});"
+            "let stopped=0;docListeners.keydown({altKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
+            "docListeners.keydown({altKey:true,ctrlKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
+            "office(editorWin,{type:'saving',value:false});"
+            "out.sent=sent.map(s=>[s[0],s[1].step||s[1].saving||false]);out.stopped=stopped;")
+        self.assertEqual(out['sent'], [['file', True], ['file-tab', -1], ['file-tab', 1], ['file', False]])
+        self.assertEqual(out['stopped'], 1)
+
+    def test_the_desk_can_ask_a_page_to_go_back_or_save(self):
+        self.assertIn("else if(d.type==='leave-file'&&EDIT.test(location.pathname))history.back();", DRIVE_TABS)
+        self.assertIn("else if(d.type==='save-now'&&textUnsaved())document.getElementById('app-save-action')?.click();",
+                      DRIVE_TABS)
+
+
+class DeskGlue(unittest.TestCase):
+    def test_the_agreed_texts_and_nothing_else_shown(self):
+        self.assertIn("NOTE='Saving… the file closes when it\\'s saved.'", GLUE)
+        self.assertIn("el('button','','▦')", GLUE)          # ▦
+        self.assertIn("el('button','ph-ftab-close','×')", GLUE)  # ×
+        # labels read out by screen readers only
+        self.assertIn("b.setAttribute('aria-label','Open files')", GLUE)
+        self.assertIn("x.setAttribute('aria-label','Close '+f.name)", GLUE)
+        self.assertNotIn('innerHTML', GLUE)
+
+    def test_the_row_shows_only_with_two_files_and_drive_in_front(self):
+        self.assertIn("inFront=front==='drive'&&body.classList.contains('ph-active'),many=list.length>1", GLUE)
+        self.assertIn("row.hidden=!(inFront&&many);body.classList.toggle('ph-filetabs-on',inFront&&many);", GLUE)
+        self.assertIn('.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}', PAGE)
+        self.assertIn('<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div>', PAGE)
+
+    def test_the_desk_shows_files_through_its_one_show(self):
+        self.assertIn("else{if(!(fileTabs&&fileTabs.holds(id)))frameFor(id);", SCRIPT)
+        self.assertIn("if(fileTabs)fileTabs.shown(id);for(const h of appShown)", SCRIPT)
+        self.assertIn("function openIn(id,path){if(fileTabs&&fileTabs.openIn(id,path)){show(id);return;}", SCRIPT)
+
+    def test_sign_out_and_look_reach_every_files_page(self):
+        self.assertIn("for(const f of[...frames.values(),...openFileFrames()])if(tell(f,'unsaved?'))sent++;", SCRIPT)
+        self.assertIn("for(const f of[...frames.values(),...openFileFrames()])if(tell(f,'signout'))leaving.add(f.contentWindow);", SCRIPT)
+        self.assertIn("for(const f of[...frames.values(),...openFileFrames()])sendLook(f);", SCRIPT)
+        self.assertIn("else if(!isBrowser&&d.type==='logout'){if(leaving){leaving.delete(e.source);", GLUE)
+
+    def test_only_drives_own_pages_are_listened_to(self):
+        self.assertIn("if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-session')return;const b=browser(),ref=[b,...model.frames()].find(f=>f&&f.contentWindow===e.source);if(!ref)return;", GLUE)
+        self.assertIn("frame.setAttribute('sandbox',SANDBOX)", GLUE)
+        self.assertIn("frame.src=inside(app,f.path)||app.url", GLUE)
+
+    def test_keys_on_the_desk_itself(self):
+        self.assertIn("document.addEventListener('keydown',e=>{if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||model.list().length<2)return;", GLUE)
+
+    def test_the_editor_says_when_changes_are_saving(self):
+        self.assertIn("window.parent.postMessage({ source: 'cloud-editor-ui', type: 'saving', value: !!event.data }, '*');", EDITOR)
+        self.assertIn('"onDocumentStateChange": onDocumentStateChange,', EDITOR)
+        self.assertIn('if (!fileInfo.EditNotificationPostMessage) return;', EDITOR)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_page_script_and_drive_script_parse(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (('page.js', SCRIPT), ('drive.js', DRIVE)):
+                path = Path(folder) / name
+                path.write_text(text, encoding='utf-8')
+                done = subprocess.run(['node', '--check', str(path)], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr[:500])
+
+
+if __name__ == '__main__':
+    unittest.main()

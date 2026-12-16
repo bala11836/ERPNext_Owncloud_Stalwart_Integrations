@@ -258,6 +258,10 @@ div {
         };
 
         var onDocumentStateChange = function (event) {
+            /* cloud-integrations (P277): the Desk keeps a file tab open until its changes are saved, so the
+               start page tells Drive when changes are saving (true) and when they are saved (false). */
+            try { window.parent.postMessage({ source: 'cloud-editor-ui', type: 'saving', value: !!event.data }, '*'); } catch (e) {}
+            if (!fileInfo.EditNotificationPostMessage) return;
             if (event.data) {
                 documentChanged = true;
                 if (sendNotificationTimer===undefined) {
@@ -1023,7 +1027,7 @@ div {
 				},
 				"events": {
                     "onAppReady": onAppReady,
-                    "onDocumentStateChange": fileInfo.EditNotificationPostMessage ? onDocumentStateChange : undefined,
+                    "onDocumentStateChange": onDocumentStateChange, /* cloud-integrations (P277): always, for the saving state */
                     'onRequestEditRights': fileInfo.EditModePostMessage || fileInfo.HostEditUrl ? onRequestEditRights : undefined,
                     'onRequestSaveAs': customizationSaveAs ? onRequestSaveAs : undefined,
                     "onError": onError,

@@ -10573,3 +10573,29 @@ check themselves in keep their existing workflows.
   separately).
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Editor: tabs for the files open at once — P277 (owner, 16 December 2026)
+
+- **Why:** in the Desk (PC and thin client) a second file opened in the editor covered the first one; the only way
+  back was to close it (owner, 16 December 2026, photo).
+- **Decision (agreed table, owner: "agreed, go"):** one file open: no tab row. Two or more: a tab row under the Desk
+  bar, ▦ · file name · file name…; a click switches, × closes that file; ▦ shows every open file as a tile with its
+  name; closing a file whose changes are still saving shows "Saving… the file closes when it's saved." and closes it
+  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. Same on PC and thin client; no other
+  screen text.
+- **How:** every open file keeps its own Drive page (and editor) alive while another is shown. Drive's page that
+  opened the first file becomes that file's page; a file opened from inside an open file is offered to the Desk first
+  (Drive's router `beforeEach`), which opens it in a page of its own or shows its tab if it is already open. A page
+  for browsing Drive is made again only when needed. The editor's start page now always reports its document state
+  (saving or saved), so a × waits for the save. The keys work on the Desk, in Drive and (with P275's add-on, message
+  `{source:'cloud-editor-ui', type:'file-tab', step}`) in the editor. Drive's script gets a new file name
+  (`workspace-20261217-p277.js`), so browsers load the new one.
+- **Alternatives set aside:** one Drive page with the editors moved between pages (an iframe moved in the page
+  reloads); reopening the earlier file when its tab is chosen (loses the editor's place, undo and unsaved work);
+  opening each file in a new page from the start (slower first open: the browsing page would load Drive again).
+- **Not decided here:** a limit on how many files can be open (memory); its screen text goes to the owner first (the
+  numbers measured on the test site are in the pull request).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
+  (`onDocumentStateChange`); tests `tests/test_desk_file_tabs.py`; register DRIVE-1 and OFFICE-1; guide
+  `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.

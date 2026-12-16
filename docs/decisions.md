@@ -6,6 +6,16 @@ discussion that led to a decision is not repeated here.
 
 ### HR's requests for other people: compensatory leave, attendance requests and shifts on the phone (Q6 on #383, 15 December 2026)
 
+- **Status: two decisions are pending the owner's decision (16 December 2026); the behaviour below is the current one
+  and stays as it is until the owner decides.** (1) **Who approves an HR-made Compensatory Leave Request or Attendance
+  Request:** today another HR person (HR Manager or HR User) approves it, never the one who made it; whether it should
+  be an HR Manager only, the employee's own approver or someone else is the owner's to decide. (2) **The computer-side
+  rules, listed below as "the MD's rules"** (what the Desk now refuses at every submit: a future day, Work From Home on
+  a day without an approved work-from-home request, a field worker, days payroll is done; and the maker never
+  submits): pending the owner's decision whether they stay, are loosened or are tightened (also for shifts). Neither is
+  decided in code, in the guide or in the SOP: they describe what the code does today. Rebuilt on #383 (16 December
+  2026): this entry now sits on #383's `hr_writes` helpers (one copy of the reason, own and owner's-record checks,
+  payroll, field-worker, save and Activity Log rules) and is merged after #383.
 - **Decision (Q6 on #383; the owner's agent agreed it as its own pull request after #383):** HR makes a Compensatory
   Leave Request, an Attendance Request (on duty, or work from home) or a Shift Assignment for another employee on the
   key phone, as a draft; another HR person approves it (Frappe's Submit) or rejects it (kept, see below); HR
@@ -61,19 +71,177 @@ discussion that led to a decision is not repeated here.
     empty one), and (third recheck) when someone other than the owner sends one over an empty saved one, told apart
     from Frappe HR's own fill by a `before_validate` hook that runs first; `company` and a shift's `shift_schedule_assignment` are owner-only too; the person a phone-made shift is
     for never submits it on the Desk either; one who only changed a request is told "You changed this request".
-  - **What this means on the Desk, plainly (the MD's rules, kept as they are):** HR submitting an Attendance Request on
+  - **What this means on the Desk, plainly (the MD's rules, kept as they are; pending the owner's decision):** HR submitting an Attendance Request on
     the Desk is now refused for a future day, for Work From Home on a day without an approved work-from-home request,
     for a field worker and on days payroll is done; a Compensatory Leave Request for a future worked day. These are the
     rules of making one on the phone (the MD: the app and the web work the same; Q4), so a Desk habit that relied on
-    them being missing stops. The owner may ask to loosen any of them.
+    them being missing stops. The owner may ask to loosen any of them. **Pending the owner's decision: nothing here is final.**
   - **For the owner (no code change):** two accounts of one person without Employee records cannot be matched as one
     human; the key-phone rule (one phone, one fingerprint per person) is what limits that. A draft discarded or deleted
     on the Desk follows Frappe's own Write and Delete permissions; our calls never delete.
 - **Why:** the MD's rule of 13 December 2026, everything in the app; HR does these for people without a phone or away.
+- **Read permission first on every call (16 December 2026):** `found` (decide, cancel, outcome) checks Frappe's read
+  permission before it says anything about existence, as #383's `may_read_doc`: a request the caller may not read and a
+  missing one both answer `not_allowed` ("You may not act for this person."), so nothing tells whether a request exists.
 - **Where:** `erpnext_drive_integrations/custom_hr/hr_requests.py`, `custom_hr/api.py`, `custom_hr/hooks.py`
   (`maker_never_submits`), `custom_hr/API.md` "HR's requests for other people", `docs/upstream-customizations.md`
   HRMS-10, the app's `HrRequests.kt` and `HrRequestsScreen.kt`; the workflow in [the phone app guide](guides/phone-app.md);
-  tests `tests/test_custom_hr_hr_requests.py`.
+  tests `tests/test_custom_hr_hr_requests.py`; guide [HR's requests for other people](guides/hr-requests.md), its
+  [texts](guides/hr-requests-texts.md); SOP [HR's requests for other people](sop/hr-requests-for-someone.md).
+
+### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P2xx, 15 December 2026)
+
+- **Status: proposed; waiting for the owner's acceptance.** Everything in this entry is a proposal until the owner
+  accepts #383.
+
+- **Proposed (the MD's answers on #383, 15 December 2026; waiting for the owner's acceptance):** every HR write for
+  another person stays a signed decision with a reason (Q1); cancelling an approved leave follows Frappe's Cancel
+  permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
+  longer verified at once (the number check compares the number on record), so the person verifies the new number.
+  One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
+  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
+  phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
+  hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
+  deciding; a second person approving large changes is left as an option for the owner. The owner's records
+  (`custom_hr_owners`) are refused for HR writes (Q10, `owner_record`). The HR person who made a leave for someone
+  cannot decide it (Q11, `raised_by_you` in `approval_decide`; `own_document` already covers every other path). Late
+  resends stay 24 hours under the same request ID (Q8, Q12), and a write sent late is marked "made offline at
+  <time>" in its Activity Log line and its answer (`made_offline_at`). Days after payroll stay refused, the pay put
+  right in the next payroll (Q9); a draft slip does not block (Q14). No work from home on a leave HR makes (Q7).
+  Compensatory leave, attendance requests and shift assignments (Q6) come in their own pull request.
+- **On every path, not only the phone (the MD's "no duplication allowed", 15 December 2026):** an Employee
+  `validate` hook (`hr_writes.one_number_one_person`) refuses a mobile another active Employee has (last ten digits),
+  on the Desk, an import or the phone, only when the mobile changes (older records are not blocked on other edits);
+  a Leave Application `validate` and `before_submit` hook (`hr_writes.maker_never_approves`) refuses a move to
+  Approved by the person who made the leave for someone else (`raised_by_you`), on the Desk too (installs,
+  migrations, patches and Administrator excepted; an import is checked). Odoo-style second approval of large
+  allocations (Q5): built after the owner's agent agreed (below).
+- **The owner's agent's review agreed all 14 answers (15 December 2026), with one addition for Q5, still proposed;
+  waiting for the owner's acceptance:** an admin setting
+  `leave_allocation_second_approver_days` (0, off, by default). Above it, a leave allocation made on the phone stays a
+  draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
+  its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
+  review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
+  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
+  second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
+  Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every
+  kind of leave, whose period overlaps the new allocation's (so 10 + 10 + 10 in separate windows, or Casual 10 + Sick
+  10 + Privilege 10, need the second approver from the point the total is above the setting); the phone decides "wait
+  for a second HR manager" from the same total. The rule is applied everywhere, on the phone and on the Desk alike
+  (the owner's standing rule: the app and the web work the same); the setting 0 turns it off. Every allocation a person
+  submits whose total is above the setting needs the second approver, the Desk's own and a Leave Policy Assignment's
+  included (within the setting they pass); installs, migrations, patches, the scheduler and Administrator are exempt.
+  Any other entry that gives days ("Allocate leaves" by the Desk or the REST route, an update after submit, a Leave
+  Adjustment) and takes the total above the setting is refused for everyone (`not_allowed`): larger amounts go through
+  cancel and amend, so a second HR manager approves them. Only the entries of an allocation's own approved submit and
+  those of a Compensatory Leave Request pass; an entry whose allocation does not exist is refused. On a waiting draft
+  nobody but its owner changes the days, kind, period, employee or carry-forward. Two people at the same moment wait
+  on the employee's row. The maker is matched both ways (`same_human` of the approver against the maker's employee,
+  and of the maker against the approver's). Deployed before migrate, the phone refuses to give days rather than make
+  an unmarked one, and the ledger refuses only entries above the setting (`second_approver_not_ready`); the app shows
+  the waiting list (drafts counted above the setting, `custom_second_approver_pending`, counted again whenever days
+  are given and when one is decided) only to an HR Manager and never the rows they asked for.
+  After the fourth Opus recheck: the total is counted over a fixed window, never the allocation's own dates, so monthly
+  allocations of 30 under a limit of 30 need the second approver from the second month on. While the setting is on,
+  nobody but a draft's owner changes its days, kind, period, employee or carry-forward (setup work exempt). A Leave
+  Policy Assignment is judged as a whole when it is submitted: every policy detail's annual allocation (an
+  earned-leave kind at its full annual amount) plus the counted days; above the setting it is saved by one HR manager
+  and submitted by another ("Save the assignment; another HR manager submits it."). The allocations Frappe HR makes
+  inside that submit then pass, and the scheduler's later earned-leave additions are exempt because their full annual
+  amount was approved at the assignment (the scheduler runs as Administrator, which is setup work). The Leave Control
+  Panel submits assignments (judged the same way) or makes allocations directly (judged by the allocation rule). For
+  the owner: a Compensatory Leave Request stays exempt because its days are capped by the holidays actually worked,
+  and the Administrator account stays exempt (installs, migrations, the scheduler), so it must not be shared with
+  people who do HR work. After the fifth Opus recheck: the total also counts earned leave still to come (each
+  submitted allocation's Earned Leave Schedule rows not attempted yet; without a schedule, an earned-leave kind's
+  policy annual amount minus what it has been given), so an earned-leave assignment of 30 under a limit of 30 leaves no
+  room for 27 more days in April. An
+  allocation that sets a leave policy assignment, a leave policy or earned-leave schedule rows is refused unless it is
+  made inside that assignment's own approved submit (nobody borrows an approved assignment's pass). On a draft Leave
+  Policy Assignment nobody but its owner changes the policy, employee, basis, period, dates or carry-forward. Frappe
+  HR's earned-leave retry on the Desk passes while an approved assignment's allocation stays within its policy's annual
+  amount. The Leave Control Panel's refusal says "Create this assignment by hand and save it; another HR manager
+  submits it." (it is the error Frappe HR logs for that employee). After the sixth Opus recheck: the window is the
+  rolling 12 months ending at the allocation's end; chosen because it cannot be edited and does not count two leave
+  years (it starts at the earlier of the allocation's first day and its last day less a year plus a day; Leave
+  Periods and Fiscal Years play no part). Before any pass, a ledger entry's employee and kind must be its allocation's own as stored (a
+  document method call sends the document from the browser), and the lock is taken on that employee. The
+  earned-leave retry allowance covers only an earned-leave kind of a submitted assignment, up to its schedule rows
+  that failed and are not allocated yet, which are counted as still to come. An assignment's projection adds the
+  unused days Frappe HR would carry forward (its `get_carry_forwarded_leaves`). An amended allocation that came from
+  an assignment, or a top-up of one, is refused with "This allocation came from a leave policy assignment. Cancel the
+  assignment and make a new one." For the owner: allocations linked to an assignment while the setting was 0 keep
+  being trusted as they are (their earned leave and retries follow the rules above from now on). After the seventh
+  Opus recheck: the window is every 12 months that touch the allocation (from the earlier of its first day and its
+  last day less a year plus a day, to the later of its last day and its first day plus a year less a day), so
+  monthly allocations add up in whatever order they are made, and a yearly one starting on its leave year's first
+  day still gets a fresh count. The retry allowance holds only for Frappe HR's "Retry failed allocations" request
+  and only while what was given, the entry and the rows still to come stay within all the schedule rows (the amount
+  approved at the assignment), so a failed row is never given twice. An entry dated outside its allocation's dates
+  is refused like one with another employee. No date, no count: Frappe reports the missing date itself. After the eighth Opus recheck: every row the limit counts is
+  read with a locking read (`LOCK IN SHARE MODE`) after the employee's lock, because at REPEATABLE READ a plain read
+  answers from the request's early snapshot. Tried on the test ERPNext with two connections: the second, after the
+  first committed 20 days, saw 0 with a plain read and was refused "Record has changed since last read" with the
+  locking read (MariaDB's snapshot isolation), so it never counts the old total. "Allocate leaves" without a start
+  date on a future allocation is refused with "Give these days with a start date inside the allocation." After the
+  Opus review's follow-up: the locks are taken in Frappe's own order (the allocation's row, then the Employee); on
+  the Desk a clash at the same moment reads "This employee's leave changed at the same moment. Try again.", while on
+  the phone's own calls it stays the server error the phone resends by itself. Polish after the last review: a rejected
+  allocation draft is kept (Frappe's Discard, `docstatus` 2) with the reason as a Comment HR can read on the allocation (only HR reads allocations) and in
+  the Activity Log, never deleted; a lock wait timeout reads plainly on the Desk too; the recount never runs or rolls
+  back during a migration, a patch or an install. After the Q6 review (Frappe 16 lets an update rewrite `owner`, and
+  no Version records it): a draft allocation's or assignment's `owner` is never changed, also while the setting is 0
+  so the rule cannot be sidestepped before it is turned on (`not_allowed`; setup work and the Administrator exempt), and the maker who may not approve is everyone who had a
+  hand in the draft: its owner, the stored owner and `modified_by`, every user with a Version row on it, and the user
+  on our own "leave given" Activity Log line for one made on the phone. One who only changed it (a Version row or
+  `modified_by`) is told "You changed this draft, so another HR manager approves it." (`raised_by_you` too). A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  first".
+- **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
+  (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);
+  a personal mail another active employee or another user has is refused (`mail_taken`, the no-duplication rule); a
+  changed mobile or personal mail is told to the person at their old addresses, with no new value, name or reason
+  (`hr_writes.tell_contact_changed`); a record made Active again is checked for a taken mobile or mail; the Activity
+  Log says "phone says made offline at"; the app says "made at <time>" and "made offline" only from the server.
+- **The owner's agent's review (16 December 2026), proposed:** Frappe's read permission on the Employee is checked
+  first (`hr_writes.may_read`, as #391), so a missing, unreadable or empty employee gets one answer, `not_allowed`,
+  before "not found", "own" or "owner" could tell whether someone exists. HR people therefore need no "own Employee
+  only" User Permission (setup checklist in the guide).
+- **Why:** checked against Frappe HR, Odoo, Zoho People, Keka, greytHR, SuccessFactors and Workday: where ours is
+  stricter (the signature, the switch, one number per person, the maker never deciding) it is because the phone can
+  be lost and the mobile is how a person is matched and verified.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/presence.py` (`made_offline_at`), `custom_hr/app_settings.py`
+  (`hr_attendance_on_phone`), `notifications/approvals.py` (`raised_for_someone`), `custom_hr/hooks.py`, register
+  HRMS-9 in `docs/upstream-customizations.md`, `custom_hr/API.md` "HR's work for other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guides
+  [HR acting for someone](guides/hr-writes.md), [texts](guides/hr-writes-texts.md), [phone app](guides/phone-app.md);
+  SOPs [HR acting for someone](sop/hr-acting-for-someone.md), [second approver](sop/hr-allocation-second-approver.md).
+
+### HR does its work for other people on the key phone, each act a signed decision (P2xx, 14 December 2026)
+
+- **Proposed; waiting for the owner's acceptance (developer; R29 of the developer's web-only gaps):** HR (HR Manager, HR User)
+  asks for leave for an employee (`hr_leave_apply`), withdraws or cancels it (`hr_leave_cancel`), marks an office
+  employee's day (`hr_attendance_mark`), corrects a submitted day by Frappe's cancel and amend
+  (`hr_attendance_correct`), and changes five safe fields of an employee's record: emergency contact and addresses
+  (`hr_employee_contact`, `hr_employee_contact_save`). Each call runs as the HR person, so Frappe HR's permissions and
+  rules decide as on the Desk; never on one's own record.
+- **Why signed:** acting on someone else's record is treated like an approval: the key phone, one fingerprint
+  (`presence.guard('approve')`, P217), a reason in the Activity Log, one request ID. A lighter path for leave and
+  contact details is the owner's question (OWNER-AGENT in `custom_hr/hr_writes.py`).
+- **The field rules stay:** a field worker's attendance comes only from the site's marking and its approvals
+  (`guards.validate_attendance`, owner, 1 December 2026); a rejected field day only through
+  `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
+  (`field_managed`).
+- **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
+  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
+  resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
+- **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
+  bank, pay, salary, roles, user, status; Leave Allocation; work from home on a leave HR makes. No money edits.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/api.py`, `custom_hr/API.md` "HR's work for other people",
+  `tests/test_custom_hr_hr_writes.py`; guides [HR acting for someone](guides/hr-writes.md),
+  [phone app](guides/phone-app.md); SOP [HR acting for someone](sop/hr-acting-for-someone.md).
+
 ### Virus scanning: one shared ClamAV for Drive, mail, chat and documents (P273, 16 December 2026)
 
 - **Decision:** P273 (owner, 15 December 2026: "virus & malware chk on all files landing from email and chat

@@ -246,6 +246,15 @@ object Outbox {
         Route("C67", HrRequests.DECIDE, null, SendClass.NEVER, false, "a signed decision (another HR person approves or rejects a request, with the `modified` read): SD6 as C57"),
         Route("C68", HrRequests.CANCEL, null, SendClass.NEVER, false, "a signed decision (HR withdraws or cancels a request, with the `modified` read): SD6 as C57"),
         Route("C58", TeamRequests.REQUEST, null, SendClass.QUEUE, true, "A3: a team request (not a signed decision) whose answer was lost or that had no signal: kept under its `request_id` (in the payload too), `request_status` first, sent again unchanged; the server does it once"),
+        // b117 (R29 writes): HR's work for other people, each a signed decision: never kept as a new item here; once sent, a
+        // lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6).
+        Route("C59", HrWrites.LEAVE_APPLY, null, SendClass.NEVER, false, "a signed decision (HR asks for leave for an employee): SD6 as C57"),
+        Route("C60", HrWrites.LEAVE_CANCEL, null, SendClass.NEVER, false, "a signed decision (HR withdraws or cancels an employee's leave, with the `modified` read): SD6 as C57"),
+        Route("C61", HrWrites.MARK, null, SendClass.NEVER, false, "a signed decision (HR marks an office employee's day): SD6 as C57"),
+        Route("C62", HrWrites.CORRECT, null, SendClass.NEVER, false, "a signed decision (HR corrects a submitted day, with the `modified` read): SD6 as C57"),
+        Route("C63", HrWrites.CONTACT_SAVE, null, SendClass.NEVER, false, "a signed decision (HR changes an employee's emergency contact and addresses, with the `modified` read): SD6 as C57"),
+        Route("C64", HrWrites.ALLOCATE, null, SendClass.NEVER, false, "a signed decision (HR gives an employee leave days, a Leave Allocation; Q5 on #383): SD6 as C57"),
+        Route("C65", HrWrites.DECIDE_ALLOCATION, null, SendClass.NEVER, false, "a signed decision (a second HR manager approves or rejects leave days, Q5): SD6 as C57"),
     )
 
     /**
@@ -417,14 +426,17 @@ object Outbox {
     }
 
     /** I4: what `request_status` said `done` means. */
-    fun doneWords(item: Pending): String = if (item.decision != null) SignedDecision.SENT else if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
+    fun doneWords(item: Pending): String = if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
+
+    /** SD6: a kept decision carried out; an HR write for someone says when it was made offline (core HrWrites HW17). */
+    private fun decisionSent(item: Pending): String = if (item.method in HrWrites.CHANGES) HrWrites.sent(item) else SignedDecision.SENT
 
     /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
-        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) SignedDecision.SENT else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
+        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)

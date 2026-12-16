@@ -21,12 +21,12 @@ class HrRequestsTest {
 
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
-        assertTrue(HrRequests.server("dc5d92087e8c") && "dc5d92087e8c" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(HrRequests.server("4ff46edf2d2c") && "4ff46edf2d2c" in SignIn.KNOWN_CONTRACTS)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))
         // The new contract keeps everything of the main it is built on.
-        for (served in listOf(AdminPhone.server("dc5d92087e8c"), LeaveSend.served("dc5d92087e8c"), BoundaryWalk.takesSeq("dc5d92087e8c"), Zones.zonesServer("dc5d92087e8c"))) assertTrue(served)
+        for (served in listOf(AdminPhone.server("4ff46edf2d2c"), LeaveSend.served("4ff46edf2d2c"), BoundaryWalk.takesSeq("4ff46edf2d2c"), Zones.zonesServer("4ff46edf2d2c"))) assertTrue(served)
     }
 
     @Test

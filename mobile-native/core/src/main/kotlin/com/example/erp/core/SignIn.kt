@@ -373,10 +373,11 @@ object SignIn {
         // the record day; with #359's leave), 29d3a1b6e527 after #360 (P241, the private-network join), 215c6c8cbc7d after
         // #362 (P242, the admin's jobs; AdminPhone.ADMIN_CONTRACTS), the owner's main today. #361 (P238) is not merged.
         "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d",
-        // 15 Dec 2026, Q6 on #383 (additive): dc5d92087e8c, sh-hr-requests on the owner's main a20c8933 (not merged): HR's
-        // requests for other people (core HrRequests.CONTRACTS), with everything of 215c6c8cbc7d. Replaces the unmerged
-        // 4580f05d8420 (before the research: a rejected request was deleted, no `hr_request_outcome`).
-        "dc5d92087e8c",
+        // 16 Dec 2026, #391 rebuilt on #383 (additive): 4ff46edf2d2c: HR's work for other people (core HrWrites.CONTRACTS) and HR's
+        // requests for other people (core HrRequests.CONTRACTS) together, with everything of 215c6c8cbc7d. Replaces the
+        // unmerged ca1b57b0b8a3 (#383 alone: sg-hr-writes on the owner's main 144dda54) and dc5d92087e8c (#391 alone:
+        // sh-hr-requests on the owner's main a20c8933), which are no longer built.
+        "4ff46edf2d2c",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

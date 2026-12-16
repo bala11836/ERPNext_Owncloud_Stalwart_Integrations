@@ -1893,7 +1893,9 @@ Tests: `tests/test_thinclient_buildvm.py`.
 
 ### Not in this version (planned, each with the owner)
 
-- Making `TC_BUILD` in the disk's free space, and the VM's own image: a signed download from our update server, checked
+- Making `TC_BUILD` in the disk's free space (the running kernel names a partition added on its own disk only at the
+  next start, so the check finds `TC_BUILD` after a restart: seen in the virtual PC, 16 December 2026), and the VM's
+  own image: a signed download from our update server, checked
   like an update, then `image.json` beside it. The image reads the admin's keys from fw_cfg
   (`opt/in.unformat.builder/authorized_keys`) into a non-root build user; SSH by key only, no root login, no passwords.
 - Whether the VM also joins the private network itself, as its own builder machine with a single-use `tag:builder` key

@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / 'templates'
 STATIC = HERE / 'rootfs'
+SELF_UNINSTALL = 'usr/local/share/thinclient/linux/uninstall-thinclient.sh'   # P265: thinclient-install's SELF_BUNDLE
 # The runtime settings rules live inside the image (P194: a signed settings file); the build uses the same module.
 sys.path.insert(0, str(STATIC / 'usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True   # never a cache file inside the image's own folder
@@ -206,7 +207,12 @@ STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_p
     # PCs have virtio. A module the kernel does not have is skipped by update-initramfs.
     'ata_piix', 'ata_generic', 'pata_acpi', 'pata_amd', 'pata_atiixp', 'pata_jmicron', 'pata_via', 'sata_nv',
     'sata_sil', 'sata_sis', 'sata_via', 'sata_promise', 'mmc_block', 'sdhci_pci', 'sdhci_acpi', 'virtio_blk',
-    'virtio_scsi']
+    'virtio_scsi'] + [
+    # P270 (owner, 15 December 2026: "add vmd driver to next update"): disks behind Intel VMD (shown in Windows as
+    # "Intel(R) ... RST Premium Controller") are seen only once the vmd driver is loaded; without it the installers
+    # listed no disk. Also loaded in the running system (rootfs/etc/modules-load.d/thinclient-disks.conf). Older RST
+    # "remapping" (2017-2020 PCs) has no Linux driver: those PCs still need the BIOS set to AHCI.
+    'vmd']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
@@ -239,7 +245,8 @@ RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 
 KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/hid', 'kernel/drivers/usb',
                     'kernel/drivers/bluetooth', 'kernel/net/bluetooth', 'kernel/drivers/media/cec',
                     'kernel/drivers/media/rc', 'kernel/drivers/media/mc', 'kernel/drivers/video',
-                    'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
+                    'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c',
+                    'kernel/drivers/pci/controller')   # P270: vmd (disks behind Intel VMD)
 
 
 UNIVERSAL_NAME = 'Universal Client'   # P235: the product's name (brand_name) for the Universal profile
@@ -769,6 +776,11 @@ def render(s, out, version, logo=None):
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
+    # P265: an office desktop removes the thin client from its own start menu ("Remove the thin client from this PC")
+    # with the same uninstaller a stick's bundle carries.
+    own = out / 'rootfs' / SELF_UNINSTALL
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_bytes((HERE / 'linux' / 'uninstall-thinclient.sh').read_bytes().replace(b'\r\n', b'\n'))
     if logo:   # the deployment's own logo, shown until (or without) a signed one
         blob, name = logo
         pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')

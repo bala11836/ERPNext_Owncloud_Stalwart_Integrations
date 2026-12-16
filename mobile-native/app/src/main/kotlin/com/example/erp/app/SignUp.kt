@@ -632,6 +632,11 @@ class SignupDesk internal constructor(
         return true
     }
 
+    /** b121: Back from the invitation page in place of Welcome: the waiting link goes, unused. */
+    fun dropOffered() {
+        offered = null
+    }
+
     /** "Make my key" again (after a cancelled fingerprint or a lost answer), on the same session. */
     fun makeAgain(keys: KeyAsk) {
         val now = step

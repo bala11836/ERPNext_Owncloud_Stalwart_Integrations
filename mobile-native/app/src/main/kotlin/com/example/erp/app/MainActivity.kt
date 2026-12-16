@@ -775,7 +775,9 @@ class MainActivity : FragmentActivity() {
                 }
                 // b121, test builds only (TestParts.invitations): an invitation link while signed out opens its "Make my
                 // key" page in place of the Welcome screens (never in place of Unlock, a lost key or "update the app").
-                val inviteFront = TestParts.invitations && signedOutFront is Welcome.NeedsSignIn && desk.ready && desk.offered != null && !desk.enrolling
+                val inviteFront = com.example.erp.core.inviteInstead(signedOutFront, TestParts.invitations, desk.ready, desk.offered != null, desk.enrolling, desk.hasKey)
+                // Back leaves the invitation page for the Welcome screens: the link is dropped (never used).
+                androidx.activity.compose.BackHandler(enabled = inviteFront) { desk.dropOffered() }
                 if (!Session.isOpen) {
                     if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                         if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)

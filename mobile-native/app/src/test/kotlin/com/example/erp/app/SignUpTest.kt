@@ -714,6 +714,9 @@ class SignUpTest {
         assertEquals(token, desk.offered?.token)
         assertFalse(desk.enrolling)
         assertTrue("nothing is used before the tap", server.requests.isEmpty() && sso.requests.isEmpty())
+        desk.dropOffered() // Back on the page: the link goes, unused
+        assertNull(desk.offered)
+        assertTrue(server.requests.isEmpty() && sso.requests.isEmpty())
         approve()
         val requests = sso.requests.size
         desk.trouble = null

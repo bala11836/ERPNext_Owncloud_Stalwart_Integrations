@@ -324,12 +324,18 @@ class Report(unittest.TestCase):
                                                                          os.path.join(d, 'status.json')), \
                 mock.patch.object(script, 'run') as run, mock.patch('builtins.print'):
             Path(d, 'builds.json').write_text('{"enabled": false}', encoding='utf-8')
+            run.return_value.stdout = 'enabled-runtime\n'   # the socket was turned on earlier in this start
             self.assertEqual(script.main(['x', 'check']), 0)
             status = json.loads(Path(d, 'status.json').read_text(encoding='utf-8'))
             self.assertEqual(status['state'], tcbuildvm.OFF)
             calls = [c.args[0] for c in run.call_args_list]
             self.assertIn(['systemctl', 'disable', '--runtime', tcbuildvm.SOCKET_UNIT], calls)
             self.assertFalse([c for c in calls if c[:2] == ['nft', '-f']])
+            run.reset_mock()
+            run.return_value.stdout = 'disabled\ninactive\ninactive\n'   # nothing was on: no reload, no stop
+            self.assertEqual(script.main(['x', 'check']), 0)
+            calls = [c.args[0] for c in run.call_args_list]
+            self.assertFalse([c for c in calls if c[1:2] in (['disable'], ['stop'])])
             run.reset_mock()
             self.assertEqual(script.main(['x', 'run']), 0)     # off: QEMU is never started
             self.assertFalse([c.args[0] for c in run.call_args_list if c.args[0][:2] == ['systemctl', 'set-property']])

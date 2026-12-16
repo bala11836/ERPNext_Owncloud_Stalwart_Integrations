@@ -109,8 +109,12 @@ def cmd_check():
         log(f'waiting for the admin: port {tcbuildvm.PORT} on {tcbuildvm.INTERFACE} only; the VM starts on a '
             f"connection and stops after {cfg['idle_stop_minutes']} min idle")
         return 0
-    run(['systemctl', 'disable', '--runtime', tcbuildvm.SOCKET_UNIT])
-    run(['systemctl', 'stop', '--no-block', tcbuildvm.SOCKET_UNIT, tcbuildvm.UNIT])
+    # Only what an earlier check of this start turned on: a "disable" of a unit that is not enabled still reloads
+    # systemd at every start (seen in the virtual PC, 16 December 2026).
+    if run(['systemctl', 'is-enabled', tcbuildvm.SOCKET_UNIT]).stdout.strip() == 'enabled-runtime':
+        run(['systemctl', 'disable', '--runtime', tcbuildvm.SOCKET_UNIT])
+    if run(['systemctl', 'is-active', tcbuildvm.SOCKET_UNIT, tcbuildvm.UNIT]).stdout.split().count('active'):
+        run(['systemctl', 'stop', '--no-block', tcbuildvm.SOCKET_UNIT, tcbuildvm.UNIT])
     run(['nft', 'delete', 'table', 'inet', tcbuildvm.TABLE + '_in'])
     write_status(state, reason)
     log(('not started: ' if state == tcbuildvm.REFUSED else '') + reason)

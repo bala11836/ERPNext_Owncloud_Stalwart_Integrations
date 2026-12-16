@@ -411,11 +411,11 @@ def is_zero(value):
 
 
 # P238: a cancelled document is amended from the phone only for these types by default; an admin changes the list in
-# Notification Service Settings (`approval_amend_doctypes`: one type per line; `none` for no type). Payments are left
-# out until the owner decides.
+# Notification Service Settings (`approval_amend_doctypes`: one type per line; `none` for no type). Owner, 16 December
+# 2026: this list as proposed, without Payment Entry; payments are amended on the Desk only for now.
 AMEND_DOCTYPES = ('Purchase Order', 'Purchase Invoice', 'Purchase Receipt', 'Material Request', 'Stock Entry',
                   'Expense Claim', 'Employee Advance', 'Leave Application')
-# OWNER-AGENT: payments are never amended from the phone until the owner decides; a list naming one is refused on save.
+# Payments are never amended from the phone for now (owner, 14 and 16 December 2026); a list naming one is refused on save.
 # Every paying type of the presence gates (Payroll Entry and Salary Slip included), and the others.
 AMEND_NOT_YET = tuple(dict.fromkeys(PAY_DOCTYPES + ('Journal Entry', 'Payment Request', 'Payment Order')))
 AMEND_REASON = (5, 500)   # an amendment's reason: at least this many characters, at most this many kept
@@ -435,7 +435,7 @@ def amend_doctypes(text=None):
         return ()
     payments = [line for line in lines if line.lower() in {name.lower() for name in AMEND_NOT_YET}]
     if payments:
-        raise RuleError(f'{payments[0]} is not amended from the phone until the owner decides.')
+        raise RuleError(f'{payments[0]} is amended on the Desk only, not from the phone.')
     return tuple(dict.fromkeys(lines))
 
 

@@ -1801,6 +1801,25 @@ class TheWholeDocument(unittest.TestCase):
         self.assertEqual((page['amount'], [f['value'] for f in page['fields'] if f['field'] == 'grand_total']),
                          ('0.00', ['0.00']), 'a real 0 is shown as 0')
 
+    def test_a_manufacture_or_repack_page_never_shows_erpnexts_empty_total_as_its_amount(self):
+        # The owner's agent, 16 December 2026: ERPNext's own "Total Amount 0.00" header is not the amount here.
+        class StockEntry(WholeDocument):
+            meta = Doc.meta
+        MODULES['Stock Entry'], WORKFLOWS['Stock Entry'] = 'Buying', WORKFLOWS['Payment Entry']
+        try:
+            for purpose, amount, total in (('Manufacture', '84000.50', []), ('Repack', '84000.50', []),
+                                           ('Material Transfer', '0.00', ['0.00'])):
+                self.site.docs[('Stock Entry', 'STE-1')] = StockEntry(
+                    doctype='Stock Entry', name='STE-1', owner='acc@x', modified=T0, docstatus=0,
+                    workflow_state='Pending', purpose=purpose, total_amount=0, total_incoming_value='84000.5',
+                    company='C1')
+                self.site.readable.add(('pm@x', 'STE-1'))
+                page = api.approval_document('Stock Entry', 'STE-1')
+                self.assertEqual((page['amount'], [f['value'] for f in page['fields'] if f['field'] == 'total_amount']),
+                                 (amount, total), purpose)
+        finally:
+            del MODULES['Stock Entry'], WORKFLOWS['Stock Entry']
+
     def test_a_table_the_person_may_not_read_never_gives_a_zero_on_the_page(self):
         columns = ITEM_FIELDS + [Row(fieldname='amount', label='Amount', fieldtype='Currency', options='currency')]
         fake.get_meta = lambda doctype: types.SimpleNamespace(fields=columns)
@@ -2026,7 +2045,7 @@ class Amending(unittest.TestCase):
 
     def test_the_admin_chooses_the_types(self):
         self.assertIn('Purchase Order', rules.amend_doctypes(''))
-        self.assertNotIn('Payment Entry', rules.amend_doctypes(None), 'payments wait for the owner')
+        self.assertNotIn('Payment Entry', rules.amend_doctypes(None), 'payments are amended on the Desk only (owner, 16 December 2026)')
         self.assertEqual(rules.amend_doctypes('none'), ())
         self.assertEqual(rules.amend_doctypes('Purchase Order\nPurchase Order\n'), ('Purchase Order',))
         for payment in rules.AMEND_NOT_YET:

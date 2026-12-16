@@ -632,6 +632,11 @@ def document(doctype, name):
     if money and amount is None:
         # As `approval`: no amount, so no header total reading 0 either (the page never shows "0.00" for it).
         fields = [item for item in fields if not (item['type'] == 'Currency' and rules.is_zero(item['value']))]
+    built_in = rules.amount_field(doc.doctype)[0]
+    if rules.purpose_field(doc.doctype, built_in, doc.get('purpose')) != built_in:
+        # ERPNext's own total left empty for this purpose (Manufacture, Repack: `rules.PURPOSE_AMOUNTS`): its "0.00"
+        # is never shown as if it were the amount (owner's agent, 16 December 2026).
+        fields = [item for item in fields if not (item['field'] == built_in and rules.is_zero(item['value']))]
     files = frappe.get_all('File', filters={'attached_to_doctype': doctype, 'attached_to_name': name, 'is_folder': 0},
                            fields=['name', 'file_name', 'file_url', 'file_size', 'is_private'], order_by='creation asc')
     return {'doctype': doctype, 'name': doc.name, 'title': _title(doc), 'state': _state(doc),

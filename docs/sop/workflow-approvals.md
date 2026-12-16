@@ -91,7 +91,7 @@ would let them approve their own.
     **Sends for approval** on every sending step: otherwise the makers' own role counts as an approving one and every
     colleague is refused (`amend_approver`). Keep a **Rejected** state a draft state (document status 0), never a
     submitted one: a move into a submitted state counts as an approval, so the phone refuses it without the amount. Payments
-    (Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry, Payment Request) cannot be listed until the owner decides.
+    (Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry, Payment Request) cannot be listed: payments are amended on the Desk only for now (owner, 16 December 2026).
 
 ## What is recorded, and where
 

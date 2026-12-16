@@ -1161,7 +1161,7 @@ the document type's own permissions (Frappe's **Amend** and **Create**), and the
 person who amended it (its owner; `amended_from` kept), and neither they nor the first document's people may approve it (nobody decides their own
 document). Only the document types in Notification Service Settings, `approval_amend_doctypes` (default: Purchase
 Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
-Application; Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry and Payment Request are refused on save until the owner decides; names are compared without regard to capitals). The reason is written in the Activity Log and as a comment on the new draft.
+Application; Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry and Payment Request are refused on save (payments are amended on the Desk only for now: owner, 16 December 2026); names are compared without regard to capitals). The reason is written in the Activity Log and as a comment on the new draft.
 
 Answers `code: done`, `doctype`, `name` (the new draft), `amended_from`, `state` (the workflow's first state) and
 `version` (the draft's). A repeat with the same `request_id` answers the first answer with `repeated: true`.

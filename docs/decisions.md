@@ -6,14 +6,14 @@ discussion that led to a decision is not repeated here.
 
 ### Approvals: every amount, the whole document, and amend from the phone (P238, #225, 13 December 2026)
 
-Numbered P238 by the agent as a proposal (P237 is the leave batch); the owner confirms or renumbers it. **Status:
-proposed; waiting for the owner's acceptance.** The rulings quoted below from the owner and the owner's agent are
-theirs; everything else here is the agent's proposal.
+P238 (the number kept by the owner). **Status: decided (owner, 16 December 2026: "go, as per your recommendation";
+this pull request's work accepted by name).** The rulings quoted below from the owner and the owner's agent are
+theirs; the rest was the agent's proposal, accepted with it.
 
 - **Why (the app's need 7 on #225, 13 December 2026):** the phone app refused petty cash, store and other money
   documents because `approval` sent an amount only for four document types; an approver could not read the lines of
   what they approve; and a mistaken decision could only be put right on a computer.
-- **Decision (proposed; waiting for the owner's acceptance):**
+- **Decision (owner, 16 December 2026):**
   - **Every money document type sends `amount` and `currency`** from the document as it is now, as exact decimal
     text with the field's own decimals. Default list in one place (`rules.AMOUNTS`): Payment Entry, Payment Request,
     Journal Entry, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice,
@@ -53,16 +53,19 @@ theirs; everything else here is the agent's proposal.
     `already_amended`; the draft is named only to someone who may read it). Only the types in `approval_amend_doctypes` (default: Purchase
     Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
     Application; `none` turns it off). **Payments (every paying type of the presence gates, `presence.PAY_DOCTYPES`: Payment Entry, Payment Order, Payroll Entry, Salary Slip; and Journal Entry, Payment Request; any capitals) are refused in that
-    list on save, and a stored list naming one turns amending off,** until the owner decides (OWNER-AGENT,
-    `rules.AMEND_NOT_YET`; owner, 14 December 2026: payments stay refused, Payroll Entry and Salary Slip included).
+    list on save, and a stored list naming one turns amending off;** payments are amended on the Desk only, for now
+    (`rules.AMEND_NOT_YET`; owner, 14 December 2026: payments stay refused, Payroll Entry and Salary Slip included;
+    owner, 16 December 2026: no payment amended from the phone for now, Payment Entry left out of the default list).
   - **Who may amend (owner, 14 December 2026: "the person or his colleague in his dept and in his project can also
     do it", then "yes, go to all, as recommended"):** the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names (any Link to Project, in its header or its lines; listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it or an earlier version it was amended from (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request"). The draft names the amender as its maker (its
     owner) and keeps `amended_from`, so neither they nor the first maker approves it. Refused `amend_approver` (an
     approver) or `amend_not_maker_colleague` (anyone else) (`rules.amend_refusal`, `approvals._who_amends`).
-  - **For the owner to decide (OWNER-AGENT):** the default amount fields (`rules.AMOUNTS`; Stock Entry `total_amount`, and
-    `total_incoming_value` for Manufacture and Repack; Journal Entry `total_debit`); whether payments may be
-    amended from the phone; the default amend list; whether the whole-document view should leave out "print hide"
-    fields as it does now.
+  - **Decided by the owner (16 December 2026):** (1) the default amount fields as proposed (`rules.AMOUNTS`; Stock
+    Entry `total_amount`, and `total_incoming_value` for Manufacture and Repack, where the whole-document view leaves
+    out ERPNext's own `total_amount` when it reads 0, so its "0.00" is never taken for the amount; Journal Entry
+    `total_debit`); (2) payments are not amended from the phone for now, only on the Desk; (3) the default amend list
+    as proposed, without Payment Entry, and it stays an admin setting; (4) "print hide" fields stay out of the
+    whole-document view, so the phone shows what the printed document shows.
 - **Replaces:** an amount only for Payment Entry, Purchase Order, Purchase Invoice and Expense Claim (P118, 28 November
   2026).
 - **Alternatives set aside:** the standard document API for the page (floats for money, two calls); undoing a

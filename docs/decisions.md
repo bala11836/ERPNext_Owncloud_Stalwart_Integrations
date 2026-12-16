@@ -10401,6 +10401,31 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
   value"). AI-assisted by Claude Code.
 
+### Spreadsheets: the filter window with the keyboard, and frozen panes that hide row 1 (P272, 16 December 2026)
+
+- **Why:** the owner (15 December 2026): "lets make filter keyboard friendly" (Tab into the values, Tab to the
+  menu, arrows, C clears like Excel, Enter closes, Tab cycles back); and with the first two rows frozen, row 1 was
+  hidden and did not obey "Unhide". On 10.0.0 build 169, Tab cannot reach the filter window's menu and there is no
+  key that clears a column's filter; a file saved with its view scrolled to row 2 and panes frozen opens with the
+  frozen area starting at row 2, so row 1 cannot be reached. The owner rejected the manual workaround (unfreeze, go
+  to the top, freeze again): "you can do better than this".
+- **Decision (owner, 16 December 2026: "2 B and C"; frozen panes added the same day):** both in our "Visible cells"
+  plugin (version 1.1.0), as option B; option C is a feature request and a pull request to ONLYOFFICE, after which
+  our filter keys are dropped. The keys are in the guide's table, to be agreed by the owner before merging (what a
+  person sees and does is agreed before it ships). Frozen panes: when a sheet opens or is chosen with panes frozen
+  and its view starting below row 1 (or right of column A), and the rows (columns) before it are not hidden, the
+  same number of rows and columns is frozen again from the top; the selection stays. A view change only, saved with
+  the file like a freeze made by hand.
+- **Also (owner, 16 December 2026):** an empty pasted value clears only the cell's contents (`ClearContents()`), as
+  ONLYOFFICE's review of the marketplace copy pointed out; plugin 1.0.1, its own pull request.
+- **Alternatives set aside:** patching ONLYOFFICE's own `AutoFilterDialog.js` in our image (a patch to carry at every
+  upgrade, and a new image; the plugin needs neither); a key in the search box for Clear (C is typed there);
+  re-freezing every frozen sheet at every opening (would move every sheet's view to the top).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/filterkeys.js` (new), `scripts/frozenview.js`
+  (new), `scripts/code.js`, `index.html`, `config.json`, `CHANGELOG.md`, `README.md`; tests
+  `tests/onlyoffice_visiblecells.test.js`, `tests/test_onlyoffice_visiblecells.py`; guide
+  `docs/guides/visible-cells.md`; register entry OFFICE-9. AI-assisted by Claude Code.
+
 ### Desk: the Web button is there at sign-in, not only after a click (P263, 15 December 2026)
 
 - **Why:** on thin clients the Web (globe) button was missing after sign-in and appeared only after clicking some

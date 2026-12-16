@@ -2445,8 +2445,25 @@ on the pinned image 26 November 2026).
   - **not documented, keyboard only:** installed on the document server, the plugin shares the editor's origin and
     listens for Alt+;, Ctrl+V and Ctrl+D in the editor's window, and for `asc_onEditCell` so it stays out of the way
     while a cell is typed in. **Silent** if it goes: the shortcut stops, the cell-menu items still work.
+  - **not documented, P272 (16 December 2026), filter window keys:** the plugin finds the open filter window through
+    the editor's controller (`SSE.getController('DocumentHolder').dlgFilter`) and drives its own parts: the search
+    box, the value list (`cellsList`), the menu (`filtersMenu`, its `li > a` items and sub-menus), `miClear` and the
+    OK button. Two editor behaviours it works around: focus moved from the search box straight to a menu link is
+    taken back by the sheet, so the box loses focus first; and the value list's own `focus()` marks nothing, so the
+    first value is marked. **Silent** if it goes: the keys keep ONLYOFFICE's own behaviour;
+  - **not documented, P272, frozen panes:** where the view starts and where the frozen area ends are read from
+    `asc_getSheetViewSettings()` by shape (the range with `r1`/`r2`, the column being the key before `r1`; the pane
+    with `state: "frozen"` and its first unfrozen cell); the fix uses the documented `ApiFreezePanes` (`Unfreeze`,
+    `FreezeRows`, `FreezeColumns`, `FreezeAt`) and `Select`. Listens for `asc_onActiveSheetChanged`. **Silent** if it
+    goes: the sheet opens as before (row 1 out of reach);
+  - **plugin updates and the editor's caches (found 16 December 2026):** the editor serves `sdkjs-plugins/` under
+    its versioned path with `Cache-Control: immutable` (one year) and its service worker caches the same files. A
+    browser that already opened a spreadsheet keeps the plugin files it had until the editor's version changes or
+    the browser's site data are cleared; an in-place update of this folder does not reach it.
 - **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
-  Delete, undo, copy to another sheet). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
+  Delete, undo, copy to another sheet; P272: the filter window's keys and a file frozen with its view at row 2).
+  Retire the filter keys once ONLYOFFICE's filter window has them itself (the upstream request and pull request
+  are in the upstream posts list). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
   skips hidden rows of its own.
 - **Tests:** `tests/test_onlyoffice_visiblecells.py` (its logic in `tests/onlyoffice_visiblecells.test.js`, wiring,
   config and icons); the editor behaviour is checked on the test site.

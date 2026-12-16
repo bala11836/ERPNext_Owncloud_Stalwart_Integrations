@@ -98,3 +98,90 @@ test('fill down copies the first visible row with formulas moved', () => {
         { r: 7, c: 8, value: '=C7*2' }, { r: 7, c: 9, value: 'Paid' }
     ]);
 });
+
+// ---- P272: keyboard use of the filter window (scripts/filterkeys.js) ----
+const keys = require('../integrations/onlyoffice/plugins/visiblecells/scripts/filterkeys.js');
+
+test('filter window: keys are named, modified keys are left alone', () => {
+    assert.equal(keys.keyName({ key: 'Tab' }), 'Tab');
+    assert.equal(keys.keyName({ key: 'Tab', shiftKey: true }), 'ShiftTab');
+    assert.equal(keys.keyName({ key: 'ArrowDown' }), 'Down');
+    assert.equal(keys.keyName({ key: 'Enter' }), 'Enter');
+    assert.equal(keys.keyName({ key: 'Escape' }), 'Escape');
+    assert.equal(keys.keyName({ key: 'c' }), 'C');
+    assert.equal(keys.keyName({ key: 'C' }), 'C');
+    assert.equal(keys.keyName({ key: 'C', shiftKey: true }), null);
+    assert.equal(keys.keyName({ key: 'c', ctrlKey: true }), null);   // Ctrl+C stays copy
+    assert.equal(keys.keyName({ key: 'Tab', altKey: true }), null);
+    assert.equal(keys.keyName({ key: ' ' }), null);                  // Space stays ONLYOFFICE's tick
+    assert.equal(keys.keyName({ key: 'x' }), null);
+});
+
+test('filter window: the agreed key table', () => {
+    const table = [
+        // part, key, action (null: ONLYOFFICE's own behaviour)
+        ['search', 'Tab', 'focusList'], ['search', 'ShiftTab', 'focusMenu'], ['search', 'Down', 'focusList'],
+        ['search', 'Enter', 'apply'], ['search', 'C', null], ['search', 'Escape', null],
+        ['list', 'Tab', 'focusMenu'], ['list', 'ShiftTab', 'focusSearch'], ['list', 'Up', null], ['list', 'Down', null],
+        ['list', 'Enter', 'apply'], ['list', 'C', 'clear'], ['list', 'Escape', null],
+        ['menu', 'Tab', 'focusSearch'], ['menu', 'ShiftTab', 'focusList'], ['menu', 'Up', 'menuPrevious'],
+        ['menu', 'Down', 'menuNext'], ['menu', 'Enter', 'menuPick'], ['menu', 'Right', 'menuOpen'],
+        ['menu', 'C', 'clear'], ['menu', 'Escape', null],
+        ['submenu', 'Up', 'menuPrevious'], ['submenu', 'Down', 'menuNext'], ['submenu', 'Enter', 'menuPick'],
+        ['submenu', 'Left', 'menuBack'], ['submenu', 'Escape', 'menuBack'], ['submenu', 'Tab', 'focusSearch'],
+        ['submenu', 'C', 'clear'],
+        ['other', 'Tab', 'focusSearch'], ['other', 'ShiftTab', 'focusMenu'], ['other', 'Enter', null],
+        [null, 'Tab', null]
+    ];
+    for (const [zone, key, expected] of table) {
+        assert.equal(keys.action(zone, key), expected, zone + ' ' + key);
+    }
+});
+
+test('filter window: menu steps wrap round', () => {
+    assert.equal(keys.step(-1, 5, true), 0);
+    assert.equal(keys.step(-1, 5, false), 4);
+    assert.equal(keys.step(4, 5, true), 0);
+    assert.equal(keys.step(0, 5, false), 4);
+    assert.equal(keys.step(2, 5, true), 3);
+    assert.equal(keys.step(0, 0, true), -1);
+});
+
+// ---- P272: frozen panes with rows out of reach (scripts/frozenview.js) ----
+const frozen = require('../integrations/onlyoffice/plugins/visiblecells/scripts/frozenview.js');
+
+test('frozen view: freeze again from the top only when rows or columns are out of reach', () => {
+    const no = () => false;
+    const yes = () => true;
+    assert.deepEqual(frozen.parseCell('A4'), { row: 4, col: 1 });
+    assert.deepEqual(frozen.parseCell('$C$10'), { row: 10, col: 3 });
+    assert.equal(frozen.parseCell('nonsense'), null);
+    // the reported case: two rows frozen, the view starts at row 2, row 1 out of reach
+    assert.deepEqual(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'A4' }, no, no), { rows: 2, cols: 0 });
+    // rows and columns
+    assert.deepEqual(frozen.plan({ frozen: true, top: { row: 3, col: 2 }, paneTopLeft: 'D5' }, no, no), { rows: 2, cols: 2 });
+    // a normal freeze from the top: nothing to do
+    assert.equal(frozen.plan({ frozen: true, top: { row: 1, col: 1 }, paneTopLeft: 'A3' }, no, no), null);
+    // row 1 hidden on purpose: left alone
+    assert.equal(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'A4' }, yes, no), null);
+    // nothing frozen, or the view cannot be read
+    assert.equal(frozen.plan({ frozen: false }, no, no), null);
+    assert.equal(frozen.plan(null, no, no), null);
+    assert.equal(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: null }, no, no), null);
+    // only columns frozen while the view starts at row 2: rows are not cut, nothing frozen to redo there
+    assert.equal(frozen.plan({ frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'C2' }, no, no), null);
+});
+
+test('frozen view: the view is read by shape from the editor settings', () => {
+    // as the built editor gives it (10.0.0 build 169): minified names, r1 and r2 kept, c1 the key before r1
+    const settings = {
+        pane: { state: 'frozen', S1: 'A4', Oqc: 0, Qqc: 2 },
+        top: { ka: 0, r1: 1, sa: 0, r2: 1, xX: 3, yX: 3 },
+        asc_getIsFreezePane: () => true
+    };
+    const editor = { Asc: { editor: { asc_getSheetViewSettings: () => settings } } };
+    assert.deepEqual(frozen.readView(editor), { frozen: true, top: { row: 2, col: 1 }, paneTopLeft: 'A4' });
+    settings.asc_getIsFreezePane = () => false;
+    assert.deepEqual(frozen.readView(editor), { frozen: false });
+    assert.equal(frozen.readView({}), null);
+});

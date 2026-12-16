@@ -51,6 +51,50 @@ press Ctrl+V or paste in it, then **Paste**) and **Fill down into visible rows**
   carries); use Ctrl+D to copy a formula down.
 - While a cell is being typed in, Alt+; and Ctrl+D do what the editor normally does.
 
+**The filter window with the keyboard only** (P272, 16 December 2026; to be agreed by the owner before merging)
+
+Open a column's filter with **Alt+↓** on its heading cell (ONLYOFFICE's own key). The window has three parts: the
+search box, the list of values, and the menu (sort, text or number filters, Clear, Reapply).
+
+| Where the cursor is | Key | What happens |
+|---|---|---|
+| Window opens | | The cursor is in the search box (ONLYOFFICE's own). |
+| Search box | typing (also C) | Narrows the list of values (ONLYOFFICE's own). |
+| Search box | Tab or ↓ | To the list of values; the first value ("Select all") is marked. |
+| Search box | Shift+Tab | To the menu. |
+| List of values | ↑ ↓ | Move through the values (ONLYOFFICE's own). |
+| List of values | Space | Tick or untick the marked value (ONLYOFFICE's own). |
+| List of values | Tab | To the menu; its first item is marked. |
+| List of values | Shift+Tab | Back to the search box. |
+| Menu | ↑ ↓ | Move through the items (hidden and greyed-out items are skipped; wraps round). |
+| Menu | Enter | Does the marked item, as a click would: sort, Clear, Reapply; on an item with an arrow (text or number filter, colours) it opens its list. |
+| Menu | → | Opens the marked item's list. |
+| Item's list | ↑ ↓, Enter | Move, and pick (for example "Equals..." opens ONLYOFFICE's custom filter window). |
+| Item's list | ← or Esc | Back to the menu item. |
+| Menu | Tab | Back to the search box (the cycle: search → values → menu → search). |
+| Menu | Shift+Tab | To the list of values. |
+| List of values or menu | C | Clears this column's filter and closes the window (as Excel's "Clear filter"); nothing happens when the column has no filter. |
+| Search box or list of values | Enter | Applies the ticked values and closes the window (ONLYOFFICE's OK button; it refuses an empty choice, as with the mouse). |
+| Anywhere in the window | Esc | Closes the window without applying (ONLYOFFICE's own). |
+
+Ctrl+C, Shift+C and keys with Alt keep their normal meaning. Colour lists (sort or filter by colour) are still
+picked with the mouse.
+
+**Frozen panes that hide the rows above them** (P272, 16 December 2026; to be agreed by the owner before merging)
+
+A file saved while its view was scrolled (for example in Excel, with row 2 at the top and two rows frozen) opens with
+its frozen area starting at that row: row 1 is above it, cannot be scrolled to, and "Unhide" does nothing because the
+row is not hidden. The plugin puts that right by itself:
+
+| Situation | What happens | What the person sees |
+|---|---|---|
+| A spreadsheet opens, or another sheet is chosen, and its panes are frozen while its view starts below row 1 (or right of column A), with the rows (columns) before it not hidden | The same number of rows and columns is frozen again from the top of the sheet; the selection stays where it was | Row 1 (column A) is visible again above the frozen line; the frozen line is where it was in the file's frozen rows |
+| The rows above are hidden on purpose | Nothing | The sheet as saved |
+| Panes frozen from the top, or nothing frozen | Nothing | The sheet as saved |
+
+It is a change of view only (no cell changes). Like a freeze done by hand, it is saved with the file, so the next
+opening is already right, and Ctrl+Z straight after opening would bring the old view back.
+
 ## 4. The logic
 
 - **Alt+; as in Excel** (owner, 14 December 2026: "i need the same key combination like how microsoft works.
@@ -67,7 +111,9 @@ press Ctrl+V or paste in it, then **Paste**) and **Fill down into visible rows**
 ## 5. The code, settings and the check
 
 - **Code:** `integrations/onlyoffice/plugins/visiblecells` (`scripts/core.js`: the logic, no editor needed;
-  `scripts/code.js`: the commands, menu and keyboard; `paste.html` and `scripts/paste.js`: the paste window).
+  `scripts/code.js`: the commands, menu and keyboard; `paste.html` and `scripts/paste.js`: the paste window;
+  `scripts/filterkeys.js`: the filter window's keys; `scripts/frozenview.js`: frozen panes frozen again from the
+  top).
   Register entry OFFICE-9 in `docs/upstream-customizations.md` lists what it relies on.
 - **Settings:** none. Two limits are fixed in the code: at most 5,000 separate areas in one selection, and 200,000
   rows looked at in one go (a filtered list of 5,000 rows takes about a quarter of a second).
@@ -80,4 +126,8 @@ press Ctrl+V or paste in it, then **Paste**) and **Fill down into visible rows**
      the hidden rows stay as they were;
   4. a formula in the first row, select the column, Alt+;, Ctrl+D: every visible row has it, with its own row number;
   5. Alt+; then Delete: hidden cells keep their values;
-  6. Ctrl+Z after 3 and 4: one step each.
+  6. Ctrl+Z after 3 and 4: one step each;
+  7. (P272) on the filter heading, Alt+↓, then walk the key table above: Tab, Tab, Tab comes back to the search box;
+     Space ticks; Enter applies; C clears; in the menu ↑ ↓ and Enter sort, → opens "Text filter", ← comes back;
+  8. (P272) open a sample file frozen with its view at row 2 (`topLeftCell="A2"`, two rows frozen): row 1 shows above
+     the frozen line; the same on a second such sheet when it is chosen; a sheet whose row 1 is hidden stays as saved.

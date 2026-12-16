@@ -213,7 +213,8 @@ Screen readers also hear two labels that are not shown: "Open files" (the ▦ ta
    file. It opens in a page of its own; the first stays open, with its editor alive. The tab row appears under the
    Desk bar: ▦, then the files in the order they were opened, the shown one marked.
 3. A click on a file's tab, or Alt+PageUp / Alt+PageDown (previous / next, round the end), shows that file. The keys
-   work with the focus on the Desk itself, in Drive, and in the editor (sent by the editor add-on, P275).
+   work with the focus on the Desk itself, in Drive, and in the editor (in spreadsheets sent by the editor add-on of
+   P275, in the other editors by the editor's start page).
 4. ▦ shows every open file as a tile with its name; a click on a tile shows that file.
 5. × closes that file. If its changes are still being saved, the row says "Saving… the file closes when it's saved."
    and the file closes as soon as they are saved; the person can go on working meanwhile. The tab to its right (or
@@ -247,7 +248,8 @@ the person sees at the limit.
   opens (through ownCloud Web's router, `beforeEach`; the first page the router shows is never held back; without an
   answer in two seconds the file opens in place), passes on the keys pressed in Drive and the editor's saving state.
 - Editor: `integrations/onlyoffice/editor-wopi.ejs` (`onDocumentStateChange`, always on) tells Drive when changes are
-  saving.
+  saving; `cloudFileTabKeys` sends Alt+PageUp / Alt+PageDown to the Desk from text documents, presentations, PDFs and
+  diagrams (spreadsheets: the "Visible cells" add-on, P275, `scripts/sheetkeys.js`).
 - Messages (all `postMessage`, each side checks the other's origin and that the sender is one of its own frames):
 
 | From → to | Message | Meaning |
@@ -258,7 +260,7 @@ the person sees at the limit.
 | Desk → Drive | `{source:'cloud-desk', type:'file-tabs'}` | the Desk keeps file tabs (sent when Drive says it is ready); until then Drive holds nothing back |
 | Desk → Drive | `{source:'cloud-desk', type:'leave-file'}` / `'save-now'` | go back from a file already open elsewhere / save the text editor before closing |
 | Editor → Drive | `{source:'cloud-editor-ui', type:'saving', value}` | changes are saving (true) or saved (false) |
-| Editor add-on → Desk (P275, to `window.top`) | `{source:'cloud-editor-keys', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor; the Desk takes it only from a window inside the Drive page that is shown |
+| Editor → Desk (to `window.top`; spreadsheets: P275's add-on; other editors: the start page) | `{source:'cloud-editor-keys', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor; the Desk takes it only from a window inside the Drive page that is shown |
 | Drive → Desk | `{source:'cloud-session', type:'file-tab', step}` | the same keys pressed in Drive's own page |
 
 - No settings: nothing here is an operational choice.

@@ -346,6 +346,15 @@ class DeskGlue(unittest.TestCase):
         self.assertIn('"onDocumentStateChange": onDocumentStateChange,', EDITOR)
         self.assertIn('if (!fileInfo.EditNotificationPostMessage) return;', EDITOR)
 
+    def test_the_other_editors_send_the_keys_as_the_spreadsheet_add_on_does(self):
+        # spreadsheets: P275's add-on; text documents, presentations, PDFs, diagrams: the start page
+        body = EDITOR[EDITOR.index('var cloudFileTabKeys = function () {'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
+        self.assertIn('cloudInstallViewFilterGuard();\n            cloudFileTabKeys();', EDITOR)
+        self.assertIn("if (/spreadsheeteditor/.test(w.location.pathname) || w.__cloudFileTabKeys) return;", body)
+        self.assertIn("if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;", body)
+        self.assertIn("w.top.postMessage({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 }, '*');", body)
+        self.assertIn("if (swallow && (e.key === 'Alt' || e.keyCode === 18)) {", body)
+
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_page_script_and_drive_script_parse(self):
         with tempfile.TemporaryDirectory() as folder:

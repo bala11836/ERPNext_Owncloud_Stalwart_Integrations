@@ -2333,6 +2333,12 @@ on the pinned image 26 November 2026).
   (upstream registers it only when the WOPI host asks for edit notifications, and our handler still sends those only
   then); it posts `{source: 'cloud-editor-ui', type: 'saving', value}` to Drive (true while changes are saving,
   false once saved). **Re-apply** with the page; **silent** if the event stops firing (a × then closes at once).
+- **File-tab keys in the other editors** (P277, 16 December 2026): in text documents, presentations, PDFs and diagrams
+  (spreadsheets: the "Visible cells" add-on, P275) the page listens on the editor frame's window, before ONLYOFFICE,
+  for Alt+PageUp / Alt+PageDown, posts `{source: 'cloud-editor-keys', type: 'file-tab', step}` to `window.top` and
+  swallows the Alt release that follows (else ONLYOFFICE's key tips come up). **Re-apply** with the page;
+  **re-check** that the keys still move between file tabs and no key tips appear; **silent** if the frame's name
+  (`frameEditor`) or the editor path (`spreadsheeteditor`) change.
 - **File name at the bottom** (4 December 2026): moves `#box-doc-name` into `#status-filtered-box` (spreadsheets) or
   before the zoom group of `#statusbar` (documents, presentations) and asks the editor to measure again.
 - **Relies on (re-check at every upgrade):** the header's class and ID names, which differ between the

@@ -3444,6 +3444,27 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `tests/test_thinclient_report.py`; on real hardware, the owner's old PC with the TP-Link dongle (the pull request
   says what was tried).
 
+### THINCLIENT-17 The start-up image takes the slot of the disk the loader started from (live-boot, systemd-boot, GRUB)
+
+- **What and why (P274, owner, 16 December 2026: "Into this update"):** sticks and erase-installed disks share partition
+  names, so each start must use only the partitions of the device it started from. It relies on: systemd-boot setting
+  the EFI variable `LoaderDevicePartUUID` (the ID of the EFI partition it started from; the Boot Loader Interface);
+  GRUB's `probe --part-uuid` and `probe --label` (GRUB 2.12) and its first root on a BIOS PC being the disk the BIOS
+  started; the kernel giving a GPT partition's name as `PARTNAME` in its `uevent`; udev making
+  `/dev/disk/by-partuuid/` in the start-up image; and live-boot calling `Cmdline_old` and then `Debug` (`0010-debug`)
+  in `Live` (`9990-main.sh`) before it looks for its medium with `LIVE_MEDIA`. Our `0032-thinclient-own-device` defines
+  `Debug` again (live-boot's body unchanged, after our step), as `0031-thinclient-verify` replaces `Verify_checksums`
+  (THINCLIENT-11). The running system relies on live-boot mounting the slot at `/run/live/medium`.
+- **How:** `integrations/thinclient/rootfs/usr/lib/live/boot/0032-thinclient-own-device`,
+  `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify` (`efivarfs`),
+  `templates/stick-grub.cfg`, `build_stick.sh` (the BIOS loader's first menu), `rootfs/usr/local/lib/thinclient/tcown.py`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes live-boot (that `Live` still calls `Debug`
+  after `Cmdline_old` and before `find_livefs`, and that `0010-debug`'s body is the one we copy), systemd-boot or GRUB:
+  a stick started on an erase-installed virtual PC writes `result=own` with the stick's disk in
+  `/run/thinclient-own-device`, on UEFI and on BIOS. **Silent** if it breaks: the start finds the slot by name as
+  before (`result=by-name`), so it still starts.
+- **Tests:** `tests/test_thinclient_own_device.py`; the virtual PCs in the pull request.
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

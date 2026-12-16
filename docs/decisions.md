@@ -10600,3 +10600,84 @@ check themselves in keep their existing workflows.
   (block "P277"), `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
   (`onDocumentStateChange`); tests `tests/test_desk_file_tabs.py`; register DRIVE-1 and OFFICE-1; guide
   `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
+### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
+
+- **Why:** the owner's screenshot of the editor's Open dialog (Drive's ⋮ → Open) at about two thirds of the screen,
+  closed only by its Cancel bar; and one set of keys for sheets and open files on PCs and thin clients.
+- **Decision (owner, "agreed, go"):**
+  1. The Open dialog covers about 75% of the screen (87% of its width and height); Esc closes it like Cancel; Cancel
+     stays.
+  2. Its left pane shows "Files changed recently": the person's last ten changed files, newest first; hidden when
+     there are none (first version of P268). Drive records no opens, and its search has no "changed by", so the list
+     holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
+     file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
+     pick in the dialog does.
+  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+     lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
+     first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
+     first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
+     Alt+PageDown no longer switch sheets: the editor only posts `{source: 'cloud-editor-keys', type: 'file-tab', step}`
+     to the top page, for P277's file tabs. Ctrl+PageUp / Ctrl+PageDown unchanged. The release of Alt after these keys,
+     Alt+; and Alt+↑ / Alt+↓ is kept from the editor, so its key tips do not take the next letter. Done in our "Visible
+     cells" plugin (1.2.0), not in ONLYOFFICE.
+  4. The extra views in a production workbook ("Temporary View 1–4", "View1–5"): checked on the test site whether
+     views still multiply (two test people, several openings each, together and apart, across an editor restart):
+     they do not; one "Private - <name>" per person and sheet, also in the saved file. The live file's extra views are
+     leftovers from before the fixes of 21 and 28 November; removing them needs the owner's word
+     (`sheetview_sanitize.py`).
+- **Alternatives set aside:** patching ONLYOFFICE's key handling (an upgrade would drop it); a record of opens of our
+  own (not asked; "changed" agreed); changing ownCloud Web's code (our overlay script instead, register DRIVE-1).
+- **Where:** `integrations/drive/workspace.js` (last block), `integrations/onlyoffice/plugins/visiblecells/scripts/
+  sheetkeys.js`; tests `tests/test_drive_open_dialog.py`, `tests/onlyoffice_visiblecells.test.js`; guides
+  `docs/guides/office-editor.md`, `docs/guides/visible-cells.md`; register DRIVE-1, OFFICE-9. AI-assisted by Claude Code.
+
+### Thin client: each start uses only the partitions of the device it started from — P274 (owner, 16 December 2026)
+
+- **Why:** the virtual-PC round of 16 December 2026 (case c3) found a stick started on an erase-installed PC running the
+  stick's kernel with the PC disk's system, and the stick's data and vault: sticks and the disks "Erase this PC and
+  install the thin client only" writes carry the same partition names, and the menus named the system by name
+  (`live-media=/dev/disk/by-label/TC_A`; the start-up image mounted `TC_EFI` by name too). Two sticks in at one start
+  could mix the same way; the published version does too. Owner: "Into this update" (fixed before the release).
+- **Decision:** the loader says which EFI partition it started from (systemd-boot: `LoaderDevicePartUUID`; GRUB:
+  `tc_esp=`, read on its own disk, and the kernel from its own disk's slot; the BIOS loader reads the menu of the disk
+  the BIOS started); the start-up image takes the slot of that disk (`0032-thinclient-own-device`), the image check
+  its `TC_EFI` and other slot there; the running system finds every partition on the disk of the slot it runs from
+  (`tcown.py`), never a namesake. Sticks written from the image share partition IDs, so a stick's first good start
+  gives its disk new GPT IDs once (removable or USB disks only; a PC's own disk keeps its IDs, which its firmware entry
+  uses). The IDs are read at every start, so no menu is rewritten for them; the vault's seal does not use the
+  partition table, so PCs stay enrolled. Without the loader's word (a menu from before) the slot is found by name, as
+  before. No new screen text.
+- **Alternatives set aside:** the partition IDs written into the systemd-boot entries (an entry naming an ID that a
+  power cut left unchanged would not start); a per-device ID file read by the start-up image (it would have to mount
+  every namesake to read it); renaming the partitions per device (every older start-up image and installer finds them
+  by these names).
+- **Where:** `integrations/thinclient/rootfs/usr/lib/live/boot/0032-thinclient-own-device` (new),
+  `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify`,
+  `templates/stick-grub.cfg`, `build_stick.sh`, `rootfs/usr/local/lib/thinclient/tcown.py` (new), `tcsdboot.py`,
+  `thinclient-stick`, `thinclient-tailnet`, `thinclient-wifi`, `thinclient-settings`, `thinclient-reset`,
+  `thinclient-enrol`; tests `tests/test_thinclient_own_device.py`; guide `docs/guides/thin-clients.md` §12; register
+  THINCLIENT-17. AI-assisted by Claude Code.
+
+### Thin client: the two "Remove" lines move from the PC's own menu to the stick's (owner, 16 December 2026)
+
+- **Why:** removing Windows, or the thin client, from the PC's own menu changes the disk the PC is running from; from a
+  stick, which with P274 uses only its own partitions, the PC's disk is changed only by these two removals.
+- **Decision (agreed table, owner: "agreed. add it to this update"):** a PC with Windows (or Linux) and the thin client,
+  started from its own disk: Thin Client · Windows · Make a new stick · Reset this thin client (no "Remove" line). The
+  same PC started from a thin-client stick: the stick's usual menu plus "Remove the thin client from this PC" and
+  "Remove Windows from this PC" (Linux named as found; one line per system found). A PC without another system next to
+  the thin client, or with nothing installed, started from a stick: the stick's usual menu without them. The remove
+  screens keep their agreed texts (P266's two warnings and ERASE twice; the desktop's remove screen of #397 for the
+  thin client, now from the stick acting on the PC's disk); "Reset this thin client" stays on the PC's own menu; the
+  thin-client-only menu is unchanged. Existing installs get the shorter menu when their entries are rewritten at the
+  update's first good start. **Replaces** the P265/P266 decisions above on these lines: the PC's own "Remove" lines,
+  and the stick's "Remove the thin client from this PC" whenever the thin client was installed on the PC. The GRUB
+  stick menu (old BIOS PCs, and the way back on UEFI) has no "Remove" line any more (the thin client is installed next
+  to another system on UEFI PCs only).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries`, `desktop_entries`),
+  `rootfs/usr/local/sbin/thinclient-stick` (`sd_wanted`, `grub_extra`), `thinclient-install` (`do_remove`),
+  `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`; tests `tests/test_thinclient_start_menu.py`,
+  `tests/test_thinclient_install.py`; SOP `docs/sop/thin-client-remove-other-system.md`; guide
+  `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+

@@ -277,6 +277,12 @@ class SignupDesk internal constructor(
     private val timer = Handler(Looper.getMainLooper())
     private var invitation: Invitation? = null
     private var flow: KeyFlow? = null
+
+    /**
+     * b122: a key's fingerprint question is open ([make]). ponytail: cleared by its answer, or a new start, an ended
+     * enrolment or a lost key; a question that never answers holds it until then.
+     */
+    private var making = false
     private var step: KeyFlow.Step? = null
     private var approvedPolls = 0
     private var polling = false
@@ -603,6 +609,7 @@ class SignupDesk internal constructor(
 
     private fun start(given: Invitation, keys: KeyAsk) {
         invitation = given
+        making = false
         // A new start: a key of an earlier attempt that never finished is deleted here (the owner, b1b67a5).
         dropUnsent(keys)
         flow = KeyFlow(http!!, scope!!, bases!!.first, bases.second, account.config.returnAddress)
@@ -731,6 +738,7 @@ class SignupDesk internal constructor(
         step = null
         invitation = null
         enrolling = false
+        making = false
         enrolName = null
         erases = null
         busy = null
@@ -818,10 +826,15 @@ class SignupDesk internal constructor(
     }
 
     private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {
+        // b122: one key at a time. A tap while its fingerprint question is open makes no second key (a second question
+        // would take over the first one's answer).
+        if (making) return KeyFlow.note("make-key: already asking")
+        making = true
         trouble = null
         // FL18: a new registration in the same session (the first key's answer was lost): the unsent key goes first.
         dropUnsent(keys)
         keys.make(next.request, next.userName) { outcome ->
+            making = false
             when (outcome) {
                 is KeyOutcome.Done -> {
                     KeyFlow.note("make-key: done")
@@ -863,6 +876,7 @@ class SignupDesk internal constructor(
 
     private fun endEnrolment(why: String) {
         enrolling = false
+        making = false
         invitation = null
         flow = null
         step = null

@@ -300,10 +300,7 @@ class PhoneLock(context: Context) {
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    finish(
-                        runCatching { onMatch(result.cryptoObject!!) }
-                            .getOrElse { LockResult.Trouble("The phone's secure chip did not answer. Try again.") },
-                    )
+                    finish(answer(crypto, result.cryptoObject, onMatch))
                 }
 
                 override fun onAuthenticationFailed() {
@@ -350,6 +347,23 @@ class PhoneLock(context: Context) {
     }
 
     companion object {
+        /** b122: what a fingerprint answer for an earlier question gives ([answer]). */
+        const val EARLIER = "The fingerprint answered an earlier question, so nothing was used. Try again."
+
+        /**
+         * b122: a match is used only with this question's own Signature or Cipher ([asked]). androidx keeps one callback per
+         * screen: a question opened while an earlier system prompt is still alive (a second tap, touches that missed the
+         * sensor) gets that earlier prompt's result, whose object belongs to another key and other bytes. Such an answer
+         * signs and opens nothing ([EARLIER]); the real phone's refused key ("verifies=false sameKey=true") was this.
+         */
+        internal fun answer(asked: BiometricPrompt.CryptoObject, got: BiometricPrompt.CryptoObject?, onMatch: (BiometricPrompt.CryptoObject) -> LockResult): LockResult {
+            if (got == null || got.signature !== asked.signature || got.cipher !== asked.cipher) {
+                android.util.Log.w("PhoneLock", "a fingerprint answer of an earlier question: ignored")
+                return LockResult.Trouble(EARLIER)
+            }
+            return runCatching { onMatch(got) }.getOrElse { LockResult.Trouble("The phone's secure chip did not answer. Try again.") }
+        }
+
         /** The title of a decision's fingerprint question (the lock's [confirm], and the app key's for a signed decision). */
         const val CONFIRM = "Confirm with your fingerprint"
         /** Whether this phone has its key, read without touching the key itself. For code that runs while the app is closed. */

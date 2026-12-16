@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import android.content.Context
+import androidx.biometric.BiometricPrompt
 import com.example.erp.core.Asserted
 import com.example.erp.core.AttestationCheck
 import com.example.erp.core.CreateRequest
@@ -155,6 +156,83 @@ class AndroidKeyAttestationTest {
         assertFalse(given.token in logs || run.server.issued.any { WebAuthn.b64url(it) in logs })
     }
 
+    /**
+     * The real Samsung's refusal ("verifies=false sameKey=true strictDer=true"): "Make my key" tapped again, touches that
+     * missed the sensor, and the earlier system prompt's answer arriving at the latest question. A tap while a question
+     * is open makes no second key; an answer of an earlier question signs nothing; the next clean try is accepted.
+     */
+    @Test
+    fun aDoubleTapAndAnEarlierPromptsAnswerNeverSignTheNewKey() {
+        val host = Host()
+        val run = Run(hosts[1], host.ask)
+        val given = run.invitation()
+        run.desk.testInvitation(given, run.keys)
+        assertEquals(1, host.prompts.size)
+        run.desk.makeAgain(run.keys)
+        assertEquals("a second tap while the question is open: no second key, no second question", 1, run.chip.keys.size)
+        assertEquals(1, host.prompts.size)
+        host.cancel() // touches on the screen: the app's question ends, the system prompt stays alive
+        assertEquals(SignupDesk.NOT_MADE, run.desk.trouble)
+        assertEquals(0, run.chip.keys.size)
+        host.launch = false // "Not launching prompt. Client activity was null"
+        run.desk.makeAgain(run.keys)
+        assertEquals(1, run.chip.keys.size)
+        host.touch(0) // the earlier prompt answers into the new question
+        assertEquals("nothing sent", emptyList<String?>(), run.server.results)
+        assertEquals(PhoneLock.EARLIER, run.desk.trouble)
+        assertEquals("the new key is deleted unsigned", 0, run.chip.keys.size)
+        host.launch = true
+        run.desk.makeAgain(run.keys)
+        host.touch(host.prompts.size - 1)
+        idleMainLooper()
+        assertEquals(listOf<String?>(null), run.server.results)
+        assertTrue(run.desk.hasKey)
+        val logs = ShadowLog.getLogs().joinToString("\n") { it.msg.orEmpty() + " " + it.throwable?.toString().orEmpty() }
+        assertFalse(given.token in logs || run.server.issued.any { WebAuthn.b64url(it) in logs })
+    }
+
+    @Test
+    fun aMatchIsUsedOnlyWithTheQuestionsOwnObject() {
+        val mine = Signature.getInstance("SHA256withECDSA")
+        val earlier = Signature.getInstance("SHA256withECDSA")
+        var used = 0
+        val use: (BiometricPrompt.CryptoObject) -> LockResult = { used++; LockResult.Confirmed }
+        assertEquals(LockResult.Confirmed, PhoneLock.answer(BiometricPrompt.CryptoObject(mine), BiometricPrompt.CryptoObject(mine), use))
+        assertEquals(PhoneLock.EARLIER, (PhoneLock.answer(BiometricPrompt.CryptoObject(mine), BiometricPrompt.CryptoObject(earlier), use) as LockResult.Trouble).sentence)
+        assertEquals(PhoneLock.EARLIER, (PhoneLock.answer(BiometricPrompt.CryptoObject(mine), null, use) as LockResult.Trouble).sentence)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        assertTrue(PhoneLock.answer(BiometricPrompt.CryptoObject(cipher), BiometricPrompt.CryptoObject(javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")), use) is LockResult.Trouble)
+        assertEquals("only the own object was used", 1, used)
+    }
+
+    /**
+     * androidx's one callback per screen, as the phone showed it: each question replaces the callback; a system prompt
+     * still alive answers into the latest question, through PhoneLock's real [PhoneLock.answer]. [launch] false: the
+     * new question's prompt is never shown.
+     */
+    private class Host {
+        private var current: Triple<Signature, (LockResult) -> Unit, (Signature) -> LockResult>? = null
+        val prompts = mutableListOf<Signature>()
+        var launch = true
+
+        val ask: AskFingerprint = { _, signature, done, onMatch ->
+            current = Triple(signature, done, onMatch)
+            if (launch) prompts += signature
+        }
+
+        fun touch(prompt: Int) {
+            val (asked, done, onMatch) = current!!
+            current = null
+            done(PhoneLock.answer(BiometricPrompt.CryptoObject(asked), BiometricPrompt.CryptoObject(prompts[prompt])) { onMatch(it.signature!!) })
+        }
+
+        fun cancel() {
+            val (_, done, _) = current!!
+            current = null
+            done(LockResult.Cancelled)
+        }
+    }
+
     /** OpenSSL (the server) refuses a non-canonical DER signature that some verifiers take; the check sees it. */
     @Test
     fun theCheckSeesANonCanonicalSignature() {
@@ -184,7 +262,7 @@ class AndroidKeyAttestationTest {
 
     private fun selfCheckLines() = ShadowLog.getLogsForTag("AppKey").map { it.msg }.filter { it.startsWith("key self-check:") }
 
-    private inner class Run(rp: String) {
+    private inner class Run(rp: String, ask: AskFingerprint? = null) {
         val chip = CertChip()
         var asked = 0
         val titles = mutableListOf<String>()
@@ -198,7 +276,7 @@ class AndroidKeyAttestationTest {
         private val appKey = AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope })
         val keys = object : KeyAsk {
             override fun confirm(what: String, done: (Boolean, String?) -> Unit) = done(true, null)
-            override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) = appKey.makeCredential(request, counted, done = done)
+            override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) = appKey.makeCredential(request, ask ?: counted, done = done)
             override fun sign(request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) = appKey.getAssertion(request, touch, route = AppKey.Route.OWN, done = done)
             override fun confirmed(credentialId: ByteArray) = appKey.confirmed(credentialId)
             override fun discard(credentialId: ByteArray) = appKey.discard(credentialId)

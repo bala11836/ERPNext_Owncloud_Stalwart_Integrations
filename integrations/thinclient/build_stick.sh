@@ -148,18 +148,26 @@ size() { sgdisk -i "$1" "$img" | awk '/Partition size/ {print $3}'; }
 put() { dd if="$work/p$1.img" of="$img" bs=512 seek="$(start "$1")" conv=notrunc status=none; }
 
 # 7 (P221): the BIOS loader, made before the boot set so updates carry it (P222's boot.tar, i386-pc/). core.img finds
-# TC_EFI by its label and reads the same grub.cfg as the UEFI way. It is written into the gap (below) and the start
+# TC_EFI on the disk the BIOS started (P274; before, by its label) and reads the same grub.cfg as the UEFI way. It is written into the gap (below) and the start
 # code into the protective MBR by hand (what grub-bios-setup does, which needs a real disk): the MBR's start code gets core.img's first sector (offset 0x5c) and "use the drive the BIOS started"
 # (0x64 = 0xff, and the floppy check at 0x66 turned off); the first sector of core.img (diskboot) gets the list of its
 # other sectors (one run, loaded at segment 0x820).
+# P274: TC_EFI of the disk the BIOS started (GRUB's first root: that disk, partition 1 on every stick and erase-installed
+# disk), never a namesake on another disk; by its name only when that disk has no menu there.
 cat > "$work/early.cfg" <<'EARLY'
-search --no-floppy --label --set=root TC_EFI
+set tcboot=""
+regexp --set=1:tcboot '^([^,]*)' "$root"
+if [ -n "$tcboot" -a -f ($tcboot,gpt1)/EFI/debian/grub.cfg ]; then
+  set root=$tcboot,gpt1
+else
+  search --no-floppy --label --set=root TC_EFI
+fi
 set prefix=($root)/EFI/debian
 configfile $prefix/grub.cfg
 EARLY
 grub-mkimage -O i386-pc -d "$pcgrub" -o "$work/core.img" -c "$work/early.cfg" -p /EFI/debian \
   biosdisk part_gpt part_msdos fat ext2 search search_label search_fs_uuid configfile normal loadenv linux echo \
-  test sleep reboot halt chain drivemap keystatus
+  test sleep reboot halt chain drivemap keystatus regexp probe
 core_start=34
 core_sectors=$(( ($(stat -c %s "$work/core.img") + 511) / 512 ))
 [ "$core_sectors" -le $((2047 - core_start + 1)) ] || die "the BIOS loader ($core_sectors sectors) does not fit the gap"

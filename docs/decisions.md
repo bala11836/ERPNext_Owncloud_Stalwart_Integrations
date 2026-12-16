@@ -10470,6 +10470,31 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_sdboot.py`; guide `docs/guides/thin-clients.md` (systemd-boot, "A boot state with no `sdboot`
   value"). AI-assisted by Claude Code.
 
+### Spreadsheets: the filter window with the keyboard, and frozen panes that hide row 1 (P272, 16 December 2026)
+
+- **Why:** the owner (15 December 2026): "lets make filter keyboard friendly" (Tab into the values, Tab to the
+  menu, arrows, C clears like Excel, Enter closes, Tab cycles back); and with the first two rows frozen, row 1 was
+  hidden and did not obey "Unhide". On 10.0.0 build 169, Tab cannot reach the filter window's menu and there is no
+  key that clears a column's filter; a file saved with its view scrolled to row 2 and panes frozen opens with the
+  frozen area starting at row 2, so row 1 cannot be reached. The owner rejected the manual workaround (unfreeze, go
+  to the top, freeze again): "you can do better than this".
+- **Decision (owner, 16 December 2026: "2 B and C"; frozen panes added the same day):** both in our "Visible cells"
+  plugin (version 1.1.0), as option B; option C is a feature request and a pull request to ONLYOFFICE, after which
+  our filter keys are dropped. The keys are in the guide's table, to be agreed by the owner before merging (what a
+  person sees and does is agreed before it ships). Frozen panes: when a sheet opens or is chosen with panes frozen
+  and its view starting below row 1 (or right of column A), and the rows (columns) before it are not hidden, the
+  same number of rows and columns is frozen again from the top; the selection stays. A view change only, saved with
+  the file like a freeze made by hand.
+- **Also (owner, 16 December 2026):** an empty pasted value clears only the cell's contents (`ClearContents()`), as
+  ONLYOFFICE's review of the marketplace copy pointed out; plugin 1.0.1, its own pull request.
+- **Alternatives set aside:** patching ONLYOFFICE's own `AutoFilterDialog.js` in our image (a patch to carry at every
+  upgrade, and a new image; the plugin needs neither); a key in the search box for Clear (C is typed there);
+  re-freezing every frozen sheet at every opening (would move every sheet's view to the top).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/filterkeys.js` (new), `scripts/frozenview.js`
+  (new), `scripts/code.js`, `index.html`, `config.json`, `CHANGELOG.md`, `README.md`; tests
+  `tests/onlyoffice_visiblecells.test.js`, `tests/test_onlyoffice_visiblecells.py`; guide
+  `docs/guides/visible-cells.md`; register entry OFFICE-9. AI-assisted by Claude Code.
+
 ### Desk: the Web button is there at sign-in, not only after a click (P263, 15 December 2026)
 
 - **Why:** on thin clients the Web (globe) button was missing after sign-in and appeared only after clicking some
@@ -10617,3 +10642,53 @@ check themselves in keep their existing workflows.
   separately).
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Thin client: each start uses only the partitions of the device it started from — P274 (owner, 16 December 2026)
+
+- **Why:** the virtual-PC round of 16 December 2026 (case c3) found a stick started on an erase-installed PC running the
+  stick's kernel with the PC disk's system, and the stick's data and vault: sticks and the disks "Erase this PC and
+  install the thin client only" writes carry the same partition names, and the menus named the system by name
+  (`live-media=/dev/disk/by-label/TC_A`; the start-up image mounted `TC_EFI` by name too). Two sticks in at one start
+  could mix the same way; the published version does too. Owner: "Into this update" (fixed before the release).
+- **Decision:** the loader says which EFI partition it started from (systemd-boot: `LoaderDevicePartUUID`; GRUB:
+  `tc_esp=`, read on its own disk, and the kernel from its own disk's slot; the BIOS loader reads the menu of the disk
+  the BIOS started); the start-up image takes the slot of that disk (`0032-thinclient-own-device`), the image check
+  its `TC_EFI` and other slot there; the running system finds every partition on the disk of the slot it runs from
+  (`tcown.py`), never a namesake. Sticks written from the image share partition IDs, so a stick's first good start
+  gives its disk new GPT IDs once (removable or USB disks only; a PC's own disk keeps its IDs, which its firmware entry
+  uses). The IDs are read at every start, so no menu is rewritten for them; the vault's seal does not use the
+  partition table, so PCs stay enrolled. Without the loader's word (a menu from before) the slot is found by name, as
+  before. No new screen text.
+- **Alternatives set aside:** the partition IDs written into the systemd-boot entries (an entry naming an ID that a
+  power cut left unchanged would not start); a per-device ID file read by the start-up image (it would have to mount
+  every namesake to read it); renaming the partitions per device (every older start-up image and installer finds them
+  by these names).
+- **Where:** `integrations/thinclient/rootfs/usr/lib/live/boot/0032-thinclient-own-device` (new),
+  `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify`,
+  `templates/stick-grub.cfg`, `build_stick.sh`, `rootfs/usr/local/lib/thinclient/tcown.py` (new), `tcsdboot.py`,
+  `thinclient-stick`, `thinclient-tailnet`, `thinclient-wifi`, `thinclient-settings`, `thinclient-reset`,
+  `thinclient-enrol`; tests `tests/test_thinclient_own_device.py`; guide `docs/guides/thin-clients.md` §12; register
+  THINCLIENT-17. AI-assisted by Claude Code.
+
+### Thin client: the two "Remove" lines move from the PC's own menu to the stick's (owner, 16 December 2026)
+
+- **Why:** removing Windows, or the thin client, from the PC's own menu changes the disk the PC is running from; from a
+  stick, which with P274 uses only its own partitions, the PC's disk is changed only by these two removals.
+- **Decision (agreed table, owner: "agreed. add it to this update"):** a PC with Windows (or Linux) and the thin client,
+  started from its own disk: Thin Client · Windows · Make a new stick · Reset this thin client (no "Remove" line). The
+  same PC started from a thin-client stick: the stick's usual menu plus "Remove the thin client from this PC" and
+  "Remove Windows from this PC" (Linux named as found; one line per system found). A PC without another system next to
+  the thin client, or with nothing installed, started from a stick: the stick's usual menu without them. The remove
+  screens keep their agreed texts (P266's two warnings and ERASE twice; the desktop's remove screen of #397 for the
+  thin client, now from the stick acting on the PC's disk); "Reset this thin client" stays on the PC's own menu; the
+  thin-client-only menu is unchanged. Existing installs get the shorter menu when their entries are rewritten at the
+  update's first good start. **Replaces** the P265/P266 decisions above on these lines: the PC's own "Remove" lines,
+  and the stick's "Remove the thin client from this PC" whenever the thin client was installed on the PC. The GRUB
+  stick menu (old BIOS PCs, and the way back on UEFI) has no "Remove" line any more (the thin client is installed next
+  to another system on UEFI PCs only).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries`, `desktop_entries`),
+  `rootfs/usr/local/sbin/thinclient-stick` (`sd_wanted`, `grub_extra`), `thinclient-install` (`do_remove`),
+  `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`; tests `tests/test_thinclient_start_menu.py`,
+  `tests/test_thinclient_install.py`; SOP `docs/sop/thin-client-remove-other-system.md`; guide
+  `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+

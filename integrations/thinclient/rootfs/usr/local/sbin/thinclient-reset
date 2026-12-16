@@ -25,6 +25,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcown  # noqa: E402  P274: the partitions of the device this start came from
+
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 MARK = 'reset-requested'          # thinclient-enrol's RESET_MARK
 WORD = 'RESET'
@@ -56,9 +59,10 @@ def kernel_value(key):
 
 
 def data_partition():
-    """This device's TC_DATA, as thinclient-tailnet's data_device: an office desktop's by its ID, a stick's by label."""
+    """This device's TC_DATA, as thinclient-tailnet's data_device: an office desktop's by its ID, a stick's on the disk
+    this start came from (P274), by label only when that disk is not known."""
     uuid = kernel_value('tc_data')
-    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else '/dev/disk/by-label/TC_DATA'
+    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else tcown.own_partition('TC_DATA')
 
 
 def leave_mark(device):

@@ -472,8 +472,8 @@ class Wiring(unittest.TestCase):
         self.assertIn('live-media=/dev/disk/by-label/TC_$slot tc_mode=erase systemd.unit=thinclient-install.target', body)
         self.assertNotIn('tc_slot', body)
         erase = cfg.index('menuentry "Erase this PC')
-        self.assertEqual(cfg.index('menuentry "Remove the thin client from this PC"'), cfg.index('menuentry', erase + 1),
-                         'P265: after Install, before Remove')
+        self.assertEqual(cfg.index('menuentry "Make a new stick"'), cfg.index('menuentry', erase + 1),
+                         'P265: after Install; the P274 update: no Remove line in GRUB')
         self.assertLess(cfg.index('menuentry "@NAME@"'), erase, 'never the default')
 
     def test_the_install_program_hands_it_over(self):

@@ -15,11 +15,29 @@ the right one:
   tc-z2-trial-<S>+2-0  a slot an update just wrote, on trial
   tc-z1-good-<S>       the good slot
   tc-z0-grub           only while a stick or desktop moves from GRUB to systemd-boot: GRUB, the way back
-  tc-m3-erase                   (a stick, P233) "Erase this PC and install the thin client only", never the default
-  tc-m2-install, tc-m1-remove   (a stick) the install program's two lines, never the default
-  tc-m0-makestick               (a stick and a desktop, P226) "Make a new stick", never the default
-  tc-l0-reset                   (a stick and a desktop, P235 follow-up) "Reset this thin client", the last line, never
-                                the default
+  tc-m4-install                 (a stick) "Install on this PC (keep Windows)"
+  tc-m3-erase                   (a stick, P233) "Erase this PC and install the thin client only"
+  tc-m1-remove                  (a stick) "Remove the thin client from this PC", only when it is installed on the PC
+                                the stick last started on (P265)
+  tc-m0-makestick               (every PC, P226) "Make a new stick"
+  tc-l0-reset                   (every PC, P235 follow-up) "Reset this thin client"
+  tc-k1-removetc                (a desktop next to another system, P265) "Remove the thin client from this PC"
+  tc-k0-os<n>-<id>              (a desktop, P266) "Remove Windows from this PC", one line for each other system found
+None of the m, l and k lines is ever the default.
+
+P265 (owner, 15 December 2026: "ok, agreed. add it to next update"): the menu shows only what applies to how the PC
+started. A stick: Thin Client, Install on this PC (keep Windows), Erase this PC and install the thin client only, Remove
+the thin client from this PC (only if it is installed on this PC), Make a new stick, Reset this thin client. The PC's
+own disk next to Windows or Linux (a desktop): Thin Client, its other systems, Make a new stick, Reset this thin
+client, Remove the thin client from this PC, Remove <system> from this PC (P266). The PC's own disk with the thin client
+only (a disk erased and written by "Erase this PC and install the thin client only", or a desktop whose other system
+was removed): Thin Client, Make a new stick, Reset this thin client. (The stick's "This PC's own system" line is GRUB's,
+on old BIOS PCs: systemd-boot cannot start a program on another disk.)
+
+P266 (owner, 15 December 2026: "keep 'Thin Client'"): every line that starts the thin client is called "Thin Client",
+also a new version on trial and new boot files on trial. systemd-boot shows two lines with the same name with their
+versions ("Thin Client (20261216)"); the hidden menu starts the trial by itself and its line goes once it is marked
+good. systemd-boot has no hidden lines, so while a new version is on trial, the Shift menu shows the previous one too.
 
 systemd-boot sorts entries without a sort key by name, highest first, and puts entries with no tries left last.
 "+2-0" is its boot counting: each start of the entry renames it (+1-1, then +0-2); one with +0 left is never
@@ -92,9 +110,19 @@ def _efi_entry(title, path):
     return '\n'.join([MARK, f'title {title}', f'efi {path}']) + '\n'
 
 
-def stick_entries(state, cmdline, name, versions=None, grub_fallback=False):
+INSTALL_TITLE = 'Install on this PC (keep Windows)'                 # P265 (owner, 15 December 2026)
+ERASE_TITLE = 'Erase this PC and install the thin client only'      # P233
+REMOVE_TC_TITLE = 'Remove the thin client from this PC'             # P265
+MAKESTICK_TITLE = 'Make a new stick'                                # P226
+CASES = ('stick', 'disk')                                           # P265: a stick, or the stick layout on a PC's disk
+
+
+def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case='stick', installed_here=True):
     """{entry id: (tries or 0, text)} for a stick. state is grubenv's (slot, trial, boot_trial); cmdline maps a slot to
-    its version's own command line; versions maps a slot to its version."""
+    its version's own command line; versions maps a slot to its version. case (P265): 'stick' (a USB stick), or 'disk'
+    (the stick's layout on the PC's own disk, written by "Erase this PC and install the thin client only": the thin
+    client only, so no install, erase or remove lines). installed_here: the thin client is installed on the PC the
+    stick last started on (its "Remove the thin client from this PC" line)."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
@@ -113,22 +141,32 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False):
 
     out = {f'tc-z1-good-{good}': (0, run(good, 'current', name))}
     if trial in ('A', 'B') and trial != good:
-        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current', f'{name} (new version)'))
-    if state.get('boot_trial'):
-        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', f'{name} (new boot files)'))
+        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current', name))
+    if state.get('boot_trial'):   # no version: the good line beside it then shows its version, not the file name
+        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', name).replace(f'version {versions.get(good)}\n', '')
+                                     if versions.get(good) else run(good, 'next', name))
     if grub_fallback:
-        out['tc-z0-grub'] = (0, _efi_entry(f'{name} (GRUB)', '/EFI/thinclient/grub/grubx64.efi'))
-    out['tc-m3-erase'] = (0, tool('erase', 'Erase this PC and install the thin client only'))   # P233
-    out['tc-m2-install'] = (0, tool('install', 'Install on this PC'))
-    out['tc-m1-remove'] = (0, tool('remove', 'Remove from this PC'))
-    out['tc-m0-makestick'] = (0, tool('makestick', 'Make a new stick'))   # P226
+        out['tc-z0-grub'] = (0, _efi_entry(name, '/EFI/thinclient/grub/grubx64.efi'))
+    if case == 'stick':
+        out['tc-m4-install'] = (0, tool('install', INSTALL_TITLE))
+        out['tc-m3-erase'] = (0, tool('erase', ERASE_TITLE))   # P233
+        if installed_here:
+            out['tc-m1-remove'] = (0, tool('remove', REMOVE_TC_TITLE))
+    out['tc-m0-makestick'] = (0, tool('makestick', MAKESTICK_TITLE))   # P226
     out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
     return out
 
 
-def desktop_entries(state, cmdline, name, data_uuid, versions=None):
+def os_entry_id(number, key):
+    """P266: the id of a "Remove <system> from this PC" line: the systems in the order found (Windows first; sorted
+    highest first, so the first gets 9), then the first 8 letters of the system partition's ID."""
+    return f"tc-k0-os{9 - min(number, 9)}-{re.sub(r'[^a-z0-9]', '', key.lower())[:8]}"
+
+
+def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None):
     """{entry id: (tries or 0, text)} for an office desktop: on TC_DATA (systemd-boot's XBOOTLDR partition), each
-    slot a folder there (live/, live-b/), the system copied into memory (toram)."""
+    slot a folder there (live/, live-b/), the system copied into memory (toram). others (P265, P266): [(name, key)]
+    of the other systems found on the PC; with none (a thin-client-only PC) there is no "Remove" line."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
@@ -150,11 +188,17 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None):
 
     out = {f'tc-z1-good-{good}': (0, run(good, 'current', name))}
     if trial in ('A', 'B') and trial != good:
-        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current', f'{name} (new version)'))
-    if state.get('boot_trial'):
-        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', f'{name} (new boot files)'))
-    out['tc-m0-makestick'] = (0, tool('makestick', 'Make a new stick'))   # P226
+        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current', name))
+    if state.get('boot_trial'):   # no version: the good line beside it then shows its version, not the file name
+        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', name).replace(f'version {versions.get(good)}\n', '')
+                                     if versions.get(good) else run(good, 'next', name))
+    out['tc-m0-makestick'] = (0, tool('makestick', MAKESTICK_TITLE))   # P226
     out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
+    if others:   # P265: the thin client can go only when another system is left to start
+        out['tc-k1-removetc'] = (0, tool('remove', REMOVE_TC_TITLE))
+        for number, (system, key) in enumerate(others):   # P266: "Remove Windows from this PC", one for each
+            text = tool('remove', f'Remove {system} from this PC')
+            out[os_entry_id(number, key)] = (0, text.replace(' tc_mode=remove ', f' tc_mode=remove tc_os={key} '))
     return out
 
 
@@ -181,7 +225,8 @@ def _found(base, parts):
 def other_entries(esp):
     """{entry id: (0, text)}: Windows (P249: our own line, tc-ow-windows) and one line for each other system's loader in
     this EFI partition's \\EFI\\<name>\\ (shim, else grub, else systemd-boot), as the desktop's GRUB menu offered them.
-    Loaders on other disks or partitions are not offered (systemd-boot starts only from its own)."""
+    Loaders on other disks or partitions are not offered (systemd-boot starts only from its own). P266: such a line is
+    called "Linux" (with its folder's name when there are several: "Linux (fedora)")."""
     out = {}
     windows = _found(esp, WINDOWS_LOADER.strip('/').split('/'))
     if windows and os.path.isfile(windows):
@@ -191,14 +236,18 @@ def other_entries(esp):
         names = sorted(os.listdir(root))
     except OSError:
         return out
+    linux = []
     for folder in names:
         if folder.lower() in ('boot', 'microsoft', 'thinclient', 'thinclient-record', 'debian', 'linux', 'systemd'):
             continue
         for loader in ('shimx64.efi', 'grubx64.efi', 'systemd-bootx64.efi'):
             if os.path.isfile(os.path.join(root, folder, loader)):
-                key = re.sub(r'[^a-z0-9]+', '', folder.lower())[:24] or 'other'
-                out[f'tc-o-{key}'] = (0, _efi_entry(folder, f'/EFI/{folder}/{loader}'))
+                linux.append((folder, loader))
                 break
+    for folder, loader in linux:
+        key = re.sub(r'[^a-z0-9]+', '', folder.lower())[:24] or 'other'
+        title = 'Linux' if len(linux) == 1 else f'Linux ({folder})'
+        out[f'tc-o-{key}'] = (0, _efi_entry(title, f'/EFI/{folder}/{loader}'))
     return out
 
 

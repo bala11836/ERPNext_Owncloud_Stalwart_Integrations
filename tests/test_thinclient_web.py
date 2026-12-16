@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -1120,6 +1121,15 @@ class StripPage(unittest.TestCase):
         self.assertEqual(tcsettings.WEB_STRIP, f'chrome-extension://{tcsettings.WEB_EXTENSION_ID}/tabs.html')
         launcher = (RFS / 'usr/local/bin/thinclient-web-browser').read_text()
         self.assertIn(tcsettings.WEB_STRIP, launcher)
+
+    def test_the_tiles_button_is_the_grid_icon_without_a_word(self):
+        # P257 follow-up (owner, 15 December 2026): the strip keeps its grid icon but drops the word "Sites"; the name
+        # stays for screen readers and as the tooltip.
+        html = (self.EXT / 'tabs.html').read_text()
+        button = re.search(r'(?s)<button id="home".*?</button>', html).group(0)
+        self.assertIn('<svg viewBox="0 0 20 20" aria-hidden="true">', button)
+        self.assertIn('aria-label="Sites"', button)
+        self.assertEqual(re.sub(r'(?s)<[^>]*>', '', button).strip(), '', 'no visible word on the button')
 
     def test_the_policy_allows_the_strip_and_the_extension_knows_the_sites(self):
         s = settings()

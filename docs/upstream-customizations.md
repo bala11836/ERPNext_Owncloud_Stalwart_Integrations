@@ -2429,7 +2429,7 @@ on the pinned image 26 November 2026).
   changed.
 - **Relies on (re-check at every upgrade):**
   - the Office API calls `GetSelection`, `GetAreas`, `GetUsedRange`, `GetRange("5:5").GetHidden()`,
-    `GetRangeByNumber`, `SetValue`, `Clear`, `GetFormula` (documented);
+    `GetRangeByNumber`, `SetValue`, `ClearContents` (9.1 and later; `Clear` until P272), `GetFormula` (documented);
   - **not documented:** the API reads a selection of several areas but has no call that makes one. The plugin
     gives the first range the others as its `areas` and calls `Select()`, finding the editor's own range objects by
     their type, not by a minified name. **Silent** if it goes: Alt+; then does nothing (the plugin reports

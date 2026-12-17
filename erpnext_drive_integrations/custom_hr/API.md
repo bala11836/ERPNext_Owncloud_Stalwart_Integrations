@@ -1309,7 +1309,14 @@ The rules of HR's work for others hold on every call:
   decide: Frappe HR gives only HR Manager and HR User submit on these two doctypes (the role Employee has none), so
   an approver without an HR role is refused by Frappe until the owner decides how they get it (pending). A maker
   who is the person's only approver on record may not make it (`you_are_their_approver`, 403). Discarding a request
-  made here: the one who asked for it or an HR Manager (a withdraw), else only the one who decides it (a reject); a
+  made here: the one who asked for it (a withdraw), else only the one who decides it (a reject); cancelling it (the
+  Desk's Cancel too, `hr_requests.decider_only_cancels`, before cancel): only the one who decides it, never one who
+  shaped it or the person; no HR Manager by role (owner's agent's review of c15f519b, 3). While the version history of
+  Employee, User or Department is off (this app switches it on at migrate), nobody decides these two kinds
+  (`history_off`, 403). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
+  kinds): set by the make only, never changed (`hr_requests.mark_kept`, validate, `not_allowed`), backfilled at
+  migrate from the Activity Log line; `made_by` reads it first. Two user accounts with the same mail or the same
+  mobile (last ten digits) are one person (`same_person`). A
   Desk discard writes the same Comment and Activity Log line as the phone (`hr_requests.logged_discard`), so
   `hr_request_outcome` reads it. A request made here is never deleted (`hr_requests.never_deleted`, on trash,
   `not_allowed`; Frappe HR v16.60.1 gives delete to HR Manager, HR User and Employee). An amended request
@@ -1322,8 +1329,8 @@ The rules of HR's work for others hold on every call:
   Assignment** only when made on the phone (its Activity Log line `hr-phone: request made <name>`); the Desk's own and
   the Shift Assignment Tool's follow Frappe (shifts change no pay directly and bulk shift tools have no approval step
   anywhere; the owner may tighten it). Installs, migrations, patches and the Administrator are not people deciding;
-- **withdrawing** a waiting request: only the one who asked for it (under any account) or an HR Manager; another HR
-  User is refused `not_allowed` ("... You can reject it instead.");
+- **withdrawing** a waiting request: only the one who asked for it (under any account); anyone else, an HR Manager
+  too, is refused `not_allowed` ("... If you decide it, reject it instead.");
 - **who shaped it never decides it** (Opus review and recheck of Q6): besides its owner and the maker our own Activity
   Log line names (`hr-phone: request made <name>`, kept if someone rewrites `owner`), anyone who wrote any row of its
   Version log (whatever field) or saved it last (`modified_by`, when not its owner), under any account, is refused
@@ -1399,11 +1406,12 @@ Approve submits the draft as the caller; reject keeps it (Frappe's Discard) with
 ### `hr_request_cancel` (POST)
 
 Takes `doctype`, `name`, `modified`, `reason`, `request_id`. A draft is withdrawn (kept, Frappe's Discard; only the one
-who asked for it or an HR Manager), a submitted request cancelled (Frappe's Cancel: Frappe HR takes back the days or
+who asked for it), a submitted request cancelled by the one who decides it (the approver on record, HR when none; never
+one who shaped it) (Frappe's Cancel: Frappe HR takes back the days or
 the attendance it gave); either way the reason is a Comment on the document. Answers `name`, `doctype`, `docstatus`
 (2), `outcome` (`withdrawn` or `cancelled`), `already` (true when it was closed already). Refusals: `kind_unknown`,
-`not_allowed` (withdrawing someone else's request as an HR User), `own_record`, `owner_record`,
-`changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
+`not_allowed` (withdrawing someone else's request), `own_record`, `owner_record`, `not_their_approver`,
+`self_appointed_approver`, `raised_by_you`, `history_off`, `changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
 
 ### `hr_request_outcome` (GET)
 

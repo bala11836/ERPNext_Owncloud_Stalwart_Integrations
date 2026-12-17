@@ -144,7 +144,9 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | A Comment on a request discarded on the computer (a) | Withdrawn by HR. Reason: Discarded on the computer; no reason given there. (or "Rejected by HR. ..." when the one who decides discards it) | none |
 | Someone neither HR nor the approver decides (a) | Only HR does this. | `not_allowed` |
 | The maker is the person's only approver on record (a) | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask, or have another approver set first. | `you_are_their_approver` |
-| Withdrawn by someone who did not ask and is no HR Manager | Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it instead. | `not_allowed` |
+| Withdrawn by someone who did not ask | Only the HR person who asked for this can withdraw it. If you decide it, reject it instead. | `not_allowed` |
+| A change history who approves is read from is off | Who decides this cannot be checked now: the change history of employees, users or departments is switched off. Ask the admin to switch it on again. (phone: "Who decides this cannot be checked now: the change history is switched off. Ask the admin to switch it on again.") | `history_off` |
+| "Made on the phone by" set or changed other than by the phone's make | Who made this request on the phone is set by the phone only and never changed. | `not_allowed` |
 | Payroll done | Payroll for these days is done (a submitted salary slip covers them), so they are not changed here. Ask the owner. | `payroll_done` |
 | Changed meanwhile | This changed meanwhile. Read it again. | `changed` |
 | Not readable, or not there | You may not act for this person. (the same sentence for a missing request, an unreadable one and an empty name: #383's) | `not_allowed` |

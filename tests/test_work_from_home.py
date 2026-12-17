@@ -168,7 +168,9 @@ class LeaveApplication(WFH):
                 return [n for n, d in departments.items() if d['lft'] <= filters['lft'][1]
                         and d['rgt'] >= filters['rgt'][1] and d['disabled'] == filters['disabled']]
             if doctype == 'Department Approver':
-                return [a for d, t, a in rows if d in filters['parent'][1] and t == filters['parentfield']]
+                found = [Row(parent=d, approver=a) for d, t, a in rows
+                         if d in filters['parent'][1] and t == filters['parentfield']]
+                return [r['approver'] for r in found] if pluck else found
             if doctype == 'User':
                 return [u for u in filters['name'][1] if u not in disabled_users]
             if doctype == 'Version':
@@ -184,15 +186,16 @@ class LeaveApplication(WFH):
         self.assertEqual(w.approvers_on_record('EMP-1'), [], 'the person moved themselves into that department')
         versions.clear()
         writers.add('emp@x')
-        self.assertEqual(w.approvers_on_record('EMP-1'), [],
-                         'Department keeps no versions: a person who may edit it cannot use its approvers')
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'],
+                         'one who may write Departments (HR) keeps their department\'s approvers (c15f519b review, 6)')
         writers.clear()
         employees['EMP-1']['leave_approver'] = 'boss@x'
         self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'the employee\'s own approver first')
         versions.append(Row(owner='emp@x', data=json.dumps({'changed': [['leave_approver', None, 'boss@x']]})))
         versions[0:0] = [Row(owner='hr2@x', data=json.dumps({'changed': [['employee_name', 'A', 'B']]}))] * 60
-        self.assertEqual(w.approvers_on_record('EMP-1'), [],
-                         'an approver the person set themselves is not on record, after any number of other edits')
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'],
+                         'an approver the person set themselves is skipped, after any number of other edits: '
+                         'the department\'s count instead')
         versions.insert(0, Row(owner='hr2@x', data=json.dumps({'changed': [['leave_approver', 'boss@x', 'boss@x']]})))
         self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'set again by someone else')
         disabled_users.add('boss@x')
@@ -215,8 +218,8 @@ class LeaveApplication(WFH):
         self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'the leave approvers are unchanged by it')
         versions.append(Row(owner='emp@x', data=json.dumps({'changed': [['shift_request_approver', None,
                                                                          'shiftboss@x']]})))
-        self.assertEqual(w.approvers_on_record('EMP-1', 'shift_request_approver', 'shift_request_approver'), [],
-                         'a shift request approver the person set themselves is not on record')
+        self.assertEqual(w.approvers_on_record('EMP-1', 'shift_request_approver', 'shift_request_approver'),
+                         ['lead@x'], 'a shift request approver the person set themselves is skipped: the department\'s')
         self.assertEqual(w.field_set_by('EMP-1', 'shift_request_approver'), 'emp@x')
         self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'that change says nothing of the leave approver')
         # Opus recheck of ec0b6161, 6: a field set when the Employee was made has no change in the log; its maker set it.
@@ -246,8 +249,8 @@ class LeaveApplication(WFH):
                 return [n for n, d in departments.items() if d['lft'] <= filters['lft'][1] and d['rgt'] >= filters['rgt'][1]
                         and ('disabled' not in filters or d.get('disabled', 0) == filters['disabled'])]
             if doctype == 'Department Approver':
-                found = [Row(parent=d, approver=a, owner=o) for d, a, o in rows
-                         if d in filters['parent'][1] and filters['parentfield'] == 'leave_approvers']
+                found = [Row(parent=r[0], approver=r[1], owner=r[2]) for r in rows if r[0] in filters['parent'][1]
+                         and filters['parentfield'] == (r[3] if len(r) > 3 else 'leave_approvers')]
                 return [r['approver'] for r in found] if pluck else found
             if doctype == 'User':
                 return [u for u in filters['name'][1] if u not in disabled]
@@ -311,6 +314,41 @@ class LeaveApplication(WFH):
         disabled.add('solo@x')  # hr8@x disabled them (or left their Employee record: ERPNext saves the User as them)
         self.assertEqual(w.approvers_on_record('EMP-1'), [])
         self.assertIn('hr8@x', w.who_shaped('EMP-1'), 'who disabled the only row approver')
+
+        # The shift request approver's rows, the same way (owner's agent's review of c15f519b: that path was untested).
+        disabled.clear()
+        rows.append(('Ops', 'shiftlead@x', 'admin@x', 'shift_request_approver'))
+        versions.append(('Department', 'Ops', 'hr9@x', json.dumps(
+            {'added': [['shift_request_approver', {'approver': 'shiftlead@x'}]]})))
+        both = ('shift_request_approver', 'shift_request_approver')
+        self.assertEqual(w.approvers_on_record('EMP-1', *both), ['shiftlead@x'], 'only that table\'s rows')
+        self.assertIn('hr9@x', w.who_shaped('EMP-1', *both))
+        self.assertNotIn('hr9@x', w.who_shaped('EMP-1'), 'the leave rows say nothing of it')
+
+        # Owner's agent's review of c15f519b, 4: a department set when the Employee was made counts its maker while
+        # that department's rows supply the approvers.
+        versions[:] = [v for v in versions if v[0] != 'Employee']
+        employees['EMP-1'].update(leave_approver=None, owner='hra@x')
+        rows[:] = [('Ops', 'hra@x', 'admin@x')]
+        versions[:] = [('Department', 'Ops', 'admin@x', json.dumps({'added': [['leave_approvers', {'approver': 'hra@x'}]]}))]
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['hra@x'])
+        self.assertIn('hra@x', w.who_shaped('EMP-1'), 'HR A made the Employee in the department they approve for')
+        rows.clear()
+        versions.clear()
+        self.assertNotIn('hra@x', w.who_shaped('EMP-1'), 'no rows: HR decides whatever the department')
+
+        # 6: an HR person's own request keeps their department's approvers; only rows they added are skipped.
+        rows[:] = [('Ops', 'pm@x', 'admin@x'), ('Ops', 'friend@x', 'admin@x')]
+        versions[:] = [('Department', 'Ops', 'admin@x', json.dumps({'added': [['leave_approvers', {'approver': 'pm@x'}]]})),
+                       ('Department', 'Ops', 'emp@x', json.dumps({'added': [['leave_approvers', {'approver': 'friend@x'}]]}))]
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'the row the person added is skipped, not the rest')
+
+        # 5: Employee, User and Department keep their history, or who approves cannot be told.
+        tracked = {'Employee': 1, 'User': 1, 'Department': 1}
+        f.get_meta = lambda doctype: Row(track_changes=tracked[doctype])
+        self.assertTrue(w.history_on())
+        tracked['User'] = 0
+        self.assertFalse(w.history_on())
 
     def test_an_engineer_who_leads_a_team_is_a_supervisor(self):
         w = self.m.wfh

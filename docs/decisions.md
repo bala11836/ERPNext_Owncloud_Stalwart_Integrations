@@ -18,8 +18,16 @@ discussion that led to a decision is not repeated here.
   person has no approver on record**, another HR person (HR Manager or HR User) decides, as first built. Shift
   Assignments stay HR's. **On every path** (the MD's rule that the app and the web work the same; Opus review of
   c5cacc90, 17 December 2026): a request made on the phone is submitted on the Desk or REST only by the one who
-  decides it, and discarded only by the one who asked for it or an HR Manager (a withdraw) or the one who decides it
-  (a reject); section 6's rules are unchanged. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
+  decides it, discarded only by the one who asked for it (a withdraw) or the one who decides it (a reject), and
+  cancelled only by the one who decides it; section 6's rules are unchanged. **Changed on the owner's agent's review
+  of c15f519b (17 December 2026):** an HR Manager no longer withdraws or discards a waiting request by role. The earlier
+  "or an HR Manager" came from our research of 15 December (below, "the raiser or the admin") and was part of what the
+  owner accepted on 16 December; the owner's agent asked for it to go, so that cancel and discard follow the same
+  approver rule. Also from that review: a read-only "Made on the phone by" field marks a request made on the phone
+  (backfilled at migrate from the Activity Log line); Employee and User keep their version history too, and nobody
+  decides while one of the three histories is off (`history_off`); the person's own hand is skipped and nothing else
+  (their department's other approvers still count for an HR person's own request); a department set at the Employee's
+  creation counts its maker; two user accounts with the same mail or mobile are one person. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
   above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
   when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
   refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, who
@@ -68,8 +76,9 @@ discussion that led to a decision is not repeated here.
     can read why on a Compensatory Leave Request and an Attendance Request, which the roles Employee and Employee Self
     Service read; on a Shift Assignment only with the role Employee, else HR can read why; no permission widened); the phone shows "Rejected" with the reason
     (`hr_request_outcome`). A withdrawn draft is kept the same way. Nothing is deleted.
-  - **Withdrawing** a waiting request: only the HR person who asked for it (under any account) or an HR Manager, as
-    the market's "the raiser or the admin"; another HR User rejects it instead (`not_allowed`).
+  - **Withdrawing** a waiting request: only the HR person who asked for it (under any account), as the market's "the
+    raiser"; anyone else rejects it instead if they decide it (`not_allowed`). (Until 17 December also an HR Manager,
+    "the raiser or the admin"; dropped on the owner's agent's review of c15f519b, see (1) above.)
   - **A day off for holiday work is allowed after payroll:** it adds leave valid from after the worked days, so it
     changes no paid day; Frappe HR allows it and already needs submitted attendance on those days; no HR system blocks
     a comp-off credit. Attendance Requests stay refused after payroll (the MD's Q9: they make attendance, which changes

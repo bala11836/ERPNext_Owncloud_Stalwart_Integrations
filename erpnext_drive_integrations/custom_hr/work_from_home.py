@@ -64,7 +64,17 @@ def install():
     # #391 (Opus recheck of 11e3552b): Department keeps its version history, so who added or removed the approver rows
     # that decide a request is traced like the Employee's field (`who_shaped`). ERPNext v16 ships it off.
     from frappe.custom.doctype.property_setter.property_setter import make_property_setter
-    make_property_setter('Department', None, 'track_changes', 1, 'Check', for_doctype=True)
+    for doctype in HISTORY:  # owner's agent's review of c15f519b, 5: Employee and User too
+        make_property_setter(doctype, None, 'track_changes', 1, 'Check', for_doctype=True)
+
+
+# The version histories who approves is read from (`who_shaped`, `approvers_with_source`).
+HISTORY = ('Employee', 'User', 'Department')
+
+
+def history_on():
+    """Every history `who_shaped` reads is kept (`track_changes`); else who shaped who approves cannot be told."""
+    return all(frappe.get_meta(doctype).track_changes for doctype in HISTORY)
 
 
 def stop(error):
@@ -158,24 +168,9 @@ def _changed(field):
     return lambda data: any(isinstance(c, (list, tuple)) and c and c[0] == field for c in data.get('changed') or ())
 
 
-def approver_set_by_person(employee, department=None, field='leave_approver'):
-    """Whether the person set their own approver on record (an HR user can edit their own Employee record): the
-    newest change of the Employee's [field] (the leave approver; #391: the shift request approver), or, when the
-    department's approvers count, of the Employee's department, was made by the same human (ERPNext keeps the
-    Employee's versions). Department keeps no versions, so its approver list cannot be traced: when it counts and the
-    person may edit Departments, it does not count (fail closed; someone else sets their own approver on their
-    Employee record)."""
-    who = _last_change_by('Employee', employee, _changed(field), field)
-    if who and same_human(who, employee):
-        return True
-    if department:
-        who = _last_change_by('Employee', employee, _changed('department'), 'department')
-        if who and same_human(who, employee):
-            return True
-        user = employee_user(employee)
-        if user and frappe.has_permission('Department', 'write', user=user):
-            return True
-    return False
+def _by_person(who, employee):
+    """[who] (a hand from the version log) is the person themselves, under any account."""
+    return bool(who) and same_human(who, employee)
 
 
 def approvers_on_record(employee, field='leave_approver', table='leave_approvers'):
@@ -193,27 +188,57 @@ def approvers_on_record(employee, field='leave_approver', table='leave_approvers
 
 
 def approvers_with_source(employee, field='leave_approver', table='leave_approvers'):
-    """`approvers_on_record`, with where they came from: (approvers, source); source `field` (the Employee's own,
-    its user), `departments` (the departments whose [table] rows supply them: the department and those above it,
-    when the field is empty or its user disabled) and `table`."""
+    """`approvers_on_record`, with where they came from: (approvers, source); source `field` (the Employee's own
+    approver), `rows_count` (the department rows supply them: the field is empty, its user disabled, or set by the
+    person themselves), `departments` (then: the department and those above it) and `table`.
+
+    The person's own hand is skipped, nothing else (owner's agent's review of c15f519b, 6): an approver they set in
+    their own field, the rows they added themselves (Department's history; a row with none: its creator), and every
+    row when they put themselves in that department. The department's approvers still count for an HR person's own
+    request although HR may write Departments."""
     row = frappe.db.get_value('Employee', employee, [field, 'department'], as_dict=True) or {}
-    found = _enabled([row.get(field)])
-    department, chain = None, []
-    if not found and row.get('department'):
-        department = row.get('department')
+    own = row.get(field)
+    found = [] if _by_person(field_set_by(employee, field, creator=True), employee) else _enabled([own])
+    department, chain = row.get('department'), []
+    if not found and department:
         chain = _department_and_above(department)
-        found = _enabled(frappe.get_all('Department Approver', filters={
-            'parent': ['in', chain or ['']], 'parentfield': table}, pluck='approver'))
-    source = {'field': row.get(field), 'departments': chain, 'table': table}
-    if found and approver_set_by_person(employee, department, field):
-        return [], source
+        if not _by_person(field_set_by(employee, 'department', creator=True), employee):
+            rows, added, _ = _row_hands(chain, table)
+            found = _enabled(sorted({r.get('approver') for r in rows
+                                     if not _by_person(added.get((r.get('parent'), r.get('approver'))), employee)}))
+    source = {'field': own, 'rows_count': not (own and _enabled([own]) and found == [own]), 'departments': chain,
+              'table': table}
     return sorted({u for u in found if u and u not in ('Administrator', 'Guest')
                    and not same_human(u, employee)}), source
 
 
-def approvers_from_field(user):
-    """The Employee's own approver [user] is set and enabled, so the department rows do not count."""
-    return bool(user) and bool(_enabled([user]))
+def _row_hands(departments, table):
+    """The [table] rows of [departments], who added each ({(department, approver): hand}; a row with no history: its
+    creator, the row's `owner`) and every hand that added, removed or changed such a row (Department's history, on
+    since #391: `install`)."""
+    import json
+    added, hands = {}, set()
+    for department in departments:
+        for version in frappe.get_all('Version', filters={'ref_doctype': 'Department', 'docname': department,
+                                                          'data': ['like', f'%"{table}"%']},
+                                      fields=['owner', 'data'], order_by='creation asc'):
+            try:
+                data = json.loads(version.get('data') or '{}')
+            except ValueError:
+                continue
+            mine = {key: [entry for entry in data.get(key) or ()
+                          if isinstance(entry, (list, tuple)) and entry and entry[0] == table]
+                    for key in ('added', 'removed', 'row_changed')}
+            if any(mine.values()):
+                hands.add(version.get('owner'))
+            for entry in mine['added']:
+                if len(entry) > 1 and isinstance(entry[1], dict):
+                    added[(department, entry[1].get('approver'))] = version.get('owner')
+    rows = frappe.get_all('Department Approver', filters={'parent': ['in', departments or ['']], 'parentfield': table},
+                          fields=['parent', 'approver', 'owner']) if departments else []
+    for row in rows:
+        added.setdefault((row.get('parent'), row.get('approver')), row.get('owner'))
+    return rows, added, hands
 
 
 def who_shaped(employee, field='leave_approver', table='leave_approvers'):
@@ -231,14 +256,16 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
       changed `enabled` of a now disabled user listed on their approver rows.
     Department's DocPerm (ERPNext v16, erpnext/setup/doctype/department/department.json): HR User, HR Manager and
     Academics User may write it, so Department write alone says nothing; only the traced hands count."""
-    import json
     approvers, source = approvers_with_source(employee, field, table)
-    found = {field_set_by(employee, field, creator=True), field_set_by(employee, 'department')}
+    rows_supply = source['rows_count'] and bool(approvers)
+    # Owner's agent's review of c15f519b, 4: a department set when the Employee was made counts its maker, while that
+    # department's rows supply the approvers (otherwise HR decides whatever the department).
+    found = {field_set_by(employee, field, creator=True), field_set_by(employee, 'department', creator=rows_supply)}
     user = source['field']
     if user and not _enabled([user]):
         found.add(_last_change_by('User', user, _changed('enabled'), 'enabled'))
     department = frappe.db.get_value('Employee', employee, 'department')
-    if department and not approvers_from_field(user):
+    if department and source['rows_count']:
         # Opus recheck of 128c6612: disabling a department or moving it under another changes whose rows count, so
         # whoever last changed `disabled` or `parent_department` of the department or any above it shaped it too
         # (disabled ones included: disabling one is the change).
@@ -254,26 +281,8 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
                                                                     'parentfield': table}, pluck='approver'))
         for one in listed - set(_enabled(sorted(listed))):
             found.add(_last_change_by('User', one, _changed('enabled'), 'enabled'))
-    added = set()
-    for department in source['departments']:
-        for version in frappe.get_all('Version', filters={'ref_doctype': 'Department', 'docname': department,
-                                                          'data': ['like', f'%"{table}"%']}, fields=['owner', 'data']):
-            try:
-                data = json.loads(version.get('data') or '{}')
-            except ValueError:
-                continue
-            rows = [entry for key in ('added', 'removed', 'row_changed') for entry in data.get(key) or ()
-                    if isinstance(entry, (list, tuple)) and entry and entry[0] == table]
-            if rows:
-                found.add(version.get('owner'))
-                added |= {(department, entry[1].get('approver')) for entry in data.get('added') or ()
-                          if isinstance(entry, (list, tuple)) and len(entry) > 1 and entry[0] == table
-                          and isinstance(entry[1], dict)}
-    for row in (frappe.get_all('Department Approver', filters={'parent': ['in', source['departments']],
-                                                               'parentfield': table},
-                               fields=['parent', 'approver', 'owner']) if source['departments'] else ()):
-        if (row.get('parent'), row.get('approver')) not in added:
-            found.add(row.get('owner'))
+        _, added, hands = _row_hands(source['departments'], table)
+        found |= hands | set(added.values())
     return {who for who in found if who}
 
 

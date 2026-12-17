@@ -63,8 +63,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   with the fingerprint and a reason; the person's approver on record who is HR (HR when none, and for a shift) approves or rejects it under "Requests waiting for a decision" on HR's home (an approver without an HR role cannot yet: open for the owner); a waiting request HR does not decide says why, without buttons;
   the one who asked never decides it (and never submits a day off or an attendance request on the Desk either). A
   rejected request is kept, with the reason (the person reads it on their day off or attendance request; on a shift,
-  only with the Employee role, else HR reads it). The one who asked, or an HR manager, withdraws a request
-  not decided yet; a decided one is cancelled. Never on one's own or the owner's record, never twice for the same days,
+  only with the Employee role, else HR reads it). Only the one who asked withdraws a request
+  not decided yet; a decided one is cancelled by the one who decides it. Never on one's own or the owner's record, never twice for the same days,
   no attendance request or shift on days payroll is done (a day off for holiday work is allowed), no attendance request
   for a field worker, work from home only on approved work-from-home days. Calls: `custom_hr/API.md`
   "HR's requests for other people".

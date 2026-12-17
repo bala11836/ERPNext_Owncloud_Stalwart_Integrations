@@ -18,7 +18,8 @@ the person's approver on record decides it and the reason is kept.
 - **The person's approver on record:** approves or rejects (leave approver for a day off for holiday work, shift
   request approver for on-duty or work-from-home days). Never the one who asked.
 - **Another HR person:** approves or rejects a shift, or a request of a person with no approver on record.
-- **An HR Manager:** may also withdraw a request someone else asked for.
+- **Withdraw and cancel:** only the HR person who asked withdraws a waiting request; only the one who decides it
+  cancels an approved one. An HR Manager has no extra right here.
 
 ## When
 
@@ -34,8 +35,8 @@ A person asks HR (in person, by phone, in writing) to ask for one of these for t
 3. Sign with the fingerprint. Read the answer: "Request made. It waits for a decision."
 4. Tell the person's approver (or, for a shift or when they have none, another HR person) it is waiting. They open "Requests waiting for a decision", read it and approve or reject it
    with a reason, signed.
-5. To take one back: open it from the person's page, "Withdraw this request" (waiting) or "Cancel this request"
-   (approved), with a reason.
+5. To take one back: open it from the person's page, "Withdraw this request" (waiting: only if you asked for it) or
+   "Cancel this request" (approved: only the one who decides it), with a reason.
 6. A field worker gets no on-duty or work-from-home request here; use Attendance exceptions.
 
 ## Checks

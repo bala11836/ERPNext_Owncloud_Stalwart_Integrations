@@ -39,8 +39,8 @@ kinds of request, with the same rules.
 4. The person's approver on record (another HR person when they have none, and for a shift) opens "Requests waiting
    for a decision", reads it and approves or rejects it with a reason, signed. Anyone else is refused.
    Approve is Frappe's Submit. Reject keeps the draft (Frappe's Discard) with the reason; nothing is deleted.
-5. HR who asked, or an HR Manager, withdraws a request not decided yet; an approved one is cancelled. Both are signed
-   and kept with the reason.
+5. The HR person who asked withdraws a request not decided yet; an approved one is cancelled by the one who decides
+   it (section 4a). Both are signed and kept with the reason.
 6. A rejected, withdrawn or cancelled request says so on its page with HR's reason.
 
 SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
@@ -55,7 +55,9 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | Only the person's approver on record decides (section 4a); HR only when they have none, and for a shift | `not_their_approver`, `not_allowed` |
 | The one who asks is not the person's only approver on record | `you_are_their_approver` |
 | The one who made or changed a request never approves, rejects or submits it | `raised_by_you` |
-| Only the one who asked, or an HR Manager, withdraws | `not_allowed` |
+| Only the one who asked withdraws (an HR Manager too only if they asked) | `not_allowed` |
+| Only the one who decides it cancels an approved one; never the one who made or changed it | `not_their_approver`, `raised_by_you`, `self_appointed_approver` |
+| Who approves is read from the change history of employees, users and departments; while one is off nobody decides a day off for holiday work or an attendance request | `history_off` |
 | The same days for the same kind are not asked twice (shifts follow HR Settings "allow multiple shift assignments") | `duplicate` |
 | No attendance request or shift on days a submitted salary slip covers (a day off for holiday work is allowed) | `payroll_done` |
 | No attendance request for a field worker | `field_managed` |
@@ -88,9 +90,31 @@ could ever decide (no approver on record and no other HR person, as in a company
 it is made (`no_one_else_decides`): set an approver for the person first. "On record" follows HRMS's own
 `get_approvers` (the departments above count too; disabled departments and users do not).
 
-The same rule holds on the computer for a request made on the phone: the Desk's Submit and Discard (hooks
-`maker_never_submits` and `decider_only_discards`, section 6). Discard is allowed to the one who asked for it or an HR
-Manager (a withdraw) and otherwise only to the one who decides it (a reject).
+The same rule holds on the computer for a request made on the phone: the Desk's Submit, Cancel and Discard (hooks
+`maker_never_submits`, `decider_only_cancels` and `decider_only_discards`, section 6). Discard is allowed to the one
+who asked for it (a withdraw) and otherwise only to the one who decides it (a reject); Cancel only to the one who
+decides it. An HR Manager has no extra right here (owner's agent's review of c15f519b, 17 December 2026: this replaces
+the earlier "or an HR Manager" withdraw; see docs/decisions.md).
+
+**What counts as the person's own hand** (owner's agent's review of c15f519b, 6): an approver the person set in their
+own field, a department row they added themselves, or a department they put themselves in is skipped; the rest of
+their department's approvers still count, also for an HR person's own request. **A department set when the Employee
+was made** (4): its maker counts as having shaped who approves while that department's rows supply the approvers
+(when the person's own field decides, or nobody is on record, the department does not matter).
+
+**Made on the phone** is a read-only field on each request, "Made on the phone by" (`custom_made_on_phone_by`): set
+by the phone's make only, never changed on any path (an amend copies it), filled at migrate for older requests from
+the Activity Log line, which stays as more evidence.
+
+**The same person under two accounts** is matched by their Employee records (mail or mobile) and, for two user
+accounts, by the same mail address (any case) or the same mobile number's last ten digits on both users. Frappe keeps
+each user's mail and mobile unique, so a second account with a different mail and a different mobile, and no Employee
+record, cannot be told apart from another person: give every HR person an Employee record, or the mobile number on
+each account.
+
+**Change history:** who approves is traced in the version history of Employee, User and Department, which this app
+switches on at every migrate. If someone switches one off, nobody decides a day off for holiday work or an attendance
+request (`history_off`) until it is on again.
 
 On the phone a waiting request's page first reads who decides it (`hr_request_outcome`'s `you_decide`); HR who does
 not decide it sees why, with no buttons, so nobody is asked for a fingerprint the server then refuses.
@@ -126,7 +150,9 @@ Shifts keep the narrower rule (only a shift made on the phone):
 | Compensatory Leave Request, Attendance Request, before submit | `maker_never_submits`, `submit_rules` | the maker never submits; the rules of making one hold at every submit (future day, work from home, field worker, payroll); a request made on the phone is submitted only by the one who decides it (section 4a) |
 | Compensatory Leave Request, Attendance Request, on discard | `logged_discard` | a Desk discard of a request made on the phone leaves the same Comment and Activity Log line as the phone (withdrawn or rejected) |
 | Compensatory Leave Request, Attendance Request, on trash | `never_deleted` | a request made on the phone (or amended from one) is never deleted |
-| Compensatory Leave Request, Attendance Request, before discard | `decider_only_discards` | a request made on the phone: discarded by the one who asked for it or an HR Manager (withdraw), else only by the one who decides it (section 4a) |
+| Compensatory Leave Request, Attendance Request, before discard | `decider_only_discards` | a request made on the phone: discarded by the one who asked for it (withdraw), else only by the one who decides it (section 4a) |
+| Compensatory Leave Request, Attendance Request, before cancel | `decider_only_cancels` | a request made on the phone is cancelled only by the one who decides it, never by one who shaped it or the person (section 4a) |
+| Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `mark_kept` | "Made on the phone by" is set by the phone only and never changed |
 | Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `owner_only_edits` | only the one who made a waiting request changes what it asks for |
 | Attendance Request, before validate | `shift_sent` | tells Frappe HR's own fill of the shift from a change |
 | Shift Assignment, before submit | `maker_never_submits` | a shift made on the phone is never submitted by its maker |

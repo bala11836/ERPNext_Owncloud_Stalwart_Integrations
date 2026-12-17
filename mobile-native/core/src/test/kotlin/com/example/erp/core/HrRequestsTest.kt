@@ -21,12 +21,12 @@ class HrRequestsTest {
 
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
-        assertTrue(HrRequests.server("b5b7b2a66ff4") && "b5b7b2a66ff4" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(HrRequests.server("fedeecfdd66f") && "fedeecfdd66f" in SignIn.KNOWN_CONTRACTS)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))
         // The new contract keeps everything of the main it is built on.
-        for (served in listOf(AdminPhone.server("b5b7b2a66ff4"), LeaveSend.served("b5b7b2a66ff4"), BoundaryWalk.takesSeq("b5b7b2a66ff4"), Zones.zonesServer("b5b7b2a66ff4"))) assertTrue(served)
+        for (served in listOf(AdminPhone.server("fedeecfdd66f"), LeaveSend.served("fedeecfdd66f"), BoundaryWalk.takesSeq("fedeecfdd66f"), Zones.zonesServer("fedeecfdd66f"))) assertTrue(served)
     }
 
     @Test
@@ -132,6 +132,7 @@ class HrRequestsTest {
         assertEquals(HrRequests.SELF_APPOINTED, HrRequests.refusal("self_appointed_approver"))
         assertEquals(HrRequests.NO_ONE_ELSE, HrRequests.refusal("no_one_else_decides"))
         assertEquals(HrRequests.ONLY_APPROVER, HrRequests.refusal("you_are_their_approver"))
+        assertEquals(HrRequests.HISTORY_OFF, HrRequests.refusal("history_off"))
         assertTrue(HrRequests.whoDecides(HrKind.COMP_OFF).startsWith("Their approver on record"))
         assertTrue(HrRequests.whoDecides(HrKind.ATTENDANCE).startsWith("Their approver on record"))
         assertTrue(HrRequests.whoDecides(HrKind.SHIFT).startsWith("Another HR person"))

@@ -56,7 +56,7 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | The one who asks is not the person's only approver on record | `you_are_their_approver` |
 | The one who made or changed a request never approves, rejects or submits it | `raised_by_you` |
 | Only the one who asked withdraws, from the very account that asked (an HR Manager too only if they asked) | `not_allowed` |
-| An HR user with no Employee record linked to their user neither asks for nor decides a day off for holiday work or an attendance request (phone and Desk; the admin exempt) | `no_employee` |
+| An HR user with no Employee record linked to their user neither asks for nor decides a day off for holiday work or an attendance request (phone and Desk, checked at the insert too; only the user Administrator exempt) | `no_employee` |
 | Only the one who decides it cancels an approved one; never the one who made or changed it | `not_their_approver`, `raised_by_you`, `self_appointed_approver` |
 | Who approves is read from the change history of employees, users and departments; while one is off nobody decides a day off for holiday work or an attendance request | `history_off` |
 | The same days for the same kind are not asked twice (shifts follow HR Settings "allow multiple shift assignments") | `duplicate` |
@@ -114,7 +114,8 @@ Left or inactive ones too) are refused more, never granted more. A withdraw (and
 the very account that asked only (`asked_it`: the request's owner or its "Made on the phone by"), so an old record
 sharing a mail never lets a stranger withdraw a draft. Who has no Employee record linked to their user cannot be
 told apart, so they neither ask for nor decide these two kinds (`no_employee`, "Your user has no employee record.
-Ask HR."); the admin (Administrator, System Manager) is exempt.
+Ask HR."); only the user Administrator is exempt, never the System Manager role (owner's agent, 17 December 2026: a
+second account with that role could otherwise decide its holder's own request). An Employee record whose link to the user that very user set (made the Employee with its own `user_id`, or last changed `user_id`, in Employee's history) does not count (Opus review of f16f53f5).
 
 **The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
 user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never

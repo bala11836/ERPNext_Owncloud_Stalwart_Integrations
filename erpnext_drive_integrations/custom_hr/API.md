@@ -1316,7 +1316,8 @@ The rules of HR's work for others hold on every call:
   Employee, User or Department is off (this app switches it on at migrate), nobody decides these two kinds
   (`history_off`, 403). An HR user with no Employee record linked to their user neither makes nor decides these two
   kinds (`no_employee`, 403, "Your user has no employee record. Ask HR."; also at a Desk insert,
-  `hr_requests.maker_has_employee`; the admin exempt). A withdraw is the very account that asked only (`asked_it`). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
+  `hr_requests.maker_has_employee`, before insert; only the user Administrator exempt, not the System Manager role; an
+  Employee whose `user_id` that very user set does not count). A withdraw is the very account that asked only (`asked_it`). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
   kinds): set by the make only, never changed (`hr_requests.mark_kept`, validate, `not_allowed`), backfilled at
   migrate from the Activity Log line; `made_by` reads it first. Two user accounts are one person only through HR's
   Employee records (`same_person`; never by the users' own mail or mobile fields). A

@@ -230,10 +230,10 @@ def mark_kept(doc, method=None):
 
 
 def maker_has_employee(doc, method=None):
-    """Compensatory Leave Request, Attendance Request, validate, at the insert (the Desk, REST, an import): its maker
+    """Compensatory Leave Request, Attendance Request, before insert (the Desk, REST, an import, the phone): its maker
     has an Employee record linked to their user (`has_employee`; owner, 17 December 2026). Setup work and the admin
-    excepted."""
-    if doc.doctype not in APPROVER or _setup_work() or _before(doc) is not None or doc.get('creation'):
+    excepted (the Administrator only). Before insert, not validate: an insert only (Frappe sets `creation` before both, so it tells nothing)."""
+    if doc.doctype not in APPROVER or _setup_work():
         return
     if not has_employee(frappe.session.user):
         stop(NO_EMPLOYEE, frappe.PermissionError)
@@ -431,9 +431,17 @@ def someone_else(doctype, employee, maker):
 def has_employee(user):
     """Owner, 17 December 2026 (#391): a person makes or decides these requests only with an Employee record linked
     to their user (any status: an old record still joins, which can only refuse more); without one nobody can tell
-    whose own request it is. The admin (Administrator, System Manager) is exempt, as for check-ins."""
-    from erpnext_drive_integrations.custom_hr.access import is_manager
-    return bool(user) and (is_manager(user) or bool(frappe.db.exists(EMPLOYEE, {'user_id': user})))
+    whose own request it is. A record whose link to the user that very user set (made the Employee with it, or last
+    changed `user_id`: Employee's history, `work_from_home.field_set_by`) does not count (Opus review of f16f53f5, 3).
+    Only the user Administrator is exempt (owner's agent, 17 December 2026, 09:44: not the System Manager role, or a
+    second account with that role could decide its holder's own request)."""
+    if not user:
+        return False
+    if user == 'Administrator':
+        return True
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    return any(work_from_home.field_set_by(one, 'user_id', creator=True) != user
+               for one in frappe.get_all(EMPLOYEE, filters={'user_id': user}, pluck='name'))
 
 
 def may_decide(doc, user):

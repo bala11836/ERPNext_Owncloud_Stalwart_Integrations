@@ -39,7 +39,8 @@ def matches(row, filters):
         have = row.get(key)
         if isinstance(want, list) and want:
             op, value = want
-            if not {'in': lambda: have in value, '<=': lambda: have is not None and have <= value,
+            if not {'in': lambda: have in value, 'is': lambda: (have is not None) == (value == 'set'),
+                    '<=': lambda: have is not None and have <= value,
                     '<': lambda: have is not None and have < value,
                     '>=': lambda: have is not None and have >= value}[op]():
                 return False
@@ -375,7 +376,8 @@ class Retrying(unittest.TestCase):
                          {(sender.JOB + 'resend', f'mobile_push_send:{name}', True, 'short')},
                          'the same job id: Frappe skips the second while the first is queued')
         fake.conf['workers'] = {'push': {'timeout': 120}}
-        self.assertEqual(sender.queue(), 'push', 'its own queue once the site has a worker for it')
+        with mock.patch.object(sender, '_push_worker', return_value=True):
+            self.assertEqual(sender.queue(), 'push', 'its own queue once the site has a worker for it')
 
     def test_the_alert_id_is_the_same_in_every_try(self):
         with mock.patch.object(sender, '_service', return_value=mock.Mock(still_waits=lambda name: True)):
@@ -419,14 +421,25 @@ class Retrying(unittest.TestCase):
 
     def test_the_watchdog_reports_stuck_growing_and_given_up_sends_once_without_content(self):
         fake.conf['cloud_features'] = {'admin_alerts': False}   # no inbox here: the Error Log
+        unsent = [0]
+        patch = mock.patch.object(sender, '_service', return_value=mock.Mock(
+            unsent=lambda minutes: unsent[0], still_waits=lambda name: True))
+        patch.start()
+        self.addCleanup(patch.stop)
         self.assertEqual(sender.watchdog(), [])
         self.assertEqual([t for t, _ in site.logged], ['Phone alerts use the short queue'])
         self.deliver(Answer(503))
-        later(minutes=15)                        # no worker took the try
+        self.deliver(Answer(503))
+        later(minutes=15)                        # no worker took the tries
         problems = sender.watchdog()
-        self.assertIn('past their next try', problems[0])
-        sender.watchdog()
+        self.assertIn('2 phone alert(s) are more than', problems[0])
+        site.sends.pop(next(iter(site.sends)))   # a count changes: the same kinds, so no second entry
+        self.assertIn('1 phone alert(s)', sender.watchdog()[0])
         self.assertEqual([t for t, _ in site.logged].count('Phone alerts are not going out'), 1, 'logged once')
+        unsent[0] = 2                            # decisions not sent at all for 10 minutes: a new kind of problem
+        self.assertIn('without being sent', sender.watchdog()[1])
+        self.assertEqual([t for t, _ in site.logged].count('Phone alerts are not going out'), 2)
+        unsent[0] = 0
         site.__init__()
         site.cache[sender.CACHE_KEY] = ['access', 10 ** 12]
         for _ in range(3):
@@ -435,9 +448,45 @@ class Retrying(unittest.TestCase):
             sender.watchdog()
         self.assertIn('grew over the last three checks', site.logged[-1][1])
         self.assertNotIn('asha', str(site.logged))
+        # given up: counted only for a decision or work (a record), and said what they are
+        site.sends.clear()
+        site.sends['PS-9'] = dict(state='failed', record=None, modified=NOW[0])
+        self.assertEqual(sender.watchdog(), [])
+        site.sends['PS-9']['record'] = 'REC-9'
+        self.assertIn('for a decision or work', sender.watchdog()[0])
+        site.cache[sender.WORKER_KEY] = 0
         fake.conf['workers'] = {'push': {}}
         sender.watchdog()
-        self.assertNotIn('push-queue', str(site.cache.get(sender.WATCH_KEY + ':push-queue')))
+        self.assertIn('no worker listens', site.logged[-1][1])
+        site.cache[sender.WORKER_KEY] = 1
+        sender.watchdog()
+        self.assertIsNone(site.cache.get(sender.WATCH_KEY + ':push-queue'), 'set up: resolved')
+
+    def test_a_named_push_queue_is_used_only_while_a_worker_listens_on_it(self):
+        fake.conf['workers'] = {'push': {'timeout': 120}}
+        jobs = types.ModuleType('frappe.utils.background_jobs')
+        listening = [['bench:short', 'bench:default']]
+        asked = []
+        jobs.get_workers = lambda: asked.append(1) or [mock.Mock(queue_names=lambda: listening[0])]
+        with mock.patch.dict(sys.modules, {'frappe.utils.background_jobs': jobs}):
+            self.assertEqual(sender.queue(), 'short', 'named, but no worker: alerts would wait forever')
+            listening[0] = ['bench:push']
+            self.assertEqual(sender.queue(), 'short', 'RQ is asked at most once a minute')
+            site.cache.pop(sender.WORKER_KEY)
+            self.assertEqual(sender.queue(), 'push')
+        self.assertEqual(len(asked), 2)
+        site.cache.pop(sender.WORKER_KEY)
+        self.assertEqual(sender.queue(), 'short', 'RQ cannot be asked: short')
+
+    def test_a_try_after_the_phone_channel_was_switched_off_is_dropped_quietly(self):
+        service = mock.Mock()
+        with mock.patch.object(sender, '_service', return_value=service):
+            self.deliver(Answer(503), record='REC-1')
+            fake.conf['cloud_features'] = {'mobile_push': False}
+            later(minutes=1)
+            self.run_due()
+        self.assertEqual((self.posts[1:], self.kept(), site.logged), ([], [], []))
+        service.not_reached.assert_called_once_with('REC-1')
 
     def test_the_sweep_and_the_watchdog_are_scheduled(self):
         from erpnext_drive_integrations.mobile_push import hooks as push_hooks

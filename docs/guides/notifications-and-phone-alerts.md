@@ -34,8 +34,9 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
       `queue-short`, with the command `bench worker --queue push`);
    3. restart web, workers and the scheduler.
    Until both are done pushes stay on `short`, as before, and the admin inbox shows "Phone alerts use the short
-   queue". Name the queue only together with its worker: a queue without a worker holds every alert, and the
-   watchdog then raises "Phone alerts are not going out" (critical) after 10 minutes.
+   queue". A queue that is named but has no live worker is not used either (the app asks RQ once a minute), and the
+   same alert says so; if pushes still stall, the watchdog raises "Phone alerts are not going out" (critical) after
+   10 minutes, and decisions not sent within 60 minutes are mailed.
 4. **Notification Service Settings** (Desk page, System Manager): keep the defaults unless the company asks
    otherwise.
 5. ERP outgoing mail (the `noreply` sender, see [mail.md](mail.md)) for the fallback and the notice mail.
@@ -76,7 +77,10 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **Google refuses the message** (400, 401, 403, 404) **or the key file is missing:** logged without the address,
   never tried again, and mail goes at once. Only Google's `UNREGISTERED` removes a phone; a bare 404 or a 400 never
   does.
-- **A send job is lost** (a worker or Redis restart): the minute sweeps queue it again, once.
+- **A send job is lost** (a worker or Redis restart): the minute sweeps queue it again, once (the same job id, so
+  never twice at a time). Still not sent after 60 minutes: the mail goes, and the phone is reminded from then on.
+- **The phone channel is switched off** while tries wait: they are dropped quietly, and a decision among them is
+  mailed.
 - **Alerts stuck or given up:** the 5-minute watchdog raises an admin alert ("Phone alerts are not going out"):
   check that the `push` worker and the scheduler run (`bench doctor`), then the server's outbound network to Google.
 - **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed

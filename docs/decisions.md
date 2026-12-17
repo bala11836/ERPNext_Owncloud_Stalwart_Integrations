@@ -29,15 +29,23 @@ discussion that led to a decision is not repeated here.
   3. **S3, a day's life** at Google for `approval`, `verify`, `returned` and `approve_on_phone` (the report named
      approval and returned; verify and approve on the phone are approvals too, and the research gives hours to a
      day for any actionable alert); every other kind keeps an hour, `send_wake` a day.
-  4. **S4, a queue of its own:** pushes go to the `push` queue once the site names it under `workers` (with one
-     worker for it); until then `short`, because Frappe refuses an unknown queue and every save that alerts would
-     fail. That is not silent: an `info` admin alert stays open until the queue is set up. A minute sweep queues each
-     due try once (job id per send, `deduplicate`), and a second one queues again a decision or work whose first
-     send job was lost (2 to 60 minutes old, job id per record); a record nothing could be sent for (no phone took it,
-     no mail address) is marked `not sent, no mail address`, so the sweep does not queue it again.
-  5. **S6, a watchdog** every 5 minutes: one admin alert (critical when sends are more than 10 minutes past their
-     next try, a warning when the waiting count grew over three runs or a send was given up in the last hour),
-     resolved when none holds; one Error Log entry per problem without the admin inbox. Counts only.
+  4. **S4, a queue of its own:** pushes go to the `push` queue once the site names it under `workers` and a live
+     worker listens on it (RQ asked at most once a minute); otherwise `short`, because Frappe refuses an unknown queue
+     (every save that alerts would fail) and a named queue without a worker would hold every alert. That is not
+     silent: an `info` admin alert stays open until the queue is named and has a worker. A minute sweep queues each
+     due try once (job id per send, `deduplicate`). Each decision or work is sent by its own job, whose job id the
+     second minute sweep uses too, so a lost first job is queued again (2 to 60 minutes old) and the two never both
+     send it; one still not sent after 60 minutes (no worker, or the job keeps failing) gets the mail and is reminded
+     from then on, so nothing waits unseen. A record nothing could be sent for (no phone took it, no mail address) is
+     marked `not sent, no mail address`, so the sweep does not queue it again. The mail after a phone not reached
+     waits while another try for the same record still runs (another phone of the person); the hourly run mails it
+     past 70 minutes anyway. A try whose time comes after the phone channel was switched off (or its key removed) is
+     dropped quietly, and a decision among them is mailed.
+  5. **S6, a watchdog** every 5 minutes: one admin alert, critical when sends are more than 10 minutes past their
+     next try or decisions and works wait unsent for more than 10 minutes; a warning when the waiting count grew over
+     three runs or an alert for a decision or work was given up in the last hour (it says what they are); resolved
+     when none holds. Without the admin inbox, one Error Log entry per set of problem kinds: the counts in the text
+     are not compared, so a changing count neither logs nor mails again. Counts only.
   6. **The alert id:** every message carries `alert_id` in `data` (the owner said "event id"; named `alert_id`
      because the app already reads a push with `event_id` as a chat message), the same in every try of one alert (a hash of the
      waiting record's name, else random per alert), so the app shows a repeat once. The messages stay data only, so

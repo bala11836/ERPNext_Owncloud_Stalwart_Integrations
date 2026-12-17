@@ -82,9 +82,16 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
                     ignore_permissions=True).name)
         except frappe.UniqueValidationError:
             continue  # the same event arrived twice at the same moment; the other one sends it
-    if made and waits:
-        frappe.enqueue(JOB + 'deliver', queue=_queue(), enqueue_after_commit=True, records=made)
+    if waits:
+        # P292: one job per record, with the job id the minute sweep uses too, so the two never both send it
+        for record in made:
+            frappe.enqueue(JOB + 'deliver', queue=_queue(), enqueue_after_commit=True,
+                           job_id=_job_id(record), deduplicate=True, records=[record])
     return made
+
+
+def _job_id(record):
+    return f'notification_deliver:{record}'
 
 
 def _queue():
@@ -168,9 +175,14 @@ def reached(name):
     _remove_if_closed_meanwhile(name, record)
 
 
-def not_reached(name):
+def not_reached(name, late=False):
     """P292 (S2): the tries for this record's alert ended without reaching the phone (about an hour, or an answer
-    that is never tried again): the mail goes now, as it went at once before. Only once, and only while it waits."""
+    that is never tried again): the mail goes now, as it went at once before. Only once, and only while it waits;
+    not while another try for it still runs (another phone of the person), unless `late`: the hourly run, past the
+    60 minutes every try ends in, so a try still waiting then is stuck."""
+    sender = _sender()
+    if not late and sender and sender.pending(name):
+        return
     record = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True, for_update=True)
     if not record or record.channel != rules.NOT_REACHED or not record.open_key:
         return
@@ -182,15 +194,36 @@ def not_reached(name):
 
 def sweep():
     """Every minute (P292, S4): a decision or work made 2 to 60 minutes ago whose send job never ran (lost with a
-    worker or a Redis restart) is queued again, once (its job id). The job itself skips a record already sent."""
+    worker or a Redis restart) is queued again, once (the same job id as the first job, so a job still queued or
+    running is not doubled; the job itself skips a record already sent). One still not sent after 60 minutes (no
+    worker takes the jobs, or the job keeps failing) gets the mail now, as for a phone not reached, and is
+    reminded from then on."""
     now = frappe.utils.now_datetime()
     names = frappe.get_all(RECORD, filters=_open(channel=['is', 'not set'], waiting_since=[
         'between', [now - datetime.timedelta(minutes=60), now - datetime.timedelta(minutes=2)]]), pluck='name',
         limit=200)
     for name in names:
-        frappe.enqueue(JOB + 'deliver', queue=_queue(), job_id=f'notification_deliver:{name}', deduplicate=True,
-                       records=[name])
+        frappe.enqueue(JOB + 'deliver', queue=_queue(), job_id=_job_id(name), deduplicate=True, records=[name])
+    for name in frappe.get_all(RECORD, filters=_open(channel=['is', 'not set'], waiting_since=[
+            '<', now - datetime.timedelta(minutes=60)]), pluck='name', limit=200):
+        _mail_unsent(name)
     return len(names)
+
+
+def _mail_unsent(name):
+    record = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True, for_update=True)
+    if not record or record.channel or not record.open_key or not rules.waits(record.kind):
+        return
+    channel = _fallback(record)
+    frappe.db.set_value(RECORD, name, {'channel': rules.MAILED_INSTEAD[channel] if channel else rules.NO_MAIL,
+                                       'sent_at': frappe.utils.now_datetime()}, update_modified=False)
+
+
+def unsent(minutes):
+    """How many decisions and works still wait without having been sent, made more than `minutes` ago (the
+    watchdog's count, P292)."""
+    return frappe.db.count(RECORD, _open(channel=['is', 'not set'], waiting_since=[
+        '<', frappe.utils.now_datetime() - datetime.timedelta(minutes=minutes)]))
 
 
 def _mail(record):
@@ -284,7 +317,7 @@ def remind():
     # P292: a record whose tries stopped without an answer (no worker took them) is mailed after about an hour too
     for name in frappe.get_all(RECORD, filters=_open(channel=rules.NOT_REACHED, sent_at=[
             '<', now - datetime.timedelta(minutes=rules.TRYING_MINUTES)]), pluck='name'):
-        not_reached(name)
+        not_reached(name, late=True)
     sender = _sender()
     if not sender:
         return 0

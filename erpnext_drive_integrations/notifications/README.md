@@ -68,7 +68,9 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   - `mail_notices` (hourly): the mail of notices still unread after 4 hours (see above).
   - `purge` (daily): removes closed records after 90 days. What still waits is never removed.
   - `sweep` (every minute, P292): a decision or work made 2 to 60 minutes ago whose send job never ran (lost with a
-    worker or a Redis restart) is queued again, once by its job id.
+    worker or a Redis restart) is queued again, under the same job id as its first job (`notify` queues one job per
+    record), so it is never sent twice; one still not sent after 60 minutes gets the mail and is then reminded.
+  - `unsent(minutes)`: the watchdog's count of decisions and works not sent yet.
   - `reached`, `not_reached`, `still_waits` (P292): what the phone channel's later tries report back.
 - `events.py`: what makes the service speak. `Workflow Action` after insert (any ERPNext approval: every enabled
   person who holds one of its roles and may read the document, never the person who moved it there);

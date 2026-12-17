@@ -56,7 +56,25 @@ def queue():
     common_site_config.json (with a worker started for it), so a long face sync or send drain on `short` never holds up
     an approval alert. Until then `short`, as before: Frappe refuses a queue it does not know, and that would stop every
     save that alerts. The watchdog keeps an alert open in the admin inbox while the push queue is not set up."""
-    return QUEUE if QUEUE in (frappe.conf.get('workers') or {}) else 'short'
+    return QUEUE if QUEUE in (frappe.conf.get('workers') or {}) and _push_worker() else 'short'
+
+
+WORKER_KEY = 'mobile_push_queue_worker'
+
+
+def _push_worker():
+    """Whether a live worker listens on the push queue (asked of RQ at most once a minute): a queue named in the
+    configuration but without a worker would hold every alert, so `short` is used then (P292 review)."""
+    seen = frappe.cache.get_value(WORKER_KEY)
+    if seen is None:
+        try:
+            from frappe.utils.background_jobs import get_workers
+            seen = int(any(name == QUEUE or name.endswith(':' + QUEUE)
+                           for worker in get_workers() for name in worker.queue_names()))
+        except Exception:  # noqa: BLE001 - RQ cannot be asked: `short`, which every site has a worker for
+            seen = 0
+        frappe.cache.set_value(WORKER_KEY, seen, expires_in_sec=60)
+    return bool(seen)
 
 
 def send(users, kind, about=None, marks=None, extra=None, include_actor=False, seqs=None):
@@ -203,6 +221,12 @@ def resend(name):
     now = frappe.utils.now_datetime()
     if not row or row.state != rules.RETRY or row.next_try > now:
         return None
+    if (frappe.conf.get('cloud_features') or {}).get('mobile_push') is False or not configured():
+        # the phone channel was switched off (or its key removed) meanwhile: dropped quietly; a decision is mailed
+        frappe.db.delete(SEND, {'name': name})
+        if row.record:
+            _service().not_reached(row.record)
+        return None
     token = frappe.db.get_value('Mobile Device', {'name': row.device, 'enabled': 1}, 'token')
     if not token or (row.record and not _service().still_waits(row.record)):
         frappe.db.delete(SEND, {'name': name})
@@ -235,35 +259,49 @@ ALERT_SOURCE = 'mobile_push'
 
 def watchdog():
     """Every 5 minutes (P292, S6): one admin alert (or one Error Log entry without the admin inbox) while sends are
-    stuck past their next try by more than STUCK_MINUTES, while the number waiting grew over the last three runs, or
-    when a send was given up in the last hour; resolved when none of it holds. A second alert stays open while the
-    push queue is not set up. Counts only: never a person, an address or a message."""
+    stuck past their next try by more than STUCK_MINUTES (critical), while decisions or works wait unsent for more than
+    STUCK_MINUTES (critical: no worker takes their jobs), while the number waiting for Google grew over the last three
+    runs, or when an alert for a decision or work was given up in the last hour; resolved when none of it holds. A
+    second alert stays open while the push queue is not set up or has no worker. Counts only: never a person, an
+    address or a message. Only the kinds of problem are compared, never the counts, so a changing count neither logs
+    again nor mails again."""
     now = frappe.utils.now_datetime()
     stuck = frappe.db.count(SEND, {'state': rules.RETRY,
                                    'next_try': ['<', now - datetime.timedelta(minutes=STUCK_MINUTES)]})
+    unsent = _service().unsent(STUCK_MINUTES)
     waiting = frappe.db.count(SEND, {'state': rules.RETRY})
-    given_up = frappe.db.count(SEND, {'state': rules.FAILED, 'modified': ['>=', now - datetime.timedelta(hours=1)]})
+    given_up = frappe.db.count(SEND, {'state': rules.FAILED, 'record': ['is', 'set'],
+                                      'modified': ['>=', now - datetime.timedelta(hours=1)]})
     runs = ((frappe.cache.get_value(WATCH_KEY) or [])[-2:]) + [waiting]
     frappe.cache.set_value(WATCH_KEY, runs, expires_in_sec=30 * 60)
-    problems = []
+    problems = {}
     if stuck:
-        problems.append(f'{stuck} phone alert(s) are more than {STUCK_MINUTES} minutes past their next try: check '
-                        f'that a worker runs for the "{queue()}" queue and that the scheduler is on.')
+        problems['stuck'] = (f'{stuck} phone alert(s) are more than {STUCK_MINUTES} minutes past their next try: '
+                             f'check that a worker runs for the "{queue()}" queue and that the scheduler is on.')
+    if unsent:
+        problems['unsent'] = (f'{unsent} decision(s) or work waited more than {STUCK_MINUTES} minutes without being '
+                              f'sent: check that a worker runs for the "{queue()}" queue. After 60 minutes they are '
+                              'mailed.')
     if len(runs) == 3 and runs[0] < runs[1] < runs[2]:
-        problems.append(f'Phone alerts waiting for Google grew over the last three checks ({runs[0]}, {runs[1]}, '
-                        f'{runs[2]}): Google or the network may be down.')
+        problems['growing'] = (f'Phone alerts waiting for Google grew over the last three checks ({runs[0]}, '
+                               f'{runs[1]}, {runs[2]}): Google or the network may be down.')
     if given_up:
-        problems.append(f'{given_up} phone alert(s) were given up in the last hour (see Error Log, "Mobile push '
-                        'given up"); a decision or work among them was mailed instead.')
-    _alert('push-backlog', 'Phone alerts are not going out', '\n'.join(problems), 'critical' if stuck else 'warning')
-    _alert('push-queue', 'Phone alerts use the short queue',
-           '' if queue() == QUEUE else 'The push queue is not set up: add "push" under "workers" in '
-           'common_site_config.json and start a worker for it (guide: notifications and phone alerts).', 'info')
-    return problems
+        problems['given_up'] = (f'{given_up} alert(s) for a decision or work (an approval, a check, a returned entry '
+                                'or work given) did not reach the phone in 60 minutes and were given up in the last '
+                                'hour (Error Log "Mobile push given up"); those people were mailed instead.')
+    _alert('push-backlog', 'Phone alerts are not going out', '\n'.join(problems.values()),
+           'critical' if {'stuck', 'unsent'} & set(problems) else 'warning', ','.join(problems))
+    named = QUEUE in (frappe.conf.get('workers') or {})
+    _alert('push-queue', 'Phone alerts use the short queue', '' if queue() == QUEUE else (
+        'The push queue is named under "workers" but no worker listens on it: start `bench worker --queue push`.'
+        if named else 'The push queue is not set up: add "push" under "workers" in common_site_config.json and start '
+        'a worker for it (guide: notifications and phone alerts).'), 'info', 'named' if named else 'not named')
+    return list(problems.values())
 
 
-def _alert(key, title, detail, severity):
-    """Open (with a detail) or resolve (without) one admin alert; without the admin inbox an open one is logged."""
+def _alert(key, title, detail, severity, kinds=''):
+    """Open (with a detail) or resolve (without) one admin alert; without the admin inbox an open one is logged once
+    per set of problem `kinds` (not per text, whose counts change)."""
     try:
         from erpnext_drive_integrations.admin_alerts import api as alerts
         if alerts.enabled():
@@ -273,6 +311,7 @@ def _alert(key, title, detail, severity):
     except Exception:  # noqa: BLE001 - the inbox's trouble never stops the watchdog; logged below
         pass
     # one Error Log entry per problem, not one every 5 minutes
-    if detail and frappe.cache.get_value(f'{WATCH_KEY}:{key}') != detail:
+    seen = kinds if detail else None
+    if detail and frappe.cache.get_value(f'{WATCH_KEY}:{key}') != seen:
         frappe.log_error(title, detail)
-    frappe.cache.set_value(f'{WATCH_KEY}:{key}', detail or None, expires_in_sec=86400)
+    frappe.cache.set_value(f'{WATCH_KEY}:{key}', seen, expires_in_sec=86400)

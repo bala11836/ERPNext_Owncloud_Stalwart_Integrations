@@ -38,8 +38,9 @@ details only after the app lock, from ERPNext, as the signed-in person.
   tries, first and next try, Google's last answer (a status code or the kind of network trouble), the alert id and
   the data message **without the push address** (read from `Mobile Device` at each try). Deleted once Google takes
   the alert; a send given up stays a week (`events.clean_up`).
-- `sender.py`: queued after commit on the `push` queue once the site has a worker for it, `short` until then
-  (`queue()`, P292); Google token signed with the service-account key (RS256,
+- `sender.py`: queued after commit on the `push` queue once the site names it under `workers` and a live worker
+  listens on it (RQ asked at most once a minute), `short` otherwise (`queue()`, P292). A try whose time comes after
+  the feature was switched off or the key removed is dropped quietly (a decision among them is mailed). Google token signed with the service-account key (RS256,
   PyJWT), cached until a minute before expiry. Only Google's `UNREGISTERED` answer (FCM v1: `NOT_FOUND` with the
   error code `UNREGISTERED`, sent for an address that is gone) **deletes that phone's record for good** (P158; before,
   it was only switched off), as a sign-out does; a phone still in use registers again at its next sign-in. A bare 404
@@ -60,8 +61,10 @@ details only after the app lock, from ERPNext, as the signed-in person.
   shows a repeat only once (custom_hr API.md, "Phone alerts"). Data only: there is no notification block, so no
   `android.notification.tag`.
 - **`watchdog` (every 5 minutes, P292, S6):** one admin alert (or one Error Log entry without the admin inbox) while
-  sends are more than 10 minutes past their next try (no worker on the queue: critical), while the number waiting
-  grew over three runs, or when a send was given up in the last hour; resolved when none holds. A second, `info`,
+  sends are more than 10 minutes past their next try, or decisions and works wait unsent for more than 10 minutes
+  (critical: no worker takes the jobs), while the number waiting grew over three runs, or when an alert for a
+  decision or work was given up in the last hour; resolved when none holds. Without the inbox, one Error Log entry
+  per set of problem kinds (changing counts do not log again). A second, `info`,
   alert stays open while the `push` queue is not set up. Counts only.
 - `api.py`: a removed phone is deleted for good (no copy of its address in Deleted Document), and each person may
   call each of the two calls 30 times an hour; with `cloud_features.mobile_push: false` the calls are refused too.

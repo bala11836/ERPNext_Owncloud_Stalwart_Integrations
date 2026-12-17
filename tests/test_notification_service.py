@@ -89,7 +89,7 @@ class Site:
         fake.utils = types.SimpleNamespace(now_datetime=lambda: self.now, escape_html=lambda s: s.replace('<', '&lt;'),
                                            get_url_to_form=lambda d, n: f'https://erp.example/desk/{d}/{n}')
         fake.db = types.SimpleNamespace(exists=self.exists, get_value=self.get_value, set_value=self.set_value,
-                                        delete=self.delete)
+                                        delete=self.delete, count=lambda doctype, filters: len(self.rows(doctype, filters)))
         fake.get_all, fake.get_doc, fake.enqueue = self.get_all, self.get_doc, self.enqueue
         fake.sendmail = lambda **mail: self.mails.append(mail)
         fake.log_error = lambda *a: None
@@ -186,9 +186,9 @@ class Site:
         return Doc()
 
     def enqueue(self, method, **job):
-        if 'job_id' in job:  # P292: the sweep's jobs, for records already committed; each once
-            assert job.pop('deduplicate') is True and job.pop('job_id') == 'notification_deliver:' + job['records'][0]
-        else:
+        # P292: one job per record, the first and the sweep's with the same job id, so the two never both send it
+        assert job.pop('deduplicate') is True and job.pop('job_id') == 'notification_deliver:' + job['records'][0]
+        if 'enqueue_after_commit' in job:  # the sweep's jobs are for records already committed
             assert job.pop('enqueue_after_commit') is True, 'nothing goes out before the save is committed'
         self.jobs.append((method, job))
 
@@ -645,12 +645,14 @@ class NotReachedYet(unittest.TestCase):
 
     def test_the_mail_goes_when_the_tries_end_once_and_only_while_it_waits(self):
         site, record = self.waiting()
+        site.pending.clear()   # the phone channel's tries ended
         service.not_reached(record.name)
         self.assertEqual((record.channel, len(site.mails)), (rules.MAILED_INSTEAD[rules.MAIL], 1))
         service.not_reached(record.name)
         self.assertEqual(len(site.mails), 1, 'once')
         site, record = self.waiting()
         service.resolve('Purchase Order', 'PO-1', 'Approved')
+        site.pending.clear()
         service.not_reached(record.name)
         self.assertEqual(site.mails, [], 'decided meanwhile: no mail')
         self.assertEqual(site.signals[-1][1], rules.REMOVE, 'and the alert is removed, in case the first try got through')
@@ -661,6 +663,7 @@ class NotReachedYet(unittest.TestCase):
         decide(site, ['pm@x'])
         record = site.record('pm@x')[0]
         self.assertEqual(record.channel, rules.NOT_REACHED)
+        site.pending.clear()
         service.not_reached(record.name)
         self.assertEqual((record.channel, site.mails), (rules.MAILED_INSTEAD[rules.OWN_MAIL], []))
 
@@ -695,6 +698,43 @@ class NotReachedYet(unittest.TestCase):
         site.commit()
         self.assertEqual((site.record('pm@x')[0].channel, len(site.pushes)), (rules.PHONE, 1))
         self.assertEqual(service.sweep(), 0, 'sent: not queued again')
+
+    def test_the_first_job_and_the_sweeps_carry_the_same_job_id(self):
+        site = Site(now=at(27, 9), phones={'pm@x'})
+        jobs = []
+        fake.enqueue = lambda method, **job: jobs.append(job['job_id'])
+        try:
+            made = service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+            site.now = at(27, 9, 3)
+            service.sweep()
+        finally:
+            fake.enqueue = site.enqueue
+        self.assertEqual(jobs, ['notification_deliver:' + made[0]] * 2, 'Frappe skips the second while the first waits')
+
+    def test_still_unsent_after_an_hour_is_mailed_and_then_reminded(self):
+        site = Site(now=at(27, 9), phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},
+                    documents={'Purchase Order': {'PO-1': {'workflow_state': 'Pending'}}})
+        service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.jobs.clear()   # no worker ever takes the job
+        site.now = at(27, 9, 30)
+        self.assertEqual(service.unsent(10), 1, 'the watchdog sees it')
+        service.sweep()
+        self.assertEqual(site.mails, [], 'still within the hour: queued again, not mailed')
+        site.now = at(27, 10, 5)
+        service.sweep()
+        record = site.record('pm@x')[0]
+        self.assertEqual((record.channel, len(site.mails)), (rules.MAILED_INSTEAD[rules.MAIL], 1))
+        self.assertEqual(service.unsent(10), 0)
+        site.now = at(27, 13, 5)
+        self.assertEqual(service.remind(), 1, 'the phone is reminded from then on')
+
+    def test_no_mail_while_another_try_for_the_record_still_runs_unless_the_hour_is_over(self):
+        site, record = self.waiting()
+        site.pending.add(record.name)
+        service.not_reached(record.name)
+        self.assertEqual((record.channel, site.mails), (rules.NOT_REACHED, []), 'another phone is still being tried')
+        service.not_reached(record.name, late=True)
+        self.assertEqual(len(site.mails), 1, 'the hourly run: past the 60 minutes, a try still waiting is stuck')
 
     def test_a_person_without_a_phone_or_a_mail_address_is_not_queued_again_and_again(self):
         site = Site(now=at(27, 9))

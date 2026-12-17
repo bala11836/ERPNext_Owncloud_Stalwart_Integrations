@@ -211,6 +211,11 @@ def approvers_with_source(employee, field='leave_approver', table='leave_approve
                    and not same_human(u, employee)}), source
 
 
+def approvers_from_field(user):
+    """The Employee's own approver [user] is set and enabled, so the department rows do not count."""
+    return bool(user) and bool(_enabled([user]))
+
+
 def who_shaped(employee, field='leave_approver', table='leave_approvers'):
     """Everyone who shaped who approves the person (#391: they never decide), from Frappe's version logs:
     - who made the newest change of the Employee's [field] (whatever its value; its maker when set at creation) or of
@@ -219,7 +224,10 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
       change of that user's `enabled`;
     - while the department's rows supply the approvers: who added, removed or changed [table] rows of those
       departments (Department's history, on since #391: `install`); for a row with no such history yet (made before
-      it was on), its creator (the row's `owner`).
+      it was on), its creator (the row's `owner`; Frappe may set a child row's owner to its parent's, so rows made
+      before this was deployed are not reliably traced: the owner reviews the existing approver rows once at deploy);
+    - while the department's rows count: who last changed `disabled` or `parent_department` of the department or any
+      department above it, disabled ones included (disabling or moving one changes whose rows count).
     Department's DocPerm (ERPNext v16, erpnext/setup/doctype/department/department.json): HR User, HR Manager and
     Academics User may write it, so Department write alone says nothing; only the traced hands count."""
     import json
@@ -228,6 +236,14 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
     user = source['field']
     if user and not _enabled([user]):
         found.add(_last_change_by('User', user, _changed('enabled'), 'enabled'))
+    department = frappe.db.get_value('Employee', employee, 'department')
+    if department and not approvers_from_field(user):
+        # Opus recheck of 128c6612: disabling a department or moving it under another changes whose rows count, so
+        # whoever last changed `disabled` or `parent_department` of the department or any above it shaped it too
+        # (disabled ones included: disabling one is the change).
+        for one in _department_and_above(department, disabled_too=True):
+            for key in ('disabled', 'parent_department'):
+                found.add(_last_change_by('Department', one, _changed(key), key))
     added = set()
     for department in source['departments']:
         for version in frappe.get_all('Version', filters={'ref_doctype': 'Department', 'docname': department,
@@ -251,13 +267,16 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
     return {who for who in found if who}
 
 
-def _department_and_above(department):
-    """The department and every department above it, disabled ones left out (HRMS's `get_approvers`)."""
+def _department_and_above(department, disabled_too=False):
+    """The department and every department above it, disabled ones left out (HRMS's `get_approvers`); [disabled_too]:
+    with them (who disabled or moved one shaped who approves: `who_shaped`)."""
     own = frappe.db.get_value('Department', department, ['lft', 'rgt'], as_dict=True)
     if not own:
         return []
-    return frappe.get_all('Department', filters={'lft': ['<=', own.get('lft')], 'rgt': ['>=', own.get('rgt')],
-                                                 'disabled': 0}, pluck='name')
+    filters = {'lft': ['<=', own.get('lft')], 'rgt': ['>=', own.get('rgt')]}
+    if not disabled_too:
+        filters['disabled'] = 0
+    return frappe.get_all('Department', filters=filters, pluck='name')
 
 
 def _enabled(users):

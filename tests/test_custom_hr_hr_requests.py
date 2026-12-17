@@ -645,6 +645,15 @@ class Calls(unittest.TestCase):
         self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}  # an approver on record decides
         self.assertEqual(self.made(COMP)['docstatus'], 0)
 
+    def test_own_and_owner_records_say_so_before_nobody_else(self):
+        self.site.put(doctype=COMP, name='C-OWN', employee='EMP-HR', work_from_date='2026-12-06',
+                      work_end_date='2026-12-06', owner='hr2@x')
+        self.site.put(doctype=COMP, name='C-OWNER', employee='EMP-OWN', work_from_date='2026-12-06',
+                      work_end_date='2026-12-06', owner='hr2@x')
+        self.hr = ['hr@x']  # nobody else could decide either one
+        self.assertEqual(self.r.why_not_yours(self.site.get_doc(COMP, 'C-OWN'), 'hr@x'), 'own_record')
+        self.assertEqual(self.r.why_not_yours(self.site.get_doc(COMP, 'C-OWNER'), 'hr@x'), 'owner_record')
+
     def test_a_waiting_request_nobody_else_can_decide_says_so(self):
         name = self.made(COMP)['name']
         self.assertEqual(self.r.outcome(COMP, name)['why_not'], 'raised_by_you')  # hr2@x and others can decide it

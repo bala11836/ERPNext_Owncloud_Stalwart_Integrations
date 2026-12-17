@@ -1297,7 +1297,9 @@ The rules of HR's work for others hold on every call:
   (set, moved or cleared; when the Employee was made with it set, its maker), or of its `department`; when the
   field's user is disabled, who disabled them; and, while the department's rows supply the approvers, who added,
   removed or changed those rows (Department's version history, switched on by this app at migrate with a Property
-  Setter; a row made before it was on: its creator) (`work_from_home.who_shaped`). Department write alone counts for
+  Setter; a row made before it was on: its creator, not reliably traceable, so the owner reviews existing rows once
+  at deploy); while those rows count, who last disabled or moved (`parent_department`) the department or one above
+  it (`work_from_home.who_shaped`). Department write alone counts for
   nothing: ERPNext v16 lets HR User and HR Manager write Departments. Only when nobody counts, HR decides. A request
   nobody but its maker could ever decide (no approver on record and no other HR person who did not shape who
   approves; for example a company with one HR person) is refused at the make, `no_one_else_decides` (403), and a

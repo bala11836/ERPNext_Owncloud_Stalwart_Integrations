@@ -75,7 +75,13 @@ Manager or HR User) decides. When one is on record, another HR person is refused
 too. Someone neither HR nor the approver gets "Only HR does this." whether or not an approver exists. One who
 changed who approves for the person (the approver field, set, moved or cleared, or the department; who disabled the
 approver; who added, removed or changed the department rows that supply the approvers, traced in Department's history,
-which this app switches on) does not count and is refused (`self_appointed_approver`). A request nobody but its maker
+which this app switches on; who disabled the person's department or one above it, or moved one under another) does
+not count and is refused (`self_appointed_approver`).
+
+**Known limit, at deploy:** Department's history starts when this is deployed. For an approver row made before, the
+row's creator is counted, but Frappe may record a child row's creator as its department's creator, so existing rows
+are not reliably traceable. The owner reviews the existing approver rows (leave approvers and shift request approvers
+of every department) once at deploy. A request nobody but its maker
 could ever decide (no approver on record and no other HR person, as in a company with one HR person) is refused when
 it is made (`no_one_else_decides`): set an approver for the person first. "On record" follows HRMS's own
 `get_approvers` (the departments above count too; disabled departments and users do not).

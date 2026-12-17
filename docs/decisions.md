@@ -25,7 +25,10 @@ discussion that led to a decision is not repeated here.
   refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, who
   disabled the approver, who added, removed or changed the department rows that supply them, traced in Department's
   version history which this app switches on: `self_appointed_approver`; Opus rechecks of ec0b6161 and 11e3552b;
-  Department write alone counts for nothing, ERPNext v16 gives it to HR). A request nobody but its maker could ever
+  Department write alone counts for nothing, ERPNext v16 gives it to HR; who disabled or moved the person's
+  department or one above it counts too, Opus recheck of 128c6612). **Known limit:** approver rows made before this
+  deploy are not reliably traceable (Frappe may record a child row's creator as its department's); the owner reviews
+  the existing approver rows once at deploy. A request nobody but its maker could ever
   decide is refused at the make (`no_one_else_decides`). A request
   made on the phone (or amended from one) is never deleted; a Desk discard leaves the phone's Comment and Activity Log
   line. **This also changes who approves a Leave Application** (`work_from_home.approvers_on_record` is shared with

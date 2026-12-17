@@ -243,7 +243,8 @@ class LeaveApplication(WFH):
 
         def get_all(doctype, filters=None, pluck=None, fields=None, **k):
             if doctype == 'Department':
-                return [n for n, d in departments.items() if d['lft'] <= filters['lft'][1] and d['rgt'] >= filters['rgt'][1]]
+                return [n for n, d in departments.items() if d['lft'] <= filters['lft'][1] and d['rgt'] >= filters['rgt'][1]
+                        and ('disabled' not in filters or d.get('disabled', 0) == filters['disabled'])]
             if doctype == 'Department Approver':
                 found = [Row(parent=d, approver=a, owner=o) for d, a, o in rows
                          if d in filters['parent'][1] and filters['parentfield'] == 'leave_approvers']
@@ -286,6 +287,18 @@ class LeaveApplication(WFH):
         self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x', 'hr2@x', 'pm@x'], 'a disabled one: the rows count')
         self.assertTrue({'hr4@x', 'hr5@x', 'hr2@x', 'old@x'} <= w.who_shaped('EMP-1'),
                         'who disabled the approver, and the rows that now supply them')
+
+        # Opus recheck of 128c6612: disabling the person's department, or moving it, shaped who approves too.
+        employees['EMP-1']['leave_approver'] = None
+        departments['Ops']['disabled'] = 1
+        versions.append(('Department', 'Ops', 'hr6@x', json.dumps({'changed': [['disabled', 0, 1]]})))
+        self.assertNotIn('Ops', w._department_and_above('Ops'), 'its rows no longer count (HRMS)')
+        self.assertIn('hr6@x', w.who_shaped('EMP-1'), 'who disabled the department (its rows stop counting)')
+        departments['Ops']['disabled'] = 0
+        versions.append(('Department', 'All', 'hr7@x', json.dumps({'changed': [['parent_department', 'X', 'Top']]})))
+        self.assertIn('hr7@x', w.who_shaped('EMP-1'), 'who moved a department above under another one')
+        employees['EMP-1']['leave_approver'] = 'boss@x'  # the Employee's own approver: the departments say nothing
+        self.assertFalse({'hr6@x', 'hr7@x'} & w.who_shaped('EMP-1'))
 
     def test_an_engineer_who_leads_a_team_is_a_supervisor(self):
         w = self.m.wfh

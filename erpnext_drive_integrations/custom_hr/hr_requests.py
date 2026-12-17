@@ -539,6 +539,8 @@ def why_not_yours(doc, user):
     so the phone never asks for a fingerprint the server then refuses; `no_one_else_decides` instead when nobody at all
     could decide it (no approver on record or HR person who did not make or shape it)."""
     why = _refusal_code(doc, user)
+    if why in ('own_record', 'owner_record'):
+        return why  # Opus recheck of 128c6612: the person's own or an owner's record says so first
     if why and not any(_refusal_code(doc, one) is None for one in candidates(doc.doctype, doc.get('employee'))
                        if not same_person(user, one)):
         return NO_ONE_ELSE.code

@@ -32,6 +32,17 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
   Never the person who registered it, nor the one who asked for the re-registration, nor the worker. Nobody else
   confirms in the project manager's place. A worker without a site cannot be confirmed: ask for the worker's first
   team first. A new worker whose first team waits is registered at that team's site.
+- **A new site's first faces (P290):** a project manager whose own face is not confirmed yet confirms or rejects
+  first registrations without checking in that day (nobody could check in before any face is confirmed). The key
+  phone and the fingerprint are still needed. Nobody confirms their own face, so the project manager's own first
+  registration is confirmed by another project manager of their site (a site with one project manager has nobody
+  to confirm it: asked of the owner with P290). Once the project manager's own face is confirmed, they check in
+  first, as for every approval.
+- **HR's list of new registrations (P290):** HR (the HR Head every site, an HR Exec their projects' sites) opens
+  **People in HR, New face registrations** on the phone: every first registration, newest first, with who registered
+  it, when, the closest score against another person's face, and whether it waits, was confirmed (by whom) or was
+  rejected. Chase a waiting one with the project manager; look into a high closest score with the person in front
+  of you, as for a look-alike (step 6).
 - **Worker:** is told what face attendance is and what is kept, and accepts the agreement themselves, before the face
   is registered.
 - **Supervisor, or an engineer who leads a team:** marks attendance by face, and by hand only after the failed face

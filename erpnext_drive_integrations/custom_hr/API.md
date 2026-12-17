@@ -1606,6 +1606,23 @@ manager can confirm the face. Assign the worker to a site first."): nobody else 
 starts the worker's failed attempts and picks afresh; `Reject` deletes them (a look-alike with no earlier face keeps
 no record, and its consent is ended). The request of a re-registration is closed as approved or rejected. Answers
 `employee`, `decision`, `record_removed`. The person who registered it is told.
+**Check in first (P172) and P290 (owner, 17 December 2026):** like every approval it needs the day's check-in
+(`no_check_in`), except for a **first** registration while the person deciding has an active employee record and no
+confirmed face of their own (a new site's project manager could otherwise confirm nobody). The key phone, the signed
+decision and the other presence rules (`phone_only`, `away_today`, `key_suspended`, `signature_*`) always apply.
+Since P290 a decided first registration records its state, the decider and the time for `face_registrations_list`.
+
+### `face_registrations_list` (GET)
+
+P290 (owner, 17 December 2026). Takes `start` (default 0) and `limit` (1 to 50, default 20); out of range:
+`paging_invalid`. Who: HR only (HR Manager, HR User; anyone else `not_allowed`, 403): the HR Head (HR Manager) every
+site's, an HR Exec the sites of their projects. Answers `registrations[]`, every **first** face registration made
+since P290, newest first: `employee`, `employee_name`, `site` (the worker's site when registered), `registered_at`,
+`registered_by` with `registered_by_name` and `registered_by_role_word`, `closest_other_score` (the new face's highest
+score against any other person's confirmed face, four places; null when there was none; never whose face),
+`state` (`waiting`, `confirmed`, `rejected`, or `stopped`: it waited and its consent ended, registered again or the
+person left), and `decided_by` with `decided_by_name`, `decided_by_role_word`, and `decided_at` (null while it
+waits); and `more` (true when rows follow this page). No templates, no photographs.
 
 ### `face_agreement` (GET)
 

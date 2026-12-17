@@ -572,6 +572,15 @@ class NoCheckInNoWork(Site):
         self.sign_in('phone')
         self.refused('no_check_in', presence.guard, 'approve')
 
+    def test_p290_leaves_out_only_the_check_in_and_is_not_remembered(self):
+        # P290: face_registration_decide on a first registration, while the deciding person has no confirmed face.
+        self.sign_in('phone')
+        presence.checked_in.return_value = False
+        presence.guard('approve', check_in=False)
+        self.refused('no_check_in', presence.guard, 'approve')  # the next approve of the request is checked again
+        self.sign_in('qr', sid='s2')
+        self.refused('phone_only', presence.guard, 'approve', None, None, None, False)
+
 
 class QueuedCheckIn(Site):
     """D1: an own check-in waiting to sync on the key phone counts, when the phone shows it signed."""

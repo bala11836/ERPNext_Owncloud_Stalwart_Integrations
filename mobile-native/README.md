@@ -732,6 +732,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   HR manager only, never the rows they asked for themself, where another HR manager approves or rejects them, signed;
   the one who asked never does (HW18). A write kept without signal says when it was made ("made at ..."); "Made offline
   at ..." comes only from the server's answer.
+  On a server with P290 (`core` `NewFaces`, N1 to N5), "New face registrations" lists every first face registration,
+  newest first, 20 at a time (`face_registrations_list`, HR only; the server decides each site): the worker, who
+  registered it and when, the closest score against another person's face, and its state in a mark and words
+  (waiting, confirmed with who and when, rejected, stopped). No photos; a damaged row makes the page unreadable.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without

@@ -496,11 +496,15 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
     if override and kind is None:
         kind = 'look_alike'
     second = kind is not None
+    # P290: a first registration is listed for HR (`registrations_list`), with the new face's closest score against
+    # every other confirmed face (only the score; whose face is never kept here).
+    listed = dict(registration_kind=FIRST, registration_site=worker_site(worker.name), registration_state='Waiting',
+                  closest_other_score=closest_other(templates, others, limits)) if kind == FIRST else {}
     end_consent(worker.name, 'Replaced', 'Enrolled again')
     record = save_doc(frappe.get_doc(dict(doctype=CONSENT, employee=worker.name, employee_name=worker.employee_name,
                                           status='Active', accepted_at=now_datetime(), recorded_by=user,
                                           identity_checked_by=user, live_step_passed=passed, **agreement,
-                                          **override)))
+                                          **override, **listed)))
     doc = frappe.get_doc(ENROLMENT, worker.name) if exists else frappe.new_doc(ENROLMENT)
     doc.update(dict(employee=worker.name, employee_name=worker.employee_name, site=worker_site(worker.name),
                     consent=record.name))
@@ -551,6 +555,26 @@ def waiting_first(existing):
 def has_confirmed_face(employee):
     """Whether the worker has a confirmed face in use (registration templates), whatever the model."""
     return bool(frappe.db.exists(ENROLMENT, {'employee': employee, 'templates': ['is', 'set']}))
+
+
+def closest_other(templates, others, limits):
+    """P290: the new face's highest score against any other employee's confirmed face of this model, rounded to four
+    places; None when there is no other face. Only the number: never whose face it is."""
+    nearest = face.same_face_elsewhere(templates, others, dict(limits, same_face=-1.0))
+    return nearest[1] if nearest else None
+
+
+def check_in_needed(employee):
+    """P290 (owner, 17 December 2026, decision (a) on #225): a first registration waits for the project manager (P156),
+    and checking in needs a confirmed face, so a project manager without a confirmed face of their own could never
+    confirm the first faces of a new site. Deciding a waiting first registration therefore needs no check-in today
+    while the person deciding has an active employee record but no confirmed face. Every other decision, and this one
+    once their own face is confirmed, keeps "check in first" (P172)."""
+    from erpnext_drive_integrations.custom_hr import presence
+    if frappe.db.get_value(ENROLMENT, employee, 'pending_kind') != FIRST:
+        return True
+    own = presence.employee_of(frappe.session.user)
+    return not own or has_confirmed_face(own)
 
 
 def first_or(kind, employee):
@@ -642,6 +666,47 @@ def registrations_to_confirm(site=None):
     return {'registrations': found}
 
 
+LIST_MOST = 50  # P290: the most rows of `registrations_list` at a time
+
+
+def registrations_list(start=0, limit=20):
+    """P290: every first face registration, newest first, for HR (HR Manager, HR User): who, when, registered by
+    whom, the closest score against another person's face, and the state: `waiting`, `confirmed`, `rejected`, or
+    `stopped` (it waited and its consent ended: registered again, or the person left). The HR Head sees every site's;
+    an HR Exec their projects' sites. No templates, no photographs. Paged: `start`, `limit` (1 to 50); `more`."""
+    user = require_user()
+    if not is_hr(user):
+        refuse('Only HR sees the list of new face registrations.', 'not_allowed', frappe.PermissionError)
+    try:
+        start, limit = (0 if start in (None, '') else int(start)), (20 if limit in (None, '') else int(limit))
+    except (TypeError, ValueError):
+        start, limit = -1, 0
+    if start < 0 or not 1 <= limit <= LIST_MOST:
+        refuse(f'Ask for a page of 1 to {LIST_MOST} rows from 0 on.', 'paging_invalid')
+    filters = {'registration_kind': FIRST}
+    if not is_hr_head(user):
+        filters['registration_site'] = ['in', site_ids(user, 'HR Exec') or ['']]
+    rows = frappe.get_all(CONSENT, filters=filters, fields=['name', 'employee', 'employee_name', 'registration_site',
+                                                            'accepted_at', 'recorded_by', 'closest_other_score',
+                                                            'registration_state', 'status', 'decided_by',
+                                                            'decided_at'],
+                          order_by='accepted_at desc, name desc', limit_start=start, limit_page_length=limit + 1)
+    found = []
+    for row in rows[:limit]:
+        state = (row.registration_state or 'Waiting').lower()
+        if state == 'waiting' and row.status != 'Active':
+            state = 'stopped'
+        found.append({'employee': row.employee, 'employee_name': row.employee_name, 'site': row.registration_site,
+                      'registered_at': row.accepted_at, 'registered_by': row.recorded_by,
+                      'closest_other_score': row.closest_other_score, 'state': state,
+                      'decided_by': row.decided_by, 'decided_at': row.decided_at})
+    from erpnext_drive_integrations.custom_hr import service
+    people = {}
+    for field in ('registered_by', 'decided_by'):
+        service.with_names(found, field, cache=people)
+    return {'registrations': found, 'more': len(rows) > limit}
+
+
 def same_registration(waiting_since, version):
     """Whether the waiting registration is still the one the person opened (P135, owner 1 December 2026): its
     `version` is the time it was registered, as `registrations_to_confirm` gives it. No version: decided as before."""
@@ -663,7 +728,7 @@ def confirm_registration(employee, decision, reason=None, version=None):
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(ENROLMENT, employee, field='pending_enrolled_at')  # the list's `version` (fifth review, 4)
-    presence.guard('approve')
+    presence.guard('approve', check_in=check_in_needed(employee))  # P290: a first registration, see check_in_needed
     user = require_user()
     if not frappe.db.exists(ENROLMENT, employee):
         refuse('There is no face registration of this worker.', 'not_registered')
@@ -693,6 +758,9 @@ def confirm_registration(employee, decision, reason=None, version=None):
         doc.update(dict(model_id=doc.pending_model_id, angle_count=doc.pending_angle_count, enrolled_by=registered_by,
                         enrolled_at=doc.pending_enrolled_at, templates=doc.pending_templates, **afresh()))
     doc.update(dict(NOTHING_PENDING, confirmed_by=user, confirmed_at=now_datetime(), confirmation_remarks=reason))
+    if kind == FIRST and doc.get('consent'):  # P290: HR's list of new registrations
+        frappe.db.set_value(CONSENT, doc.consent, {'registration_state': 'Confirmed' if decision == 'Confirm'
+                                                   else 'Rejected', 'decided_by': user, 'decided_at': now_datetime()})
     removed = False
     if decision == 'Reject' and not doc.templates:
         removed = delete_templates(employee)

@@ -523,5 +523,182 @@ class Point9MatchLine(Base):
                          'a value set on the settings screen is the admin’s')
 
 
+class P290Deadlock(Base):
+    """P290 (owner, 17 December 2026, decision (a) on #225): every first registration waits for the project manager
+    (P156), and checking in needs a confirmed face, so a fresh site's project manager could confirm nobody. Deciding a
+    first registration needs no check-in today while the deciding person has no confirmed face of their own; the real
+    presence guard runs here, with only the device, the signature and the day's start stood in."""
+
+    def setUp(self):
+        super().setUp()
+        from erpnext_drive_integrations.custom_hr import presence, send_token
+        fs, f = self.m.face_service, self.frappe
+        self.presence = presence
+        self.pm_face = False
+        self.kind = 'first'
+        doc = Row(name='EMP-SUP', awaiting_confirmation=1, reregistration=None, pending_enrolled_by='hr@x',
+                  pending_enrolled_at=datetime(2026, 11, 30, 8), pending_model_id='m', pending_angle_count=1,
+                  pending_templates='new face', templates='', consent='CONSENT-1')
+        doc.update = lambda values: dict.update(doc, values)
+        self.doc = doc
+
+        def get_value(doctype, name, field=None, **k):
+            if doctype == fs.ENROLMENT and field == 'pending_kind':
+                return self.kind
+            return None
+
+        def exists(doctype, filters=None, *a, **k):
+            if isinstance(filters, dict):  # has_confirmed_face(the project manager's own employee)
+                return self.pm_face and filters.get('employee') == 'EMP-PM'
+            return True
+        f.db.get_value, f.db.exists = get_value, exists
+        doc['pending_kind'] = self.kind
+        f.get_doc = lambda *a, **k: doc
+        f.session.user = 'pm@x'
+        f.local.request = object()  # a person's own request: the rules apply
+        f.flags = Row()
+        for name in ('p172_passed', 'p217_signed'):
+            if hasattr(f.local, name):
+                delattr(f.local, name)
+        self.patch(fs, 'require_user', lambda: 'pm@x')
+        self.patch(fs, 'may_confirm', lambda *a, **k: True)
+        self.patch(fs, 'save_doc', lambda d: self.written.append(dict(d)))
+        self.patch(fs, 'changed', lambda *a, **k: None)
+        self.patch(self.m.service, 'notify', lambda *a, **k: None)
+        self.patch(send_token, 'in_use', lambda: False)
+        self.patch(presence, 'suspended', lambda user: False)
+        self.patch(presence, 'exempt', lambda user: False)
+        self.patch(presence, 'employee_of', lambda user: 'EMP-PM' if user == 'pm@x' else None)
+        self.patch(presence, 'away_today', lambda employee, day: None)
+        self.patch(presence, 'require_phone', lambda *a, **k: None)
+        self.patch(presence, 'require_signed_decision', lambda *a, **k: None)
+        self.patch(presence, 'request_device', lambda: 'phone')
+        self.patch(presence, 'setting', {'check_in_grace_minutes': 60, 'presence_day_start_hour': 6}.get)
+        self.patch(presence, 'checked_in', lambda employee, day: False)  # no check-in today
+        self.patch(presence, 'day_started_at', lambda employee, now: (now.date(), now - timedelta(hours=3)))
+
+    def tearDown(self):
+        super().tearDown()
+        self.frappe.local.request = None
+
+    def decide(self, decision='Confirm'):
+        self.doc.update(dict(awaiting_confirmation=1, pending_kind=self.kind, templates=''))
+        for name in ('p172_passed',):
+            if hasattr(self.frappe.local, name):
+                delattr(self.frappe.local, name)
+        return self.code(lambda: self.m.face_service.confirm_registration('EMP-SUP', decision, 'seen in person'))
+
+    def test_a_fresh_site_project_manager_without_a_face_confirms_a_first_registration(self):
+        self.assertIsNone(self.decide('Confirm'))
+        self.assertEqual(len(self.written), 1, 'the supervisor’s face is in use')
+        self.assertEqual(self.written[0]['templates'], 'new face')
+        self.assertIn(('Biometric Consent', 'CONSENT-1', {'registration_state': 'Confirmed', 'decided_by': 'pm@x',
+                                                          'decided_at': NOW}), self.frappe.set_values)
+
+    def test_a_reject_is_exempt_too(self):
+        self.patch(self.m.face_service, 'delete_templates', lambda employee: True)
+        self.patch(self.m.face_service, 'end_consent', lambda *a, **k: None)
+        self.assertIsNone(self.decide('Reject'))
+        self.assertEqual(self.frappe.set_values[0][2]['registration_state'], 'Rejected')
+
+    def test_once_the_project_managers_own_face_is_confirmed_check_in_first_again(self):
+        self.pm_face = True
+        self.assertEqual(self.decide('Confirm'), 'no_check_in')
+        self.assertEqual(self.written, [], 'nothing decided')
+
+    def test_any_other_kind_of_registration_keeps_check_in_first(self):
+        for kind in ('second', 'reregistration', 'after_deletion', 'look_alike', 'model_change'):
+            self.kind = kind
+            self.assertEqual(self.decide('Confirm'), 'no_check_in', kind)
+        self.assertEqual(self.written, [])
+
+    def test_without_an_employee_record_there_is_no_exemption(self):
+        self.patch(self.presence, 'employee_of', lambda user: None)
+        self.assertEqual(self.decide('Confirm'), 'no_check_in')
+
+    def test_other_approvals_stay_gated_in_the_same_request(self):
+        self.assertIsNone(self.decide('Confirm'))
+        self.assertNotIn('approve', getattr(self.frappe.local, 'p172_passed', set()) or set(),
+                         'the exempt pass is not remembered for the rest of the request')
+        self.frappe.local.response.clear()
+        self.assertEqual(self.code(lambda: self.presence.guard('approve')), 'no_check_in')
+
+    def test_only_this_call_leaves_the_check_in_out(self):
+        app = ROOT / 'erpnext_drive_integrations'
+        found = [path.relative_to(app).as_posix() for path in sorted(app.rglob('*.py'))
+                 if 'check_in=' in path.read_text(encoding='utf-8') and 'test' not in path.name]
+        self.assertEqual(found, ['custom_hr/face_service.py', 'custom_hr/presence.py'])
+        source = (app / 'custom_hr/face_service.py').read_text(encoding='utf-8')
+        self.assertEqual(source.count('check_in='), 1)
+        self.assertIn("presence.guard('approve', check_in=check_in_needed(employee))", source)
+
+
+class P290HrList(Base):
+    """P290: HR's list of every first registration: HR only, the HR Head every site, an HR Exec their sites; newest
+    first, paged; the state in words the app reads; names beside the user IDs; never templates or photographs."""
+
+    def setUp(self):
+        super().setUp()
+        fs, f = self.m.face_service, self.frappe
+        self.asked = []
+        rows = [Row(name='C3', employee='EMP-3', employee_name='Three', registration_site='SITE-1',
+                    accepted_at=datetime(2026, 12, 3), recorded_by='hr@x', closest_other_score=0.31,
+                    registration_state='Waiting', status='Active'),
+                Row(name='C2', employee='EMP-2', employee_name='Two', registration_site='SITE-1',
+                    accepted_at=datetime(2026, 12, 2), recorded_by='hr@x', closest_other_score=None,
+                    registration_state='Waiting', status='Replaced'),
+                Row(name='C1', employee='EMP-1', employee_name='One', registration_site='SITE-2',
+                    accepted_at=datetime(2026, 12, 1), recorded_by='hr@x', closest_other_score=0.12,
+                    registration_state='Confirmed', status='Active', decided_by='pm@x',
+                    decided_at=datetime(2026, 12, 1, 12))]
+
+        def get_all(doctype, filters=None, fields=None, order_by=None, limit_start=0, limit_page_length=0, **k):
+            self.asked.append((doctype, filters, fields, order_by, limit_start, limit_page_length))
+            return rows[limit_start:limit_start + limit_page_length]
+        f.get_all = get_all
+        f.roles = {'head@x': {'HR Manager'}, 'exec@x': {'HR User'}, 'pm@x': {'Field Attendance Approver'}}
+        self.patch(fs, 'site_ids', lambda user, role=None: ['SITE-1'] if (user, role) == ('exec@x', 'HR Exec') else [])
+        self.patch(self.m.service, 'person_name', lambda user: {'hr@x': 'Hr Person', 'pm@x': 'Pm Person'}.get(user))
+        self.patch(self.m.service, 'role_word', lambda user, site=None, cache=None: None)
+
+    def as_user(self, user):
+        self.patch(self.m.face_service, 'require_user', lambda: user)
+
+    def test_only_hr_reads_it(self):
+        for user in ('pm@x', 'sup@x'):
+            self.as_user(user)
+            self.assertEqual(self.code(lambda: self.m.face_service.registrations_list()), 'not_allowed', user)
+        self.assertEqual(self.asked, [], 'nothing read')
+
+    def test_the_hr_head_sees_every_site_newest_first_with_the_states(self):
+        self.as_user('head@x')
+        got = self.m.face_service.registrations_list(0, 2)
+        (doctype, filters, fields, order, start, length), = self.asked
+        self.assertEqual((doctype, filters, order, start, length),
+                         ('Biometric Consent', {'registration_kind': 'first'}, 'accepted_at desc, name desc', 0, 3))
+        self.assertFalse({'templates', 'pending_templates', 'photo'} & set(fields))
+        self.assertEqual([(r['employee'], r['state']) for r in got['registrations']],
+                         [('EMP-3', 'waiting'), ('EMP-2', 'stopped')])
+        self.assertTrue(got['more'])
+        self.assertEqual(got['registrations'][0]['registered_by_name'], 'Hr Person')
+        last = self.m.face_service.registrations_list(2, 2)
+        self.assertEqual([(r['state'], r['decided_by_name'], r['closest_other_score']) for r in last['registrations']],
+                         [('confirmed', 'Pm Person', 0.12)])
+        self.assertFalse(last['more'])
+
+    def test_an_hr_exec_sees_their_projects_sites_only(self):
+        self.as_user('exec@x')
+        self.m.face_service.registrations_list()
+        self.assertEqual(self.asked[0][1], {'registration_kind': 'first', 'registration_site': ['in', ['SITE-1']]})
+        self.patch(self.m.face_service, 'site_ids', lambda user, role=None: [])
+        self.m.face_service.registrations_list()
+        self.assertEqual(self.asked[1][1]['registration_site'], ['in', ['']], 'no site: nothing')
+
+    def test_a_page_out_of_bounds_is_refused(self):
+        self.as_user('head@x')
+        for start, limit in ((-1, 20), (0, 0), (0, 51), ('x', 20)):
+            self.assertEqual(self.code(lambda: self.m.face_service.registrations_list(start, limit)), 'paging_invalid')
+
+
 if __name__ == '__main__':
     unittest.main()

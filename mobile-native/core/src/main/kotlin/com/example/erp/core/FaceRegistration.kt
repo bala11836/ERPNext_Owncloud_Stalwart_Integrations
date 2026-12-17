@@ -350,3 +350,72 @@ object FaceRegistration {
 
     const val CHANGED = "This changed after you opened it. It has been read again."
 }
+
+/**
+ * P290 (owner, 17 December 2026): HR's list of every new face registration (`face_registrations_list`, HR Manager and
+ * HR User only; the server decides who sees which site): who, when, registered by whom, the closest score against
+ * another person's face (only the number), and the state. Read live, a page at a time, as rows of People in HR.
+ *
+ * | #   | Way in                                                  | Result                                                    |
+ * |-----|---------------------------------------------------------|-----------------------------------------------------------|
+ * | N1  | a server with the call: this contract, or one newer than| the list is offered; a known older contract: not offered  |
+ * |     | any this app knows                                      |                                                           |
+ * | N2  | a row: `employee`, `registered_at`, `state`             | the name (else the ID), the state with its mark and words,|
+ * |     |                                                         | who registered it and when, who decided it and when       |
+ * | N3  | `state` waiting, confirmed, rejected, stopped; another  | each its mark and words; another word: "state not known", |
+ * |     |                                                         | never guessed                                             |
+ * | N4  | `closest_other_score` a number, null, or anything else  | two decimals (exact, no floating point); "No other face to|
+ * |     |                                                         | compare"; anything else: the page unreadable              |
+ * | N5  | a row without `employee` or a time that is no time, a   | the whole page unreadable (fail closed), never a part     |
+ * |     | name field that is not text, `more` not yes or no       |                                                           |
+ */
+object NewFaces {
+    const val LIST = "erpnext_drive_integrations.custom_hr.api.face_registrations_list"
+
+    /** N1: the contracts with the call: P290's (17 Dec 2026, on the owner's main 462bbf62). */
+    val CONTRACTS = setOf("03b507b90366")
+
+    fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
+
+    fun args(start: Int): Map<String, String?> = mapOf("start" to start.toString(), "limit" to DocLists.PAGE.toString())
+
+    /** N3: the state's mark and words. */
+    fun stateWords(state: String?): String = when (state) {
+        "waiting" -> "◷ Waiting for the project manager"
+        "confirmed" -> "✓ Confirmed"
+        "rejected" -> "✗ Rejected"
+        "stopped" -> "■ Stopped: registered again, or the person left"
+        else -> "? State not known to this app"
+    }
+
+    /** N4: the closest score in words; null when the value is damaged. */
+    fun scoreWords(score: Any?): String? = when (score) {
+        null -> "No other face to compare"
+        is Number, is String -> score.toString().toBigDecimalOrNull()?.let { "Closest other face: " + it.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() }
+        else -> null
+    }
+
+    /** N2, N5: one row; null when damaged. */
+    fun row(r: Map<*, *>): ListRow? {
+        val employee = (r["employee"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        val at = Attendance.time(r["registered_at"] as? String ?: return null) ?: return null
+        val decidedAt = (r["decided_at"] as? String)?.let { Attendance.time(it) ?: return null }
+        val by = Format.person(r, "registered_by") { return null }
+        val decider = Format.person(r, "decided_by") { return null }
+        val name = r["employee_name"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() }
+        val decided = if (decidedAt != null) listOfNotNull("Decided", decider?.let { "by $it" }, Format.dayTime(decidedAt)).joinToString(" ") else null
+        val line = listOfNotNull(
+            stateWords(r["state"] as? String),
+            "Registered" + (by?.let { " by $it" } ?: "") + ", " + Format.dayTime(at),
+            decided,
+            scoreWords(r["closest_other_score"]) ?: return null,
+        ).joinToString(" · ")
+        return ListRow(employee, name ?: employee, line)
+    }
+
+    /** N5: `registrations` (plain values) and `more`; null when anything cannot be read. */
+    fun page(registrations: Any?, more: Any?): ListPage? {
+        val rows = (registrations as? List<*>)?.map { (it as? Map<*, *>)?.let(::row) ?: return null } ?: return null
+        return ListPage(rows, yesNo(more) ?: return null)
+    }
+}

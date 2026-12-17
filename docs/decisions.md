@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A fresh site's first faces: the project manager confirms without a face of their own; HR's list of new registrations (P290, 17 December 2026)
+
+- **Decided (owner, 17 December 2026, about 12:15 IST on #225, decision (a): "go with your recommendation").** P156
+  stays: every first face registration waits for the project manager's confirmation, as a second pair of eyes on
+  every new face. The risk it is for is a stand-in whose face is in no record (someone who is not an employee,
+  registered under a worker's name); no machine check can flag that, only someone who knows the person.
+- **The deadlock it fixes:** checking in needs a confirmed face (P172), and "check in first" refused every approve,
+  so on a new site a project manager without a confirmed face could confirm nobody, their own first face included.
+  `face_registration_decide` on a **first** registration (Confirm and Reject) now leaves out only "check in first"
+  while the person deciding has an active employee record and **no confirmed face of their own**
+  (`face_service.check_in_needed`, `presence.guard(..., check_in=False)`). Everything else stays: only the worker's
+  site's project manager, the key phone, the fingerprint signature, the key not suspended, not away today. Once their
+  own face is confirmed, "check in first" applies again; every other kind of registration and every other approval
+  keeps it, and the exempt pass is not remembered for the rest of the request. A person without an employee record
+  gets no exemption (HR links the record first).
+- **HR's list (owner, 17 December 2026, 12:18 IST: "please include it"):** every first registration, newest first,
+  for HR Manager and HR User only (`face_registrations_list`, paged): who, when, registered by whom, the new face's
+  closest score against any other person's confirmed face (the number only, never whose), and the state: waiting,
+  confirmed (by whom, when), rejected, or stopped (it waited and its consent ended). The HR Head sees every site's,
+  an HR Exec their projects' sites. No templates, no photographs. Kept on the registration's Biometric Consent record;
+  first registrations made before this change are not listed.
+- **Where:** `custom_hr/presence.py` (`guard`), `custom_hr/face_service.py` (`check_in_needed`, `closest_other`,
+  `registrations_list`), `custom_hr/api.py`, Biometric Consent's new fields, `custom_hr/API.md`,
+  `tests/test_custom_hr_face_review.py`, `tests/test_presence_gates.py`, `tests/test_face_enrol_once.py`; the app's
+  "New face registrations" in People in HR; SOP [field face enrolment and consent](sop/field-face-enrolment-and-consent.md);
+  guide [device and presence](guides/device-and-presence.md).
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by

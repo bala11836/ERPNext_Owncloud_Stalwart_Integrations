@@ -166,7 +166,7 @@ class LeaveApplication(WFH):
         def get_all(doctype, filters=None, pluck=None, **k):
             if doctype == 'Department':
                 return [n for n, d in departments.items() if d['lft'] <= filters['lft'][1]
-                        and d['rgt'] >= filters['rgt'][1] and d['disabled'] == filters['disabled']]
+                        and d['rgt'] >= filters['rgt'][1] and d['disabled'] == filters.get('disabled', d['disabled'])]
             if doctype == 'Department Approver':
                 found = [Row(parent=d, approver=a) for d, t, a in rows
                          if d in filters['parent'][1] and t == filters['parentfield']]
@@ -337,11 +337,34 @@ class LeaveApplication(WFH):
         versions.clear()
         self.assertNotIn('hra@x', w.who_shaped('EMP-1'), 'no rows: HR decides whatever the department')
 
-        # 6: an HR person's own request keeps their department's approvers; only rows they added are skipped.
+        # 6: an HR person's own request keeps their department's approvers while they had no hand in them.
         rows[:] = [('Ops', 'pm@x', 'admin@x'), ('Ops', 'friend@x', 'admin@x')]
-        versions[:] = [('Department', 'Ops', 'admin@x', json.dumps({'added': [['leave_approvers', {'approver': 'pm@x'}]]})),
-                       ('Department', 'Ops', 'emp@x', json.dumps({'added': [['leave_approvers', {'approver': 'friend@x'}]]}))]
-        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'the row the person added is skipped, not the rest')
+        clean = [('Department', 'Ops', 'admin@x', json.dumps({'added': [['leave_approvers', {'approver': 'pm@x'}]]}))]
+        versions[:] = clean
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['friend@x', 'pm@x'])
+        # Opus review of 28da603c, 1: any hand of the person on the department path drops the rows (HR decides):
+        # a row they added, changed or removed, a department they disabled or moved, a row approver they disabled.
+        for key in ('added', 'row_changed', 'removed'):
+            versions[:] = clean + [('Department', 'Ops', 'emp@x', json.dumps(
+                {key: [['leave_approvers', {'approver': 'friend@x'}]]}))]
+            self.assertEqual(w.approvers_on_record('EMP-1'), [], key)
+        for department, key in (('Ops', 'disabled'), ('All', 'disabled'), ('Ops', 'parent_department')):
+            versions[:] = clean + [('Department', department, 'emp@x', json.dumps({'changed': [[key, 0, 1]]}))]
+            self.assertEqual(w.approvers_on_record('EMP-1'), [], (department, key))
+        rows.append(('Ops', 'gone@x', 'admin@x'))
+        disabled.add('gone@x')
+        versions[:] = clean + [('User', 'gone@x', 'emp@x', json.dumps({'changed': [['enabled', 1, 0]]}))]
+        self.assertEqual(w.approvers_on_record('EMP-1'), [], 'they disabled a row approver')
+        versions[:] = clean + [('User', 'gone@x', 'hr2@x', json.dumps({'changed': [['enabled', 1, 0]]}))]
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['friend@x', 'pm@x'], 'someone else did')
+        rows.pop()
+        disabled.discard('gone@x')
+        employees['EMP-1']['leave_approver'] = 'lead@x'  # their field's user, disabled by the person
+        disabled.add('lead@x')
+        versions[:] = clean + [('User', 'lead@x', 'emp@x', json.dumps({'changed': [['enabled', 1, 0]]}))]
+        self.assertEqual(w.approvers_on_record('EMP-1'), [], 'they disabled their own approver')
+        employees['EMP-1']['leave_approver'] = None
+        disabled.discard('lead@x')
 
         # 5: Employee, User and Department keep their history, or who approves cannot be told.
         tracked = {'Employee': 1, 'User': 1, 'Department': 1}

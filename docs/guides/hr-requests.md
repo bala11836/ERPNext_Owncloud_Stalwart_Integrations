@@ -104,7 +104,8 @@ was made** (4): its maker counts as having shaped who approves while that depart
 (when the person's own field decides, or nobody is on record, the department does not matter).
 
 **Made on the phone** is a read-only field on each request, "Made on the phone by" (`custom_made_on_phone_by`): set
-by the phone's make only, never changed on any path (an amend copies it), filled at migrate for older requests from
+by the phone's make only, never changed on any path (not copied: an amended request counts as made where the one
+it amends was, through `amended_from`), filled at migrate for older requests from
 the Activity Log line, which stays as more evidence.
 
 **The same person under two accounts** is matched by their Employee records (mail or mobile) and, for two user
@@ -115,7 +116,12 @@ each account.
 
 **Change history:** who approves is traced in the version history of Employee, User and Department, which this app
 switches on at every migrate. If someone switches one off, nobody decides a day off for holiday work or an attendance
-request (`history_off`) until it is on again.
+request (`history_off`) until it is on again. **Known limit:** this is checked at the moment of deciding and only for
+these two kinds: changes made while a history was off leave no trace, and a Leave Application's approvers (shared with
+#383 and P174) are not refused while it is off (checking there would change who decides leave; not done here).
+
+**An approver on record without an HR role** may approve, reject and cancel in the app (the server asks only that
+they decide it); Frappe's own Submit and Cancel permission still decides on the site (see "Open" below).
 
 On the phone a waiting request's page first reads who decides it (`hr_request_outcome`'s `you_decide`); HR who does
 not decide it sees why, with no buttons, so nobody is asked for a fingerprint the server then refuses.

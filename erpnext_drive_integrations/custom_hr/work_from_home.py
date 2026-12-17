@@ -192,20 +192,23 @@ def approvers_with_source(employee, field='leave_approver', table='leave_approve
     approver), `rows_count` (the department rows supply them: the field is empty, its user disabled, or set by the
     person themselves), `departments` (then: the department and those above it) and `table`.
 
-    The person's own hand is skipped, nothing else (owner's agent's review of c15f519b, 6): an approver they set in
-    their own field, the rows they added themselves (Department's history; a row with none: its creator), and every
-    row when they put themselves in that department. The department's approvers still count for an HR person's own
-    request although HR may write Departments."""
+    The person's own hand is skipped, nothing else (owner's agent's review of c15f519b, 6; Opus review of 28da603c,
+    1): an approver they set in their own field; every department row when they put themselves in that department or
+    had any hand on the department path (`_department_path_hands`: a row added, changed or removed, a department
+    disabled or moved, a listed approver or their field's user disabled). Otherwise the department's approvers still
+    count for an HR person's own request although HR may write Departments."""
     row = frappe.db.get_value('Employee', employee, [field, 'department'], as_dict=True) or {}
     own = row.get(field)
     found = [] if _by_person(field_set_by(employee, field, creator=True), employee) else _enabled([own])
     department, chain = row.get('department'), []
     if not found and department:
         chain = _department_and_above(department)
-        if not _by_person(field_set_by(employee, 'department', creator=True), employee):
-            rows, added, _ = _row_hands(chain, table)
-            found = _enabled(sorted({r.get('approver') for r in rows
-                                     if not _by_person(added.get((r.get('parent'), r.get('approver'))), employee)}))
+        # Opus review of 28da603c, 1: any hand of the person on the department path (a row they added, changed or
+        # removed, a department they disabled or moved, the field's user they disabled) drops the rows: HR decides.
+        if not _by_person(field_set_by(employee, 'department', creator=True), employee) and not any(
+                _by_person(who, employee) for who in _department_path_hands(department, table, own)):
+            rows, _, _ = _row_hands(chain, table)
+            found = _enabled(sorted({r.get('approver') for r in rows}))
     source = {'field': own, 'rows_count': not (own and _enabled([own]) and found == [own]), 'departments': chain,
               'table': table}
     return sorted({u for u in found if u and u not in ('Administrator', 'Guest')
@@ -266,24 +269,27 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
         found.add(_last_change_by('User', user, _changed('enabled'), 'enabled'))
     department = frappe.db.get_value('Employee', employee, 'department')
     if department and source['rows_count']:
-        # Opus recheck of 128c6612: disabling a department or moving it under another changes whose rows count, so
-        # whoever last changed `disabled` or `parent_department` of the department or any above it shaped it too
-        # (disabled ones included: disabling one is the change).
-        walk = _department_and_above(department, disabled_too=True)
-        for one in walk:
-            for key in ('disabled', 'parent_department'):
-                found.add(_last_change_by('Department', one, _changed(key), key))
-        # Opus recheck of af305ccb: disabling a row's approver changes who is on record (the only one disabled: HR
-        # decides), so whoever last changed `enabled` of a disabled row approver shaped it too. ERPNext v16 also
-        # disables a User itself when its Employee leaves Active (Employee.update_user_status saves the User as the
-        # one who changed the Employee's status), so that change is traced to them the same way.
-        listed = set(frappe.get_all('Department Approver', filters={'parent': ['in', walk or ['']],
-                                                                    'parentfield': table}, pluck='approver'))
-        for one in listed - set(_enabled(sorted(listed))):
-            found.add(_last_change_by('User', one, _changed('enabled'), 'enabled'))
-        _, added, hands = _row_hands(source['departments'], table)
-        found |= hands | set(added.values())
+        found |= _department_path_hands(department, table)
     return {who for who in found if who}
+
+
+def _department_path_hands(department, table, field_user=None):
+    """Every hand that shaped whose department rows count: who last disabled or moved the department or one above it
+    (Opus recheck of 128c6612; disabled ones included: disabling one is the change); who last disabled a user listed
+    on those rows (Opus recheck of af305ccb; ERPNext v16 also disables a User itself when its Employee leaves Active,
+    saved as the one who changed the Employee's status) or [field_user] when disabled; who added, removed or changed
+    a row (`_row_hands`)."""
+    walk = _department_and_above(department, disabled_too=True)
+    found = {_last_change_by('Department', one, _changed(key), key) for one in walk
+             for key in ('disabled', 'parent_department')}
+    listed = set(frappe.get_all('Department Approver', filters={'parent': ['in', walk or ['']],
+                                                                'parentfield': table}, pluck='approver'))
+    if field_user:
+        listed.add(field_user)
+    for one in listed - set(_enabled(sorted(listed))):
+        found.add(_last_change_by('User', one, _changed('enabled'), 'enabled'))
+    _, added, hands = _row_hands(_department_and_above(department), table)
+    return {who for who in found | hands | set(added.values()) if who}
 
 
 def _department_and_above(department, disabled_too=False):

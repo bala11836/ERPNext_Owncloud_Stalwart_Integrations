@@ -759,8 +759,8 @@ class Calls(unittest.TestCase):
                              if user == 'hr2@x' else 'not_allowed', (user, doctype))
         self.as_user('hr2@x')  # an HR User's Discard is a reject: refused
         self.assertEqual(self.refused(self.site.get_doc(COMP, comp).discard), 'not_their_approver')
-        self.as_user('worker@x')  # the person it is for discards it on the Desk: refused
-        self.assertEqual(self.refused(self.site.get_doc(ATT, att).discard), 'not_allowed')
+        self.as_user('worker@x')  # the person it is for discards it on the Desk: refused (Opus review of 28da603c, 2)
+        self.assertEqual(self.refused(self.site.get_doc(ATT, att).discard), 'own_record')
         self.as_user('pm@x')
         self.site.get_doc(COMP, comp).submit()
         self.as_user('lead@x')
@@ -783,7 +783,7 @@ class Calls(unittest.TestCase):
         self.as_user('hr3@x')
         modified = self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['modified']
         for user, code in (('hr@x', 'raised_by_you'), ('hr-alt@x', 'raised_by_you'), ('hr2@x', 'not_their_approver'),
-                           ('boss@x', 'not_their_approver'), ('worker@x', 'not_allowed')):
+                           ('boss@x', 'not_their_approver'), ('worker@x', 'own_record'), ('pm@x', 'not_allowed')):
             self.as_user(user)  # the maker under any account, another HR person, an HR Manager, the person
             self.assertEqual(self.refused(self.r.cancel, COMP, name, modified, 'Not needed'), code, user)
         for user, code in (('hr@x', 'raised_by_you'), ('hr2@x', 'not_their_approver'), ('worker@x', 'own_record')):
@@ -791,6 +791,17 @@ class Calls(unittest.TestCase):
             self.assertEqual(self.refused(self.site.get_doc(COMP, name).cancel), code, user)
         self.assertEqual(self.site.docs[(COMP, name)]['docstatus'], 1)
         self.as_user('hr3@x')
+        self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
+
+    def test_an_approver_on_record_without_an_hr_role_cancels_on_the_phone(self):
+        # Opus review of 28da603c, 4: everything in the app; Frappe's own Cancel permission still decides on a site.
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}
+        name = self.made(COMP)['name']
+        self.as_user('pm@x')
+        modified = self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['modified']
+        self.as_user('lead@x')  # neither HR nor the approver
+        self.assertEqual(self.refused(self.r.cancel, COMP, name, modified, 'Not needed'), 'not_allowed')
+        self.as_user('pm@x')
         self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
 
     def test_with_nobody_on_record_another_hr_person_cancels_never_the_maker(self):

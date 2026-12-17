@@ -190,7 +190,8 @@ def _account(user):
 
 
 # The lasting mark of a request made on the phone (owner's agent's review of c15f519b, 2): set by `make` only, read-only,
-# never changed (`mark_kept`); backfilled at migrate from our Activity Log line (`install`). An amend copies it.
+# never changed (`mark_kept`); backfilled at migrate from our Activity Log line (`install`). It is no_copy: an amend starts empty
+# (or carries the same value, which `mark_kept` allows) and `made_by` follows `amended_from`.
 MARK = 'custom_made_on_phone_by'
 MARK_FIELD = dict(fieldname=MARK, label='Made on the phone by', fieldtype='Link', options='User', read_only=1,
                   no_copy=1, insert_after='amended_from')
@@ -220,7 +221,7 @@ def _marked(doctype):
 
 def mark_kept(doc, method=None):
     """Compensatory Leave Request, Attendance Request, Shift Assignment, validate: the mark is set only by `make` (or
-    copied by an amend from the one it amends) and never changed, on any path. Setup work and the Administrator
+    the same value the request it amends holds, if an amend carries it) and never changed, on any path. Setup work and the Administrator
     excepted."""
     if doc.doctype not in KINDS or _setup_work():
         return
@@ -570,7 +571,8 @@ def cancel(doctype, name, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
-    user = require_hr()
+    from erpnext_drive_integrations.custom_hr.access import require_user
+    user = require_user()  # Opus review of 28da603c, 4: the approver on record needs no HR role (`decider_only`)
     doc = found(doctype, name)
     not_own(doc.get('employee'), user)
     why = checked(reason_of, reason)
@@ -773,6 +775,9 @@ def decider_only_discards(doc, method=None):
         return
     if is_maker(doc, frappe.session.user):
         return
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    if work_from_home.same_human(frappe.session.user, doc.get('employee')):
+        stop(OWN_REQUEST, frappe.PermissionError)  # Opus review of 28da603c, 2
     decider_only(doc, frappe.session.user)
 
 

@@ -10906,3 +10906,45 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_admin_ssh.py`, `test_thinclient_tailnet.py`, `test_thinclient_report.py`,
   `test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` section 13; SOP
   `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.
+
+## Thin clients: one image that adapts to the PC, each desk its own thin client in a VM (P281, 17 December 2026)
+
+- **What:** at every start the thin client decides whether it runs one desk directly on the PC (as before) or becomes a
+  host for up to 4 desk VMs. Host when: `host.enabled` (default on); installed on the PC's own disk (not a stick, not
+  the office desktop option next to Windows); virtualization; at least `host.min_memory_gb` (8) of memory; graphics
+  that drive at least two monitors; room for a small TC_DESKS partition in free space. Each desk is a full thin client
+  in a QEMU/KVM VM: the PC's own running slot read-only (an update reaches every desk), its own disk (enrolment, vault,
+  private-network identity, sign-in), its own monitor, keyboard and mouse. Priorities by systemd slices: desk 1, desk 2,
+  desks 3 and 4, the build VM (P279) last. Desk N starts when its monitor is connected (desk 1 always); a desk with
+  nothing connected takes no resources.
+- **Why:** owner, 16 December 2026: two people sharing one PC with two sets of monitor, keyboard and mouse; "can we run
+  thinclient over kvm?"; "i suggest you get everything into one build one default image"; "we'll always have 8gb min.
+  so give 2 desks and a builvm by default ... 1st priority to desk-1, 2nd to desk-2 and build.vm gets least priority on
+  resources"; "yes, capped by graphic ports" (default 2, range 1-4). 17 December 2026: "i need next thinclient build..
+  the one with multiple desks and build.vm". A single graphics chip cannot be split between seats on ordinary hardware
+  (findings in P281); the VM per desk gives two PCs' separation on one.
+- **Screens (owner's table, 17 December 2026, "agreed, go"):** the first-start page on a stick that could host: "This
+  PC can run more desks. Ask your administrator to install the thin client on it."; every desk's screens as today plus
+  "Desk 1" (… "Desk 4") in the top corner; "Desk 2 is starting…"; "Desk 2 could not start. The other desks keep
+  working. Restart the PC, or tell IT."; a monitor plugged in later starts its desk, which shows its first-start page.
+  No other text.
+- **How:** the host screen is sway as an unprivileged user showing each desk's QEMU window (GTK display) full screen on
+  its monitor and taking no input; each keyboard and mouse is passed whole to one desk (QEMU input-linux, added over
+  QMP as devices come and go), USB Bluetooth and sound by `usb-host`; seats by hub or receiver, then first come, with
+  `host.seats` pins. Desk 1 hands the host its host settings and update address over virtio-serial (the host is not
+  enrolled and has no network identity; only desk 1's values are taken and checked again); the host updates its slot
+  itself and marks a new version good only once desk 1 shows its first page.
+- **Defaults chosen by the agent (operational, settings):** desk memory = PC memory less 1 GB shared out, 1.5-4 GB each
+  (owner's sizing: about 3-4 GB a desk); processor and disk weights 1000/400/200/100/idle; MemoryLow desk 1 whole,
+  desk 2 half; desks' disks 192 MB each in a 1 GiB TC_DESKS; a desk not up after 10 minutes "could not start"; every
+  desk asleep for 1 minute with nothing being written: the PC powers off.
+- **Limits on record:** the office desktop option runs one desk; no touchpads or touch screens in desks; the host does
+  not dim an idle desk's monitor; sound only with sound drivers in the image; the P258 restart notice is not shown in
+  desks; no vTPM (a desk's vault is bound to its IDs, as on a PC without a TPM).
+- **Alternatives set aside:** two seats in one screen manager (lighter, weaker separation, no per-desk identity);
+  splitting the graphics chip (GVT-g, SR-IOV, vGPU: unmaintained, out-of-tree or paid); a bridged network for desks
+  (needs the host's network rebuilt, does not work over Wi-Fi); SPICE or VNC viewers on the host (another layer to run).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`, `rootfs/usr/local/sbin/thinclient-host`,
+  `thinclient-desk`, the units listed in the guide, `tcsettings.py` (`host`), `thinclient.py`, `customize.sh`,
+  `thinclient-enrol`, `thinclient-support-report`, `sway/config`; tests `tests/test_thinclient_host.py`; guide
+  `docs/guides/thin-clients.md` section 14. AI-assisted by Claude Code.

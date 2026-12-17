@@ -260,6 +260,8 @@ NOT_THEIR_APPROVER = Invalid('This person\'s approver on record decides this req
 SELF_APPOINTED = Invalid('You changed who approves for this person, so another person decides this request.',
                          'self_appointed_approver')
 ONLY_HR = Invalid('Only HR does this.', 'not_allowed')
+NO_ONE_ELSE = Invalid('Nobody else can decide this request yet: have an approver set for this person first.',
+                      'no_one_else_decides')
 YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
                             'HR person to ask, or have another approver set first.', 'you_are_their_approver')
 
@@ -272,21 +274,13 @@ APPROVER = {COMP_OFF: ('leave_approver', 'leave_approvers'),
 
 
 def self_appointed(doctype, employee, user):
-    """[user] shaped who approves the person (Opus rechecks of ec0b6161, 1 and 6), under any account: they made the
-    newest change of the Employee's approver field, whatever its value (set, moved or cleared; when the Employee was
-    made with it set, its maker), or of the Employee's `department` (Frappe's version log:
-    `work_from_home.field_set_by`). Department Approver rows keep no versions, so while they count (the Employee's
-    field is empty) one who may write Departments is taken as having shaped them (fail closed)."""
+    """[user] shaped who approves the person, under any account (Opus rechecks of ec0b6161 and 11e3552b): the
+    traced hands of `work_from_home.who_shaped` (the Employee's approver field or department, the approver user's
+    `enabled`, the department rows that supply the approvers; Department's history is on since #391)."""
     if doctype not in APPROVER or not user:
         return False
     from erpnext_drive_integrations.custom_hr import work_from_home
-    field = APPROVER[doctype][0]
-    for one, creator in ((field, True), ('department', False)):
-        who = work_from_home.field_set_by(employee, one, creator)
-        if who and same_person(user, who):
-            return True
-    return not frappe.db.get_value(EMPLOYEE, employee, field) and bool(
-        frappe.has_permission('Department', 'write', user=user))
+    return any(same_person(user, who) for who in work_from_home.who_shaped(employee, *APPROVER[doctype]))
 
 
 def approvers(doctype, employee):
@@ -313,6 +307,20 @@ def not_deciding(doc, user):
     if self_appointed(doc.doctype, doc.get('employee'), user):
         return SELF_APPOINTED
     return NOT_THEIR_APPROVER if on_record else None
+
+
+def candidates(doctype, employee):
+    """Who could decide a request of [doctype] for [employee]: its approvers on record, else every HR person."""
+    from erpnext_drive_integrations.custom_hr.access import hr_people
+    return approvers(doctype, employee) or hr_people()
+
+
+def someone_else(doctype, employee, maker):
+    """At the make: somebody but [maker] (any account) could decide it, neither the person nor one who shaped who
+    approves."""
+    # ponytail: one version-log read per HR person when nobody is on record; fine for a company's HR team.
+    return any(not same_person(maker, one) and not hr_writes.own(employee, one)
+               and not self_appointed(doctype, employee, one) for one in candidates(doctype, employee))
 
 
 def may_decide(doc, user):
@@ -402,6 +410,8 @@ def make(employee, doctype, payload, reason):
     on_record = approvers(doctype, employee)
     if on_record and all(same_person(user, one) for one in on_record):
         stop(YOUR_OWN_APPROVAL, frappe.PermissionError)  # the maker never decides: nobody else could
+    if not someone_else(doctype, employee, user):
+        stop(NO_ONE_ELSE, frappe.PermissionError)  # Opus recheck of 11e3552b, 2: never a request nobody can decide
     if doctype == ATTENDANCE_REQUEST:
         if field_managed(employee):
             stop(FIELD_MANAGED, frappe.PermissionError)
@@ -525,8 +535,17 @@ def outcome(doctype, name):
 
 def why_not_yours(doc, user):
     """A waiting request: None when [user] may decide it, else the refusal's code the decide would answer
-    (`own_record`, `owner_record`, `raised_by_you`, `not_their_approver`, `not_allowed`), so the phone never asks for a
-    fingerprint the server then refuses."""
+    (`own_record`, `owner_record`, `raised_by_you`, `not_their_approver`, `self_appointed_approver`, `not_allowed`),
+    so the phone never asks for a fingerprint the server then refuses; `no_one_else_decides` instead when nobody at all
+    could decide it (no approver on record or HR person who did not make or shape it)."""
+    why = _refusal_code(doc, user)
+    if why and not any(_refusal_code(doc, one) is None for one in candidates(doc.doctype, doc.get('employee'))
+                       if not same_person(user, one)):
+        return NO_ONE_ELSE.code
+    return why
+
+
+def _refusal_code(doc, user):
     if hr_writes.own(doc.get('employee'), user):
         return 'own_record'
     if owners_record(doc.get('employee')):

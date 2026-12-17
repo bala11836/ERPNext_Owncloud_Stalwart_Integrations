@@ -227,6 +227,66 @@ class LeaveApplication(WFH):
         employees['EMP-1']['shift_request_approver'] = None
         self.assertIsNone(w.field_set_by('EMP-1', 'shift_request_approver', creator=True), 'an empty field: nobody')
 
+    def test_who_shaped_who_approves_is_traced_never_guessed_from_department_write(self):
+        """#391, Opus recheck of 11e3552b: only the hands in the version logs count (Department's history is on)."""
+        import json
+        w, f = self.m.wfh, self.frappe
+        employees = {'EMP-1': Row(user_id='emp@x', leave_approver=None, department='Ops', owner='admin@x')}
+        departments = {'Ops': Row(lft=2, rgt=3, disabled=0), 'All': Row(lft=1, rgt=6, disabled=0)}
+        rows = []  # (department, approver, owner)
+        versions = []  # (doctype, name, owner, data)
+        disabled = set()
+
+        def get_value(doctype, filters, field=None, as_dict=False, **k):
+            row = {'Employee': employees, 'Department': departments}.get(doctype, {}).get(filters)
+            return row if as_dict or isinstance(field, list) else (row or {}).get(field)
+
+        def get_all(doctype, filters=None, pluck=None, fields=None, **k):
+            if doctype == 'Department':
+                return [n for n, d in departments.items() if d['lft'] <= filters['lft'][1] and d['rgt'] >= filters['rgt'][1]]
+            if doctype == 'Department Approver':
+                found = [Row(parent=d, approver=a, owner=o) for d, a, o in rows
+                         if d in filters['parent'][1] and filters['parentfield'] == 'leave_approvers']
+                return [r['approver'] for r in found] if pluck else found
+            if doctype == 'User':
+                return [u for u in filters['name'][1] if u not in disabled]
+            if doctype == 'Version':
+                want = filters['data'][1].strip('%"')
+                return [Row(owner=o, data=d) for t, n, o, d in versions[::-1] if t == filters['ref_doctype']
+                        and n == filters['docname'] and f'"{want}"' in d]
+            return []
+        f.db.get_value, f.get_all = get_value, get_all
+        # every HR person may write Departments (ERPNext v16); the person does not (P174's own rule)
+        f.has_permission = lambda doctype, ptype, user=None, **k: user != 'emp@x'
+        self.patch(w, 'same_human', lambda user, employee: user == 'emp@x')
+
+        def added(department, owner, approver, key='added'):
+            versions.append(('Department', department, owner, json.dumps(
+                {key: [['leave_approvers', {'approver': approver, 'parentfield': 'leave_approvers'}]]})))
+
+        self.assertEqual((w.approvers_on_record('EMP-1'), w.who_shaped('EMP-1')), ([], set()),
+                         'nobody on record and nobody shaped it: HR decides, Department write or not')
+        rows.append(('All', 'boss@x', 'admin@x'))
+        added('All', 'admin@x', 'boss@x')
+        self.assertEqual((w.approvers_on_record('EMP-1'), w.who_shaped('EMP-1')), (['boss@x'], {'admin@x'}),
+                         'an HR Manager listed in the rows (a department above) by someone else decides')
+        rows.append(('Ops', 'hr2@x', 'admin@x'))
+        added('Ops', 'hr2@x', 'hr2@x')
+        self.assertIn('hr2@x', w.who_shaped('EMP-1'), 'one who added themselves to the rows')
+        added('Ops', 'hr3@x', 'gone@x', 'removed')
+        self.assertIn('hr3@x', w.who_shaped('EMP-1'), 'one who removed a row')
+        rows.append(('Ops', 'pm@x', 'old@x'))  # made before the history was on
+        self.assertIn('old@x', w.who_shaped('EMP-1'), 'a row without history: its creator')
+        employees['EMP-1']['leave_approver'] = 'lead@x'
+        versions.append(('Employee', 'EMP-1', 'hr4@x', json.dumps({'changed': [['leave_approver', None, 'lead@x']]})))
+        self.assertEqual((w.approvers_on_record('EMP-1'), w.who_shaped('EMP-1')), (['lead@x'], {'hr4@x'}),
+                         'the Employee\'s own approver: the rows say nothing')
+        disabled.add('lead@x')
+        versions.append(('User', 'lead@x', 'hr5@x', json.dumps({'changed': [['enabled', 1, 0]]})))
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x', 'hr2@x', 'pm@x'], 'a disabled one: the rows count')
+        self.assertTrue({'hr4@x', 'hr5@x', 'hr2@x', 'old@x'} <= w.who_shaped('EMP-1'),
+                        'who disabled the approver, and the rows that now supply them')
+
     def test_an_engineer_who_leads_a_team_is_a_supervisor(self):
         w = self.m.wfh
         from erpnext_drive_integrations.custom_hr import teams

@@ -375,9 +375,9 @@ object SignIn {
         "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d",
         // 16 Dec 2026: ca1b57b0b8a3, the owner's main after #383 merged (462bbf62): HR's work for other people (core
         // HrWrites.CONTRACTS), with everything of 215c6c8cbc7d; no HR requests (not in HrRequests.CONTRACTS).
-        // 98242ae0717c: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
+        // b5b7b2a66ff4: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
         // dc5d92087e8c (#391 alone: sh-hr-requests on the owner's main a20c8933) was never merged.
-        "ca1b57b0b8a3", "98242ae0717c",
+        "ca1b57b0b8a3", "b5b7b2a66ff4",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

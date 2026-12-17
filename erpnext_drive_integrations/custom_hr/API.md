@@ -1294,9 +1294,14 @@ The rules of HR's work for others hold on every call:
   disabled departments and users left out; never the person, and none when the person set it themselves
   (`work_from_home.approvers_on_record`). One who changed who approves the person does not count and is refused
   `self_appointed_approver` (403): who made the newest change of the Employee's approver field, whatever its value
-  (set, moved or cleared; when the Employee was made with it set, its maker), or of its `department`; and, while the
-  department's rows count (the field is empty), anyone who may write Departments (those rows keep no history: fail
-  closed). Only when nobody counts, HR decides. A **Shift
+  (set, moved or cleared; when the Employee was made with it set, its maker), or of its `department`; when the
+  field's user is disabled, who disabled them; and, while the department's rows supply the approvers, who added,
+  removed or changed those rows (Department's version history, switched on by this app at migrate with a Property
+  Setter; a row made before it was on: its creator) (`work_from_home.who_shaped`). Department write alone counts for
+  nothing: ERPNext v16 lets HR User and HR Manager write Departments. Only when nobody counts, HR decides. A request
+  nobody but its maker could ever decide (no approver on record and no other HR person who did not shape who
+  approves; for example a company with one HR person) is refused at the make, `no_one_else_decides` (403), and a
+  waiting one says so in `hr_request_outcome`'s `why_not`. A **Shift
   Assignment** is always HR's. The approver on record needs no HR role here, but Frappe's own permissions still
   decide: Frappe HR gives only HR Manager and HR User submit on these two doctypes (the role Employee has none), so
   an approver without an HR role is refused by Frappe until the owner decides how they get it (pending). A maker
@@ -1373,7 +1378,7 @@ Frappe's read permission on the Employee is checked first: a person HR may not r
 is one refusal, `not_allowed` ("You may not act for this person."), before anything could tell whether someone exists,
 is active or has payroll done. Every other field sent is left out. Answers `name`, `doctype`, `docstatus` (0),
 `modified`. Refusals: `kind_unknown`,
-`not_allowed`, `own_record`, `owner_record`, `not_found` (no such active employee), `you_are_their_approver`, `leave_type_needed`,
+`not_allowed`, `own_record`, `owner_record`, `not_found` (no such active employee), `you_are_their_approver`, `no_one_else_decides`, `leave_type_needed`,
 `shift_type_needed`, `dates_needed`, `dates_invalid`, `day_invalid`, `field_managed`, `wfh_not_approved`, `duplicate`,
 `payroll_done`, `reason_needed`, `reason_too_long`, `refused` (Frappe HR's own sentence), `hr_invalid` (a value that
 cannot be read).

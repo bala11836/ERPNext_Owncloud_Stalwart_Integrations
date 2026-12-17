@@ -21,12 +21,12 @@ class HrRequestsTest {
 
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
-        assertTrue(HrRequests.server("98242ae0717c") && "98242ae0717c" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(HrRequests.server("b5b7b2a66ff4") && "b5b7b2a66ff4" in SignIn.KNOWN_CONTRACTS)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))
         // The new contract keeps everything of the main it is built on.
-        for (served in listOf(AdminPhone.server("98242ae0717c"), LeaveSend.served("98242ae0717c"), BoundaryWalk.takesSeq("98242ae0717c"), Zones.zonesServer("98242ae0717c"))) assertTrue(served)
+        for (served in listOf(AdminPhone.server("b5b7b2a66ff4"), LeaveSend.served("b5b7b2a66ff4"), BoundaryWalk.takesSeq("b5b7b2a66ff4"), Zones.zonesServer("b5b7b2a66ff4"))) assertTrue(served)
     }
 
     @Test
@@ -130,6 +130,7 @@ class HrRequestsTest {
         assertEquals(HrRequests.RAISED_BY_YOU, HrRequests.refusal("raised_by_you"))
         assertEquals(HrRequests.NOT_THEIR_APPROVER, HrRequests.refusal("not_their_approver"))
         assertEquals(HrRequests.SELF_APPOINTED, HrRequests.refusal("self_appointed_approver"))
+        assertEquals(HrRequests.NO_ONE_ELSE, HrRequests.refusal("no_one_else_decides"))
         assertEquals(HrRequests.ONLY_APPROVER, HrRequests.refusal("you_are_their_approver"))
         assertTrue(HrRequests.whoDecides(HrKind.COMP_OFF).startsWith("Their approver on record"))
         assertTrue(HrRequests.whoDecides(HrKind.ATTENDANCE).startsWith("Their approver on record"))
@@ -173,6 +174,7 @@ class HrRequestsTest {
         assertNull("an older server does not say: the buttons, the server decides", waiting().notYours)
         assertEquals(HrRequests.NOT_THEIR_APPROVER, waiting("you_decide" to "False", "why_not" to "not_their_approver").notYours)
         assertEquals(HrRequests.RAISED_BY_YOU, waiting("you_decide" to "false", "why_not" to "raised_by_you").notYours)
+        assertEquals(HrRequests.NO_ONE_ELSE, waiting("you_decide" to "false", "why_not" to "no_one_else_decides").notYours)
         assertEquals(HrRequests.ELSE_DECIDES, waiting("you_decide" to "0", "why_not" to "not_allowed").notYours)
         assertNull("only a waiting one", HrRequests.outcome(mapOf("state" to "approved", "you_decide" to "false"))!!.notYours)
         assertTrue(HrRequests.OUTCOME !in SignedDecision.METHODS) // a read, never signed

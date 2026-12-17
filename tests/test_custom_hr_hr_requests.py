@@ -333,8 +333,9 @@ class Calls(unittest.TestCase):
         site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x')
         self.me = ['hr@x']
         self.decided, self.wfh = [], set()
+        self.hr = ['hr@x', 'hr2@x', 'hr3@x', 'hr-alt@x', 'boss@x']
         self.on_record = {}  # (employee, Frappe HR's approver field): the approvers on record (#391, option (a))
-        self.set_by = {}  # (employee, field): who last changed it (Frappe's version log)
+        self.shaped = {}  # (employee, approver field): who shaped who approves (work_from_home.who_shaped)
         self.roles = {'boss@x': ['HR Manager']}
         site.frappe.get_roles = lambda user: self.roles.get(user, ['HR User'])
 
@@ -365,9 +366,10 @@ class Calls(unittest.TestCase):
                     same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None,
                     approvers_on_record=lambda e, field='leave_approver', table='leave_approvers': list(
                         self.on_record.get((e, field), [])),
-                    field_set_by=lambda e, field, creator=False: self.set_by.get((e, field)))),
+                    who_shaped=lambda e, field='leave_approver', table='leave_approvers': set(
+                        self.shaped.get((e, field), ())))),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr3@x', 'hr-alt@x', 'boss@x'), require_user=lambda: self.me[0],
+                is_hr=lambda user: user in self.hr, hr_people=lambda: list(self.hr), require_user=lambda: self.me[0],
                 OWNERS_KEY='custom_hr_owners'),
         }
         patch = mock.patch.dict(sys.modules, modules)
@@ -385,7 +387,7 @@ class Calls(unittest.TestCase):
         site.before_submit = [self.r.maker_never_submits, self.r.submit_rules]  # as hooks.py registers them
         site.before_discard = [self.r.decider_only_discards]
         site.on_discard = [self.r.logged_discard]
-        self.department_writers = set()  # who may write Departments (Frappe's permission)
+        self.department_writers = set()  # who may write Departments: never consulted (HR may write them in ERPNext)
         reads = site.frappe.has_permission
         site.frappe.has_permission = lambda doctype, ptype, doc=None, user=None: (
             user in self.department_writers if doctype == 'Department' else reads(doctype, ptype, doc, user))
@@ -584,7 +586,7 @@ class Calls(unittest.TestCase):
             self.setUp()
             self.site.docs[('Employee', 'EMP-1')][field] = 'hr2@x'
             self.on_record = {('EMP-1', field): ['hr2@x']}
-            self.set_by = {('EMP-1', field): 'hr2@x'}  # hr2@x wrote themselves into the field
+            self.shaped = {('EMP-1', field): {'hr2@x'}}  # hr2@x wrote themselves into the field
             name = self.made(doctype)['name']
             self.as_user('hr2@x')
             for decision in ('approve', 'reject'):
@@ -595,7 +597,7 @@ class Calls(unittest.TestCase):
 
     def test_hr_who_cleared_the_approver_field_is_refused(self):
         name = self.made(COMP)['name']
-        self.set_by = {('EMP-1', 'leave_approver'): 'hr2@x'}  # hr2@x emptied it: nobody on record, HR would decide
+        self.shaped = {('EMP-1', 'leave_approver'): {'hr2@x'}}  # hr2@x emptied it: nobody on record, HR would decide
         self.as_user('hr2@x')
         self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
                          'self_appointed_approver')
@@ -604,22 +606,51 @@ class Calls(unittest.TestCase):
 
     def test_hr_who_moved_the_person_to_another_department_is_refused(self):
         name = self.made(ATT)['name']
-        self.set_by = {('EMP-1', 'department'): 'hr2@x'}
+        self.shaped = {('EMP-1', 'shift_request_approver'): {'hr2@x'}}  # moved the person's department
         self.as_user('hr2@x')
         self.assertEqual(self.refused(self.r.decide, ATT, name, 'reject', '2026-12-14 09:00:00', 'Checked it'),
                          'self_appointed_approver')
 
-    def test_one_who_may_write_departments_is_refused_while_department_rows_count(self):
-        self.on_record = {('EMP-1', 'leave_approver'): ['hr2@x']}  # from the department's rows (the field is empty)
+    def test_every_hr_person_may_write_departments_and_nobody_is_on_record_hr_decides(self):
+        self.department_writers = set(self.hr)  # ERPNext v16: HR User and HR Manager write Departments
         name = self.made(COMP)['name']
-        self.department_writers = {'hr2@x', 'hr3@x'}
-        for user in ('hr2@x', 'hr3@x'):  # the row's approver, and HR who could have removed the rows
-            self.as_user(user)
-            self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
-                             'self_appointed_approver', user)
-        self.site.docs[('Employee', 'EMP-1')]['leave_approver'] = 'hr2@x'  # the Employee's own field: traced, counts
         self.as_user('hr2@x')
         self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_an_hr_manager_listed_in_the_department_rows_decides(self):
+        self.department_writers = set(self.hr)
+        self.on_record = {('EMP-1', 'leave_approver'): ['boss@x']}  # from the rows; someone else added them
+        name = self.made(COMP)['name']
+        self.as_user('boss@x')
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_one_who_added_themselves_to_the_department_rows_is_refused(self):
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr2@x', 'pm@x']}
+        self.shaped = {('EMP-1', 'leave_approver'): {'hr2@x'}}  # Department's history: hr2@x added their own row
+        name = self.made(COMP)['name']
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'self_appointed_approver')
+        self.as_user('pm@x')
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_nobody_else_could_decide_is_refused_at_the_make(self):
+        self.hr = ['hr@x']  # a one-HR company, nobody on record
+        for doctype in (COMP, ATT, SHIFT):
+            self.assertEqual(self.refused(self.made, doctype), 'no_one_else_decides', doctype)
+        self.hr = ['hr@x', 'hr2@x']
+        self.shaped = {('EMP-1', 'leave_approver'): {'hr2@x'}}  # the only other HR person shaped who approves
+        self.assertEqual(self.refused(self.made, COMP), 'no_one_else_decides')
+        self.assertEqual(self.made(SHIFT)['docstatus'], 0)  # a shift: hr2@x decides it
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}  # an approver on record decides
+        self.assertEqual(self.made(COMP)['docstatus'], 0)
+
+    def test_a_waiting_request_nobody_else_can_decide_says_so(self):
+        name = self.made(COMP)['name']
+        self.assertEqual(self.r.outcome(COMP, name)['why_not'], 'raised_by_you')  # hr2@x and others can decide it
+        self.hr = ['hr@x']  # the others left HR
+        got = self.r.outcome(COMP, name)
+        self.assertEqual((got['you_decide'], got['why_not']), (False, 'no_one_else_decides'))
 
     def test_a_request_made_here_is_never_deleted(self):
         name = self.made(ATT)['name']

@@ -73,8 +73,11 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 Never the one who made it. When the person has no approver on record (or set it themselves), another HR person (HR
 Manager or HR User) decides. When one is on record, another HR person is refused (`not_their_approver`), an HR Manager
 too. Someone neither HR nor the approver gets "Only HR does this." whether or not an approver exists. One who
-changed who approves for the person (the approver field, set, moved or cleared, or the department; or who may write
-Departments while the department's approvers count) does not count and is refused (`self_appointed_approver`). "On record" follows HRMS's own
+changed who approves for the person (the approver field, set, moved or cleared, or the department; who disabled the
+approver; who added, removed or changed the department rows that supply the approvers, traced in Department's history,
+which this app switches on) does not count and is refused (`self_appointed_approver`). A request nobody but its maker
+could ever decide (no approver on record and no other HR person, as in a company with one HR person) is refused when
+it is made (`no_one_else_decides`): set an approver for the person first. "On record" follows HRMS's own
 `get_approvers` (the departments above count too; disabled departments and users do not).
 
 The same rule holds on the computer for a request made on the phone: the Desk's Submit and Discard (hooks

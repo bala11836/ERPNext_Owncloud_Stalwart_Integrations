@@ -61,6 +61,10 @@ def install():
         return
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
     create_custom_fields({LEAVE: FIELDS}, update=True)
+    # #391 (Opus recheck of 11e3552b): Department keeps its version history, so who added or removed the approver rows
+    # that decide a request is traced like the Employee's field (`who_shaped`). ERPNext v16 ships it off.
+    from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+    make_property_setter('Department', None, 'track_changes', 1, 'Check', for_doctype=True)
 
 
 def stop(error):
@@ -185,16 +189,66 @@ def approvers_on_record(employee, field='leave_approver', table='leave_approvers
     only enabled users. One difference, kept on purpose (P174): HRMS lists the Employee's own approver and the
     departments' together; here the Employee's own, when set and enabled, is the only one (the department's count
     only when the Employee has none)."""
+    return approvers_with_source(employee, field, table)[0]
+
+
+def approvers_with_source(employee, field='leave_approver', table='leave_approvers'):
+    """`approvers_on_record`, with where they came from: (approvers, source); source `field` (the Employee's own,
+    its user), `departments` (the departments whose [table] rows supply them: the department and those above it,
+    when the field is empty or its user disabled) and `table`."""
     row = frappe.db.get_value('Employee', employee, [field, 'department'], as_dict=True) or {}
     found = _enabled([row.get(field)])
-    department = None
+    department, chain = None, []
     if not found and row.get('department'):
         department = row.get('department')
+        chain = _department_and_above(department)
         found = _enabled(frappe.get_all('Department Approver', filters={
-            'parent': ['in', _department_and_above(department) or ['']], 'parentfield': table}, pluck='approver'))
+            'parent': ['in', chain or ['']], 'parentfield': table}, pluck='approver'))
+    source = {'field': row.get(field), 'departments': chain, 'table': table}
     if found and approver_set_by_person(employee, department, field):
-        return []
-    return sorted({u for u in found if u and u not in ('Administrator', 'Guest') and not same_human(u, employee)})
+        return [], source
+    return sorted({u for u in found if u and u not in ('Administrator', 'Guest')
+                   and not same_human(u, employee)}), source
+
+
+def who_shaped(employee, field='leave_approver', table='leave_approvers'):
+    """Everyone who shaped who approves the person (#391: they never decide), from Frappe's version logs:
+    - who made the newest change of the Employee's [field] (whatever its value; its maker when set at creation) or of
+      its `department`;
+    - when the field's user is disabled (so the department's rows count, HRMS's `get_approvers`), who made the newest
+      change of that user's `enabled`;
+    - while the department's rows supply the approvers: who added, removed or changed [table] rows of those
+      departments (Department's history, on since #391: `install`); for a row with no such history yet (made before
+      it was on), its creator (the row's `owner`).
+    Department's DocPerm (ERPNext v16, erpnext/setup/doctype/department/department.json): HR User, HR Manager and
+    Academics User may write it, so Department write alone says nothing; only the traced hands count."""
+    import json
+    approvers, source = approvers_with_source(employee, field, table)
+    found = {field_set_by(employee, field, creator=True), field_set_by(employee, 'department')}
+    user = source['field']
+    if user and not _enabled([user]):
+        found.add(_last_change_by('User', user, _changed('enabled'), 'enabled'))
+    added = set()
+    for department in source['departments']:
+        for version in frappe.get_all('Version', filters={'ref_doctype': 'Department', 'docname': department,
+                                                          'data': ['like', f'%"{table}"%']}, fields=['owner', 'data']):
+            try:
+                data = json.loads(version.get('data') or '{}')
+            except ValueError:
+                continue
+            rows = [entry for key in ('added', 'removed', 'row_changed') for entry in data.get(key) or ()
+                    if isinstance(entry, (list, tuple)) and entry and entry[0] == table]
+            if rows:
+                found.add(version.get('owner'))
+                added |= {(department, entry[1].get('approver')) for entry in data.get('added') or ()
+                          if isinstance(entry, (list, tuple)) and len(entry) > 1 and entry[0] == table
+                          and isinstance(entry[1], dict)}
+    for row in (frappe.get_all('Department Approver', filters={'parent': ['in', source['departments']],
+                                                               'parentfield': table},
+                               fields=['parent', 'approver', 'owner']) if source['departments'] else ()):
+        if (row.get('parent'), row.get('approver')) not in added:
+            found.add(row.get('owner'))
+    return {who for who in found if who}
 
 
 def _department_and_above(department):

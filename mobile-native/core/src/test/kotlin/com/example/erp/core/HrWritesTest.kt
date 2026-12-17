@@ -34,7 +34,7 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("98242ae0717c"))
+        assertTrue(HrWrites.server("b5b7b2a66ff4"))
         // The owner's main after #383 (462bbf62): HR's writes on every set, but no HR requests.
         val main383 = "ca1b57b0b8a3"
         assertTrue(main383 in SignIn.KNOWN_CONTRACTS && HrWrites.server(main383) && AdminPhone.server(main383) && LeaveSend.served(main383))
@@ -47,7 +47,7 @@ class HrWritesTest {
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "98242ae0717c"
+        val pr383 = "b5b7b2a66ff4"
         assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
         assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
         assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)

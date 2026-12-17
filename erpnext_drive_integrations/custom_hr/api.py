@@ -1091,7 +1091,8 @@ def hr_employee_contact_save(employee, modified=None, values=None, reason=None, 
 def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
     """HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another employee, as a
     draft the person's approver on record decides (HR when they have none). Refusals: kind_unknown, not_allowed,
-    own_record, owner_record, not_found, you_are_their_approver, leave_type_needed, shift_type_needed, dates_needed,
+    own_record, owner_record, not_found, you_are_their_approver, no_one_else_decides (nobody but the caller could ever
+    decide it: no approver on record and no other HR person who did not shape who approves), leave_type_needed, shift_type_needed, dates_needed,
     dates_invalid, day_invalid, field_managed, wfh_not_approved, duplicate, payroll_done, reason_needed,
     reason_too_long, refused (Frappe HR's own sentence), the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
@@ -1105,7 +1106,8 @@ def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
 def hr_request_outcome(doctype, name):
     """Where a request stands, read as HR: `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
     `closed`) with the closing `reason`, `docstatus`, `modified`; a waiting one also `you_decide` and `why_not` (the
-    refusal code a decide by the caller would get, or none). Refusals: kind_unknown, not_allowed."""
+    refusal code a decide by the caller would get, or none; no_one_else_decides when nobody at all could decide it).
+    Refusals: kind_unknown, not_allowed."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return hr_requests.outcome(doctype, name)
 

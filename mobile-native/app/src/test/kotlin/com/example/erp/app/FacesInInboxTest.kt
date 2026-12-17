@@ -55,9 +55,13 @@ class FacesInInboxTest {
         "captured_at": "2026-12-03 08:20:00", "captured_offline": 0, "photo": null, "suggested_employee": null, "can_approve": false}"""
     private val queue = "[${capture("FFC-1", "sup@example.com")}, ${capture("FFC-2", "eng@example.com")}, ${capture("FFC-3", "pm@example.com")}]"
 
+    /** b128b: Faces to check cannot be read (no answer). */
+    @Volatile
+    private var facesDown = false
+
     private val reader = Transport { method, _, _ ->
         when (method) {
-            FaceRegistration.PENDING -> Reply.Answer(200, fields = mapOf("registrations" to registrations))
+            FaceRegistration.PENDING -> if (facesDown) Reply.NoConnection("test") else Reply.Answer(200, fields = mapOf("registrations" to registrations))
             FaceQueue.PENDING -> Reply.Answer(200, fields = mapOf("value" to queue))
             else -> when (method.substringAfterLast('.')) {
                 "bootstrap" -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "employee" to "ME", "check_in_sites" to "[]",
@@ -73,12 +77,12 @@ class FacesInInboxTest {
     }
     private val none = Transport { _, _, _ -> Reply.NoConnection("test") }
 
-    private fun frame(goTo: Place? = null, goItem: InboxJump? = null) {
+    private fun frame(goTo: Place? = null, goItem: InboxJump? = null, faces: Boolean = true) {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
-                        attendance = ServerAttendance(reader, none, Tracer()), inbox = ServerInbox(reader, none, Tracer()) { null }, faceChecks = ServerFaceChecks(reader, none, Tracer())),
+                        attendance = ServerAttendance(reader, none, Tracer()), inbox = ServerInbox(reader, none, Tracer()) { null }, faceChecks = if (faces) ServerFaceChecks(reader, none, Tracer()) else null),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, goTo = goTo, goItem = goItem,
                 )
             }
@@ -192,5 +196,25 @@ class FacesInInboxTest {
         val photoY = compose.onNodeWithText("Show the photo").fetchSemanticsNode().positionInRoot.y
         val lookedY = compose.onNodeWithText("I have looked at everything above").fetchSemanticsNode().positionInRoot.y
         assertTrue(photoY < lookedY)
+    }
+
+    @Test
+    fun facesNotReadTheServersFaceRowIsCountedAndShown() {
+        facesDown = true
+        frame()
+        // 1 attendance approval + the server's face row; Cockpit names faces as not checked.
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Inbox: 2", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("Could not check: faces")
+        place(Place.INBOX).performClick()
+        waitFor("New face to confirm")
+        absent(FACES_TO_CONFIRM)
+        absent(PHOTOS_TO_CHECK)
+    }
+
+    @Test
+    fun aFaceAlertForSomeoneWithoutFacesToCheckSaysWhereItIsDecided() {
+        frame(goTo = Place.INBOX, goItem = InboxJump("fedcba9876543210fedcba9876543210", about = About.FACE), faces = false)
+        waitFor("A new face is confirmed under More, Faces to check, by the project manager of the worker's site.")
+        absent("Registrations to confirm")
     }
 }

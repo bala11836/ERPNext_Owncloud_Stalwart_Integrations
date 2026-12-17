@@ -1049,7 +1049,10 @@ class MobileNativeTests(unittest.TestCase):
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
                       '                        faces = facesRead.takeIf { facesServer != null },\n'
                       '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n'
-                      '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,\n                    )', frame)
+                      '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null, notice = alertGap,\n                    )', frame)
+        # b126: Cockpit warns while approvals cannot reach the person (alerts off, the full page for who has Inbox).
+        self.assertIn('val decides = Place.INBOX in places', frame)
+        self.assertIn('val alertGap = AlertAsk.gap(state.alerts, decides = decides)', frame)
         # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
         # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).
         self.assertIn('val toComputer = if (Tool.COMPUTER in tools) ({ open(Tool.COMPUTER) }) else null', frame)
@@ -1370,7 +1373,9 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(text, r'TYPE_APPLICATION_OVERLAY|TYPE_SYSTEM_ALERT|WindowManager\)?\.addView|\.addView\(', name)
         # While the app is open and unlocked nothing is put over it, and the list entry makes no sound.
         self.assertIn('val inside = inApp?.takeIf { Session.isOpen }', center)
-        self.assertIn('manager.notify(alert.slot.id, entry(context, alert).setSilent(true).build())', center)
+        self.assertIn('manager.notify(entryId(alert), entry(context, alert).setSilent(true).build())', center)
+        # b126 (review): the phone's own test has its own entries, never a real approval's.
+        self.assertIn('private fun entryId(alert: AlertAction.Show) = if (alert.test) TEST_ENTRY_ID else alert.slot.id', center)
         # Looking at a place removes that place's alert only; approvals go by a decision alone.
         frame_text = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         self.assertEqual(sorted(re.findall(r'alertActions\.seen\("(\w+)"\)', frame_text)), ['chat', 'mail', 'notice'])

@@ -478,4 +478,17 @@ class TodayTest {
         assertNull(Today.alertLead(null))
         assertEquals("New face waiting", About.FACE.words)
     }
+
+    @Test
+    fun facesStillCountWhenTheInboxListCouldNotBeRead() {
+        val facts = Today.withFaces(Today.withInbox(TodayFacts(), null, now), FaceWork(1, 1))
+        val vault = Today.vault(facts, now)!!
+        assertEquals("2 waiting", vault.figure)
+        assertEquals("1 face to confirm · 1 team photo to check", vault.line)
+        assertEquals(VaultAction(Today.FACES_ACTION, Lead.FACE_CHECKS), vault.action)
+        // Approvals are still named as not checked.
+        assertEquals("Could not check: approvals. What is shown may be incomplete.", Today.failedLine(facts))
+        // No faces: as before, the card says the approvals could not be read.
+        assertEquals("Could not be read", Today.vault(Today.withFaces(Today.withInbox(TodayFacts(), null, now), FaceWork(0, 0)), now)!!.figure)
+    }
 }

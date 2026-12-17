@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.Color as AndroidColor
 import android.hardware.Sensor
@@ -439,6 +440,9 @@ class MainActivity : FragmentActivity() {
 
     private var alerts by mutableStateOf(AlertsView())
 
+    /** b126: the phone's rationale flag just before its question, to tell a final no from a dismissed question. */
+    private var rationaleBefore = false
+
     /** b108: This phone's "Company network" row ([PrivateLink.shown]), read again at every change. */
     private var companyNetwork by mutableStateOf(PrivateLink.shown())
     private var networkAsks by mutableStateOf(false)
@@ -456,14 +460,13 @@ class MainActivity : FragmentActivity() {
     /** What AlertCenter tells the open app: an arrival (its line) and, quietly, a `remove` of an Inbox alert (b11). */
     private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
     private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }
-    private var askedForAlerts = false
-
     private fun readAlerts() {
         val blocked = AlertCenter.blocked(this)
         val connected = AlertCenter.connect(this)
         alerts = alerts.copy(
-            blocked = blocked?.first, fix = blocked?.second, fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected,
-            registered = registered(), maker = Maker.of(Build.MANUFACTURER, Build.BRAND), batteryFree = AlertCenter.batteryFree(this),
+            // b126: the phone's question at most twice; refused that often, the button opens the app's alert settings.
+            blocked = blocked?.first, fix = AlertAsk.fix(blocked?.second, Build.VERSION.SDK_INT, AlertCenter.refused(this)), granted = AlertCenter.allowed(this), fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected,
+            registered = registered(), maker = Maker.of(Build.MANUFACTURER, Build.BRAND), batteryFree = AlertCenter.batteryFree(this), approvalsLoud = AlertCenter.approvalsLoud(this),
         )
         // The delivery address goes to the server for the signed-in person (the account says when). Test builds
         // also show it on the Alerts screen, for one test signal from the owner.
@@ -499,9 +502,10 @@ class MainActivity : FragmentActivity() {
         alerts = alerts.copy(noPage = null)
         val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         when {
-            // The phone shows its own question once or twice; after that only its settings can switch alerts on.
-            fix == Fix.ALLOW && Build.VERSION.SDK_INT >= 33 && !askedForAlerts -> {
-                askedForAlerts = true
+            // The phone shows its own question once or twice; after that only its settings can switch alerts on
+            // (b126: refused [AlertAsk.ASKS] times, [readAlerts] offers the settings instead).
+            fix == Fix.ALLOW && Build.VERSION.SDK_INT >= 33 && AlertCenter.refused(this) < AlertAsk.ASKS -> {
+                rationaleBefore = ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS)
                 // The phone's own question, asked the older way. Since fragment 1.8.9 (1 Dec 2026) the newer way
                 // would work too; this one is kept because it works and is tested.
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
@@ -554,7 +558,11 @@ class MainActivity : FragmentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == ASK_ALERTS) readAlerts()
+        if (requestCode != ASK_ALERTS) return
+        // An empty answer: cancelled, not refused. A refusal the phone will not ask again offers the settings at once.
+        // The question is asked only on Android 13 and newer (fixAlerts).
+        if (Build.VERSION.SDK_INT >= 33) AlertCenter.answered(this, grantResults, rationaleBefore, ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS))
+        readAlerts()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -666,11 +674,12 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inAppGone = inAppGone
         AlertCenter.inAppMail = inAppMail
         if (!asking) readLock()
-        readAlerts()
     }
 
     override fun onResume() {
         super.onResume()
+        // b126: read again at every return (from the phone's settings, from its question): a fixed warning goes by itself.
+        readAlerts()
         // P135 P4: the phone's faces are hidden and locked (never deleted) after `wipe_after_days` without an answer,
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
         // is kept often (B1).

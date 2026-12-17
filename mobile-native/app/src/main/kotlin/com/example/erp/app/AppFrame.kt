@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
@@ -602,11 +603,19 @@ fun AppFrame(
     val facesServer = state.faceChecks?.takeIf { Tool.FACE_CHECKS in tools }
     var facesRead by remember(facesServer) { mutableStateOf(Reading<FaceWork>()) }
     val onFaces = tool == Tool.FACE_CHECKS
-    LaunchedEffect(facesServer, onFaces, inboxChanged, reload, inboxLeft) {
+    // b128b: faces lost are read again on their own ([facesAgain]); the last reading stays meanwhile, so nothing flashes.
+    var facesAgain by remember { mutableIntStateOf(0) }
+    var facesReading by remember { mutableStateOf(false) }
+    LaunchedEffect(facesServer, onFaces, inboxChanged, reload, inboxLeft, facesAgain) {
         val server = facesServer?.takeIf { !onFaces } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
-        val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
-        facesRead = Reading(true, (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) })
+        facesReading = true
+        try {
+            val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
+            facesRead = Reading(true, (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) })
+        } finally {
+            facesReading = false
+        }
     }
     // The bar's Inbox number (b125: the rows the person can act on) with what waits in Faces to check (b128). Not read: no number.
     LaunchedEffect(inboxRead, facesRead) {
@@ -617,8 +626,9 @@ fun AppFrame(
     }
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
     val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
-    val facesLost = facesServer != null && !onFaces && facesRead.done && facesRead.value == null
-    AutoRecover(inboxLost || tasksLost || facesLost) { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }
+    val facesLost = facesServer != null && !onFaces && facesRead.done && facesRead.value == null && !facesReading
+    AutoRecover(inboxLost || tasksLost) { inboxRead = Reading(); tasksRead = Reading(); reload++ }
+    AutoRecover(facesLost) { facesAgain++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
 
     LaunchedEffect(tasksRead, settings.tasksCount) {
@@ -672,6 +682,28 @@ fun AppFrame(
     }
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
+    // b126: alerts not allowed: the app's own page first, once per start of the app and per person, then the phone's question.
+    // A person without Inbox: once per install, with words that promise no ringing approval (review of 8a841633).
+    var askAnswered by remember(state.signedIn) { mutableStateOf(false) }
+    val askContext = LocalContext.current
+    val decides = Place.INBOX in places
+    val askSeen = remember(state.signedIn) { AlertCenter.askSeen(askContext) }
+    if (!askAnswered && AlertAsk.due(state.alerts, state.signedIn, decides, seenOnce = askSeen)) {
+        AlertAskPage(state.alerts, decides) { allow ->
+            AlertAsk.done(state.signedIn)
+            AlertCenter.noteAskSeen(askContext)
+            askAnswered = true
+            if (allow) alertActions.fix(state.alerts.fix ?: Fix.ALLOW)
+        }
+        return
+    }
+    // b126: Cockpit's warning while approvals cannot reach the person here (gone by itself once fixed: read at every return).
+    val alertGap = AlertAsk.gap(state.alerts, decides = decides)?.let { (text, fix) ->
+        @Composable {
+            ActionMessage(StatusKind.WARN, text, fix.label, { alertActions.fix(fix) })
+            NoPage(state.alerts, fix)
+        }
+    }
     val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
     val barColors = barItemColors()
     NavigationSuiteScaffold(
@@ -750,7 +782,7 @@ fun AppFrame(
                         inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },
                         faces = facesRead.takeIf { facesServer != null },
                         onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }, person = state.person, onAccount = toMore,
-                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
+                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null, notice = alertGap,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
                 }
@@ -1060,6 +1092,22 @@ private fun MoreScreen(
                     onForced = onForcedOutdoor,
                 )
             }
+        }
+    }
+}
+
+/** b126: the app's own page before the phone's question about alerts: why, then one button; [onAnswer] true: allow. */
+@Composable
+internal fun AlertAskPage(view: AlertsView, decides: Boolean = true, onAnswer: (allow: Boolean) -> Unit) {
+    BackHandler { onAnswer(false) }
+    val fix = view.fix ?: Fix.ALLOW
+    Column(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
+        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(AlertAsk.TITLE, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            Status(StatusKind.WARN, if (decides) AlertAsk.WHY else AlertAsk.WHY_OTHERS)
+            if (fix != Fix.ALLOW) Notice(StatusKind.NONE, AlertAsk.BY_HAND)
+            MainButton(fix.label, { onAnswer(true) })
+            OutlineButton(AlertAsk.LATER, { onAnswer(false) })
         }
     }
 }

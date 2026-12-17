@@ -132,9 +132,12 @@ class RingActivity : ComponentActivity() {
     }
 
     private fun stop() {
-        AlertCenter.stopRing(this, slot)
+        silence()
         finish()
     }
+
+    /** b126 (review): the phone's own test stops only its own ring, never a real approval's. */
+    private fun silence() = if (test) AlertCenter.stopTest(this) else AlertCenter.stopRing(this, slot)
 
     private fun remind() {
         // A test is not something to be reminded of; a real build offers no reminder yet (AlertCenter.remindOffered).
@@ -147,7 +150,7 @@ class RingActivity : ComponentActivity() {
     internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)
 
     private fun open(start: InboxJump.Start) {
-        AlertCenter.stopRing(this, slot)
+        silence()
         val keyguard = getSystemService(KeyguardManager::class.java)
         val go = {
             startActivity(openIntent(start))

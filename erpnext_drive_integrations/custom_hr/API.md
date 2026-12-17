@@ -1559,6 +1559,16 @@ correction in one
 transaction: the day is cancelled and its amended copy with the new status submitted. Answers `name` (the amended
 copy), `amended_from`, `status`, `docstatus`.
 
+### `hr_employee_relink` (POST)
+
+#391 (owner, 17 December 2026, option (b)). Takes `employee`, `modified`, `reason`, `request_id`; a signed decision on
+the key phone. Only a trusted linker (the Administrator or a holder of the owner's `hr_link_trusted_roles`, the HR
+Manager by default) sets the staff record's link to its user again: the same `user_id`, recorded under their name in
+the Employee's history (a Version), with a Comment and the Activity Log line; then the link counts for HR's requests
+(`link_untrusted` before). Answers `employee`, `user_id`. Refusals: `not_allowed` (not a trusted linker),
+`own_record`, `owner_record`, `not_found`, `no_user_linked`, `changed`, `reason_needed`, `reason_too_long`,
+`refused`, the signature's.
+
 ### `hr_employee_contact` (GET) and `hr_employee_contact_save` (POST)
 
 `hr_employee_contact` takes `employee`; answers `employee`, `employee_name`, `modified`, `own`, `owner_record` (Q10:

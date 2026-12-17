@@ -145,6 +145,12 @@ SETTINGS = (
             'an allocation', '0 is off; above it, a leave allocation made on the phone stays a draft until another HR '
             'Manager approves it with their own signed decision; its maker never approves it', 0, 366, owner_only=True,
             phone=False),
+    # #391 (owner, 17 December 2026, option (b)): an Employee's user link counts for HR's requests only when its
+    # newest setter holds one of these roles (or is the Administrator); hr_requests.employee_refusal.
+    Setting('hr_link_trusted_roles', ['HR Manager'], 'roles', 'Roles whose link of an Employee record to a user counts',
+            'the HR Head (HR Manager) by default; a link set by anyone else, or by the person themselves, does not '
+            'count for HR\'s requests (link_untrusted) until such a person sets it again', owner_only=True,
+            phone=False),
     Setting('hr_attendance_on_phone', 'no', 'yes_no', 'HR may mark and correct an employee\'s day on the key phone',
             'while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app '
             'offers neither; HR marks days in its Attendance screen', owner_only=True),

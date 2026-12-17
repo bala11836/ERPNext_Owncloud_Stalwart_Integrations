@@ -34,6 +34,7 @@ decide again, exactly as on the Desk. What these calls add:
 The rules that need no Frappe (`leave_fields`, `allocation_fields`, `day`, `status_of`, `reason_of`, `contact_changes`,
 `tail`, `leave_step`) are tested on their own (tests/test_custom_hr_hr_writes.py).
 """
+import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -1256,6 +1257,62 @@ def contact(employee):
     return dict({f: doc.get(f) or '' for f in CONTACT_FIELDS}, employee=doc.name,
                 employee_name=doc.get('employee_name'), modified=str(doc.get('modified')),
                 own=own(doc.name, user), owner_record=owners_record(doc.name))
+
+
+# ---------- whose link of a staff record to its user counts (#391; owner, 17 December 2026, option (b)) ----------
+
+TRUSTED_ROLES = 'hr_link_trusted_roles'  # the owner's setting (app_settings): the HR Head (HR Manager) by default
+LINK_NOT_TRUSTED = Invalid('Only the HR Head or the admin links a staff record to its user.', 'not_allowed')
+NO_USER_LINKED = Invalid('This staff record has no user linked. Set its User ID first.', 'no_user_linked')
+
+
+def trusted_linker(user):
+    """Whether a link [user] sets (an Employee's `user_id`) counts: the Administrator, or a holder of one of the
+    owner's `hr_link_trusted_roles` (`access.holds_role`)."""
+    if user == 'Administrator':
+        return True
+    if not user:
+        return False
+    from erpnext_drive_integrations.custom_hr import presence
+    from erpnext_drive_integrations.custom_hr.access import holds_role
+    return any(holds_role(user, role) for role in presence.setting(TRUSTED_ROLES) or ())
+
+
+def link_counts(employee, user):
+    """Whether [employee]'s link to [user] counts: its newest setter (Employee's history; the record's maker when it
+    was made with the link: `work_from_home.field_set_by`) is trusted and is not [user] (a link to oneself never
+    counts). The newest setter decides, so a trusted person setting it again (`relink`) puts an untrusted link
+    right."""
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    setter = work_from_home.field_set_by(employee, 'user_id', creator=True)
+    return bool(setter) and setter != user and trusted_linker(setter)
+
+
+def relink(employee, modified, reason):
+    """The HR Head (a trusted linker) sets a staff record's link to its user again, from the key phone: the same
+    user, recorded under their name in the Employee's history (a Version changing `user_id` to itself, which is what
+    `link_counts` reads), with a Comment and the Activity Log line. Never their own record or an owner's."""
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.decides(EMPLOYEE, employee)
+    presence.guard('approve')
+    user = require_hr()
+    if not trusted_linker(user):
+        stop(LINK_NOT_TRUSTED, frappe.PermissionError)
+    employee, _company = other_employee(employee, user)
+    why = checked(reason_of, reason)
+    doc = frappe.get_doc(EMPLOYEE, employee, for_update=True)
+    unchanged(modified, doc.get('modified'))
+    doc.check_permission('write')  # Frappe's write permission on the staff record decides
+    linked = doc.get('user_id')
+    if not linked:
+        stop(NO_USER_LINKED)
+    # The Version is the record's own history (only the server writes one; HR has no create right on Version).
+    frappe.get_doc({'doctype': 'Version', 'ref_doctype': EMPLOYEE, 'docname': employee, 'data': json.dumps(
+        {'changed': [['user_id', linked, linked]], 'added': [], 'removed': [], 'row_changed': []})}).insert(
+        ignore_permissions=True)
+    doc.add_comment('Comment', text=f'Link to its user set again by {user}. Reason: {why}')
+    log(user, EMPLOYEE, employee, 'link set again', why)
+    return answered({'employee': employee, 'user_id': linked})
 
 
 def contact_save(employee, modified, values, reason):

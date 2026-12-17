@@ -7,6 +7,7 @@ first, read with GET and written with POST, kept once per request ID, and the co
 """
 import ast
 import importlib.util
+import json
 import sys
 import re
 import types
@@ -148,7 +149,8 @@ class LeaveStep(unittest.TestCase):
 
 
 class Shape(unittest.TestCase):
-    WRITES = ('leave_apply', 'leave_allocate', 'allocation_decide', 'leave_cancel', 'attendance_mark', 'attendance_correct', 'contact_save')
+    WRITES = ('leave_apply', 'leave_allocate', 'allocation_decide', 'leave_cancel', 'attendance_mark', 'attendance_correct', 'contact_save',
+              'relink')
 
     def test_every_write_is_a_signed_decision_guarded_first(self):
         tree = ast.parse((HR / 'hr_writes.py').read_text(encoding='utf-8'))
@@ -161,15 +163,16 @@ class Shape(unittest.TestCase):
 
     def test_no_business_document_skips_permissions(self):
         source = (HR / 'hr_writes.py').read_text(encoding='utf-8')
-        # Only the Activity Log line is written past permissions.
-        self.assertEqual(source.count('ignore_permissions=True'), 1)
+        # Only the Activity Log line and the re-link's Version (#391: the Employee's own history) skip permissions.
+        self.assertEqual(source.count('ignore_permissions=True'), 2)
         self.assertIn("'doctype': 'Activity Log'", source)
+        self.assertIn("{'doctype': 'Version', 'ref_doctype': EMPLOYEE", source)
 
     def test_reads_with_get_writes_with_post_once_per_request_id(self):
         source = (HR / 'api.py').read_text(encoding='utf-8')
         self.assertIn("@frappe.whitelist(methods=['GET'])\ndef hr_employee_contact(", source)
         for name in ('hr_leave_apply', 'hr_leave_allocate', 'hr_leave_allocation_decide', 'hr_leave_cancel', 'hr_attendance_mark', 'hr_attendance_correct',
-                     'hr_employee_contact_save'):
+                     'hr_employee_contact_save', 'hr_employee_relink'):
             self.assertIn(f"@frappe.whitelist(methods=['POST'])\ndef {name}(", source)
             self.assertIn(f"request_log.once('{name}', request_id,", source)
 
@@ -424,17 +427,21 @@ class Calls(unittest.TestCase):
             guard=lambda action: self.decided.append(action),
             decides=lambda doctype, name, field=None, protective=False: self.decided.append((doctype, name, field, protective)),
             same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current),
-            setting=lambda key: self.settings[key], made_offline_at=lambda: self.late)
+            setting=lambda key: self.settings.get(key, ['HR Manager'] if key == 'hr_link_trusted_roles' else None),
+            made_offline_at=lambda: self.late)
         modules = {
             'frappe': site.frappe,
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: site.locks.append(e)),
                 request_log=types.SimpleNamespace(native=lambda: self.native, _busy=lambda: (Clash,)),
-                work_from_home=types.SimpleNamespace(same_human=same_human, approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
+                work_from_home=types.SimpleNamespace(same_human=same_human, field_set_by=lambda e, f, creator=False: (
+                    next((v['owner'] for v in reversed(site.rows('Version')) if v.get('docname') == e), None)
+                    or (site.find('Employee', e) or {}).get('owner')), approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
                                                      approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh_days else None)),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user == 'hr@x' or bool(self.roles.get(user)), require_user=lambda: self.me[0], OWNERS_KEY='custom_hr_owners'),
+                is_hr=lambda user: user == 'hr@x' or bool(self.roles.get(user)), require_user=lambda: self.me[0], OWNERS_KEY='custom_hr_owners',
+                holds_role=lambda user, role: user != 'Administrator' and role in site.frappe.get_roles(user)),
         }
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
@@ -1072,6 +1079,33 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.w.ledger_rule, self.ledger('LAL-M', 3.0)), 'second_approver_not_ready')
         self.settings['leave_allocation_second_approver_days'] = 0
         self.assertEqual(self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['docstatus'], 1)  # off: as before
+
+    def test_391_the_hr_head_links_a_staff_record_again_from_the_phone(self):
+        # Owner, 17 December 2026, option (b): only a trusted linker (the HR Head, HR Manager by default) re-links.
+        self.site.docs[('Employee', 'EMP-1')].update(user_id='worker@x', owner='hr9@x')
+        modified = self.site.docs[('Employee', 'EMP-1')]['modified']
+        self.assertFalse(self.w.link_counts('EMP-1', 'worker@x'))  # made by an HR User: not trusted
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked'), 'not_allowed')  # hr@x: HR User
+        self.as_user('boss@x', 'HR Manager')
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', '2026-01-01 00:00:00', 'Link checked'), 'changed')
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, ''), 'reason_needed')
+        got = self.w.relink('EMP-1', modified, 'Link checked at the office')
+        self.assertEqual(got, {'employee': 'EMP-1', 'user_id': 'worker@x'})
+        [version] = self.site.rows('Version')
+        self.assertEqual((version['owner'], json.loads(version['data'])['changed']), ('boss@x', [['user_id', 'worker@x', 'worker@x']]))
+        self.assertTrue(self.w.link_counts('EMP-1', 'worker@x'))
+        self.assertIn('Link checked at the office', self.site.logs[-1]['content'])
+        self.assertIn(('approve'), self.decided)
+        self.site.docs[('Employee', 'EMP-2')] = dict(doctype='Employee', name='EMP-2', company='Co', status='Active',
+                                                     user_id=None, modified=modified)
+        self.assertEqual(self.refused(self.w.relink, 'EMP-2', modified, 'Link checked'), 'no_user_linked')
+        self.site.docs[('Employee', 'EMP-B')] = dict(doctype='Employee', name='EMP-B', company='Co', status='Active',
+                                                     user_id='boss@x', modified=modified)
+        self.assertEqual(self.refused(self.w.relink, 'EMP-B', modified, 'Link checked'), 'own_record')  # never one's own
+        self.assertEqual(self.refused(self.w.relink, 'EMP-OWN', modified, 'Link checked'), 'owner_record')
+        self.assertTrue(self.w.trusted_linker('Administrator'))
+        self.settings['hr_link_trusted_roles'] = ['HR User']  # the owner's list decides
+        self.assertTrue(self.w.trusted_linker('hr@x'))
 
     def test_q5_a_copied_mobile_never_makes_two_accounts_one_maker(self):
         # #391 (17 December 2026): the User's own mail and mobile join nobody; a copied number is not the maker.

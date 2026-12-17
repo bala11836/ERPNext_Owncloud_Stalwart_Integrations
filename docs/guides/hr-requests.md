@@ -115,14 +115,26 @@ the very account that asked only (`asked_it`: the request's owner or its "Made o
 sharing a mail never lets a stranger withdraw a draft. Who has no Employee record linked to their user cannot be
 told apart, so they neither ask for nor decide these two kinds (`no_employee`, "Your user has no employee record.
 Ask HR."); only the user Administrator is exempt, never the System Manager role (owner's agent, 17 December 2026: a
-second account with that role could otherwise decide its holder's own request). **Linked by oneself**
-(`employee_self_linked`, "Your employee record was linked to your user by you. Ask another HR person or the admin to
-link it again."): another person sets the record's user again (in the Employee form, "User ID"), which writes a
-change under their name in Employee's history, and then it counts. **Joined with the one who linked it:** the account
-that linked a user's Employee record is the same person as that user for every refusal (so H's account that links a
-record to a second account never lets that account decide H's requests). **Known limit:** a link set while Employee's
-history was off has no trace (it counts as set by the record's maker); a Desk insert is refused while a history is
-off (`history_off`). An Employee record whose link to the user that very user set (made the Employee with its own `user_id`, or last changed `user_id`, in Employee's history) does not count (Opus review of f16f53f5).
+second account with that role could otherwise decide its holder's own request).
+
+**Whose link counts (owner, 17 December 2026, option (b)):** a staff record's link to its user (the Employee's "User
+ID") counts only when a trusted account set it: the Administrator, or a holder of a role in the owner's setting
+`hr_link_trusted_roles` (Phone App Settings, owner only; the HR Head, HR Manager, by default). Every account that ever
+set the link is in the Employee's history, and the **newest** setter decides: a trusted person setting it again puts
+an untrusted link right, and an untrusted change after it makes it untrusted again. A link the person set to their own
+record never counts, even for the HR Head. Anyone else's link is refused with `link_untrusted` ("Your employee
+record's link must be set by the HR Head or the admin."). **Link again on the phone:** on a person's page the HR Head
+taps "Link to this user again", checks that the user is theirs, writes a reason and signs with the fingerprint
+(`hr_employee_relink`): the same user is recorded under the HR Head's name in the Employee's history, with a Comment
+and the Activity Log line. Never their own record or an owner's. On the computer, a trusted person setting "User ID"
+again does the same. **Known limit:** a link set while Employee's history was off has no trace (it counts as set by
+the record's maker, if it was made with it); a Desk insert is refused while a history is off (`history_off`).
+
+**Before release (the owner's release condition, 17 December 2026):** "before #391 reaches production, we list every
+production Employee whose user link was set by an untrusted account, and every admin or HR account with no Employee
+record. The HR Head re-links them before the release, so nobody is blocked on day one." The list, by id only:
+`bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report` answers
+`untrusted_links` (Employee ids) and `without_employee` (user ids of enabled admin and HR accounts).
 
 **The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
 user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never

@@ -159,6 +159,8 @@ private sealed interface HrJob {
     data object Mark : HrJob
     data object Contact : HrJob
     data object Allocate : HrJob
+    /** HW19 (#391): the HR Head sets the staff record's link to its user again. */
+    data object Relink : HrJob
     data class OnLeave(val row: ListRow) : HrJob
     data class OnDay(val row: ListRow) : HrJob
 }
@@ -270,6 +272,7 @@ private fun HrPerson(server: ServerHrPeople, chosen: ListRow, sign: (String, (Bo
             SectionHeader("Contact details")
             for ((key, words) in HrWrites.CONTACT_FIELDS) RowCard(R.drawable.ic_person, words.first, now.values[key].orEmpty().ifEmpty { "Not given" })
             if (may) OutlineButton("Change contact details", { job = HrJob.Contact })
+            if (may && server.hrHead()) OutlineButton("Link to this user again", { job = HrJob.Relink })
         }
         if (requests != null && now?.own != true && now?.ownerRecord != true) PersonRequests(server, chosen, round, onAsk = { requestJob = RequestJob.Ask(it) }, onOpen = { requestJob = RequestJob.Open(it) })
     }
@@ -382,6 +385,15 @@ private fun HrJobPage(
                 MainButton("Save with your fingerprint", {
                     val args = HrWrites.contactArgs(contact, typed, reason)
                     submit(change(HrWrites.CONTACT_SAVE, "Contact details", args, "Change the contact details of $who."), HrWrites.contactProblem(contact, typed, reason))
+                })
+            }
+        }
+        HrJob.Relink -> {
+            page("Link $who to their user again", HrWrites.RELINK, { it["employee"] == contact.employee }) { submit ->
+                Text("A staff record counts for HR's requests only when the HR Head or the admin linked it to its user. Check that this is $who's own user, then link it again.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                HrReason(reason) { reason = it }
+                MainButton("Link again with your fingerprint", {
+                    submit(change(HrWrites.RELINK, "Link to the user", HrWrites.relinkArgs(contact, reason), "Link $who's staff record to their user again."), Presence.reasonProblem(reason))
                 })
             }
         }

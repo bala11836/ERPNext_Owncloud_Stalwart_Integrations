@@ -204,6 +204,27 @@ class HrWritesScreenTest {
     }
 
     @Test
+    fun linkAgain_onlyForTheHrHead_signedWithAReason() {
+        openPerson()
+        tap("Link to this user again")
+        shown("A staff record counts for HR's requests only when the HR Head or the admin linked it")
+        type("Your reason", "Link checked at the office")
+        tap("Link again with your fingerprint")
+        shown("Link set again.")
+        val link = writes().single()
+        assertEquals(HrWrites.RELINK, link.method)
+        assertEquals(listOf("HR-EMP-0001", "2026-12-10 10:00:00", "Link checked at the office"), listOf(link.args["employee"], link.args["modified"], link.args["reason"]))
+    }
+
+    @Test
+    fun linkAgain_notOfferedToAnotherHrPerson() {
+        hrHead = false
+        openPerson()
+        shown("Change contact details")
+        absent("Link to this user again")
+    }
+
+    @Test
     fun aFieldWorkersDay_isRefusedInWords() {
         answers += Reply.Answer(403, fields = mapOf("code" to "field_managed"))
         openPerson()

@@ -44,8 +44,11 @@ discussion that led to a decision is not repeated here.
   person had a hand in the rows. **Settled by the owner, 17 December 2026 (via his agent, #391):** an HR user with
   no Employee record linked to their user neither asks for nor decides a Compensatory Leave Request or an Attendance
   Request, on the phone or the Desk (`no_employee`, "Your user has no employee record. Ask HR."; only the user Administrator exempt, not the System
-  Manager role, agreed 17 December 2026, 09:44; a record linked by its own user does not count, `employee_self_linked`; the account that linked a user's record is
-  the same person as that user for every refusal, Opus recheck of f378f0b5);
+  Manager role, agreed 17 December 2026, 09:44; **owner, 17 December 2026, option (b):** a record's link counts only when its newest setter is
+  the Administrator or holds a role in the owner's `hr_link_trusted_roles` (the HR Head by default) and is not the
+  person; else `link_untrusted`; the HR Head links again from the phone (`hr_employee_relink`). The linker join of
+  f378f0b5's recheck was removed: it blocked normal HR setup. Release condition: `hr_requests.release_report` lists the
+  untrusted links and the admin or HR accounts with no record, and the HR Head re-links them before release);
   Left or inactive Employee records keep joining for every "same person, so refuse" check (joining only refuses);
   a withdraw is granted only to the very account that asked (`asked_it`), never through a joined record.
   **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,

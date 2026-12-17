@@ -22,8 +22,8 @@ class HrRequestsTest {
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
         assertTrue(HrRequests.server("fedeecfdd66f") && "fedeecfdd66f" in SignIn.KNOWN_CONTRACTS)
-        assertTrue(HrRequests.server("3994086a859d") && "3994086a859d" in SignIn.KNOWN_CONTRACTS)  // no_employee (17 Dec)
-        for (served in listOf(AdminPhone.server("3994086a859d"), LeaveSend.served("3994086a859d"), BoundaryWalk.takesSeq("3994086a859d"), Zones.zonesServer("3994086a859d"), HrWrites.server("3994086a859d"))) assertTrue(served)
+        assertTrue(HrRequests.server("9e8103639cde") && "9e8103639cde" in SignIn.KNOWN_CONTRACTS)  // no_employee (17 Dec)
+        for (served in listOf(AdminPhone.server("9e8103639cde"), LeaveSend.served("9e8103639cde"), BoundaryWalk.takesSeq("9e8103639cde"), Zones.zonesServer("9e8103639cde"), HrWrites.server("9e8103639cde"))) assertTrue(served)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))
@@ -136,7 +136,7 @@ class HrRequestsTest {
         assertEquals(HrRequests.ONLY_APPROVER, HrRequests.refusal("you_are_their_approver"))
         assertEquals(HrRequests.HISTORY_OFF, HrRequests.refusal("history_off"))
         assertEquals(HrRequests.NO_EMPLOYEE, HrRequests.refusal("no_employee"))
-        assertEquals(HrRequests.SELF_LINKED, HrRequests.refusal("employee_self_linked"))
+        assertEquals(HrRequests.LINK_UNTRUSTED, HrRequests.refusal("link_untrusted"))
         assertTrue(HrRequests.whoDecides(HrKind.COMP_OFF).startsWith("Their approver on record"))
         assertTrue(HrRequests.whoDecides(HrKind.ATTENDANCE).startsWith("Their approver on record"))
         assertTrue(HrRequests.whoDecides(HrKind.SHIFT).startsWith("Another HR person"))

@@ -419,4 +419,63 @@ class TodayTest {
             listOf("Vasu Dev", "vasu", "  anil   b. chandra ", "élan lee", null, "", "  ", "person@example.com").map(Today::initials),
         )
     }
+
+    // b128: Faces to check on the green card, counts only, and only what this person can act on.
+    private fun reg(employee: String, mayDecide: Boolean) = WaitingRegistration(employee, "Worker $employee", "S1", "u-sup", "v1", mayDecide)
+    private fun cap(name: String, by: String, state: String = FaceQueue.WAITING) =
+        QueuedCapture(name, state, "S1", null, null, by, null, null, false, null, true, null, null, false, null)
+
+    @Test
+    fun facesCountOnlyWhatThePersonCanActOn() {
+        val work = FaceWork.of(listOf(reg("E1", true), reg("E2", false), reg("E3", true)), listOf(cap("C1", "u-sup"), cap("C2", "me"), cap("C3", "u-sup", state = "Approved")), "me")
+        assertEquals(FaceWork(2, 1), work)
+        assertEquals(3, work.total)
+        // Nobody known as "me": no team photo is theirs to decide.
+        assertEquals(FaceWork(0, 0), FaceWork.of(emptyList(), listOf(cap("C1", "u-sup")), null))
+    }
+
+    @Test
+    fun facesAloneMakeTheGreenCardAndItsPillOpensFacesToCheck() {
+        val vault = Today.vault(Today.withFaces(TodayFacts(), FaceWork(1, 2)), now)!!
+        assertEquals("3 waiting", vault.figure)
+        assertEquals("1 face to confirm · 2 team photos to check", vault.line)
+        assertEquals(VaultAction(Today.FACES_ACTION, Lead.FACE_CHECKS), vault.action)
+        assertTrue(vault.chips.isEmpty())
+        // Zero faces: no card; Faces to check not open here: not counted.
+        assertNull(Today.vault(Today.withFaces(TodayFacts(), FaceWork(0, 0)), now))
+        assertNull(Today.vault(Today.withFaces(TodayFacts(), FaceWork(1, 2)), now, open = setOf(Lead.INBOX)))
+    }
+
+    @Test
+    fun facesBesideInboxAddToTheFigureWithAChipToFacesToCheck() {
+        val facts = Today.withFaces(TodayFacts(toApprove = Waiting(2)), FaceWork(1, 0))
+        val vault = Today.vault(facts, now)!!
+        assertEquals("3 waiting", vault.figure)
+        assertEquals("2 to decide · 1 face to confirm", vault.line)
+        assertEquals(Lead.INBOX, vault.action!!.lead)
+        assertEquals(listOf(VaultAction(Today.FACES_ACTION, Lead.FACE_CHECKS)), vault.chips)
+    }
+
+    @Test
+    fun aFaceRegistrationRowIsCountedOnceAndUnreadFacesAreNamed() {
+        val face = WaitingItem("m1", "approval", About.FACE, Approvals.FACE, "FE-1", now.minusHours(1), null)
+        val other = WaitingItem("m2", "approval", About.ATTENDANCE, Approvals.ATTENDANCE, "E-1", now.minusHours(1), null)
+        // Faces to check read: its own count, the list's face row not again.
+        assertEquals(1, Today.withInbox(TodayFacts(), listOf(face, other), now, facesApart = true).toApprove!!.count)
+        assertFalse(Today.inboxCounted(face, facesApart = true))
+        // Not read: the list's row still counts, and "faces" is named as not checked.
+        assertEquals(2, Today.withInbox(TodayFacts(), listOf(face, other), now).toApprove!!.count)
+        assertTrue(Today.inboxCounted(face, facesApart = false))
+        val unread = Today.withFaces(TodayFacts(), null)
+        assertEquals(listOf(Source.FACES), unread.failed)
+        assertEquals("Could not check: faces. What is shown may be incomplete.", Today.failedLine(unread))
+    }
+
+    @Test
+    fun aFaceAlertLeadsToFacesToCheck() {
+        assertEquals(Lead.FACE_CHECKS, Today.alertLead(About.of("face")))
+        assertNull(Today.alertLead(About.ATTENDANCE))
+        assertNull(Today.alertLead(null))
+        assertEquals("New face waiting", About.FACE.words)
+    }
 }

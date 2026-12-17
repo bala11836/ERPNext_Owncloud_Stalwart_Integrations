@@ -63,11 +63,14 @@ import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
+import com.example.erp.core.FaceWork
+import com.example.erp.core.Part
 import com.example.erp.core.Lead
 import com.example.erp.core.Palette
 import com.example.erp.core.Screen
 import com.example.erp.core.TaskBook
 import com.example.erp.core.Tasks
+import com.example.erp.core.Today
 import com.example.erp.core.Trace
 import com.example.erp.core.WaitingItem
 
@@ -123,6 +126,7 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.NUMBER -> Place.MORE to Tool.NUMBER
     Lead.EXCEPTIONS -> Place.MORE to Tool.EXCEPTIONS
     Lead.ZONES -> Place.MORE to Tool.ZONES
+    Lead.FACE_CHECKS -> Place.MORE to Tool.FACE_CHECKS
 }
 
 /**
@@ -501,6 +505,7 @@ fun AppFrame(
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
         Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools }, Lead.NUMBER.takeIf { Tool.NUMBER in tools },
         Lead.EXCEPTIONS.takeIf { Tool.EXCEPTIONS in tools }, Lead.ZONES.takeIf { Tool.ZONES in tools },
+        Lead.FACE_CHECKS.takeIf { Tool.FACE_CHECKS in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -527,7 +532,7 @@ fun AppFrame(
     // Kept for one sign-in only: with another server's Inbox (sign-out, another person) the list, its order and the
     // number start empty. (Locked or signed out, the frame itself is not drawn, so nothing kept is on screen.)
     var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }
-    val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.count(Approvals::counted) } }
+    val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list) } }
     var firstRead by remember(state.inbox) { mutableStateOf(true) }
     // Inbox was open and is left: its own reading may never answer (a decision, then away at once), so the frame reads again.
     val onInbox = place == Place.INBOX
@@ -591,9 +596,29 @@ fun AppFrame(
         tasksRead = Reading(true, OfflineReads.background { OfflineReads.within({ null }) { server.own() } })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
+    // b128: Faces to check read for its counts only (the bar's Inbox number, Cockpit's green card, Inbox's face rows),
+    // with the same list Faces to check shows: when Inbox is read, and again when Faces to check is left. Not readable: no
+    // count of it, and a face registration's row in the Inbox list is counted as before.
+    val facesServer = state.faceChecks?.takeIf { Tool.FACE_CHECKS in tools }
+    var facesRead by remember(facesServer) { mutableStateOf(Reading<FaceWork>()) }
+    val onFaces = tool == Tool.FACE_CHECKS
+    LaunchedEffect(facesServer, onFaces, inboxChanged, reload, inboxLeft) {
+        val server = facesServer?.takeIf { !onFaces } ?: return@LaunchedEffect
+        if (inboxChanged != 0) delay(INBOX_BURST_MS)
+        val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
+        facesRead = Reading(true, (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) })
+    }
+    // The bar's Inbox number (b125: the rows the person can act on) with what waits in Faces to check (b128). Not read: no number.
+    LaunchedEffect(inboxRead, facesRead) {
+        val list = inboxRead.value
+        val faces = facesRead.value
+        if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)
+        else if (inboxRead.done) counts.remove(Place.INBOX)
+    }
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
     val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
-    AutoRecover(inboxLost || tasksLost) { inboxRead = Reading(); tasksRead = Reading(); reload++ }
+    val facesLost = facesServer != null && !onFaces && facesRead.done && facesRead.value == null
+    AutoRecover(inboxLost || tasksLost || facesLost) { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
 
     LaunchedEffect(tasksRead, settings.tasksCount) {
@@ -622,7 +647,14 @@ fun AppFrame(
     }
     LaunchedEffect(goTo, goTool, goItem) {
         if (goTo != null) {
-            if (goTo in places && (goTool == null || goTool in tools)) {
+            // b128: an alert about a face waiting opens Faces to check itself, never a row of Inbox.
+            val toFaces = Today.alertLead(goItem?.about) == Lead.FACE_CHECKS && Tool.FACE_CHECKS in tools
+            if (toFaces) {
+                fromCockpit = false
+                go(Place.MORE)
+                open(Tool.FACE_CHECKS)
+                jump = null
+            } else if (goTo in places && (goTool == null || goTool in tools)) {
                 // An alert moves the frame: Back no longer leads to the Cockpit card it once came from.
                 fromCockpit = false
                 go(goTo)
@@ -696,6 +728,7 @@ fun AppFrame(
                     Lead.NUMBER -> open(Tool.NUMBER)
                     Lead.EXCEPTIONS -> open(Tool.EXCEPTIONS)
                     Lead.ZONES -> open(Tool.ZONES)
+                    Lead.FACE_CHECKS -> open(Tool.FACE_CHECKS)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.
@@ -715,7 +748,8 @@ fun AppFrame(
                     state.attendance != null -> ServerCockpitScreen(
                         state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,
                         inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },
-                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,
+                        faces = facesRead.takeIf { facesServer != null },
+                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }, person = state.person, onAccount = toMore,
                         onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
@@ -733,6 +767,8 @@ fun AppFrame(
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
                         onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,
                         onZones = if (Tool.ZONES in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.ZONES) }) else null,
+                        onFaceChecks = if (Tool.FACE_CHECKS in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.FACE_CHECKS) }) else null,
+                        faces = facesRead.value.takeIf { facesServer != null },
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }

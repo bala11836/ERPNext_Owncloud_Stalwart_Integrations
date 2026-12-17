@@ -286,7 +286,9 @@ def cmd_desk(desk):
         line=tchost.desk_cmdline(tchost.cmdline(), desk, gl), disk=paths['disk'], ids=tchost.desk_ids(secret, desk),
         gl=gl, agent=paths['agent'], qmp=paths['qmp'],
         # The PC's own sound for desk 1, only where the image kept sound drivers (the default profile drops them)
-        audio=desk == 1 and os.path.isdir('/dev/snd'))
+        audio=desk == 1 and os.path.isdir('/dev/snd'),
+        # a virtual PC's test image only: the desk's console in a file (root only), for the test round's checks
+        console_log=os.path.join(RUN, f'desk{desk}-console.log') if test_image() else '')
     with open('/proc/self/oom_score_adj', 'w') as handle:
         handle.write(str(tchost.DESK_OOM[desk]))
     tchost.write_json(os.path.join(RUN, f'desk{desk}.run.json'), {'gl': gl, 'started': time.time()})

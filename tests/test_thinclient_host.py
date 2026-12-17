@@ -171,6 +171,11 @@ class Decide(unittest.TestCase):
         self.assertEqual(tchost.memory_floor_mb(self.cfg), 8 * 1024 * 90 // 100)
         self.assertEqual(tchost.memory_floor_mb(self.cfg, 'tc_host_test_mb=3000', test=False), 8 * 1024 * 90 // 100)
         self.assertEqual(tchost.memory_floor_mb(self.cfg, 'tc_host_test_mb=3000', test=True), 3000)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'floor')
+            write(path, '3500\n')
+            self.assertEqual(tchost.memory_floor_mb(self.cfg, '', test=True, test_file=path), 3500)
+            self.assertEqual(tchost.memory_floor_mb(self.cfg, '', test=False, test_file=path), 8 * 1024 * 90 // 100)
 
     def test_counts_memory_and_processors(self):
         self.assertEqual(tchost.desk_count(self.cfg, 3), 2)
@@ -362,6 +367,9 @@ class DeskVM(unittest.TestCase):
         self.assertIn('virtio-vga-gl', self.command(gl=True))
         self.assertEqual(cmd[cmd.index('-name') + 1], 'desk-2,process=thinclient-desk-2')
         self.assertNotIn('hostfwd', joined, 'nothing of the desk is reachable through the host')
+        self.assertEqual(cmd[cmd.index('-serial') + 1], 'none', 'no console on a real thin client')
+        test = self.command(console_log='/run/thinclient/host/desk2-console.log')
+        self.assertEqual(test[test.index('-serial') + 1], 'file:/run/thinclient/host/desk2-console.log')
 
     def test_kernel_line_keeps_options_and_drops_how_the_host_started(self):
         line = tchost.desk_cmdline('BOOT_IMAGE=/vmlinuz boot=live live-media=/dev/disk/by-label/TC_A tc_slot=A '

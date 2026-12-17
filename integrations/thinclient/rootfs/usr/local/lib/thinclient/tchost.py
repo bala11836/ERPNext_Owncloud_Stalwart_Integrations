@@ -90,6 +90,7 @@ DESK_VAULT_MB = 64
 HOST_RESERVE_MB = 1024        # what the host keeps for itself (its screen, QEMU's own memory) when sharing memory out
 DESK_MEMORY_AUTO = (1536, 4096)   # the default share per desk stays within this (owner's sizing: about 3-4 GB a desk)
 MEMORY_SOLD_SHARE = 90        # a PC sold as N GB shows at least this share of it as MemTotal
+TEST_FLOOR_FILE = os.environ.get('THINCLIENT_HOST_TEST_FLOOR', '/etc/thinclient/host-test-floor-mb')
 TEST_MIN_MB = 2048            # a virtual PC's test image only: the memory floor is this (tc_host_test_mb= may lower it)
 DESK_CPU_WEIGHTS = {1: 1000, 2: 400, 3: 200, 4: 100}       # the slices' CPUWeight and IOWeight (build VM: idle)
 DESK_OOM = {1: -600, 2: -300, 3: -100, 4: 0}               # the build VM's is 1000: it is ended first
@@ -215,12 +216,13 @@ def threads():
         return os.cpu_count() or 1
 
 
-def memory_floor_mb(cfg, line='', test=False):
+def memory_floor_mb(cfg, line='', test=False, test_file=None):
     """The least MemTotal (MiB) a host needs: host.min_memory_gb as sold. A virtual PC's test image only (TEST_MARK)
-    may lower it with tc_host_test_mb= (never on a real thin client: its image has no TEST_MARK)."""
+    may lower it, with tc_host_test_mb= on the kernel line or a number in TEST_FLOOR_FILE (a test round's addition to
+    the image); never on a real thin client (its image has no TEST_MARK)."""
     floor = cfg['min_memory_gb'] * 1024 * MEMORY_SOLD_SHARE // 100
     if test:
-        value = cmdline_value(line, 'tc_host_test_mb')
+        value = cmdline_value(line, 'tc_host_test_mb') or _read(test_file or TEST_FLOOR_FILE)
         if value and value.isdigit():
             return max(TEST_MIN_MB // 2, int(value))
     return floor
@@ -499,14 +501,15 @@ def gl_available(dev_dri=DEV_DRI, test=False):
 
 
 def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk, ids, gl, agent, qmp, audio,
-                 qemu=QEMU):
+                 qemu=QEMU, console_log=''):
     """QEMU for desk N. KVM; its memory with a balloon that gives free memory back; its system read-only (the slot this
     PC runs) and its own disk; virtio graphics shown full screen on the host screen (window title "QEMU (desk-N)", put
     on desk N's monitor by the host screen's rules); virtio keyboard and mouse (the seat's devices are added while it
     runs, input-linux); QEMU's user network (outbound NAT; a firewall rule keeps it off this PC's own services); a USB
     controller for the seat's Bluetooth and sound; desk 1 also gets this PC's sound (audio); the desk's channel to the
     host (virtio-serial, agent) and a control socket (qmp, root only). QEMU drops to the desk's own user once started
-    and runs under its seccomp sandbox."""
+    and runs under its seccomp sandbox. console_log: a virtual PC's test image only (TEST_MARK), the desk's console into
+    a file on the host, so a test round reads its log; never on a real thin client (no serial port at all there)."""
     display = f"gtk,gl={'on' if gl else 'off'},full-screen=on,show-menubar=off,window-close=off,show-cursor=off"
     cmd = [qemu, '-name', f'desk-{desk},process=thinclient-desk-{desk}', '-machine', 'q35,accel=kvm', '-cpu', 'host',
            '-smp', str(cpus), '-m', f'{mem_mb}M', '-nodefaults', '-no-user-config',
@@ -527,7 +530,7 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
            '-chardev', f'socket,id=agent,path={agent},server=on,wait=off',
            '-device', 'virtio-serial-pci', '-device', f'virtserialport,chardev=agent,name={AGENT_PORT}',
            '-qmp', f'unix:{qmp},server=on,wait=off',
-           '-rtc', 'base=utc', '-serial', 'none', '-monitor', 'none',
+           '-rtc', 'base=utc', '-serial', f'file:{console_log}' if console_log else 'none', '-monitor', 'none',
            '-sandbox', 'on,obsolete=deny,elevateprivileges=allow,spawn=deny',
            '-run-with', f'user={DESK_USER.format(desk)}', '-msg', 'timestamp=on']
     if audio:

@@ -464,7 +464,9 @@ class MobileNativeTests(unittest.TestCase):
         # Not all of the list read: no number at all (review of e1bcfd5).
         # The frame keeps the list it read: the bar's number counts its rows the person can act on (b125), and Cockpit's
         # vault card counts the same rows of the same list.
-        self.assertIn('val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.count(Approvals::counted) } }', frame)
+        self.assertIn('val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list) } }', frame)
+        # b128: the number is the list's counted rows plus Faces to check; not read: no number.
+        self.assertIn('if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)\n        else if (inboxRead.done) counts.remove(Place.INBOX)', frame)
         # What the frame keeps is one sign-in's: another server's Inbox or Tasks starts with nothing kept.
         self.assertIn('var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }', frame)
         self.assertIn('var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }', frame)
@@ -1045,7 +1047,8 @@ class MobileNativeTests(unittest.TestCase):
         # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
         self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
-                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n'
+                      '                        faces = facesRead.takeIf { facesServer != null },\n'
+                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n'
                       '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null, notice = alertGap,\n                    )', frame)
         # b126: Cockpit warns while approvals cannot reach the person (alerts off, the full page for who has Inbox).
         self.assertIn('val decides = Place.INBOX in places', frame)
@@ -1077,8 +1080,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(rules.count('"Waiting for fingerprint"'), 1)
         # b125: one number per thing. The card counts only what the person can act on, the rows the bar's Inbox number
         # counts; an entry returned before 1 Dec (R9) and a rejected team entry (P159) are never counted.
-        self.assertIn('val (verify, decide) = items.filter(Approvals::counted).partition { it.reason == "verify" }', rules)
-        self.assertIn('counts[Place.INBOX] = list.count(Approvals::counted)', frame)
+        self.assertIn('val (verify, decide) = items.filter { inboxCounted(it, facesApart) }.partition { it.reason == "verify" }', rules)
+        self.assertIn('counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) }', frame)
         self.assertNotRegex(vault_fn, r'returned|rejected|TEAM_RECORDS')
         self.assertNotIn('Correct rejected', rules)
         self.assertIn('val hero = Today.vault(facts, now, open)', screen)
@@ -1096,7 +1099,7 @@ class MobileNativeTests(unittest.TestCase):
         # The green card (the owner, 5 Dec): the design's C1 shape, one summary line of the two kinds, one pill to Inbox;
         # without a connection the first kind, then "as last read".
         self.assertIn('val pieces = if (!facts.online) listOf(kinds.first().piece, "no connection, as last read") else kinds.map { it.piece }', rules)
-        self.assertIn('return Vault(label, "$count waiting", pieces.joinToString(" · "), waiting.sumOf { it.urgent }, VaultAction("Open Inbox", Lead.INBOX))', rules)
+        self.assertIn('return Vault(label, "$count waiting", pieces.joinToString(" · "), waiting.sumOf { it.urgent }, action, chips = listOfNotNull(toFaces.takeIf { faces != null && waiting.isNotEmpty() }))', rules)
         self.assertIn('chips = hero.chips.map { it.label to { onOpen(it.lead) } },', screen)
         self.assertNotIn('second =', screen.split('VaultCard(')[1].split(')\n')[0])
 

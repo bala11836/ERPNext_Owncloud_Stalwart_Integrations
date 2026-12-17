@@ -155,6 +155,15 @@ class ApprovalsTest {
         assertEquals("Site zone", Approvals.heading(zone))
         assertEquals("A site zone is decided under More, Site zones.", Approvals.notHere(zone, null))
         assertNull(Approvals.notHere(item(), null))
+        // P290: a waiting first face registration rings as an approval about `face` and opens Faces to check.
+        val face = item(doctype = Approvals.FACE, about = About.of("face"))
+        assertEquals(About.FACE, face.about)
+        assertEquals("New face waiting", About.FACE.words)
+        assertEquals(Lead.FACE_CHECKS, Approvals.lead(Approvals.FACE))
+        assertEquals("New face to confirm", Approvals.heading(face, faceTool = true))
+        assertEquals("New face", Approvals.heading(face))
+        assertEquals("A new face is confirmed under More, Faces to check, by the project manager of the worker's site.", Approvals.notHere(face, null))
+        assertFalse(Approvals.signedHere(face))
     }
 
     @Test

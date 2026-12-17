@@ -32,6 +32,20 @@ data class Waiting(
 )
 
 /**
+ * b128: what waits in Faces to check for this person, as counts only (never a name): the face registrations to confirm
+ * and the team photos the face match was not sure about. Read from the same lists Faces to check shows.
+ */
+data class FaceWork(val toConfirm: Int, val photos: Int) {
+    val total: Int get() = toConfirm + photos
+
+    companion object {
+        /** Only what [me] can act on: a registration the server lets them decide, a waiting team photo not taken by them. */
+        fun of(registrations: List<WaitingRegistration>, captures: List<QueuedCapture>, me: String?) =
+            FaceWork(registrations.count { it.mayDecide }, captures.count { FaceQueue.open(it, me) })
+    }
+}
+
+/**
  * The person's tasks that need them today, as the bar counts them (B51): each part is null when the setting leaves
  * it out of the count. Counts only: a task's title is written by people and never reaches Cockpit.
  */
@@ -75,6 +89,8 @@ data class TodayFacts(
     val chatUnread: Int = 0,
     /** Null: this person has no mailbox. */
     val mailUnread: Int? = null,
+    /** b128: Faces to check (counts only). Null: the person has no Faces to check, or it could not be read ([failed] names it). */
+    val faces: FaceWork? = null,
     val holiday: Boolean = false,
     /** False until the project manager has given this person a site. */
     val setUp: Boolean = true,
@@ -95,7 +111,7 @@ enum class CardKind { MY_ATTENDANCE, MY_TEAM, RETURNED, WAITING_TO_SEND, TO_VERI
  * is not a button. [TEAM_RECORDS]: My team at "My sent records". [TASKS]: the Tasks place (an alert of work given or
  * overdue; a real build has no Tasks yet, so the web).
  */
-enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES, TASKS, PRESENCE, NUMBER, EXCEPTIONS, ZONES }
+enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES, TASKS, PRESENCE, NUMBER, EXCEPTIONS, ZONES, FACE_CHECKS }
 
 enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 
@@ -119,6 +135,12 @@ data class TaskRow(val title: String, val line: String, val tone: Tone, val word
 data class Card(val kind: CardKind, val title: String, val line: String, val tone: Tone, val word: String, val lead: Lead? = null, val deadline: LocalDateTime? = null)
 
 object Today {
+
+    /** b128: the green card's pill or chip to Faces to check. */
+    const val FACES_ACTION = "Faces to check"
+
+    /** b128: where a tapped approval alert about [about] leads instead of its Inbox row: a face waiting opens Faces to check. */
+    fun alertLead(about: About?): Lead? = if (about == About.FACE) Lead.FACE_CHECKS else null
 
     private fun many(count: Int, one: String, more: String) = if (count == 1) "1 $one" else "$count $more"
 
@@ -256,8 +278,10 @@ object Today {
      * failed and never shown as zero). Only what the person can act on is counted ([Approvals.counted], the same rows
      * as the bar's number): to verify, the entries that wait for the person's check; to decide, everything else. An
      * entry returned before 1 December (R9) is not counted. Counts, the oldest wait and the nearest deadline only.
+     * [facesApart] (b128): the person's Faces to check is read and counted on its own ([withFaces]), so a face
+     * registration's row in the list ([Approvals.FACE]) is not counted again here ([inboxCounted]).
      */
-    fun withInbox(facts: TodayFacts, items: List<WaitingItem>?, now: LocalDateTime): TodayFacts {
+    fun withInbox(facts: TodayFacts, items: List<WaitingItem>?, now: LocalDateTime, facesApart: Boolean = false): TodayFacts {
         if (items == null) return facts.copy(failed = facts.failed + Source.APPROVALS)
         fun waiting(of: List<WaitingItem>) = of.takeIf { it.isNotEmpty() }?.let { list ->
             Waiting(
@@ -266,9 +290,16 @@ object Today {
                 signed = list.all(Approvals::signedHere),
             )
         }
-        val (verify, decide) = items.filter(Approvals::counted).partition { it.reason == "verify" }
+        val (verify, decide) = items.filter { inboxCounted(it, facesApart) }.partition { it.reason == "verify" }
         return facts.copy(toVerify = waiting(verify), toApprove = waiting(decide))
     }
+
+    /** b128: a row of the Inbox list counted by the bar and the green card; with [facesApart], never a face registration's (Faces to check counts those). */
+    fun inboxCounted(item: WaitingItem, facesApart: Boolean): Boolean = Approvals.counted(item) && !(facesApart && item.doctype == Approvals.FACE)
+
+    /** b128: [facts] with what waits in Faces to check ([work]; null: it could not be read, which is named, never shown as zero). */
+    fun withFaces(facts: TodayFacts, work: FaceWork?): TodayFacts =
+        if (work == null) facts.copy(failed = facts.failed + Source.FACES) else facts.copy(faces = work)
 
     /** [facts] with the person's tasks ([lists]; null: they could not be read), counted as the bar counts them ([parts], B51). */
     fun withTasks(facts: TodayFacts, lists: TaskLists?, now: LocalDateTime, parts: List<String>): TodayFacts {
@@ -290,6 +321,8 @@ object Today {
      * waiting". The one line holds the two kinds, short, joined with " · " ("8 to decide, the oldest 2 h · 2 to
      * verify"). The label says "fingerprint" only when everything counted is decided with one on the phone
      * (`Approvals.signedHere`), else "Needs you now". The one pill leads to Inbox. Nothing to act on: no card (null).
+     * b128: what waits in Faces to check ([TodayFacts.faces]: faces to confirm, team photos to check) is counted too,
+     * where Faces to check can be opened; alone, the pill opens it; beside Inbox's, a chip does.
      *
      * Without a connection the list as last read is counted ("· no connection, as last read"). The list not read:
      * without a connection "Offline" and "Not known", with one "Approvals" and "Could not be read", each with the pill
@@ -297,12 +330,15 @@ object Today {
      */
     fun vault(facts: TodayFacts, now: LocalDateTime, open: Set<Lead> = Lead.entries.toSet()): Vault? {
         if (Lead.INBOX !in open) return null
-        if (Source.APPROVALS in facts.failed) {
+        // b128: Faces to check, counted only where it can be opened; each of its decisions is signed with the fingerprint.
+        val faces = facts.faces?.takeIf { it.total > 0 && Lead.FACE_CHECKS in open }
+        // b128b: the Inbox list not read but faces were: the faces are still counted (the page names approvals as not checked).
+        if (Source.APPROVALS in facts.failed && faces == null) {
             return if (!facts.online) Vault("Offline", "Not known", "No connection. The number shows when the phone is connected again.", 0)
             else Vault("Approvals", "Could not be read", "", 0)
         }
         val waiting = listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 }
-        val count = waiting.sumOf { it.count }
+        val count = waiting.sumOf { it.count } + (faces?.total ?: 0)
         if (count == 0) return null
         class Kind(val piece: String, val urgent: Boolean, val rank: Int)
         fun soon(w: Waiting) = w.deadline != null && !w.deadline.toLocalDate().isAfter(now.toLocalDate())
@@ -316,11 +352,16 @@ object Today {
         val kinds = listOfNotNull(
             facts.toApprove?.takeIf { it.count > 0 }?.let { Kind("${it.count} to decide" + tail(it), soon(it), 0) },
             facts.toVerify?.takeIf { it.count > 0 }?.let { Kind("${it.count} to verify" + tail(it), soon(it), 1) },
+            faces?.toConfirm?.takeIf { it > 0 }?.let { Kind(many(it, "face", "faces") + " to confirm", false, 2) },
+            faces?.photos?.takeIf { it > 0 }?.let { Kind(many(it, "team photo", "team photos") + " to check", false, 3) },
         ).sortedWith(compareBy<Kind> { !it.urgent }.thenBy { it.rank })
         val label = if (waiting.all { it.signed }) "Waiting for fingerprint" else "Needs you now"
         // Held without a connection: the first kind, and that it is as last read.
         val pieces = if (!facts.online) listOf(kinds.first().piece, "no connection, as last read") else kinds.map { it.piece }
-        return Vault(label, "$count waiting", pieces.joinToString(" · "), waiting.sumOf { it.urgent }, VaultAction("Open Inbox", Lead.INBOX))
+        // b128: only faces wait: the pill opens Faces to check; with Inbox's too, a chip does.
+        val toFaces = VaultAction(FACES_ACTION, Lead.FACE_CHECKS)
+        val action = if (waiting.isEmpty()) toFaces else VaultAction("Open Inbox", Lead.INBOX)
+        return Vault(label, "$count waiting", pieces.joinToString(" · "), waiting.sumOf { it.urgent }, action, chips = listOfNotNull(toFaces.takeIf { faces != null && waiting.isNotEmpty() }))
     }
 
     /** The lines of the tasks card, the most pressing first; none when no task needs the person today. */

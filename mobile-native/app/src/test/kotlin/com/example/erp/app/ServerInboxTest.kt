@@ -1947,7 +1947,8 @@ class ServerInboxTest {
         reach(compose.onNode(hasText("Approve with your fingerprint") and hasClickAction())).assertIsDisplayed()
         reach(compose.onNode(hasText(AlertCenter.remindLabel()) and hasClickAction())).assertIsDisplayed()
         shown("Worker Two")
-        val approveButton = compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        // Its own size (the bar scrolls by itself, so what is in view of it may be cut).
+        val approveButton = compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).fetchSemanticsNode().size
         assertTrue("48 dp: $approveButton", approveButton.height >= 48 * compose.density.density - 1)
     }
 

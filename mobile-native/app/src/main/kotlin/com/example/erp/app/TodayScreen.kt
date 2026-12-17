@@ -90,8 +90,8 @@ private fun icon(kind: CardKind) = when (kind) {
  * exists for this person. From the top: the first row as the owner's picture of 5 December 2026 has it (the site and
  * the date in a small line over the title "Cockpit"; at the right the round account button and the round button for
  * signing in on a computer); "Online" or "Offline" and the status line; the green card
- * (core `Today.vault`), only when something needs the person (what waits for their decision, what they verify, the
- * team entries that came back: counts only, with a pill to each place) or when the Inbox count is not known; the
+ * (core `Today.vault`), only when something needs the person (what waits for their decision, what they verify: the
+ * rows the bar's Inbox number counts, counts only, with one pill to Inbox) or when the Inbox count is not known; the
  * attendance cards (the person's own day, the team's with its bar); "Tasks Today" (counts by
  * kind, never a task's words: the owner, 5 December 2026); then the other cards. A card is one tap to one place; a
  * card whose screen is not built yet is shown but is not a button. Phone: one column. Tablet: two (the vault and
@@ -119,8 +119,8 @@ fun TodayScreen(
     val retry = !auto || Recover.slow
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val all = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
-    // What needs the person (decisions, checks, entries that came back) is the green card's, said once: the person's
-    // own day and the team's are the cards under it.
+    // What needs the person (decisions, checks) is the green card's, said once; the team's rejected entries ask nothing
+    // of the person (P159, b125) and are in My sent records: the person's own day and the team's are the cards under it.
     val hero = Today.vault(facts, now, open)
     val cards = all.filter { it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED }
     val (first, others) = cards.partition { it.kind == CardKind.MY_ATTENDANCE || it.kind == CardKind.MY_TEAM }

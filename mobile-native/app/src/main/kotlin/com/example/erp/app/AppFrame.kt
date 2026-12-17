@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Approvals
 import com.example.erp.core.Lead
 import com.example.erp.core.Palette
 import com.example.erp.core.Screen
@@ -526,7 +527,7 @@ fun AppFrame(
     // Kept for one sign-in only: with another server's Inbox (sign-out, another person) the list, its order and the
     // number start empty. (Locked or signed out, the frame itself is not drawn, so nothing kept is on screen.)
     var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }
-    val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }
+    val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.count(Approvals::counted) } }
     var firstRead by remember(state.inbox) { mutableStateOf(true) }
     // Inbox was open and is left: its own reading may never answer (a decision, then away at once), so the frame reads again.
     val onInbox = place == Place.INBOX

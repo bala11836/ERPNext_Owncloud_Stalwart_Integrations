@@ -425,12 +425,13 @@ fun ServerInboxScreen(
                 else -> for (row in items) {
                     // PP2: a row the computer sent carries its chip.
                     val sent = pending?.firstOrNull { it.mark == row.mark }
-                    // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
-                    val back = row.reason == Approvals.RETURNED
+                    // R9 (b125): an entry returned before 1 December is information: its own icon and its state word,
+                    // never "Needs fix" (nothing is asked of the person; HR closes it) and not in the bar's number.
+                    val back = !Approvals.counted(row)
                     RowCard(
                         if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null, zonesTool = onZones != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
-                        pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.WARN to "Needs fix" else null,
-                        warn = back, chevron = true, minHeight = 84.dp,
+                        pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.INFO to Approvals.RETURNED_WORD else null,
+                        chevron = true, minHeight = 84.dp,
                         onClick = {
                             note = null
                             val lead = Approvals.lead(row.doctype)

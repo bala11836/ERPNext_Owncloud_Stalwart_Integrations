@@ -130,6 +130,18 @@ class ApprovalsTest {
         assertNull(Approvals.waiting(mapOf("items" to listOf(row(mark1, about = "Pay A. Example"))))!![0].about)
     }
 
+    /** b125: the bar's number counts what the person can act on; an entry returned before 1 Dec (R9) is information only. */
+    @Test
+    fun r9_anOldReturnedRowIsListedButNotCounted() {
+        val rows = listOf(item("approval"), item("verify"), item(Approvals.HR_REASON), item(doctype = "Payment Entry", about = About.PAYMENT), item("returned"), item("returned", "Leave Application", About.LEAVE))
+        assertEquals(listOf(true, true, true, true, false, false), rows.map(Approvals::counted))
+        assertEquals(4, rows.count(Approvals::counted))
+        // Its row says its state, never "Needs fix", and asks nothing of the person.
+        assertEquals("HR closes it", Approvals.RETURNED_WORD)
+        assertTrue(Approvals.RETURNED_OLD.contains("Nothing more is needed from you"))
+        assertFalse(Approvals.signedHere(item("returned")))
+    }
+
     @Test
     fun w2_anAttendanceEntryToApproveOrVerifyOpensOnThePhone() {
         assertTrue(Approvals.opensHere(item("approval")))

@@ -39,7 +39,8 @@ details only after the app lock, from ERPNext, as the signed-in person.
   the data message **without the push address** (read from `Mobile Device` at each try). Deleted once Google takes
   the alert; a send given up stays a week (`events.clean_up`).
 - `sender.py`: queued after commit on the `push` queue once the site names it under `workers` and a live worker
-  listens on it (RQ asked at most once a minute), `short` otherwise (`queue()`, P292). A try whose time comes after
+  listens on it (this bench's `<bench id>:push`; RQ asked at most once a minute), `short` otherwise (`queue()`,
+  P292). `enqueue_once` queues a job once by its id and moves one still waiting on another queue to the current one. A try whose time comes after
   the feature was switched off or the key removed is dropped quietly (a decision among them is mailed). Google token signed with the service-account key (RS256,
   PyJWT), cached until a minute before expiry. Only Google's `UNREGISTERED` answer (FCM v1: `NOT_FOUND` with the
   error code `UNREGISTERED`, sent for an address that is gone) **deletes that phone's record for good** (P158; before,

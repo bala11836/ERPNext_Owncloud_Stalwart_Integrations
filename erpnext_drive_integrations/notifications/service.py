@@ -104,7 +104,8 @@ def deliver(records, text=None):
     """Background job: send each new decision or work by the channel the rules give, and write on the record how it
     went. `text` is no longer used; it stays so that jobs queued before information moved to the Inbox still run."""
     for name in records:
-        record = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True)
+        # locked (P292 review): the minute sweep's job for the same record waits here and then finds it sent
+        record = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True, for_update=True)
         if not record or record.channel or (rules.waits(record.kind) and not record.open_key):
             continue  # gone, sent already, or dealt with before it went out
         channel = _send(record)
@@ -202,8 +203,9 @@ def sweep():
     names = frappe.get_all(RECORD, filters=_open(channel=['is', 'not set'], waiting_since=[
         'between', [now - datetime.timedelta(minutes=60), now - datetime.timedelta(minutes=2)]]), pluck='name',
         limit=200)
-    for name in names:
-        frappe.enqueue(JOB + 'deliver', queue=_queue(), job_id=_job_id(name), deduplicate=True, records=[name])
+    from erpnext_drive_integrations.mobile_push import sender
+    for name in names:  # a first job stranded on a queue nobody serves is moved to the current one
+        sender.enqueue_once(JOB + 'deliver', _job_id(name), records=[name])
     for name in frappe.get_all(RECORD, filters=_open(channel=['is', 'not set'], waiting_since=[
             '<', now - datetime.timedelta(minutes=60)]), pluck='name', limit=200):
         _mail_unsent(name)
@@ -215,8 +217,13 @@ def _mail_unsent(name):
     if not record or record.channel or not record.open_key or not rules.waits(record.kind):
         return
     channel = _fallback(record)
-    frappe.db.set_value(RECORD, name, {'channel': rules.MAILED_INSTEAD[channel] if channel else rules.NO_MAIL,
-                                       'sent_at': frappe.utils.now_datetime()}, update_modified=False)
+    if channel:
+        channel = rules.MAILED_INSTEAD[channel]
+    else:   # no mail address: a person with a phone is still reminded on it (NOT_REACHED is in ON_PHONE)
+        phone = frappe.db.exists('Mobile Device', {'user': record.user, 'enabled': 1})
+        channel = rules.NOT_REACHED if phone else rules.NO_MAIL
+    frappe.db.set_value(RECORD, name, {'channel': channel, 'sent_at': frappe.utils.now_datetime()},
+                        update_modified=False)
 
 
 def unsent(minutes):

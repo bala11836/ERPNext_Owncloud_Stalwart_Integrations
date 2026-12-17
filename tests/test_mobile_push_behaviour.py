@@ -465,7 +465,8 @@ class Retrying(unittest.TestCase):
     def test_a_named_push_queue_is_used_only_while_a_worker_listens_on_it(self):
         fake.conf['workers'] = {'push': {'timeout': 120}}
         jobs = types.ModuleType('frappe.utils.background_jobs')
-        listening = [['bench:short', 'bench:default']]
+        jobs.get_bench_id = lambda: 'bench'
+        listening = [['bench:short', 'bench:default', 'other-bench:push']]   # another bench's push worker
         asked = []
         jobs.get_workers = lambda: asked.append(1) or [mock.Mock(queue_names=lambda: listening[0])]
         with mock.patch.dict(sys.modules, {'frappe.utils.background_jobs': jobs}):
@@ -477,6 +478,34 @@ class Retrying(unittest.TestCase):
         self.assertEqual(len(asked), 2)
         site.cache.pop(sender.WORKER_KEY)
         self.assertEqual(sender.queue(), 'short', 'RQ cannot be asked: short')
+
+    def test_a_job_stranded_on_another_queue_is_moved_to_the_current_one(self):
+        self.deliver(Answer(503))
+        later(minutes=1)
+        name = next(iter(site.sends))
+        jobs = types.ModuleType('frappe.utils.background_jobs')
+        jobs.get_bench_id = lambda: 'bench'
+        waiting = mock.Mock(origin='bench:push', get_status=lambda: 'queued')
+        jobs.get_job = lambda job_id: waiting if job_id == f'mobile_push_send:{name}' else None
+        with mock.patch.dict(sys.modules, {'frappe.utils.background_jobs': jobs}):
+            sender.sweep()                       # the push worker died: queue() is short now
+            waiting.delete.assert_called_once_with()
+            self.assertEqual(site.jobs[-1][1]['queue'], 'short')
+            waiting.reset_mock()
+            waiting.origin = 'bench:short'       # already on the current queue: left alone
+            sender.sweep()
+            waiting.delete.assert_not_called()
+            waiting.get_status = lambda: 'started'
+            waiting.origin = 'bench:push'        # running: never taken away
+            sender.sweep()
+            waiting.delete.assert_not_called()
+
+    def test_the_watchdog_names_the_push_queue_whenever_it_is_listed(self):
+        fake.conf['cloud_features'] = {'admin_alerts': False}
+        fake.conf['workers'] = {'push': {}}
+        site.cache[sender.WORKER_KEY] = 0        # listed, but its worker is dead
+        with mock.patch.object(sender, '_service', return_value=mock.Mock(unsent=lambda minutes: 1)):
+            self.assertIn('a worker runs for the "push" queue', sender.watchdog()[0])
 
     def test_a_try_after_the_phone_channel_was_switched_off_is_dropped_quietly(self):
         service = mock.Mock()

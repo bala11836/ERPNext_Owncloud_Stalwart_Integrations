@@ -68,13 +68,28 @@ def _push_worker():
     seen = frappe.cache.get_value(WORKER_KEY)
     if seen is None:
         try:
-            from frappe.utils.background_jobs import get_workers
-            seen = int(any(name == QUEUE or name.endswith(':' + QUEUE)
-                           for worker in get_workers() for name in worker.queue_names()))
+            from frappe.utils.background_jobs import get_bench_id, get_workers
+            mine = f'{get_bench_id()}:{QUEUE}'   # this bench's push queue, never another bench's on the same Redis
+            seen = int(any(name == mine for worker in get_workers() for name in worker.queue_names()))
         except Exception:  # noqa: BLE001 - RQ cannot be asked: `short`, which every site has a worker for
             seen = 0
         frappe.cache.set_value(WORKER_KEY, seen, expires_in_sec=60)
     return bool(seen)
+
+
+def enqueue_once(method, job_id, **kwargs):
+    """Queue a job once by its id on the current `queue()` (P292). A job with that id still waiting on another queue
+    (the push worker died, or the queue changed) is deleted first and queued again here, so it waits a minute or two,
+    not until a worker for the old queue comes back. One queued or running on the current queue is left alone."""
+    target = queue()
+    try:
+        from frappe.utils.background_jobs import get_bench_id, get_job
+        job = get_job(job_id)
+        if job and job.get_status() == 'queued' and job.origin != f'{get_bench_id()}:{target}':
+            job.delete()
+    except Exception:  # noqa: BLE001 - RQ cannot be asked: `deduplicate` below still keeps it to one job
+        pass
+    frappe.enqueue(method, queue=target, job_id=job_id, deduplicate=True, **kwargs)
 
 
 def send(users, kind, about=None, marks=None, extra=None, include_actor=False, seqs=None):
@@ -247,7 +262,7 @@ def sweep():
     names = frappe.get_all(SEND, filters={'state': rules.RETRY, 'next_try': ['<=', frappe.utils.now_datetime()]},
                            pluck='name', limit=500)
     for name in names:
-        frappe.enqueue(JOB + 'resend', queue=queue(), job_id=f'mobile_push_send:{name}', deduplicate=True, name=name)
+        enqueue_once(JOB + 'resend', f'mobile_push_send:{name}', name=name)
     return len(names)
 
 
@@ -277,10 +292,10 @@ def watchdog():
     problems = {}
     if stuck:
         problems['stuck'] = (f'{stuck} phone alert(s) are more than {STUCK_MINUTES} minutes past their next try: '
-                             f'check that a worker runs for the "{queue()}" queue and that the scheduler is on.')
+                             f'check that a worker runs for the "{_named()}" queue and that the scheduler is on.')
     if unsent:
         problems['unsent'] = (f'{unsent} decision(s) or work waited more than {STUCK_MINUTES} minutes without being '
-                              f'sent: check that a worker runs for the "{queue()}" queue. After 60 minutes they are '
+                              f'sent: check that a worker runs for the "{_named()}" queue. After 60 minutes they are '
                               'mailed.')
     if len(runs) == 3 and runs[0] < runs[1] < runs[2]:
         problems['growing'] = (f'Phone alerts waiting for Google grew over the last three checks ({runs[0]}, '
@@ -297,6 +312,11 @@ def watchdog():
         if named else 'The push queue is not set up: add "push" under "workers" in common_site_config.json and start '
         'a worker for it (guide: notifications and phone alerts).'), 'info', 'named' if named else 'not named')
     return list(problems.values())
+
+
+def _named():
+    """The queue an admin should look at: `push` whenever it is named under `workers`, even while unused."""
+    return QUEUE if QUEUE in (frappe.conf.get('workers') or {}) else 'short'
 
 
 def _alert(key, title, detail, severity, kinds=''):

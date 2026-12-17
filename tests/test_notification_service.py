@@ -99,6 +99,8 @@ class Site:
         phone.configured = lambda: self.key
         phone.deliver, phone.send = self.push, self.signal
         phone.queue, phone.pending = (lambda: 'short'), (lambda record: record in self.pending)
+        phone.enqueue_once = lambda method, job_id, **job: fake.enqueue(method, queue='short', job_id=job_id,
+                                                                        deduplicate=True, **job)
         chat.notify = self.notice
 
     # the phone channel and chat
@@ -464,7 +466,7 @@ class Decided(unittest.TestCase):
         self.assertEqual(site.signals, [(['pm@x'], 'remove', own, True)],
                          'the closing saw no channel yet and sent nothing; the sending job removes it')
         self.assertEqual(site.sequences[-1][2], site.sequences[0][2], 'with the alert\'s own sequence')
-        self.assertEqual(site.locked_reads, 1, 'read as it is now, not as this job first saw it')
+        self.assertEqual(site.locked_reads, 2, 'locked when the job starts (P292) and read again as it is now')
 
     def test_an_alert_whose_thing_still_waits_is_not_removed(self):
         site = Site(phones={'pm@x'})
@@ -727,6 +729,30 @@ class NotReachedYet(unittest.TestCase):
         self.assertEqual(service.unsent(10), 0)
         site.now = at(27, 13, 5)
         self.assertEqual(service.remind(), 1, 'the phone is reminded from then on')
+
+    def test_the_send_job_locks_its_record_before_sending(self):
+        site = Site(phones={'pm@x'})
+        made = service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        locked_before_push = []
+        site.during_push = lambda: locked_before_push.append(site.locked_reads)
+        site.commit()
+        self.assertEqual(locked_before_push, [1], 'the record was read for update before it went to the phone')
+        self.assertEqual(site.record('pm@x')[0].name, made[0])
+
+    def test_unsent_without_a_mail_address_but_with_a_phone_is_still_reminded(self):
+        site = Site(now=at(27, 9), phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},
+                    documents={'Purchase Order': {'PO-1': {'workflow_state': 'Pending'}}})
+        site.no_mail.update({'pm@x', 'clerk@x'})
+        service.notify(['pm@x', 'clerk@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.jobs.clear()   # no worker ever takes the jobs
+        site.now = at(27, 10, 5)
+        service.sweep()
+        channels = {r.user: r.channel for r in site.records.values()}
+        self.assertEqual(channels, {'pm@x': rules.NOT_REACHED, 'clerk@x': rules.NO_MAIL},
+                         'a person with a phone stays in the reminders; one without is written down and left')
+        site.now = at(27, 13, 5)
+        self.assertEqual(service.remind(), 1)
+        self.assertEqual(site.pushes[-1][:2], (['pm@x'], rules.REMINDER))
 
     def test_no_mail_while_another_try_for_the_record_still_runs_unless_the_hour_is_over(self):
         site, record = self.waiting()

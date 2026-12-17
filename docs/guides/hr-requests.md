@@ -138,10 +138,16 @@ never to Administrator or Guest, never to a disabled user.
   deleted.
 - **Their own people only:** User Permission rows on Employee, for these two doctypes only, one per person they
   approve on record and one per Employee record of their own (they see their own requests, never decide them:
-  `own_record`). Frappe applies them to the list, the form, REST and the phone's read alike. Every such row carries the
-  read-only tick "Given with the role Request Approver"; rows anyone else made are never touched.
-- **Given and taken away by itself:** at every migrate, and in the background (one job at a time, after the save)
-  whenever an Employee, a Department (its approver rows) or a User is saved or deleted. Someone who stops being an
+  `own_record`). Every such row carries the read-only tick "Given with the role Request Approver"; rows anyone else
+  made are never touched. Because Frappe narrows by such rows only where some exist, and adds rows that apply to every
+  doctype, the limit itself is our own: for a holder without HR Manager, HR User or System Manager, a list condition and
+  a permission check (`approver_role.comp_off_query`, `attendance_request_query`, `has_permission`) allow only the
+  employees of their marked rows and their own records, and nothing when there are none. This holds on the list, the
+  form, REST, reports and the phone alike.
+- **Given and taken away by itself:** at every migrate, every day, and in the background (one job at a time, after the
+  save; a change during a running sync makes it run again) whenever an Employee is saved or a Department (its approver
+  rows) or a User is saved or deleted. The approvers of an employee who left keep it for that person's requests. A role
+  named "Request Approver" given by hand is taken away at the next sync: the server alone gives it. Someone who stops being an
   approver on record, is given an HR role or is disabled loses the role and the rows at the next sync. One Activity
   Log line per grant or removal (`approver role given: <user>`, `approver role taken away: <user>`).
 - **The role decides nothing by itself:** every Submit, Cancel and Discard still asks `may_decide`, so a role or a row
@@ -152,7 +158,8 @@ never to Administrator or Guest, never to a disabled user.
   refused.
 - **The phone:** `hr_request_outcome` also answers a role holder, for their own people (Frappe's read permission).
 - **Known limits:** a User Permission on Department or Company that a role holder has (apply to all) still narrows
-  what they see, as Frappe does; a role holder's "Requests waiting for a decision" list on the phone's home is not
+  what they see, as Frappe does; adding the role's permission makes Frappe keep these two doctypes' permissions in
+  Custom DocPerm, so a later HRMS change to their standard permissions is not taken over by itself (upgrade check); a role holder's "Requests waiting for a decision" list on the phone's home is not
   built yet (they open a request from its alert or the Desk). Before deploying, merge this together with #391 or
   first (#391 alone leaves such requests undecidable).
 

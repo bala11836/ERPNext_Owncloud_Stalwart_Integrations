@@ -11,9 +11,11 @@ discussion that led to a decision is not repeated here.
   leave approver) submit, reject and cancel a Compensatory Leave Request or an Attendance Request, for their own
   people only. Rights: read, write, submit, cancel on those two doctypes (write only because Frappe asks for it at
   Submit, Cancel and Discard); no create, delete or amend. Scope: User Permission rows on Employee for those two
-  doctypes (their people on record and their own records), marked as the role's; others' rows untouched. Holders:
+  doctypes (their people on record and their own records), marked as the role's; others' rows untouched; a list
+  condition and a permission check allow a holder without HR or System Manager only those employees (none without
+  rows: fail closed; Opus review of dd354e12). Holders:
   enabled users who are somebody's approver on record (`hr_requests.approvers`), without HR Manager or HR User, never
-  Administrator or Guest. Synced at migrate and, in the background, after any Employee, Department or User change;
+  Administrator or Guest. Synced at migrate, daily, and in the background after any Employee, Department or User change;
   each grant and removal one Activity Log line with the user ID. The decision itself still rests on `may_decide` at
   every Submit, Cancel and Discard. Cancelling an approved Attendance Request also cancels its attendance for a role
   holder (`cancel_own_attendance`, as Frappe HR's own cancel would). `hr_request_outcome` answers role holders too.

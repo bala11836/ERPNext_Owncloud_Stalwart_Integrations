@@ -40,7 +40,14 @@ class Site:
         f = types.ModuleType('frappe')
         f.flags = types.SimpleNamespace()
         f.flags.get = lambda key: getattr(f.flags, key, None)
-        f.db = types.SimpleNamespace(exists=lambda *a, **k: True, delete=self.delete)
+        self.after_commit, self.cache, self.roles, self.synced = [], {}, {}, 0
+        f.db = types.SimpleNamespace(exists=lambda *a, **k: True, delete=self.delete, escape=lambda v: f"'{v}'",
+                                     after_commit=types.SimpleNamespace(add=self.after_commit.append),
+                                     commit=lambda: None)
+        f.cache = types.SimpleNamespace(set_value=self.cache.__setitem__, get_value=self.cache.get,
+                                        delete_value=lambda key: self.cache.pop(key, None))
+        f.get_roles = lambda user: self.roles.get(user, [])
+        f.session = types.SimpleNamespace(user='pm@x')
         f.get_all = lambda doctype, filters=None, fields=None, pluck=None: [
             row.get(pluck) if pluck else {k: row.get(k) for k in fields}
             for row in self.rows[doctype] if _match(row, filters)]
@@ -158,17 +165,57 @@ class ApproverRole(unittest.TestCase):
         self.a.sync()
         self.assertEqual(self.site.held(), ['lead@x'])
 
-    def test_a_change_queues_one_background_sync_never_while_syncing_or_migrating(self):
+    def test_a_change_queues_one_background_sync_after_the_commit_never_while_syncing_or_migrating(self):
         self.a.changed(None)
+        self.assertEqual(self.site.enqueued, [])  # nothing before the commit
+        self.site.after_commit.pop()()
         (job,), kwargs = self.site.enqueued[0]
         self.assertEqual(job, self.a.JOB)
-        self.assertTrue(kwargs['deduplicate'] and kwargs['enqueue_after_commit'] and kwargs['job_id'])
+        self.assertTrue(kwargs['deduplicate'] and kwargs['job_id'])
+        self.assertTrue(self.site.cache[self.a.DIRTY])
         self.site.frappe.flags.in_migrate = True
         self.a.changed(None)
         self.site.frappe.flags.in_migrate = None
         setattr(self.site.frappe.flags, self.a.SYNCING, True)
         self.a.changed(None)
-        self.assertEqual(len(self.site.enqueued), 1)
+        self.assertEqual(self.site.after_commit, [])
+
+    def test_a_change_marked_while_the_job_runs_is_synced_again(self):
+        calls = []
+
+        def sync():
+            calls.append(1)
+            if len(calls) == 1:
+                self.site.cache[self.a.DIRTY] = 1  # committed during the first sync; the queue skipped its job
+        self.a.sync = sync
+        self.site.cache[self.a.DIRTY] = 1
+        self.a.run()
+        self.assertEqual(len(calls), 2)
+        self.a.run()  # nothing marked: nothing done
+        self.assertEqual(len(calls), 2)
+
+    def test_a_holder_sees_only_their_marked_people_and_own_records_nothing_when_none(self):
+        # Opus review of dd354e12, 1: lead2@x approves EMP-1's comp-off only and has no Employee record.
+        self.site.user('lead2@x')
+        self.site.approvers[(COMP, 'EMP-1')] = ['pm@x', 'lead2@x']
+        self.a.sync()
+        self.site.roles = {'lead2@x': ['Request Approver'], 'pm@x': ['Request Approver', 'Employee'],
+                           'hr@x': ['Request Approver', 'HR User']}
+        self.assertEqual(self.a.comp_off_query('lead2@x'), "`tabCompensatory Leave Request`.`employee` in ('EMP-1')")
+        self.assertEqual(self.a.attendance_request_query('lead2@x'), '1=0')  # no rows for it: nothing, never all
+        self.assertEqual(self.a.comp_off_query('pm@x'),
+                         "`tabCompensatory Leave Request`.`employee` in ('EMP-1', 'EMP-PM')")
+        self.assertEqual(self.a.comp_off_query('hr@x'), '')  # HR is not narrowed here
+        self.assertEqual(self.a.comp_off_query('worker@x'), '')  # nor anyone without the role
+        doc = lambda doctype, employee: types.SimpleNamespace(doctype=doctype, get={'employee': employee}.get)
+        self.assertTrue(self.a.has_permission(doc(COMP, 'EMP-1'), 'submit', 'lead2@x'))
+        self.assertFalse(self.a.has_permission(doc(COMP, 'EMP-2'), 'read', 'lead2@x'))
+        self.assertFalse(self.a.has_permission(doc(ATT, 'EMP-1'), 'read', 'lead2@x'))
+        # rows anyone else gave (all doctypes) do not widen it: only the marked rows count
+        self.site.rows['User Permission'].append({'name': 'UP-ALL', 'user': 'lead2@x', 'allow': 'Employee',
+                                                  'for_value': 'EMP-2', 'apply_to_all_doctypes': 1})
+        self.assertFalse(self.a.has_permission(doc(COMP, 'EMP-2'), 'read', 'lead2@x'))
+        self.assertTrue(self.a.has_permission(doc(COMP, 'EMP-2'), 'read', 'hr@x'))
 
     def test_an_approved_attendance_requests_attendance_is_cancelled_for_a_role_holder_only(self):
         self.site.rows['Attendance'] = [
@@ -192,9 +239,11 @@ class Shape(unittest.TestCase):
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
         changed = '"erpnext_drive_integrations.custom_hr.approver_role.changed"'
         self.assertIn('"Department": {"on_update": ' + changed + ', "on_trash": ' + changed + '}', hooks)
-        for doctype in ('"Employee": {', '"User": {'):
+        for doctype, count in (('"Employee": {', 1), ('"User": {', 2)):
             line = next(line for line in hooks.splitlines() if line.strip().startswith(doctype))
-            self.assertEqual(line.count(changed), 2, doctype)
+            self.assertEqual(line.count(changed), count, doctype)
+        for name in ('comp_off_query', 'attendance_request_query', 'has_permission', 'sync'):
+            self.assertIn(f'erpnext_drive_integrations.custom_hr.approver_role.{name}', hooks)
         self.assertIn('"Attendance Request": {"before_cancel": ["erpnext_drive_integrations.custom_hr.hr_requests.'
                       'decider_only_cancels", "erpnext_drive_integrations.custom_hr.approver_role.cancel_own_attendance"]',
                       hooks)

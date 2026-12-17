@@ -13,13 +13,19 @@ and only for their own people:
 - **their own people only**: User Permission rows on Employee for these two doctypes only (`applicable_for`), one per
   person they approve on record and one per Employee record of their own (so they still see their own requests; they
   never decide them: `hr_requests.maker_never_submits`, `decider_only_cancels`, `decider_only_discards` say
-  `own_record`). Frappe applies User Permissions to the list, the form, the REST calls and the phone's read check
-  alike. Every row this module makes carries `custom_hr_approver_sync`; rows anyone else made are never touched;
+  `own_record`). Every row this module makes carries `custom_hr_approver_sync`; rows anyone else made are never
+  touched. Frappe narrows by such rows only where some exist for the doctype, and adds rows that apply to every
+  doctype, so the rows alone are not the limit (Opus review of dd354e12, 1 and 3): for a holder without HR Manager,
+  HR User or System Manager, `comp_off_query`, `attendance_request_query` and `has_permission` (hooks.py) allow only
+  the employees of their own marked rows and their own Employee records, nothing when there are none (fail closed),
+  on the list, the form, REST, reports and the phone's read alike;
 - **who holds it**: every enabled user who is an approver on record for somebody (`hr_requests.approvers`: never the
   person themselves, never one who shaped who approves them) and holds neither HR Manager nor HR User (HR has the
   rights already); never Administrator or Guest. The role and the rows are given and taken away together by `sync`:
-  at every migrate, and in the background after a change of an Employee, a Department (its Department Approver rows
-  are saved with it) or a User. Each grant and removal is one Activity Log line with the user ID only;
+  at every migrate, daily, and in the background after a change of an Employee, a Department (its Department Approver
+  rows are saved with it) or a User (`changed` marks it to do after the commit; `run` syncs again while marked, so a
+  change during a running sync is not lost). Each grant and removal is one Activity Log line with the user ID only.
+  The approvers of employees who left keep it (their requests can still be cancelled by them);
 - **the decision itself** is not the role's: the Desk's hooks and the phone's calls still ask `hr_requests.may_decide`
   at every Submit, Cancel and Discard, so a role or a row left over for a moment (before the background sync) decides
   nothing;
@@ -42,7 +48,9 @@ MARK = 'custom_hr_approver_sync'
 MARK_FIELD = dict(fieldname=MARK, label='Given with the role Request Approver', fieldtype='Check', read_only=1,
                   insert_after='applicable_for')
 SYNCING = 'custom_hr_approver_syncing'
-JOB = 'erpnext_drive_integrations.custom_hr.approver_role.sync'
+JOB = 'erpnext_drive_integrations.custom_hr.approver_role.run'
+DIRTY = 'custom_hr_approver_role_dirty'
+UNLIMITED = ('HR Manager', 'HR User', 'System Manager')
 
 
 def install():
@@ -129,12 +137,68 @@ def _log(user, what):
 
 
 def changed(doc, method=None):
-    """Employee, Department, User: on update and on trash, a full `sync` in the background after the commit (one queued
-    at a time). Not while `sync` itself runs."""
+    """Employee (on update), Department and User (on update and on trash): after the commit, marks a sync to do and
+    queues `run` (one queued or running at a time). Not while `sync` itself runs."""
     if getattr(frappe.flags, SYNCING, None) or frappe.flags.get('in_install') or frappe.flags.get('in_migrate'):
         return
-    frappe.enqueue(JOB, queue='short', job_id='custom_hr_approver_role_sync', deduplicate=True,
-                   enqueue_after_commit=True)
+    frappe.db.after_commit.add(_queue)
+
+
+def _queue():
+    frappe.cache.set_value(DIRTY, 1)
+    frappe.enqueue(JOB, queue='short', job_id='custom_hr_approver_role_sync', deduplicate=True)
+
+
+def run():
+    """The background job: `sync` again while a change is marked (Opus review of dd354e12, 2: a change committed while
+    this job runs is skipped by the queue, so its mark makes this job sync once more)."""
+    # ponytail: a change marked between the last check and the job's end waits for the next change or the daily sync.
+    for _ in range(10):
+        if not frappe.cache.get_value(DIRTY):
+            return
+        frappe.cache.delete_value(DIRTY)
+        sync()
+        frappe.db.commit()
+
+
+def _limited(user):
+    """A holder of the role whose roles give no wider read: the role's rights reach only their own people."""
+    roles = set(frappe.get_roles(user))
+    return ROLE in roles and not roles & set(UNLIMITED) and user not in NEVER
+
+
+def _people(user, doctype):
+    """The employees a limited holder may see requests of [doctype] for: their own marked rows and own Employee
+    records."""
+    rows = frappe.get_all('User Permission', filters={'user': user, 'allow': 'Employee', 'applicable_for': doctype,
+                                                      MARK: 1}, pluck='for_value')
+    return set(rows) | set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name'))
+
+
+def _query(doctype, user):
+    user = user or frappe.session.user
+    if not _limited(user):
+        return ''
+    people = sorted(_people(user, doctype))
+    if not people:
+        return '1=0'
+    return f"`tab{doctype}`.`employee` in ({', '.join(frappe.db.escape(one) for one in people)})"
+
+
+def comp_off_query(user=None, **kwargs):
+    return _query(COMP_OFF, user)
+
+
+def attendance_request_query(user=None, **kwargs):
+    return _query(ATTENDANCE_REQUEST, user)
+
+
+def has_permission(doc, ptype=None, user=None, **kwargs):
+    """Controller permission (it can only refuse): a limited holder, only their own people's and own requests."""
+    user = user or frappe.session.user
+    if not _limited(user):
+        return True
+    return doc.get('employee') in _people(user, doc.doctype)
 
 
 def cancel_own_attendance(doc):

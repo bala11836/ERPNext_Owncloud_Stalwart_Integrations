@@ -108,11 +108,20 @@ by the phone's make only, never changed on any path (not copied: an amended requ
 it amends was, through `amended_from`), filled at migrate for older requests from
 the Activity Log line, which stays as more evidence.
 
-**The same person under two accounts** is matched by their Employee records (mail or mobile) and, for two user
-accounts, by the same mail address (any case) or the same mobile number's last ten digits on both users. Frappe keeps
-each user's mail and mobile unique, so a second account with a different mail and a different mobile, and no Employee
-record, cannot be told apart from another person: give every HR person an Employee record, or the mobile number on
-each account.
+**The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, or
+the mail or mobile written on the Employee record). Two user accounts are never joined by their own mail or mobile
+fields (a user edits their own mobile, and placeholder numbers are shared, so a copied number would make strangers
+one person and block an approver; owner's agent's recheck of 8def14db). An HR person with no Employee record and a
+second account cannot be told apart from another person: give every HR person an Employee record with their mail
+and mobile.
+
+**Merge order:** #391 merges together with, or after, the pull request that gives an approver on record without an
+HR role the right to submit and cancel. Before it, a request whose only approver on record has no HR role cannot be
+decided by anyone (HR is refused `not_their_approver`, Frappe refuses the approver).
+
+**Leave too:** the reading of who is on record is shared with the Leave Application (P174, #383); see
+[field attendance](field-attendance.md) (work from home) and [HR acting for someone](hr-writes.md) for that change.
+Within one call the approvers and who shaped them are read once (`hr_requests._traced`).
 
 **Change history:** who approves is traced in the version history of Employee, User and Department, which this app
 switches on at every migrate. If someone switches one off, nobody decides a day off for holiday work or an attendance

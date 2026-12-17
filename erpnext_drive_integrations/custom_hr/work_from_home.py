@@ -200,6 +200,7 @@ def approvers_with_source(employee, field='leave_approver', table='leave_approve
     row = frappe.db.get_value('Employee', employee, [field, 'department'], as_dict=True) or {}
     own = row.get(field)
     found = [] if _by_person(field_set_by(employee, field, creator=True), employee) else _enabled([own])
+    from_field = bool(found)
     department, chain = row.get('department'), []
     if not found and department:
         chain = _department_and_above(department)
@@ -209,7 +210,9 @@ def approvers_with_source(employee, field='leave_approver', table='leave_approve
                 _by_person(who, employee) for who in _department_path_hands(department, table, own)):
             rows, _, _ = _row_hands(chain, table)
             found = _enabled(sorted({r.get('approver') for r in rows}))
-    source = {'field': own, 'rows_count': not (own and _enabled([own]) and found == [own]), 'departments': chain,
+    # Owner's agent's recheck of 8def14db, 3: whether the rows count follows where the approvers came from (the
+    # field supplied them, or not), never a comparison of values.
+    source = {'field': own, 'rows_count': not from_field, 'departments': chain,
               'table': table}
     return sorted({u for u in found if u and u not in ('Administrator', 'Guest')
                    and not same_human(u, employee)}), source

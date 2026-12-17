@@ -29,12 +29,19 @@ discussion that led to a decision is not repeated here.
   (backfilled at migrate from the Activity Log line); Employee and User keep their version history too, and nobody
   decides while one of the three histories is off (`history_off`); the person's own hand is skipped and nothing else
   (their department's other approvers still count for an HR person's own request); a department set at the Employee's
-  creation counts its maker; two user accounts with the same mail or mobile are one person. **Opus review of 28da603c:** any hand of
+  creation counts its maker; two user accounts with the same mail or mobile were one person (dropped on the recheck of 8def14db, below). **Opus review of 28da603c:** any hand of
   the person on the department path (a row added, changed or removed, a department disabled or moved, a listed or
   field approver disabled) drops the department's approvers for their own request (HR decides); the person never
   discards their own request unless they made it (`own_record`); an approver on record without an HR role may cancel
   in the app (Frappe's Cancel permission still decides); `history_off` is checked at the moment and for these two kinds
-  only (a Leave Application is not refused: noted as a known limit). "On record" follows HRMS's `get_approvers` (v16.60.1: departments
+  only (a Leave Application is not refused: noted as a known limit). **Owner's agent's recheck of 8def14db:** whether
+  the department rows count follows where the approvers came from, never a comparison of values (a self-added row
+  approver who is also in the person's own field never decides); two user accounts are joined only through HR's
+  Employee records, never by their own mail or mobile; who approves is read once per call. **Merge order:** #391
+  merges with or after the approver-role pull request. **Changes leave (P174, #383), on the owner's rule:** a leave
+  approver the person set themselves is skipped and their department's rows count (before: HR); an HR person's own
+  leave goes to their department's leave approver rows (before: HR); HR decides only when nobody is on record or the
+  person had a hand in the rows. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
   above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
   when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
   refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, who

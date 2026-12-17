@@ -168,25 +168,17 @@ def step(docstatus):
 
 
 def same_person(user, other):
-    """[user] and [other] are one human: the same account, one is the same human as the other's employee record
-    (`work_from_home.same_human`, both ways), or two accounts with the same mail or mobile (owner's agent's review of
-    c15f519b, 7: an HR person with no Employee record and a second account; `_account`)."""
+    """[user] and [other] are one human: the same account, or one is the same human as the other's employee record
+    (`work_from_home.same_human`, both ways). Two user accounts are never matched by their own mail or mobile fields
+    (owner's agent's recheck of 8def14db, 4: a user edits their own mobile, and shared placeholder numbers would make
+    strangers one person, blocking an approver); HR's Employee records join them (see the guide)."""
     if not user or not other:
         return False
     if user == other:
         return True
-    (mails, phone), (theirs_mails, theirs_phone) = _account(user), _account(other)
-    if mails & theirs_mails or (phone and phone == theirs_phone):
-        return True
     from erpnext_drive_integrations.custom_hr import work_from_home
     return any(work_from_home.same_human(one, theirs) for one, two in ((user, other), (other, user))
                for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': two}, pluck='name'))
-
-
-def _account(user):
-    """A User's mail addresses (its name and `email`, lower case) and mobile number's last ten digits (`hr_writes.tail`)."""
-    row = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
-    return {str(m).strip().lower() for m in (user, row.get('email')) if m}, hr_writes.tail(row.get('mobile_no'))
 
 
 # The lasting mark of a request made on the phone (owner's agent's review of c15f519b, 2): set by `make` only, read-only,
@@ -348,8 +340,7 @@ def self_appointed(doctype, employee, user):
     `enabled`, the department rows that supply the approvers; Department's history is on since #391)."""
     if doctype not in APPROVER or not user:
         return False
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    return any(same_person(user, who) for who in work_from_home.who_shaped(employee, *APPROVER[doctype]))
+    return any(same_person(user, who) for who in _traced(doctype, employee)[1])
 
 
 def approvers(doctype, employee):
@@ -358,9 +349,30 @@ def approvers(doctype, employee):
     when none is on record."""
     if doctype not in APPROVER:
         return []
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    return [one for one in work_from_home.approvers_on_record(employee, *APPROVER[doctype])
-            if not self_appointed(doctype, employee, one)]
+    return [one for one in _traced(doctype, employee)[0] if not self_appointed(doctype, employee, one)]
+
+
+TRACED = 'hr_requests_traced'
+
+
+def _traced(doctype, employee):
+    """(approvers on record, who shaped them) for [employee]'s [doctype], read once per request (owner's agent's
+    recheck of 8def14db, 5: `why_not_yours` asks for every candidate, and each reads the version logs). Kept in
+    `frappe.local`, which Frappe makes anew for every request and job; each call below starts it afresh (`_fresh`)."""
+    cache = getattr(frappe.local, TRACED, None)
+    if cache is None:
+        cache = {}
+        setattr(frappe.local, TRACED, cache)
+    key = (employee, *APPROVER[doctype])
+    if key not in cache:
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        cache[key] = (work_from_home.approvers_on_record(employee, *APPROVER[doctype]),
+                      work_from_home.who_shaped(employee, *APPROVER[doctype]))
+    return cache[key]
+
+
+def _fresh():
+    setattr(frappe.local, TRACED, {})
 
 
 def not_deciding(doc, user):
@@ -496,6 +508,7 @@ def make(employee, doctype, payload, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
+    _fresh()
     user = require_hr()
     employee, company = other_employee(employee, user)
     values = checked(fields_of, doctype, parsed(payload), frappe.utils.nowdate())
@@ -537,6 +550,7 @@ def decide(doctype, name, decision, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
+    _fresh()
     from erpnext_drive_integrations.custom_hr.access import require_user
     user = require_user()  # HR, or the person's approver on record: `may_decide`
     doc = found(doctype, name)
@@ -571,6 +585,7 @@ def cancel(doctype, name, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
+    _fresh()
     from erpnext_drive_integrations.custom_hr.access import require_user
     user = require_user()  # Opus review of 28da603c, 4: the approver on record needs no HR role (`decider_only`)
     doc = found(doctype, name)
@@ -612,6 +627,7 @@ def outcome(doctype, name):
     """Where a request stands, read as HR: `waiting`, `approved`, or for a closed one `rejected`, `withdrawn`,
     `cancelled` with its `reason`, from the server's own newest closing Activity Log line (`hr-phone: request <outcome>
     <name>`), never from a Comment anyone can add or edit; else `closed`."""
+    _fresh()
     user = require_hr()
     doc = found(doctype, name)
     status = doc.get('docstatus')

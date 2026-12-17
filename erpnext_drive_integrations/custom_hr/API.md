@@ -1316,8 +1316,8 @@ The rules of HR's work for others hold on every call:
   Employee, User or Department is off (this app switches it on at migrate), nobody decides these two kinds
   (`history_off`, 403). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
   kinds): set by the make only, never changed (`hr_requests.mark_kept`, validate, `not_allowed`), backfilled at
-  migrate from the Activity Log line; `made_by` reads it first. Two user accounts with the same mail or the same
-  mobile (last ten digits) are one person (`same_person`). A
+  migrate from the Activity Log line; `made_by` reads it first. Two user accounts are one person only through HR's
+  Employee records (`same_person`; never by the users' own mail or mobile fields). A
   Desk discard writes the same Comment and Activity Log line as the phone (`hr_requests.logged_discard`), so
   `hr_request_outcome` reads it. No request of these two kinds is deleted, wherever made (`hr_requests.never_deleted`, on trash,
   `not_allowed`; Frappe HR v16.60.1 gives delete to HR Manager, HR User and Employee). An amended request

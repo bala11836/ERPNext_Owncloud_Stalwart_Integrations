@@ -25,6 +25,15 @@ a second HR manager. The same rules hold on the computer (the Desk), so nothing 
    Allow = Employee). Found in the test round of 16 December 2026: the seed's HR users had it.
 4. The owners are named in the site config `custom_hr_owners` (their records are never changed by HR).
 5. Every employee's leave approver is set (the Employee's own, or the department's leave approvers).
+   **Changed by #391 (P283, 17 December 2026; the owner's rule that the approver on record decides):** who is a
+   person's leave approver on record is now read as Frappe HR's `get_approvers` reads it, and only the person's own
+   hand is skipped. (1) A leave approver the person set themselves in their own field is skipped, and their
+   department's leave approver rows then count (before: nobody, so HR decided). (2) An HR person's own leave goes to
+   their department's leave approver rows (before: HR write on Departments made it nobody, so HR decided). (3) The rows
+   are dropped (HR decides) only when the person had a hand in them: added, changed or removed a row, disabled or
+   moved their department or one above it, disabled a listed approver, or put themselves in the department. (4)
+   Departments above count, disabled departments and users do not. One who shaped who approves never decides
+   (`work_from_home.who_shaped`).
 6. The owner decides two settings (owner-only, the admin settings page; SOP
    [phone app settings](../sop/phone-app-settings.md)):
    - `hr_attendance_on_phone` (no by default): yes lets HR mark and correct an office employee's day on the phone.

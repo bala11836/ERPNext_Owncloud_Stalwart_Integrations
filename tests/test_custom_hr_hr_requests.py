@@ -418,6 +418,7 @@ class Calls(unittest.TestCase):
             user in self.department_writers if doctype == 'Department' else reads(doctype, ptype, doc, user))
 
     def as_user(self, user):
+        setattr(self.site.frappe.local, self.r.TRACED, {})  # a new request
         self.me[0] = user
         self.site.frappe.session.user = user
 
@@ -883,6 +884,46 @@ class Calls(unittest.TestCase):
         self.site.put(doctype='Version', name=f'V-{len(self.site.rows("Version")) + 1}', ref_doctype=doctype,
                       docname=name, owner=owner, data=json.dumps(data))
 
+    def test_a_self_added_row_approver_also_in_the_persons_own_field_never_decides(self):
+        # Owner's agent's recheck of 8def14db, 3, through the real tracing: the person P (worker@x) set their own field
+        # to Z (hr3@x), so the field is skipped; Z is the only row approver of P's department and added that row
+        # themselves. Z never decides; nobody else is on record, so another HR person does.
+        real = self.use_real_work_from_home()
+        site = self.site
+        for user in ('hr3@x', 'hr2@x'):
+            site.put(doctype='User', name=user, email=user, enabled=1)
+        site.put(doctype='Department', name='Ops', lft=1, rgt=2, disabled=0)
+        site.docs[('Employee', 'EMP-1')].update(department='Ops', leave_approver='hr3@x', owner='Administrator')
+        site.put(doctype='Department Approver', name='DA-1', parent='Ops', parentfield='leave_approvers',
+                 approver='hr3@x', owner='hr3@x')
+        self.changed_by('Employee', 'EMP-1', 'worker@x', changed=[['leave_approver', None, 'hr3@x']])
+        self.changed_by('Department', 'Ops', 'hr3@x', added=[['leave_approvers', {'approver': 'hr3@x'}]])
+        approvers, source = real.approvers_with_source('EMP-1', *self.r.APPROVER[COMP])
+        self.assertEqual((approvers, source['rows_count']), (['hr3@x'], True))  # from the rows, not the field
+        self.assertIn('hr3@x', real.who_shaped('EMP-1', *self.r.APPROVER[COMP]))
+        self.assertEqual(self.r.approvers(COMP, 'EMP-1'), [])
+        name = self.made(COMP)['name']
+        self.as_user('hr3@x')
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'self_appointed_approver')
+        self.as_user('hr2@x')
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_who_approves_is_traced_once_per_request(self):
+        # Owner's agent's recheck of 8def14db, 5: an outcome asks about every candidate; the version logs are read once.
+        real = self.use_real_work_from_home()
+        calls = []
+        for fn in ('approvers_on_record', 'who_shaped'):
+            original = getattr(real, fn)
+            setattr(real, fn, lambda *a, _fn=fn, _o=original: calls.append(_fn) or _o(*a))
+        name = self.made(COMP)['name']
+        self.as_user('hr2@x')
+        calls.clear()
+        self.r.outcome(COMP, name)
+        self.assertEqual(sorted(calls), ['approvers_on_record', 'who_shaped'])
+        self.r.outcome(COMP, name)  # a new call reads again
+        self.assertEqual(len(calls), 4)
+
     def test_the_real_approvers_on_record_and_who_shaped_over_version_rows(self):
         real = self.use_real_work_from_home()
         site = self.site
@@ -916,18 +957,17 @@ class Calls(unittest.TestCase):
         self.assertEqual(real.approvers_on_record('EMP-1', *self.r.APPROVER[ATT]), ['hr2@x'])
         self.assertTrue({'hr3@x', 'boss@x'} <= real.who_shaped('EMP-1', *self.r.APPROVER[ATT]))
 
-    def test_a_second_account_with_the_same_mobile_is_the_same_maker(self):
+    def test_two_accounts_are_never_joined_by_their_own_mobile_or_mail(self):
+        # Owner's agent's recheck of 8def14db, 4: a user edits their own mobile; placeholders are shared. Only HR's
+        # Employee records join two accounts (hr-alt@x: an Employee whose mail is hr@x).
         self.site.put(doctype='User', name='hr@x', email='hr@x', mobile_no='+91 90000 11111')
-        self.site.put(doctype='User', name='second@x', email='second@x', mobile_no='9000011111')
-        self.site.put(doctype='User', name='Mixed@X', email='Mixed@X')
-        self.assertTrue(self.r.same_person('hr@x', 'second@x'))
-        self.assertTrue(self.r.same_person('mixed@x', 'Mixed@X'))
-        self.assertFalse(self.r.same_person('hr@x', 'hr2@x'))
+        self.site.put(doctype='User', name='copy@x', email='copy@x', mobile_no='9000011111')
+        self.assertFalse(self.r.same_person('hr@x', 'copy@x'))
+        self.assertTrue(self.r.same_person('hr@x', 'hr-alt@x'))
         name = self.made(COMP)['name']
-        self.hr.append('second@x')
-        self.as_user('second@x')
-        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
-                         'raised_by_you')
+        self.hr.append('copy@x')
+        self.as_user('copy@x')  # a copied mobile neither blocks nor joins: they decide as any other HR person
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
 
     def test_the_outcome_says_whether_you_decide_a_waiting_request(self):
         self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}

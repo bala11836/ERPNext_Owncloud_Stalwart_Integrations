@@ -142,7 +142,7 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | not_allowed | deciding leave days, not an HR Manager | server's | Only an HR manager approves leave days. |
 | not_found | an active employee was not found | This is not found any more. Read the person again. | This employee is not found or not active. |
 | not_found | leave request / allocation / day not found | same | This leave request is not found. · This leave allocation is not found. · This attendance day is not found. |
-| own_record | HR's own record | This is your own record. Use My HR for your own. | This is your own record, or the record shares your mobile or mail. Another HR person can do this. |
+| own_record | HR's own record | This is your own record. Use My HR for your own. | This is your own record, or your Employee record shares its mobile or mail. Another HR person can do this. |
 | owner_record | an owner's record | This is the owner's record. HR does not change it. | This is the owner's record. HR does not change it. |
 | field_managed | a field worker's day | This worker's attendance comes from the site's marking. Use Attendance exceptions. | This worker's attendance comes from the site's marking. Use Attendance exceptions. |
 | attendance_exists | the day has a record | This day already has an attendance record. Correct that day instead. | This day already has an attendance record ({record}). Correct that one. |

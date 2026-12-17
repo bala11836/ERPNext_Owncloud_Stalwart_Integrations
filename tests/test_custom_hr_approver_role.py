@@ -100,7 +100,7 @@ class ApproverRole(unittest.TestCase):
     def setUp(self):
         self.site = site = Site()
         hr_requests = types.SimpleNamespace(
-            COMP_OFF=COMP, ATTENDANCE_REQUEST=ATT,
+            COMP_OFF=COMP, ATTENDANCE_REQUEST=ATT, _fresh=lambda: None,
             approvers=lambda doctype, employee: list(site.approvers.get((doctype, employee), [])))
         package = types.ModuleType('erpnext_drive_integrations.custom_hr')
         package.hr_requests = hr_requests
@@ -228,6 +228,8 @@ class ApproverRole(unittest.TestCase):
         self.site.rows['User Permission'].append({'name': 'UP-ALL', 'user': 'lead2@x', 'allow': 'Employee',
                                                   'for_value': 'EMP-2', 'apply_to_all_doctypes': 1})
         self.assertFalse(self.a.has_permission(doc(COMP, 'EMP-2'), 'read', 'lead2@x'))
+        self.site.rows['User Permission'][-1]['applicable_for'] = COMP  # both set (REST): still a row for every doctype
+        self.assertFalse(self.a.has_permission(doc(COMP, 'EMP-2'), 'read', 'lead2@x'))
         self.assertTrue(self.a.has_permission(doc(COMP, 'EMP-2'), 'read', 'hr@x'))
 
     def test_an_approved_attendance_requests_attendance_is_cancelled_for_a_role_holder_only(self):
@@ -257,7 +259,7 @@ class Shape(unittest.TestCase):
             self.assertEqual(line.count(changed), count, doctype)
         for name in ('comp_off_query', 'attendance_request_query', 'has_permission', 'sync'):
             self.assertIn(f'erpnext_drive_integrations.custom_hr.approver_role.{name}', hooks)
-        self.assertIn('"Attendance Request": {"before_cancel": ["erpnext_drive_integrations.custom_hr.hr_requests.'
+        self.assertIn('"before_cancel": ["erpnext_drive_integrations.custom_hr.hr_requests.'
                       'decider_only_cancels", "erpnext_drive_integrations.custom_hr.approver_role.cancel_own_attendance"]',
                       hooks)
         self.assertIn('approver_role.install()', (HR / 'setup.py').read_text(encoding='utf-8'))

@@ -139,7 +139,11 @@ class Shape(unittest.TestCase):
         self.assertNotIn('before_discard', line[SHIFT])
         self.assertIn(f'"validate": ["{h}owner_only_edits", "{h}mark_kept"]', line[SHIFT])
         for doctype in (COMP, ATT, SHIFT):  # owner's agent's review of c15f519b, 2 and 3
-            self.assertRegex(line[doctype], rf'"validate": \[[^\]]*"{h}mark_kept"\]')
+            self.assertRegex(line[doctype], rf'"validate": \[[^\]]*"{h}mark_kept"')
+        for doctype in (COMP, ATT):  # owner, 17 December 2026: no maker without an employee record, at the insert
+            self.assertIn(f'"before_insert": "{h}maker_has_employee"', line[doctype])
+            self.assertNotRegex(line[doctype], rf'"validate": \[[^\]]*maker_has_employee')
+        self.assertNotIn('maker_has_employee', line[SHIFT])
         for doctype in (COMP, ATT):
             self.assertRegex(line[doctype], rf'"before_cancel": \[?"{h}decider_only_cancels"')
         self.assertNotIn('before_cancel', line[SHIFT])
@@ -227,7 +231,7 @@ class Site:
         frappe.has_permission = lambda doctype, ptype, doc=None, user=None: (
             self.readable is None or doc in self.readable) if self.find(doctype, doc) else (_ for _ in ()).throw(Missing(doc))
         self.before_submit, self.before_discard, self.on_discard, self.locked = [], [], [], False
-        self.before_cancel = []
+        self.before_cancel, self.before_insert, self.validate = [], [], []
         frappe.flags = types.SimpleNamespace(get=lambda key: test.flags.get(key))
         frappe.session = types.SimpleNamespace(user='hr@x')
         frappe.get_doc = self.get_doc
@@ -290,6 +294,9 @@ class Site:
                     return
                 if site.refuse:
                     raise Refused(site.refuse)
+                self.creation = '2026-12-14 09:00:00'  # Frappe sets it before before_insert and validate
+                for hook in site.before_insert + site.validate:
+                    hook(self)
                 site.count += 1
                 self.name = f'NEW-{site.count}'
                 self.docstatus, self.modified = 0, '2026-12-14 09:00:00'
@@ -354,6 +361,8 @@ class Calls(unittest.TestCase):
         site.put(doctype='Employee', name='EMP-HR-ALT', company='Co', status='Active', user_id='hr-alt@x',
                  personal_email='hr@x')
         site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x')
+        for user in ('hr3@x', 'boss@x', 'pm@x', 'lead@x'):  # every decider has an Employee record (no_employee)
+            site.put(doctype='Employee', name=f'EMP-{user}', company='Co', status='Active', user_id=user)
         self.me = ['hr@x']
         self.decided, self.wfh = [], set()
         self.hr = ['hr@x', 'hr2@x', 'hr3@x', 'hr-alt@x', 'boss@x']
@@ -387,13 +396,17 @@ class Calls(unittest.TestCase):
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lock_employee),
                 request_log=types.SimpleNamespace(in_progress=lambda: stop('Still being carried out.', 'in_progress')),
                 work_from_home=types.SimpleNamespace(
-                    same_human=same_human, history_on=lambda: self.history, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None,
+                    same_human=same_human, linkers=lambda user: {
+                        r.get('linked_by') for r in site.rows('Employee') if r.get('user_id') == user
+                        and r.get('linked_by') and r.get('linked_by') != user}, field_set_by=lambda e, field, creator=False: (
+                        (site.find('Employee', e) or {}).get('linked_by')), history_on=lambda: self.history, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None,
                     approvers_on_record=lambda e, field='leave_approver', table='leave_approvers': list(
                         self.on_record.get((e, field), [])),
                     who_shaped=lambda e, field='leave_approver', table='leave_approvers': set(
                         self.shaped.get((e, field), ())))),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user in self.hr, hr_people=lambda: list(self.hr), require_user=lambda: self.me[0],
+                is_hr=lambda user: user in self.hr, hr_people=lambda: list(self.hr),
+                is_manager=lambda user: user == 'Administrator' or 'System Manager' in site.frappe.get_roles(user), require_user=lambda: self.me[0],
                 holds_role=lambda user, role: role in self.roles.get(user, ()),
                 OWNERS_KEY='custom_hr_owners'),
         }
@@ -412,6 +425,8 @@ class Calls(unittest.TestCase):
         site.before_submit = [self.r.maker_never_submits, self.r.submit_rules]  # as hooks.py registers them
         site.before_discard = [self.r.decider_only_discards]
         site.before_cancel = [self.r.decider_only_cancels]
+        site.before_insert = [self.r.maker_has_employee]
+        site.validate = [self.r.mark_kept]
         site.on_discard = [self.r.logged_discard]
         self.department_writers = set()  # who may write Departments: never consulted (HR may write them in ERPNext)
         reads = site.frappe.has_permission
@@ -419,6 +434,7 @@ class Calls(unittest.TestCase):
             user in self.department_writers if doctype == 'Department' else reads(doctype, ptype, doc, user))
 
     def as_user(self, user):
+        setattr(self.site.frappe.local, self.r.TRACED, {})  # a new request
         self.me[0] = user
         self.site.frappe.session.user = user
 
@@ -915,6 +931,202 @@ class Calls(unittest.TestCase):
         self.site.put(doctype='Version', name=f'V-{len(self.site.rows("Version")) + 1}', ref_doctype=doctype,
                       docname=name, owner=owner, data=json.dumps(data))
 
+    def test_a_self_added_row_approver_also_in_the_persons_own_field_never_decides(self):
+        # Owner's agent's recheck of 8def14db, 3, through the real tracing: the person P (worker@x) set their own field
+        # to Z (hr3@x), so the field is skipped; Z is the only row approver of P's department and added that row
+        # themselves. Z never decides; nobody else is on record, so another HR person does.
+        real = self.use_real_work_from_home()
+        site = self.site
+        for user in ('hr3@x', 'hr2@x'):
+            site.put(doctype='User', name=user, email=user, enabled=1)
+        site.put(doctype='Department', name='Ops', lft=1, rgt=2, disabled=0)
+        site.docs[('Employee', 'EMP-1')].update(department='Ops', leave_approver='hr3@x', owner='Administrator')
+        site.put(doctype='Department Approver', name='DA-1', parent='Ops', parentfield='leave_approvers',
+                 approver='hr3@x', owner='hr3@x')
+        self.changed_by('Employee', 'EMP-1', 'worker@x', changed=[['leave_approver', None, 'hr3@x']])
+        self.changed_by('Department', 'Ops', 'hr3@x', added=[['leave_approvers', {'approver': 'hr3@x'}]])
+        approvers, source = real.approvers_with_source('EMP-1', *self.r.APPROVER[COMP])
+        self.assertEqual((approvers, source['rows_count']), (['hr3@x'], True))  # from the rows, not the field
+        self.assertIn('hr3@x', real.who_shaped('EMP-1', *self.r.APPROVER[COMP]))
+        self.assertEqual(self.r.approvers(COMP, 'EMP-1'), [])
+        name = self.made(COMP)['name']
+        self.as_user('hr3@x')
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'self_appointed_approver')
+        self.as_user('hr2@x')
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_a_copied_mobile_on_ones_own_user_is_not_the_person(self):
+        # The real same_human (#391, after the recheck of 8def14db): HR joins accounts on the Employee record only.
+        self.use_real_work_from_home()
+        self.site.docs[('Employee', 'EMP-1')].update(cell_number='+91 98765 43210')
+        self.site.put(doctype='User', name='copy@x', email='copy@x', mobile_no='9876543210')
+        self.site.put(doctype='Employee', name='EMP-COPY', company='Co', status='Active', user_id='copy@x')
+        self.hr.append('copy@x')
+        name = self.made(COMP)['name']
+        self.as_user('copy@x')  # no own_record refusal and no block: an HR person like any other
+        self.assertIsNone(self.r.outcome(COMP, name)['why_not'])
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+        self.as_user('worker@x')  # the person's linked user still is the person
+        self.assertTrue(sys.modules['erpnext_drive_integrations.custom_hr'].work_from_home.same_human('worker@x', 'EMP-1'))
+
+    def test_an_hr_user_without_an_employee_record_neither_makes_nor_decides(self):
+        # Owner, 17 December 2026: without an Employee record linked to the user nobody can tell whose own request
+        # it is. Phone and Desk; the admin is exempt; a shift is not concerned.
+        self.hr.append('nobody@x')
+        comp, shift = self.made(COMP)['name'], self.made(SHIFT)['name']
+        self.as_user('nobody@x')
+        self.assertEqual(self.refused(self.made, ATT), 'no_employee')
+        self.assertEqual(self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'no_employee')
+        self.assertEqual(self.r.outcome(COMP, comp)['why_not'], 'no_employee')
+        self.assertEqual(self.refused(self.site.get_doc(COMP, comp).submit), 'no_employee')  # the Desk's Submit
+        desk = self.site.new(dict(doctype=ATT, employee='EMP-1'))
+        self.assertEqual(self.refused(self.r.maker_has_employee, desk), 'no_employee')  # the Desk's insert
+        self.r.decide(SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it')
+        self.assertTrue(self.r.has_employee('Administrator'))  # the only exemption
+        self.assertEqual(self.r.has_employee('worker@x'), True)
+
+    def test_a_system_manager_without_an_employee_record_is_not_exempt(self):
+        # Owner's agent, 17 December 2026, 09:44: a System Manager + HR User second account of H, with no Employee
+        # record, never approves H's own request.
+        self.hr.append('h-admin@x')
+        self.roles['h-admin@x'] = ['HR User', 'System Manager']
+        name = self.made(COMP, employee='EMP-HR2')['name']  # H is hr2@x
+        self.as_user('h-admin@x')
+        self.assertFalse(self.r.has_employee('h-admin@x'))
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'no_employee')
+        self.assertEqual(self.refused(self.site.get_doc(COMP, name).submit), 'no_employee')
+        self.assertEqual(self.site.docs[(COMP, name)]['docstatus'], 0)
+
+    def test_an_old_record_sharing_a_mail_never_lets_a_stranger_withdraw_or_discard(self):
+        # Owner's agent, 17 December 2026: joining only refuses more; it never grants a withdraw (`asked_it`).
+        self.site.put(doctype='Employee', name='EMP-OLD', company='Co', status='Left', user_id='stranger@x',
+                      personal_email='hr@x')
+        self.hr.append('stranger@x')
+        name = self.made(COMP)['name']
+        self.as_user('stranger@x')
+        self.assertTrue(self.r.is_maker(self.site.get_doc(COMP, name), 'stranger@x'))  # joined: refused as the maker
+        self.assertEqual(self.refused(self.r.cancel, COMP, name, '2026-12-14 09:00:00', 'Not needed'), 'not_allowed')
+        self.assertEqual(self.refused(self.site.get_doc(COMP, name).discard), 'raised_by_you')
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'raised_by_you')
+        self.assertEqual(self.site.docs[(COMP, name)]['docstatus'], 0)
+
+    def test_each_decide_reads_who_approves_afresh(self):
+        # Owner's agent's follow-up: two calls in one test without a new sign-in; the approver changes in between.
+        name = self.made(COMP)['name']
+        self.as_user('hr2@x')
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr3@x']}
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'not_their_approver')
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr2@x']}  # no as_user: only `_fresh` forgets the first read
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_a_desk_insert_runs_the_employee_check_as_frappe_does(self):
+        # Opus review of f16f53f5, 1: Frappe sets `creation` before before_insert and validate; the check still runs.
+        self.hr.append('nobody@x')
+        self.as_user('nobody@x')
+        desk = self.site.new(dict(doctype=COMP, employee='EMP-1', work_from_date='2026-12-06', work_end_date='2026-12-06'))
+        self.assertEqual(self.refused(desk.insert), 'no_employee')
+        self.assertFalse(any(k[0] == COMP for k in self.site.docs))
+        self.as_user('hr2@x')
+        self.site.new(dict(doctype=COMP, employee='EMP-1')).insert()
+        self.site.new(dict(doctype=SHIFT, employee='EMP-1')).insert()  # a shift is not concerned
+        self.as_user('nobody@x')
+        self.site.new(dict(doctype=SHIFT, employee='EMP-1')).insert()
+
+    def test_no_employee_record_in_every_place_and_order(self):
+        self.hr = ['hr@x', 'hr2@x']
+        del self.site.docs[('Employee', 'EMP-HR2')]
+        self.assertEqual(self.refused(self.made, COMP), 'no_one_else_decides')  # the only other HR has no record
+        self.hr.append('hr3@x')
+        comp, att = self.made(COMP)['name'], self.made(ATT)['name']
+        self.as_user('hr2@x')  # Desk Discard and Cancel by an HR user with no record
+        self.assertEqual(self.refused(self.site.get_doc(COMP, comp).discard), 'no_employee')
+        self.as_user('hr3@x')
+        self.r.decide(ATT, att, 'approve', '2026-12-14 09:00:00', 'Checked it')
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.site.get_doc(ATT, att).cancel), 'no_employee')
+        del self.site.docs[('Employee', 'EMP-pm@x')]
+        del self.site.docs[('Employee', 'EMP-lead@x')]
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}
+        self.as_user('pm@x')  # the approver on record, not HR, with no record
+        self.assertEqual(self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'no_employee')
+        self.as_user('lead@x')  # neither HR nor the approver, with no record: not_allowed first
+        self.assertEqual(self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'not_allowed')
+
+    def test_an_employee_record_linked_by_its_own_user_does_not_count(self):
+        # Opus review of f16f53f5, 3: hr2@x makes EMP-FAKE with user_id hr2@x; it is not an employee record for them.
+        del self.site.docs[('Employee', 'EMP-HR2')]
+        self.site.put(doctype='Employee', name='EMP-FAKE', company='Co', status='Active', user_id='hr2@x',
+                      owner='hr2@x', linked_by='hr2@x')
+        name = self.made(COMP)['name']
+        self.as_user('hr2@x')
+        self.assertFalse(self.r.has_employee('hr2@x'))
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'employee_self_linked')  # Opus recheck of f378f0b5, 2: told how to put it right
+        self.assertEqual(self.r.outcome(COMP, name)['why_not'], 'employee_self_linked')
+        self.site.docs[('Employee', 'EMP-FAKE')]['linked_by'] = 'boss@x'  # HR linked it: it counts
+        self.r._fresh()
+        self.assertTrue(self.r.has_employee('hr2@x'))
+
+    def test_the_real_field_set_by_traces_a_self_made_link(self):
+        real = self.use_real_work_from_home()
+        del self.site.docs[('Employee', 'EMP-HR2')]
+        self.site.put(doctype='Employee', name='EMP-FAKE', company='Co', status='Active', user_id='hr2@x', owner='hr2@x')
+        self.assertEqual(real.field_set_by('EMP-FAKE', 'user_id', creator=True), 'hr2@x')
+        self.assertFalse(self.r.has_employee('hr2@x'))  # made with its own link
+        self.changed_by('Employee', 'EMP-FAKE', 'boss@x', changed=[['user_id', None, 'hr2@x']])
+        self.r._fresh()  # a new request: read once per request
+        self.assertTrue(self.r.has_employee('hr2@x'))  # HR set the link last
+        self.changed_by('Employee', 'EMP-FAKE', 'hr2@x', changed=[['user_id', 'x@x', 'hr2@x']])
+        self.assertTrue(self.r.has_employee('hr2@x'), 'cached within the request')
+        self.r._fresh()
+        self.assertEqual(self.r.employee_refusal('hr2@x').code, 'employee_self_linked')
+
+    def test_an_account_that_linked_a_second_accounts_record_is_joined_with_it(self):
+        # Opus recheck of f378f0b5, 1, through the real module: H's account hr2@x (EMP-HR2) makes Employee EMP-B linked
+        # to a second account b@x. b@x "has" an employee record, but it is H's: never decides H's request.
+        real = self.use_real_work_from_home()
+        self.site.put(doctype='Employee', name='EMP-B', company='Co', status='Active', user_id='b@x', owner='hr2@x')
+        self.hr.append('b@x')
+        self.assertEqual(real.linkers('b@x'), {'hr2@x'})
+        self.assertTrue(real.same_human('b@x', 'EMP-HR2'))
+        self.assertTrue(self.r.same_person('b@x', 'hr2@x'))
+        name = self.made(COMP, employee='EMP-HR2')['name']
+        self.as_user('b@x')
+        self.assertTrue(self.r.has_employee('b@x'))
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'own_record')
+        self.as_user('hr@x')  # someone_else at the make skips b@x: with only b@x left, nobody else could decide
+        self.hr[:] = ['hr@x', 'b@x']
+        self.assertEqual(self.refused(self.made, COMP, None, 'EMP-HR2'), 'no_one_else_decides')
+
+    def test_a_history_switched_off_stops_a_desk_insert(self):
+        # Opus recheck of f378f0b5, 3.
+        self.history = False
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.site.new(dict(doctype=ATT, employee='EMP-1')).insert), 'history_off')
+
+    def test_who_approves_is_traced_once_per_request(self):
+        # Owner's agent's recheck of 8def14db, 5: an outcome asks about every candidate; the version logs are read once.
+        real = self.use_real_work_from_home()
+        calls = []
+        for fn in ('approvers_on_record', 'who_shaped'):
+            original = getattr(real, fn)
+            setattr(real, fn, lambda *a, _fn=fn, _o=original: calls.append(_fn) or _o(*a))
+        name = self.made(COMP)['name']
+        self.as_user('hr2@x')
+        calls.clear()
+        self.r.outcome(COMP, name)
+        self.assertEqual(sorted(calls), ['approvers_on_record', 'who_shaped'])
+        self.r.outcome(COMP, name)  # a new call reads again
+        self.assertEqual(len(calls), 4)
+
     def test_the_real_approvers_on_record_and_who_shaped_over_version_rows(self):
         real = self.use_real_work_from_home()
         site = self.site
@@ -948,18 +1160,18 @@ class Calls(unittest.TestCase):
         self.assertEqual(real.approvers_on_record('EMP-1', *self.r.APPROVER[ATT]), ['hr2@x'])
         self.assertTrue({'hr3@x', 'boss@x'} <= real.who_shaped('EMP-1', *self.r.APPROVER[ATT]))
 
-    def test_a_second_account_with_the_same_mobile_is_the_same_maker(self):
+    def test_two_accounts_are_never_joined_by_their_own_mobile_or_mail(self):
+        # Owner's agent's recheck of 8def14db, 4: a user edits their own mobile; placeholders are shared. Only HR's
+        # Employee records join two accounts (hr-alt@x: an Employee whose mail is hr@x).
         self.site.put(doctype='User', name='hr@x', email='hr@x', mobile_no='+91 90000 11111')
-        self.site.put(doctype='User', name='second@x', email='second@x', mobile_no='9000011111')
-        self.site.put(doctype='User', name='Mixed@X', email='Mixed@X')
-        self.assertTrue(self.r.same_person('hr@x', 'second@x'))
-        self.assertTrue(self.r.same_person('mixed@x', 'Mixed@X'))
-        self.assertFalse(self.r.same_person('hr@x', 'hr2@x'))
+        self.site.put(doctype='User', name='copy@x', email='copy@x', mobile_no='9000011111')
+        self.site.put(doctype='Employee', name='EMP-COPY', company='Co', status='Active', user_id='copy@x')
+        self.assertFalse(self.r.same_person('hr@x', 'copy@x'))
+        self.assertTrue(self.r.same_person('hr@x', 'hr-alt@x'))
         name = self.made(COMP)['name']
-        self.hr.append('second@x')
-        self.as_user('second@x')
-        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
-                         'raised_by_you')
+        self.hr.append('copy@x')
+        self.as_user('copy@x')  # a copied mobile neither blocks nor joins: they decide as any other HR person
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
 
     def test_the_outcome_says_whether_you_decide_a_waiting_request(self):
         self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}
@@ -1030,7 +1242,9 @@ class Calls(unittest.TestCase):
         self.as_user('hr2@x')  # another HR User: not allowed, and told what to do instead
         self.assertEqual(self.refused(self.r.cancel, SHIFT, name, '2026-12-14 09:00:00', 'Not needed'), 'not_allowed')
         self.assertEqual(self.site.docs[(SHIFT, name)]['docstatus'], 0)
-        self.as_user('hr-alt@x')  # the one who asked, under another account
+        self.as_user('hr-alt@x')  # the one who asked, under another account: only the very account withdraws
+        self.assertEqual(self.refused(self.r.cancel, SHIFT, name, '2026-12-14 09:00:00', 'Not needed'), 'not_allowed')
+        self.as_user('hr@x')
         self.assertEqual(self.r.cancel(SHIFT, name, '2026-12-14 09:00:00', 'Not needed')['docstatus'], 2)
         self.as_user('hr@x')
         other = self.made(SHIFT, json.dumps(dict(shift_type='Day', start_date='2027-01-01', end_date='2027-01-02')))['name']

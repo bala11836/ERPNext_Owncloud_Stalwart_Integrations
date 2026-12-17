@@ -76,6 +76,7 @@ def wanted():
     (`hr_requests.approvers`), enabled, without an HR role, never Administrator or Guest; their people per doctype plus
     their own Employee records (to read their own requests)."""
     from erpnext_drive_integrations.custom_hr import hr_requests
+    hr_requests._fresh()  # #391's per-request trace cache: read afresh for this sync
     people = {}
     # ponytail: every employee's approvers on every sync (version-log reads); fine for a company, per-employee diff if slow.
     for employee in frappe.get_all('Employee', pluck='name'):
@@ -174,7 +175,8 @@ def _people(user, doctype):
     """The employees a limited holder may see requests of [doctype] for: their rows on Employee for [doctype] only
     (marked ones, and the same row someone else made, which `sync` leaves in place: Opus recheck of c7d72022, 1) and
     own Employee records; rows for every doctype never widen it."""
-    rows = frappe.get_all('User Permission', filters={'user': user, 'allow': 'Employee', 'applicable_for': doctype},
+    rows = frappe.get_all('User Permission', filters={'user': user, 'allow': 'Employee', 'applicable_for': doctype,
+                                                      'apply_to_all_doctypes': 0},
                           pluck='for_value')
     return set(rows) | set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name'))
 

@@ -345,7 +345,8 @@ def owners_record(employee):
 
 def not_own(employee, user):
     if own(employee, user):
-        stop(Invalid('This is your own record, or the record shares your mobile or mail. Another HR person can do this.',
+        stop(Invalid('This is your own record, or your Employee record shares its mobile or mail. Another HR person can '
+                     'do this.',
                      'own_record'), frappe.PermissionError)
     if owners_record(employee):
         stop(Invalid('This is the owner\'s record. HR does not change it.', 'owner_record'), frappe.PermissionError)
@@ -791,11 +792,6 @@ def install():
     create_custom_fields({ALLOCATION: ALLOCATION_FIELDS}, update=True)
 
 
-def _account(user):
-    row = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
-    return str(row.get('email') or '').strip().lower(), tail(row.get('mobile_no'))
-
-
 def migrated():
     """Whether migrate made the Leave Allocation's fields (`install`)."""
     meta = frappe.get_meta(ALLOCATION)
@@ -830,8 +826,8 @@ def _hands(doc):
 def is_maker(doc, user):
     """Whether `user` had a hand in the draft under any account (`makers`): one of them; a user who is an employee of
     one of them, or whose employee one of them is (`work_from_home.same_human`, both ways: a sign-in without an
-    employee record whose mail is on the other's employee record); or a user whose sign-in shares one's mail or
-    mobile."""
+    employee record whose login is a mail on the other's employee record). Never by the User's own `email` or
+    `mobile_no` (#391, 17 December 2026: a user edits their own mobile; a copied number would make two people one)."""
     return bool(user) and any(_same_person(maker, user) for maker in makers(doc))
 
 
@@ -839,12 +835,8 @@ def _same_person(owner, user):
     if not user or not owner or user == owner:
         return bool(user and user == owner)
     from erpnext_drive_integrations.custom_hr import work_from_home
-    for one, other in ((user, owner), (owner, user)):
-        for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': other}, pluck='name'):
-            if work_from_home.same_human(one, theirs):
-                return True
-    (mail, mobile), (other_mail, other_mobile) = _account(owner), _account(user)
-    return bool((mail and mail == other_mail) or (mobile and mobile == other_mobile))
+    return any(work_from_home.same_human(one, theirs) for one, other in ((user, owner), (owner, user))
+               for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': other}, pluck='name'))
 
 
 def second_approver(doc, user, maker=MAKER_APPROVES):

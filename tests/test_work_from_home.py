@@ -140,9 +140,12 @@ class LeaveApplication(WFH):
 
     def test_the_approvers_on_record_are_frappe_hrs_and_never_the_person(self):
         w, f = self.m.wfh, self.frappe
+        # emp2@x is the person's second account through HR's record (its login written as their personal mail);
+        # copy@x only copied their mobile into its own User, and is not them (#391, after the recheck of 8def14db).
         employees = {'EMP-1': Row(user_id='emp@x', leave_approver=None, department='Ops', cell_number='9876543210',
-                                  company_email='emp@x')}
-        users = {'emp2@x': Row(email='emp2@x', mobile_no='+91 98765 43210'), 'pm@x': Row(email='pm@x')}
+                                  company_email='emp@x', personal_email='Emp2@x')}
+        users = {'emp2@x': Row(email='emp2@x'), 'pm@x': Row(email='pm@x'),
+                 'copy@x': Row(email='copy@x', mobile_no='+91 98765 43210')}
 
         def get_value(doctype, filters, field=None, as_dict=False, **k):
             if doctype == 'Employee' and isinstance(filters, str):
@@ -180,6 +183,8 @@ class LeaveApplication(WFH):
         f.get_all = get_all
         writers = set()
         f.has_permission = lambda doctype, ptype, user=None: user in writers
+        self.assertTrue(w.same_human('emp2@x', 'EMP-1'))
+        self.assertFalse(w.same_human('copy@x', 'EMP-1'), 'a copied mobile on their own User joins nobody')
         self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'],
                          'the department\'s approvers, without the person and their second account')
         versions.append(Row(owner='emp@x', data=json.dumps({'changed': [['department', 'Old', 'Ops']]})))

@@ -117,10 +117,13 @@ def _tail(number):
     return digits[-10:] if len(digits) >= 10 else None
 
 
-def same_human(user, employee):
-    """Whether this user is the employee themselves under any account: their linked user, another employee record
-    linked to the user with the same mail or mobile, or the user's mail address or mobile number on the employee's
-    record."""
+def same_human(user, employee, _depth=0):
+    """Whether this user is the employee themselves under any account, only through what HR keeps or the sign-in
+    proves: the employee's linked user; the user's login (its verified mail, the User's name) written as a mail on the
+    employee's record; or another employee record linked to the user with the same mail or mobile on both records.
+    Never the User's own editable fields (`email`, `mobile_no`): a user who copies someone's mobile into their own
+    account is not that person (#391, the coordinator after the owner's agent's recheck of 8def14db; affects P174
+    and #383)."""
     if not user or not employee:
         return False
     row = frappe.db.get_value('Employee', employee, ['user_id', 'company_email', 'personal_email', 'prefered_email',
@@ -129,23 +132,31 @@ def same_human(user, employee):
         return False
     if row.get('user_id') == user:
         return True
-    if frappe.db.exists('Employee', {'user_id': user, 'name': employee}):
-        return True
-    account = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
     mails = {str(m).strip().lower() for m in (row.get('company_email'), row.get('personal_email'),
                                               row.get('prefered_email')) if m}
-    if {str(user).lower(), str(account.get('email') or '').lower()} & mails:
+    if str(user).strip().lower() in mails:
         return True
     theirs = _tail(row.get('cell_number'))
-    if theirs and theirs == _tail(account.get('mobile_no')):
-        return True
     for other in frappe.get_all('Employee', filters={'user_id': user}, pluck='name'):
         mine = frappe.db.get_value('Employee', other, ['company_email', 'personal_email', 'cell_number'],
                                    as_dict=True) or {}
         if ({str(m).strip().lower() for m in (mine.get('company_email'), mine.get('personal_email')) if m} & mails
                 or (theirs and theirs == _tail(mine.get('cell_number')))):
             return True
+        # Opus recheck of f378f0b5, 1 (refuse only): the account that linked this user's Employee record (made it with
+        # its `user_id`, or last set it) is joined with the user, so A who links a record to a second account B never
+        # lets B decide A's own requests.
+        linker = field_set_by(other, 'user_id', creator=True) if _depth < 2 else None
+        if linker and linker != user and same_human(linker, employee, _depth + 1):
+            return True
     return False
+
+
+def linkers(user):
+    """The accounts that linked [user]'s Employee records to it (`field_set_by` of `user_id`), the user left out."""
+    found = {field_set_by(one, 'user_id', creator=True)
+             for one in frappe.get_all('Employee', filters={'user_id': user}, pluck='name')}
+    return {who for who in found if who and who != user}
 
 
 def _last_change_by(doctype, name, touches, field):
@@ -200,6 +211,7 @@ def approvers_with_source(employee, field='leave_approver', table='leave_approve
     row = frappe.db.get_value('Employee', employee, [field, 'department'], as_dict=True) or {}
     own = row.get(field)
     found = [] if _by_person(field_set_by(employee, field, creator=True), employee) else _enabled([own])
+    from_field = bool(found)
     department, chain = row.get('department'), []
     if not found and department:
         chain = _department_and_above(department)
@@ -209,7 +221,9 @@ def approvers_with_source(employee, field='leave_approver', table='leave_approve
                 _by_person(who, employee) for who in _department_path_hands(department, table, own)):
             rows, _, _ = _row_hands(chain, table)
             found = _enabled(sorted({r.get('approver') for r in rows}))
-    source = {'field': own, 'rows_count': not (own and _enabled([own]) and found == [own]), 'departments': chain,
+    # Owner's agent's recheck of 8def14db, 3: whether the rows count follows where the approvers came from (the
+    # field supplied them, or not), never a comparison of values.
+    source = {'field': own, 'rows_count': not from_field, 'departments': chain,
               'table': table}
     return sorted({u for u in found if u and u not in ('Administrator', 'Guest')
                    and not same_human(u, employee)}), source

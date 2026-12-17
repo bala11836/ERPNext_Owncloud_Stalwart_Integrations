@@ -55,7 +55,8 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | Only the person's approver on record decides (section 4a); HR only when they have none, and for a shift | `not_their_approver`, `not_allowed` |
 | The one who asks is not the person's only approver on record | `you_are_their_approver` |
 | The one who made or changed a request never approves, rejects or submits it | `raised_by_you` |
-| Only the one who asked withdraws (an HR Manager too only if they asked) | `not_allowed` |
+| Only the one who asked withdraws, from the very account that asked (an HR Manager too only if they asked) | `not_allowed` |
+| An HR user with no Employee record linked to their user neither asks for nor decides a day off for holiday work or an attendance request (phone and Desk, checked at the insert too; only the user Administrator exempt) | `no_employee` |
 | Only the one who decides it cancels an approved one; never the one who made or changed it | `not_their_approver`, `raised_by_you`, `self_appointed_approver` |
 | Who approves is read from the change history of employees, users and departments; while one is off nobody decides a day off for holiday work or an attendance request | `history_off` |
 | The same days for the same kind are not asked twice (shifts follow HR Settings "allow multiple shift assignments") | `duplicate` |
@@ -108,11 +109,37 @@ by the phone's make only, never changed on any path (not copied: an amended requ
 it amends was, through `amended_from`), filled at migrate for older requests from
 the Activity Log line, which stays as more evidence.
 
-**The same person under two accounts** is matched by their Employee records (mail or mobile) and, for two user
-accounts, by the same mail address (any case) or the same mobile number's last ten digits on both users. Frappe keeps
-each user's mail and mobile unique, so a second account with a different mail and a different mobile, and no Employee
-record, cannot be told apart from another person: give every HR person an Employee record, or the mobile number on
-each account.
+**Joining only refuses** (owner, 17 December 2026): two accounts joined as one person (through any Employee record,
+Left or inactive ones too) are refused more, never granted more. A withdraw (and a Desk discard that counts as one) is
+the very account that asked only (`asked_it`: the request's owner or its "Made on the phone by"), so an old record
+sharing a mail never lets a stranger withdraw a draft. Who has no Employee record linked to their user cannot be
+told apart, so they neither ask for nor decide these two kinds (`no_employee`, "Your user has no employee record.
+Ask HR."); only the user Administrator is exempt, never the System Manager role (owner's agent, 17 December 2026: a
+second account with that role could otherwise decide its holder's own request). **Linked by oneself**
+(`employee_self_linked`, "Your employee record was linked to your user by you. Ask another HR person or the admin to
+link it again."): another person sets the record's user again (in the Employee form, "User ID"), which writes a
+change under their name in Employee's history, and then it counts. **Joined with the one who linked it:** the account
+that linked a user's Employee record is the same person as that user for every refusal (so H's account that links a
+record to a second account never lets that account decide H's requests). **Known limit:** a link set while Employee's
+history was off has no trace (it counts as set by the record's maker); a Desk insert is refused while a history is
+off (`history_off`). An Employee record whose link to the user that very user set (made the Employee with its own `user_id`, or last changed `user_id`, in Employee's history) does not count (Opus review of f16f53f5).
+
+**The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
+user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never
+through the User's own mail or mobile, also for one's own record (`work_from_home.same_human`; this changes #383's
+and P174's matching too, see [HR acting for someone](hr-writes.md)). Two user accounts are never joined by their own mail or mobile
+fields (a user edits their own mobile, and placeholder numbers are shared, so a copied number would make strangers
+one person and block an approver; owner's agent's recheck of 8def14db). An HR person with no Employee record and a
+second account cannot be told apart from another person: give every HR person an Employee record with their mail
+and mobile.
+
+**Merge order:** #391 merges together with, or after, the pull request that gives an approver on record without an
+HR role the right to submit and cancel. Before it, a request whose only approver on record has no HR role cannot be
+decided by anyone (HR is refused `not_their_approver`, Frappe refuses the approver).
+
+**Leave too:** the reading of who is on record is shared with the Leave Application (P174, #383); see
+[field attendance](field-attendance.md) (work from home) and [HR acting for someone](hr-writes.md) for that change.
+Within one call the approvers and who shaped them are read once (`hr_requests._traced`).
 
 **Change history:** who approves is traced in the version history of Employee, User and Department, which this app
 switches on at every migrate. If someone switches one off, nobody decides a day off for holiday work or an attendance

@@ -145,6 +145,8 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | Someone neither HR nor the approver decides (a) | Only HR does this. | `not_allowed` |
 | The maker is the person's only approver on record (a) | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask, or have another approver set first. | `you_are_their_approver` |
 | Withdrawn by someone who did not ask | Only the HR person who asked for this can withdraw it. If you decide it, reject it instead. | `not_allowed` |
+| An HR user with no Employee record asks for or decides a day off or an attendance request (phone, Desk) | Your user has no employee record. Ask HR. | `no_employee` |
+| ... whose only Employee record they linked to their own user themselves | Your employee record was linked to your user by you. Ask another HR person or the admin to link it again. | `employee_self_linked` |
 | A change history who approves is read from is off | Who decides this cannot be checked now: the change history of employees, users or departments is switched off. Ask the admin to switch it on again. (phone: "Who decides this cannot be checked now: the change history is switched off. Ask the admin to switch it on again.") | `history_off` |
 | "Made on the phone by" set or changed other than by the phone's make | Who made this request on the phone is set by the phone only and never changed. | `not_allowed` |
 | Payroll done | Payroll for these days is done (a submitted salary slip covers them), so they are not changed here. Ask the owner. | `payroll_done` |

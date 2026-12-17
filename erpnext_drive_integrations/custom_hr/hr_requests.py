@@ -8,8 +8,8 @@ call runs as the signed-in HR person (no `ignore_permissions` on the business do
 permissions and rules (holidays worked, overlaps, the shift's limits) decide again, exactly as on the Desk. What these
 calls add, the rules of #383 for HR's work for others:
 
-- **HR only, never one's own record** (`not_allowed`, `own_record`, `work_from_home.same_human`: the linked user, or a
-  record matched by mail or mobile), and **never the owners' records** (`owner_record`, `custom_hr_owners`);
+- **HR only, never one's own record** (`not_allowed`, `own_record`, `work_from_home.same_human`: the linked user, or
+  your Employee record shares its mobile or mail with it), and **never the owners' records** (`owner_record`, `custom_hr_owners`);
 - **a signed decision** (`presence.guard('approve')`, P217): the key phone, one fingerprint, `X-Signed-Decision`;
 - **a reason** of 5 to 1,000 characters, written with the act in the Activity Log;
 - **once per request ID** (`request_log.once`, in custom_hr/api.py); a lost answer is resent by the phone for 24 hours;
@@ -168,25 +168,20 @@ def step(docstatus):
 
 
 def same_person(user, other):
-    """[user] and [other] are one human: the same account, one is the same human as the other's employee record
-    (`work_from_home.same_human`, both ways), or two accounts with the same mail or mobile (owner's agent's review of
-    c15f519b, 7: an HR person with no Employee record and a second account; `_account`)."""
+    """[user] and [other] are one human: the same account, or one is the same human as the other's employee record
+    (`work_from_home.same_human`, both ways). Two user accounts are never matched by their own mail or mobile fields
+    (owner's agent's recheck of 8def14db, 4: a user edits their own mobile, and shared placeholder numbers would make
+    strangers one person, blocking an approver); HR's Employee records join them (see the guide)."""
     if not user or not other:
         return False
     if user == other:
         return True
-    (mails, phone), (theirs_mails, theirs_phone) = _account(user), _account(other)
-    if mails & theirs_mails or (phone and phone == theirs_phone):
-        return True
     from erpnext_drive_integrations.custom_hr import work_from_home
+    # Opus recheck of f378f0b5, 1: one account linked the other's Employee record (refuse only).
+    if other in work_from_home.linkers(user) or user in work_from_home.linkers(other):
+        return True
     return any(work_from_home.same_human(one, theirs) for one, two in ((user, other), (other, user))
                for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': two}, pluck='name'))
-
-
-def _account(user):
-    """A User's mail addresses (its name and `email`, lower case) and mobile number's last ten digits (`hr_writes.tail`)."""
-    row = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
-    return {str(m).strip().lower() for m in (user, row.get('email')) if m}, hr_writes.tail(row.get('mobile_no'))
 
 
 # The lasting mark of a request made on the phone (owner's agent's review of c15f519b, 2): set by `make` only, read-only,
@@ -237,6 +232,18 @@ def mark_kept(doc, method=None):
     stop(MARK_REFUSED, frappe.PermissionError)
 
 
+def maker_has_employee(doc, method=None):
+    """Compensatory Leave Request, Attendance Request, before insert (the Desk, REST, an import, the phone): its maker
+    has an Employee record linked to their user (`has_employee`; owner, 17 December 2026). Setup work and the admin
+    excepted (the Administrator only). Before insert, not validate: an insert only (Frappe sets `creation` before both, so it tells nothing)."""
+    if doc.doctype not in APPROVER or _setup_work():
+        return
+    history_kept(doc.doctype)  # Opus recheck of f378f0b5, 3: a self-linked record is told only while it is kept
+    refusal = employee_refusal(frappe.session.user)
+    if refusal:
+        stop(refusal, frappe.PermissionError)
+
+
 def made_by(doc):
     """Who made the request on the phone: its mark (`MARK`), else our own server-written Activity Log line
     (`hr-phone: request made <name>`, kept as more evidence and for requests made before the mark), following the
@@ -267,6 +274,13 @@ def _made_line(doctype, name):
         if subject.startswith(head) and (subject.endswith(f' {name}') or len(subject) >= 140):
             return row.get('user')
     return None
+
+
+def asked_it(doc, user):
+    """Whether [user] is the request's actual maker: its owner or the one its mark (or our log line) names, the very
+    account (owner's agent, 17 December 2026). What grants a withdraw; never `same_person`, so an old record sharing a
+    number never lets a stranger withdraw or discard a draft. `is_maker`, which refuses, stays wide."""
+    return bool(user) and user in {doc.get('owner'), made_by(doc)}
 
 
 def is_maker(doc, user):
@@ -331,6 +345,9 @@ NO_ONE_ELSE = Invalid('Nobody else can decide this request yet: have an approver
                       'no_one_else_decides')
 HISTORY_OFF = Invalid('Who decides this cannot be checked now: the change history of employees, users or departments '
                       'is switched off. Ask the admin to switch it on again.', 'history_off')
+NO_EMPLOYEE = Invalid('Your user has no employee record. Ask HR.', 'no_employee')
+SELF_LINKED = Invalid('Your employee record was linked to your user by you. Ask another HR person or the admin to link '
+                      'it again.', 'employee_self_linked')
 YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
                             'HR person to ask, or have another approver set first.', 'you_are_their_approver')
 
@@ -348,8 +365,7 @@ def self_appointed(doctype, employee, user):
     `enabled`, the department rows that supply the approvers; Department's history is on since #391)."""
     if doctype not in APPROVER or not user:
         return False
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    return any(same_person(user, who) for who in work_from_home.who_shaped(employee, *APPROVER[doctype]))
+    return any(same_person(user, who) for who in _traced(doctype, employee)[1])
 
 
 def approvers(doctype, employee):
@@ -358,9 +374,35 @@ def approvers(doctype, employee):
     when none is on record."""
     if doctype not in APPROVER:
         return []
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    return [one for one in work_from_home.approvers_on_record(employee, *APPROVER[doctype])
-            if not self_appointed(doctype, employee, one)]
+    return [one for one in _traced(doctype, employee)[0] if not self_appointed(doctype, employee, one)]
+
+
+TRACED = 'hr_requests_traced'
+
+
+def _traced(doctype, employee):
+    """(approvers on record, who shaped them) for [employee]'s [doctype], read once per request (owner's agent's
+    recheck of 8def14db, 5: `why_not_yours` asks for every candidate, and each reads the version logs). Kept in
+    `frappe.local`, which Frappe makes anew for every request and job; each call below starts it afresh (`_fresh`)."""
+    cache = _cache()
+    key = (employee, *APPROVER[doctype])
+    if key not in cache:
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        cache[key] = (work_from_home.approvers_on_record(employee, *APPROVER[doctype]),
+                      work_from_home.who_shaped(employee, *APPROVER[doctype]))
+    return cache[key]
+
+
+def _cache():
+    cache = getattr(frappe.local, TRACED, None)
+    if cache is None:
+        cache = {}
+        setattr(frappe.local, TRACED, cache)
+    return cache
+
+
+def _fresh():
+    setattr(frappe.local, TRACED, {})
 
 
 def not_deciding(doc, user):
@@ -371,11 +413,14 @@ def not_deciding(doc, user):
     if not _history_on(doc.doctype):
         return HISTORY_OFF
     on_record = approvers(doc.doctype, doc.get('employee'))
+    linked = None if doc.doctype not in APPROVER else employee_refusal(user)
     if user in on_record:
-        return None
+        return linked
     from erpnext_drive_integrations.custom_hr.access import is_hr
     if not is_hr(user):
-        return ONLY_HR
+        return ONLY_HR  # before no_employee: nothing tells anyone else more
+    if linked:
+        return linked
     if self_appointed(doc.doctype, doc.get('employee'), user):
         return SELF_APPOINTED
     return NOT_THEIR_APPROVER if on_record else None
@@ -391,8 +436,35 @@ def someone_else(doctype, employee, maker):
     """At the make: somebody but [maker] (any account) could decide it, neither the person nor one who shaped who
     approves."""
     # ponytail: one version-log read per HR person when nobody is on record; fine for a company's HR team.
-    return any(not same_person(maker, one) and not hr_writes.own(employee, one)
+    return any(not same_person(maker, one) and not hr_writes.own(employee, one) and has_employee(one)
                and not self_appointed(doctype, employee, one) for one in candidates(doctype, employee))
+
+
+def has_employee(user):
+    """Owner, 17 December 2026 (#391): a person makes or decides these requests only with an Employee record linked
+    to their user (any status: an old record still joins, which can only refuse more); without one nobody can tell
+    whose own request it is. `employee_refusal` says why not."""
+    return employee_refusal(user) is None
+
+
+def employee_refusal(user):
+    """None, or why [user] has no Employee record that counts: `no_employee` (none linked), `employee_self_linked`
+    (every one was linked to the user by that very user: made with its `user_id`, or `user_id` last set by them,
+    Employee's history, `work_from_home.field_set_by`; Opus reviews of f16f53f5 and f378f0b5). Only the user
+    Administrator is exempt (owner's agent, 17 December 2026, 09:44: not the System Manager role). Read once per
+    request (`_traced`'s cache)."""
+    if not user:
+        return NO_EMPLOYEE
+    if user == 'Administrator':
+        return None
+    cache = _cache()
+    key = ('employee', user)
+    if key not in cache:
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        records = frappe.get_all(EMPLOYEE, filters={'user_id': user}, pluck='name')
+        cache[key] = (NO_EMPLOYEE if not records else None if any(
+            work_from_home.field_set_by(one, 'user_id', creator=True) != user for one in records) else SELF_LINKED)
+    return cache[key]
 
 
 def may_decide(doc, user):
@@ -496,6 +568,7 @@ def make(employee, doctype, payload, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee, protective=True)
     presence.guard('approve')
+    _fresh()
     user = require_hr()
     employee, company = other_employee(employee, user)
     values = checked(fields_of, doctype, parsed(payload), frappe.utils.nowdate())
@@ -503,6 +576,8 @@ def make(employee, doctype, payload, reason):
     first, last = span(doctype, values)
     not_paid(employee, first, last, doctype)
     history_kept(doctype)
+    if doctype in APPROVER and employee_refusal(user):
+        stop(employee_refusal(user), frappe.PermissionError)
     on_record = approvers(doctype, employee)
     if on_record and all(same_person(user, one) for one in on_record):
         stop(YOUR_OWN_APPROVAL, frappe.PermissionError)  # the maker never decides: nobody else could
@@ -537,6 +612,7 @@ def decide(doctype, name, decision, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
+    _fresh()
     from erpnext_drive_integrations.custom_hr.access import require_user
     user = require_user()  # HR, or the person's approver on record: `may_decide`
     doc = found(doctype, name)
@@ -571,6 +647,7 @@ def cancel(doctype, name, modified, reason):
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(doctype, name)
     presence.guard('approve')
+    _fresh()
     from erpnext_drive_integrations.custom_hr.access import require_user
     user = require_user()  # Opus review of 28da603c, 4: the approver on record needs no HR role (`decider_only`)
     doc = found(doctype, name)
@@ -581,7 +658,7 @@ def cancel(doctype, name, modified, reason):
         return answer(doc, already=True)
     unchanged(modified, doc.get('modified'))
     if what == 'withdraw':  # a draft never counted for pay: withdrawing it changes no paid day
-        if not is_maker(doc, user):
+        if not asked_it(doc, user):
             stop(NOT_YOURS, frappe.PermissionError)  # owner's agent's review of c15f519b, 3: no HR Manager by role
         closed(doc, 'withdrawn', user, why)
         return answer(doc, already=False, outcome='withdrawn')
@@ -613,6 +690,7 @@ def outcome(doctype, name):
     own people's only: Frappe's read permission, `found`): `waiting`, `approved`, or for a closed one `rejected`,
     `withdrawn`, `cancelled` with its `reason`, from the server's own newest closing Activity Log line (`hr-phone:
     request <outcome> <name>`), never from a Comment anyone can add or edit; else `closed`."""
+    _fresh()
     user = hr_or_approver()
     doc = found(doctype, name)
     status = doc.get('docstatus')
@@ -654,7 +732,7 @@ def why_not_yours(doc, user):
     so the phone never asks for a fingerprint the server then refuses; `no_one_else_decides` instead when nobody at all
     could decide it (no approver on record or HR person who did not make or shape it)."""
     why = _refusal_code(doc, user)
-    if why in ('own_record', 'owner_record', HISTORY_OFF.code):
+    if why in ('own_record', 'owner_record', HISTORY_OFF.code, NO_EMPLOYEE.code, SELF_LINKED.code):
         return why  # Opus recheck of 128c6612: the person's own or an owner's record says so first
     if why and not any(_refusal_code(doc, one) is None for one in candidates(doc.doctype, doc.get('employee'))
                        if not same_person(user, one)):
@@ -784,7 +862,7 @@ def decider_only_discards(doc, method=None):
     longer withdraws by role). Setup work and the Administrator excepted."""
     if _setup_work() or doc.doctype not in APPROVER or not doc.get('name'):
         return
-    if is_maker(doc, frappe.session.user):
+    if asked_it(doc, frappe.session.user):
         return
     from erpnext_drive_integrations.custom_hr import work_from_home
     if work_from_home.same_human(frappe.session.user, doc.get('employee')):
@@ -813,7 +891,7 @@ def logged_discard(doc, method=None):
     if _setup_work() or doc.doctype not in APPROVER or getattr(frappe.flags, 'hr_requests_closing', None) == doc.name:
         return
     user = frappe.session.user
-    outcome = 'withdrawn' if is_maker(doc, user) else 'rejected'
+    outcome = 'withdrawn' if asked_it(doc, user) else 'rejected'
     why = 'Discarded on the computer; no reason given there.'
     doc.add_comment('Comment', text=f'{outcome.capitalize()} on the computer by {user}. ' + why)
     log(user, doc.doctype, doc.name, f'request {outcome}', why)

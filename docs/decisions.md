@@ -52,12 +52,31 @@ discussion that led to a decision is not repeated here.
   (backfilled at migrate from the Activity Log line); Employee and User keep their version history too, and nobody
   decides while one of the three histories is off (`history_off`); the person's own hand is skipped and nothing else
   (their department's other approvers still count for an HR person's own request); a department set at the Employee's
-  creation counts its maker; two user accounts with the same mail or mobile are one person. **Opus review of 28da603c:** any hand of
+  creation counts its maker; two user accounts with the same mail or mobile were one person (dropped on the recheck of 8def14db, below). **Opus review of 28da603c:** any hand of
   the person on the department path (a row added, changed or removed, a department disabled or moved, a listed or
   field approver disabled) drops the department's approvers for their own request (HR decides); the person never
   discards their own request unless they made it (`own_record`); an approver on record without an HR role may cancel
   in the app (Frappe's Cancel permission still decides); `history_off` is checked at the moment and for these two kinds
-  only (a Leave Application is not refused: noted as a known limit). "On record" follows HRMS's `get_approvers` (v16.60.1: departments
+  only (a Leave Application is not refused: noted as a known limit). **Owner's agent's recheck of 8def14db:** whether
+  the department rows count follows where the approvers came from, never a comparison of values (a self-added row
+  approver who is also in the person's own field never decides); two user accounts are joined only through HR's
+  Employee records, never by their own mail or mobile; who approves is read once per call. **Merge order:** #391
+  merges with or after the approver-role pull request. **Changes leave (P174, #383), on the owner's rule:** a leave
+  approver the person set themselves is skipped and their department's rows count (before: HR); an HR person's own
+  leave goes to their department's leave approver rows (before: HR); HR decides only when nobody is on record or the
+  person had a hand in the rows. **Settled by the owner, 17 December 2026 (via his agent, #391):** an HR user with
+  no Employee record linked to their user neither asks for nor decides a Compensatory Leave Request or an Attendance
+  Request, on the phone or the Desk (`no_employee`, "Your user has no employee record. Ask HR."; only the user Administrator exempt, not the System
+  Manager role, agreed 17 December 2026, 09:44; a record linked by its own user does not count, `employee_self_linked`; the account that linked a user's record is
+  the same person as that user for every refusal, Opus recheck of f378f0b5);
+  Left or inactive Employee records keep joining for every "same person, so refuse" check (joining only refuses);
+  a withdraw is granted only to the very account that asked (`asked_it`), never through a joined record.
+  **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
+  used by #383's own-record and owner's-record checks and P174's work from home) is matched only through what HR
+  keeps or the sign-in proves: the Employee's linked user; the user's login (its verified mail) written as a mail on
+  the Employee record; or another Employee record linked to the user with the same mail or mobile. Never the User's
+  own editable `email` or `mobile_no`: a user who copies someone's mobile into their own account is not that person
+  (no `own_record` refusal, no block). An HR person with no Employee record is matched only by their login. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
   above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
   when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
   refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, who
@@ -175,7 +194,8 @@ discussion that led to a decision is not repeated here.
   permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
   longer verified at once (the number check compares the number on record), so the person verifies the new number.
   One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
-  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  refused `mobile_taken`, so `same_human`'s mobile match stays (between Employee records; since #391, 17 December
+  2026, never against the User's own `mobile_no`). HR marks Present, Absent, Half Day, and Work From Home
   only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
   phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
   hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
@@ -199,7 +219,8 @@ discussion that led to a decision is not repeated here.
   draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
   its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
   review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
-  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  (`same_human`; until #391, 17 December 2026, also a sign-in sharing the maker's mail or mobile on the User itself,
+  dropped: a copied mobile would make two people one) nor the employee; every allocation made on the phone
   while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
   second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
   Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every
@@ -309,7 +330,8 @@ discussion that led to a decision is not repeated here.
   `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
   (`field_managed`).
 - **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
-  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  linked user, mail or mobile; since #391 only as written on Employee records or the login, never the User's own
+  fields); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
   until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
   resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
 - **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),

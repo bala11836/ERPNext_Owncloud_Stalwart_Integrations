@@ -1314,10 +1314,13 @@ The rules of HR's work for others hold on every call:
   Desk's Cancel too, `hr_requests.decider_only_cancels`, before cancel): only the one who decides it, never one who
   shaped it or the person; no HR Manager by role (owner's agent's review of c15f519b, 3). While the version history of
   Employee, User or Department is off (this app switches it on at migrate), nobody decides these two kinds
-  (`history_off`, 403). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
+  (`history_off`, 403). An HR user with no Employee record linked to their user neither makes nor decides these two
+  kinds (`no_employee`, 403, "Your user has no employee record. Ask HR."; also at a Desk insert,
+  `hr_requests.maker_has_employee`, before insert; only the user Administrator exempt, not the System Manager role; an
+  Employee whose `user_id` that very user set does not count). A withdraw is the very account that asked only (`asked_it`). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
   kinds): set by the make only, never changed (`hr_requests.mark_kept`, validate, `not_allowed`), backfilled at
-  migrate from the Activity Log line; `made_by` reads it first. Two user accounts with the same mail or the same
-  mobile (last ten digits) are one person (`same_person`). A
+  migrate from the Activity Log line; `made_by` reads it first. Two user accounts are one person only through HR's
+  Employee records (`same_person`; never by the users' own mail or mobile fields). A
   Desk discard writes the same Comment and Activity Log line as the phone (`hr_requests.logged_discard`), so
   `hr_request_outcome` reads it. No request of these two kinds is deleted, wherever made (`hr_requests.never_deleted`, on trash,
   `not_allowed`; Frappe HR v16.60.1 gives delete to HR Manager, HR User and Employee). An amended request
@@ -1412,7 +1415,7 @@ one who shaped it) (Frappe's Cancel: Frappe HR takes back the days or
 the attendance it gave); either way the reason is a Comment on the document. Answers `name`, `doctype`, `docstatus`
 (2), `outcome` (`withdrawn` or `cancelled`), `already` (true when it was closed already). Refusals: `kind_unknown`,
 `not_allowed` (withdrawing someone else's request), `own_record`, `owner_record`, `not_their_approver`,
-`self_appointed_approver`, `raised_by_you`, `history_off`, `changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
+`self_appointed_approver`, `raised_by_you`, `history_off`, `no_employee`, `changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
 
 ### `hr_request_outcome` (GET)
 
@@ -1510,7 +1513,7 @@ The submit of any allocation whose total is above the setting (by the call or on
 Policy Assignment's included; installs, migrations, patches, the scheduler and Administrator exempt) needs the second
 approver: an HR Manager
 (`not_allowed`) who is not its maker under any account (`raised_by_you`: the owner; an employee of either whom
-`same_human` matches with the other; a sign-in sharing the owner's mail or mobile) and not the employee (`own_record`,
+`same_human` matches with the other; never by the users' own mail or mobile fields, since #391) and not the employee (`own_record`,
 `owner_record`); "its maker" is everyone who had a hand in the draft (its owner, the stored owner and `modified_by`,
 every Version row's user, our "leave given" Activity Log line's user; one who only changed it is told "You changed
 this draft, so another HR manager approves it.", also `raised_by_you`), and a draft's `owner` is never changed, even

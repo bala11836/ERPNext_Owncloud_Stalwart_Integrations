@@ -1093,7 +1093,9 @@ def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
     draft the person's approver on record decides (HR when they have none). Refusals: kind_unknown, not_allowed,
     own_record, owner_record, not_found, you_are_their_approver, no_one_else_decides (nobody but the caller could ever
     decide it: no approver on record and no other HR person who did not shape who approves), history_off (the change
-    history of employees, users or departments is off, so who approves cannot be checked), leave_type_needed, shift_type_needed, dates_needed,
+    history of employees, users or departments is off, so who approves cannot be checked), no_employee (the caller's
+    user has no employee record: a day off or attendance request), employee_self_linked (the caller linked their own
+    employee record to their user), leave_type_needed, shift_type_needed, dates_needed,
     dates_invalid, day_invalid, field_managed, wfh_not_approved, duplicate, payroll_done, reason_needed,
     reason_too_long, refused (Frappe HR's own sentence), the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
@@ -1109,7 +1111,8 @@ def hr_request_outcome(doctype, name):
     HR role, their own people's requests only; P291): `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
     `closed`) with the closing `reason`, `docstatus`, `modified`; a waiting one also `you_decide` and `why_not` (the
     refusal code a decide by the caller would get, or none; no_one_else_decides when nobody at all could decide it;
-    history_off when who approves cannot be checked).
+    history_off when who approves cannot be checked; no_employee when the caller's user has no employee record; employee_self_linked when they linked it
+    themselves).
     Refusals: kind_unknown, not_allowed."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return hr_requests.outcome(doctype, name)
@@ -1122,7 +1125,7 @@ def hr_request_decide(doctype, name, decision, modified=None, reason=None, reque
     Discard) approves (submits) or rejects (the draft kept, discarded, the reason a Comment) a waiting request. A caller
     neither HR nor the approver gets not_allowed whether or not an approver exists. Refusals: kind_unknown, not_allowed,
     not_their_approver, self_appointed_approver (the caller changed who approves the person: the approver field or the
-    department, or the department rows that supply the approvers), history_off, raised_by_you, own_record, owner_record,
+    department, or the department rows that supply the approvers), history_off, no_employee, employee_self_linked, raised_by_you, own_record, owner_record,
     not_pending, decision_unknown, changed, duplicate,
     payroll_done, reason_needed, reason_too_long, refused, the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
@@ -1138,7 +1141,7 @@ def hr_request_cancel(doctype, name, modified=None, reason=None, request_id=None
     decides it cancels a submitted one (the approver on record, HR when none; never one who shaped it; the same on the
     Desk's Cancel; Frappe's Cancel permission decides too); answers `already` true when it was closed already.
     Refusals: kind_unknown, not_allowed, own_record, owner_record, not_their_approver, self_appointed_approver,
-    raised_by_you, history_off,
+    raised_by_you, history_off, no_employee, employee_self_linked,
     changed, payroll_done, reason_needed, reason_too_long, refused, the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return request_log.once('hr_request_cancel', request_id,

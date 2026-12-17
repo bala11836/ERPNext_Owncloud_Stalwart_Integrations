@@ -618,19 +618,121 @@ def seal_kind():
     return 'tpm-boot' if any({4, 9} <= set(pcrs) for _, pcrs in tokens.values()) else 'tpm'
 
 
-def hostname(prefix):
-    """prefix-<last six hex digits of the first wired card's address>, so each PC has its own stable name."""
+NAME_SUFFIX = 'node-name-suffix'   # P287: on TC_DATA, the random end kept for a PC that has no ID at all
+NAME_SOURCE = 'node-name-source'   # P287: in RUN, where this start's name came from (a label), for the support report
+
+
+def wired_suffix():
+    """The last six hex digits of the first wired card's address. The cards and their order are those of the name
+    since P194 (every interface but lo, tailscale* and wl*, sorted), so no PC that has one is renamed."""
     try:
-        for name in sorted(os.listdir('/sys/class/net')):
-            if name == 'lo' or name.startswith(('tailscale', 'wl')):
-                continue
-            with open(f'/sys/class/net/{name}/address', encoding='utf-8') as handle:
-                mac = handle.read().strip().replace(':', '')
-            if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
-                return f'{prefix}-{mac[-6:]}' + weak_suffix()
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == 'lo' or name.startswith(('tailscale', 'wl')):
+            continue
+        mac = normalise(sysfile(f'/sys/class/net/{name}/address')).replace(':', '')
+        if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
+            return mac[-6:]
+    return ''
+
+
+def wifi_suffix():
+    """P287: a PC without a wired card (most laptops): the last six hex digits of its built-in Wi-Fi card's permanent
+    address. A USB Wi-Fi adapter is left out (it moves from PC to PC), and so is an address the system made up (the
+    "locally administered" bit: a random address used while scanning)."""
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if not name.startswith('wl'):
+            continue
+        device = os.path.realpath(f'{SYSROOT}/sys/class/net/{name}/device')
+        if '/usb' in device or not os.path.exists(f'{SYSROOT}/sys/class/net/{name}/device'):
+            continue
+        mac = ''
+        if not SYSROOT:
+            done = run(['ethtool', '-P', name])
+            m = re.search(r'([0-9a-f]{2}(:[0-9a-f]{2}){5})', done.stdout.decode(errors='replace').lower())
+            mac = m.group(1) if m else ''
+        if not mac or weak(mac):
+            mac = sysfile(f'/sys/class/net/{name}/address')
+        mac = normalise(mac).replace(':', '')
+        if re.fullmatch(r'[0-9a-f]{12}', mac) and not weak(mac) and not int(mac[:2], 16) & 2:
+            return mac[-6:]
+    return ''
+
+
+def ids_suffix():
+    """P287: no network card to name the PC by: six hex digits of a hash of the first of its own IDs that tells it apart
+    (the firmware's product UUID, the board's serial, the internal disk's serial; on a stick PC with none of those,
+    the stick's USB serial). Only the hash's end is shown, never the ID."""
+    values = (('product_uuid', lambda: sysfile('/sys/class/dmi/id/product_uuid')),
+              ('board_serial', lambda: sysfile('/sys/class/dmi/id/board_serial')),
+              ('disk_serial', disk_serial), (STICK_ID, stick_serial))
+    for label, read in values:
+        value = read()
+        if not weak(value):
+            digest = hashlib.sha256(f'thinclient-name-v1\n{label}={normalise(value)}\n'.encode()).hexdigest()
+            return digest[-6:], label
+    return '', ''
+
+
+def kept_suffix():
+    """P287: a PC with no ID at all: a random end, kept on the data partition so the name stays at the next start."""
+    path = os.path.join(DATA, NAME_SUFFIX)
+    try:
+        with open(path, encoding='utf-8') as handle:
+            got = handle.read().strip()
+        if re.fullmatch(r'[0-9a-f]{6}', got):
+            return got, 'kept'
     except OSError:
         pass
-    return prefix + weak_suffix()
+    made = os.urandom(3).hex()
+    if data_mounted():
+        try:
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(made + '\n')
+            return made, 'kept'
+        except OSError:
+            pass
+    return made, 'memory'
+
+
+def node_suffix():
+    """(six hex digits, where they came from). Never empty (P287, 17 December 2026: a laptop without a wired card
+    joined as the bare prefix, so two such PCs would share one name and one support report)."""
+    for source, read in (('wired card', wired_suffix), ('Wi-Fi card', wifi_suffix)):
+        try:
+            got = read()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            got = ''
+        if got:
+            return got, source
+    try:
+        got, label = ids_suffix()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        got, label = '', ''
+    if got:
+        return got, 'hardware ID ' + label
+    got, where = kept_suffix()
+    return got, ('random, kept on the data partition' if where == 'kept' else 'random, for this start only')
+
+
+def hostname(prefix):
+    """prefix-<six hex digits> (node_suffix), so each PC has its own stable name; the source goes to the log and to
+    the support report, by label only."""
+    suffix, source = node_suffix()
+    try:
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        with open(os.path.join(RUN, NAME_SOURCE), 'w', encoding='utf-8') as handle:
+            handle.write(source + '\n')
+    except OSError:
+        pass
+    log(f'node name from: {source}')
+    return f'{prefix}-{suffix}' + weak_suffix()
 
 
 def weak_suffix():
@@ -950,7 +1052,8 @@ def cmd_up():
     if status == 'locked':
         log('not joined: the stick vault could not be made or opened (see the SOP)')
         return 0
-    base = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', f"--hostname={hostname(c.get('hostname_prefix') or 'thinclient')}",
+    name = hostname(c.get('hostname_prefix') or 'thinclient')
+    base = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', f'--hostname={name}',
             '--accept-dns=false', '--accept-routes=false', '--timeout=90s']
     state = wait_backend()
     if state == 'NeedsLogin':

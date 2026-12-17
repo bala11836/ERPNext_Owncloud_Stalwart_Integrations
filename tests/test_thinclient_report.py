@@ -138,6 +138,52 @@ class Report(unittest.TestCase):
         self.assertEqual(sent, ['/thinclient/reports/thinclient-c00481/report.txt'])
         self.assertEqual(self.slept, [self.mod.RETRY_SECONDS] * 2)
 
+    def test_settings_that_name_the_gate_a_little_later_still_send_in_the_same_run(self):
+        # P287 (17 December 2026): a Universal Client's first run came before its enrolment and gave up at once
+        self.tailnet.write_text(json.dumps({}), encoding='utf-8')
+        self.source.write_text(json.dumps({}), encoding='utf-8')
+        sent = []
+        tailnet, source = self.tailnet, self.source
+
+        class Fake:
+            def __init__(self, host, gate):
+                sent.append((host, gate))
+
+            def request(self, method, path, body, headers):
+                sent.append(path)
+
+            def getresponse(self):
+                return mock.Mock(status=201, read=lambda: b'')
+
+            def close(self):
+                pass
+
+        def later(seconds):
+            self.slept.append(seconds)
+            self.clock[0] += seconds
+            if len(self.slept) == 3:   # the enrolment finished and the first settings arrived
+                tailnet.write_text(json.dumps({'signin_address': '100.100.0.6'}), encoding='utf-8')
+                source.write_text(json.dumps({'url': 'https://vpn.example.com/thinclient/settings/settings.json'}),
+                                  encoding='utf-8')
+        self.mod.time.sleep = later
+        with mock.patch.object(self.mod, 'GateConnection', Fake), \
+                mock.patch.object(self.mod, 'node_name', return_value='thinclient-aabbcc'):
+            self.assertEqual(self.mod.send(), 0)
+        self.assertEqual(sent, [('vpn.example.com', '100.100.0.6'), '/thinclient/reports/thinclient-aabbcc/report.txt'])
+        self.assertEqual(len(self.slept), 3)
+
+    def test_a_join_starts_a_report_and_the_report_says_where_the_name_came_from(self):
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-tailnet.service').read_text(encoding='utf-8')
+        self.assertIn('ExecStartPost=-/usr/bin/systemctl --no-block start thinclient-support-report.service', unit)
+        self.assertLess(unit.index('thinclient-enrol complete'), unit.index('thinclient-support-report.service'))
+        with tempfile.TemporaryDirectory() as run:
+            self.mod.RUN = run
+            self.assertIn('name from: not noted', self.mod.report('x').decode('utf-8'))
+            Path(run, 'node-name-source').write_text('Wi-Fi card\n', encoding='utf-8')
+            self.assertIn('name from: Wi-Fi card', self.mod.report('x').decode('utf-8'))
+            Path(run, 'node-name-source').write_text('aa:bb:cc:dd:ee:ff\n', encoding='utf-8')
+            self.assertNotIn('aa:bb', self.mod.report('x').decode('utf-8'))
+
     def test_a_failed_send_is_tried_again_then_reported_as_a_failure(self):
         tries = []
 

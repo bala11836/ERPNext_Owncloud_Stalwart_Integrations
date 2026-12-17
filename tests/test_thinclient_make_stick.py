@@ -504,7 +504,7 @@ class TheAgreedScreens(unittest.TestCase):
         self.info = {'version': 'v9', 'install_mb': 512, 'boot': {}, 'verified': True}
         self.notes, self.out, self.written, self.ran = [], [], [], []
 
-    def screens(self, answers, devices, write=None, check=None):
+    def screens(self, answers, devices, write=None, check=None, stick_start=True):
         answers = list(answers)
         devices = list(devices)
 
@@ -529,7 +529,7 @@ class TheAgreedScreens(unittest.TestCase):
                 mock.patch.object(self.mod, 'write_stick', write_stick), \
                 mock.patch.object(self.mod, 'run', lambda command, check=True: self.ran.append(command)), \
                 mock.patch.object(self.mod, 'note', lambda src, text: self.notes.append(text)):
-            return self.mod.make(self.src, {'/dev/sda'}, started, {'/dev/sda'}, True)
+            return self.mod.make(self.src, {'/dev/sda'}, started, {'/dev/sda', '/dev/sdb'}, stick_start)
 
     def shown(self):
         plain = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', '\n'.join(t for k, t in self.out if k == 'say'))
@@ -582,6 +582,43 @@ class TheAgreedScreens(unittest.TestCase):
         self.assertEqual(self.screens(['', 'q', 'q'], [[back, self.own]]), 1)
         self.assertIn(self.AGREED['none'], self.shown())
         self.assertNotIn('Found:', self.shown())
+
+    def test_a_stick_plugged_in_before_the_screen_is_offered_when_the_start_is_known(self):
+        """P293 (owner, 17 December 2026, the old PC): a stick plugged in before "Make a new stick" asked for it was
+        not found, and "Enter: look again" only repeated. With the start device known (P274: result=own), such a
+        stick is offered like one plugged in later; the stick the PC started from still never is."""
+        early = dict(disk('/dev/sdb', children=['TC_EFI', 'TC_A', 'TC_B']), vendor='SanDisk', model='Cruzer',
+                     serial='OLD1')
+        everything = [self.started_stick, self.own, early]
+        started = self.mod.started_from([self.started_stick], {'/dev/sda'})
+        # unknown start (a menu before P274): still left out, as before
+        self.assertIn('in at the start', self.mod.refusal(early, {'/dev/sda'}, {'/dev/sda', '/dev/sdb'}, 8 * GB,
+                                                          started, True))
+        # known start: offered, written after YES
+        self.assertEqual(self.mod.refusal(early, {'/dev/sda'}, {'/dev/sda', '/dev/sdb'}, 8 * GB, started, False), '')
+        self.assertNotEqual(self.mod.refusal(self.started_stick, {'/dev/sda'}, {'/dev/sda', '/dev/sdb'}, 8 * GB,
+                                             started, False), '', 'never the stick this runs from')
+        answers = ['', 'YES', '']
+        devices = [everything, everything, [self.started_stick, self.own]]
+        out = self.screens(answers, devices, stick_start=False)
+        self.assertEqual(out, 0)
+        self.assertEqual(self.written, ['/dev/sdb'])
+        self.assertIn('Found: SanDisk Cruzer, 16 GB.', self.shown())
+        self.assertNotIn(self.AGREED['none'], self.shown())
+
+    def test_the_start_is_known_only_from_p274_s_note_for_this_stick(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, 'thinclient-own-device')
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write('result=own\ndisk=sda\nslot=/dev/sda2\nesp=0000\nloader=grub\n')
+        note = self.mod.own_device(path)
+        self.assertEqual(note['result'], 'own')
+        self.assertTrue(self.mod.start_known(self.src, note))
+        self.assertFalse(self.mod.start_known(dict(self.src, disk='/dev/sdc'), note), 'another disk than the slot\'s')
+        self.assertFalse(self.mod.start_known(dict(self.src, kind='desktop'), note))
+        self.assertFalse(self.mod.start_known(self.src, {'result': 'by-name', 'reason': 'the loader named no partition'}))
+        self.assertFalse(self.mod.start_known(self.src, self.mod.own_device(os.path.join(folder, 'missing'))))
 
     def test_too_small(self):
         small = dict(self.new, size=4 * GB + 10)

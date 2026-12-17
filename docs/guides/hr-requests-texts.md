@@ -138,7 +138,9 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | The maker decides (a) | You made this request, so another person decides it. | `raised_by_you` |
 | One who only changed it decides (a) | You changed this request, so another person decides it. | `raised_by_you` |
 | Another HR person decides when an approver is on record (a) | This person's approver on record decides this request. | `not_their_approver` |
-| HR who wrote themselves in as the approver decides (a) | You set yourself as this person's approver, so another person decides this request. | `not_their_approver` |
+| One who changed who approves for the person decides (the approver field or the department, or may write Departments while their rows count) (a) | You changed who approves for this person, so another person decides this request. | `self_appointed_approver` |
+| A request made on the phone is deleted (any path) (a) | A request made on the phone is kept. Withdraw it instead. | `not_allowed` |
+| A Comment on a request discarded on the computer (a) | Withdrawn by HR. Reason: Discarded on the computer; no reason given there. (or "Rejected by HR. ..." when the one who decides discards it) | none |
 | Someone neither HR nor the approver decides (a) | Only HR does this. | `not_allowed` |
 | The maker is the person's only approver on record (a) | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask, or have another approver set first. | `you_are_their_approver` |
 | Withdrawn by someone who did not ask and is no HR Manager | Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it instead. | `not_allowed` |
@@ -160,6 +162,7 @@ Where the server's column differs, the phone shows its own.
 | raised_by_you (a) | the maker or one who changed it decides | You asked for this, so another person decides it. |
 | (no code, a waiting request's page) (a) | `you_decide` false with `not_allowed` or a code the phone has no words for | Someone else decides this request. |
 | not_their_approver (a) | not the person's approver on record | This person's approver on record decides this request. |
+| self_appointed_approver (a) | the caller changed who approves for the person | You changed who approves for this person, so another person decides this request. |
 | you_are_their_approver (a) | the maker is the only approver on record | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask. |
 | not_found | the employee was readable but is no longer active (a request that is missing or unreadable gets `not_allowed`, never this) | This is not found any more. Read the person again. |
 | not_pending | decided meanwhile | This request was decided meanwhile. Read the list again. |

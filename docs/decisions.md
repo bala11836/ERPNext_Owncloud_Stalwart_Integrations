@@ -22,7 +22,12 @@ discussion that led to a decision is not repeated here.
   (a reject); section 6's rules are unchanged. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
   above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
   when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
-  refused. A caller neither HR nor the approver gets `not_allowed` whether or not an approver exists. **Open (owner):**
+  refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, or
+  who may write Departments while their rows count: `self_appointed_approver`; Opus recheck of ec0b6161). A request
+  made on the phone (or amended from one) is never deleted; a Desk discard leaves the phone's Comment and Activity Log
+  line. **This also changes who approves a Leave Application** (`work_from_home.approvers_on_record` is shared with
+  #383's leave and P174): departments above count and disabled users and departments are dropped, following HRMS's
+  `get_approvers`. A caller neither HR nor the approver gets `not_allowed` whether or not an approver exists. **Open (owner):**
   Frappe HR gives submit on these doctypes only to HR Manager and HR User, so an approver on record without an HR
   role cannot decide (phone or Desk) until the owner decides how they get it. Option (b), another HR person always,
   was the first build. (2) **The computer-side

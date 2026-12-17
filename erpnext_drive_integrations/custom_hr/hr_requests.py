@@ -177,16 +177,27 @@ def same_person(user, other):
 def made_by(doc):
     """Who made the request on the phone, from our own server-written Activity Log line (`hr-phone: request made
     <name>`): kept even when someone rewrites the document's `owner` (Opus recheck of Q6, 1)."""
-    if not doc.get('name'):
-        return None
+    # Opus recheck of ec0b6161, 3: an amended request counts as made where the one it amends was (`amended_from`).
+    name, seen = doc.get('name'), set()
+    while name and name not in seen and len(seen) < 50:
+        seen.add(name)
+        who = _made_line(doc.doctype, name)
+        if who:
+            return who
+        name = frappe.db.get_value(doc.doctype, name, 'amended_from') if name != doc.get('name') else doc.get('amended_from')
+    return None
+
+
+def _made_line(doctype, name):
+    """The maker our own `request made` Activity Log line names for [name], or None."""
     # The line is ours alone (`log` writes it as the server); a write the phone sent late carries "(phone says made
     # offline at ...)" after `request made` (`hr_writes.log`, Q8), so the subject is matched by its start and its end.
     head = f'{ACTIVITY}: {MADE}'
-    for row in frappe.get_all('Activity Log', filters={'reference_doctype': doc.doctype, 'reference_name': doc.name,
+    for row in frappe.get_all('Activity Log', filters={'reference_doctype': doctype, 'reference_name': name,
                                                        'subject': ['like', f'{head}%']},
                               fields=['subject', 'user'], order_by='creation asc'):
         subject = str(row.get('subject') or '')
-        if subject.startswith(head) and (subject.endswith(f' {doc.name}') or len(subject) >= 140):
+        if subject.startswith(head) and (subject.endswith(f' {name}') or len(subject) >= 140):
             return row.get('user')
     return None
 
@@ -246,8 +257,8 @@ NOT_YOURS = Invalid('Only the HR person who asked for this, or an HR manager, ca
 RAISED_BY_YOU = Invalid('You made this request, so another person decides it.', 'raised_by_you')
 CHANGED_BY_YOU = Invalid('You changed this request, so another person decides it.', 'raised_by_you')
 NOT_THEIR_APPROVER = Invalid('This person\'s approver on record decides this request.', 'not_their_approver')
-SELF_APPOINTED = Invalid('You set yourself as this person\'s approver, so another person decides this request.',
-                         'not_their_approver')
+SELF_APPOINTED = Invalid('You changed who approves for this person, so another person decides this request.',
+                         'self_appointed_approver')
 ONLY_HR = Invalid('Only HR does this.', 'not_allowed')
 YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
                             'HR person to ask, or have another approver set first.', 'you_are_their_approver')
@@ -261,15 +272,21 @@ APPROVER = {COMP_OFF: ('leave_approver', 'leave_approvers'),
 
 
 def self_appointed(doctype, employee, user):
-    """[user] is the Employee's approver of [doctype] in the field and set it there themselves, under any account
-    (Frappe's version log: `work_from_home.field_set_by`). Department Approver rows keep no versions and are not
-    traced."""
+    """[user] shaped who approves the person (Opus rechecks of ec0b6161, 1 and 6), under any account: they made the
+    newest change of the Employee's approver field, whatever its value (set, moved or cleared; when the Employee was
+    made with it set, its maker), or of the Employee's `department` (Frappe's version log:
+    `work_from_home.field_set_by`). Department Approver rows keep no versions, so while they count (the Employee's
+    field is empty) one who may write Departments is taken as having shaped them (fail closed)."""
     if doctype not in APPROVER or not user:
         return False
     from erpnext_drive_integrations.custom_hr import work_from_home
     field = APPROVER[doctype][0]
-    who = work_from_home.field_set_by(employee, field)
-    return bool(who) and same_person(user, who) and same_person(user, frappe.db.get_value(EMPLOYEE, employee, field))
+    for one, creator in ((field, True), ('department', False)):
+        who = work_from_home.field_set_by(employee, one, creator)
+        if who and same_person(user, who):
+            return True
+    return not frappe.db.get_value(EMPLOYEE, employee, field) and bool(
+        frappe.has_permission('Department', 'write', user=user))
 
 
 def approvers(doctype, employee):
@@ -467,7 +484,11 @@ def closed(doc, outcome, user, why, discard=True):
     """A request rejected or withdrawn (its draft kept: Frappe's Discard, docstatus 2, Write permission decides) or
     cancelled: the reason as a Comment on the document (whoever reads the document reads it) and the Activity Log line."""
     if discard:
-        saved(doc.discard)
+        frappe.flags.hr_requests_closing = doc.name  # the phone writes its own line: `logged_discard` skips it
+        try:
+            saved(doc.discard)
+        finally:
+            frappe.flags.hr_requests_closing = None
         doc.reload()
     doc.add_comment('Comment', text=OUTCOMES[outcome] + why)
     log(user, doc.doctype, doc.name, f'request {outcome}', why)
@@ -634,6 +655,33 @@ def decider_only_discards(doc, method=None):
     if refusal:
         stop(refusal, frappe.PermissionError)
     may_decide(doc, user)
+
+
+def logged_discard(doc, method=None):
+    """Compensatory Leave Request, Attendance Request made here, on discard on the Desk (Opus recheck of ec0b6161, 4):
+    the same Comment and Activity Log line as the phone's withdraw (by the one who asked for it or an HR Manager) or
+    reject (by the one who decides it), so `hr_request_outcome` reads it. The phone's own close writes its line itself."""
+    if (_setup_work() or doc.doctype not in APPROVER or getattr(frappe.flags, 'hr_requests_closing', None) == doc.name
+            or not made_by(doc)):
+        return
+    user = frappe.session.user
+    outcome = 'withdrawn' if is_maker(doc, user) or HR_MANAGER in frappe.get_roles(user) else 'rejected'
+    why = 'Discarded on the computer; no reason given there.'
+    doc.add_comment('Comment', text=OUTCOMES[outcome] + why)
+    log(user, doc.doctype, doc.name, f'request {outcome}', why)
+
+
+DELETE_REFUSED = Invalid('A request made on the phone is kept. Withdraw it instead.', 'not_allowed')
+
+
+def never_deleted(doc, method=None):
+    """Compensatory Leave Request, Attendance Request, on trash (Opus recheck of ec0b6161, 2): a request made here (or
+    amended from one) is never deleted, on any path; withdrawing it keeps it with its reason. Frappe HR v16.60.1 gives
+    delete on both doctypes to System Manager, HR Manager, HR User and Employee (their DocPerm JSON), so without this
+    anyone of those could remove it."""
+    if _setup_work() or doc.doctype not in APPROVER or not made_by(doc):
+        return
+    stop(DELETE_REFUSED, frappe.PermissionError)
 
 
 # What Frappe itself sets at a submit, and `flags` (the document's own marks, never a field).

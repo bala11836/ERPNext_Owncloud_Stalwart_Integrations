@@ -219,6 +219,13 @@ class LeaveApplication(WFH):
                          'a shift request approver the person set themselves is not on record')
         self.assertEqual(w.field_set_by('EMP-1', 'shift_request_approver'), 'emp@x')
         self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'that change says nothing of the leave approver')
+        # Opus recheck of ec0b6161, 6: a field set when the Employee was made has no change in the log; its maker set it.
+        versions.clear()
+        employees['EMP-1']['owner'] = 'hr2@x'
+        self.assertIsNone(w.field_set_by('EMP-1', 'shift_request_approver'), 'the log alone names nobody')
+        self.assertEqual(w.field_set_by('EMP-1', 'shift_request_approver', creator=True), 'hr2@x')
+        employees['EMP-1']['shift_request_approver'] = None
+        self.assertIsNone(w.field_set_by('EMP-1', 'shift_request_approver', creator=True), 'an empty field: nobody')
 
     def test_an_engineer_who_leads_a_team_is_a_supervisor(self):
         w = self.m.wfh

@@ -1116,7 +1116,9 @@ def hr_request_decide(doctype, name, decision, modified=None, reason=None, reque
     for an Attendance Request; HR when they have none, and for a Shift Assignment; the same on the Desk's Submit and
     Discard) approves (submits) or rejects (the draft kept, discarded, the reason a Comment) a waiting request. A caller
     neither HR nor the approver gets not_allowed whether or not an approver exists. Refusals: kind_unknown, not_allowed,
-    not_their_approver, raised_by_you, own_record, owner_record, not_pending, decision_unknown, changed, duplicate,
+    not_their_approver, self_appointed_approver (the caller changed who approves the person: the approver field or the
+    department, or may write Departments while their rows count), raised_by_you, own_record, owner_record,
+    not_pending, decision_unknown, changed, duplicate,
     payroll_done, reason_needed, reason_too_long, refused, the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return request_log.once('hr_request_decide', request_id,

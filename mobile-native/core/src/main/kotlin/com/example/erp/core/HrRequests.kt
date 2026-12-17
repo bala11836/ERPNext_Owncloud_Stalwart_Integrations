@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /*
  * HR's requests for other people on the key phone (Q6 on #383; MD, 13 December 2026: everything in the app). The
- * owner's API.md "HR's requests for other people" (contract a8e3fe375f95): HR asks, for another employee, for a day off
+ * owner's API.md "HR's requests for other people" (contract 98242ae0717c): HR asks, for another employee, for a day off
  * for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) or a shift (Shift
  * Assignment) with `hr_request_make`, as a draft; the person's approver on record (HR for a shift or when they have
  * none; #391 option (a), decided by the owner, 16 Dec 2026) approves or rejects it (`hr_request_decide`); HR
@@ -79,8 +79,8 @@ object HrRequests {
     /** HQ2: the signed writes (SignedDecision.METHODS). */
     val CHANGES = setOf(MAKE, DECIDE, CANCEL)
 
-    /** HQ1: the contracts with these calls: `a8e3fe375f95` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
-    val CONTRACTS = setOf("a8e3fe375f95")
+    /** HQ1: the contracts with these calls: `98242ae0717c` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
+    val CONTRACTS = setOf("98242ae0717c")
 
     /** HQ1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -92,6 +92,7 @@ object HrRequests {
 
     const val RAISED_BY_YOU = "You asked for this, so another person decides it."
     const val NOT_THEIR_APPROVER = "This person's approver on record decides this request."
+    const val SELF_APPOINTED = "You changed who approves for this person, so another person decides this request."
     const val ONLY_APPROVER = "You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask."
     /** Who decides, under the form (#391 option (a)): a shift is HR's; the other kinds the person's approver on record. */
     fun whoDecides(kind: HrKind): String = if (kind == HrKind.SHIFT) "Another HR person approves or rejects it. You cannot decide your own request."
@@ -272,6 +273,7 @@ object HrRequests {
         "owner_record" -> "This is the owner's record. HR does not change it."
         "raised_by_you" -> RAISED_BY_YOU
         "not_their_approver" -> NOT_THEIR_APPROVER
+        "self_appointed_approver" -> SELF_APPOINTED
         "you_are_their_approver" -> ONLY_APPROVER
         "not_found" -> "This is not found any more. Read the person again."
         "not_pending" -> "This request was decided meanwhile. Read the list again."

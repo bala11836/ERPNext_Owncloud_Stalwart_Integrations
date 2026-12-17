@@ -72,8 +72,9 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 
 Never the one who made it. When the person has no approver on record (or set it themselves), another HR person (HR
 Manager or HR User) decides. When one is on record, another HR person is refused (`not_their_approver`), an HR Manager
-too. Someone neither HR nor the approver gets "Only HR does this." whether or not an approver exists. An approver
-who wrote themselves into the person's record does not count and is refused. "On record" follows HRMS's own
+too. Someone neither HR nor the approver gets "Only HR does this." whether or not an approver exists. One who
+changed who approves for the person (the approver field, set, moved or cleared, or the department; or who may write
+Departments while the department's approvers count) does not count and is refused (`self_appointed_approver`). "On record" follows HRMS's own
 `get_approvers` (the departments above count too; disabled departments and users do not).
 
 The same rule holds on the computer for a request made on the phone: the Desk's Submit and Discard (hooks
@@ -112,6 +113,8 @@ Shifts keep the narrower rule (only a shift made on the phone):
 | Doctype, event | Hook | Does |
 |:--|:--|:--|
 | Compensatory Leave Request, Attendance Request, before submit | `maker_never_submits`, `submit_rules` | the maker never submits; the rules of making one hold at every submit (future day, work from home, field worker, payroll); a request made on the phone is submitted only by the one who decides it (section 4a) |
+| Compensatory Leave Request, Attendance Request, on discard | `logged_discard` | a Desk discard of a request made on the phone leaves the same Comment and Activity Log line as the phone (withdrawn or rejected) |
+| Compensatory Leave Request, Attendance Request, on trash | `never_deleted` | a request made on the phone (or amended from one) is never deleted |
 | Compensatory Leave Request, Attendance Request, before discard | `decider_only_discards` | a request made on the phone: discarded by the one who asked for it or an HR Manager (withdraw), else only by the one who decides it (section 4a) |
 | Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `owner_only_edits` | only the one who made a waiting request changes what it asks for |
 | Attendance Request, before validate | `shift_sent` | tells Frappe HR's own fill of the shift from a change |

@@ -212,10 +212,15 @@ def _enabled(users):
     return frappe.get_all('User', filters={'name': ['in', users], 'enabled': 1}, pluck='name') if users else []
 
 
-def field_set_by(employee, field):
-    """Who made the newest change of the Employee's [field] (Frappe's version log), or None (#391: an approver who set
-    themselves never decides)."""
-    return _last_change_by('Employee', employee, _changed(field), field)
+def field_set_by(employee, field, creator=False):
+    """Who made the newest change of the Employee's [field] (Frappe's version log), or None (#391: one who set the
+    approver never decides). [creator]: a field set when the Employee was made has no change in the log; its maker
+    (the Employee's `owner`) set it."""
+    who = _last_change_by('Employee', employee, _changed(field), field)
+    if who or not creator:
+        return who
+    row = frappe.db.get_value('Employee', employee, [field, 'owner'], as_dict=True) or {}
+    return row.get('owner') if row.get(field) else None
 
 
 # ---------- the leave application (doc events) ----------

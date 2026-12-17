@@ -1292,13 +1292,20 @@ The rules of HR's work for others hold on every call:
   own `get_approvers` (v16.60.1): the Employee's field when that user is enabled, else the Department Approver rows of
   the same name (`leave_approvers`, `shift_request_approver`) of their department and every department above it,
   disabled departments and users left out; never the person, and none when the person set it themselves
-  (`work_from_home.approvers_on_record`). An approver who wrote themselves into the Employee's field (its version
-  log) does not count and is refused `not_their_approver`. Only when nobody counts, HR decides. A **Shift
+  (`work_from_home.approvers_on_record`). One who changed who approves the person does not count and is refused
+  `self_appointed_approver` (403): who made the newest change of the Employee's approver field, whatever its value
+  (set, moved or cleared; when the Employee was made with it set, its maker), or of its `department`; and, while the
+  department's rows count (the field is empty), anyone who may write Departments (those rows keep no history: fail
+  closed). Only when nobody counts, HR decides. A **Shift
   Assignment** is always HR's. The approver on record needs no HR role here, but Frappe's own permissions still
   decide: Frappe HR gives only HR Manager and HR User submit on these two doctypes (the role Employee has none), so
   an approver without an HR role is refused by Frappe until the owner decides how they get it (pending). A maker
   who is the person's only approver on record may not make it (`you_are_their_approver`, 403). Discarding a request
-  made here: the one who asked for it or an HR Manager (a withdraw), else only the one who decides it (a reject);
+  made here: the one who asked for it or an HR Manager (a withdraw), else only the one who decides it (a reject); a
+  Desk discard writes the same Comment and Activity Log line as the phone (`hr_requests.logged_discard`), so
+  `hr_request_outcome` reads it. A request made here is never deleted (`hr_requests.never_deleted`, on trash,
+  `not_allowed`; Frappe HR v16.60.1 gives delete to HR Manager, HR User and Employee). An amended request
+  (`amended_from`) counts as made where the one it amends was;
 - **the maker never decides** (`raised_by_you`, 403): the person who made a request, under any account, neither approves
   nor rejects it. On every path (`hr_requests.maker_never_submits`, before submit: the Desk's form, the list's bulk
   Submit `submit_cancel_or_update_docs` and its background job, `frappe.client.submit`, a workflow, an import that

@@ -1015,8 +1015,8 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
   first start with the address and one approval code, the reset, the refusals).
 - SOP: [Approving a thin client](../sop/thin-client-approval.md) (on the page, over the phone, or with the typed code; P234).
 - SOP: [Removing Windows or Linux from a thin-client PC](../sop/thin-client-remove-other-system.md) (P266).
-- SOP: [Looking inside a thin client](../sop/thin-client-look-inside.md) (P287: the admin's read-only diagnostics on
-  demand, over the private network).
+- SOP: [Looking inside a thin client](../sop/thin-client-look-inside.md) (P287: the admins' SSH on the private network,
+  by key, and `tc-diag`).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
   P218 (the stick as the one download and installer), P226 (a new stick from a thin client), P233 (erase an old PC and
@@ -1824,26 +1824,26 @@ Tests: `tests/test_thinclient_own_device.py`.
 
 Written with AI assistance (Claude Code).
 
-## 13. The support report always arrives, each PC has its own name, and the admin looks inside on demand (P287)
+## 13. The support report always arrives, each PC has its own name, and the admins look inside over SSH (P287)
 
 Owner, 17 December 2026: a second Lenovo did not install from Windows ("restarted abruptly saying some problem with
 boot disk"). Started from a stick it was approved, but it joined as the bare name `thinclient` and sent no support
 report. "Ya, fix it. More imp. you should be able to probe and see inside without waiting forever. Add this in fix
-too." And: the owner will give no model numbers or hardware details ("you should be able to pull whatever you need on
-the private network. the best i can do is boot off usb.key and give you the code"), so the look inside collects
-everything itself.
+too." The PC's user gives no model numbers ("you should be able to pull whatever you need on the private network. the
+best i can do is boot off usb.key and give you the code"). Then, on speed: "dont limit yourself. those are company
+owned computers and we can do whatever is needed. internal policy is what should be the limit." The same day the HP
+laptop's `install.cmd` stopped at once on a note without "version".
 
 ### Workflow
 
-1. **Day one (operator):** put each admin's `ssh-ed25519` public key in the deployment profile's
-   `diagnostics.admin_keys`, sign and publish the thin-client settings (SOP [thin-client image](../sop/thin-client-image.md)).
-   The private network's policy carries the rule `group:admins, tag:admin -> tag:thinclient:8771` (rendered from
-   `integrations/headscale/policy.hujson`).
+1. **Day one (operator):** put each admin's SSH public key in the deployment profile's `admin.ssh_keys`, then sign and
+   publish the thin-client settings (SOP [thin-client image](../sop/thin-client-image.md)). The private network's
+   policy carries `tag:admin -> tag:thinclient:22` (rendered from `integrations/headscale/policy.hujson`); the admin's
+   machine is a `tag:admin` node (or its user is in `group:admins`).
 2. **A PC that will not install or behaves oddly:** the person at the PC starts it from the stick and reads out the
-   approval code (as for any new PC). Once it has joined, the admin runs, from a machine on the private network,
-   `python3 integrations/thinclient/admin/thinclient-diagnose.py <its 100.x address> --key <the admin's key>` and
-   reads the answer (SOP [Looking inside a thin client](../sop/thin-client-look-inside.md)). Nothing is asked of the
-   person at the PC and nothing on it changes.
+   approval code (as for any new PC). Once it has joined and has its settings, the admin runs, from the admin machine,
+   `ssh root@<its 100.x address> tc-diag > pc.txt` and reads it, or works in the shell as needed (SOP
+   [Looking inside a thin client](../sop/thin-client-look-inside.md)). Nothing is asked of the person at the PC.
 3. **Every PC** sends its support report within about a minute of each join, so also right after its enrolment, and
    then every `support.report_minutes` as before.
 
@@ -1861,16 +1861,17 @@ everything itself.
   enrolled. The run four minutes after the start came before that, gave up at once, and the next run was an hour later,
   so a newly enrolled PC sent nothing for an hour (or, switched off before that, nothing at all). The run now waits up to
   10 minutes for the settings as it waits for the join, and every join starts a run (`thinclient-tailnet.service`).
-- **The look inside (owner, 17 December 2026).** Read-only and on request: the PC's make, model, board and firmware
-  (no serials), a fresh support report, the disk controllers and their mode, the disks and partitions, the firmware's
-  boot entries, the last lines of our services' logs, and the Windows installer's own files and the EFI partition's
-  boot record, read from partitions mounted read-only. Never screen text, window titles or a person's files.
-- **Who may look (owner, 17 December 2026: only from the admin's machines).** Three locks, each enough on its own
-  to refuse: the private network's policy (only administrators and their devices reach the port), the thin client's
-  own firewall and listening address (the private-network interface only), and a signature by an admin key from the
-  signed thin-client settings over a single-use challenge, the node's name and what is asked. The thin client holds
-  public keys only. Every request is logged with its source address, its private-network name, user and tags, the
-  key's comment and the answer, and the support report carries those lines. Without an admin key nothing listens.
+- **SSH for the admins (owner, 17 December 2026: "internal policy is what should be the limit").** Full access for the
+  admins, fast, with the company's own limits: the private network only (it listens on the node's private-network
+  address, an nftables rule drops port 22 on every other interface, and the policy lets only `tag:admin` reach it), by
+  key only (no passwords, no keyboard-interactive, root by key only, only root), the keys only from the signed
+  settings (none: nothing listens), every session in the journal and the support report (who by key fingerprint, from
+  where, when). Each PC has its own host keys (kept in its vault); the image ships none. This replaces the read-only,
+  signed-request endpoint built first the same day ("dont have time buddy. need to do it earlier and faster").
+- **tc-diag:** everything a support person needs in one command, read-only: the PC (dmidecode, no serials), a fresh
+  report, the disk controllers and their mode (`lspci -nnk`, sysfs: AHCI, Intel RST RAID, VMD, NVMe), `lsblk`/`blkid`,
+  `efibootmgr -v`, our services' and the SSH sessions' logs, the Windows installer's notes and the EFI boot record from
+  partitions mounted read-only in a mount space of its own.
 - **The Windows installer keeps its own notes.** `install-log.txt` (what it showed) and `install-checks.txt` (the PC,
   its disk controllers with their PCI IDs, class and driver, the disks and their bus, Secure Boot, BitLocker, and how
   the setup ended) in `C:\ProgramData\ThinClient`. No new screen text.
@@ -1885,28 +1886,30 @@ everything itself.
 | Where | What it does |
 |:--|:--|
 | `rootfs/usr/local/sbin/thinclient-tailnet` (`node_suffix`, `wired_suffix`, `wifi_suffix`, `ids_suffix`, `kept_suffix`, `hostname`) | The node's name and where it came from (`/run/thinclient/node-name-source`) |
-| `rootfs/usr/local/sbin/thinclient-support-report` (`send`, `destination`, `name_source`) | Waits for the gate and the settings address; `name from:` line; carries `thinclient-diagnostics`' log |
-| `rootfs/etc/systemd/system/thinclient-tailnet.service` | After every join: a report, and the look inside restarted on the new address |
-| `rootfs/usr/local/sbin/thinclient-diagnostics`, `rootfs/etc/systemd/system/thinclient-diagnostics.service` | The look inside: `GET /challenge`, `POST /diagnose` on port 8771; refusals `403` (not from the private network, not signed by an admin key, signed for another purpose, the signature does not match, signed for another thin client, the challenge is unknown, used or too old, not a diagnostics request, unknown section, lines out of range), `429` (busy), `404`; sections `hardware`, `report`, `storage`, `disks`, `boot`, `journal`, `windows` |
-| `admin/thinclient-diagnose.py` | The admin's side: challenge, `ssh-keygen -Y sign -n thinclient-diagnostics`, request, answer |
-| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`diagnostics`, `ADMIN_KEY`, `DIAGNOSTICS_PORT`, `diagnostics_errors`), `thinclient.py`, `rootfs/usr/local/sbin/thinclient-settings` | The setting, its check, its file `/etc/thinclient/diagnostics.json`, a restart on change |
-| `integrations/headscale/policy.hujson` | `group:admins, tag:admin -> tag:thinclient:8771` |
+| `rootfs/usr/local/sbin/thinclient-support-report` (`send`, `destination`, `name_source`) | Waits for the gate and the settings address; `name from:`; carries `thinclient-ssh`'s lines |
+| `rootfs/etc/systemd/system/thinclient-tailnet.service` | After every join: a report, and SSH restarted on the new address |
+| `rootfs/usr/local/sbin/thinclient-ssh`, `rootfs/etc/systemd/system/thinclient-ssh.service`, `rootfs/etc/ssh/sshd_config.d/thinclient.conf` | sshd on the private-network address only, the nftables rule `inet thinclient_ssh`, the PC's own host keys; key only, root only, `LogLevel VERBOSE` |
+| `customize.sh` | `openssh-server`, `pciutils`, `dmidecode` in every image; `ssh.service`/`ssh.socket` masked; the build's host keys removed |
+| `rootfs/usr/local/sbin/tc-diag` | The bundle; sections `hardware`, `report`, `storage`, `disks`, `boot`, `journal`, `windows` |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`admin`, `ADMIN_KEY`, `ADMIN_KEYS_FILE`, `admin_errors`), `thinclient.py`, `rootfs/usr/local/sbin/thinclient-settings` | The setting, its check, `/etc/thinclient/admin_authorized_keys`, a restart on change |
+| `integrations/headscale/policy.hujson` | `tag:admin -> tag:thinclient:22` |
 | `windows/install-thinclient.ps1` (`Note`, `Note-Pc`, `Set-Field`, `Start-Transcript`) | The installer's own notes; safe fields |
 
 | Setting | Default | Range | Who changes it |
 |:--|:--|:--|:--|
-| `diagnostics.admin_keys` | `[]` (nothing listens) | 0 to 10 `ssh-ed25519` public key lines, each once; no options, never a private key | the operator, in the deployment profile, signed with the thin-client settings |
+| `admin.ssh_keys` | `[]` (nothing listens) | 0 to 10 SSH public key lines (ed25519, ecdsa, sk-, rsa), each once; no options, never a private key | the operator, in the deployment profile, signed with the thin-client settings |
 
-Tests: `tests/test_thinclient_diagnostics.py`, `tests/test_thinclient_tailnet.py` (`NodeName`),
+Tests: `tests/test_thinclient_admin_ssh.py`, `tests/test_thinclient_tailnet.py` (`NodeName`),
 `tests/test_thinclient_report.py`, `tests/test_thinclient_desktop.py` (`RecordFields`).
 
 ### Setup checklist
 
-1. Each admin has an `ssh-ed25519` key on the machine they look from (`ssh-keygen -t ed25519`); its `.pub` line goes in
-   `diagnostics.admin_keys`; the thin-client settings are signed and published.
-2. The control server's policy has the P287 line (render and apply as in the private-network SOP).
-3. On one thin client: `thinclient-diagnose.py <address> --sections hardware` answers; from a machine that is not an
-   admin's, or with another key, it is refused; the thin client's report shows both requests.
+1. Each admin has an SSH key on the machine they connect from (`ssh-keygen -t ed25519`); its `.pub` line goes in
+   `admin.ssh_keys`; the thin-client settings are signed and published.
+2. The control server's policy has the P287 line (render and apply as in the private-network SOP); the admin's machine
+   is `tag:admin` or its user is in `group:admins`.
+3. On one thin client: `ssh root@<address> tc-diag hardware` answers; with another key, or from a machine that is not
+   an admin's, it is refused; `journalctl -u thinclient-ssh` on the thin client shows both.
 4. A node registered before P287 under the bare prefix: rename it on the control server.
 
 Written with AI assistance (Claude Code).

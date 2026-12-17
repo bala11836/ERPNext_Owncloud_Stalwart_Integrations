@@ -10851,15 +10851,17 @@ check themselves in keep their existing workflows.
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
 
-## Thin clients: the report always arrives, each PC has its own name, the admin looks inside on demand (P287, 17 December 2026)
+## Thin clients: the report always arrives, each PC has its own name, the admins look inside over SSH (P287, 17 December 2026)
 
 - **Why:** a second Lenovo did not install from Windows ("restarted abruptly saying some problem with boot disk", the
   same symptom as an earlier PC with Intel RST). Started from a stick and approved, it joined as the bare name
   `thinclient` and sent no support report. Owner: "ya, fix it. more imp. you should be able to probe and see inside
-  without waiting forever. add this in fix too"; later: no model numbers will come from the PC's user ("you should be
-  able to pull whatever you need on the private network. the best i can do is boot off usb.key and give you the code").
-  The same day the owner's HP laptop (Intel RST) stopped `install.cmd` at once with `Exception setting "version": The
-  property 'version' cannot be found on this object`.
+  without waiting forever. add this in fix too"; no model numbers will come from the PC's user ("you should be able to
+  pull whatever you need on the private network. the best i can do is boot off usb.key and give you the code"); then
+  "dont have time buddy. need to do it earlier and faster ... dont limit yourself. those are company owned computers
+  and we can do whatever is needed. internal policy is what should be the limit". The same day the owner's HP laptop
+  (Intel RST) stopped `install.cmd` at once with `Exception setting "version": The property 'version' cannot be found
+  on this object`.
 - **Decision:**
   1. **Name:** the wired card's address as before (no PC that has one is renamed); else the built-in Wi-Fi card's
      permanent address; else six hex digits of a hash of the PC's first strong ID (product UUID, board serial, internal
@@ -10867,27 +10869,32 @@ check themselves in keep their existing workflows.
      label, goes to the log and the report.
   2. **Report:** a run waits for the sign-in gate and the settings address as it waits for the join (a Universal
      Client's first run came before its enrolment, gave up, and the next was an hour later); every join starts a run.
-  3. **Look inside:** `thinclient-diagnostics` answers on the private-network address only (port 8771, its own nftables
-     rule, 100.64/10 sources), only requests signed with an admin `ssh-ed25519` key from the signed settings
-     (`diagnostics.admin_keys`, 0 to 10, default none: nothing listens) over a single-use challenge, the node's name and
-     the sections asked; every request logged with its source. Read-only: hardware (no serials), a fresh report,
-     storage controllers and mode, `lsblk`, `efibootmgr -v`, our services' journal, the Windows installer's notes and
-     the EFI boot record from partitions mounted read-only in the service's own mount space. The admin's side is
-     `admin/thinclient-diagnose.py`. The policy template adds `group:admins, tag:admin -> tag:thinclient:8771`.
-  4. **Windows installer:** its own transcript (`install-log.txt`) and notes (`install-checks.txt`: the PC, its disk
+  3. **SSH for the admins:** OpenSSH's server in every image, started only by `thinclient-ssh` while the signed
+     settings name an admin key (`admin.ssh_keys`, 0 to 10, default none: nothing listens); on the private-network
+     address only, with an nftables rule dropping port 22 elsewhere; public keys only, root by key only, only root;
+     `LogLevel VERBOSE` (every session's key, source and time in the journal and the support report); each PC's own
+     host keys (kept in its vault), none in the image; Debian's own `ssh.service` and `ssh.socket` masked. The policy
+     template adds `tag:admin -> tag:thinclient:22`.
+  4. **tc-diag:** one read-only command for everything a support person needs: dmidecode (no serials), a fresh report,
+     storage controllers and their mode (`lspci -nnk`), `lsblk`/`blkid`, `efibootmgr -v`, our services' and the SSH
+     sessions' logs, the Windows installer's notes and the EFI boot record from partitions mounted read-only in a mount
+     space of its own.
+  5. **Windows installer:** its own transcript (`install-log.txt`) and notes (`install-checks.txt`: the PC, its disk
      controllers with PCI IDs, class and driver, the disks, Secure Boot, BitLocker, the outcome) in
      `C:\ProgramData\ThinClient`; no new screen text. Every field of a read note is set through `Set-Field`, so a note
      without `version` (an older installer's, or the P271 clean-up's) gives the existing "already on this PC" choices.
-- **Alternatives set aside:** an SSH server on the thin client (refused by the image's rules: `openssh-server` is a way
-  into the machine; the look inside runs a fixed, read-only set of commands only); a private-network rule alone, no
-  signature (one wrong policy line would open it); a GPG keyring for the admin (`gpgv` is in the image, but the admins
-  already have SSH keys and P279 plans SSH keys too; OpenSSL, already in the image, checks Ed25519); naming a PC by a
-  random end first (an existing PC with a wired card would be renamed); sending the report only from the timer, more
-  often (the first report after an enrolment would still depend on timing).
+- **Replaced the same day:** a read-only, signed-request endpoint (port 8771, an admin key's SSH signature over a
+  single-use challenge, fixed sections only). Built and unit-tested first; replaced on the owner's word before any
+  image carried it, for speed and full access ("dont limit yourself").
+- **Alternatives set aside:** passwords for SSH (a key leaves no secret on the thin client and is easy to revoke in the
+  signed settings); SSH on every interface (the office network would reach it); a host key built into the image (every
+  PC would share it); naming a PC by a random end first (an existing PC with a wired card would be renamed); sending
+  the report only from the timer, more often (the first report after an enrolment would still depend on timing).
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`node_suffix`),
-  `thinclient-support-report` (`send`, `name_source`), `thinclient-diagnostics`,
-  `rootfs/etc/systemd/system/thinclient-diagnostics.service`, `thinclient-tailnet.service`, `tcsettings.py`
-  (`diagnostics`), `thinclient.py`, `thinclient-settings`, `customize.sh`, `admin/thinclient-diagnose.py`,
-  `windows/install-thinclient.ps1`, `integrations/headscale/policy.hujson`; tests `tests/test_thinclient_diagnostics.py`,
-  `test_thinclient_tailnet.py`, `test_thinclient_report.py`, `test_thinclient_desktop.py`; guide
-  `docs/guides/thin-clients.md` section 13; SOP `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.
+  `thinclient-support-report` (`send`, `name_source`), `thinclient-ssh`, `tc-diag`,
+  `rootfs/etc/ssh/sshd_config.d/thinclient.conf`, `rootfs/etc/systemd/system/thinclient-ssh.service`,
+  `thinclient-tailnet.service`, `tcsettings.py` (`admin`), `thinclient.py` (`CORE_PACKAGES`), `thinclient-settings`,
+  `customize.sh`, `windows/install-thinclient.ps1`, `integrations/headscale/policy.hujson`; tests
+  `tests/test_thinclient_admin_ssh.py`, `test_thinclient_tailnet.py`, `test_thinclient_report.py`,
+  `test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` section 13; SOP
+  `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.

@@ -54,7 +54,9 @@ RESTART = {                # what each group of changed files needs
     # P279: whether the build VM is offered is decided again (a VM that is no longer allowed is shut down).
     'builds': [['systemctl', '--no-block', 'restart', 'thinclient-buildvm-check.service']],
     # P287: the admins' SSH keys: the SSH server starts with the first key and stops when the last goes.
-    'admin': [['systemctl', '--no-block', 'restart', 'thinclient-ssh.service']],
+    # P279: the build VM takes the same keys: whether it is offered (at least one key) is decided again.
+    'admin': [['systemctl', '--no-block', 'restart', 'thinclient-ssh.service'],
+              ['systemctl', '--no-block', 'restart', 'thinclient-buildvm-check.service']],
 }
 
 

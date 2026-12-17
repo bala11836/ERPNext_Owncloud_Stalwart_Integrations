@@ -100,6 +100,8 @@ in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is mis
 # Only the check runs at start; the socket is enabled for one start by the check when every condition holds, the VM
 # itself only by a connection.
 in_root systemctl enable thinclient-buildvm-check.service
+# The VM's own system: fetched once when the PC qualifies (the check starts it), and looked for again once a day.
+in_root systemctl enable thinclient-buildvm-fetch.timer
 
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"

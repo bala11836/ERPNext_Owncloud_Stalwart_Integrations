@@ -11,20 +11,29 @@ signed settings, thinclient-buildvm check decides (decide), in this order:
   2. the thin client started from this PC's own disk (an erase-installed disk, or the office desktop's TC_DATA next to
      Windows), never from a stick or another USB disk (P274's own-device lookup: tcown.own_disk);
   3. the PC has virtualization (/dev/kvm) and QEMU is in the image;
-  4. its disk, a partition of our own named TC_BUILD on that same disk, is there and at least builds.disk_gb big. It is
-     made in free space only; no other system's partition is ever touched. Without it, the report says how much free
-     space the disk has;
-  5. the VM's own system disk image is on TC_BUILD (image.json beside it, written when the signed image was checked);
-  6. at least one admin build key is in the settings (builds.admin_keys), and the capped share leaves the VM at least
-     MIN_GUEST_MB of memory.
+  4. its disk, a partition of our own named TC_BUILD on that same disk, is there and at least builds.disk_gb big. When
+     it is missing, thinclient-buildvm check makes it (plan_partition): exactly builds.disk_gb, in the disk's largest
+     free space only (a GPT disk; P266's "Remove Windows" frees Windows' space), with no other partition moved, resized
+     or written. Without enough free space the report says how much there is;
+  5. at least one admin SSH key is in the signed settings (admin.ssh_keys, P287: the same keys as the admins' SSH into
+     the thin client), and the capped share leaves the VM at least MIN_GUEST_MB of memory;
+  6. the VM's own system (kernel, initrd, system disk) is on TC_BUILD. When 1 to 5 hold and it is missing or older than
+     the published one, thinclient-buildvm fetch downloads it once from our update server: builder/latest.json signed by
+     the same key as the thin client's own updates (gpgv with the built-in keyring), every file checked by its SHA-256
+     (builder_list_ok, image_info).
 
-Otherwise the reason goes to the journal and the support report, never to the screen, and nothing listens. Tonight's
-image cannot make TC_BUILD or fetch the VM's image (that provisioning comes later, from our update server, signed), so
-it refuses cleanly at step 4 or 5 on every PC.
+Otherwise the reason goes to the journal and the support report, never to the screen, and nothing listens.
+
+The VM joins the private network as its own machine (tag:builder; never with the thin client's identity) with a
+single-use key the admin hands over by SSH (thinclient-buildvm join, the key on standard input; never in the signed
+settings, which every thin client fetches, and never on a command line or in the journal). The key waits on TC_BUILD
+(root only) until the VM's next start, goes to the VM once (fw_cfg) and is deleted from the thin client as soon as QEMU
+has read it. The VM keeps its node state on its own data disk, so it joins once.
 
 When every condition holds, only a socket listens: port PORT on the private-network interface (tailscale0) only, never
 on the office network or this machine's own addresses. The private network's rules let only the admin's build machines
-(tag:admin-builder) and the administrators reach it. A connection starts the VM (socket activation) and is passed to the
+(tag:admin-builder) and the administrators reach it; once joined, the VM itself is reachable on its SSH port from the
+admin's build machines only (tag:admin-builder -> tag:builder:22). A connection starts the VM (socket activation) and is passed to the
 VM's SSH; the VM takes only the admin's keys (no passwords, no root). Every start, stop and connection's source address
 goes to the journal (never what passes). After builds.idle_stop_minutes with no connection and no work (the VM's own
 processor use), the VM shuts down cleanly and all its memory and processor time go back to the thin client; while it
@@ -32,7 +41,8 @@ runs, an idle VM gives free memory back too (virtio-balloon free page reporting)
 
 While it runs, the person at the PC still comes first: the lowest processor weight (CPUWeight=idle, nice 19, idle I/O),
 at most builds.cpu_percent of the processor threads (CPUQuota) and builds.memory_percent of the memory (MemoryMax, no
-swap); the VM is the first thing the kernel ends when memory runs out. The VM is a separate machine: no folder shared
+swap); the VM is the first thing the kernel ends when memory runs out. The service sits in thinclient-host-build.slice
+(P281's host layer: desk-1, desk-2 and on, then the build VM last). The VM is a separate machine: no folder shared
 with the kiosk, QEMU's user network (outbound only), its connections leave as the user tcbuild, which a firewall rule
 keeps off this machine, the office networks and the private network; its SSH port on this machine's loopback is open
 to the proxy's user (tcbuildproxy) only; its control socket and keys are root's. The idle power-off (P251) waits while
@@ -40,6 +50,7 @@ the VM runs (tcpower.BUSY_UNITS); the monitor still goes off.
 
 Used by thinclient-buildvm. Written with AI assistance (Claude Code).
 """
+import hashlib
 import json
 import os
 import re
@@ -52,16 +63,25 @@ import tcweb
 UNIT = 'thinclient-buildvm.service'
 SOCKET_UNIT = 'thinclient-buildvm-proxy.socket'
 PROXY_UNITS = 'thinclient-buildvm-proxy@*.service'
+MIB = 1024 * 1024
 RUN = os.environ.get('THINCLIENT_BUILDVM_RUN', '/run/thinclient/buildvm')   # root only (0700)
 STATUS_FILE = os.path.join(RUN, 'status.json')
 IDLE_FILE = os.path.join(RUN, 'idle.json')
 KEYS_FILE = os.path.join(RUN, 'authorized_keys')
 QMP_SOCKET = os.path.join(RUN, 'qmp.sock')
-CGROUP = os.environ.get('THINCLIENT_BUILDVM_CGROUP', '/sys/fs/cgroup/system.slice/thinclient-buildvm.service')
+SLICE = 'thinclient-host-build.slice'   # P281's host layer: the build VM's place, after every desk
+CGROUP = os.environ.get('THINCLIENT_BUILDVM_CGROUP', '/sys/fs/cgroup/thinclient.slice/thinclient-host.slice/'
+                        'thinclient-host-build.slice/thinclient-buildvm.service')
 PORT = 2222                # the admin's way in: on the private-network interface only (thinclient-buildvm-proxy.socket)
 SSH_PORT = 22220           # QEMU's forward to the VM's SSH, on this machine's loopback; the proxy's user only
 INTERFACE = 'tailscale0'
 FW_CFG_KEYS = 'opt/in.unformat.builder/authorized_keys'   # the VM's image reads the admin's keys from here
+FW_CFG_HOSTNAME = 'opt/in.unformat.builder/hostname'      # its private-network name (builder-1a2b3c)
+FW_CFG_JOIN = 'opt/in.unformat.builder/join'              # only while a join is pending: {"login_server", "key"}
+HOSTNAME_FILE = os.path.join(RUN, 'hostname')
+JOIN_RUN_FILE = os.path.join(RUN, 'join.json')            # the key's one trip to the VM; deleted once QEMU read it
+JOIN_FILE = 'join.json'    # on TC_BUILD (root only, 0600): the key handed over by the admin, until the VM's next start
+CONSOLE_FILE = os.path.join(RUN, 'console.log')           # the VM's serial console (its boot messages), root only
 BOOT_WAIT_SECONDS = 240    # how long a connection waits for the VM's SSH after a start
 BUSY_PERCENT = 10          # the VM uses more than this share of one thread: it is working (not idle)
 MOUNT = os.path.join(RUN, 'disk')       # TC_BUILD, in the service's own mount namespace only (PrivateMounts)
@@ -71,26 +91,48 @@ SYS_NET = os.environ.get('THINCLIENT_SYS_NET', '/sys/class/net')
 MEMINFO = os.environ.get('THINCLIENT_MEMINFO', '/proc/meminfo')
 TAILNET_CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 PART = 'TC_BUILD'          # the VM's disk: a partition of our own on the PC's own disk
-IMAGE_INFO = 'image.json'  # on TC_BUILD: {"file": "builder.img", "format": "raw"|"qcow2", "version", "sha256"}
-IMAGE_FILE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
-IMAGE_FORMATS = ('raw', 'qcow2')
+IMAGE_INFO = 'image.json'  # on TC_BUILD: {"version": V}: the folder V holds the checked files of that version
+IMAGE_FILES = ('vmlinuz', 'initrd.img', 'system.qcow2')   # the VM's kernel, initrd and system disk (direct kernel boot)
+VERSION = re.compile(r'^[0-9]{8}-[0-9A-Za-z][0-9A-Za-z.-]{0,40}$')   # 20261218-1a2b3c4, as the thin client's own
+LIST_PATH = 'builder'      # at the update address: builder/latest.json(.sig) and builder/<version>/<file>
+LIST_NAMES = ('latest.json', 'latest.json.sig')
+MAX_FILE_BYTES = {'vmlinuz': 64 * MIB, 'initrd.img': 256 * MIB, 'system.qcow2': 8 * 1024 * MIB}
+INCOMING = '.incoming'     # a download in progress, on TC_BUILD
+DATA_FILE = 'data.img'     # the VM's own data disk on TC_BUILD (sparse): its home, SSH host keys, node state, caches
+SYSTEM_RESERVE_GB = 20     # TC_BUILD keeps this much for two system versions (the one in use and the next)
+MIN_DATA_GB = 10
+KERNEL_ARGS = 'root=/dev/vda rw console=ttyS0 panic=10'
+JOIN_KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{15,199}$')   # a Headscale (or Tailscale) single-use pre-auth key
+PART_TYPE = '8300'         # Linux filesystem
 USER = 'tcbuild'           # QEMU runs as this user once started (-run-with user=); its sockets are the VM's traffic
 PROXY_USER = 'tcbuildproxy'   # the connection proxy (thinclient-buildvm-proxy@.service)
 TABLE = 'thinclient_buildvm'
 MIN_GUEST_MB = 1024        # below this the VM is not started
 OVERHEAD_MB = 256          # QEMU's own memory, inside the ceiling
 GB = 1000 ** 3
-MIB = 1024 * 1024
 
 OFF, REFUSED, READY = 'off', 'refused', 'ready'
+NO_IMAGE = f"the build VM's system is not on {PART} yet (fetched from the update server when every other condition holds)"
 
 
 # ---------- the settings ----------
 
-def settings(path=None):
+def admin_keys(path=None):
+    """The admins' SSH public keys in force (admin.ssh_keys, P287: thinclient-settings writes them for the thin client's
+    own SSH): each line checked again, at most ten; [] when the file is missing."""
+    try:
+        with open(path or tcsettings.ADMIN_KEYS_FILE, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    return [k for k in (line.strip() for line in lines) if tcsettings.ADMIN_KEY.match(k)][:10]
+
+
+def settings(path=None, keys_path=None):
     """The build VM's settings in force: thinclient-settings' file, each value checked again (a bad value: its default,
-    a number out of range: kept within it); the defaults (off) when the file is missing or unreadable."""
-    out = dict(tcsettings.DEFAULTS['builds'], machines=[], skip_machines=[], admin_keys=[])
+    a number out of range: kept within it); the defaults when the file is missing or unreadable. 'admin_keys': the
+    admins' SSH keys (admin_keys)."""
+    out = dict(tcsettings.DEFAULTS['builds'], machines=[], skip_machines=[], admin_keys=admin_keys(keys_path))
     try:
         with open(path or tcsettings.BUILDS_FILE, encoding='utf-8') as handle:
             raw = json.load(handle)
@@ -103,8 +145,6 @@ def settings(path=None):
     for name in ('machines', 'skip_machines'):
         if isinstance(raw.get(name), list):
             out[name] = [m for m in raw[name] if isinstance(m, str) and tcsettings.BUILD_MACHINE.match(m)]
-    if isinstance(raw.get('admin_keys'), list):
-        out['admin_keys'] = [k for k in raw['admin_keys'] if isinstance(k, str) and tcsettings.SSH_KEY.match(k)][:10]
     for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes'):
         value = raw.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
@@ -136,6 +176,11 @@ def machine(sys_net=SYS_NET, tailnet_conf=TAILNET_CONF):
         if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
             return f'{prefix}-{mac[-6:]}', mac[-6:]
     return '', ''
+
+
+def builder_name(short):
+    """The VM's own private-network name: builder-1a2b3c (never the thin client's)."""
+    return f'builder-{short}' if short else 'builder'
 
 
 def selected(cfg, name, short):
@@ -206,6 +251,103 @@ def partition_bytes(device, sys_block=tcown.SYS_BLOCK):
 def largest_free(path, sector=512, align=MIB):
     """The largest free space between the partitions of a GPT disk (or image file), in bytes, whole MiB from a MiB
     boundary: read only, nothing is written. None when the disk has no whole GPT (an MBR disk, an unreadable one)."""
+    gap = largest_gap(path, sector, align)
+    if gap is None:
+        return None if not _gpt(path, sector) else 0
+    return gap[1] - gap[0]
+
+
+def _gpt(path, sector=512):
+    try:
+        with open(path, 'rb') as handle:
+            handle.seek(sector)
+            return tcown._header(handle.read(sector))
+    except OSError:
+        return None
+
+
+def image_info(folder):
+    """The VM's system on TC_BUILD: {'dir', 'version', 'kernel', 'initrd', 'system', 'format'} from image.json, or None
+    when there is none or it is not complete (its folder must hold all of IMAGE_FILES). Only fetch writes image.json,
+    after every file matched the signed list."""
+    try:
+        with open(os.path.join(folder, IMAGE_INFO), encoding='utf-8') as handle:
+            info = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    version = info.get('version') if isinstance(info, dict) else None
+    if not isinstance(version, str) or not VERSION.match(version):
+        return None
+    where = os.path.join(folder, version)
+    paths = [os.path.join(where, name) for name in IMAGE_FILES]
+    if not all(os.path.isfile(path) for path in paths):
+        return None
+    return {'dir': where, 'version': version, 'kernel': paths[0], 'initrd': paths[1], 'system': paths[2],
+            'format': 'qcow2'}
+
+
+def builder_list_ok(info):
+    """True when the signed list (builder/latest.json, already accepted by gpgv) has the expected shape: a version, and
+    exactly IMAGE_FILES, each with a size within MAX_FILE_BYTES and a SHA-256."""
+    if not isinstance(info, dict) or not isinstance(info.get('version'), str) or not VERSION.match(info['version']):
+        return False
+    files = info.get('files')
+    if not isinstance(files, dict) or set(files) != set(IMAGE_FILES):
+        return False
+    for name, entry in files.items():
+        if not isinstance(entry, dict):
+            return False
+        size, digest = entry.get('size'), entry.get('sha256')
+        if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= MAX_FILE_BYTES[name]:
+            return False
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            return False
+    return True
+
+
+def file_matches(path, entry):
+    """True when a downloaded file has the size and SHA-256 the signed list gives."""
+    try:
+        if os.path.getsize(path) != entry['size']:
+            return False
+        digest = hashlib.sha256()
+        with open(path, 'rb') as handle:
+            for chunk in iter(lambda: handle.read(MIB), b''):
+                digest.update(chunk)
+    except OSError:
+        return False
+    return digest.hexdigest() == entry['sha256']
+
+
+def stale_versions(folder, keep):
+    """The version folders on TC_BUILD that are not in keep (the one in use, the one being fetched): to delete."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    return sorted(n for n in names if VERSION.match(n) and n not in keep and os.path.isdir(os.path.join(folder, n)))
+
+
+def data_bytes(fs_bytes):
+    """The VM's data disk (a sparse file on TC_BUILD): TC_BUILD less SYSTEM_RESERVE_GB for two system versions, at least
+    MIN_DATA_GB; whole MiB."""
+    size = max(fs_bytes - SYSTEM_RESERVE_GB * GB, MIN_DATA_GB * GB)
+    return size // MIB * MIB
+
+
+def plan_partition(free_start, free_end, disk_gb, sector=512):
+    """Where TC_BUILD goes in the disk's largest free space: (first sector, last sector) of exactly disk_gb (whole MiB,
+    from a MiB boundary), or None when the space is too small. free_start/free_end: that space's bytes (largest_gap)."""
+    begin = -(-free_start // MIB) * MIB
+    size = -(-disk_gb * GB // MIB) * MIB
+    if begin + size > free_end:
+        return None
+    return begin // sector, (begin + size) // sector - 1
+
+
+def largest_gap(path, sector=512, align=MIB):
+    """(start byte, end byte) of the largest free space between the partitions of a GPT disk, whole MiB from a MiB
+    boundary: read only. None when the disk has no whole GPT or no free space."""
     try:
         with open(path, 'rb') as handle:
             handle.seek(sector)
@@ -223,37 +365,70 @@ def largest_free(path, sector=512, align=MIB):
         entry = table[i * head['entry_size']:(i + 1) * head['entry_size']]
         if len(entry) >= 48 and entry[:16] != b'\0' * 16:
             used.append(struct.unpack_from('<QQ', entry, 32))
-    best, at = 0, first_usable
+    best, at = None, first_usable
     for start, end in sorted(used) + [(last_usable + 1, last_usable + 1)]:
         if start > at:
-            begin = -(-(at * sector) // align) * align           # the next MiB boundary
-            stop = (start * sector) // align * align              # whole MiB before the next partition
-            best = max(best, stop - begin)
+            begin = -(-(at * sector) // align) * align
+            stop = (start * sector) // align * align
+            if stop > begin and (best is None or stop - begin > best[1] - best[0]):
+                best = (begin, stop)
         at = max(at, end + 1)
-    return max(0, best)
+    return best
 
 
-def image_info(folder):
-    """The VM's system disk image on TC_BUILD: {'path', 'format', 'version'} from image.json, or None when there is none
-    or it is not complete (the file it names must be there)."""
+def partition_number(path, name, sector=512):
+    """The number (1-based) of the GPT entry with this name (UTF-16 in the table), 0 when there is none."""
     try:
-        with open(os.path.join(folder, IMAGE_INFO), encoding='utf-8') as handle:
-            info = json.load(handle)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(info, dict):
-        return None
-    name, fmt = info.get('file'), info.get('format')
-    if not isinstance(name, str) or not IMAGE_FILE.match(name) or fmt not in IMAGE_FORMATS:
-        return None
-    path = os.path.join(folder, name)
-    if not os.path.isfile(path):
-        return None
-    version = info.get('version')
-    return {'path': path, 'format': fmt, 'version': version if isinstance(version, str) else ''}
+        with open(path, 'rb') as handle:
+            handle.seek(sector)
+            head = tcown._header(handle.read(sector))
+            if not head:
+                return 0
+            handle.seek(head['entries'] * sector)
+            table = handle.read(head['count'] * head['entry_size'])
+    except OSError:
+        return 0
+    for i in range(head['count']):
+        entry = table[i * head['entry_size']:(i + 1) * head['entry_size']]
+        if len(entry) >= 128 and entry[:16] != b'\0' * 16:
+            if entry[56:128].decode('utf-16-le', 'replace').split('\0', 1)[0] == name:
+                return i + 1
+    return 0
+
+
+def partition_device(disk, number):
+    """/dev/sda + 3 -> /dev/sda3; /dev/nvme0n1 + 3 -> /dev/nvme0n1p3 (a disk name ending in a digit takes a p)."""
+    return f"{disk}{'p' if disk[-1:].isdigit() else ''}{number}"
+
+
+def partition_commands(disk, first, last, number_hint='0'):
+    """The commands that make TC_BUILD: sgdisk adds one entry in the free space (every other entry stays as it is), the
+    kernel is told of that one partition (partx --add; the running system's own partitions are never re-read), then
+    its filesystem. {part} is filled in once the entry's number is known."""
+    return [
+        ['sgdisk', f'--new={number_hint}:{first}:{last}', f'--change-name={number_hint}:{PART}',
+         f'--typecode={number_hint}:{PART_TYPE}', disk],
+        ['partx', '--add', '--nr', '{number}', disk],
+        ['mkfs.ext4', '-q', '-F', '-L', PART, '-m', '0', '{part}'],
+    ]
 
 
 # ---------- the decision ----------
+
+def qualifies(cfg, facts):
+    """True when every condition but the VM's own system holds: the PC may fetch it (fetch) or have TC_BUILD made
+    (wants_partition)."""
+    return decide(cfg, dict(facts, image=facts.get('image') or {'version': ''}))[0] == READY
+
+
+def wants_partition(cfg, facts):
+    """True when TC_BUILD is the first missing condition and the disk's free space holds builds.disk_gb."""
+    if facts.get('build_part') or facts.get('free_bytes') is None:
+        return False
+    state, reason = decide(cfg, facts)
+    return state == REFUSED and reason.startswith(f'no build VM disk ({PART})') and \
+        facts['free_bytes'] >= -(-cfg['disk_gb'] * GB // MIB) * MIB
+
 
 def decide(cfg, facts):
     """(state, reason) from the settings and what was found on this PC. state: OFF (switched off, or not for this
@@ -279,18 +454,18 @@ def decide(cfg, facts):
             return REFUSED, f"no build VM disk ({PART}) on {facts['disk']}, and the disk has no GPT to make one in"
         enough = 'enough' if free >= need else 'not enough'
         return REFUSED, (f"no build VM disk ({PART}) on {facts['disk']} yet: {free / GB:.0f} GB free, {enough} for "
-                         f"the {cfg['disk_gb']} GB it needs (this version does not make it)")
+                         f"the {cfg['disk_gb']} GB it needs")
     if facts.get('build_bytes', 0) < need:
         return REFUSED, (f"the build VM disk ({facts['build_part']}) has {facts.get('build_bytes', 0) / GB:.0f} GB, "
                          f"less than the {cfg['disk_gb']} GB it needs")
-    if not facts.get('image'):
-        return REFUSED, f"no build VM disk image on {PART} (this version does not fetch it)"
     if not cfg['admin_keys']:
-        return REFUSED, 'no admin build key in the settings (builds.admin_keys): nobody could reach the VM'
+        return REFUSED, 'no admin SSH key in the settings (admin.ssh_keys): nobody could reach the VM'
     share = shares(cfg, facts.get('mem_mb', 0), facts.get('threads', 1))
     if share['guest_mb'] < MIN_GUEST_MB:
         return REFUSED, (f"too little memory: {cfg['memory_percent']} % of {facts.get('mem_mb', 0)} MB leaves the VM "
                          f"{share['guest_mb']} MB, under {MIN_GUEST_MB} MB")
+    if not facts.get('image'):
+        return REFUSED, NO_IMAGE
     return READY, f'all conditions hold: the VM starts when the admin connects (port {PORT}, private network only)'
 
 
@@ -301,23 +476,42 @@ def properties(share):
     return [f"CPUQuota={share['cpu_quota']}%", f"MemoryMax={share['memory_max_mb']}M", 'MemorySwapMax=0']
 
 
-def qemu_command(share, image, qemu=QEMU, qmp=QMP_SOCKET, keys=KEYS_FILE):
-    """QEMU for the build VM: KVM, the capped processors and memory (with a balloon that gives free memory back),
-    one virtio disk (the image on TC_BUILD), QEMU's user network (outbound only; the VM's SSH forwarded to this
-    machine's loopback, where the firewall rule lets only the proxy's user in), the admin's keys through fw_cfg, no
-    screen, no sound, no USB, no shared folders, a control socket (root's) for a clean shutdown; QEMU drops to the user
-    tcbuild once started and runs under its seccomp sandbox (elevateprivileges=allow: QEMU 10.0 needs set*uid for that
-    drop; the unit's NoNewPrivileges keeps it from ever gaining any)."""
-    return [qemu, '-name', 'builder,process=thinclient-buildvm', '-machine', 'q35,accel=kvm', '-cpu', 'host',
-            '-smp', str(share['cpus']), '-m', f"{share['guest_mb']}M",
-            '-nodefaults', '-no-user-config', '-display', 'none', '-vga', 'none', '-serial', 'none',
-            '-monitor', 'none', '-qmp', f'unix:{qmp},server=on,wait=off',
-            '-drive', f"file={image['path']},format={image['format']},if=virtio,cache=none,discard=unmap",
-            '-nic', f'user,model=virtio-net-pci,ipv6=off,hostfwd=tcp:127.0.0.1:{SSH_PORT}-:22',
-            '-device', 'virtio-balloon-pci,free-page-reporting=on,deflate-on-oom=on',
-            '-fw_cfg', f'name={FW_CFG_KEYS},file={keys}',
-            '-sandbox', 'on,obsolete=deny,elevateprivileges=allow,spawn=deny,resourcecontrol=deny',
-            '-run-with', f'user={USER}', '-msg', 'timestamp=on']
+def qemu_command(share, image, data, qemu=QEMU, qmp=QMP_SOCKET, keys=KEYS_FILE, hostname=HOSTNAME_FILE,
+                 join=None, console=CONSOLE_FILE):
+    """QEMU for the build VM: KVM, the capped processors and memory (with a balloon that gives free memory back), its
+    own kernel and initrd (direct kernel boot), two virtio disks (the system, replaced at each image update; the data
+    disk, its home, SSH host keys and node state), QEMU's user network (outbound only; the VM's SSH forwarded to this
+    machine's loopback, where the firewall rule lets only the proxy's user in), the admin's keys, its name and a pending
+    join through fw_cfg, no screen, no sound, no USB, no shared folders, its console to a root-only file, a control
+    socket (root's) for a clean shutdown; QEMU drops to the user tcbuild once started and runs under its seccomp sandbox
+    (elevateprivileges=allow: QEMU 10.0 needs set*uid for that drop; the unit's NoNewPrivileges keeps it from ever
+    gaining any)."""
+    command = [qemu, '-name', 'builder,process=thinclient-buildvm', '-machine', 'q35,accel=kvm', '-cpu', 'host',
+               '-smp', str(share['cpus']), '-m', f"{share['guest_mb']}M",
+               '-nodefaults', '-no-user-config', '-display', 'none', '-vga', 'none', '-serial', f'file:{console}',
+               '-monitor', 'none', '-qmp', f'unix:{qmp},server=on,wait=off',
+               '-kernel', image['kernel'], '-initrd', image['initrd'], '-append', KERNEL_ARGS,
+               '-drive', f"file={image['system']},format={image['format']},if=virtio,cache=none,discard=unmap",
+               '-drive', f'file={data},format=raw,if=virtio,cache=none,discard=unmap',
+               '-nic', f'user,model=virtio-net-pci,ipv6=off,hostfwd=tcp:127.0.0.1:{SSH_PORT}-:22',
+               '-device', 'virtio-balloon-pci,free-page-reporting=on,deflate-on-oom=on',
+               '-device', 'virtio-rng-pci',
+               '-fw_cfg', f'name={FW_CFG_KEYS},file={keys}',
+               '-fw_cfg', f'name={FW_CFG_HOSTNAME},file={hostname}']
+    if join:
+        command += ['-fw_cfg', f'name={FW_CFG_JOIN},file={join}']
+    return command + ['-sandbox', 'on,obsolete=deny,elevateprivileges=allow,spawn=deny,resourcecontrol=deny',
+                      '-run-with', f'user={USER}', '-msg', 'timestamp=on']
+
+
+def join_record(text, login_server, now):
+    """The admin's join key (from standard input) as the record kept on TC_BUILD, or None when it is not one key: one
+    line, a pre-auth key's characters only. login_server: the thin client's own private-network server (tailnet.json),
+    the only server the VM joins."""
+    key = text.strip()
+    if '\n' in key or not JOIN_KEY.match(key) or not login_server.startswith('https://'):
+        return None
+    return {'login_server': login_server, 'key': key, 'time': int(now)}
 
 
 def firewall_rules(uid, proxy_uid):
@@ -428,7 +622,8 @@ def report(cfg, facts, state, reason, listening, active, since=''):
         f'started from: {started} ({disk})',
         f"disk: {space} ({cfg['disk_gb']} GB needed)",
         f"VM disk image: {('present' + (' ' + image['version'] if image.get('version') else '')) if image else 'none'}",
-        f"admin build keys: {len(cfg['admin_keys'])}",
+        f"admin SSH keys (admin.ssh_keys): {len(cfg['admin_keys'])}",
+        f"private-network join key waiting for the VM's next start: {'yes' if facts.get('join') else 'no'}",
         f"shares while running: memory {cfg['memory_percent']} % ({share['memory_max_mb']} of {facts.get('mem_mb', 0)} "
         f"MB), processor {cfg['cpu_percent']} % ({share['cpus']} of {facts.get('threads', 1)} threads), lowest priority; "
         f"stops after {cfg['idle_stop_minutes']} min idle",

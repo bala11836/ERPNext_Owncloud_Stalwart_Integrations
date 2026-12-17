@@ -377,7 +377,7 @@ object SignIn {
         // HrWrites.CONTRACTS), with everything of 215c6c8cbc7d; no HR requests (not in HrRequests.CONTRACTS).
         // fedeecfdd66f: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
         // dc5d92087e8c (#391 alone: sh-hr-requests on the owner's main a20c8933) was never merged.
-        "ca1b57b0b8a3", "fedeecfdd66f", "3994086a859d", "61513afc499a",
+        "ca1b57b0b8a3", "fedeecfdd66f", "99cbeaf5e7cf", "11604b368d81",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

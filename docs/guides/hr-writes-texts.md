@@ -121,6 +121,21 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | Done | Contact details saved. | none |
 | Done, the mobile changed | Contact details saved. The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone. | none |
 
+### 7a. Link to this user again (`hr_employee_relink`, the HR Head only; #391)
+
+| Situation | Exact text | Choices (buttons) |
+|:--|:--|:--|
+| On the person's page (only when the server answers `may_relink`: the HR Head, a linked user, not their own or an owner's record) | none | Link to this user again |
+| Page title | Link {person} to their user again | none |
+| Note | A staff record counts for HR's requests only when the HR Head or the admin linked it to its user. Check that this is {person}'s own user, then link it again. | none |
+| The link shown | Linked user: {account id} · ✓ Counts now: yes / ! Counts now: no · Linked by: {account id} (or Not known) | none |
+| Sending | none | Link again with your fingerprint |
+| Confirmation line | Link {person}'s staff record to their user again. Reason: {reason} | none |
+| Done | Link set again. Their staff record now counts for HR's requests. | none |
+| No user on the record (`no_user_linked`) | This staff record has no user linked. Ask the admin to set this person's user first. | none |
+| The account changed since the page was read (`changed`) | This changed meanwhile. Read it again, then decide. | none |
+| Not the HR Head (`not_allowed`) | Only the HR Head or the admin links a staff record to its user. | none |
+
 ## 8. Every write: the reason, the fingerprint, no signal
 
 | Situation | Exact text | Choices (buttons) |
@@ -219,6 +234,7 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 |:--|:--|:--|
 | `hr_attendance_on_phone` (no) | HR may mark and correct an employee's day on the key phone (phone: "HR marks and corrects days on the phone") | while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app offers neither; HR marks days in its Attendance screen |
 | `leave_allocation_second_approver_days` (0) | Leave days above which a second HR manager approves an allocation | 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it |
+| `hr_link_trusted_roles` (HR Manager) | Roles whose link of an Employee record to a user counts | the HR Head (HR Manager) by default; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such a person sets it again |
 
 For the owner: two server sentences are older than the decisions and differ from the phone's (`field_not_allowed`
 still names only the emergency contact and the addresses; `hr_attendance_off` says "Use the Attendance screen on the

@@ -351,7 +351,7 @@ object LeaveSend {
      * 15 Dec 2026: #383 on that main (`ca1b57b0b8a3`, HR's writes).
      * Any older server (or one without a contract): Frappe HR's own list only, and nothing is asked for or cancelled.
      */
-    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "fedeecfdd66f", "3994086a859d", "61513afc499a") // #391 on #383 (16 Dec): on that main
+    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "fedeecfdd66f", "99cbeaf5e7cf", "11604b368d81") // #391 on #383 (16 Dec): on that main
 
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 

@@ -61,7 +61,7 @@ class HrWritesTest {
             assertEquals(method, SendClass.NEVER, Outbox.classOf(method))
         }
         assertFalse(SignedDecision.signs(HrWrites.CONTACT))
-        assertEquals(listOf("C59", "C60", "C61", "C62", "C63", "C64", "C65"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
+        assertEquals(listOf("C59", "C60", "C61", "C62", "C63", "C64", "C65", "C69"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
     }
 
     @Test
@@ -227,6 +227,27 @@ class HrWritesTest {
         assertEquals(true to "Contact details saved. ${HrWrites.NOT_VERIFIED}", HrWrites.result(HrWrites.CONTACT_SAVE, mapOf("employee" to "HR-EMP-1", "number_check_needed" to "true")))
         assertEquals(true to "Contact details saved.", HrWrites.result(HrWrites.CONTACT_SAVE, mapOf("employee" to "HR-EMP-1", "number_check_needed" to "false")))
         assertTrue(HrWrites.refusal("mobile_taken")!!.contains("One number belongs to one person"))
+    }
+
+    @Test
+    fun hw19LinkAgain() {
+        val link = HrLink("asha@x", counts = false, linkedBy = "hr9@x", mayRelink = true)
+        val them = HrContact("HR-EMP-1", "Asha", "2026-12-17 10:00:00", mapOf(), own = false, link = link)
+        assertEquals(mapOf("employee" to "HR-EMP-1", "modified" to "2026-12-17 10:00:00", "user_id" to "asha@x", "reason" to "Link checked"), HrWrites.relinkArgs(them, "  Link checked "))
+        assertNull(HrWrites.relinkArgs(them.copy(link = link.copy(mayRelink = false)), "Link checked"))  // the server's answer gates it
+        assertNull(HrWrites.relinkArgs(them.copy(link = null), "Link checked"))  // an older server
+        assertEquals("Counts now: no", HrWrites.linkCounts(link))
+        assertEquals("Counts now: yes", HrWrites.linkCounts(link.copy(counts = true)))
+        val read = mapOf("employee" to "HR-EMP-1", "modified" to "m", "own" to "false", "owner_record" to "false") + HrWrites.CONTACT_FIELDS.keys.associateWith { "" }
+        assertNull(HrWrites.contact(read)!!.link)
+        assertEquals(HrLink("asha@x", true, "boss@x", false), HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "true", "linked_by" to "boss@x", "may_relink" to "false"))!!.link)
+        assertNull(HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "maybe", "may_relink" to "false")))
+        assertNull(HrWrites.relinkArgs(them, "no"))
+        assertNull(HrWrites.relinkArgs(them.copy(own = true), "Link checked"))
+        assertNull(HrWrites.relinkArgs(them.copy(ownerRecord = true), "Link checked"))
+        assertEquals(true to "Link set again. Their staff record now counts for HR's requests.", HrWrites.result(HrWrites.RELINK, mapOf("employee" to "HR-EMP-1")))
+        assertEquals("This staff record has no user linked. Ask the admin to set this person's user first.", HrWrites.refusal("no_user_linked"))
+        assertTrue(HrWrites.RELINK in HrWrites.CHANGES)
     }
 
     @Test

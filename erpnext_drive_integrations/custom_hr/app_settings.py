@@ -54,6 +54,8 @@ SHA256 = re.compile(r'[0-9a-f]{64}')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
+# Roles everyone or nearly everyone holds: never a trusted linker (`hr_link_trusted_roles`, #391).
+EVERYONE_ROLES = frozenset({'All', 'Guest', 'Desk User', 'Employee', 'Employee Self Service'})
 
 
 class SettingError(ValueError):
@@ -144,6 +146,12 @@ SETTINGS = (
     Setting('leave_allocation_second_approver_days', 0, 'number', 'Leave days above which a second HR manager approves '
             'an allocation', '0 is off; above it, a leave allocation made on the phone stays a draft until another HR '
             'Manager approves it with their own signed decision; its maker never approves it', 0, 366, owner_only=True,
+            phone=False),
+    # #391 (owner, 17 December 2026, option (b)): an Employee's user link counts for HR's requests only when its
+    # newest setter holds one of these roles (or is the Administrator); hr_requests.employee_refusal.
+    Setting('hr_link_trusted_roles', ['HR Manager'], 'roles', 'Roles whose link of an Employee record to a user counts',
+            'the HR Head (HR Manager) by default; a link set by anyone else, or by the person themselves, does not '
+            'count for HR\'s requests (link_untrusted) until such a person sets it again', owner_only=True,
             phone=False),
     Setting('hr_attendance_on_phone', 'no', 'yes_no', 'HR may mark and correct an employee\'s day on the key phone',
             'while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app '
@@ -333,6 +341,8 @@ def check(setting, raw, existing_roles=None):
             raise SettingError(f'{label}: {value} is not a room address (#room:server).', 'setting_out_of_range')
         # Only a role someone chose is checked: the defaults may name a role a site has not made yet (it is then
         # left out of the phone's answer, `phone_values`).
+        if setting.key == 'hr_link_trusted_roles' and value in EVERYONE_ROLES:
+            raise SettingError(f'{label}: {value} is held by everyone, so it cannot be trusted.', 'role_too_broad')
         if (setting.kind == 'roles' and existing_roles is not None and value not in existing_roles
                 and value not in (setting.default or ())):
             raise SettingError(f'{label}: there is no role called {value}.', 'role_unknown')

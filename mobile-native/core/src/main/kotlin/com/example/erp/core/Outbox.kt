@@ -255,6 +255,7 @@ object Outbox {
         Route("C63", HrWrites.CONTACT_SAVE, null, SendClass.NEVER, false, "a signed decision (HR changes an employee's emergency contact and addresses, with the `modified` read): SD6 as C57"),
         Route("C64", HrWrites.ALLOCATE, null, SendClass.NEVER, false, "a signed decision (HR gives an employee leave days, a Leave Allocation; Q5 on #383): SD6 as C57"),
         Route("C65", HrWrites.DECIDE_ALLOCATION, null, SendClass.NEVER, false, "a signed decision (a second HR manager approves or rejects leave days, Q5): SD6 as C57"),
+        Route("C69", HrWrites.RELINK, null, SendClass.NEVER, false, "a signed decision (the HR Head sets a staff record's link to its user again, with the `modified` read; #391): SD6 as C57"),
     )
 
     /**

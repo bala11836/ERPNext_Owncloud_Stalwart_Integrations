@@ -16,8 +16,18 @@ the person's approver on record decides it and the reason is kept.
 
 - **HR** (HR Manager, HR User): asks, on the key phone. Every HR person needs an Employee record linked to their
   user (with their mail and mobile); without one the phone answers "Your user has no employee record. Ask HR."
-  The link must be set by another person: if the phone says "Your employee record was linked to your user by you",
-  another HR person or the admin opens the Employee record and sets "User ID" again.
+  The link must be set by the HR Head or the admin: if the phone says "Your employee record's link must be set by the
+  HR Head or the admin", the HR Head opens the person on the phone, taps "Link to this user again", checks the user,
+  writes a reason and signs (or sets "User ID" again on the computer). Nobody's own link counts.
+- **Before release (owner's condition):** the owner's agent runs
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report`; the HR Head links
+  every record in `untrusted_links` again, and every account in `without_employee` gets an Employee record linked by
+  the HR Head, before the release.
+  `maker_links` (linked only by being made with the link) are linked again on purpose too.
+- **On the link page** the HR Head reads the linked account, "Counts now: yes/no" and "Linked by" before signing; if
+  the account is not the person's, they do not link it and ask the admin to correct the record's user.
+- **Trust follows the setter's current roles:** when an HR Head leaves or loses the role, the links they set stop
+  counting. The new HR Head runs the report (or asks the owner's agent) and links them again.
 - **The person's approver on record:** approves or rejects (leave approver for a day off for holiday work, shift
   request approver for on-duty or work-from-home days). Never the one who asked.
 - **Another HR person:** approves or rejects a shift, or a request of a person with no approver on record.

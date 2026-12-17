@@ -55,6 +55,9 @@ import tcown  # noqa: E402   (P274: the partitions of the device this start came
 
 ROOT = os.environ.get('THINCLIENT_ROOT', '/')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+# P281: left by thinclient-host when this PC started from a stick but could run several desks if installed on its disk;
+# the page then shows the owner's agreed line (17 December 2026).
+MORE_DESKS = os.environ.get('THINCLIENT_HOST_SUGGEST', '/run/thinclient/host/suggest-install')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
 BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
@@ -645,7 +648,9 @@ def page_status():
     refused = read_json(REFUSED, {}) or {}
     return {'enrolled': bool(tcenrol.runtime_info(ROOT)), 'waiting': pending.get('server', ''),
             'name': pending.get('name', ''), 'error': refused.get('error', ''),
-            'approval': os.path.exists(os.path.join(RUN, 'approval-needed'))}
+            'approval': os.path.exists(os.path.join(RUN, 'approval-needed')),
+            # P281: started from a stick on a PC that could run several desks (thinclient-host mode leaves the sign)
+            'more_desks': os.path.exists(MORE_DESKS)}
 
 
 PAGE = '''<!doctype html><meta charset="utf-8"><title>Set up this Universal Client</title>
@@ -662,6 +667,7 @@ button{font:22px sans-serif;padding:.5em 1.4em;margin-top:1em}#m{min-height:2.5e
 <form id=f><label>Company server address<input id=s autofocus autocomplete=off spellcheck=false placeholder="vpn.example.com"></label>
 <button id=go>Set up</button></form>
 <p id=m></p><a id=again href="#" hidden>Type another address</a>
+<p id=more hidden>This PC can run more desks. Ask your administrator to install the thin client on it.</p>
 <p><small>Universal Client. This PC then shows one approval code. It trusts the company only once the company's
 administrator approves that code.</small></p>
 <script>
@@ -676,7 +682,7 @@ fetch('/hint').then(r=>r.json()).then(d=>{if(d.server&&!$('s').value)$('s').valu
 function waiting(server){$('f').hidden=true;$('again').hidden=false;
  say('Asking '+server+' for this PC\\'s approval code...'+(Date.now()-asked>120000?' The server has not given a code yet: check the address, or type another one.':''))}
 // While the PC waits the page says so; an approved join that was not kept (another key) brings the form back with why.
-async function status(){if(busy)return;try{const d=await (await fetch('/status')).json();
+async function status(){if(busy)return;try{const d=await (await fetch('/status')).json();$('more').hidden=!d.more_desks;
  if(d.waiting&&!typing)waiting(d.waiting);
  else if(!d.waiting&&d.error&&d.error!==told){told=d.error;$('f').hidden=false;$('again').hidden=true;say(d.error,true)}}
  catch(e){}}

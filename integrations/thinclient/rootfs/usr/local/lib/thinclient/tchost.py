@@ -1,0 +1,874 @@
+"""The PC as a small host for desk VMs (P281; owner, 16 December 2026: two users sharing one thin client with two sets
+of monitor, keyboard and mouse; "can we run thinclient over kvm?"; "i suggest you get everything into one build one
+default image"; "we'll always have 8gb min. so give 2 desks and a builvm by default ... 1st priority to desk-1, 2nd to
+desk-2 and build.vm gets least priority on resources"; "yes, capped by graphic ports"; 17 December 2026: "i need next
+thinclient build.. the one with multiple desks and build.vm").
+
+One image. At every start thinclient-host decides (decide) whether this PC runs as today (one desk directly on the PC,
+"native") or as a host ("host"):
+
+  1. the host is switched on (host.enabled, from the copy desk 1 handed the host; on by default);
+  2. this is not a desk VM itself (tc_desk= on the kernel line) and not an install, remove, erase, reset or new-stick
+     start (tc_mode=);
+  3. the thin client started from this PC's own disk, installed there with "Erase this PC and install the thin client
+     only" (its own slot partition, P274's own-device lookup), never from a stick, a USB disk or the office desktop
+     option next to Windows (that one keeps its system on TC_DATA, which a desk VM cannot share safely: a limit of
+     this version);
+  4. the PC has virtualization (/dev/kvm) and QEMU is in the image;
+  5. the PC has at least host.min_memory_gb of memory (8 by default, as sold: MemTotal is a little less);
+  6. its graphics can drive at least two monitors at once (the desks are capped by that number and host.desks_max);
+  7. the desks' own disks have a place: TC_DESKS, a small partition of our own made once in free space on the same
+     disk (never another system's space).
+
+Otherwise the reason goes to the journal and the support report, never to the screen, and the PC runs one desk as
+today. A PC started from a stick that would pass 4 to 6 shows one agreed line on the first-start page (owner, 17
+December 2026): "This PC can run more desks. Ask your administrator to install the thin client on it."
+
+As a host, each desk is its own thin client in a VM (QEMU/KVM): the same system (this PC's running slot, read-only,
+so an update reaches every desk at once), its own small disk on TC_DESKS (TC_DATA and TC_VAULT: its own enrolment,
+approval code, private-network identity and sign-in), its own monitor, keyboard and mouse. The host shows nothing of
+its own but the agreed texts on a desk's monitor ("Desk 2 is starting…", "Desk 2 could not start. The other desks
+keep working. Restart the PC, or tell IT."); every desk shows a small "Desk 1" label in its top corner.
+
+Desk N starts when its monitor is connected (desk 1 always): a desk with nothing connected takes no resources. Its
+keyboards and mice are passed to its VM only (the VM takes them whole, evdev grab; the host's own screen ignores every
+input); USB Bluetooth adapters and USB sound go to the desk whose seat they are on; the PC's own Bluetooth and sound
+go to desk 1.
+
+Priorities (systemd slices under thinclient-host.slice): desk 1 first (highest processor and disk weight, its memory
+protected), desk 2 next, then desks 3 and 4, the build VM (P279, thinclient-host-build.slice) last.
+
+Every limit is in this module (the owner's rule: defaults and ranges in one place; the signed settings' ranges are in
+tcsettings). Used by thinclient-host. Written with AI assistance (Claude Code).
+"""
+import copy
+import errno
+import hashlib
+import hmac
+import json
+import os
+import re
+import socket
+import struct
+import time
+import uuid
+
+import tcown
+import tcsettings
+
+RUN = os.environ.get('THINCLIENT_HOST_RUN', '/run/thinclient/host')
+MODE_FILE = os.path.join(RUN, 'mode.json')
+SUGGEST_FILE = os.path.join(RUN, 'suggest-install')       # read by thinclient-enrol (the first-start page)
+DESKS_MOUNT = os.path.join(RUN, 'desks')                   # TC_DESKS, mounted by thinclient-host mode
+SWAY_CONFIG = os.path.join(RUN, 'sway.config')
+SWAY_SOCKET = '/run/thinclient-host-screen/ipc.sock'
+WAYLAND_DIR = '/run/thinclient-host-screen'                # the host screen's runtime folder (sway's Wayland socket)
+WAYLAND_DISPLAY = 'wayland-1'
+CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
+MEMINFO = os.environ.get('THINCLIENT_MEMINFO', '/proc/meminfo')
+KVM = os.environ.get('THINCLIENT_KVM', '/dev/kvm')
+QEMU = os.environ.get('THINCLIENT_QEMU', '/usr/bin/qemu-system-x86_64')
+SYS_DRM = os.environ.get('THINCLIENT_SYS_DRM', '/sys/class/drm')
+SYS_INPUT = os.environ.get('THINCLIENT_SYS_INPUT', '/sys/class/input')
+SYS_USB = os.environ.get('THINCLIENT_SYS_USB', '/sys/bus/usb/devices')
+DEV_DRI = os.environ.get('THINCLIENT_DEV_DRI', '/dev/dri')
+MEDIUM = tcown.MEDIUM                                       # the running slot, mounted by live-boot
+TEST_MARK = os.environ.get('THINCLIENT_TEST_ENV', '/etc/thinclient/kiosk-test.env')   # a virtual PC's test image only
+
+NATIVE, HOST, DESK = 'native', 'host', 'desk'
+DESKS_LIMIT = 4               # the owner's cap (16 December 2026): up to 4 desks on one PC
+DESKS_LABEL = 'TC_DESKS'      # the desks' disks: a partition of our own on the PC's own disk
+DESKS_PART_MB = 1024          # made once in the largest free space: 4 desk disks and the host's kept files
+DESK_DISK_MB = 192            # each desk's own disk (sparse): TC_DATA and TC_VAULT, as on a stick
+DESK_DATA_MB = 120            # its TC_DATA (ext4), then TC_VAULT (raw; the desk makes its vault at its first start)
+DESK_VAULT_MB = 64
+HOST_RESERVE_MB = 1024        # what the host keeps for itself (its screen, QEMU's own memory) when sharing memory out
+DESK_MEMORY_AUTO = (1536, 4096)   # the default share per desk stays within this (owner's sizing: about 3-4 GB a desk)
+MEMORY_SOLD_SHARE = 90        # a PC sold as N GB shows at least this share of it as MemTotal
+TEST_MIN_MB = 2048            # a virtual PC's test image only: the memory floor is this (tc_host_test_mb= may lower it)
+DESK_CPU_WEIGHTS = {1: 1000, 2: 400, 3: 200, 4: 100}       # the slices' CPUWeight and IOWeight (build VM: idle)
+DESK_OOM = {1: -600, 2: -300, 3: -100, 4: 0}               # the build VM's is 1000: it is ended first
+READY_SECONDS = 600           # a desk that has not shown its first page by then "could not start"
+WAKE_KEYS = True              # a key or button on an asleep desk's seat starts it again
+POWER_OFF_GRACE_SECONDS = 60  # every desk asleep for this long, nothing busy: the PC powers off (P251, as a desk did)
+AGENT_LINE_MAX = 65536        # one message between a desk and the host
+REPORT_MAX = 32768
+GRAB_TOGGLE = 'ctrl-scrolllock'   # QEMU's key to hand a grabbed device back (cannot be switched off); the host screen
+#                                   ignores all input anyway, so the keys only pause that desk's keyboard or mouse
+SLICE = 'thinclient-host.slice'
+DESK_SLICE = 'thinclient-host-desk{}.slice'
+BUILD_SLICE = 'thinclient-host-build.slice'
+DESK_UNIT = 'thinclient-desk@{}.service'
+DESK_USER = 'tcdesk{}'
+AGENT_PORT = 'in.unformat.desk'   # the desk's virtio-serial port (/dev/virtio-ports/in.unformat.desk inside the desk)
+TABLE = 'thinclient_host'
+
+# The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
+TEXT_STARTING = 'Desk {n} is starting…'
+TEXT_FAILED = 'Desk {n} could not start. The other desks keep working. Restart the PC, or tell IT.'
+TEXT_LABEL = 'Desk {n}'
+TEXT_SUGGEST = 'This PC can run more desks. Ask your administrator to install the thin client on it.'
+
+GIB = 1024 ** 3
+MIB = 1024 ** 2
+INTERNAL_CONNECTORS = ('eDP', 'LVDS', 'DSI')
+# Kernel command-line keys a desk never takes from the host's line: what the start came from, how to start, modes.
+HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path', 'toram', 'tc_slot', 'tc_esp', 'tc_boot',
+                  'tc_loader', 'tc_route', 'tc_data', 'tc_mode', 'tc_os', 'systemd.unit', 'tc_ids', 'tc_desk',
+                  'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash')
+
+
+# ---------- the settings ----------
+
+def settings(path):
+    """The host settings in force: the copy desk 1 handed the host (kept on TC_DESKS), each value checked again with
+    tcsettings' ranges; the defaults when there is none or it does not pass."""
+    out = copy.deepcopy(tcsettings.DEFAULTS['host'])
+    try:
+        with open(path, encoding='utf-8') as handle:
+            raw = json.load(handle)
+    except (OSError, ValueError):
+        return out
+    return checked_settings(raw) or out
+
+
+def checked_settings(raw):
+    """raw (a desk's host.json) as complete host settings, or None when it is not a valid one."""
+    if not isinstance(raw, dict) or set(raw) - set(tcsettings.DEFAULTS['host']):
+        return None
+    merged = dict(copy.deepcopy(tcsettings.DEFAULTS['host']), **raw)
+    if tcsettings.host_errors(merged):
+        return None
+    return merged
+
+
+def checked_update(raw):
+    """A desk's update.json (where this PC's updates come from) as {'update_url', 'update_max_kbps'}, or None. The
+    updates themselves are checked against our own keys built into the image, whatever address they come from."""
+    if not isinstance(raw, dict) or set(raw) - {'update_url', 'update_max_kbps'}:
+        return None
+    url, kbps = raw.get('update_url'), raw.get('update_max_kbps', 0)
+    if not isinstance(url, str) or not tcsettings.plain_url(url):
+        return None
+    low, high = tcsettings.LIMITS['update_max_kbps']
+    if isinstance(kbps, bool) or not isinstance(kbps, int) or not low <= kbps <= high:
+        return None
+    return {'update_url': url, 'update_max_kbps': kbps}
+
+
+# ---------- the PC ----------
+
+def cmdline(path=CMDLINE):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            return handle.read().strip()
+    except OSError:
+        return ''
+
+
+def cmdline_value(line, key):
+    for word in line.split():
+        if word == key:
+            return ''
+        if word.startswith(key + '='):
+            return word[len(key) + 1:]
+    return None
+
+
+def memory_mb(meminfo=MEMINFO):
+    """The PC's memory in MiB (MemTotal), 0 when unknown."""
+    try:
+        with open(meminfo, encoding='ascii', errors='replace') as handle:
+            for line in handle:
+                if line.startswith('MemTotal:'):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def threads():
+    try:
+        return len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        return os.cpu_count() or 1
+
+
+def memory_floor_mb(cfg, line='', test=False):
+    """The least MemTotal (MiB) a host needs: host.min_memory_gb as sold. A virtual PC's test image only (TEST_MARK)
+    may lower it with tc_host_test_mb= (never on a real thin client: its image has no TEST_MARK)."""
+    floor = cfg['min_memory_gb'] * 1024 * MEMORY_SOLD_SHARE // 100
+    if test:
+        value = cmdline_value(line, 'tc_host_test_mb')
+        if value and value.isdigit():
+            return max(TEST_MIN_MB // 2, int(value))
+    return floor
+
+
+def _bits(text):
+    """A sysfs capability bitmap ("120013" or "ff 0 1f": words of the machine's long, most significant first)."""
+    value = 0
+    for i, word in enumerate(reversed(text.split())):
+        value |= int(word, 16) << (64 * i)
+    return value
+
+
+def _read(path, default=''):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            return handle.read().strip()
+    except OSError:
+        return default
+
+
+# ---------- monitors ----------
+
+DRM_IOCTL_MODE_GETRESOURCES = 0xC04064A0   # _IOWR('d', 0xA0, struct drm_mode_card_res), 64 bytes
+
+
+def crtcs(card, dev_dri=DEV_DRI):
+    """How many monitors this graphics card can drive at once (its CRTCs, from the kernel's DRM_IOCTL_MODE_
+    GETRESOURCES with no arrays: the counts only), None when it cannot be asked."""
+    import fcntl   # Linux only (the tests also run elsewhere)
+    try:
+        fd = os.open(os.path.join(dev_dri, card), os.O_RDWR | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        buf = bytearray(64)
+        fcntl.ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, buf, True)
+        _fbs, count_crtcs, _connectors, _encoders = struct.unpack_from('<IIII', buf, 32)
+        return count_crtcs
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def outputs(sys_drm=SYS_DRM):
+    """The PC's monitor ports, in desk order: [{'name': 'HDMI-A-1' (as sway names it), 'card': 'card0', 'connected',
+    'internal', 'mode': (width, height) or None}]. Order: card, a built-in panel first, then the kernel's connector
+    number (its own order of the ports), else the name. Writeback connectors (no monitor) are left out."""
+    found = []
+    try:
+        names = sorted(os.listdir(sys_drm))
+    except OSError:
+        return []
+    for entry in names:
+        match = re.fullmatch(r'(card\d+)-(.+)', entry)
+        if not match or match.group(2).startswith('Writeback'):
+            continue
+        base = os.path.join(sys_drm, entry)
+        if not os.path.exists(os.path.join(base, 'status')):
+            continue
+        name = match.group(2)
+        modes = _read(os.path.join(base, 'modes')).split('\n')
+        mode = None
+        found_mode = re.fullmatch(r'(\d+)x(\d+)\S*', modes[0].strip()) if modes and modes[0] else None
+        if found_mode:
+            mode = (int(found_mode.group(1)), int(found_mode.group(2)))
+        connector_id = _read(os.path.join(base, 'connector_id'))
+        found.append({
+            'name': name, 'card': match.group(1),
+            'connected': _read(os.path.join(base, 'status')) == 'connected',
+            'internal': name.split('-')[0] in INTERNAL_CONNECTORS,
+            'mode': mode,
+            '_key': (int(match.group(1)[4:]), 0 if name.split('-')[0] in INTERNAL_CONNECTORS else 1,
+                     int(connector_id) if connector_id.isdigit() else 1 << 30, _natural(name)),
+        })
+    found.sort(key=lambda o: o['_key'])
+    for item in found:
+        del item['_key']
+    return found
+
+
+def _natural(text):
+    return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', text)]
+
+
+def capacity(found, crtc_count=crtcs):
+    """How many monitors the PC can drive at once: per card, the fewer of its ports and its CRTCs (its ports when the
+    card cannot be asked)."""
+    total = 0
+    for card in sorted({o['card'] for o in found}):
+        ports = sum(1 for o in found if o['card'] == card)
+        count = crtc_count(card)
+        total += min(ports, count) if count else ports
+    return total
+
+
+def desk_outputs(found, desks, pins=()):
+    """{desk: output name} for desks 1..desks: pinned ports first (host.seats' {"desk", "output"}), the rest in port
+    order (outputs); a port pinned to a desk above desks is left out."""
+    out, used = {}, set()
+    names = [o['name'] for o in found]
+    for pin in pins:
+        if 'output' in pin and pin['desk'] <= desks and pin['output'] in names and pin['desk'] not in out:
+            out[pin['desk']] = pin['output']
+            used.add(pin['output'])
+    free = [n for n in names if n not in used]
+    for desk in range(1, desks + 1):
+        if desk not in out and free:
+            out[desk] = free.pop(0)
+    return out
+
+
+# ---------- the decision ----------
+
+def desk_count(cfg, monitors):
+    """Desks on this PC: host.desks_max, capped by the monitors its graphics can drive at once and by DESKS_LIMIT."""
+    return max(0, min(cfg['desks_max'], monitors, DESKS_LIMIT))
+
+
+def desk_memory(cfg, mem_mb, desks):
+    """Each desk VM's memory (MiB): host.desk_memory_mb, or (0) the PC's memory less HOST_RESERVE_MB shared out between
+    the desks, within DESK_MEMORY_AUTO. A desk gives unused memory back (balloon free page reporting), so the shares
+    may add up to more than the PC has; desk 1's is protected first (MemoryLow)."""
+    if cfg['desk_memory_mb']:
+        return cfg['desk_memory_mb']
+    share = (mem_mb - HOST_RESERVE_MB) // max(1, desks)
+    low, high = DESK_MEMORY_AUTO
+    return max(low, min(high, share))
+
+
+def desk_cpus(cpu_threads, desk):
+    """A desk VM's processors: every thread for desk 1 (its weight gives it the lead), half for desk 2, a quarter
+    after (at least 2): the weights decide who gets them under load."""
+    if desk == 1:
+        share = cpu_threads
+    elif desk == 2:
+        share = cpu_threads // 2
+    else:
+        share = cpu_threads // 4
+    return max(2 if cpu_threads >= 2 else 1, min(cpu_threads, share))
+
+
+def decide(cfg, facts):
+    """(mode, reason, suggest_install). mode: NATIVE (one desk directly on the PC, as before P281), HOST (desk VMs) or
+    DESK (this is a desk VM). facts: 'line' (the kernel command line), 'own_disk', 'internal', 'desktop' (the office
+    desktop option), 'kvm', 'qemu', 'mem_mb', 'floor_mb', 'monitors' (capacity), 'desks_part' (TC_DESKS or ''),
+    'free_bytes' (largest free space on the disk, None: no GPT)."""
+    line = facts.get('line', '')
+    if cmdline_value(line, 'tc_desk') is not None:
+        return DESK, 'this is a desk VM (tc_desk on the kernel line)', False
+    mode = cmdline_value(line, 'tc_mode')
+    if mode:
+        return NATIVE, f'a {mode} start: no desks', False
+    could = (facts.get('kvm') and facts.get('qemu') and facts.get('mem_mb', 0) >= facts.get('floor_mb', 1 << 62)
+             and facts.get('monitors', 0) >= 2)
+    if not cfg['enabled']:
+        return NATIVE, 'switched off (host.enabled is false)', False
+    if not facts.get('own_disk'):
+        return NATIVE, 'the device this start came from is not known', False
+    if not facts.get('internal'):
+        return NATIVE, (f"started from a stick or USB disk ({facts['own_disk']}): desks run only on a PC installed on "
+                        'its own disk'), bool(could)
+    if facts.get('desktop'):
+        return NATIVE, ('the office desktop option (next to Windows): its system is on TC_DATA, which desk VMs cannot '
+                        'share in this version'), False
+    if not facts.get('kvm'):
+        return NATIVE, 'no virtualization on this PC (/dev/kvm is missing: VT-x/AMD-V off in the firmware, or none)', False
+    if not facts.get('qemu'):
+        return NATIVE, 'QEMU is not in this image', False
+    if facts.get('mem_mb', 0) < facts.get('floor_mb', 1 << 62):
+        return NATIVE, (f"{facts.get('mem_mb', 0)} MiB of memory, under the {cfg['min_memory_gb']} GB a host needs "
+                        '(host.min_memory_gb)'), False
+    desks = desk_count(cfg, facts.get('monitors', 0))
+    if desks < 2:
+        return NATIVE, (f"one desk only: the graphics drive {facts.get('monitors', 0)} monitor(s) at once, "
+                        f"host.desks_max is {cfg['desks_max']}"), False
+    if not facts.get('desks_part'):
+        free = facts.get('free_bytes')
+        if free is None:
+            return NATIVE, f'no {DESKS_LABEL} for the desks\' disks, and the disk has no GPT to make one in', False
+        if free < DESKS_PART_MB * MIB:
+            return NATIVE, (f'no {DESKS_LABEL} for the desks\' disks, and only {free // MIB} MiB free on the disk '
+                            f'({DESKS_PART_MB} MiB needed)'), False
+    return HOST, f'{desks} desks: every condition holds', False
+
+
+# ---------- the desks' own disks ----------
+
+def desks_free(disk, sector):
+    """The largest free space on the disk (bytes) and where it starts (sector), whole MiB, read only; (None, None)
+    when the disk has no whole GPT."""
+    try:
+        with open(disk, 'rb') as handle:
+            handle.seek(sector)
+            blob = handle.read(sector)
+            head = tcown._header(blob)
+            if not head:
+                return None, None
+            first_usable, last_usable = struct.unpack_from('<QQ', blob, 40)
+            handle.seek(head['entries'] * sector)
+            table = handle.read(head['count'] * head['entry_size'])
+    except OSError:
+        return None, None
+    used = []
+    for i in range(head['count']):
+        entry = table[i * head['entry_size']:(i + 1) * head['entry_size']]
+        if len(entry) >= 48 and entry[:16] != b'\0' * 16:
+            used.append(struct.unpack_from('<QQ', entry, 32))
+    best, best_at, at = 0, None, first_usable
+    for start, end in sorted(used) + [(last_usable + 1, last_usable + 1)]:
+        if start > at:
+            begin = -(-(at * sector) // MIB) * MIB
+            stop = (start * sector) // MIB * MIB
+            if stop - begin > best:
+                best, best_at = stop - begin, begin // sector
+        at = max(at, end + 1)
+    return best, best_at
+
+
+def desks_partition_command(disk, start_sector, sector):
+    """sgdisk's line for TC_DESKS: DESKS_PART_MB from start_sector, a Linux data partition named TC_DESKS. Only the
+    table changes; no other partition is moved or touched."""
+    count = DESKS_PART_MB * MIB // sector
+    return ['sgdisk', f'--new=0:{start_sector}:{start_sector + count - 1}', '--typecode=0:8300',
+            f'--change-name=0:{DESKS_LABEL}', disk]
+
+
+def desk_disk_commands(path):
+    """The commands that make a desk's own disk (a sparse file): GPT with TC_DATA (ext4) and TC_VAULT (raw, empty: the
+    desk makes its vault at its first start, as a new stick does)."""
+    total_mb = DESK_DISK_MB
+    data_start = MIB
+    return [
+        ['truncate', '-s', f'{total_mb}M', path],
+        ['sgdisk', '-o', '-n', f'1:1M:+{DESK_DATA_MB}M', '-t', '1:8300', '-c', '1:TC_DATA',
+         '-n', f'2:0:+{DESK_VAULT_MB}M', '-t', '2:8309', '-c', '2:TC_VAULT', path],
+        ['mke2fs', '-q', '-F', '-t', 'ext4', '-L', 'TC_DATA', '-E', f'offset={data_start}', path, f'{DESK_DATA_MB * 1024}k'],
+    ]
+
+
+# ---------- each desk's identity ----------
+
+def desk_ids(secret, desk):
+    """What makes desk N its own PC to its system, from this host's secret (kept on TC_DESKS, root only): the VM's
+    product UUID, board and system serials, its disk's serial and its network card's address (locally administered).
+    The desk's private-network name ends with that address (thinclient-tailnet), and a desk without a TPM binds its
+    vault to these IDs, as a PC without a TPM binds it to its own."""
+    def part(kind, length):
+        return hmac.new(secret, f'desk-{desk}-{kind}'.encode(), hashlib.sha256).hexdigest()[:length]
+    mac = '02:' + ':'.join(part('mac', 10)[i:i + 2] for i in range(0, 10, 2))
+    return {'uuid': str(uuid.UUID(part('uuid', 32))), 'system_serial': 'TCD' + part('system', 13).upper(),
+            'board_serial': 'TCB' + part('board', 13).upper(), 'disk_serial': 'TCV' + part('disk', 13).upper(),
+            'mac': mac}
+
+
+# ---------- the desk VM ----------
+
+def desk_cmdline(host_line, desk, gl):
+    """The desk's kernel line: the host's own options (console, locale and the like) without what names how the host
+    started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N."""
+    keep = [w for w in host_line.split() if w.split('=', 1)[0] not in HOST_ONLY_KEYS]
+    return ' '.join(keep + ['boot=live', 'live-media=/dev/vda', 'live-media-timeout=30', 'quiet',
+                            f'tc_desk={desk}', f'tc_desk_gl={1 if gl else 0}'])
+
+
+def gl_available(dev_dri=DEV_DRI, test=False):
+    """Whether desk screens may use the PC's graphics for 3D (virgl): a render node is there and this is not a virtual
+    PC's test image. A desk that failed with it starts again without (thinclient-host desk)."""
+    if test:
+        return False
+    try:
+        return any(n.startswith('renderD') for n in os.listdir(dev_dri))
+    except OSError:
+        return False
+
+
+def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk, ids, gl, agent, qmp, audio,
+                 qemu=QEMU):
+    """QEMU for desk N. KVM; its memory with a balloon that gives free memory back; its system read-only (the slot this
+    PC runs) and its own disk; virtio graphics shown full screen on the host screen (window title "QEMU (desk-N)", put
+    on desk N's monitor by the host screen's rules); virtio keyboard and mouse (the seat's devices are added while it
+    runs, input-linux); QEMU's user network (outbound NAT; a firewall rule keeps it off this PC's own services); a USB
+    controller for the seat's Bluetooth and sound; desk 1 also gets this PC's sound (audio); the desk's channel to the
+    host (virtio-serial, agent) and a control socket (qmp, root only). QEMU drops to the desk's own user once started
+    and runs under its seccomp sandbox."""
+    display = f"gtk,gl={'on' if gl else 'off'},full-screen=on,show-menubar=off,window-close=off,show-cursor=off"
+    cmd = [qemu, '-name', f'desk-{desk},process=thinclient-desk-{desk}', '-machine', 'q35,accel=kvm', '-cpu', 'host',
+           '-smp', str(cpus), '-m', f'{mem_mb}M', '-nodefaults', '-no-user-config',
+           '-uuid', ids['uuid'],
+           '-smbios', f"type=1,manufacturer=Unformat,product=Thin client desk {desk},serial={ids['system_serial']}",
+           '-smbios', f"type=2,manufacturer=Unformat,serial={ids['board_serial']}",
+           '-kernel', kernel, '-initrd', initrd, '-append', line,
+           '-drive', f'file={slot_device},format=raw,if=none,id=system,readonly=on,cache=none',
+           '-device', 'virtio-blk-pci,drive=system',
+           '-drive', f'file={disk},format=raw,if=none,id=data,cache=none,discard=unmap',
+           '-device', f"virtio-blk-pci,drive=data,serial={ids['disk_serial']}",
+           '-device', 'virtio-vga-gl' if gl else 'virtio-vga',
+           '-display', display,
+           '-device', 'virtio-keyboard-pci', '-device', 'virtio-mouse-pci',
+           '-netdev', 'user,id=net0,ipv6=off', '-device', f"virtio-net-pci,netdev=net0,mac={ids['mac']}",
+           '-device', 'virtio-balloon-pci,free-page-reporting=on,deflate-on-oom=on',
+           '-device', 'qemu-xhci,id=usb',
+           '-chardev', f'socket,id=agent,path={agent},server=on,wait=off',
+           '-device', 'virtio-serial-pci', '-device', f'virtserialport,chardev=agent,name={AGENT_PORT}',
+           '-qmp', f'unix:{qmp},server=on,wait=off',
+           '-rtc', 'base=utc', '-serial', 'none', '-monitor', 'none',
+           '-sandbox', 'on,obsolete=deny,elevateprivileges=allow,spawn=deny',
+           '-run-with', f'user={DESK_USER.format(desk)}', '-msg', 'timestamp=on']
+    if audio:
+        cmd += ['-audiodev', 'alsa,id=sound', '-device', 'ich9-intel-hda', '-device', 'hda-duplex,audiodev=sound']
+    return cmd
+
+
+def slice_properties(desk, mem_mb):
+    """The runtime ceilings and protection of desk N's slice: desk 1's memory is protected whole (MemoryLow), desk 2's
+    half, the others' not; desk 1's processor and disk weights are the highest."""
+    low = {1: mem_mb, 2: mem_mb // 2}.get(desk, 0)
+    return [f'CPUWeight={DESK_CPU_WEIGHTS[desk]}', f'IOWeight={DESK_CPU_WEIGHTS[desk]}', f'MemoryLow={low}M']
+
+
+def firewall_rules(uids):
+    """The nftables table while desks run (nft -f -). A desk's traffic leaves as its QEMU user: name lookups to
+    systemd-resolved's stub (QEMU's user network asks it), then anything but this PC's own addresses (its local
+    services) and the private-network interface. The office network and the internet stay open: a desk prints and
+    reaches its company as a thin client does."""
+    lines = [f'table inet {TABLE}', f'delete table inet {TABLE}', f'table inet {TABLE} {{',
+             '  chain out {', '    type filter hook output priority 0; policy accept;']
+    for uid in uids:
+        lines.append(f'    meta skuid {int(uid)} jump desk')
+    lines += ['  }', '  chain desk {', '    ct state established,related accept',
+              '    ip daddr 127.0.0.53 udp dport 53 accept', '    ip daddr 127.0.0.53 tcp dport 53 accept',
+              '    fib daddr type local reject with icmpx admin-prohibited',
+              '    oifname "tailscale0" reject with icmpx admin-prohibited',
+              '    accept', '  }', '}', '']
+    return '\n'.join(lines)
+
+
+# ---------- the host screen ----------
+
+def sway_config(desk_output, modes, test=False):
+    """The host screen's sway configuration. No input at all (every keyboard and mouse is passed to a desk, and what
+    is left must not reach a desk's window), no cursor, no keys. Desk N's window (title "QEMU (desk-N)") goes full
+    screen on its own workspace, which lives on desk N's monitor. Each desk has a bar on its monitor, hidden until the
+    host shows an agreed text there ("Desk N is starting…", "Desk N could not start…"); it covers the whole monitor
+    (overlay) with the text in the middle."""
+    lines = ['# P281: the host screen (generated by thinclient-host; never edited by hand). Written with AI assistance.',
+             'xwayland disable', 'swaynag_command -', 'default_border none', 'default_floating_border none',
+             'focus_on_window_activation none', 'focus_follows_mouse no', 'mouse_warping none',
+             'floating_modifier none', 'tiling_drag disable', 'input * events disabled', 'seat * hide_cursor 1',
+             'output * scale 1', 'output * bg #000000 solid_color']
+    for desk, name in sorted(desk_output.items()):
+        lines.append(f'workspace desk{desk} output {name}')
+        lines.append(f'for_window [title="^QEMU \\(desk-{desk}\\)"] move container to workspace desk{desk}, '
+                     'fullscreen enable')
+    for desk, name in sorted(desk_output.items()):
+        width, height = modes.get(name) or (1920, 1080)
+        lines += ['bar {', f'  id desk{desk}', f'  output {name}', '  mode invisible', '  hidden_state hide',
+                  '  modifier none', '  position top', f'  height {height}', '  workspace_buttons no',
+                  '  binding_mode_indicator no', '  tray_output none', '  separator_symbol ""',
+                  '  font pango:DejaVu Sans 28',
+                  f'  status_command /usr/local/sbin/thinclient-host bar {desk} {width}',
+                  '  colors {', '    background #000000', '    statusline #ffffff', '    separator #000000', '  }',
+                  '}']
+    lines.append('exec /usr/local/sbin/thinclient-host screen-ready')
+    return '\n'.join(lines) + '\n'
+
+
+def bar_line(desk, state, width):
+    """One status line of desk N's bar (the i3bar protocol): the agreed text for its state, centred across the monitor;
+    nothing while the desk runs, sleeps or is off."""
+    text = {'starting': TEXT_STARTING, 'failed': TEXT_FAILED}.get(state)
+    if not text:
+        return json.dumps([]) + ','
+    return json.dumps([{'full_text': text.format(n=desk), 'min_width': max(1, int(width)), 'align': 'center',
+                        'separator': False, 'separator_block_width': 0}]) + ','
+
+
+def bar_shown(state):
+    return state in ('starting', 'failed')
+
+
+# ---------- seats: keyboards, mice, Bluetooth, sound ----------
+
+KEY_A, KEY_Z, KEY_ENTER, BTN_LEFT = 30, 44, 28, 0x110
+EV_KEY, EV_REL = 1, 2
+REL_X, REL_Y = 0, 1
+ABS_MT_POSITION_X = 0x35
+PORT = re.compile(r'^\d+-\d+(\.\d+)*$')
+
+
+def usb_port(path):
+    """The USB port path ('1-2.3') of a device under /sys/devices, '' when it is not on USB (a laptop's own keyboard)."""
+    found = ''
+    for part in path.split('/'):
+        if PORT.match(part):
+            found = part
+    return found
+
+
+def input_devices(sys_input=SYS_INPUT):
+    """The keyboards and mice: [{'event': 'event5', 'kind': 'keyboard'|'mouse', 'usb': '1-2.3', 'name'}]. A touchpad,
+    a touch screen, a power button or a lid switch is not one: they stay with the host (and do nothing there)."""
+    out = []
+    try:
+        names = sorted(os.listdir(sys_input), key=_natural)
+    except OSError:
+        return out
+    for name in names:
+        if not re.fullmatch(r'event\d+', name):
+            continue
+        base = os.path.join(sys_input, name, 'device')
+        caps = os.path.join(base, 'capabilities')
+        try:
+            ev, key = _bits(_read(os.path.join(caps, 'ev'), '0')), _bits(_read(os.path.join(caps, 'key'), '0'))
+            rel, absolute = _bits(_read(os.path.join(caps, 'rel'), '0')), _bits(_read(os.path.join(caps, 'abs'), '0'))
+        except ValueError:
+            continue
+        kind = ''
+        if ev >> EV_KEY & 1 and all(key >> k & 1 for k in (KEY_A, KEY_Z, KEY_ENTER)):
+            kind = 'keyboard'
+        elif ev >> EV_REL & 1 and rel >> REL_X & 1 and rel >> REL_Y & 1 and key >> BTN_LEFT & 1 \
+                and not absolute >> ABS_MT_POSITION_X & 1:
+            kind = 'mouse'
+        if not kind:
+            continue
+        out.append({'event': name, 'kind': kind, 'usb': usb_port(os.path.realpath(base)),
+                    'name': _read(os.path.join(base, 'name'))[:80]})
+    return out
+
+
+def usb_devices(sys_usb=SYS_USB):
+    """USB Bluetooth adapters and USB sound: [{'usb': '1-2.3', 'kind': 'bluetooth'|'sound', 'bus', 'addr',
+    'fixed' (built into the PC: its port is not removable)}]."""
+    out = []
+    try:
+        names = sorted(os.listdir(sys_usb), key=_natural)
+    except OSError:
+        return out
+    for name in names:
+        if not PORT.match(name):
+            continue
+        base = os.path.join(sys_usb, name)
+        kinds = set()
+        for entry in os.listdir(base) if os.path.isdir(base) else []:
+            if not entry.startswith(name + ':'):
+                continue
+            klass = _read(os.path.join(base, entry, 'bInterfaceClass')).lower()
+            sub = _read(os.path.join(base, entry, 'bInterfaceSubClass')).lower()
+            proto = _read(os.path.join(base, entry, 'bInterfaceProtocol')).lower()
+            if (klass, sub, proto) == ('e0', '01', '01'):
+                kinds.add('bluetooth')
+            elif klass == '01':
+                kinds.add('sound')
+        for kind in sorted(kinds):
+            bus, addr = _read(os.path.join(base, 'busnum')), _read(os.path.join(base, 'devnum'))
+            if bus.isdigit() and addr.isdigit():
+                out.append({'usb': name, 'kind': kind, 'bus': int(bus), 'addr': int(addr),
+                            'fixed': _read(os.path.join(base, 'removable')) == 'fixed'})
+    return out
+
+
+def group_of(port):
+    """The seat group of a USB port: the hub it is behind ('1-2' for '1-2.3'), else its own port (a receiver that is
+    both a keyboard and a mouse is one group); '' (not USB) stays with desk 1."""
+    if not port:
+        return ''
+    return port.rsplit('.', 1)[0] if '.' in port else port
+
+
+def device_key(item):
+    return f"{item['kind']}|{item['usb']}|{item.get('name', '')}"
+
+
+def pinned_desk(port, pins, desks):
+    """The desk a USB port is pinned to (host.seats' {"desk", "usb"}: the port itself or a hub it is behind; the
+    longest match wins), None when none is."""
+    best, best_len = None, -1
+    for pin in pins:
+        prefix = pin.get('usb')
+        if not prefix or pin['desk'] > desks or not port:
+            continue
+        if (port == prefix or port.startswith(prefix + '.')) and len(prefix) > best_len:
+            best, best_len = pin['desk'], len(prefix)
+    return best
+
+
+def assign_seats(devices, desks, pins=(), previous=None):
+    """{device_key: desk} for keyboards, mice, Bluetooth adapters and USB sound. In order: a pin (host.seats); the
+    desk a device had (it keeps it while it stays plugged in); devices not on USB and the PC's own Bluetooth go to
+    desk 1; a group (one hub, or one receiver) that already has a desk brings its other devices there; then the complete
+    groups (a keyboard and a mouse on one hub or receiver), in port order, each take the first desk that has neither;
+    then a loose keyboard, mouse, Bluetooth adapter or sound
+    device takes the first desk without one of its kind (desk 1 counts as having the PC's own sound); anything left
+    goes to desk 1."""
+    previous = previous or {}
+    out = {}
+    order = sorted(devices, key=lambda d: (_natural(d['usb']), d['kind'], d.get('name', '')))
+    for dev in order:
+        key = device_key(dev)
+        pin = pinned_desk(dev['usb'], pins, desks)
+        if pin:
+            out[key] = pin
+        elif key in previous and 1 <= previous[key] <= desks:
+            out[key] = previous[key]
+        elif not dev['usb'] or (dev['kind'] == 'bluetooth' and dev.get('fixed')):
+            out[key] = 1
+
+    def kinds_of(desk):
+        have = {d['kind'] for d in devices if out.get(device_key(d)) == desk}
+        if desk == 1:
+            have.add('sound')
+        return have
+
+    groups = {}
+    for dev in order:
+        groups.setdefault(group_of(dev['usb']), []).append(dev)
+    for group, members in sorted(groups.items(), key=lambda g: _natural(g[0])):
+        taken = {out[device_key(d)] for d in members if device_key(d) in out}
+        if taken:
+            desk = min(taken)
+            for dev in members:
+                out.setdefault(device_key(dev), desk)
+            continue
+        kinds = {d['kind'] for d in members}
+        if {'keyboard', 'mouse'} <= kinds:
+            free = [n for n in range(1, desks + 1) if not kinds_of(n) & {'keyboard', 'mouse'}]
+            if free:
+                for dev in members:
+                    out[device_key(dev)] = free[0]
+    for dev in order:
+        key = device_key(dev)
+        if key in out:
+            continue
+        free = [n for n in range(1, desks + 1) if dev['kind'] not in kinds_of(n)]
+        out[key] = free[0] if free else 1
+    return out
+
+
+# ---------- the channel between a desk and the host ----------
+
+def parse_agent_line(line, desk):
+    """One message from desk N, as (kind, value) or None when it is not one the host takes. Only desk 1's settings and
+    update address are taken (the host's settings come from one place); every desk may say its first page is up."""
+    if len(line) > AGENT_LINE_MAX:
+        return None
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(msg, dict) or len(msg) != 1:
+        return None
+    kind, value = next(iter(msg.items()))
+    if kind == 'ready' and value is True:
+        return 'ready', True
+    if kind == 'hello' and isinstance(value, dict):
+        version = value.get('version')
+        return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''
+    if desk != 1:
+        return None
+    if kind == 'host':
+        got = checked_settings(value)
+        return ('host', got) if got else None
+    if kind == 'update':
+        got = checked_update(value)
+        return ('update', got) if got else None
+    return None
+
+
+def agent_message(kind, value):
+    return (json.dumps({kind: value}, separators=(',', ':')) + '\n').encode('utf-8')
+
+
+# ---------- QEMU's control socket ----------
+
+class QMP:
+    """A small QMP client: one command at a time over QEMU's control socket (root only)."""
+
+    def __init__(self, path, timeout=10.0):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(timeout)
+        self.sock.connect(path)
+        self.buf = b''
+        self._read()                      # the greeting
+        self.command('qmp_capabilities')
+
+    def _read(self):
+        while b'\n' not in self.buf:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise OSError(errno.ECONNRESET, 'QEMU closed its control socket')
+            self.buf += chunk
+        line, self.buf = self.buf.split(b'\n', 1)
+        return json.loads(line)
+
+    def command(self, name, **arguments):
+        msg = {'execute': name}
+        if arguments:
+            msg['arguments'] = arguments
+        self.sock.sendall(json.dumps(msg).encode() + b'\n')
+        while True:
+            reply = self._read()
+            if 'event' in reply:
+                continue
+            if 'error' in reply:
+                raise RuntimeError(f"{name}: {reply['error'].get('desc', reply['error'])}")
+            return reply.get('return')
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def input_object(desk, dev):
+    """QMP object-add arguments that pass one keyboard or mouse to desk N's VM, whole (the VM grabs it)."""
+    return {'qom-type': 'input-linux', 'id': object_id(dev), 'evdev': f"/dev/input/{dev['event']}",
+            'grab_all': False, 'repeat': dev['kind'] == 'keyboard', 'grab-toggle': GRAB_TOGGLE}
+
+
+def usb_device(dev):
+    """QMP device_add arguments that pass one USB Bluetooth adapter or sound device to a desk's VM."""
+    bus, port = dev['usb'].split('-', 1)
+    return {'driver': 'usb-host', 'id': object_id(dev), 'bus': 'usb.0', 'hostbus': int(bus), 'hostport': port}
+
+
+def object_id(dev):
+    return 'tc-' + re.sub(r'[^A-Za-z0-9]', '-', f"{dev['kind']}-{dev['usb'] or dev.get('event', '')}")[:60]
+
+
+# ---------- the support report ----------
+
+def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, outputs_by_desk=None, mem_mb_desk=0):
+    """The "Desks (P281)" section of the support report: plain lines, no screen text."""
+    lines = [f'mode: {mode} ({reason})',
+             f"switched on: {'yes' if cfg['enabled'] else 'no (host.enabled is false)'}",
+             f"virtualization (/dev/kvm): {'present' if facts.get('kvm') else 'missing'}",
+             f"memory: {facts.get('mem_mb', 0)} MiB (host needs {facts.get('floor_mb', 0)} MiB: host.min_memory_gb "
+             f"{cfg['min_memory_gb']})",
+             f"monitors the graphics drive at once: {facts.get('monitors', 0)}; host.desks_max {cfg['desks_max']}",
+             f"started from: {facts.get('own_disk') or '(not known)'}"
+             f"{' (this PC' + chr(39) + 's own disk)' if facts.get('internal') else ''}"]
+    if mode == HOST:
+        lines.append(f'desks: {desks}, {mem_mb_desk} MiB each at most (gives unused memory back)')
+        for desk in range(1, (desks or 0) + 1):
+            out = (outputs_by_desk or {}).get(desk, '')
+            held = sorted(k for k, d in (seats or {}).items() if d == desk)
+            lines.append(f"desk {desk}: {(states or {}).get(desk, 'off')}; monitor {out or '(none)'}; "
+                         f"devices: {', '.join(held) or 'none'}")
+    return '\n'.join(lines)
+
+
+def write_json(path, value, mode=0o644):
+    tmp = path + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+        json.dump(value, handle, indent=2)
+        handle.write('\n')
+    os.replace(tmp, path)
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return default
+
+
+def now():
+    return time.monotonic()

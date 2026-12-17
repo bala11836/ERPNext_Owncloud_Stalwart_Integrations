@@ -1,0 +1,588 @@
+"""One image that adapts to the PC (P281; owner, 16-17 December 2026): the host settings (defaults, ranges, pinned seats,
+left out of the signed file at their defaults), the mode decision (a desk VM, install starts, a stick with the agreed
+install suggestion, the office desktop, no virtualization, too little memory, one monitor, no room for the desks'
+disks), the desks' count, memory and processors, the monitors in port order and their capacity, the seats (hubs,
+receivers, loose devices first come, pins, devices keeping their desk, the PC's own Bluetooth on desk 1), QEMU's line
+for a desk (its system read-only, its own disk, virtio devices, its own user, no sound without sound drivers), the
+desks' identities, the host screen (no input, each desk on its monitor, the agreed texts only), the channel between a
+desk and the host (desk 1's settings only), the firewall, the priorities in the slices, the units' conditions, the
+first-start page's agreed line and the desk label. The image's own files are imported for real; the PC's sysfs,
+systemctl and QEMU are faked. The virtual PC check is in docs/guides/thin-clients.md (P281). Written with AI assistance
+(Claude Code)."""
+import configparser
+import copy
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / 'integrations' / 'thinclient'
+RFS = MODULE / 'rootfs'
+LIB = RFS / 'usr/local/lib/thinclient'
+UNITS = RFS / 'etc/systemd/system'
+sys.path.insert(0, str(MODULE))
+sys.path.insert(0, str(LIB))
+sys.dont_write_bytecode = True
+os.environ['THINCLIENT_LIB'] = str(LIB)
+import thinclient as tc  # noqa: E402
+import tchost  # noqa: E402
+import tcsettings  # noqa: E402
+
+
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+own_device = load('test_thinclient_own_device_for_host', ROOT / 'tests' / 'test_thinclient_own_device.py')
+host_cli = load('thinclient_host_cli', RFS / 'usr/local/sbin/thinclient-host')
+desk_cli = load('thinclient_desk_cli', RFS / 'usr/local/sbin/thinclient-desk')
+
+GOOD = dict(line='boot=live quiet tc_slot=A tc_esp=abc', own_disk='/dev/sda', internal=True, desktop=False, kvm=True,
+            qemu=True, mem_mb=7800, floor_mb=8 * 1024 * 90 // 100, monitors=3, desks_part='/dev/sda7',
+            free_bytes=None)
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write(text)
+
+
+def unit(name):
+    parser = configparser.ConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    parser.read(UNITS / name, encoding='utf-8')
+    return parser
+
+
+class Settings(unittest.TestCase):
+    def test_defaults_are_the_owners(self):
+        h = tcsettings.DEFAULTS['host']
+        self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'desk_memory_mb': 0, 'seats': []})
+        self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
+        self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))
+        self.assertIn('host', tcsettings.GROUPS)
+
+    def test_ranges_and_pins_are_checked(self):
+        def errors(**kw):
+            return tcsettings.host_errors(dict(copy.deepcopy(tcsettings.DEFAULTS['host']), **kw))
+        self.assertEqual(errors(), [])
+        self.assertTrue(errors(enabled='yes'))
+        self.assertTrue(errors(min_memory_gb=4))
+        self.assertTrue(errors(desks_max=5))
+        self.assertTrue(errors(desks_max=0))
+        self.assertEqual(errors(desk_memory_mb=0), [])
+        self.assertTrue(errors(desk_memory_mb=512))
+        self.assertEqual(errors(desk_memory_mb=3072), [])
+        self.assertEqual(errors(seats=[{'desk': 2, 'usb': '1-2.3'}, {'desk': 2, 'output': 'HDMI-A-2'}]), [])
+        self.assertTrue(errors(seats=[{'desk': 5, 'usb': '1-2'}]))
+        self.assertTrue(errors(seats=[{'desk': 2, 'usb': '/dev/input/event3'}]))
+        self.assertTrue(errors(seats=[{'desk': 2, 'usb': '1-2', 'output': 'DP-1'}]))
+        self.assertTrue(errors(seats=[{'desk': 1, 'usb': '1-2'}, {'desk': 2, 'usb': '1-2'}]), 'pinned twice')
+        self.assertTrue(errors(seats=[{'usb': '1-2'}]))
+
+    def test_signed_file_takes_the_group_and_writes_host_json(self):
+        s = tcsettings.check({'host': {'desks_max': 3}})
+        self.assertEqual(s['host']['desks_max'], 3)
+        path, group = tcsettings.files(s)[tcsettings.HOST_FILE.lstrip('/')][::-1][0], None
+        text, group = tcsettings.files(s)[tcsettings.HOST_FILE.lstrip('/')]
+        self.assertEqual(json.loads(text)['desks_max'], 3)
+        self.assertEqual(group, 'host')
+        with self.assertRaises(tcsettings.SettingsError):
+            tcsettings.check({'host': {'desks_max': 9}})
+
+    def test_left_out_of_the_signed_file_at_its_defaults(self):
+        profile = tc.merged({})
+        self.assertNotIn('host', tc.leave_out_defaults(tc.operational(profile)))
+        profile = tc.merged({'host': {'desks_max': 4}})
+        self.assertEqual(tc.leave_out_defaults(tc.operational(profile))['host'], {'desks_max': 4})
+
+    def test_settings_service_restarts_nothing_for_the_group(self):
+        source = (RFS / 'usr/local/sbin/thinclient-settings').read_text(encoding='utf-8')
+        self.assertIn("'host': [],", source)
+
+    def test_kept_copy_checked_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'host.json')
+            self.assertEqual(tchost.settings(path), tcsettings.DEFAULTS['host'])
+            write(path, json.dumps({'desks_max': 9}))
+            self.assertEqual(tchost.settings(path), tcsettings.DEFAULTS['host'], 'out of range: the defaults')
+            write(path, json.dumps({'desks_max': 3, 'enabled': False}))
+            self.assertEqual(tchost.settings(path)['desks_max'], 3)
+            self.assertFalse(tchost.settings(path)['enabled'])
+
+
+class Decide(unittest.TestCase):
+    cfg = copy.deepcopy(tcsettings.DEFAULTS['host'])
+
+    def decide(self, cfg=None, **kw):
+        return tchost.decide(cfg or self.cfg, dict(GOOD, **kw))
+
+    def test_host_when_every_condition_holds(self):
+        mode, reason, suggest = self.decide()
+        self.assertEqual(mode, tchost.HOST)
+        self.assertIn('2 desks', reason)
+        self.assertFalse(suggest)
+
+    def test_a_desk_vm_is_never_a_host(self):
+        self.assertEqual(self.decide(line='boot=live tc_desk=2')[0], tchost.DESK)
+
+    def test_install_and_other_modes_stay_native(self):
+        for mode in ('install', 'erase', 'remove', 'reset', 'makestick'):
+            self.assertEqual(self.decide(line=f'boot=live tc_mode={mode}')[0], tchost.NATIVE)
+
+    def test_switched_off(self):
+        cfg = dict(self.cfg, enabled=False)
+        self.assertEqual(self.decide(cfg)[0], tchost.NATIVE)
+
+    def test_a_stick_on_a_capable_pc_suggests_installing(self):
+        mode, reason, suggest = self.decide(internal=False)
+        self.assertEqual(mode, tchost.NATIVE)
+        self.assertIn('stick', reason)
+        self.assertTrue(suggest)
+        self.assertFalse(self.decide(internal=False, kvm=False)[2], 'no virtualization: no suggestion')
+        self.assertFalse(self.decide(internal=False, mem_mb=4000)[2], 'too little memory: no suggestion')
+        self.assertFalse(self.decide(internal=False, monitors=1)[2], 'one monitor: no suggestion')
+
+    def test_office_desktop_no_kvm_no_qemu_memory_monitors(self):
+        self.assertIn('office desktop', self.decide(desktop=True)[1])
+        self.assertIn('virtualization', self.decide(kvm=False)[1])
+        self.assertIn('QEMU', self.decide(qemu=False)[1])
+        self.assertIn('8 GB', self.decide(mem_mb=4000)[1])
+        self.assertEqual(self.decide(monitors=1)[0], tchost.NATIVE)
+        self.assertEqual(self.decide(dict(self.cfg, desks_max=1))[0], tchost.NATIVE)
+        self.assertEqual(self.decide(own_disk='')[0], tchost.NATIVE)
+
+    def test_room_for_the_desks_disks(self):
+        self.assertEqual(self.decide(desks_part='', free_bytes=None)[0], tchost.NATIVE)
+        self.assertEqual(self.decide(desks_part='', free_bytes=100 * tchost.MIB)[0], tchost.NATIVE)
+        self.assertEqual(self.decide(desks_part='', free_bytes=20 * tchost.GIB)[0], tchost.HOST)
+
+    def test_memory_floor_as_sold_and_only_test_images_lower_it(self):
+        self.assertEqual(tchost.memory_floor_mb(self.cfg), 8 * 1024 * 90 // 100)
+        self.assertEqual(tchost.memory_floor_mb(self.cfg, 'tc_host_test_mb=3000', test=False), 8 * 1024 * 90 // 100)
+        self.assertEqual(tchost.memory_floor_mb(self.cfg, 'tc_host_test_mb=3000', test=True), 3000)
+
+    def test_counts_memory_and_processors(self):
+        self.assertEqual(tchost.desk_count(self.cfg, 3), 2)
+        self.assertEqual(tchost.desk_count(dict(self.cfg, desks_max=4), 3), 3, 'capped by the monitors')
+        self.assertEqual(tchost.desk_count(dict(self.cfg, desks_max=4), 8), 4)
+        self.assertEqual(tchost.desk_memory(self.cfg, 7800, 2), 3388)
+        self.assertEqual(tchost.desk_memory(self.cfg, 64000, 2), 4096)
+        self.assertEqual(tchost.desk_memory(self.cfg, 3000, 2), 1536)
+        self.assertEqual(tchost.desk_memory(dict(self.cfg, desk_memory_mb=2048), 7800, 2), 2048)
+        self.assertEqual(tchost.desk_cpus(8, 1), 8)
+        self.assertEqual(tchost.desk_cpus(8, 2), 4)
+        self.assertEqual(tchost.desk_cpus(8, 3), 2)
+        self.assertEqual(tchost.desk_cpus(2, 2), 2)
+
+
+class Monitors(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.drm = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def port(self, name, status='disconnected', modes='', cid=None):
+        write(os.path.join(self.drm, name, 'status'), status)
+        write(os.path.join(self.drm, name, 'modes'), modes)
+        if cid is not None:
+            write(os.path.join(self.drm, name, 'connector_id'), str(cid))
+
+    def test_ports_in_order_built_in_panel_first(self):
+        self.port('card0-HDMI-A-1', 'connected', '1920x1080\n1280x720', cid=90)
+        self.port('card0-DP-1', 'connected', '2560x1440', cid=80)
+        self.port('card0-eDP-1', 'connected', '1366x768', cid=100)
+        self.port('card0-Writeback-1')
+        os.makedirs(os.path.join(self.drm, 'card0'))
+        found = tchost.outputs(self.drm)
+        self.assertEqual([o['name'] for o in found], ['eDP-1', 'DP-1', 'HDMI-A-1'])
+        self.assertEqual(found[1]['mode'], (2560, 1440))
+        self.assertTrue(found[0]['internal'])
+        self.assertEqual(tchost.capacity(found, lambda card: 2), 2, 'capped by the CRTCs')
+        self.assertEqual(tchost.capacity(found, lambda card: None), 3, 'the ports when the card cannot be asked')
+
+    def test_desks_take_ports_in_order_unless_pinned(self):
+        found = [{'name': n} for n in ('DP-1', 'HDMI-A-1', 'HDMI-A-2')]
+        self.assertEqual(tchost.desk_outputs(found, 2), {1: 'DP-1', 2: 'HDMI-A-1'})
+        pins = [{'desk': 1, 'output': 'HDMI-A-2'}, {'desk': 3, 'output': 'DP-1'}]
+        self.assertEqual(tchost.desk_outputs(found, 2, pins), {1: 'HDMI-A-2', 2: 'DP-1'})
+
+
+class Seats(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def evdev(self, n, usb, kind, name='dev'):
+        real = os.path.join(self.root, 'devices', 'pci0000:00', 'usb1', *usb_chain(usb), f'{usb}:1.0', 'input',
+                            f'input{n}') if usb else os.path.join(self.root, 'devices', 'platform', 'i8042',
+                                                                  'serio0', 'input', f'input{n}')
+        caps = {'keyboard': {'ev': '120013', 'key': hex((1 << 30) | (1 << 44) | (1 << 28))[2:], 'rel': '0'},
+                'mouse': {'ev': '17', 'key': hex(1 << 0x110)[2:], 'rel': '3'},
+                'touchpad': {'ev': 'b', 'key': hex(1 << 0x110)[2:], 'rel': '0', 'abs': hex(1 << 0x35)[2:]}}[kind]
+        for k, v in caps.items():
+            write(os.path.join(real, 'capabilities', k), v)
+        write(os.path.join(real, 'name'), name)
+        os.makedirs(os.path.join(self.root, 'class', f'event{n}'), exist_ok=True)
+        os.symlink(real, os.path.join(self.root, 'class', f'event{n}', 'device'))
+
+    def test_keyboards_and_mice_found_with_their_ports(self):
+        self.evdev(3, '1-2.1', 'keyboard', 'kbd A')
+        self.evdev(4, '1-2.2', 'mouse')
+        self.evdev(5, '', 'keyboard', 'AT keyboard')
+        self.evdev(6, '1-4', 'touchpad')
+        found = tchost.input_devices(os.path.join(self.root, 'class'))
+        self.assertEqual([(d['event'], d['kind'], d['usb']) for d in found],
+                         [('event3', 'keyboard', '1-2.1'), ('event4', 'mouse', '1-2.2'), ('event5', 'keyboard', '')])
+
+    def test_two_hubs_two_desks(self):
+        devs = [dev('keyboard', '1-2.1'), dev('mouse', '1-2.2'), dev('keyboard', '1-3.1'), dev('mouse', '1-3.4')]
+        seats = tchost.assign_seats(devs, 2)
+        self.assertEqual([seats[tchost.device_key(d)] for d in devs], [1, 1, 2, 2])
+
+    def test_loose_devices_first_come_and_a_receiver_is_one_group(self):
+        devs = [dev('keyboard', '1-1'), dev('mouse', '1-2'), dev('keyboard', '1-3'), dev('mouse', '1-4')]
+        seats = tchost.assign_seats(devs, 2)
+        self.assertEqual([seats[tchost.device_key(d)] for d in devs], [1, 1, 2, 2])
+        combo = [dev('keyboard', '1-5', 'receiver'), dev('mouse', '1-5', 'receiver')]
+        seats = tchost.assign_seats(devs[:2] + combo, 2)
+        self.assertEqual(seats[tchost.device_key(combo[0])], 1, 'a complete group takes a desk first')
+        self.assertEqual(seats[tchost.device_key(combo[1])], 1)
+        self.assertEqual(seats[tchost.device_key(devs[0])], 2, 'the loose ones fill the next desk')
+        self.assertEqual(seats[tchost.device_key(devs[1])], 2)
+
+    def test_extra_devices_go_to_desk_1_and_builtin_ones_too(self):
+        devs = [dev('keyboard', ''), dev('mouse', '1-1'), dev('keyboard', '1-2'), dev('keyboard', '1-3'),
+                dev('mouse', '1-4'), dev('mouse', '1-5')]
+        seats = tchost.assign_seats(devs, 2)
+        self.assertEqual(seats[tchost.device_key(devs[0])], 1)
+        self.assertEqual(seats[tchost.device_key(devs[2])], 2)
+        self.assertEqual(seats[tchost.device_key(devs[3])], 1, 'every desk has a keyboard: desk 1')
+
+    def test_pins_and_kept_desks_win(self):
+        devs = [dev('keyboard', '1-2.1'), dev('mouse', '1-2.2'), dev('keyboard', '1-3.1'), dev('mouse', '1-3.2')]
+        seats = tchost.assign_seats(devs, 2, [{'desk': 2, 'usb': '1-2'}])
+        self.assertEqual([seats[tchost.device_key(d)] for d in devs], [2, 2, 1, 1])
+        previous = {tchost.device_key(devs[2]): 2, tchost.device_key(devs[3]): 2}
+        seats = tchost.assign_seats(devs, 2, (), previous)
+        self.assertEqual([seats[tchost.device_key(d)] for d in devs], [1, 1, 2, 2])
+        self.assertEqual(tchost.assign_seats(devs[:1], 1, [{'desk': 3, 'usb': '1-2'}])[tchost.device_key(devs[0])], 1,
+                         'a pin to a desk this PC does not have is ignored')
+
+    def test_bluetooth_and_sound(self):
+        own = dict(dev('bluetooth', '1-14'), fixed=True)
+        dongle = dict(dev('bluetooth', '1-3.3'), fixed=False)
+        headset = dict(dev('sound', '1-7'), fixed=False)
+        devs = [own, dev('keyboard', '1-2.1'), dev('mouse', '1-2.2'), dev('keyboard', '1-3.1'), dev('mouse', '1-3.2'),
+                dongle, headset]
+        seats = tchost.assign_seats(devs, 2)
+        self.assertEqual(seats[tchost.device_key(own)], 1, "the PC's own Bluetooth: desk 1")
+        self.assertEqual(seats[tchost.device_key(dongle)], 2, 'on desk 2\'s hub: desk 2')
+        self.assertEqual(seats[tchost.device_key(headset)], 2, "desk 1 has the PC's own sound")
+
+    def test_usb_devices_found_by_interface_class(self):
+        sysusb = os.path.join(self.root, 'usb')
+        for name, klass, sub, proto, removable in (('1-14', 'e0', '01', '01', 'fixed'), ('1-3.3', '01', '01', '00',
+                                                                                         'removable'),
+                                                   ('1-2.1', '03', '01', '01', 'removable')):
+            base = os.path.join(sysusb, name)
+            write(os.path.join(base, f'{name}:1.0', 'bInterfaceClass'), klass)
+            write(os.path.join(base, f'{name}:1.0', 'bInterfaceSubClass'), sub)
+            write(os.path.join(base, f'{name}:1.0', 'bInterfaceProtocol'), proto)
+            write(os.path.join(base, 'busnum'), '1')
+            write(os.path.join(base, 'devnum'), '7')
+            write(os.path.join(base, 'removable'), removable)
+        found = tchost.usb_devices(sysusb)
+        self.assertEqual([(d['usb'], d['kind'], d['fixed']) for d in found],
+                         [('1-3.3', 'sound', False), ('1-14', 'bluetooth', True)])
+
+    def test_qmp_arguments(self):
+        kbd = dict(dev('keyboard', '1-2.1'), event='event3')
+        args = tchost.input_object(2, kbd)
+        self.assertEqual(args['qom-type'], 'input-linux')
+        self.assertEqual(args['evdev'], '/dev/input/event3')
+        self.assertTrue(args['repeat'])
+        self.assertEqual(args['grab-toggle'], 'ctrl-scrolllock')
+        usb = tchost.usb_device(dict(dev('bluetooth', '1-3.3'), bus=1, addr=7))
+        self.assertEqual((usb['driver'], usb['hostbus'], usb['hostport']), ('usb-host', 1, '3.3'))
+
+
+def dev(kind, usb, name='x'):
+    return {'kind': kind, 'usb': usb, 'name': name, 'event': 'event0'}
+
+
+def usb_chain(port):
+    bus, rest = port.split('-', 1)
+    parts = rest.split('.')
+    return [f"{bus}-{'.'.join(parts[:i])}" for i in range(1, len(parts) + 1)]
+
+
+class DeskVM(unittest.TestCase):
+    ids = tchost.desk_ids(b'k' * 32, 2)
+
+    def command(self, **kw):
+        args = dict(mem_mb=3000, cpus=4, slot_device='/dev/sda2', kernel='/run/live/medium/vmlinuz',
+                    initrd='/run/live/medium/initrd.img', line='boot=live tc_desk=2', disk='/d/desk2.img', ids=self.ids,
+                    gl=False, agent='/run/thinclient/host/desk2.agent', qmp='/run/thinclient/host/desk2.qmp',
+                    audio=False)
+        args.update(kw)
+        return tchost.qemu_command(2, **args)
+
+    def test_the_same_system_read_only_and_its_own_disk(self):
+        cmd = ' '.join(self.command())
+        self.assertIn('file=/dev/sda2,format=raw,if=none,id=system,readonly=on', cmd)
+        self.assertIn('file=/d/desk2.img,format=raw', cmd)
+        self.assertIn(f"serial={self.ids['disk_serial']}", cmd)
+        self.assertIn('-kernel /run/live/medium/vmlinuz', cmd)
+
+    def test_devices_user_sandbox_and_no_sound_without_drivers(self):
+        cmd = self.command()
+        joined = ' '.join(cmd)
+        for needed in ('virtio-vga', 'virtio-keyboard-pci', 'virtio-mouse-pci', 'virtio-net-pci',
+                       'free-page-reporting=on', 'qemu-xhci', 'name=in.unformat.desk', 'accel=kvm',
+                       'user=tcdesk2', '-sandbox', 'full-screen=on', 'gl=off'):
+            self.assertIn(needed, joined)
+        self.assertNotIn('-audiodev', cmd)
+        self.assertIn('-audiodev', self.command(audio=True))
+        self.assertIn('virtio-vga-gl', self.command(gl=True))
+        self.assertEqual(cmd[cmd.index('-name') + 1], 'desk-2,process=thinclient-desk-2')
+        self.assertNotIn('hostfwd', joined, 'nothing of the desk is reachable through the host')
+
+    def test_kernel_line_keeps_options_and_drops_how_the_host_started(self):
+        line = tchost.desk_cmdline('BOOT_IMAGE=/vmlinuz boot=live live-media=/dev/disk/by-label/TC_A tc_slot=A '
+                                   'tc_esp=1234 tc_boot=current tc_loader=sd toram panic=10 tc_mode=install '
+                                   'console=tty1', 2, False)
+        words = line.split()
+        for gone in ('tc_slot=A', 'tc_esp=1234', 'toram', 'tc_mode=install', 'BOOT_IMAGE=/vmlinuz'):
+            self.assertNotIn(gone, words)
+        for kept in ('panic=10', 'console=tty1', 'boot=live', 'live-media=/dev/vda', 'tc_desk=2', 'tc_desk_gl=0'):
+            self.assertIn(kept, words)
+        self.assertEqual(words.count('boot=live'), 1)
+
+    def test_identities_are_stable_and_each_desks_own(self):
+        again = tchost.desk_ids(b'k' * 32, 2)
+        other = tchost.desk_ids(b'k' * 32, 1)
+        self.assertEqual(again, self.ids)
+        for key in self.ids:
+            self.assertNotEqual(self.ids[key], other[key])
+        self.assertTrue(self.ids['mac'].startswith('02:'), 'locally administered')
+        self.assertNotEqual(tchost.desk_ids(b'j' * 32, 2)['uuid'], self.ids['uuid'], 'another PC: other IDs')
+
+    def test_desk_disk(self):
+        cmds = tchost.desk_disk_commands('/d/desk1.img.new')
+        self.assertEqual(cmds[0], ['truncate', '-s', f'{tchost.DESK_DISK_MB}M', '/d/desk1.img.new'])
+        self.assertIn('1:TC_DATA', cmds[1])
+        self.assertIn('2:TC_VAULT', cmds[1])
+        self.assertIn('offset=1048576', cmds[2])
+
+    def test_desks_partition_in_free_space(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'disk.img')
+            own_device.gpt_image(path, ['TC_EFI', 'TC_A'], sectors=2048 * 64)
+            free, at = tchost.desks_free(path, 512)
+            self.assertGreater(free, 50 * tchost.MIB)
+            self.assertEqual(at % 2048, 0, 'on a MiB boundary')
+            cmd = tchost.desks_partition_command(path, at, 512)
+            self.assertEqual(cmd[0], 'sgdisk')
+            self.assertIn('--change-name=0:TC_DESKS', cmd)
+            write(os.path.join(tmp, 'mbr.img'), 'x' * 4096)
+            self.assertEqual(tchost.desks_free(os.path.join(tmp, 'mbr.img'), 512), (None, None))
+
+
+class Screen(unittest.TestCase):
+    def test_agreed_texts_exactly(self):
+        self.assertEqual(tchost.TEXT_STARTING.format(n=2), 'Desk 2 is starting…')
+        self.assertEqual(tchost.TEXT_FAILED.format(n=2),
+                         'Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT.')
+        self.assertEqual(tchost.TEXT_LABEL.format(n=1), 'Desk 1')
+        self.assertEqual(tchost.TEXT_SUGGEST,
+                         'This PC can run more desks. Ask your administrator to install the thin client on it.')
+
+    def test_host_screen_takes_no_input_and_puts_each_desk_on_its_monitor(self):
+        text = tchost.sway_config({1: 'DP-1', 2: 'HDMI-A-1'}, {'DP-1': (2560, 1440)})
+        self.assertIn('input * events disabled', text)
+        self.assertIn('workspace desk2 output HDMI-A-1', text)
+        self.assertIn('for_window [title="^QEMU \\(desk-2\\)"] move container to workspace desk2, fullscreen enable',
+                      text)
+        self.assertIn('height 1440', text)
+        self.assertIn('height 1080', text, 'an unknown mode: 1080')
+        self.assertIn('status_command /usr/local/sbin/thinclient-host bar 2 1920', text)
+        self.assertNotIn('bindsym', text)
+        self.assertNotIn('mode overlay', text, 'bars are hidden until the host shows a text')
+
+    def test_bar_shows_only_the_agreed_texts(self):
+        self.assertEqual(json.loads(tchost.bar_line(2, 'starting', 1920)[:-1])[0]['full_text'], 'Desk 2 is starting…')
+        failed = json.loads(tchost.bar_line(3, 'failed', 1920)[:-1])[0]
+        self.assertEqual(failed['full_text'], tchost.TEXT_FAILED.format(n=3))
+        self.assertEqual((failed['min_width'], failed['align']), (1920, 'center'))
+        for state in ('running', 'off', 'asleep', 'paused'):
+            self.assertEqual(json.loads(tchost.bar_line(1, state, 1920)[:-1]), [])
+            self.assertFalse(tchost.bar_shown(state))
+        self.assertTrue(tchost.bar_shown('starting'))
+
+
+class Channel(unittest.TestCase):
+    def test_only_desk_1_hands_over_settings_and_update_address(self):
+        host = json.dumps({'host': {'desks_max': 3}})
+        self.assertEqual(tchost.parse_agent_line(host, 1)[0], 'host')
+        self.assertEqual(tchost.parse_agent_line(host, 1)[1]['desks_max'], 3)
+        self.assertIsNone(tchost.parse_agent_line(host, 2))
+        update = json.dumps({'update': {'update_url': 'https://updates.example.com/tc/', 'update_max_kbps': 0}})
+        self.assertEqual(tchost.parse_agent_line(update, 1)[0], 'update')
+        self.assertIsNone(tchost.parse_agent_line(update, 2))
+        self.assertIsNone(tchost.parse_agent_line(json.dumps({'update': {'update_url': 'http://x/'}}), 1))
+        self.assertIsNone(tchost.parse_agent_line(json.dumps({'host': {'desks_max': 9}}), 1))
+        self.assertIsNone(tchost.parse_agent_line(json.dumps({'host': {'evil': 1}}), 1))
+
+    def test_every_desk_says_ready(self):
+        self.assertEqual(tchost.parse_agent_line('{"ready": true}', 3), ('ready', True))
+        self.assertIsNone(tchost.parse_agent_line('{"ready": 1}', 3))
+        self.assertIsNone(tchost.parse_agent_line('not json', 1))
+        self.assertIsNone(tchost.parse_agent_line('x' * (tchost.AGENT_LINE_MAX + 1), 1))
+        self.assertEqual(tchost.agent_message('ready', True), b'{"ready":true}\n')
+
+    def test_desk_side(self):
+        self.assertEqual(desk_cli.env_text('tc_desk=2 tc_desk_gl=0'),
+                         'WLR_NO_HARDWARE_CURSORS=1\nWLR_RENDERER=pixman\n')
+        self.assertEqual(desk_cli.env_text('tc_desk=2 tc_desk_gl=1'), 'WLR_NO_HARDWARE_CURSORS=1\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            desk_cli.REPORT_FILE = os.path.join(tmp, 'report.txt')
+            desk_cli.take_report(json.dumps({'report': 'mode: host'}))
+            self.assertEqual(Path(desk_cli.REPORT_FILE).read_text(encoding='utf-8'), 'mode: host\n')
+            desk_cli.take_report('{"report": 5}')
+
+
+class Priorities(unittest.TestCase):
+    def test_slices_in_the_owners_order(self):
+        weights = []
+        for n in range(1, 5):
+            s = unit(f'thinclient-host-desk{n}.slice')
+            weights.append(int(s['Slice']['CPUWeight']))
+            self.assertEqual(s['Slice']['CPUWeight'], s['Slice']['IOWeight'])
+        self.assertEqual(weights, sorted(weights, reverse=True))
+        self.assertEqual(len(set(weights)), 4)
+        build = unit('thinclient-host-build.slice')['Slice']
+        self.assertEqual((build['CPUWeight'], build['IOWeight'], build['MemoryLow']), ('idle', '1', '0'))
+        self.assertTrue((UNITS / 'thinclient-host.slice').exists())
+
+    def test_memory_protection_and_oom_order(self):
+        self.assertEqual(tchost.slice_properties(1, 3000), ['CPUWeight=1000', 'IOWeight=1000', 'MemoryLow=3000M'])
+        self.assertEqual(tchost.slice_properties(2, 3000)[2], 'MemoryLow=1500M')
+        self.assertEqual(tchost.slice_properties(3, 3000)[2], 'MemoryLow=0M')
+        self.assertEqual(tchost.DESK_OOM[1], min(tchost.DESK_OOM.values()))
+        self.assertLess(max(tchost.DESK_OOM.values()), 1000, 'the build VM (1000) is ended first')
+
+    def test_desk_unit(self):
+        d = unit('thinclient-desk@.service')
+        self.assertEqual(d['Service']['Slice'], 'thinclient-host-desk%i.slice')
+        self.assertEqual(d['Service']['ExecStart'], '/usr/local/sbin/thinclient-host desk %i')
+        self.assertEqual(d['Unit']['StartLimitBurst'], '3')
+        self.assertNotIn('Install', d, 'started by the host service only')
+
+    def test_firewall_keeps_desks_off_the_pc(self):
+        rules = tchost.firewall_rules([991, 992])
+        self.assertIn('meta skuid 991 jump desk', rules)
+        self.assertIn('fib daddr type local reject', rules)
+        self.assertIn('ip daddr 127.0.0.53 udp dport 53 accept', rules)
+        self.assertLess(rules.index('127.0.0.53'), rules.index('fib daddr type local'))
+
+
+class Units(unittest.TestCase):
+    def test_kiosk_and_power_only_when_not_a_host(self):
+        for name in ('thinclient-kiosk.service', 'thinclient-power.service'):
+            text = (UNITS / name).read_text(encoding='utf-8')
+            self.assertIn('ExecCondition=/usr/local/sbin/thinclient-host is-native', text, name)
+        self.assertIn('EnvironmentFile=-/run/thinclient/desk.env',
+                      (UNITS / 'thinclient-kiosk.service').read_text(encoding='utf-8'))
+
+    def test_mode_first_then_screen_and_host(self):
+        mode = unit('thinclient-host-mode.service')
+        for after in ('thinclient-kiosk.service', 'thinclient-host-screen.service', 'thinclient-host.service'):
+            self.assertIn(after, mode['Unit']['Before'])
+        for name in ('thinclient-host-screen.service', 'thinclient-host.service'):
+            self.assertEqual(unit(name)['Service']['ExecCondition'], '/usr/local/sbin/thinclient-host is-host')
+        self.assertEqual(unit('thinclient-host-screen.service')['Service']['User'], 'tchost')
+        for name in ('thinclient-desk.service', 'thinclient-desk-env.service'):
+            self.assertEqual(unit(name)['Unit']['ConditionKernelCommandLine'], 'tc_desk')
+
+    def test_good_mark_waits_for_desk_1(self):
+        text = (UNITS / 'thinclient-stick-good.service.d' / 'p281-host.conf').read_text(encoding='utf-8')
+        self.assertIn('ExecStartPre=/usr/local/sbin/thinclient-host wait-ready', text)
+
+    def test_desk_vms_skip_every_slot_unit(self):
+        # A desk's kernel line has no tc_slot: the stick's update, good mark, boot files and install drive never run
+        # inside a desk (the host does them for the one system every desk shares).
+        for name in ('thinclient-stick-update.timer', 'thinclient-stick-good.timer', 'thinclient-stick-boot.timer',
+                     'thinclient-stick-install.timer'):
+            self.assertIn('ConditionKernelCommandLine=tc_slot', (UNITS / name).read_text(encoding='utf-8'))
+        self.assertNotIn('tc_slot', tchost.desk_cmdline('tc_slot=A', 1, False))
+
+    def test_customize_enables_and_creates_users(self):
+        text = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        for needed in ('thinclient-host-mode.service', 'thinclient-host-screen.service', 'thinclient-host.service',
+                       'thinclient-desk-env.service', 'thinclient-desk.service', 'tcdesk$n', ' tchost',
+                       'qemu-system-x86_64'):
+            self.assertIn(needed, text)
+        self.assertIn('qemu-system-gui', tc.CORE_PACKAGES)
+        self.assertIn('qemu-system-x86', tc.CORE_PACKAGES)
+
+    def test_desk_label_in_the_kiosks_sway(self):
+        text = (RFS / 'usr/share/thinclient/sway/config').read_text(encoding='utf-8')
+        self.assertIn('status_command /usr/local/sbin/thinclient-desk label', text)
+        self.assertIn('exec /usr/local/sbin/thinclient-desk show-label', text)
+        block = text[text.index('id desk'):text.index('status_command /usr/local/sbin/thinclient-desk label')]
+        self.assertIn('mode invisible', block, 'hidden on a PC that is not a desk VM')
+
+    def test_first_start_page_line(self):
+        text = (RFS / 'usr/local/sbin/thinclient-enrol').read_text(encoding='utf-8')
+        self.assertIn('<p id=more hidden>' + tchost.TEXT_SUGGEST + '</p>', text)
+        self.assertIn("$('more').hidden=!d.more_desks", text)
+        self.assertIn("'more_desks': os.path.exists(MORE_DESKS)", text)
+
+    def test_support_report_has_the_desks_section(self):
+        text = (RFS / 'usr/local/sbin/thinclient-support-report').read_text(encoding='utf-8')
+        self.assertIn("'/usr/local/sbin/thinclient-host', 'report'", text)
+        self.assertIn('HOST_REPORT', text)
+
+
+class Cli(unittest.TestCase):
+    def test_is_native_when_the_mode_is_unknown_or_native(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = tchost.MODE_FILE
+            try:
+                tchost.MODE_FILE = os.path.join(tmp, 'mode.json')
+                self.assertEqual(host_cli.cmd_is(tchost.NATIVE), 0)
+                self.assertEqual(host_cli.cmd_is(tchost.HOST), 1)
+                write(tchost.MODE_FILE, json.dumps({'mode': 'host'}))
+                self.assertEqual(host_cli.cmd_is(tchost.NATIVE), 1)
+                self.assertEqual(host_cli.cmd_is(tchost.HOST), 0)
+                write(tchost.MODE_FILE, json.dumps({'mode': 'desk'}))
+                self.assertEqual(host_cli.cmd_is(tchost.NATIVE), 0, 'a desk VM runs its kiosk')
+            finally:
+                tchost.MODE_FILE = old
+
+    def test_report(self):
+        cfg = copy.deepcopy(tcsettings.DEFAULTS['host'])
+        text = tchost.report(tchost.HOST, 'ok', dict(GOOD), cfg, 2, {1: 'running', 2: 'off'},
+                             {'keyboard|1-2.1|x': 1}, {1: 'DP-1'}, 3000)
+        self.assertIn('desk 1: running; monitor DP-1; devices: keyboard|1-2.1|x', text)
+        self.assertIn('desk 2: off; monitor (none)', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,802 @@
+#!/usr/bin/python3
+"""The PC as a host for desk VMs (P281). See tchost.py for the rules and the owner's words.
+
+  thinclient-host mode           at every start (thinclient-host-mode.service, before the kiosk): native or host;
+                                 as a host, TC_DESKS is found (or made once in free space) and mounted, the host
+                                 screen's configuration is written; started from a stick on a PC that could host,
+                                 the first-start page's agreed line is switched on
+  thinclient-host is-host        exit 0 when this start is a host (the host screen's and the host service's condition)
+  thinclient-host is-native      exit 0 when it is not (the kiosk's condition; also when the mode is not known)
+  thinclient-host run            the host service: starts and stops desks, passes keyboards, mice, Bluetooth and sound
+                                 to them, shows the agreed texts, keeps desk 1's settings, sends desk 1 the host's
+                                 report, powers the PC off when every desk has gone to sleep
+  thinclient-host desk N         thinclient-desk@N.service: desk N's own disk (made once), then QEMU
+  thinclient-host desk-stop N    desk N shuts down cleanly (ACPI power button), at most 60 seconds
+  thinclient-host desk-ended N   after desk N ended: a desk that failed at once with 3D graphics starts without next time
+  thinclient-host bar N WIDTH    desk N's bar on the host screen (sway's status command): the agreed text, if any
+  thinclient-host screen-ready   the host screen is up (sway runs it once)
+  thinclient-host wait-ready     before a new version is marked good on a host: wait until desk 1 shows its first page
+  thinclient-host report         the "Desks (P281)" section of the support report
+
+Nothing here writes to a person's screen except the agreed texts (tchost.TEXT_*). Written with AI assistance (Claude
+Code).
+"""
+import json
+import os
+import pwd
+import re
+import secrets
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tchost  # noqa: E402
+import tcown  # noqa: E402
+import tcpower  # noqa: E402
+
+RUN = tchost.RUN
+SETTINGS_KEPT = 'host-settings.json'   # on TC_DESKS: desk 1's host settings, as last handed over
+UPDATE_KEPT = 'update.json'            # on TC_DESKS: where this PC's updates come from (desk 1's enrolment)
+SECRET = 'secret'                      # on TC_DESKS, root only: the desks' IDs are derived from it
+UPDATE_CONF = '/etc/thinclient/update.json'
+REPORT_FILE = os.path.join(RUN, 'report.txt')
+UPDATE_OWN = os.path.join(RUN, 'update-own')   # this image carries its own update address
+REPORT_SECONDS = 240                   # how often desk 1 gets the host's report (its support report carries it)
+TICK = 2.0
+GL_FAILED = os.path.join(RUN, 'desk{}.gl-failed')
+GL_QUICK_SECONDS = 45                  # a desk that ends within this with 3D graphics: they are left out next time
+
+
+def log(*args):
+    print(*args, flush=True)
+
+
+def run(cmd, check=False, quiet=False, data=None):
+    try:
+        done = subprocess.run(cmd, input=data, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        if not quiet:
+            log(f'{cmd[0]}: {exc}')
+        if check:
+            raise
+        return None
+    if done.returncode and not quiet:
+        log(f"{' '.join(cmd[:3])}: {(done.stderr or done.stdout).strip()[:400]}")
+    if check and done.returncode:
+        raise RuntimeError(f'{cmd[0]} failed')
+    return done
+
+
+def units_active(units):
+    """True when one of the units is active."""
+    done = run(['systemctl', 'is-active', '--quiet', *units], quiet=True)
+    return bool(done and done.returncode == 0)
+
+
+def mode_info():
+    return tchost.read_json(tchost.MODE_FILE, {}) or {}
+
+
+def test_image():
+    return os.path.exists(tchost.TEST_MARK)
+
+
+def kept_settings():
+    return tchost.settings(os.path.join(tchost.DESKS_MOUNT, SETTINGS_KEPT))
+
+
+# ---------- the mode ----------
+
+def disk_internal(disk):
+    """True when the whole disk is the PC's own: not removable, not on USB."""
+    if not disk:
+        return False
+    entry = os.path.join(tcown.SYS_BLOCK, os.path.basename(disk))
+    if tchost._read(os.path.join(entry, 'removable')) != '0':
+        return False
+    return '/usb' not in os.path.realpath(entry)
+
+
+def facts():
+    line = tchost.cmdline()
+    disk = tcown.own_disk()
+    cfg_path = os.path.join(tchost.DESKS_MOUNT, SETTINGS_KEPT)
+    out = {'line': line, 'own_disk': disk, 'internal': disk_internal(disk),
+           'desktop': tchost.cmdline_value(line, 'tc_route') == 'desktop',
+           'kvm': os.path.exists(tchost.KVM), 'qemu': os.access(tchost.QEMU, os.X_OK),
+           'mem_mb': tchost.memory_mb(), 'desks_part': '', 'free_bytes': None, 'cfg_path': cfg_path}
+    for _ in range(20):          # the graphics driver may still be loading
+        if any(n.startswith('card') for n in os.listdir(tchost.SYS_DRM)) if os.path.isdir(tchost.SYS_DRM) else False:
+            break
+        time.sleep(0.5)
+    found = tchost.outputs()
+    out['outputs'] = found
+    out['monitors'] = tchost.capacity(found)
+    if disk and out['internal']:
+        out['desks_part'] = tcown.partitions(os.path.basename(disk)).get(tchost.DESKS_LABEL, '')
+        sector = tcown.sector_size(disk)
+        out['free_bytes'], out['free_at'] = tchost.desks_free(disk, sector)
+        out['sector'] = sector
+    return out
+
+
+def make_desks_partition(f):
+    disk, sector = f['own_disk'], f['sector']
+    log(f"making {tchost.DESKS_LABEL} ({tchost.DESKS_PART_MB} MiB) in free space on {disk} at sector {f['free_at']}")
+    run(tchost.desks_partition_command(disk, f['free_at'], sector), check=True)
+    run(['partx', '--update', disk], quiet=True)
+    run(['partx', '--add', disk], quiet=True)
+    run(['udevadm', 'settle', '--timeout=10'], quiet=True)
+    part = ''
+    for _ in range(20):
+        part = tcown.partitions(os.path.basename(disk)).get(tchost.DESKS_LABEL, '')
+        if part and os.path.exists(part):
+            break
+        time.sleep(0.5)
+    if not part:
+        raise RuntimeError(f'{tchost.DESKS_LABEL} was written to the table, but the system does not show it yet')
+    run(['mke2fs', '-q', '-F', '-t', 'ext4', '-L', tchost.DESKS_LABEL, part], check=True)
+    return part
+
+
+def mount_desks(part):
+    os.makedirs(tchost.DESKS_MOUNT, mode=0o700, exist_ok=True)
+    if tcown.mount_source(tchost.DESKS_MOUNT):
+        return
+    run(['fsck.ext4', '-p', part], quiet=True)
+    run(['mount', '-o', 'nodev,nosuid,noexec', part, tchost.DESKS_MOUNT], check=True)
+    os.chmod(tchost.DESKS_MOUNT, 0o700)
+
+
+def host_secret():
+    path = os.path.join(tchost.DESKS_MOUNT, SECRET)
+    try:
+        with open(path, 'rb') as handle:
+            value = handle.read()
+        if len(value) == 32:
+            return value
+    except OSError:
+        pass
+    value = secrets.token_bytes(32)
+    fd = os.open(path + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'wb') as handle:
+        handle.write(value)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(path + '.tmp', path)
+    return value
+
+
+def restore_update_conf():
+    """Where this PC's updates come from: the image's own address when it has one, else the one desk 1 handed over."""
+    if os.path.exists(UPDATE_CONF):
+        open(UPDATE_OWN, 'w').close()     # the image's own address: desk 1's is never put in its place
+        return
+    got = tchost.checked_update(tchost.read_json(os.path.join(tchost.DESKS_MOUNT, UPDATE_KEPT)))
+    if got:
+        tchost.write_json(UPDATE_CONF, got)
+        log('the update address desk 1 handed over is in place')
+
+
+def cmd_mode():
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    for stale in (tchost.SUGGEST_FILE,):
+        if os.path.exists(stale):
+            os.unlink(stale)
+    f = facts()
+    # The kept settings are on TC_DESKS: mount it first when it is there, so host.enabled and the rest apply.
+    if f['desks_part'] and f['internal'] and not f['desktop'] and tchost.cmdline_value(f['line'], 'tc_mode') is None \
+            and tchost.cmdline_value(f['line'], 'tc_desk') is None:
+        try:
+            mount_desks(f['desks_part'])
+        except RuntimeError as exc:
+            log(f'{tchost.DESKS_LABEL} not mounted: {exc}')
+    cfg = kept_settings()
+    f['floor_mb'] = tchost.memory_floor_mb(cfg, f['line'], test_image())
+    mode, reason, suggest = tchost.decide(cfg, f)
+    info = {'mode': mode, 'reason': reason, 'mem_mb': f['mem_mb'], 'floor_mb': f['floor_mb'],
+            'monitors': f['monitors'], 'own_disk': f['own_disk'], 'internal': f['internal'], 'kvm': f['kvm']}
+    if mode == tchost.HOST:
+        try:
+            part = f['desks_part'] or make_desks_partition(f)
+            mount_desks(part)
+            host_secret()
+            restore_update_conf()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            mode, reason = tchost.NATIVE, f'the desks\' disks could not be prepared: {exc}'
+            info.update(mode=mode, reason=reason)
+    if mode == tchost.HOST:
+        desks = tchost.desk_count(cfg, f['monitors'])
+        by_desk = tchost.desk_outputs(f['outputs'], desks, cfg['seats'])
+        modes = {o['name']: o['mode'] for o in f['outputs'] if o['mode']}
+        info.update(desks=desks, outputs={str(k): v for k, v in by_desk.items()},
+                    desk_memory_mb=tchost.desk_memory(cfg, f['mem_mb'], desks), threads=tchost.threads())
+        with open(tchost.SWAY_CONFIG, 'w', encoding='utf-8') as handle:
+            handle.write(tchost.sway_config(by_desk, modes, test_image()))
+        for desk in range(1, desks + 1):
+            write_state(desk, 'off')
+    if suggest:
+        open(tchost.SUGGEST_FILE, 'w').close()
+    tchost.write_json(tchost.MODE_FILE, info)
+    log(f'mode: {mode} ({reason})' + (' ; the first-start page suggests installing on the disk' if suggest else ''))
+    return 0
+
+
+def cmd_is(want):
+    mode = mode_info().get('mode', tchost.NATIVE)
+    if want == tchost.NATIVE:
+        return 0 if mode != tchost.HOST else 1
+    return 0 if mode == want else 1
+
+
+# ---------- one desk ----------
+
+def write_state(desk, state):
+    tchost.write_json(os.path.join(RUN, f'desk{desk}.json'), {'state': state, 'at': time.time()})
+
+
+def read_state(desk):
+    return (tchost.read_json(os.path.join(RUN, f'desk{desk}.json'), {}) or {}).get('state', 'off')
+
+
+def desk_paths(desk):
+    return {'disk': os.path.join(tchost.DESKS_MOUNT, f'desk{desk}.img'),
+            'agent': os.path.join(RUN, f'desk{desk}.agent'), 'qmp': os.path.join(RUN, f'desk{desk}.qmp')}
+
+
+def cmd_desk(desk):
+    info = mode_info()
+    if info.get('mode') != tchost.HOST or not 1 <= desk <= info.get('desks', 0):
+        log(f'desk {desk}: not a desk of this host')
+        return 1
+    paths = desk_paths(desk)
+    if not os.path.exists(paths['disk']):
+        log(f'desk {desk}: making its own disk')
+        for cmd in tchost.desk_disk_commands(paths['disk'] + '.new'):
+            run(cmd, check=True)
+        os.replace(paths['disk'] + '.new', paths['disk'])
+    for name in ('agent', 'qmp'):
+        if os.path.exists(paths[name]):
+            os.unlink(paths[name])
+    slot = tcown.mount_source(tchost.MEDIUM)
+    if not slot:
+        log('the running slot is not known')
+        return 1
+    gl = tchost.gl_available(test=test_image()) and not os.path.exists(GL_FAILED.format(desk))
+    secret = open(os.path.join(tchost.DESKS_MOUNT, SECRET), 'rb').read()
+    cmd = tchost.qemu_command(
+        desk, mem_mb=info['desk_memory_mb'], cpus=tchost.desk_cpus(info.get('threads', 2), desk), slot_device=slot,
+        kernel=os.path.join(tchost.MEDIUM, 'vmlinuz'), initrd=os.path.join(tchost.MEDIUM, 'initrd.img'),
+        line=tchost.desk_cmdline(tchost.cmdline(), desk, gl), disk=paths['disk'], ids=tchost.desk_ids(secret, desk),
+        gl=gl, agent=paths['agent'], qmp=paths['qmp'],
+        # The PC's own sound for desk 1, only where the image kept sound drivers (the default profile drops them)
+        audio=desk == 1 and os.path.isdir('/dev/snd'))
+    with open('/proc/self/oom_score_adj', 'w') as handle:
+        handle.write(str(tchost.DESK_OOM[desk]))
+    tchost.write_json(os.path.join(RUN, f'desk{desk}.run.json'), {'gl': gl, 'started': time.time()})
+    runtime, display = wayland()
+    env = dict(os.environ, XDG_RUNTIME_DIR=runtime, WAYLAND_DISPLAY=display, GDK_BACKEND='wayland', NO_AT_BRIDGE='1')
+    log(f"desk {desk}: starting ({info['desk_memory_mb']} MiB, 3D graphics {'on' if gl else 'off'})")
+    os.execve(cmd[0], cmd, env)
+
+
+def cmd_desk_stop(desk):
+    qmp = desk_paths(desk)['qmp']
+    pid = int(os.environ.get('MAINPID') or 0)
+    try:
+        client = tchost.QMP(qmp)
+        client.command('system_powerdown')
+        client.close()
+    except (OSError, RuntimeError, ValueError):
+        return 0
+    deadline = time.monotonic() + 60
+    while pid and time.monotonic() < deadline and os.path.exists(f'/proc/{pid}'):
+        time.sleep(1)
+    return 0
+
+
+def cmd_desk_ended(desk):
+    ran = tchost.read_json(os.path.join(RUN, f'desk{desk}.run.json'), {}) or {}
+    result = os.environ.get('SERVICE_RESULT', '')
+    if ran.get('gl') and result not in ('', 'success') and time.time() - ran.get('started', 0) < GL_QUICK_SECONDS:
+        open(GL_FAILED.format(desk), 'w').close()
+        log(f'desk {desk} ended at once with 3D graphics ({result}): it starts without them next time')
+    return 0
+
+
+# ---------- the bars ----------
+
+def cmd_bar(desk, width):
+    print(json.dumps({'version': 1}), flush=True)
+    print('[', flush=True)
+    last = None
+    while True:
+        state = read_state(desk)
+        if state != last:
+            print(tchost.bar_line(desk, state, width), flush=True)
+            last = state
+        time.sleep(1)
+
+
+def swaymsg(*words):
+    return run(['swaymsg', '-s', tchost.SWAY_SOCKET, '--', ' '.join(words)], quiet=True)
+
+
+# ---------- the host service ----------
+
+class Host:
+    def __init__(self):
+        self.info = mode_info()
+        self.desks = self.info.get('desks', 0)
+        self.outputs = {int(k): v for k, v in (self.info.get('outputs') or {}).items()}
+        self.cfg = kept_settings()
+        self.want = {}            # desk -> wanted state: 'run', 'asleep', 'paused', 'off'
+        self.started = {}         # desk -> monotonic time of its start
+        self.ready = set()        # desks whose first page is up
+        self.failed = set()
+        self.agents = {}          # desk -> (socket, buffer)
+        self.qmp = {}             # desk -> QMP
+        self.passed = {}          # desk -> {object id: device}
+        self.seats = tchost.read_json(os.path.join(RUN, 'seats.json'), {}) or {}
+        self.wake = {}            # fd -> desk
+        self.all_asleep_since = None
+        self.last_report = 0.0
+        self.screen_mark = None
+        self.pids = {}            # desk -> QEMU's process id as systemd last said
+        self.uids = {}
+        for desk in range(1, tchost.DESKS_LIMIT + 1):
+            try:
+                self.uids[desk] = pwd.getpwnam(tchost.DESK_USER.format(desk))
+            except KeyError:
+                pass
+
+    # -- systemd --
+    def unit_state(self, desk):
+        """(ActiveState, Result) of desk N's unit. A new QEMU (systemd restarted it after a failure) is a new desk: its
+        control socket, channel and passed devices are taken up again and it shows "starting" until its page is up."""
+        done = run(['systemctl', 'show', '-p', 'ActiveState,Result,MainPID', '--value', tchost.DESK_UNIT.format(desk)],
+                   quiet=True)
+        values = [v.strip() for v in (done.stdout.split('\n') if done else [])] + ['', '', '']
+        pid = values[2]
+        if pid and pid != '0' and self.pids.get(desk) not in (None, pid):
+            log(f'desk {desk}: QEMU started again (pid {pid})')
+            self.drop_qmp(desk)
+            self.close_agent(desk)
+            self.ready.discard(desk)
+            self.started[desk] = time.monotonic()
+            if self.want.get(desk) == 'run':
+                self.set_state(desk, 'starting')
+        if pid and pid != '0':
+            self.pids[desk] = pid
+        return values[0], values[1]
+
+    def start(self, desk):
+        mem = self.info.get('desk_memory_mb', 0)
+        run(['systemctl', 'set-property', '--runtime', tchost.DESK_SLICE.format(desk)]
+            + tchost.slice_properties(desk, mem), quiet=True)
+        self.failed.discard(desk)
+        self.ready.discard(desk)
+        self.started[desk] = time.monotonic()
+        self.set_state(desk, 'starting')
+        run(['systemctl', 'reset-failed', tchost.DESK_UNIT.format(desk)], quiet=True)
+        run(['systemctl', '--no-block', 'start', tchost.DESK_UNIT.format(desk)])
+        self.want[desk] = 'run'
+        log(f'desk {desk}: started')
+
+    def set_state(self, desk, state):
+        if read_state(desk) == state:
+            return
+        write_state(desk, state)
+        swaymsg('bar', f'desk{desk}', 'mode', 'overlay' if tchost.bar_shown(state) else 'invisible')
+
+    # -- monitors --
+    def connected(self):
+        return {o['name'] for o in tchost.outputs() if o['connected']}
+
+    def screen_restarted(self):
+        """The host screen (re)started since the last round: its bars are back as the configuration has them (hidden),
+        so each desk's is shown again where its text applies."""
+        try:
+            mark = os.stat(os.path.join(tchost.WAYLAND_DIR, 'ready.json')).st_mtime
+        except OSError:
+            return
+        if mark != self.screen_mark:
+            self.screen_mark = mark
+            for desk in range(1, self.desks + 1):
+                state = read_state(desk)
+                swaymsg('bar', f'desk{desk}', 'mode', 'overlay' if tchost.bar_shown(state) else 'invisible')
+
+    # -- one round --
+    def round(self):
+        self.screen_restarted()
+        connected = self.connected()
+        for desk in range(1, self.desks + 1):
+            output = self.outputs.get(desk, '')
+            plugged = desk == 1 or output in connected
+            active, result = self.unit_state(desk)
+            want = self.want.get(desk, 'off')
+            if want == 'run' and active in ('inactive', 'failed') and desk in self.started:
+                if active == 'failed' or (result and result != 'success'):
+                    if desk not in self.failed:
+                        log(f'desk {desk}: could not start ({result or active})')
+                    self.failed.add(desk)
+                    self.set_state(desk, 'failed')
+                    continue
+                # The desk powered itself off (P251: idle at its sign-in page): asleep until a key on its seat.
+                log(f'desk {desk}: went to sleep')
+                self.want[desk] = 'asleep'
+                self.drop_qmp(desk)
+                self.set_state(desk, 'asleep')
+                if output:
+                    swaymsg('output', output, 'power', 'off')
+                continue
+            if want == 'off' and active == 'active':
+                # This service restarted while the desk ran: take it back as it is (its channel says when it is up).
+                self.want[desk] = 'run'
+                self.started[desk] = time.monotonic()
+                self.set_state(desk, 'starting')
+            elif want == 'off' and plugged:
+                self.start(desk)
+            elif want == 'paused' and plugged:
+                self.qmp_command(desk, 'cont')
+                self.want[desk] = 'run'
+                log(f'desk {desk}: its monitor is back')
+            elif want == 'run' and not plugged and active == 'active':
+                # Its monitor was unplugged: the desk is paused (no processor time); its session waits for the monitor.
+                self.qmp_command(desk, 'stop')
+                self.want[desk] = 'paused'
+                log(f'desk {desk}: its monitor was unplugged, paused')
+            if self.want.get(desk) == 'run' and desk not in self.ready and desk not in self.failed and \
+                    time.monotonic() - self.started.get(desk, time.monotonic()) > tchost.READY_SECONDS:
+                log(f'desk {desk}: no first page after {tchost.READY_SECONDS} s')
+                self.failed.add(desk)
+                self.set_state(desk, 'failed')
+        self.pass_devices()
+        self.agents_round()
+        self.power_round()
+
+    # -- QEMU's control socket --
+    def client(self, desk):
+        if desk in self.qmp:
+            return self.qmp[desk]
+        try:
+            self.qmp[desk] = tchost.QMP(desk_paths(desk)['qmp'], timeout=5)
+        except (OSError, ValueError, RuntimeError):
+            return None
+        self.passed[desk] = {}
+        return self.qmp[desk]
+
+    def drop_qmp(self, desk):
+        client = self.qmp.pop(desk, None)
+        if client:
+            client.close()
+        self.passed.pop(desk, None)
+
+    def qmp_command(self, desk, name, **args):
+        client = self.client(desk)
+        if not client:
+            return None
+        try:
+            return client.command(name, **args)
+        except RuntimeError as exc:
+            log(f'desk {desk}: {exc}')
+        except (OSError, ValueError):
+            self.drop_qmp(desk)
+        return None
+
+    # -- seats --
+    def pass_devices(self):
+        devices = tchost.input_devices() + tchost.usb_devices()
+        seats = tchost.assign_seats(devices, self.desks, self.cfg['seats'], self.seats)
+        if seats != self.seats:
+            self.seats = seats
+            tchost.write_json(os.path.join(RUN, 'seats.json'), seats)
+        for desk in range(1, self.desks + 1):
+            if self.want.get(desk) not in ('run', 'paused') or self.unit_state(desk)[0] != 'active':
+                continue
+            client = self.client(desk)
+            if not client:
+                continue
+            wanted = {tchost.object_id(d): d for d in devices if seats.get(tchost.device_key(d)) == desk}
+            have = self.passed.setdefault(desk, {})
+            for oid in [o for o in have if o not in wanted]:
+                dev = have.pop(oid)
+                if dev['kind'] in ('keyboard', 'mouse'):
+                    self.qmp_command(desk, 'object-del', id=oid)
+                else:
+                    self.qmp_command(desk, 'device_del', id=oid)
+                log(f'desk {desk}: {dev["kind"]} {dev["usb"] or dev.get("event")} taken back')
+            for oid, dev in wanted.items():
+                if oid in have:
+                    continue
+                if not self.hand_over(desk, dev):
+                    continue
+                if dev['kind'] in ('keyboard', 'mouse'):
+                    ok = self.qmp_command(desk, 'object-add', **tchost.input_object(desk, dev)) is not None
+                else:
+                    ok = self.qmp_command(desk, 'device_add', **tchost.usb_device(dev)) is not None
+                if ok:
+                    have[oid] = dev
+                    log(f'desk {desk}: {dev["kind"]} {dev["usb"] or dev["event"]} passed')
+
+    def hand_over(self, desk, dev):
+        """The device's node becomes desk N's QEMU user's only (QEMU opens it after dropping to that user)."""
+        user = self.uids.get(desk)
+        if not user:
+            return False
+        if dev['kind'] in ('keyboard', 'mouse'):
+            node = f"/dev/input/{dev['event']}"
+        else:
+            node = f"/dev/bus/usb/{dev['bus']:03d}/{dev['addr']:03d}"
+        try:
+            os.chown(node, user.pw_uid, user.pw_gid)
+            os.chmod(node, 0o600)
+        except OSError as exc:
+            log(f'desk {desk}: {node} not handed over: {exc}')
+            return False
+        return True
+
+    # -- the desks' channel --
+    def agents_round(self):
+        for desk in range(1, self.desks + 1):
+            if self.want.get(desk) != 'run':
+                self.close_agent(desk)
+                continue
+            if desk not in self.agents:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                sock.setblocking(False)
+                try:
+                    sock.connect(desk_paths(desk)['agent'])
+                except OSError:
+                    sock.close()
+                    continue
+                self.agents[desk] = [sock, b'']
+        if 1 in self.agents and time.monotonic() - self.last_report > REPORT_SECONDS:
+            self.last_report = time.monotonic()
+            text = self.report_text()[:tchost.REPORT_MAX]
+            self.send(1, 'report', text)
+
+    def close_agent(self, desk):
+        entry = self.agents.pop(desk, None)
+        if entry:
+            entry[0].close()
+
+    def send(self, desk, kind, value):
+        entry = self.agents.get(desk)
+        if not entry:
+            return
+        try:
+            entry[0].setblocking(True)
+            entry[0].settimeout(2)
+            entry[0].sendall(tchost.agent_message(kind, value))
+            entry[0].setblocking(False)
+        except OSError:
+            self.close_agent(desk)
+
+    def agent_readable(self, desk):
+        entry = self.agents.get(desk)
+        if not entry:
+            return
+        try:
+            chunk = entry[0].recv(65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            chunk = b''
+        if not chunk:
+            self.close_agent(desk)
+            return
+        entry[1] += chunk
+        while b'\n' in entry[1]:
+            line, entry[1] = entry[1].split(b'\n', 1)
+            self.message(desk, line.decode('utf-8', 'replace'))
+        if len(entry[1]) > tchost.AGENT_LINE_MAX:
+            entry[1] = b''
+
+    def message(self, desk, line):
+        got = tchost.parse_agent_line(line, desk)
+        if not got:
+            return
+        kind, value = got
+        if kind == 'ready' and desk not in self.ready:
+            self.ready.add(desk)
+            self.failed.discard(desk)
+            self.set_state(desk, 'running')
+            log(f'desk {desk}: its first page is up')
+        elif kind == 'hello':
+            log(f'desk {desk}: its channel is up (version {value or "?"})')
+        elif kind == 'host':
+            path = os.path.join(tchost.DESKS_MOUNT, SETTINGS_KEPT)
+            if tchost.read_json(path) != value:
+                tchost.write_json(path, value, 0o600)
+                log('desk 1 handed over new host settings (number of desks and memory apply at the next start)')
+            self.cfg = value
+        elif kind == 'update':
+            path = os.path.join(tchost.DESKS_MOUNT, UPDATE_KEPT)
+            if tchost.read_json(path) != value:
+                tchost.write_json(path, value, 0o600)
+                log('desk 1 handed over its update address')
+            if tchost.read_json(UPDATE_CONF) != value and not os.path.exists(UPDATE_OWN):
+                tchost.write_json(UPDATE_CONF, value)
+
+    # -- asleep desks: a key wakes them --
+    def wake_fds(self):
+        wanted = {}
+        for desk in range(1, self.desks + 1):
+            if self.want.get(desk) != 'asleep':
+                continue
+            for dev in tchost.input_devices():
+                if self.seats.get(tchost.device_key(dev)) == desk:
+                    wanted[f"/dev/input/{dev['event']}"] = desk
+        for fd, (path, _desk) in list(self.wake.items()):
+            if path not in wanted:
+                os.close(fd)
+                del self.wake[fd]
+        open_paths = {p for p, _ in self.wake.values()}
+        for path, desk in wanted.items():
+            if path in open_paths:
+                continue
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+            except OSError:
+                continue
+            self.wake[fd] = (path, desk)
+
+    def wake_readable(self, fd):
+        path, desk = self.wake[fd]
+        try:
+            data = os.read(fd, 24 * 64)
+        except OSError:
+            data = b''
+        for i in range(0, len(data) - 23, 24):
+            _sec, _usec, kind, _code, value = struct.unpack_from('<qqHHi', data, i)
+            if kind == tchost.EV_KEY and value == 1 and self.want.get(desk) == 'asleep':
+                log(f'desk {desk}: woken by its seat')
+                output = self.outputs.get(desk, '')
+                if output:
+                    swaymsg('output', output, 'power', 'on')
+                self.start(desk)
+                break
+
+    # -- the PC's power --
+    def power_round(self):
+        running = [d for d in range(1, self.desks + 1) if self.want.get(d) in ('run', 'paused')]
+        if running or not any(self.want.get(d) == 'asleep' for d in range(1, self.desks + 1)):
+            self.all_asleep_since = None
+            return
+        if self.all_asleep_since is None:
+            self.all_asleep_since = time.monotonic()
+            return
+        if time.monotonic() - self.all_asleep_since < tchost.POWER_OFF_GRACE_SECONDS:
+            return
+        if tcpower.busy(units_active) or units_active(['thinclient-buildvm.service']):
+            return
+        log('every desk is asleep and nothing is being written: the PC powers off (P251)')
+        run(['systemctl', 'poweroff'])
+        self.all_asleep_since = None
+
+    def report_text(self):
+        f = {'kvm': os.path.exists(tchost.KVM), 'mem_mb': self.info.get('mem_mb', 0),
+             'floor_mb': self.info.get('floor_mb', 0), 'monitors': self.info.get('monitors', 0),
+             'own_disk': self.info.get('own_disk', ''), 'internal': self.info.get('internal')}
+        states = {d: read_state(d) for d in range(1, self.desks + 1)}
+        text = tchost.report(self.info.get('mode', ''), self.info.get('reason', ''), f, self.cfg, self.desks, states,
+                             self.seats, self.outputs, self.info.get('desk_memory_mb', 0))
+        with open(REPORT_FILE, 'w', encoding='utf-8') as handle:
+            handle.write(text + '\n')
+        return text
+
+    def loop(self):
+        uids = [u.pw_uid for u in self.uids.values()]
+        run(['nft', '-f', '-'], data=tchost.firewall_rules(uids))
+        for desk in range(1, self.desks + 1):
+            write_state(desk, 'off')
+        next_round = 0.0
+        while True:
+            if time.monotonic() >= next_round:
+                self.round()
+                self.wake_fds()
+                next_round = time.monotonic() + TICK
+            fds = {e[0].fileno(): ('agent', d) for d, e in self.agents.items()}
+            fds.update({fd: ('wake', d) for fd, (_p, d) in self.wake.items()})
+            try:
+                ready, _, _ = select.select(list(fds), [], [], max(0.1, next_round - time.monotonic()))
+            except (OSError, ValueError):
+                ready = []
+            for fd in ready:
+                what, desk = fds[fd]
+                if what == 'agent':
+                    self.agent_readable(desk)
+                elif fd in self.wake:
+                    self.wake_readable(fd)
+
+
+def cmd_run():
+    info = mode_info()
+    if info.get('mode') != tchost.HOST:
+        log('not a host this start')
+        return 0
+    for _ in range(60):
+        if os.path.exists(os.path.join(tchost.WAYLAND_DIR, 'ready.json')):
+            break
+        time.sleep(1)
+    Host().loop()
+    return 0
+
+
+def cmd_screen_ready():
+    """Run by the host screen's sway (as its user): the sign that it is up, and where its Wayland socket is."""
+    runtime = os.environ.get('XDG_RUNTIME_DIR', '')
+    display = os.environ.get('WAYLAND_DISPLAY', '')
+    with open(os.path.join(tchost.WAYLAND_DIR, 'ready.json'), 'w', encoding='utf-8') as handle:
+        json.dump({'runtime': runtime, 'display': display}, handle)
+    return 0
+
+
+def wayland():
+    """(XDG_RUNTIME_DIR, WAYLAND_DISPLAY) of the host screen, as its sway said (screen-ready); the fixed ones else."""
+    got = tchost.read_json(os.path.join(tchost.WAYLAND_DIR, 'ready.json'), {}) or {}
+    runtime, display = got.get('runtime'), got.get('display')
+    if isinstance(runtime, str) and isinstance(display, str) and runtime.startswith('/run/') and \
+            re.fullmatch(r'wayland-\d+', display or '') and os.path.exists(os.path.join(runtime, display)):
+        return runtime, display
+    return tchost.WAYLAND_DIR, tchost.WAYLAND_DISPLAY
+
+
+def cmd_wait_ready():
+    """Before thinclient-stick marks a new version good on a host: desk 1 must have shown its first page (so a version
+    that breaks the desks goes back to the one before after its tries). At most 10 minutes; 1 when it did not."""
+    if mode_info().get('mode') != tchost.HOST:
+        return 0
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        if read_state(1) == 'running':
+            return 0
+        time.sleep(5)
+    log('desk 1 did not show its first page: this version is not marked good')
+    return 1
+
+
+def cmd_report():
+    info = mode_info()
+    if os.path.exists(REPORT_FILE) and info.get('mode') == tchost.HOST:
+        print(open(REPORT_FILE, encoding='utf-8').read().rstrip())
+    else:
+        print(f"mode: {info.get('mode', 'not decided')} ({info.get('reason', '')})")
+    return 0
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    cmd, rest = argv[1], argv[2:]
+    if cmd == 'mode':
+        return cmd_mode()
+    if cmd == 'is-host':
+        return cmd_is(tchost.HOST)
+    if cmd == 'is-native':
+        return cmd_is(tchost.NATIVE)
+    if cmd == 'run':
+        return cmd_run()
+    if cmd in ('desk', 'desk-stop', 'desk-ended') and rest and rest[0].isdigit():
+        desk = int(rest[0])
+        return {'desk': cmd_desk, 'desk-stop': cmd_desk_stop, 'desk-ended': cmd_desk_ended}[cmd](desk)
+    if cmd == 'bar' and len(rest) == 2 and rest[0].isdigit() and rest[1].isdigit():
+        return cmd_bar(int(rest[0]), int(rest[1]))
+    if cmd == 'screen-ready':
+        return cmd_screen_ready()
+    if cmd == 'wait-ready':
+        return cmd_wait_ready()
+    if cmd == 'report':
+        return cmd_report()
+    print(__doc__)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

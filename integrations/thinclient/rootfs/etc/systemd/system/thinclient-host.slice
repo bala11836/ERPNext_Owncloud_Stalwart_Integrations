@@ -1,0 +1,5 @@
+# Every VM on a host (P281): the desks (thinclient-host-desk1..4.slice) and the build VM (thinclient-host-build.slice,
+# P279). Their order of priority is set in each child slice; the PC's own services stay outside, in system.slice.
+[Unit]
+Description=Thin client VMs: desks and the build VM (P281)
+Before=slices.target

@@ -92,6 +92,23 @@ echo "== the monitor off and the power-off when idle (P251)"
 chmod 755 "$root/usr/local/sbin/thinclient-power" "$root/usr/local/lib/thinclient/tcpower-bar"
 in_root systemctl enable thinclient-power.service
 
+echo "== the host for desk VMs (P281): the host screen's user and each desk's QEMU user"
+chmod 755 "$root/usr/local/sbin/thinclient-host" "$root/usr/local/sbin/thinclient-desk"
+in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is missing (P281)" >&2; exit 1; }
+in_root test -e /usr/lib/x86_64-linux-gnu/qemu/ui-gtk.so || { echo "customize.sh: QEMU's screen (qemu-system-gui) is missing (P281)" >&2; exit 1; }
+in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
+  --groups video,render tchost
+for n in 1 2 3 4; do
+  extra=kvm,render,video
+  if [ "$n" = 1 ]; then extra="$extra,audio"; fi   # desk 1 has the PC's own sound
+  in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
+    --groups "$extra" "tcdesk$n"
+done
+# The mode at every start; the host screen and the host service run only on a host, the two desk-side units only in a
+# desk VM (their conditions). The desks themselves (thinclient-desk@N) are started by the host service only.
+in_root systemctl enable thinclient-host-mode.service thinclient-host-screen.service thinclient-host.service \
+  thinclient-desk-env.service thinclient-desk.service
+
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"

@@ -68,7 +68,8 @@ class Image(unittest.TestCase):
         conf = (MODULE / 'rootfs/etc/ssh/sshd_config.d/thinclient.conf').read_text(encoding='utf-8')
         for line in ('PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'PermitEmptyPasswords no',
                      'PermitRootLogin prohibit-password', 'AllowUsers root', 'LogLevel VERBOSE',
-                     'AuthorizedKeysFile /etc/thinclient/admin_authorized_keys'):
+                     'AuthorizedKeysFile /etc/thinclient/admin_authorized_keys', 'GSSAPIAuthentication no',
+                     'Compression no', 'DisableForwarding yes', 'PermitTunnel no'):
             self.assertIn(line + '\n', conf)
 
     def test_only_our_service_runs_sshd_and_no_host_key_is_shipped(self):

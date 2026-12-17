@@ -53,7 +53,10 @@ discussion that led to a decision is not repeated here.
   f378f0b5's recheck was removed: it blocked normal HR setup. Accepted risk, the owner's: a trusted HR Head linking a
   second account of their own. Release condition: `hr_requests.release_report` lists untrusted and unstamped links,
   admin, HR and trusted accounts with no record, refused approvers on record and the count of ordinary staff
-  affected; the HR Head re-links them before release);
+  affected; the HR Head re-links them before release. Guards after the Opus review of 6a95faf2: only existing,
+  enabled accounts join the list; a listed account is renamed only by the Administrator; the cut-off is the owner-only
+  setting `hr_link_stamp_since`, set once at install; System Managers are treated as fully trusted, the owner's
+  decision asked on #391);
   Left or inactive Employee records keep joining for every "same person, so refuse" check (joining only refuses);
   a withdraw is granted only to the very account that asked (`asked_it`), never through a joined record.
   **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,

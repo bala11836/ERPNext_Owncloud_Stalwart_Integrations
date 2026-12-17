@@ -1133,6 +1133,29 @@ class Calls(unittest.TestCase):
         self.settings['hr_link_trusted_users'] = []
         self.assertFalse(self.w.trusted_linker('boss@x'))
 
+    def test_391_a_trusted_account_is_renamed_only_by_the_administrator(self):
+        self.settings['hr_link_trusted_users'] = ['boss@x']
+        user = self.site.new(dict(doctype='User', name='boss@x'))
+        for old, new in (('boss@x', 'boss2@x'), ('fake@x', 'boss@x')):  # renaming it away, or another onto it (a merge)
+            self.assertEqual(self.refused(self.w.trusted_rename, user, 'before_rename', old, new, True), 'not_allowed')
+        self.w.trusted_rename(user, 'before_rename', 'plain@x', 'plain2@x', False)  # anyone else: Frappe's rules
+        self.as_user('Administrator')
+        self.w.trusted_rename(user, 'before_rename', 'boss@x', 'boss2@x', False)
+
+    def test_391_install_sets_the_cut_off_once(self):
+        written = []
+        self.site.frappe.db.set_single_value = lambda doctype, key, value: (written.append((doctype, key, value)),
+                                                                             self.settings.__setitem__(key, value))
+        self.site.frappe.utils = types.SimpleNamespace(now=lambda: '2026-12-18 09:00:00.123456', nowdate=lambda: '2026-12-18')
+        self.site.put(doctype='DocType', name='Leave Allocation')
+        fields = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
+        fields.create_custom_fields = lambda spec, update=False: None
+        with mock.patch.dict(sys.modules, {'frappe.custom.doctype.custom_field.custom_field': fields}):
+            self.w.install()
+            self.site.frappe.utils = types.SimpleNamespace(now=lambda: '2027-01-05 10:00:00', nowdate=lambda: '2027-01-05')
+            self.w.install()  # a later migrate does not move it
+        self.assertEqual(written, [('Phone App Settings', 'hr_link_stamp_since', '2026-12-18 09:00:00')])
+
     def test_391_the_server_stamps_every_link(self):
         employee = self.site.new(dict(doctype='Employee', name='EMP-N', user_id='n@x', custom_user_link_stamp='fake',
                                       custom_user_link_by='Administrator'))
@@ -1153,7 +1176,7 @@ class Calls(unittest.TestCase):
         self.w.stamp_link(employee)
         self.assertEqual((employee['custom_user_link_stamp'], employee['custom_user_link_by']), ('', None))
         # The record's own history (made before the stamp) is read only for records made before it.
-        self.site.defaults['hr_requests_link_stamp_since'] = '2026-12-18 00:00:00'
+        self.settings['hr_link_stamp_since'] = '2026-12-18 00:00:00'
         self.site.docs[('Employee', 'EMP-P')] = dict(doctype='Employee', name='EMP-P', user_id='p@x', owner='boss@x',
                                                      creation='2026-01-01 00:00:00')
         self.assertEqual(self.w.link_setter('EMP-P'), ('boss@x', 'maker'))

@@ -787,13 +787,15 @@ NOT_READY = Invalid('Leave days cannot be given on the phone until the company s
 
 def install():
     """The Leave Allocation's mark and the Employee's link stamp (#391) on install and every migrate, with the time
-    the stamp started (STAMP_SINCE, once); nothing when Frappe HR is not installed."""
+    the stamp started (STAMP_SINCE, the owner-only setting, written once and never moved by a later migrate;
+    setup.install then records it as a settings version); nothing when Frappe HR is not installed."""
     if not frappe.db.exists('DocType', ALLOCATION):
         return
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
     create_custom_fields({ALLOCATION: ALLOCATION_FIELDS, EMPLOYEE: LINK_FIELDS}, update=True)
-    if not frappe.db.get_default(STAMP_SINCE):
-        frappe.db.set_default(STAMP_SINCE, str(frappe.utils.now()))
+    from erpnext_drive_integrations.custom_hr import presence
+    if not presence.setting(STAMP_SINCE):
+        frappe.db.set_single_value('Phone App Settings', STAMP_SINCE, str(frappe.utils.now())[:19])
 
 
 def migrated():
@@ -1283,7 +1285,7 @@ def contact(employee):
 
 TRUSTED_USERS = 'hr_link_trusted_users'  # the owner's setting (app_settings): named accounts; empty by default
 STAMP, STAMPED_BY = 'custom_user_link_stamp', 'custom_user_link_by'
-STAMP_SINCE = 'hr_requests_link_stamp_since'  # a site default: when the stamp was installed
+STAMP_SINCE = 'hr_link_stamp_since'  # the owner-only setting: when the stamp was installed (set once by `install`)
 LINK_FIELDS = [dict(fieldname=STAMP, label='User link as set', fieldtype='Data', read_only=1, no_copy=1,
                     insert_after='user_id', description='Written by the server when the User ID is set.'),
                dict(fieldname=STAMPED_BY, label='User link set by', fieldtype='Link', options='User', read_only=1,
@@ -1291,7 +1293,6 @@ LINK_FIELDS = [dict(fieldname=STAMP, label='User link as set', fieldtype='Data',
 LINK_NOT_TRUSTED = Invalid('Only the HR Head or the admin links a staff record to its user.', 'not_allowed')
 NO_USER_LINKED = Invalid('This staff record has no user linked. Ask the admin to set this person\'s user first.',
                         'no_user_linked')
-RELINK = 'hr_writes_relink'  # a flag only `relink` sets on the document
 
 
 def trusted_linker(user):
@@ -1307,18 +1308,32 @@ def trusted_linker(user):
 
 
 def stamp_link(doc, method=None):
-    """Employee, validate (every save: the Desk, REST, an import, a job): when `user_id` changes (or `relink` asks),
-    the stamp becomes the new value and the session user; otherwise the stored stamp is kept, whatever was sent."""
+    """Employee, validate (every save: the Desk, REST, an import, a job): when `user_id` changes the stamp becomes the
+    new value and the session user; otherwise the stored stamp is kept, whatever was sent."""
     before = doc.get_doc_before_save() if callable(getattr(doc, 'get_doc_before_save', None)) else None
     old = before or {}
     changed = before is None or str(old.get('user_id') or '') != str(doc.get('user_id') or '')
-    if changed or getattr(getattr(doc, 'flags', None), RELINK, False):
+    if changed:
         linked = doc.get('user_id') or ''
         doc.set(STAMP, linked)
         doc.set(STAMPED_BY, frappe.session.user if linked else None)
     else:
         doc.set(STAMP, old.get(STAMP))
         doc.set(STAMPED_BY, old.get(STAMPED_BY))
+
+
+RENAME_REFUSED = Invalid('An account the owner trusts to link staff records is renamed only by the Administrator.',
+                        'not_allowed')
+
+
+def trusted_rename(doc, method=None, old=None, new=None, merge=False):
+    """User, before rename (a merge too): an account on the owner's `hr_link_trusted_users` is neither renamed nor
+    taken over by renaming another to its name, except by the Administrator (#391: a rename would carry the trust)."""
+    if frappe.session.user == 'Administrator':
+        return
+    from erpnext_drive_integrations.custom_hr import presence
+    if {old, new} & set(presence.setting(TRUSTED_USERS) or ()):
+        stop(RENAME_REFUSED, frappe.PermissionError)
 
 
 def link_setter(employee):
@@ -1334,7 +1349,8 @@ def link_setter(employee):
         return None, None
     if row.get(STAMP):
         return (row.get(STAMPED_BY), 'stamp') if row.get(STAMP) == linked else (None, 'changed')
-    since = frappe.db.get_default(STAMP_SINCE)
+    from erpnext_drive_integrations.custom_hr import presence
+    since = presence.setting(STAMP_SINCE)
     if not since or str(row.get('creation') or '') >= str(since):
         return None, 'unstamped'
     for version in frappe.get_all('Version', filters={'ref_doctype': EMPLOYEE, 'docname': employee,

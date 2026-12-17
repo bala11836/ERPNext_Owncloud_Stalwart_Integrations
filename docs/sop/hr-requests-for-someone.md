@@ -32,8 +32,9 @@ the person's approver on record decides it and the reason is kept.
   the account is not the person's, they do not link it and ask the admin to correct the record's user.
 - **Trust follows the owner's list and the account now:** when an HR Head leaves (account disabled) or the owner takes
   them off the list, the links they set stop counting. The owner names the new HR Head; the new HR Head runs the
-  report (or asks the owner's agent) and links them again. Only the admin and the HR Head hold the Administrator
-  login and the HR Head's API key.
+  report (or asks the owner's agent) and links them again. System Managers are fully trusted (they can make any
+  account's API key and rename accounts): keep that role to the owner and the admin. Only the admin and the HR Head
+  hold the Administrator login and the HR Head's API key.
 - **The person's approver on record:** approves or rejects (leave approver for a day off for holiday work, shift
   request approver for on-duty or work-from-home days). Never the one who asked.
 - **Another HR person:** approves or rejects a shift, or a request of a person with no approver on record.

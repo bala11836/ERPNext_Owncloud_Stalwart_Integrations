@@ -33,6 +33,11 @@
     // The sign-in gate (P193; owner, 9 December 2026): thin clients only, HTTPS only. The sign-in service admits a
     // member of the "thin client only" group only through the gate, so no other kind of node may reach it: not phones,
     // not servers, not the build machines. (Administrators reach every node, above; see the guide.)
-    {"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:signin-gate:443"]}
+    {"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:signin-gate:443"]},
+    // The admin's look inside a thin client (P287; owner, 17 December 2026): only the administrators and their devices
+    // reach a thin client's diagnostics port, and the thin client answers only requests signed with an admin key from
+    // its signed settings. Thin clients, phones and servers have no rule for it. Administrators already reach every
+    // node (the first two rules); this line keeps the port theirs if those rules are ever narrowed.
+    {"action": "accept", "src": ["group:admins", "tag:admin"], "dst": ["tag:thinclient:8771"]}
   ]
 }

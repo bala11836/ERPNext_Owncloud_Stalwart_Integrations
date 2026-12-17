@@ -73,6 +73,44 @@ $sdMark = '# thinclient-sdboot'
 $taskName = 'ThinClientBootOrder'
 $marker = '# thinclient-desktop'
 function Say($text) { Write-Host "[thin client] $text" }
+# P287 (17 December 2026): the installer keeps its own log (what it showed, install-log.txt) and a note of what it
+# found on this PC (install-checks.txt: the PC's model and firmware, its disk controllers and their mode, the disks,
+# Secure Boot, BitLocker), both in C:\ProgramData\ThinClient, so a setup that fails on one PC can be read afterwards,
+# also from the thin client itself (the admin's look inside reads them read-only). Nothing new is shown on the screen.
+$checks = Join-Path $stateDir 'install-checks.txt'
+try {
+  New-Item -ItemType Directory -Force $stateDir | Out-Null
+  Start-Transcript -Path (Join-Path $stateDir 'install-log.txt') -Append | Out-Null
+} catch { }
+function Note($text) { try { Add-Content -Path $checks -Value "$((Get-Date).ToString('s')) $text" } catch { } }
+function Note-Pc {
+  try {
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $bios = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
+    $board = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue
+    Note "pc: $($cs.Manufacturer) $($cs.Model) ($($cs.SystemFamily)); board $($board.Manufacturer) $($board.Product); firmware $($bios.SMBIOSBIOSVersion) $($bios.ReleaseDate); memory $([math]::Round($cs.TotalPhysicalMemory / 1MB)) MB"
+    # The disk controllers: a RAID-class controller (PCI class 0104) is Intel RST in RAID or VMD mode, which the
+    # thin client can see only through Linux's vmd driver (VMD), never when RST remaps an NVMe disk (P270).
+    foreach ($c in Get-CimInstance Win32_SCSIController -ErrorAction SilentlyContinue) {
+      $ids = (Get-CimInstance Win32_PnPEntity -Filter "DeviceID='$($c.PNPDeviceID -replace '\\', '\\')'" -ErrorAction SilentlyContinue).CompatibleID -join ' '
+      $cc = if ($ids -match 'CC_([0-9A-F]{4,6})') { $Matches[1] } else { '?' }
+      $dev = if ($c.PNPDeviceID -match 'VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})') { "$($Matches[1]):$($Matches[2])".ToLower() } else { '?' }
+      Note "controller: $($c.Name) [$dev] class $cc driver $($c.DriverName)"
+    }
+    foreach ($c in Get-CimInstance Win32_IDEController -ErrorAction SilentlyContinue) {
+      $dev = if ($c.PNPDeviceID -match 'VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})') { "$($Matches[1]):$($Matches[2])".ToLower() } else { '?' }
+      Note "controller: $($c.Name) [$dev] (IDE/AHCI)"
+    }
+    foreach ($d in Get-Disk -ErrorAction SilentlyContinue) {
+      Note "disk $($d.Number): $($d.FriendlyName), bus $($d.BusType), $($d.PartitionStyle), $([math]::Round($d.Size / 1GB)) GB, boot $($d.IsBoot), system $($d.IsSystem)"
+    }
+    $sb = try { Confirm-SecureBootUEFI } catch { 'not UEFI or not readable' }
+    $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
+    Note "secure boot: $sb; bitlocker on C: $(if ($bl) { "$($bl.ProtectionStatus), $($bl.VolumeStatus)" } else { 'not readable' })"
+  } catch { Note "pc: could not be read: $_" }
+}
+Note "---- install-thinclient.ps1 started (action $Action)"
+Note-Pc
 
 # ---- shared by the setup and the upgrade ----
 # grub's state file (the same format grub writes): exactly 1024 bytes, "key=value" lines, padded with '#'.
@@ -492,6 +530,7 @@ if ($upgrade) {
   $upgrade | Add-Member -Force data_uuid $uuid
   $upgrade.version = $version
   $upgrade | ConvertTo-Json | Set-Content $state
+  Note "upgrade done: version $version"
   Say "Done. Restart the PC: it starts version $version. If it does not start twice, it goes back to the version before by itself."
   Say 'No new approval is needed: the PC keeps its vault.'
   } finally {
@@ -637,8 +676,10 @@ try {
   Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $trigger -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
 
   $rec.stage = 'done'; Save-Record
+  Note "setup done: version $version, TC_DATA $uuid, boot entry $guid"
 } catch {
   $failure = $_
+  Note "setup failed at stage $($rec.stage): $failure"
   Say "The setup failed: $failure"
   Say 'Undoing what was made so far (uninstall-thinclient.ps1)'
   try { & (Join-Path $here 'uninstall-thinclient.ps1') }

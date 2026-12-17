@@ -116,8 +116,11 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   start's log lines of the thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
   a report only from the gate's address (the proxy route's `reports_from`), at most 256 KB, and never serves it back:
   the administrator reads it on the server (the SOP). Nothing is sent without the gate or with
-  `support.report_minutes` 0. A node that has not joined yet, or a send that fails, is tried again every 30 seconds for
-  up to 10 minutes in the same run (P205), then the timer takes over.
+  `support.report_minutes` 0. A node that has not joined yet, settings that have not named the gate yet (P287: a
+  Universal Client before its enrolment), or a send that fails, is tried again every 30 seconds for up to 10 minutes in
+  the same run (P205), then the timer takes over. Besides the timer, `thinclient-tailnet.service` starts a report after
+  every join (P287, 17 December 2026: a newly enrolled PC's first run came before its settings, gave up at once, and
+  the next was an hour later, so it sent nothing for that hour).
 
 **Delta updates (P240, owner, 13 December 2026).** An update fetches only the parts of the new system it does not
 already have. `stick_manifest.py` writes the system image's piece index (`<version>/filesystem.squashfs.chunks`,
@@ -227,7 +230,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `drop_module_dirs` | sound; TV, radio and camera drivers (`media/usb`, `media/pci`, `media/dvb-frontends`, `media/tuners`, `media/radio`, `media/test-drivers`); InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB, Bluetooth, ACPI, platform, I2C and video drivers cannot be dropped, nor `media/cec`, `media/rc` and `media/mc` (every real graphics driver needs `cec`). Before dropping, the build reads Debian's module dependency list and stops when a needed driver depends on a dropped module. |
 | `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (on the control server, `/etc/headscale-thinclient.env`) | `30` | 1 to 365: a thin-client node must be approved again after this many days; the hourly job `integrations/headscale/expire_thinclients.py` sets it (owner, 7 December 2026). |
 | `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
-| `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus the last six hex digits of the wired card's address, so each PC keeps its own name. |
+| `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus six hex digits, so each PC keeps its own name: the end of the wired card's address; without one (most laptops; P287) the end of the built-in Wi-Fi card's permanent address; without either, the end of a hash of the PC's first strong ID (product UUID, board serial, internal disk serial, or a stick PC's USB serial; never the ID itself); else a random end kept on `TC_DATA` (`node-name-suffix`). Never the bare prefix. Where the name came from is in the log and the support report (`name from:`). |
 | `tailnet.vnc_port` | `5900` | 1024 to 65535, not 41641 (the node's own port): the support screen's port, on the private-network address only. |
 | `tailnet.signin_address` | `""` = off | P193 (owner, 9 December 2026): the sign-in gate's private-network IPv4 address (100.64/10). Once the node has joined, `tailnet.signin_hosts` are sent there through a marked block in the hosts file, so the sign-in service sees the request come through the gate, which only thin clients reach; members of the "thin client only" group are refused anywhere else. Not joined: the block is removed and sign-in uses the public address. Set together with `tailnet.signin_hosts` (in the file; older images refuse it, so the signing tool leaves both out while empty). |
 | `tailnet.signin_hosts` | `[]` | Up to 10 host names (no addresses), normally the single sign-on host only. |
@@ -262,6 +265,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `power.screen_off_minutes` | `10` | 0 to 120; 0 = never (P251, in the signed file): minutes with no key, mouse or touchpad input before the monitor goes off (DPMS), on the sign-in page and in a session alike. Any input brings it back at once and the session carries on. Applied within seconds of a new signed file, without restarting the kiosk. |
 | `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
 | `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
+| `diagnostics.admin_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' `ssh-ed25519` public keys (type, key, optional comment; no options, never a private key, each once) whose signed requests the look inside answers (see "The admin's look inside"). Empty: nothing listens. A change restarts `thinclient-diagnostics` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -868,6 +872,41 @@ is `docs/guides/thin-clients.md` ("The restart notice after an update").
 - **Later:** hidden for `update.remind_hours` (`/etc/thinclient/update-notice.json`, group `update`, nothing
   restarted). `THINCLIENT_UPDATE_REMIND_SECONDS` in `thinclient-profile-ctl`'s environment sets seconds instead, for a
   virtual PC's test only.
+
+## The admin's look inside (P287, owner, 17 December 2026)
+
+"You should be able to probe and see inside without waiting forever." `thinclient-diagnostics serve`
+(`thinclient-diagnostics.service`, enabled in every image) answers an admin's request on the thin client's
+private-network address, port 8771, with a fresh support report and read-only diagnostics. Nothing listens without
+`diagnostics.admin_keys`.
+
+- **Who may ask:** the private network only (it binds the node's private-network address; an nftables rule drops the
+  port on every other interface; requests from outside 100.64.0.0/10 are refused; the network's policy has the rule
+  `group:admins, tag:admin -> tag:thinclient:8771`), and only with a request signed by an admin key: `GET /challenge`
+  gives a single-use challenge (120 s), `POST /diagnose` carries the request text (`thinclient-diagnostics 1`, the
+  node's name, the challenge, the sections, the log lines) and its SSH signature (`ssh-keygen -Y sign -n
+  thinclient-diagnostics`). The thin client checks the signature with OpenSSL's Ed25519 against the public keys in the
+  signed settings. A request for another node, a spent or old challenge, another namespace or another key is refused
+  (403). One request is answered at a time (429 otherwise).
+- **What it returns (sections):** `hardware` (make, model, board, firmware version and date, processor, memory, start
+  mode, Secure Boot, TPM; never a serial number or UUID), `report` (a fresh support report), `storage` (each disk
+  controller with its PCI ID, class and driver, and its mode: AHCI, Intel RST in RAID mode (NVMe disks remapped behind
+  it are hidden from Linux), Intel VMD with or without the `vmd` driver, NVMe, IDE; the kernel's lines about disks),
+  `disks` (`lsblk` with sizes, labels, partition types and IDs; never serials), `boot` (`efibootmgr -v`), `journal`
+  (the thin client's own services, the last 20 to 3000 lines; never iwd's), `windows` (on the PC's own disks, never a
+  USB disk: each NTFS partition mounted read-only (`ntfs3`, in the service's own mount space) for
+  `C:\ProgramData\ThinClient\install.json`, `install.json.damaged`, `install.json.removed-from-stick`,
+  `install-log.txt`, `install-checks.txt` and `install-errors.log`; the EFI partition read-only for
+  `EFI\thinclient-record\install.json`, `loader\loader.conf`, the loader entries and the EFI folders; a BitLocker
+  partition is named, not read). No screen text, no window titles, no person's files.
+- **Logged:** every request, with the source address, its private-network name, user and tags (`tailscale whois`),
+  the key's comment and the answer; the support report carries these lines.
+- **The admin's side:** `admin/thinclient-diagnose.py ADDRESS [--key KEY] [--sections ...] [--lines N] [--out FILE]`.
+- **The Windows installer's own notes (P287):** `install-thinclient.ps1` keeps a transcript of what it showed
+  (`install-log.txt`) and a note of what it found (`install-checks.txt`: the PC's model and firmware, each disk
+  controller with its PCI ID, class and driver, the disks and their bus, Secure Boot, BitLocker, and how the setup
+  ended), in `C:\ProgramData\ThinClient`. Nothing new on the screen.
+- Guide: `docs/guides/thin-clients.md` (section 13); SOP: `docs/sop/thin-client-look-inside.md`.
 
 ## Build, try and roll out
 

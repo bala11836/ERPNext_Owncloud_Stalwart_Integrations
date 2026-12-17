@@ -15,6 +15,7 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
   "$root/usr/local/sbin/thinclient-erase-install" "$root/usr/local/sbin/thinclient-reset"
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
+chmod 755 "$root/usr/local/sbin/thinclient-diagnostics"   # P287: the admin's look inside
 # P266: "Remove Windows from this PC"; P265: the uninstaller an office desktop uses from its own start menu.
 chmod 755 "$root/usr/local/sbin/thinclient-remove-system" "$root/usr/local/share/thinclient/linux/uninstall-thinclient.sh"
 # P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
@@ -116,6 +117,8 @@ in_root systemctl enable thinclient-stick-install.timer
 in_root systemctl enable thinclient-stick-boot.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).
 in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
+# P287: the admin's look inside (listens only with an admin key in the signed settings, on the private network).
+in_root systemctl enable thinclient-diagnostics.service
 # P194: the signed settings file (at start and every few minutes).
 in_root systemctl enable thinclient-settings.service thinclient-settings-watch.service
 # P235: the Universal Client's enrolment (does nothing on an image built for one company) and its page.

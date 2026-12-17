@@ -51,6 +51,8 @@ RESTART = {                # what each group of changed files needs
     # P251: thinclient-power reads its file at every round, so a new monitor or power-off time applies within seconds.
     'power': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
+    # P287: the look inside reads its keys at its start: started, restarted or stopped (no keys) at once.
+    'diagnostics': [['systemctl', '--no-block', 'restart', 'thinclient-diagnostics.service']],
 }
 
 

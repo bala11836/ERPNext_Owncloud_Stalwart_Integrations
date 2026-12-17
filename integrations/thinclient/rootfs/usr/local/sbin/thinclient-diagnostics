@@ -1,0 +1,662 @@
+#!/usr/bin/python3
+"""The admin's look inside a thin client, on demand (P287; owner, 17 December 2026: "you should be able to probe and
+see inside without waiting forever").
+
+  thinclient-diagnostics serve              answer the admin's signed requests on the private-network address only
+  thinclient-diagnostics collect [SECTIONS] print what a request for those sections returns (all when none named)
+
+What a request returns, read-only, as plain text: the PC's make, model, board and firmware (BIOS/UEFI version and
+date; never a serial number or UUID), its processor, memory, start mode, Secure Boot state and TPM, a fresh support report (thinclient-support-report), the disk
+controllers and the storage mode they are in (AHCI, Intel RST in RAID mode, Intel VMD, NVMe, IDE; from sysfs, with the
+kernel's own lines about them), the disks and partitions (lsblk: sizes, labels, partition types and IDs; never a disk's
+serial number), the firmware's boot entries (efibootmgr -v), the last lines of the thin client's own services' logs
+(never iwd's, which names the networks it sees), and, when the PC has a Windows partition, the Windows installer's
+own files (C:\\ProgramData\\ThinClient: install.json, its log, its error log) and the boot record on the EFI partition,
+read from partitions mounted read-only in this service's own mount space and unmounted at once. No screen text, no
+window titles, no files of the person.
+
+Who may ask: the private network only (the service listens on the node's private-network address and a firewall rule
+drops the port on every other interface; the network's policy lets only the administrators' devices reach a thin
+client), and only with a request signed by one of the admin keys in the signed settings (diagnostics.admin_keys:
+ssh-ed25519 public keys; the thin client holds public keys only). A request first takes a single-use challenge
+(GET /challenge, valid CHALLENGE_SECONDS), then sends the signed request (POST /diagnose): the node's own name, the
+challenge, the sections and the number of log lines, signed with `ssh-keygen -Y sign -n thinclient-diagnostics`.
+Every request is logged with its source address, the source's private-network name, the key's comment and the answer.
+The admin's side: integrations/thinclient/admin/thinclient-diagnose. With no admin key set nothing listens.
+Written with AI assistance (Claude).
+"""
+import base64
+import hashlib
+import importlib.machinery
+import importlib.util
+import ipaddress
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+CONF = os.environ.get('THINCLIENT_DIAGNOSTICS_CONF', '/etc/thinclient/diagnostics.json')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+SYS = os.environ.get('THINCLIENT_SYS', '/sys')
+REPORT = os.environ.get('THINCLIENT_SUPPORT_REPORT', '/usr/local/sbin/thinclient-support-report')
+OPENSSL = os.environ.get('THINCLIENT_OPENSSL', '/usr/bin/openssl')
+TAILSCALE = '/usr/bin/tailscale'
+SOCKET = '/run/tailscale/tailscaled.sock'
+PORT = 8771                    # as tcsettings.DIAGNOSTICS_PORT
+NAMESPACE = 'thinclient-diagnostics'
+VERSION_LINE = 'thinclient-diagnostics 1'
+SECTIONS = ('hardware', 'report', 'storage', 'disks', 'boot', 'journal', 'windows')
+CHALLENGE_SECONDS = 120
+MAX_CHALLENGES = 32
+MAX_BODY = 16 * 1024
+LINES = (20, 3000, 400)        # the log lines a request may ask for: least, most, default
+MAX_FILE = 128 * 1024          # the end of each Windows file read
+MAX_ANSWER = 4 * 1024 * 1024
+PRIVATE_NETS = (ipaddress.ip_network('100.64.0.0/10'), ipaddress.ip_network('fd7a:115c:a1e0::/48'))
+NODE = re.compile(r'^[a-z][a-z0-9-]{0,62}$')
+ED25519_SPKI = bytes.fromhex('302a300506032b6570032100')   # the DER header of an Ed25519 public key
+ESP_TYPE = 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b'
+WINDOWS_FILES = ('install.json', 'install.json.damaged', 'install.json.removed-from-stick', 'install-log.txt',
+                 'install-checks.txt', 'install-errors.log')
+# Intel's VMD controllers (Linux's vmd driver). Seen as a RAID controller; without the driver its disks stay hidden.
+VMD_IDS = {'201d', '28c0', '467f', '4c3d', '7d0b', '9a0b', 'a77f', 'ad0b', 'b60b'}   # Linux 6.12's vmd.c
+
+
+def log(text):
+    print('thinclient-diagnostics: ' + text, flush=True)
+
+
+def run(command, timeout=60):
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, errors='replace')
+        return done.stdout + (('\n' + done.stderr.strip()) if done.returncode and done.stderr.strip() else '')
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f'({command[0]} could not run: {exc.__class__.__name__})'
+
+
+def read_text(path, limit=4096):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            return handle.read(limit).strip()
+    except OSError:
+        return ''
+
+
+def admin_keys():
+    """{key blob (bytes): comment} from the signed settings; only well-formed ssh-ed25519 lines."""
+    try:
+        with open(CONF, encoding='utf-8') as handle:
+            keys = json.load(handle).get('admin_keys') or []
+    except (OSError, ValueError, AttributeError):
+        return {}
+    out = {}
+    for line in keys if isinstance(keys, list) else []:
+        parts = line.split(' ', 2) if isinstance(line, str) else []
+        if len(parts) >= 2 and parts[0] == 'ssh-ed25519':
+            try:
+                blob = base64.b64decode(parts[1], validate=True)
+            except ValueError:
+                continue
+            if public_key(blob):
+                out[blob] = parts[2] if len(parts) > 2 else '(no comment)'
+    return out
+
+
+# ---- the SSH signature (OpenSSH's PROTOCOL.sshsig), checked with OpenSSL's Ed25519 ----
+
+def _string(buf, at):
+    if at + 4 > len(buf):
+        raise ValueError('short')
+    size = int.from_bytes(buf[at:at + 4], 'big')
+    if at + 4 + size > len(buf):
+        raise ValueError('short')
+    return buf[at + 4:at + 4 + size], at + 4 + size
+
+
+def _pack(blob):
+    return len(blob).to_bytes(4, 'big') + blob
+
+
+def public_key(blob):
+    """The raw 32-byte Ed25519 key of an SSH public key blob, or None."""
+    try:
+        kind, at = _string(blob, 0)
+        key, at = _string(blob, at)
+    except ValueError:
+        return None
+    return key if kind == b'ssh-ed25519' and len(key) == 32 and at == len(blob) else None
+
+
+def armored(text):
+    lines = [line.strip() for line in text.strip().splitlines()]
+    if len(lines) < 3 or lines[0] != '-----BEGIN SSH SIGNATURE-----' or lines[-1] != '-----END SSH SIGNATURE-----':
+        raise ValueError('not an SSH signature')
+    return base64.b64decode(''.join(lines[1:-1]), validate=True)
+
+
+def verify(message, signature, keys, namespace=NAMESPACE):
+    """The comment of the admin key that signed `message` (bytes) in `namespace`, or raise ValueError why not."""
+    blob = armored(signature)
+    if blob[:6] != b'SSHSIG' or int.from_bytes(blob[6:10], 'big') != 1:
+        raise ValueError('not an SSH signature')
+    key_blob, at = _string(blob, 10)
+    space, at = _string(blob, at)
+    reserved, at = _string(blob, at)
+    hash_name, at = _string(blob, at)
+    sig_blob, at = _string(blob, at)
+    if at != len(blob):
+        raise ValueError('not an SSH signature')
+    if key_blob not in keys:
+        raise ValueError('not signed by an admin key')
+    if space != namespace.encode():
+        raise ValueError('signed for another purpose')
+    digest = {b'sha512': hashlib.sha512, b'sha256': hashlib.sha256}.get(hash_name)
+    if digest is None:
+        raise ValueError('unknown hash')
+    kind, at2 = _string(sig_blob, 0)
+    raw, at2 = _string(sig_blob, at2)
+    if kind != b'ssh-ed25519' or len(raw) != 64 or at2 != len(sig_blob):
+        raise ValueError('not an Ed25519 signature')
+    signed = b'SSHSIG' + _pack(space) + _pack(reserved) + _pack(hash_name) + _pack(digest(message).digest())
+    with tempfile.TemporaryDirectory(prefix='tcdiag-') as work:
+        pem = os.path.join(work, 'key.pem')
+        with open(pem, 'w', encoding='ascii') as handle:
+            handle.write('-----BEGIN PUBLIC KEY-----\n' + base64.b64encode(ED25519_SPKI + public_key(key_blob)).decode()
+                         + '\n-----END PUBLIC KEY-----\n')
+        for name, data in (('data', signed), ('sig', raw)):
+            with open(os.path.join(work, name), 'wb') as handle:
+                handle.write(data)
+        done = subprocess.run([OPENSSL, 'pkeyutl', '-verify', '-pubin', '-inkey', pem, '-rawin',
+                               '-in', os.path.join(work, 'data'), '-sigfile', os.path.join(work, 'sig')],
+                              capture_output=True, timeout=30)
+    if done.returncode != 0:
+        raise ValueError('the signature does not match')
+    return keys[key_blob]
+
+
+def parse_request(text):
+    """{'node', 'nonce', 'sections', 'lines'} from the signed request text, or raise ValueError."""
+    lines = text.split('\n')
+    if lines and lines[-1] == '':
+        lines = lines[:-1]
+    if not lines or lines[0] != VERSION_LINE:
+        raise ValueError('not a diagnostics request')
+    got = {}
+    for line in lines[1:]:
+        key, _, value = line.partition(' ')
+        if key not in ('node', 'nonce', 'sections', 'lines') or key in got:
+            raise ValueError('not a diagnostics request')
+        got[key] = value
+    if set(got) != {'node', 'nonce', 'sections', 'lines'}:
+        raise ValueError('not a diagnostics request')
+    sections = [s for s in got['sections'].split(',') if s]
+    if not sections or any(s not in SECTIONS for s in sections) or len(set(sections)) != len(sections):
+        raise ValueError('unknown section')
+    if not re.fullmatch(r'\d{1,5}', got['lines']) or not LINES[0] <= int(got['lines']) <= LINES[1]:
+        raise ValueError(f'lines: {LINES[0]} to {LINES[1]}')
+    return {'node': got['node'], 'nonce': got['nonce'], 'sections': sections, 'lines': int(got['lines'])}
+
+
+# ---- what a request returns ----
+
+def node_name():
+    try:
+        status = json.loads(run([TAILSCALE, '--socket', SOCKET, 'status', '--json'], 20) or '{}')
+    except ValueError:
+        return ''
+    name = ((status.get('Self') or {}).get('HostName') or '').lower()
+    return name if NODE.match(name) else ''
+
+
+DMI = ('sys_vendor', 'product_name', 'product_version', 'product_family', 'product_sku', 'board_vendor', 'board_name',
+       'board_version', 'bios_vendor', 'bios_version', 'bios_date', 'bios_release', 'chassis_type')   # no serials
+
+
+def section_hardware():
+    """P287 (owner, 17 December 2026: the PC's model is not given to us; "you should be able to pull whatever you need
+    on the private network"): what the firmware says the PC is, never its serial numbers or UUID."""
+    out = []
+    for name in DMI:
+        out.append(f'{name}: {read_text(os.path.join(SYS, "class/dmi/id", name)) or "(not given)"}')
+    cpu = next((line.split(':', 1)[1].strip() for line in read_text('/proc/cpuinfo', 1 << 16).splitlines()
+                if line.startswith('model name')), '(not known)')
+    threads = sum(1 for line in read_text('/proc/cpuinfo', 1 << 20).splitlines() if line.startswith('processor'))
+    out.append(f'processor: {cpu}, {threads} threads; virtualization '
+               + ('yes' if re.search(r'\b(vmx|svm)\b', read_text('/proc/cpuinfo', 1 << 16)) else 'no'))
+    mem = next((line.split()[1] for line in read_text('/proc/meminfo').splitlines() if line.startswith('MemTotal:')), '')
+    out.append(f'memory: {int(mem) // 1024} MB' if mem.isdigit() else 'memory: (not known)')
+    efi = os.path.join(SYS, 'firmware/efi')
+    if os.path.isdir(efi):
+        state = 'unknown'
+        try:
+            for name in os.listdir(os.path.join(efi, 'efivars')):
+                if name.startswith('SecureBoot-'):
+                    with open(os.path.join(efi, 'efivars', name), 'rb') as handle:
+                        state = 'on' if handle.read()[-1:] == b'\x01' else 'off'
+        except OSError:
+            pass
+        out.append(f'start: UEFI ({read_text(os.path.join(efi, "fw_platform_size")) or "?"}-bit), Secure Boot {state}')
+    else:
+        out.append('start: BIOS (legacy)')
+    tpm = os.path.join(SYS, 'class/tpm/tpm0')
+    out.append('TPM: ' + (('2.0' if read_text(os.path.join(tpm, 'tpm_version_major')) == '2' else 'present')
+                          if os.path.isdir(tpm) else 'none seen'))
+    out.append('kernel: ' + read_text('/proc/version').split(' (')[0])
+    out.append('system: ' + run(['/usr/local/sbin/thinclient-stick', 'status'], 30).strip().replace('\n', ' | '))
+    return '\n'.join(out)
+
+
+def section_report():
+    loader = importlib.machinery.SourceFileLoader('thinclient_support_report', REPORT)
+    spec = importlib.util.spec_from_loader('thinclient_support_report', loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    loader.exec_module(module)
+    return module.report(module.node_name()).decode('utf-8', errors='replace')
+
+
+def pci_devices():
+    """Each PCI function: (address, vendor, device, class, driver)."""
+    base = os.path.join(SYS, 'bus/pci/devices')
+    out = []
+    for address in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        folder = os.path.join(base, address)
+        driver = os.path.join(folder, 'driver')
+        out.append((address, read_text(os.path.join(folder, 'vendor'))[2:], read_text(os.path.join(folder, 'device'))[2:],
+                    read_text(os.path.join(folder, 'class'))[2:],
+                    os.path.basename(os.path.realpath(driver)) if os.path.exists(driver) else ''))
+    return out
+
+
+def storage_mode(devices):
+    """One line per disk controller: what it is and whether this system sees its disks."""
+    lines = []
+    for address, vendor, device, klass, driver in devices:
+        if not klass.startswith('01'):
+            continue
+        sub = klass[:4]
+        name = f'{address} [{vendor}:{device}] class {klass} driver {driver or "(none)"}'
+        if vendor == '8086' and (device in VMD_IDS or driver == 'vmd'):
+            what = ('Intel VMD (RST with VMD): the vmd driver holds it; the disks behind it are listed below'
+                    if driver == 'vmd' else 'Intel VMD (RST with VMD) WITHOUT A DRIVER: its disks are hidden from '
+                    'this system (a controller this kernel\'s vmd driver does not know, or vmd not loaded)')
+        elif sub == '0104':
+            what = ('RAID mode (Intel RST "remapping" when Intel) driven by ahci: SATA disks are seen; NVMe disks '
+                    'remapped behind it are hidden from Linux (see the kernel lines); the firmware must be set to AHCI'
+                    if driver == 'ahci' else 'a RAID controller WITHOUT A DRIVER: its disks are hidden from this system')
+        elif sub == '0106':
+            what = 'AHCI (SATA): seen' if driver else 'SATA (AHCI) WITHOUT A DRIVER'
+        elif sub == '0108':
+            what = 'NVMe, direct: seen' if driver == 'nvme' else 'NVMe WITHOUT A DRIVER'
+        elif sub == '0101':
+            what = 'IDE (legacy mode)' + ('' if driver else ' WITHOUT A DRIVER')
+        elif sub == '0105':
+            what = 'ATA (legacy)' + ('' if driver else ' WITHOUT A DRIVER')
+        elif sub == '0180' or sub == '0100':
+            what = 'other storage controller' + ('' if driver else ' without a driver')
+        else:
+            what = 'storage class ' + sub
+        lines.append(f'{name}: {what}')
+    return lines or ['no disk controller on the PCI bus (a virtual or an unusual PC)']
+
+
+def section_storage():
+    out = ['-- disk controllers and their storage mode --'] + storage_mode(pci_devices())
+    loaded = [line.split()[0] for line in read_text('/proc/modules', 1 << 20).splitlines()
+              if line.split() and line.split()[0] in ('vmd', 'nvme', 'ahci', 'ata_piix', 'mmc_block', 'sdhci_pci',
+                                                     'virtio_blk', 'virtio_scsi', 'uas', 'usb_storage', 'ntfs3')]
+    out.append('drivers loaded: ' + (', '.join(loaded) or 'none of the disk drivers'))
+    out.append('-- the kernel\'s lines about disks and their controllers (this start) --')
+    out.append(run(['journalctl', '-k', '-b', '--no-pager', '-o', 'short-iso', '--grep',
+                    '(?i)ahci|nvme|vmd|remapped|raid|ata[0-9]|scsi|sd[a-z]|mmc|blk_update|i/o error', '-n', '150']
+                   ).strip() or '(none)')
+    return '\n'.join(out)
+
+
+LSBLK = 'NAME,TYPE,SIZE,TRAN,RM,RO,MODEL,PTTYPE,PTUUID,FSTYPE,LABEL,PARTLABEL,PARTTYPE,PARTUUID,UUID,MOUNTPOINTS'
+
+
+def section_disks():
+    return run(['lsblk', '-o', LSBLK]).rstrip() or '(lsblk gave nothing)'
+
+
+def section_boot():
+    if not os.path.isdir(os.path.join(SYS, 'firmware/efi')):
+        return 'started in BIOS mode: the firmware keeps no boot entries'
+    return run(['efibootmgr', '-v']).rstrip() or '(efibootmgr gave nothing)'
+
+
+def section_journal(lines):
+    return run(['journalctl', '-b', '--no-pager', '-o', 'short-iso', '-n', str(lines), '-u', 'thinclient-*']
+               ).rstrip() or '(none)'
+
+
+def blockdevs():
+    try:
+        tree = json.loads(run(['lsblk', '-J', '-p', '-o', 'PATH,TYPE,TRAN,RM,FSTYPE,PARTTYPE,LABEL,MOUNTPOINTS']))
+    except ValueError:
+        return []
+    out = []
+
+    def walk(nodes, disk):
+        for n in nodes or []:
+            here = n if n.get('type') == 'disk' else disk
+            if n.get('type') == 'part':
+                n['_disk'] = disk or {}
+                out.append(n)
+            walk(n.get('children'), here)
+    walk(tree.get('blockdevices'), None)
+    return out
+
+
+def find_ci(folder, *names):
+    """The path below folder whose parts match names, ignoring case (NTFS keeps the case Windows gave), or ''."""
+    for name in names:
+        try:
+            match = next((e for e in os.listdir(folder) if e.lower() == name.lower()), None)
+        except OSError:
+            return ''
+        if match is None:
+            return ''
+        folder = os.path.join(folder, match)
+    return folder
+
+
+def tail_file(path):
+    try:
+        size = os.path.getsize(path)
+        with open(path, 'rb') as handle:
+            if size > MAX_FILE:
+                handle.seek(size - MAX_FILE)
+            data = handle.read(MAX_FILE)
+    except OSError as exc:
+        return f'(could not be read: {exc.__class__.__name__})'
+    if data[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        text = data.decode('utf-16', errors='replace')   # Windows PowerShell 5's Set-Content and transcripts
+    else:
+        text = data.decode('utf-8-sig', errors='replace')
+    return ('(the last %d KB of %d bytes)\n' % (MAX_FILE // 1024, size) if size > MAX_FILE else '') + text.strip()
+
+
+def mounted_ro(device, kinds, work, read):
+    """Mount device read-only at a new folder under work, call read(folder), unmount; (text, how)."""
+    folder = tempfile.mkdtemp(dir=work)
+    tried = []
+    for kind, extra in kinds:
+        done = subprocess.run(['mount', '-t', kind, '-o', 'ro,nosuid,nodev,noexec,noatime' + extra, device, folder],
+                              capture_output=True, text=True, timeout=60)
+        if done.returncode == 0:
+            try:
+                return read(folder), f'mounted read-only ({kind})'
+            finally:
+                subprocess.run(['umount', folder], capture_output=True, timeout=60)
+                os.rmdir(folder)
+        tried.append(f'{kind}: {done.stderr.strip()[-120:] or done.returncode}')
+    os.rmdir(folder)
+    return '', 'not mounted (' + '; '.join(tried) + ')'
+
+
+def read_windows(folder):
+    out = []
+    state = find_ci(folder, 'ProgramData', 'ThinClient')
+    if not state:
+        return 'no C:\\ProgramData\\ThinClient folder (the Windows installer never ran here)'
+    out.append('C:\\ProgramData\\ThinClient holds: ' + ', '.join(
+        f'{e} ({os.path.getsize(os.path.join(state, e)) if os.path.isfile(os.path.join(state, e)) else "folder"})'
+        for e in sorted(os.listdir(state))))
+    for name in WINDOWS_FILES:
+        path = find_ci(state, name)
+        if path:
+            out.append(f'--- {name} ---\n' + tail_file(path))
+    return '\n'.join(out)
+
+
+def read_esp(folder):
+    out = []
+    efi = find_ci(folder, 'EFI')
+    out.append('EFI folders: ' + (', '.join(sorted(os.listdir(efi))) if efi else '(no EFI folder)'))
+    record = find_ci(folder, 'EFI', 'thinclient-record', 'install.json')
+    out.append('--- EFI\\thinclient-record\\install.json ---\n' + (tail_file(record) if record else '(none)'))
+    loader = find_ci(folder, 'loader', 'loader.conf')
+    if loader:
+        out.append('--- loader\\loader.conf ---\n' + tail_file(loader))
+    entries = find_ci(folder, 'loader', 'entries')
+    if entries:
+        out.append('loader entries: ' + ', '.join(sorted(os.listdir(entries))))
+    thin = find_ci(folder, 'EFI', 'thinclient')
+    if thin:
+        out.append('EFI\\thinclient: ' + ', '.join(f'{e} ({os.path.getsize(os.path.join(thin, e))})'
+                                                for e in sorted(os.listdir(thin)) if os.path.isfile(os.path.join(thin, e))))
+    return '\n'.join(out)
+
+
+def section_windows():
+    """The Windows installer's own files and the EFI partition's boot record, from partitions of the PC's own disks
+    mounted read-only (never the stick this system started from: a USB disk is left out)."""
+    out = []
+    parts = [p for p in blockdevs() if (p['_disk'].get('tran') or '') != 'usb' and not p['_disk'].get('rm')]
+    work = tempfile.mkdtemp(prefix='tcdiag-mnt-')
+    try:
+        for p in parts:
+            fstype, ptype = (p.get('fstype') or '').lower(), (p.get('parttype') or '').lower()
+            if fstype == 'bitlocker':
+                out.append(f'{p["path"]}: encrypted with BitLocker: not readable here')
+            elif fstype == 'ntfs':
+                text, how = mounted_ro(p['path'], (('ntfs3', ''), ('ntfs3', ',force')), work, read_windows)
+                out.append(f'== {p["path"]} (NTFS{", " + p["label"] if p.get("label") else ""}): {how}' +
+                           ('\n' + text if text else ''))
+            elif ptype == ESP_TYPE:
+                text, how = mounted_ro(p['path'], (('vfat', ''),), work, read_esp)
+                out.append(f'== {p["path"]} (EFI system partition): {how}' + ('\n' + text if text else ''))
+    finally:
+        try:
+            os.rmdir(work)
+        except OSError:
+            pass
+    return '\n'.join(out) or 'no Windows or EFI partition on the PC\'s own disks (or no disk seen: see storage)'
+
+
+def collect(sections, lines=LINES[2]):
+    parts = [f'thin client {node_name() or "(not joined)"}, {time.strftime("%Y-%m-%dT%H:%M:%S%z")}: '
+             + ', '.join(sections)]
+    makers = {'hardware': section_hardware, 'report': section_report, 'storage': section_storage,
+              'disks': section_disks, 'boot': section_boot,
+              'journal': lambda: section_journal(lines), 'windows': section_windows}
+    titles = {'hardware': 'the PC: model, board, firmware', 'report': 'support report (fresh)',
+              'storage': 'disk controllers and storage mode',
+              'disks': 'disks and partitions', 'boot': 'firmware boot entries',
+              'journal': f'the thin client\'s services, the last {lines} lines', 'windows': 'Windows installer files'}
+    for name in sections:
+        try:
+            text = makers[name]()
+        except Exception as exc:   # one section that fails must not hide the others
+            text = f'(this section failed: {exc.__class__.__name__}: {exc})'
+        parts.append(f'\n===== {titles[name]} =====\n{text}')
+    data = ('\n'.join(parts) + '\n').encode('utf-8', errors='replace')
+    return data[:MAX_ANSWER]
+
+
+# ---- the service ----
+
+class State:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.busy = threading.Lock()
+        self.nonces = {}
+
+    def issue(self):
+        with self.lock:
+            now = time.monotonic()
+            self.nonces = {n: t for n, t in self.nonces.items() if t > now}
+            while len(self.nonces) >= MAX_CHALLENGES:
+                self.nonces.pop(min(self.nonces, key=self.nonces.get))
+            nonce = secrets.token_hex(16)
+            self.nonces[nonce] = now + CHALLENGE_SECONDS
+            return nonce
+
+    def spend(self, nonce):
+        with self.lock:
+            return self.nonces.pop(nonce, 0) > time.monotonic()
+
+
+def source_name(address):
+    """The asking device's name on the private network, for the log ('' when not known)."""
+    try:
+        who = json.loads(run([TAILSCALE, '--socket', SOCKET, 'whois', '--json', address], 10) or '{}')
+    except ValueError:
+        return ''
+    node = who.get('Node') or {}
+    name = (node.get('ComputedName') or node.get('Name') or '').split('.')[0]
+    user = (who.get('UserProfile') or {}).get('LoginName') or ''
+    tags = ','.join(node.get('Tags') or [])
+    return ' '.join(x for x in (name, f'user {user}' if user else '', f'tags {tags}' if tags else '') if x)
+
+
+def private(address):
+    try:
+        ip = ipaddress.ip_address(address.split('%')[0])
+    except ValueError:
+        return False
+    return any(ip in net for net in PRIVATE_NETS)
+
+
+def handler(state, keys, name):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'thinclient-diagnostics'
+        sys_version = ''
+
+        def log_message(self, *args):
+            pass
+
+        def answer(self, code, body, kind='text/plain; charset=utf-8'):
+            data = body if isinstance(body, bytes) else body.encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(data)
+
+        def note(self, what, code, why=''):
+            source = self.client_address[0]
+            log(f'request from {source} ({source_name(source) or "name not known"}): {what} -> {code}'
+                + (f' ({why})' if why else ''))
+
+        def do_GET(self):
+            if not private(self.client_address[0]):
+                self.note('GET ' + self.path[:60], 403, 'not from the private network')
+                return self.answer(403, 'refused: not from the private network\n')
+            if self.path != '/challenge':
+                self.note('GET ' + self.path[:60], 404)
+                return self.answer(404, 'not found\n')
+            nonce = state.issue()
+            self.note('challenge', 200)
+            self.answer(200, json.dumps({'node': name, 'nonce': nonce, 'valid_seconds': CHALLENGE_SECONDS,
+                                         'sections': list(SECTIONS), 'lines': list(LINES)}) + '\n',
+                        'application/json')
+
+        def do_POST(self):
+            if not private(self.client_address[0]):
+                self.note('POST ' + self.path[:60], 403, 'not from the private network')
+                return self.answer(403, 'refused: not from the private network\n')
+            if self.path != '/diagnose':
+                self.note('POST ' + self.path[:60], 404)
+                return self.answer(404, 'not found\n')
+            try:
+                size = int(self.headers.get('Content-Length') or '0')
+            except ValueError:
+                size = -1
+            if not 0 < size <= MAX_BODY:
+                self.note('diagnose', 400, 'no body or too large')
+                return self.answer(400, 'refused: no request, or too large\n')
+            try:
+                body = json.loads(self.rfile.read(size))
+                text = body['request']
+                if not isinstance(text, str) or not isinstance(body.get('signature'), str):
+                    raise ValueError('not a diagnostics request')
+                who = verify(text.encode('utf-8'), body['signature'], keys)
+                req = parse_request(text)
+                if req['node'] != name:
+                    raise ValueError('signed for another thin client')
+                if not state.spend(req['nonce']):
+                    raise ValueError('the challenge is unknown, used or too old')
+            except (ValueError, KeyError, TypeError, UnicodeDecodeError, subprocess.SubprocessError) as exc:
+                self.note('diagnose', 403, str(exc)[:120])
+                return self.answer(403, f'refused: {str(exc)[:120]}\n')
+            if not state.busy.acquire(blocking=False):
+                self.note('diagnose', 429, f'key {who}: another request is being answered')
+                return self.answer(429, 'busy: another request is being answered; try again in a minute\n')
+            try:
+                data = collect(req['sections'], req['lines'])
+            finally:
+                state.busy.release()
+            self.note('diagnose ' + ','.join(req['sections']), 200, f'key {who}, {len(data)} bytes')
+            self.answer(200, data)
+    return Handler
+
+
+def firewall():
+    """The port is answered on the private-network interface only (as VNC, thinclient-tailnet)."""
+    rules = ('table inet thinclient_diagnostics\n'
+             'delete table inet thinclient_diagnostics\n'
+             'table inet thinclient_diagnostics {\n'
+             '  chain input { type filter hook input priority -10; policy accept;\n'
+             f'    tcp dport {PORT} iifname != "tailscale0" drop\n'
+             '  }\n'
+             '}\n')
+    subprocess.run(['nft', '-f', '-'], input=rules.encode(), check=True)
+
+
+def wait_address(seconds=600):
+    path = os.path.join(RUN, 'tailnet-ip')
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        address = read_text(path)
+        if re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', address) and private(address):
+            return address
+        time.sleep(5)
+    return ''
+
+
+def serve():
+    keys = admin_keys()
+    if not keys:
+        log('off: no admin key in the signed settings (diagnostics.admin_keys); nothing listens')
+        return 0
+    firewall()
+    address = wait_address()
+    if not address:
+        log('the node has no private-network address yet; tried again when it joins')
+        return 1
+    name = node_name()
+    if not name:
+        log('the node has no name yet; tried again when it joins')
+        return 1
+    server = ThreadingHTTPServer((address, PORT), handler(State(), keys, name))
+    log(f'listening on the private-network address, port {PORT}, for {len(keys)} admin key(s)')
+    server.serve_forever()
+    return 0
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == 'serve':
+        return serve()
+    if len(argv) >= 2 and argv[1] == 'collect':
+        sections = argv[2].split(',') if len(argv) > 2 else list(SECTIONS)
+        if any(s not in SECTIONS for s in sections):
+            print('sections: ' + ', '.join(SECTIONS), file=sys.stderr)
+            return 2
+        sys.stdout.write(collect(sections).decode('utf-8'))
+        return 0
+    print(__doc__.split('\n\n')[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

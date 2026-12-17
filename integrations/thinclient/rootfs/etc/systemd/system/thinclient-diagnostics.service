@@ -1,0 +1,28 @@
+# The admin's look inside (P287; owner, 17 December 2026): a fresh support report and read-only diagnostics, on request,
+# on the private-network address only, for a request signed with an admin key from the signed settings
+# (diagnostics.admin_keys). No admin key: it logs "off" and stops. See /usr/local/sbin/thinclient-diagnostics.
+[Unit]
+Description=Thin client diagnostics for the admin (private network only, signed requests)
+After=thinclient-tailnet.service thinclient-settings.service
+# Never in the stick's install mode (P218): it must not use the stick's identity.
+ConditionKernelCommandLine=!tc_mode=install
+ConditionKernelCommandLine=!tc_mode=remove
+ConditionKernelCommandLine=!tc_mode=makestick
+ConditionKernelCommandLine=!tc_mode=erase
+ConditionKernelCommandLine=!tc_mode=reset
+
+[Service]
+ExecCondition=/usr/local/sbin/thinclient-tailnet enabled
+ExecStart=/usr/local/sbin/thinclient-diagnostics serve
+Restart=on-failure
+RestartSec=30
+Nice=10
+# Read-only by design: the Windows and EFI partitions it reads are mounted read-only in this service's own mount
+# space (the rest of the system never sees them) and unmounted at once.
+PrivateMounts=true
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

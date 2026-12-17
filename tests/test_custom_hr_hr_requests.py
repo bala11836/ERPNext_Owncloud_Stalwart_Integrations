@@ -686,12 +686,43 @@ class Calls(unittest.TestCase):
         got = self.r.outcome(COMP, name)
         self.assertEqual((got['you_decide'], got['why_not']), (False, 'no_one_else_decides'))
 
-    def test_a_request_made_here_is_never_deleted(self):
+    def test_a_request_is_never_deleted_wherever_it_was_made(self):
         name = self.made(ATT)['name']
         self.assertEqual(self.refused(self.r.never_deleted, self.site.get_doc(ATT, name)), 'not_allowed')
         self.site.put(doctype=ATT, name='A-DESK', employee='EMP-1', from_date='2026-12-01', to_date='2026-12-01',
                       owner='worker@x')
-        self.assertIsNone(self.r.never_deleted(self.site.get_doc(ATT, 'A-DESK')))  # the Desk's own follow Frappe
+        self.as_user('worker@x')  # the person's own Desk draft too (owner, 17 December 2026): withdraw it instead
+        self.assertEqual(self.refused(self.r.never_deleted, self.site.get_doc(ATT, 'A-DESK')), 'not_allowed')
+        self.site.get_doc(ATT, 'A-DESK').discard()
+        self.assertEqual(self.site.logs[-1]['subject'], 'hr-phone: request withdrawn A-DESK')
+
+    def test_the_approver_rule_holds_for_desk_made_requests(self):
+        # Owner, 17 December 2026: point 1 of his agent's review of c15f519b, every request of the two kinds.
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr3@x'], ('EMP-1', 'shift_request_approver'): ['hr3@x']}
+        self.site.put(doctype=COMP, name='C-DESK', employee='EMP-1', work_from_date='2026-12-06',
+                      work_end_date='2026-12-06', owner='worker@x')
+        self.site.put(doctype=ATT, name='A-DESK', employee='EMP-1', from_date='2026-12-01', to_date='2026-12-01',
+                      owner='hr2@x')
+        self.assertIsNone(self.r.made_by(self.site.get_doc(COMP, 'C-DESK')))
+        for user, doctype, name, code in (('hr@x', COMP, 'C-DESK', 'not_their_approver'),
+                                          ('boss@x', ATT, 'A-DESK', 'not_their_approver'),
+                                          ('hr2@x', ATT, 'A-DESK', 'raised_by_you')):
+            self.as_user(user)
+            self.assertEqual(self.refused(self.site.get_doc(doctype, name).submit), code, (user, name))
+            if user != 'hr2@x':  # the maker's discard is a withdraw
+                self.assertEqual(self.refused(self.site.get_doc(doctype, name).discard), code, (user, name))
+        self.as_user('hr@x')
+        self.assertEqual(self.r.outcome(COMP, 'C-DESK')['why_not'], 'not_their_approver')
+        self.as_user('hr3@x')
+        self.site.get_doc(COMP, 'C-DESK').submit()
+        self.as_user('hr@x')  # the Desk's Cancel: the one who decides only
+        self.assertEqual(self.refused(self.site.get_doc(COMP, 'C-DESK').cancel), 'not_their_approver')
+        self.as_user('hr3@x')
+        self.site.get_doc(COMP, 'C-DESK').cancel()
+        self.site.get_doc(ATT, 'A-DESK').discard()  # a reject by the approver, logged as the phone's
+        self.assertEqual(self.r.outcome(ATT, 'A-DESK')['state'], 'rejected')
+        self.assertEqual((self.site.docs[(COMP, 'C-DESK')]['docstatus'], self.site.docs[(ATT, 'A-DESK')]['docstatus']),
+                         (2, 2))
 
     def test_an_amended_request_counts_as_made_here(self):
         name = self.made(COMP)['name']

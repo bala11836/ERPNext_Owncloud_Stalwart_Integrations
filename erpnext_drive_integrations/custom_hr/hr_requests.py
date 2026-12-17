@@ -30,8 +30,9 @@ calls add, the rules of #383 for HR's work for others:
   roles Employee and Employee Self Service read their own); on a Shift Assignment only with the role Employee
   (Employee Self Service has no read on it), else HR can read why. No permission is widened;
 - **withdrawing** a waiting request: only the one who asked for it (under any account; `not_allowed`); cancelling an
-  approved one, and every Desk Cancel or Discard of a request made here, only by the one who decides it (owner's
-  agent's review of c15f519b, 3: no HR Manager by role);
+  approved one, and every Desk Submit, Cancel or Discard of these two kinds wherever made (the owner, 17 December
+  2026), only by the one who decides it (owner's agent's review of c15f519b, 3: no HR Manager by role); none is
+  deleted;
 - **the phone-made mark** (`custom_made_on_phone_by`, read-only, set by `make` only, backfilled at migrate from the
   Activity Log line, which stays as more evidence: `made_by`);
 - **after the Opus review of Q6:** the maker is everyone who shaped the request (its owner, anyone who changed what it
@@ -759,16 +760,16 @@ def maker_never_submits(doc, method=None):
     refusal = shaped_by(doc, frappe.session.user)
     if refusal:
         stop(refusal, frappe.PermissionError)
-    if doc.doctype in APPROVER and made_by(doc):
-        may_decide(doc, frappe.session.user)  # #391 (a): the approver on record, on the Desk and REST too
+    if doc.doctype in APPROVER:
+        may_decide(doc, frappe.session.user)  # #391 (a): the approver on record, on the Desk and REST too, made anywhere
 
 
 def decider_only_discards(doc, method=None):
-    """Compensatory Leave Request, Attendance Request made here (`made_by`), before discard (the Desk's Discard,
+    """Compensatory Leave Request, Attendance Request, made anywhere (owner, 17 December 2026), before discard (the Desk's Discard,
     `frappe.client`, the phone's reject and withdraw): a withdraw by the one who asked for it (under any account), else
     a reject, only by the one who decides it (`decider_only`; owner's agent's review of c15f519b, 3: an HR Manager no
-    longer withdraws by role). The Desk's own requests follow Frappe. Setup work and the Administrator excepted."""
-    if _setup_work() or doc.doctype not in APPROVER or not doc.get('name') or not made_by(doc):
+    longer withdraws by role). Setup work and the Administrator excepted."""
+    if _setup_work() or doc.doctype not in APPROVER or not doc.get('name'):
         return
     if is_maker(doc, frappe.session.user):
         return
@@ -776,11 +777,11 @@ def decider_only_discards(doc, method=None):
 
 
 def decider_only_cancels(doc, method=None):
-    """Compensatory Leave Request, Attendance Request made here, before cancel (the Desk's Cancel, the list's bulk
+    """Compensatory Leave Request, Attendance Request, made anywhere, before cancel (the Desk's Cancel, the list's bulk
     Cancel, `frappe.client.cancel`, the phone's cancel; owner's agent's review of c15f519b, 3): only the one who
     decides it (`decider_only`), never the person it is for (`own_record`). Setup work and the Administrator
     excepted."""
-    if _setup_work() or doc.doctype not in APPROVER or not doc.get('name') or not made_by(doc):
+    if _setup_work() or doc.doctype not in APPROVER or not doc.get('name'):
         return
     from erpnext_drive_integrations.custom_hr import work_from_home
     if work_from_home.same_human(frappe.session.user, doc.get('employee')):
@@ -789,28 +790,28 @@ def decider_only_cancels(doc, method=None):
 
 
 def logged_discard(doc, method=None):
-    """Compensatory Leave Request, Attendance Request made here, on discard on the Desk (Opus recheck of ec0b6161, 4):
-    the same Comment and Activity Log line as the phone's withdraw (by the one who asked for it) or reject (by the one
-    who decides it), so `hr_request_outcome` reads it. The phone's own close writes its line itself."""
-    if (_setup_work() or doc.doctype not in APPROVER or getattr(frappe.flags, 'hr_requests_closing', None) == doc.name
-            or not made_by(doc)):
+    """Compensatory Leave Request, Attendance Request, made anywhere, on discard on the Desk (Opus recheck of ec0b6161,
+    4): a Comment and the same Activity Log line as the phone's withdraw (by the one who asked for it, an employee
+    too) or reject (by the one who decides it), so `hr_request_outcome` reads it. The phone's own close writes its line
+    itself."""
+    if _setup_work() or doc.doctype not in APPROVER or getattr(frappe.flags, 'hr_requests_closing', None) == doc.name:
         return
     user = frappe.session.user
     outcome = 'withdrawn' if is_maker(doc, user) else 'rejected'
     why = 'Discarded on the computer; no reason given there.'
-    doc.add_comment('Comment', text=OUTCOMES[outcome] + why)
+    doc.add_comment('Comment', text=f'{outcome.capitalize()} on the computer by {user}. ' + why)
     log(user, doc.doctype, doc.name, f'request {outcome}', why)
 
 
-DELETE_REFUSED = Invalid('A request made on the phone is kept. Withdraw it instead.', 'not_allowed')
+DELETE_REFUSED = Invalid('A request is kept. Withdraw it instead.', 'not_allowed')
 
 
 def never_deleted(doc, method=None):
-    """Compensatory Leave Request, Attendance Request, on trash (Opus recheck of ec0b6161, 2): a request made here (or
-    amended from one) is never deleted, on any path; withdrawing it keeps it with its reason. Frappe HR v16.60.1 gives
-    delete on both doctypes to System Manager, HR Manager, HR User and Employee (their DocPerm JSON), so without this
-    anyone of those could remove it."""
-    if _setup_work() or doc.doctype not in APPROVER or not made_by(doc):
+    """Compensatory Leave Request, Attendance Request, on trash (Opus recheck of ec0b6161, 2): a request is never
+    deleted, on any path, wherever it was made (owner, 17 December 2026: the approver rule on Desk-made requests too);
+    withdrawing it keeps it with its reason. Frappe HR v16.60.1 gives delete on both doctypes to System Manager, HR
+    Manager, HR User and Employee (their DocPerm JSON), so without this anyone of those could remove it."""
+    if _setup_work() or doc.doctype not in APPROVER:
         return
     stop(DELETE_REFUSED, frappe.PermissionError)
 

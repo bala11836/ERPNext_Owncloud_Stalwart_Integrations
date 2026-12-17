@@ -1283,7 +1283,8 @@ The rules of HR's work for others hold on every call:
 - **never one's own record** under any account (`own_record`, 403: the linked user, or a record matched by mail or
   mobile, both ways), **never an owner's** (`owner_record`, 403, the site config `custom_hr_owners`);
 - **who decides** (#391, P283, option (a), decided by the owner, 16 December 2026): at the phone's decide, and on the
-  Desk's Submit and Discard of a request made here (`hr_requests.maker_never_submits` and
+  Desk's Submit, Cancel and Discard of every request of these two kinds, made here or on the Desk (the owner, 17
+  December 2026; `hr_requests.maker_never_submits`, `hr_requests.decider_only_cancels` and
   `hr_requests.decider_only_discards`; the MD's rule that the app and the web work the same), a
   **Compensatory Leave Request** is decided only by the person's leave approver on record, an **Attendance Request**
   only by their shift request approver on record (Frappe HR's `shift_request_approver`: Attendance Request has no
@@ -1318,7 +1319,7 @@ The rules of HR's work for others hold on every call:
   migrate from the Activity Log line; `made_by` reads it first. Two user accounts with the same mail or the same
   mobile (last ten digits) are one person (`same_person`). A
   Desk discard writes the same Comment and Activity Log line as the phone (`hr_requests.logged_discard`), so
-  `hr_request_outcome` reads it. A request made here is never deleted (`hr_requests.never_deleted`, on trash,
+  `hr_request_outcome` reads it. No request of these two kinds is deleted, wherever made (`hr_requests.never_deleted`, on trash,
   `not_allowed`; Frappe HR v16.60.1 gives delete to HR Manager, HR User and Employee). An amended request
   (`amended_from`) counts as made where the one it amends was;
 - **the maker never decides** (`raised_by_you`, 403): the person who made a request, under any account, neither approves

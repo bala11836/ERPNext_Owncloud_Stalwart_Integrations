@@ -90,7 +90,8 @@ could ever decide (no approver on record and no other HR person, as in a company
 it is made (`no_one_else_decides`): set an approver for the person first. "On record" follows HRMS's own
 `get_approvers` (the departments above count too; disabled departments and users do not).
 
-The same rule holds on the computer for a request made on the phone: the Desk's Submit, Cancel and Discard (hooks
+The same rule holds on the computer for every Compensatory Leave Request and Attendance Request, made on the phone or
+on the Desk (the owner, 17 December 2026): the Desk's Submit, Cancel and Discard (hooks
 `maker_never_submits`, `decider_only_cancels` and `decider_only_discards`, section 6). Discard is allowed to the one
 who asked for it (a withdraw) and otherwise only to the one who decides it (a reject); Cancel only to the one who
 decides it. An HR Manager has no extra right here (owner's agent's review of c15f519b, 17 December 2026: this replaces
@@ -147,11 +148,11 @@ Shifts keep the narrower rule (only a shift made on the phone):
 
 | Doctype, event | Hook | Does |
 |:--|:--|:--|
-| Compensatory Leave Request, Attendance Request, before submit | `maker_never_submits`, `submit_rules` | the maker never submits; the rules of making one hold at every submit (future day, work from home, field worker, payroll); a request made on the phone is submitted only by the one who decides it (section 4a) |
-| Compensatory Leave Request, Attendance Request, on discard | `logged_discard` | a Desk discard of a request made on the phone leaves the same Comment and Activity Log line as the phone (withdrawn or rejected) |
-| Compensatory Leave Request, Attendance Request, on trash | `never_deleted` | a request made on the phone (or amended from one) is never deleted |
-| Compensatory Leave Request, Attendance Request, before discard | `decider_only_discards` | a request made on the phone: discarded by the one who asked for it (withdraw), else only by the one who decides it (section 4a) |
-| Compensatory Leave Request, Attendance Request, before cancel | `decider_only_cancels` | a request made on the phone is cancelled only by the one who decides it, never by one who shaped it or the person (section 4a) |
+| Compensatory Leave Request, Attendance Request, before submit | `maker_never_submits`, `submit_rules` | the maker never submits; the rules of making one hold at every submit (future day, work from home, field worker, payroll); any request of the two kinds is submitted only by the one who decides it (section 4a; Desk-made too, owner, 17 December 2026) |
+| Compensatory Leave Request, Attendance Request, on discard | `logged_discard` | a Desk discard (any request of the two kinds) leaves the same Comment and Activity Log line as the phone (withdrawn or rejected) |
+| Compensatory Leave Request, Attendance Request, on trash | `never_deleted` | no request of the two kinds is deleted, wherever made (withdraw it instead) |
+| Compensatory Leave Request, Attendance Request, before discard | `decider_only_discards` | any request of the two kinds: discarded by the one who asked for it (withdraw), else only by the one who decides it (section 4a) |
+| Compensatory Leave Request, Attendance Request, before cancel | `decider_only_cancels` | any request of the two kinds is cancelled only by the one who decides it, never by one who shaped it or the person (section 4a) |
 | Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `mark_kept` | "Made on the phone by" is set by the phone only and never changed |
 | Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `owner_only_edits` | only the one who made a waiting request changes what it asks for |
 | Attendance Request, before validate | `shift_sent` | tells Frappe HR's own fill of the shift from a change |

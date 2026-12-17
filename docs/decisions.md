@@ -17,7 +17,9 @@ discussion that led to a decision is not repeated here.
   the person's only approver on record may not make it (`you_are_their_approver`, as #383's leave). **Only when the
   person has no approver on record**, another HR person (HR Manager or HR User) decides, as first built. Shift
   Assignments stay HR's. **On every path** (the MD's rule that the app and the web work the same; Opus review of
-  c5cacc90, 17 December 2026): a request made on the phone is submitted on the Desk or REST only by the one who
+  c5cacc90, 17 December 2026; **widened by the owner, 17 December 2026, to requests made on the Desk too**, point 1 of
+  his agent's review of c15f519b): every Compensatory Leave Request and Attendance Request, made on the phone or the
+  Desk, is submitted on the Desk or REST only by the one who
   decides it, discarded only by the one who asked for it (a withdraw) or the one who decides it (a reject), and
   cancelled only by the one who decides it; section 6's rules are unchanged. **Changed on the owner's agent's review
   of c15f519b (17 December 2026):** an HR Manager no longer withdraws or discards a waiting request by role. The earlier
@@ -39,8 +41,8 @@ discussion that led to a decision is not repeated here.
   who changed the status, Opus recheck of af305ccb). **Known limit:** approver rows made before this
   deploy are not reliably traceable (Frappe may record a child row's creator as its department's); the owner reviews
   the existing approver rows once at deploy. A request nobody but its maker could ever
-  decide is refused at the make (`no_one_else_decides`). A request
-  made on the phone (or amended from one) is never deleted; a Desk discard leaves the phone's Comment and Activity Log
+  decide is refused at the make (`no_one_else_decides`). No request of
+  the two kinds is deleted, wherever made (the owner, 17 December 2026; withdraw it instead); a Desk discard leaves the phone's Comment and Activity Log
   line. **This also changes who approves a Leave Application** (`work_from_home.approvers_on_record` is shared with
   #383's leave and P174): departments above count and disabled users and departments are dropped, following HRMS's
   `get_approvers`. A caller neither HR nor the approver gets `not_allowed` whether or not an approver exists. **Open (owner):**

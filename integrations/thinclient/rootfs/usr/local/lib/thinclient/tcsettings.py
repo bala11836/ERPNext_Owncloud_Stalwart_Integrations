@@ -196,7 +196,6 @@ ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's Autho
 # command=): the lines are written as they are.
 ADMIN_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
                        r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
-SSH_KEY = ADMIN_KEY   # P279: the build VM takes the same key lines
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024

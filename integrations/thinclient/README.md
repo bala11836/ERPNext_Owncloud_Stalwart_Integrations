@@ -267,14 +267,14 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
 | `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
 | `admin.ssh_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' SSH public keys (type, key, optional comment; no options, never a private key, each once). With at least one, the thin client runs SSH on its private-network address only, root by key only (see "The admins' SSH and tc-diag"); empty: nothing listens. A change restarts `thinclient-ssh` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
-| `builds.enabled` | `true` | P279 (in the signed file; owner, 16 December 2026: "set switchon as default"): the build VM may be offered on this thin client. `false` = never, on any thin client. Even when true, nothing listens and nothing runs unless every condition holds (installed on its own disk, `/dev/kvm`, `TC_BUILD`, the VM's image, an admin key), and the VM itself runs only while the admin uses it. |
+| `builds.enabled` | `true` | P279 (in the signed file; owner, 16 December 2026: "set switchon as default"): the build VM may be offered on this thin client. `false` = never, on any thin client. Even when true, nothing listens and nothing runs unless every condition holds (installed on its own disk, `/dev/kvm`, `TC_BUILD`, an admin key in `admin.ssh_keys`, the VM's system), and the VM itself runs only while the admin uses it. |
 | `builds.machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is on for, by private-network name (`thinclient-1a2b3c`) or the last six hex digits of the wired card's address (`1a2b3c`); `[]` = every thin client that qualifies. |
 | `builds.skip_machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is off for (the same names), whatever `builds.machines` says. |
 | `builds.memory_percent` | `50` | 25 to 75 (P279): the VM's memory ceiling (`MemoryMax` of its service, no swap), as a share of the PC's memory; the VM gets this less 256 MB for QEMU itself, and is not started under 1024 MB. |
 | `builds.cpu_percent` | `50` | 10 to 90 (P279): the VM's processor ceiling (`CPUQuota`) as a share of all the PC's processor threads, and its processors (at least one); always at the lowest priority (`CPUWeight=idle`, nice 19, idle I/O). |
-| `builds.disk_gb` | `60` | 30 to 200 (P279): the size the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk) must at least have; without `TC_BUILD`, the report says whether the disk's largest free space would hold it. |
+| `builds.disk_gb` | `60` | 30 to 200 (P279): the size of the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk). The check makes it at exactly this size in the disk's largest free space when every earlier condition holds (no other partition is touched); with too little free space, the report says how much there is. A bigger value later does not grow an existing `TC_BUILD`. |
 | `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 10 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
-| `builds.admin_keys` | `[]` | 0 to 10 SSH public key lines (P279): the admin's build keys, the only keys the VM's build user takes (no passwords, no root; no `from=` or other options; a private key is refused). None: the VM is never offered. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
+| (keys) | | P279 uses P287's `admin.ssh_keys` (above): the same keys open the build VM's user `build` (no passwords, no root inside the VM). None: the VM is never offered. `builds.admin_keys` (draft of 16 December 2026) was never released and is gone. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -927,13 +927,34 @@ journal and the support report.
 
 - **In every image:** QEMU for x86 (`qemu-system-x86`, without Recommends: no screen, sound, USB redirection or SPICE
   modules), the users `tcbuild` (QEMU after its start) and `tcbuildproxy` (the connection proxy), and the units. Only
-  `thinclient-buildvm-check.service` is enabled.
-- **The check** (at every start, and again whenever the signed `builds` group changes): on for this thin client
-  (`builds.enabled`, `builds.machines`, `builds.skip_machines`); started from this PC's own disk, never a stick or a
-  USB disk (P274's `tcown.own_disk`, then the disk's `removable` flag and its bus); `/dev/kvm`; QEMU; `TC_BUILD` on the
-  same disk, at least `builds.disk_gb`; the VM's image on it (`image.json` naming a raw or qcow2 file); at least one
-  admin key; at least 1024 MB for the VM within the memory share. The first that fails is the reason
+  `thinclient-buildvm-check.service` and `thinclient-buildvm-fetch.timer` are enabled.
+- **The check** (at every start, and again whenever the signed `builds` or `admin` group changes): on for this thin
+  client (`builds.enabled`, `builds.machines`, `builds.skip_machines`); started from this PC's own disk, never a stick
+  or a USB disk (P274's `tcown.own_disk`, then the disk's `removable` flag and its bus); `/dev/kvm`; QEMU; `TC_BUILD` on
+  the same disk, at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`, P287); at least 1024 MB for the VM
+  within the memory share; the VM's system on `TC_BUILD`. The first that fails is the reason
   (`/run/thinclient/buildvm/status.json`, root only; the journal; the report), and nothing listens.
+- **`TC_BUILD` is made by the check** when it is the first thing missing and the disk's largest free space (a GPT disk;
+  P266's "Remove Windows" frees Windows' space) holds `builds.disk_gb`: `sgdisk` adds one entry of exactly that size
+  there (type 8300, name `TC_BUILD`), `partx --add` tells the running kernel of that one partition (the running
+  system's own partitions are never re-read), then `mkfs.ext4 -L TC_BUILD`. No other partition is moved, resized or
+  written; a partition that has any filesystem is never formatted. When the kernel cannot be told, it is found after the
+  next restart.
+- **The VM's own system is fetched once** (`thinclient-buildvm-fetch.service`, started by the check when only the
+  system is missing, and daily by its timer for a newer one): `<update_url>/builder/latest.json` and `.sig`, checked by
+  `gpgv` with the update keyring built into the image (the same key as the thin client's own updates), then
+  `builder/<version>/vmlinuz`, `initrd.img` and `system.qcow2`, each by size and SHA-256, into `TC_BUILD/<version>/`,
+  at the lowest priority and within `update_max_kbps`; a broken download continues where it stopped. Only then does
+  `image.json` name the version. Older versions are deleted (the one a running VM uses stays until its next start).
+  How the image is built and signed: `buildvm/` (`build_builder.sh`, `builder_manifest.py`, `builder-lock.json`).
+- **Its own private-network machine** (optional): the admin makes a single-use `tag:builder` key on Headscale and hands
+  it over P287's admin SSH, `ssh root@<thin client> thinclient-buildvm join < keyfile` (standard input only; refused as
+  an argument). It is kept root-only on `TC_BUILD` (`join.json`) until the VM's next start, passed once through fw_cfg
+  (`opt/in.unformat.builder/join`), and deleted from the thin client once QEMU runs. The VM joins as
+  `builder-<6 hex>`, keeps its node state on its data disk and comes back by itself at every start;
+  `tag:admin-builder` reaches `tag:builder:22`, a build VM reaches nothing. The key is never in the signed settings
+  (every thin client fetches that file, over plain HTTP where allowed, and keys are never admin settings), never on a
+  command line, never in the journal or the report. SOP: `docs/sop/private-network-devices.md`.
 - **When every condition holds**, only a socket listens: port 2222, bound to the private-network interface
   (`BindToDevice=tailscale0`, and an input rule that drops the port on every other interface), enabled for this start
   only (`systemctl enable --runtime`), following `tailscale0`. The private network's rules
@@ -943,10 +964,14 @@ journal and the support report.
   `thinclient-buildvm.service`: the VM starts, the proxy logs the source address (never what passes), waits up to
   240 s for the VM's SSH banner and passes the connection through. `thinclient-buildvm run` decides once more, sets
   `CPUQuota` and `MemoryMax` on its own unit (`set-property --runtime`), loads the firewall rule, writes the admin's
-  keys (root only) and becomes QEMU: KVM, `-cpu host`, the capped processors and memory, a balloon with free page
-  reporting, one virtio disk (the image on `TC_BUILD`, mounted in the service's own mount namespace), QEMU's user network
-  (outbound only) with the VM's SSH forwarded to `127.0.0.1:22220`, the keys through fw_cfg
-  (`opt/in.unformat.builder/authorized_keys`), no screen, serial, monitor, USB or shared folder, QMP on a root-only
+  keys, its name and a pending join (root only), makes the VM's data disk the first time (`TC_BUILD/data.img`, sparse,
+  `TC_BUILD` less 20 GB for two system versions, at least 10 GB) and becomes QEMU: KVM, `-cpu host`, the capped
+  processors and memory, a balloon with free page reporting, direct kernel boot (`vmlinuz`, `initrd.img`,
+  `root=/dev/vda rw console=ttyS0 panic=10`), two virtio disks (the system, replaced at each update; the data disk:
+  `/home/build`, the SSH host key, the node state, the Android SDK), `TC_BUILD` mounted in the service's own mount
+  namespace, QEMU's user network (outbound only) with the VM's SSH forwarded to `127.0.0.1:22220`, fw_cfg
+  (`opt/in.unformat.builder/authorized_keys`, `hostname`, `join` while one is pending), its console to
+  `/run/thinclient/buildvm/console.log` (root only), no screen, monitor, USB or shared folder, QMP on a root-only
   socket, the seccomp sandbox, `-run-with user=tcbuild`.
 - **The firewall rule while it runs** (`inet thinclient_buildvm`): new connections to `22220` only from
   `tcbuildproxy` (the kiosk, the Web and personal browsers and every other user get a reset); the VM's own traffic
@@ -957,12 +982,16 @@ journal and the support report.
   the VM is stopped: `system_powerdown` through QMP, up to 120 s, then ended. Its service, cgroup, memory and firewall
   rule are gone.
 - **The person at the PC first:** `CPUWeight=idle`, nice 19, idle I/O class, `IOWeight=1`, no swap,
-  `OOMScoreAdjust=1000`. The idle power-off (P251) waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
+  `OOMScoreAdjust=1000`, and the service (and its download) in `thinclient-host-build.slice`, which P281's host layer
+  places after every desk (desk-1, desk-2 and on; P281 ships the slice units). The idle power-off (P251) waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
   goes off.
-- **What this version does not do (planned):** make `TC_BUILD` in the disk's free space and fetch the VM's image
-  (signed, from our update server; it reads the admin's keys from fw_cfg for a non-root build user, SSH by key only,
-  no root login). So tonight every PC refuses at `TC_BUILD` or the image, cleanly. Whether the VM also joins the private
-  network itself (a single-use `tag:builder` key) is decided with that image.
+- **Inside the VM** (built by `buildvm/`): Debian 13, user `build` (no password, no sudo; root locked), SSH by key
+  only for `build`, git, rootless Podman (with `docker` commands), Temurin JDK 17 (default) and 21, Gradle 9.9.4, and
+  `builder-android-sdk`, which the admin runs once inside the VM to fetch Google's Android SDK (platform 37) after
+  accepting Google's licences there: that SDK may not be passed on, so it is never in our image.
+- **Direct connections to `builder-<6 hex>`** keep the VM up only while it works (over 10 % of one thread): the thin
+  client counts only the connections through its port 2222. An admin who wants an idle session to hold the VM connects
+  through port 2222.
 
 ## Build, try and roll out
 

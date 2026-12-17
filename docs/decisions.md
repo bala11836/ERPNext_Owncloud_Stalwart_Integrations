@@ -10918,8 +10918,8 @@ check themselves in keep their existing workflows.
   1. Every thin-client image carries QEMU for x86 (Debian 13's `qemu-system-x86`, no Recommends) and the build VM's
      units. New signed settings `builds.*` with defaults and ranges in `tcsettings` (`enabled` true, `machines` and
      `skip_machines` [] (0 to 500), `memory_percent` 50 (25 to 75), `cpu_percent` 50 (10 to 90), `disk_gb` 60 (30 to
-     200), `idle_stop_minutes` 10 (5 to 120), `admin_keys` [] (0 to 10 SSH public keys)); left out of the signed file at
-     their defaults, so older images still take it.
+     200), `idle_stop_minutes` 10 (5 to 120), `admin_keys` [] (0 to 10 SSH public keys; **replaced 17 December 2026** by
+     P287's `admin.ssh_keys`, below)); left out of the signed file at their defaults, so older images still take it.
   2. It is offered only on a PC installed on its own disk (never a stick or a USB disk; P274's own-device lookup), with
      `/dev/kvm`, its disk `TC_BUILD` (a partition of our own on the same disk, at least `disk_gb`, made only in free
      space), the VM's image on it, and at least one admin key. Otherwise the reason goes to the journal and the support
@@ -10937,7 +10937,32 @@ check themselves in keep their existing workflows.
      shared with the kiosk; its own traffic reaches only the outside world. Every start, stop and connection's source is
      logged (never what passes).
   6. No screen text; admin screens come later, each agreed with the owner as a table first. Making `TC_BUILD`, the VM's
-     own image (signed, from our update server) and whether the VM joins the private network itself come later.
+     own image (signed, from our update server) and whether the VM joins the private network itself come later
+     (**replaced 17 December 2026**: all three built, below).
+- **Update, 17 December 2026** (owner, ~21:40 IST: "i need next thinclient build.. the one with multiple desks and
+  build.vm ... need it by tomorrow"; P279 ships with P281 in one update):
+  1. **One list of admin keys:** the build VM takes P287's `admin.ssh_keys` (the same keys as the admins' SSH into the
+     thin client); `builds.admin_keys` was never released and is removed. A change of `admin` decides the build VM again.
+     Why: one place to add and remove an admin; a leaver's key goes once.
+  2. **`TC_BUILD` made by the thin client:** when it is the first thing missing, one GPT entry of exactly
+     `builds.disk_gb` in the disk's largest free space (`sgdisk --new`, `partx --add` for that one partition,
+     `mkfs.ext4`); nothing else is moved, resized or written, a partition with any filesystem is never formatted.
+  3. **The VM's own system** (Debian 13, user `build` without sudo, SSH by key only, rootless Podman, Temurin JDK 17 and
+     21, Gradle 9.9.4; built by `integrations/thinclient/buildvm/`): published at `<update_url>/builder/`, its list signed
+     by the thin client's own update key, fetched once (and when a newer one is published) only by a PC that meets every
+     other condition, each file by its SHA-256, at the lowest priority and within the update bandwidth. Direct kernel
+     boot; the system disk is replaced at each update, a separate sparse data disk keeps the home, the SSH host key and
+     the node state. Google's Android SDK is not in it (its licence does not allow passing it on): `builder-android-sdk`
+     fetches it inside the VM once the admin accepts Google's licences there.
+  4. **Its own private-network machine:** `tag:builder` (`builder-<6 hex>`), from a single-use key the admin hands over
+     by P287's admin SSH on standard input (`thinclient-buildvm join`), kept root-only on `TC_BUILD` until the VM's next
+     start, passed once by fw_cfg, deleted from the thin client once QEMU runs. Policy: `tag:admin-builder` ->
+     `tag:builder:22`; a build VM reaches nothing. Not through the signed settings: that file is the same for every thin
+     client and may travel over plain HTTP, and the owner's rule keeps keys out of admin settings.
+  5. **Below every desk:** the VM and its download run in `thinclient-host-build.slice`, which P281's host layer ships
+     (`thinclient-host.slice`: desk-1, desk-2 and on, then the build VM; systemd nests slices by name).
+  Set aside: the join key in the signed settings (above); a reusable `tag:builder` key (one leak would let any machine
+  join as a builder); Debian's own OpenJDK 17 (not in Debian 13); the Android SDK in our image (its licence).
 - **Alternatives set aside:** wake-on-LAN (owner: "lets drop WOL"); a VM running whenever the PC is on (holds memory
   the person needs; owner: "if not under use, the vm will not hold the resources"); the VM joining the private network
   with the thin client's identity (never: its own identity or none); a file on `TC_DATA` for the VM's disk (a stick's
@@ -10947,6 +10972,8 @@ check themselves in keep their existing workflows.
   `rootfs/etc/systemd/system/thinclient-buildvm{-check.service,-proxy.socket,-proxy@.service,.service,-idle.timer,-idle.service}`,
   `tcsettings.py` (`builds`), `tcpower.py` (`BUSY_UNITS`), `thinclient-settings` (`builds` group),
   `thinclient-support-report` ("Build VM (P279)"), `thinclient.py` (package, profile), `customize.sh` (users, units),
-  `integrations/headscale/policy.hujson` (`tag:admin-builder`); tests `tests/test_thinclient_buildvm.py`; guide
-  `docs/guides/thin-clients.md` section 13; SOP `docs/sop/private-network-devices.md` (the admin's build machine). The
+  `integrations/headscale/policy.hujson` (`tag:admin-builder`, `tag:builder`); since 17 December also
+  `thinclient-buildvm-fetch.{service,timer}` and `integrations/thinclient/buildvm/` (the VM's own system); tests
+  `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_builder_image.py`; guide `docs/guides/thin-clients.md`
+  section 14; SOP `docs/sop/private-network-devices.md` (the admin's build machine; the build VM's join). The
   private-network rule reaches production only with the owner's word. AI-assisted by Claude Code.

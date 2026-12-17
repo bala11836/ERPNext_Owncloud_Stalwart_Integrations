@@ -57,7 +57,9 @@ Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (
    registration (`face_registration_decide`, Confirm or Reject) needs no check-in while the person deciding has an
    employee record but no confirmed face of their own, so a new site's project manager can confirm its first faces.
    The key phone, the signature and every other rule stay; once their own face is confirmed, the check-in is needed
-   again, and every other decision keeps it.
+   again, and every other decision keeps it. No exemption for a first registration that looked like another
+   employee's face (registered as a look-alike), nor for a decider whose own face was found wrong or whose own first
+   registration was rejected.
 
 **At a desk:** the laptop, desktop or thin client signs in by the phone's QR code (one at a time). There the person
 views, drafts and submits; verify, approve and pay say "on your phone". The second device is signed out after 30

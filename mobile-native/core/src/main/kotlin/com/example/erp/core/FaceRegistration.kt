@@ -360,12 +360,13 @@ object FaceRegistration {
  * |-----|---------------------------------------------------------|-----------------------------------------------------------|
  * | N1  | a server with the call: this contract, or one newer than| the list is offered; a known older contract: not offered  |
  * |     | any this app knows                                      |                                                           |
- * | N2  | a row: `employee`, `registered_at`, `state`             | the name (else the ID), the state with its mark and words,|
- * |     |                                                         | who registered it and when, who decided it and when       |
+ * | N2  | a row: `employee`, `registered_at`, `state`, `site`     | the name (else the ID), the state with its mark and words,|
+ * |     |                                                         | the site, who registered it and when, who decided it, when|
  * | N3  | `state` waiting, confirmed, rejected, stopped; another  | each its mark and words; another word: "state not known", |
  * |     |                                                         | never guessed                                             |
- * | N4  | `closest_other_score` a number, null, or anything else  | two decimals (exact, no floating point); "No other face to|
- * |     |                                                         | compare"; anything else: the page unreadable              |
+ * | N4  | `closest_other_score` a number, null, or anything else  | four decimals, as the server rounds it (exact, no floating|
+ * |     |                                                         | point); null: "No other face to compare"; anything else:  |
+ * |     |                                                         | the page unreadable                                       |
  * | N5  | a row without `employee` or a time that is no time, a   | the whole page unreadable (fail closed), never a part     |
  * |     | name field that is not text, `more` not yes or no       |                                                           |
  */
@@ -391,7 +392,7 @@ object NewFaces {
     /** N4: the closest score in words; null when the value is damaged. */
     fun scoreWords(score: Any?): String? = when (score) {
         null -> "No other face to compare"
-        is Number, is String -> score.toString().toBigDecimalOrNull()?.let { "Closest other face: " + it.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() }
+        is Number, is String -> score.toString().toBigDecimalOrNull()?.let { "Closest other face: " + it.setScale(4, java.math.RoundingMode.HALF_UP).toPlainString() }
         else -> null
     }
 
@@ -403,9 +404,11 @@ object NewFaces {
         val by = Format.person(r, "registered_by") { return null }
         val decider = Format.person(r, "decided_by") { return null }
         val name = r["employee_name"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() }
+        val site = r["site"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() }
         val decided = if (decidedAt != null) listOfNotNull("Decided", decider?.let { "by $it" }, Format.dayTime(decidedAt)).joinToString(" ") else null
         val line = listOfNotNull(
             stateWords(r["state"] as? String),
+            site?.let { "Site: $it" },
             "Registered" + (by?.let { " by $it" } ?: "") + ", " + Format.dayTime(at),
             decided,
             scoreWords(r["closest_other_score"]) ?: return null,

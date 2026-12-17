@@ -187,7 +187,8 @@ class HrPeopleScreenTest {
         shown("Worker 01")
         shown("◷ Waiting for the project manager")
         waitFor("Registered by Meena (HR Exec)") // on every row
-        waitFor("Closest other face: 0.41")
+        waitFor("Closest other face: 0.4100")
+        waitFor("Site: Site A")
         waitFor("✗ Rejected")
         assertEquals("0", asked.last()["start"])
         absent("Worker 21")

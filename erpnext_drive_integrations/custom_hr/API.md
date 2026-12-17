@@ -1608,7 +1608,9 @@ no record, and its consent is ended). The request of a re-registration is closed
 `employee`, `decision`, `record_removed`. The person who registered it is told.
 **Check in first (P172) and P290 (owner, 17 December 2026):** like every approval it needs the day's check-in
 (`no_check_in`), except for a **first** registration while the person deciding has an active employee record and no
-confirmed face of their own (a new site's project manager could otherwise confirm nobody). The key phone, the signed
+confirmed face of their own (a new site's project manager could otherwise confirm nobody). No exemption for a first
+registration registered as a look-alike of another employee (P125), nor for a decider whose own face was deleted as
+a wrong face or whose own first registration was rejected. The key phone, the signed
 decision and the other presence rules (`phone_only`, `away_today`, `key_suspended`, `signature_*`) always apply.
 Since P290 a decided first registration records its state, the decider and the time for `face_registrations_list`.
 

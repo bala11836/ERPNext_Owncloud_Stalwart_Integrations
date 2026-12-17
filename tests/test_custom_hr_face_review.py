@@ -536,6 +536,9 @@ class P290Deadlock(Base):
         self.presence = presence
         self.pm_face = False
         self.kind = 'first'
+        self.look_alike_of = None
+        self.own_consents = []  # the project manager's own Biometric Consent rows
+        self.employees = {'pm@x': ('EMP-PM', 'Active')}  # employee and status by user (the real employee_of reads these)
         doc = Row(name='EMP-SUP', awaiting_confirmation=1, reregistration=None, pending_enrolled_by='hr@x',
                   pending_enrolled_at=datetime(2026, 11, 30, 8), pending_model_id='m', pending_angle_count=1,
                   pending_templates='new face', templates='', consent='CONSENT-1')
@@ -543,11 +546,28 @@ class P290Deadlock(Base):
         self.doc = doc
 
         def get_value(doctype, name, field=None, **k):
-            if doctype == fs.ENROLMENT and field == 'pending_kind':
-                return self.kind
+            if doctype == fs.ENROLMENT and field == ['pending_kind', 'consent']:
+                return Row(pending_kind=self.kind, consent='CONSENT-1')
+            if doctype == fs.CONSENT and field == 'look_alike_of':
+                return self.look_alike_of
+            if doctype == 'Employee' and isinstance(name, dict):
+                found = self.employees.get(name.get('user_id'))
+                return found[0] if found and found[1] == name.get('status') else None
             return None
 
+        def matches(row, filters):
+            for key, wanted in filters.items():
+                value = row.get(key)
+                if isinstance(wanted, list):  # ['like', 'First registration rejected%']
+                    if not str(value or '').startswith(wanted[1].rstrip('%')):
+                        return False
+                elif value != wanted:
+                    return False
+            return True
+
         def exists(doctype, filters=None, *a, **k):
+            if doctype == fs.CONSENT and isinstance(filters, dict):  # own_face_refused
+                return any(matches(row, filters) for row in self.own_consents)
             if isinstance(filters, dict):  # has_confirmed_face(the project manager's own employee)
                 return self.pm_face and filters.get('employee') == 'EMP-PM'
             return True
@@ -568,7 +588,6 @@ class P290Deadlock(Base):
         self.patch(send_token, 'in_use', lambda: False)
         self.patch(presence, 'suspended', lambda user: False)
         self.patch(presence, 'exempt', lambda user: False)
-        self.patch(presence, 'employee_of', lambda user: 'EMP-PM' if user == 'pm@x' else None)
         self.patch(presence, 'away_today', lambda employee, day: None)
         self.patch(presence, 'require_phone', lambda *a, **k: None)
         self.patch(presence, 'require_signed_decision', lambda *a, **k: None)
@@ -606,7 +625,31 @@ class P290Deadlock(Base):
         self.assertEqual(self.decide('Confirm'), 'no_check_in')
         self.assertEqual(self.written, [], 'nothing decided')
 
+    def test_a_first_look_alike_keeps_check_in_first(self):
+        # P125: registered anyway although it looked like another employee's face; its pending_kind stays 'first'.
+        self.look_alike_of = 'EMP-OTHER'
+        self.assertEqual(self.decide('Confirm'), 'no_check_in')
+        self.assertEqual(self.written, [])
+
+    def test_a_decider_whose_own_face_was_found_wrong_keeps_check_in_first(self):
+        self.own_consents = [Row(employee='EMP-PM', status='Ended', end_code='wrong_face')]
+        self.assertEqual(self.decide('Confirm'), 'no_check_in')
+
+    def test_a_decider_whose_own_first_registration_was_rejected_keeps_check_in_first(self):
+        for row in (Row(employee='EMP-PM', status='Ended', registration_state='Rejected'),
+                    Row(employee='EMP-PM', status='Ended', end_reason='First registration rejected: not him')):
+            self.own_consents = [row]
+            self.assertEqual(self.decide('Confirm'), 'no_check_in', row)
+        self.own_consents = [Row(employee='EMP-PM', status='Replaced', end_reason='Enrolled again')]
+        self.assertIsNone(self.decide('Confirm'), 'registered again while waiting is no refusal')
+
+    def test_a_disabled_employee_gets_no_exemption(self):
+        # The real presence.employee_of: only an Active employee record counts.
+        self.employees = {'pm@x': ('EMP-PM', 'Left')}
+        self.assertEqual(self.decide('Confirm'), 'no_check_in')
+
     def test_any_other_kind_of_registration_keeps_check_in_first(self):
+        # 'look_alike' is the kind of a look-alike that replaces a face in use; a first look-alike is tested above.
         for kind in ('second', 'reregistration', 'after_deletion', 'look_alike', 'model_change'):
             self.kind = kind
             self.assertEqual(self.decide('Confirm'), 'no_check_in', kind)

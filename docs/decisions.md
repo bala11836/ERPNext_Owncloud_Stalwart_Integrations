@@ -17,8 +17,13 @@ discussion that led to a decision is not repeated here.
   (`face_service.check_in_needed`, `presence.guard(..., check_in=False)`). Everything else stays: only the worker's
   site's project manager, the key phone, the fingerprint signature, the key not suspended, not away today. Once their
   own face is confirmed, "check in first" applies again; every other kind of registration and every other approval
-  keeps it, and the exempt pass is not remembered for the rest of the request. A person without an employee record
-  gets no exemption (HR links the record first).
+  keeps it, and the exempt pass is not remembered for the rest of the request. A person without an active employee
+  record gets no exemption (HR links the record first).
+- **No exemption where cheating could hide (Opus review of P290, 17 December 2026; the MD's aim: the app prevents
+  manual cheating):** a first registration that looked like another employee's face and was registered anyway with a
+  reason (P125, `look_alike_of` on its consent) keeps "check in first"; so does a decider whose own face was deleted
+  as a wrong face (`wrong_face`) or whose own first registration was rejected. HR's list shows each row's site and
+  the closest score to four places.
 - **HR's list (owner, 17 December 2026, 12:18 IST: "please include it"):** every first registration, newest first,
   for HR Manager and HR User only (`face_registrations_list`, paged): who, when, registered by whom, the new face's
   closest score against any other person's confirmed face (the number only, never whose), and the state: waiting,

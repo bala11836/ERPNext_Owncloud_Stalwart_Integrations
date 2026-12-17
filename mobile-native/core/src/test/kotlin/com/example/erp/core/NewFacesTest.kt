@@ -37,11 +37,12 @@ class NewFacesTest {
         val row = NewFaces.row(base)!!
         assertEquals("HR-EMP-1", row.name)
         assertEquals("Worker One", row.title)
-        assertEquals("◷ Waiting for the project manager · Registered by Meena (HR Exec), $at · Closest other face: 0.41", row.line)
+        assertEquals("◷ Waiting for the project manager · Site: Site A · Registered by Meena (HR Exec), $at · Closest other face: 0.4123", row.line)
         val decided = NewFaces.row(base + mapOf("state" to "confirmed", "decided_by_name" to "Ravi", "decided_by_role_word" to "Project Manager", "decided_at" to "2026-12-17 12:16:06"))!!
         val then = Format.dayTime(java.time.LocalDateTime.of(2026, 12, 17, 12, 16, 6))
-        assertEquals("✓ Confirmed · Registered by Meena (HR Exec), $at · Decided by Ravi (Project Manager) $then · Closest other face: 0.41", decided.line)
+        assertEquals("✓ Confirmed · Site: Site A · Registered by Meena (HR Exec), $at · Decided by Ravi (Project Manager) $then · Closest other face: 0.4123", decided.line)
         assertEquals("no name: the ID", "HR-EMP-1", NewFaces.row(base + ("employee_name" to null))!!.title)
+        assertFalse("no site: no site words", NewFaces.row(base + ("site" to null))!!.line.contains("Site:"))
         assertEquals("never a user ID", false, NewFaces.row(base - "registered_by_name")!!.line.contains("@"))
     }
 
@@ -55,8 +56,8 @@ class NewFacesTest {
 
     @Test
     fun n4TheScore() {
-        assertEquals("Closest other face: 0.41", NewFaces.scoreWords(0.4123))
-        assertEquals("Closest other face: 0.42", NewFaces.scoreWords("0.415"))
+        assertEquals("Closest other face: 0.4123", NewFaces.scoreWords(0.4123))
+        assertEquals("Closest other face: 0.4150", NewFaces.scoreWords("0.415"))
         assertEquals("No other face to compare", NewFaces.scoreWords(null))
         assertNull(NewFaces.scoreWords(true))
         assertNull(NewFaces.scoreWords("high"))
@@ -69,7 +70,7 @@ class NewFacesTest {
         assertTrue(good.more)
         assertEquals(1, good.rows.size)
         assertFalse(NewFaces.page(emptyList<Any>(), false)!!.more)
-        for (bad in listOf(base - "employee", base + ("registered_at" to "yesterday"), base + ("decided_at" to "soon"), base + ("registered_by_name" to 4), base + ("employee_name" to 7))) {
+        for (bad in listOf(base - "employee", base + ("registered_at" to "yesterday"), base + ("decided_at" to "soon"), base + ("registered_by_name" to 4), base + ("employee_name" to 7), base + ("site" to 3))) {
             assertNull(bad.toString(), NewFaces.page(listOf(base, bad), true))
         }
         assertNull(NewFaces.page(listOf("text"), true))

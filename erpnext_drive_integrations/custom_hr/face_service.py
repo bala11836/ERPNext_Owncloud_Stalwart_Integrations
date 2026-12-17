@@ -569,12 +569,29 @@ def check_in_needed(employee):
     and checking in needs a confirmed face, so a project manager without a confirmed face of their own could never
     confirm the first faces of a new site. Deciding a waiting first registration therefore needs no check-in today
     while the person deciding has an active employee record but no confirmed face. Every other decision, and this one
-    once their own face is confirmed, keeps "check in first" (P172)."""
+    once their own face is confirmed, keeps "check in first" (P172). Review of P290 (no manual cheating): a first
+    registration that looked like someone else's face (`look_alike_first`) keeps it, and so does a decider whose own
+    face was found wrong or whose own first registration was rejected (`own_face_refused`)."""
     from erpnext_drive_integrations.custom_hr import presence
-    if frappe.db.get_value(ENROLMENT, employee, 'pending_kind') != FIRST:
+    waiting = frappe.db.get_value(ENROLMENT, employee, ['pending_kind', 'consent'], as_dict=True)
+    if not waiting or waiting.get('pending_kind') != FIRST or look_alike_first(waiting.get('consent')):
         return True
     own = presence.employee_of(frappe.session.user)
-    return not own or has_confirmed_face(own)
+    return not own or has_confirmed_face(own) or own_face_refused(own)
+
+
+def look_alike_first(consent):
+    """A first registration registered anyway although it looked like another employee's face (P125: the consent's
+    `look_alike_of`): it keeps the check-in for its decision (review of P290)."""
+    return bool(consent and frappe.db.get_value(CONSENT, consent, 'look_alike_of'))
+
+
+def own_face_refused(employee):
+    """The person's own face was deleted as a wrong face, or their own first registration was rejected (review of P290):
+    no exemption from the check-in for them. A rejection before P290 is known by its end reason."""
+    return bool(frappe.db.exists(CONSENT, {'employee': employee, 'end_code': 'wrong_face'})
+                or frappe.db.exists(CONSENT, {'employee': employee, 'registration_state': 'Rejected'})
+                or frappe.db.exists(CONSENT, {'employee': employee, 'end_reason': ['like', 'First registration rejected%']}))
 
 
 def first_or(kind, employee):

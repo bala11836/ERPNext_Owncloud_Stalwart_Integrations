@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.Card
 import com.example.erp.core.CardKind
 import com.example.erp.core.Format
+import com.example.erp.core.FaceWork
 import com.example.erp.core.Lead
 import com.example.erp.core.Today
 import com.example.erp.core.TodayFacts
@@ -115,6 +116,8 @@ fun TodayScreen(
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     /** b42: what failed is read again by itself (the server's Cockpit): "Try again" only once the tries slowed down. */
     auto: Boolean = false,
+    /** b126: the warning while approvals cannot reach this phone (alerts off, the full page not allowed), under the status line. */
+    notice: (@Composable () -> Unit)? = null,
 ) = CockpitType {
     val retry = !auto || Recover.slow
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
@@ -135,7 +138,7 @@ fun TodayScreen(
                 hero.label, hero.figure, hero.line, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
                 // The main pill leads to the most pressing kind's place; nothing known (the list could not be read): it reads again.
                 action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh).takeIf { retry },
-                actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_tasks },
+                actionIcon = hero.action?.let { when (it.lead) { Lead.INBOX -> R.drawable.ic_inbox; Lead.FACE_CHECKS -> R.drawable.ic_person; else -> R.drawable.ic_tasks } },
                 chips = hero.chips.map { it.label to { onOpen(it.lead) } },
             )
         }
@@ -160,6 +163,7 @@ fun TodayScreen(
                     Status(kind(tone), line, style = MaterialTheme.typography.bodyMedium, weight = FontWeight.Medium)
                 }
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
+                notice?.invoke()
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
                 Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let {
                     if (retry) ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) else Notice(StatusKind.BAD, "$it ${Recovery.BY_ITSELF}")
@@ -390,10 +394,14 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
 fun ServerCockpitScreen(
     server: ServerAttendance, onOpen: (Lead) -> Unit, open: Set<Lead>, figures: ServerCockpit? = null,
     inbox: Reading<List<WaitingItem>>? = null, tasks: Pair<Reading<TaskBook>, List<String>>? = null, onReload: () -> Unit = {},
+    /** b128: the frame's reading of Faces to check (counts only); null: this person has no Faces to check. */
+    faces: Reading<FaceWork>? = null,
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     clock: () -> LocalDateTime = LocalDateTime::now,
     /** R20: a figure's own list in the app; R22: [admin] sees why a card is not shown. */
     onList: (com.example.erp.core.NumberCard) -> Unit = {}, admin: Boolean = false,
+    /** b126: see [TodayScreen]'s `notice`; shown also while the day is being read. */
+    notice: (@Composable () -> Unit)? = null,
 ) {
     // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
     var quiet by remember { mutableStateOf(figures == null) }
@@ -432,12 +440,13 @@ fun ServerCockpitScreen(
     val shown = read
     val now = remember(tick, shown, inbox, tasks) { clock() }
     // Until the frame's readings have answered too: never a card that says "could not be read" for a reading still on its way.
-    if (shown == null || inbox?.done == false || tasks?.first?.done == false) {
+    if (shown == null || inbox?.done == false || tasks?.first?.done == false || faces?.done == false) {
         CockpitType {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CockpitHeader(null, now, person, onAccount, onComputer, computerNote)
                     Status(StatusKind.WAIT, "Reading your day.")
+                    notice?.invoke()
                 }
             }
         }
@@ -450,19 +459,21 @@ fun ServerCockpitScreen(
     val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
     val book = tasks?.first?.value
     val facts = Today.fromServer(own, team)
-        .let { if (inbox != null) Today.withInbox(it, inbox.value, now) else it }
+        .let { if (inbox != null) Today.withInbox(it, inbox.value, now, facesApart = faces?.value != null) else it }
+        .let { if (faces != null) Today.withFaces(it, faces.value) else it }
         // Counted on the server's day of that reading, as the bar's number is.
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
     // b42: whatever Cockpit names as not read (attendance, its later reads too, approvals, tasks), or read without a
     // connection, is read again by itself (the frame's Inbox and tasks with it).
-    AutoRecover(!facts.online || facts.failed.isNotEmpty()) { read = null; quiet = figures == null; version++; onReload() }
+    // b128b: faces alone are read again by the frame itself (the page does not start over for them).
+    AutoRecover(!facts.online || facts.failed.any { it != Source.FACES }) { read = null; quiet = figures == null; version++; onReload() }
     // b58 (L2, L5): the person's tap: read at once, nothing just read handed out again.
     val again = { APP_LANES.tap(); tapped = true; read = null; quiet = figures == null; version++; onReload() }
     KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true, late = late) {
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
             figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }, onList = onList, admin = admin) } }, figuresQuiet = quiet,
-            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
+            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote, notice = notice,
         )
     }
 }

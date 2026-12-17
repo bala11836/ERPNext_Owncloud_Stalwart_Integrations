@@ -30,6 +30,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.About
 import com.example.erp.core.Approvals
@@ -39,6 +41,7 @@ import com.example.erp.core.DoneToday
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.FaceWork
 import com.example.erp.core.Lead
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
@@ -73,7 +76,12 @@ import kotlinx.coroutines.withContext
  * what waits and for one entry (GET), [writer] for a decision, through the one [Saver] with its trace. Every function
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
-class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, fetcher: FileFetch? = null, user: () -> String?) {
+class ServerInbox(
+    private val reader: Transport, writer: Transport, tracer: Tracer, fetcher: FileFetch? = null,
+    /** b128: one picture the server answers as an image (`Account.picture`), in memory only; null: none. */
+    private val picture: (method: String, args: Map<String, String?>) -> ByteArray? = { _, _ -> null },
+    user: () -> String?,
+) {
     /** The phone sign-up's requests (P82): their own page, not the web; [user] the signed-in user, for SC17. */
     val signups = ServerSignups(reader, writer, tracer, user)
     private val codes = RefusalCodes(writer)
@@ -86,6 +94,9 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
         val reply = reader.call(method, args, UUID.randomUUID().toString())
         return if (reply is Reply.Answer && reply.status in 200..299) reply.fields else null
     }
+
+    /** b128: the entry's photo (`entry_photo`, which the server gives whoever may view the entry), decoded in memory only; null: none. */
+    fun photo(name: String): ImageBitmap? = picture(ServerAttendance.ENTRY_PHOTO, mapOf("name" to name))?.let { ServerAttendance.decoded(it) }
 
     /** What waits for the person; null when it could not be read (no connection, refused, damaged). */
     fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
@@ -216,7 +227,7 @@ internal object InboxIds {
 
     /** Today's, the newest first: at midnight yesterday's are no longer shown. */
     @Synchronized
-    fun doneToday(now: LocalDateTime): List<DoneHere> = DoneToday.of(done, now)
+    fun doneToday(now: LocalDateTime): List<DoneHere> = DoneToday.of(done, now).also { done = it } // a screen open across midnight clears too
 
     @Synchronized
     fun clear() {
@@ -228,7 +239,7 @@ internal object InboxIds {
 
 /**
  * b129: each thing's own "Remind me later", as Inbox sees it (AlertCenter keeps them; every one blocks: off the main
- * thread, except [add] and [drop], which only write a few bytes).
+ * thread).
  */
 class Reminders(
     /** When each reminded thing rings again (ms since 1970), by its mark. */
@@ -258,12 +269,15 @@ internal fun InboxPage(bar: (@Composable ColumnScope.() -> Unit)? = null, conten
                 Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
             }
             Box(Modifier.fillMaxWidth().height(Look.LineWidth).background(Look.Line))
-            Column(Modifier.fillMaxWidth().background(Look.Surface).heightIn(max = half).verticalScroll(rememberScrollState()).padding(horizontal = Look.Gap, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().testTag(DECISION_BAR).background(Look.Surface).heightIn(max = half).verticalScroll(rememberScrollState()).padding(horizontal = Look.Gap, vertical = 12.dp)) {
                 Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = bar)
             }
         }
     }
 }
+
+/** b129: the decision bar's tag, for the tests. */
+internal const val DECISION_BAR = "decision-bar"
 
 /**
  * b129: the foot of an item's page: "I have looked at everything above" (the owner's rule: every decision waits for it),
@@ -301,12 +315,20 @@ fun ServerInboxScreen(
     onException: ((String) -> Unit)? = null,
     /** P215 (S8): opens Site zones, where a waiting zone is decided; null when this person has no such tool. */
     onZones: (() -> Unit)? = null,
+    /** P290: Faces to check, where a waiting first face registration is confirmed; null when this person has no such tool. */
+    onFaceChecks: (() -> Unit)? = null,
+    /**
+     * b128: what waits in Faces to check (counts only), read by the frame; null: not read or not this person's. Shown as
+     * its own rows leading to [onFaceChecks]; a face registration's row of the list is then not shown again.
+     */
+    faces: FaceWork? = null,
     /** P173 (other approvals): My attendance to check in, and signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
     /** b129: each thing's own "Remind me later" (AlertCenter). */
     reminders: Reminders = Reminders(),
 ) {
     var version by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     // b129: when each reminded thing rings again, by its mark, as read with the list.
     var snoozed by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var loaded by remember { mutableStateOf(false) }
@@ -437,6 +459,11 @@ fun ServerInboxScreen(
             onNumber()
             return@LaunchedEffect
         }
+        if (found != null && Approvals.lead(found.doctype) == Lead.FACE_CHECKS && onFaceChecks != null) {
+            onJumped()
+            onFaceChecks()
+            return@LaunchedEffect
+        }
         if (found != null && Approvals.lead(found.doctype) == Lead.ZONES && onZones != null) {
             onJumped()
             onZones()
@@ -469,10 +496,15 @@ fun ServerInboxScreen(
         // b129: decided here: in "Done today", and its own reminder goes.
         val done = { words: Pair<String, Boolean> ->
             InboxIds.done(DoneHere(item.mark, Approvals.heading(item), words.first, words.second, now()))
-            reminders.drop(item.mark)
+            val mark = item.mark
+            scope.launch(Dispatchers.IO) { reminders.drop(mark) }
         }
         // b129: "Remind me later" on the page, where reminders are offered and the thing has a server mark: back to the list.
-        val remind = reminders.add?.takeIf { Snoozes.ok(item.mark) }?.let { add -> { add(item.mark, item.about); open = null; version += 1 } }
+        // Kept off the main thread; the list is read again once it is kept, so the row shows under "Reminding later".
+        val remind = reminders.add?.takeIf { Snoozes.ok(item.mark) }?.let { add ->
+            val (mark, about) = item.mark to item.about
+            { open = null; scope.launch { withContext(Dispatchers.IO) { add(mark, about) }; version++ }; Unit }
+        }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version,
             onRemind = remind, onDone = { action -> done(DoneToday.word(action)) })
         else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
@@ -493,7 +525,9 @@ fun ServerInboxScreen(
         SectionHeader("Waiting for me", bucket = true)
         note?.let { Notice(StatusKind.INFO, it) }
         if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or no answer came. This is the list as it was last read.")
-        val items = list
+        val faceRows = faces?.takeIf { onFaceChecks != null }
+        if (faceRows != null && onFaceChecks != null) FaceRows(faceRows, onFaceChecks)
+        val items = if (faceRows != null) list?.filter { it.doctype != Approvals.FACE } else list
         // b42: nothing read, the list as last read, or HR's part missing: read again by itself.
         AutoRecover(loaded && !reading && (items == null || stale || hrFailed)) { version++ }
         // b34: from the copy kept on the phone: its time on top; hidden past the offline hours.
@@ -504,18 +538,19 @@ fun ServerInboxScreen(
                     Notice(StatusKind.NONE, "No connection, or no answer came. Nothing could be read. ${Recovery.BY_ITSELF}")
                     QuietRetry { loaded = false; version++ }
                 }
-                items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
+                items.isEmpty() -> if (!hrFailed && (faceRows?.total ?: 0) == 0) Notice(StatusKind.OK, "Nothing is waiting for you.")
                 else -> {
                     // b129: a thing the person asked to be reminded of waits under its own heading, with when it rings
                     // again and "Decide now". It still counts everywhere and is never hidden.
                     val (later, rest) = items.partition { it.mark in snoozed }
-                    for (row in rest) InboxRow(row, pending, other, now(), onPresence, onNumber, onZones) { openRow(row, { note = null }, onPresence, onNumber, onException, onZones) { open = row; openFrom = listAsOf } }
+                    val tools = RowTools(onPresence, onNumber, onException, onZones, onFaceChecks)
+                    for (row in rest) InboxRow(row, pending, other, now(), tools) { openRow(row, { note = null }, tools) { open = row; openFrom = listAsOf } }
                     if (later.isNotEmpty()) {
                         SectionHeader("Reminding later", bucket = true)
                         for (row in later.sortedBy { snoozed[it.mark] }) {
-                            val tapped = { openRow(row, { note = null }, onPresence, onNumber, onException, onZones) { open = row; openFrom = listAsOf } }
+                            val tapped = { openRow(row, { note = null }, tools) { open = row; openFrom = listAsOf } }
                             val at = snoozed.getValue(row.mark).let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault()) }
-                            InboxRow(row, pending, other, now(), onPresence, onNumber, onZones, line = Snoozes.ringsAgain(at, now()), icon = R.drawable.ic_bell, onClick = tapped)
+                            InboxRow(row, pending, other, now(), tools, line = Snoozes.ringsAgain(at, now()), icon = R.drawable.ic_bell, onClick = tapped)
                             OutlineButton("Decide now", tapped)
                         }
                     }
@@ -543,19 +578,22 @@ fun ServerInboxScreen(
     }
 }
 
+/** b129: where a row's tap can lead besides its own page: each tool the person has (null: none). */
+private class RowTools(
+    val presence: ((String) -> Unit)?, val number: (() -> Unit)?, val exception: ((String) -> Unit)?, val zones: (() -> Unit)?, val faceChecks: (() -> Unit)?,
+)
+
 /** One row of Inbox's list. [line] and [icon] replace the row's own (b129: a reminded thing's "Rings again at 15:40"). */
 @Composable
-private fun InboxRow(
-    row: WaitingItem, pending: List<PhonePending>?, other: OtherList?, now: LocalDateTime, onPresence: ((String) -> Unit)?, onNumber: (() -> Unit)?, onZones: (() -> Unit)?,
-    line: String? = null, icon: Int? = null, onClick: () -> Unit,
-) {
+private fun InboxRow(row: WaitingItem, pending: List<PhonePending>?, other: OtherList?, now: LocalDateTime, tools: RowTools, line: String? = null, icon: Int? = null, onClick: () -> Unit) {
     // PP2: a row the computer sent carries its chip.
     val sent = pending?.firstOrNull { it.mark == row.mark }
     // R9 (b125): an entry returned before 1 December is information: its own icon and its state word,
     // never "Needs fix" (nothing is asked of the person; HR closes it) and not in the bar's number.
     val back = !Approvals.counted(row)
     RowCard(
-        icon ?: if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null, zonesTool = onZones != null),
+        icon ?: if (back) R.drawable.ic_return else R.drawable.ic_inbox,
+        Approvals.heading(row, presenceTool = tools.presence != null, numberTool = tools.number != null, zonesTool = tools.zones != null, faceTool = tools.faceChecks != null),
         line ?: other.line(row, now) ?: Approvals.rowLine(row, now),
         pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.INFO to Approvals.RETURNED_WORD else null,
         chevron = true, minHeight = 84.dp, onClick = onClick,
@@ -565,16 +603,15 @@ private fun InboxRow(
 }
 
 /** Where a row's tap leads: its tool, when it has one, otherwise its page here ([here]). */
-private fun openRow(
-    row: WaitingItem, first: () -> Unit, onPresence: ((String) -> Unit)?, onNumber: (() -> Unit)?, onException: ((String) -> Unit)?, onZones: (() -> Unit)?, here: () -> Unit,
-) {
+private fun openRow(row: WaitingItem, first: () -> Unit, tools: RowTools, here: () -> Unit) {
     first()
     val lead = Approvals.lead(row.doctype)
     when {
-        lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
-        lead == Lead.NUMBER && onNumber != null -> onNumber()
-        lead == Lead.EXCEPTIONS && onException != null -> onException(row.name)
-        lead == Lead.ZONES && onZones != null -> onZones()
+        lead == Lead.PRESENCE && tools.presence != null -> tools.presence.invoke(row.name)
+        lead == Lead.NUMBER && tools.number != null -> tools.number.invoke()
+        lead == Lead.EXCEPTIONS && tools.exception != null -> tools.exception.invoke(row.name)
+        lead == Lead.ZONES && tools.zones != null -> tools.zones.invoke()
+        lead == Lead.FACE_CHECKS && tools.faceChecks != null -> tools.faceChecks.invoke()
         else -> here()
     }
 }
@@ -755,6 +792,8 @@ private fun ItemView(
                 Status(attendanceKind(state.tone), state.word)
                 Panel { for (line in Approvals.lines(entry)) Text(line, style = MaterialTheme.typography.bodyLarge) }
                 for (caution in Approvals.cautions(entry, sites)) Status(StatusKind.WARN, caution)
+                // b128: the entry's photo on request, before any decision (as My team's entry page shows it).
+                EntryPhoto(entry.name, entry.hasPhoto, { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } })
                 above()
                 val why = Approvals.notHere(item, entry)
                 val asked = rejecting
@@ -806,3 +845,13 @@ private fun ItemView(
 
 /** b34: an Inbox row from the copy while HR's part of the live list could not be read: nothing is decided on it. */
 internal const val HR_NOT_READ_DECIDE = "Nothing can be decided until HR's part of the list is read again."
+
+/** b128: Inbox's rows for Faces to check, one per kind with something waiting (counts only); each opens Faces to check. */
+@Composable
+internal fun FaceRows(faces: FaceWork, onOpen: () -> Unit) {
+    if (faces.toConfirm > 0) RowCard(R.drawable.ic_person, "$FACES_TO_CONFIRM: ${faces.toConfirm}", "New face registrations wait for your fingerprint.", pill = StatusKind.WAIT to "Waiting", chevron = true, minHeight = 84.dp, onClick = onOpen)
+    if (faces.photos > 0) RowCard(R.drawable.ic_groups, "$PHOTOS_TO_CHECK: ${faces.photos}", "The face match was not sure. Check them in Faces to check.", pill = StatusKind.WAIT to "Waiting", chevron = true, minHeight = 84.dp, onClick = onOpen)
+}
+
+internal const val FACES_TO_CONFIRM = "Faces to confirm"
+internal const val PHOTOS_TO_CHECK = "Team photos to check"

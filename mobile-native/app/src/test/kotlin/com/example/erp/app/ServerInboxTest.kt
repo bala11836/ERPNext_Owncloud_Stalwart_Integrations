@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -1947,6 +1948,10 @@ class ServerInboxTest {
         reach(compose.onNode(hasText("Approve with your fingerprint") and hasClickAction())).assertIsDisplayed()
         reach(compose.onNode(hasText(AlertCenter.remindLabel()) and hasClickAction())).assertIsDisplayed()
         shown("Worker Two")
+        // The bar keeps at most half of the page (which is at most the whole screen).
+        val screen = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().size.height
+        val barHeight = compose.onNodeWithTag(DECISION_BAR).fetchSemanticsNode().size.height
+        assertTrue("bar $barHeight of $screen", barHeight <= screen / 2 + 1)
         // Its own size (the bar scrolls by itself, so what is in view of it may be cut).
         val approveButton = compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).fetchSemanticsNode().size
         assertTrue("48 dp: $approveButton", approveButton.height >= 48 * compose.density.density - 1)
@@ -1969,5 +1974,52 @@ class ServerInboxTest {
         assertEquals(0, compose.onAllNodes(hasText("Approved ", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         InboxIds.clear() // sign-out
         assertEquals(emptyList<com.example.erp.core.DoneHere>(), InboxIds.doneToday(java.time.LocalDateTime.now()))
+    }
+
+    private fun barShown() = compose.onAllNodes(androidx.compose.ui.test.hasTestTag(DECISION_BAR)).fetchSemanticsNodes().isNotEmpty()
+
+    /** b129: the flag page has its own field and buttons in the page: no bar under it; "Do not flag" brings the bar back. */
+    @Test
+    fun b129_theBarIsHiddenOnTheFlagPage() {
+        show()
+        tapAlert(verify)
+        waitFor("Worker Three")
+        waitFor("Site A")
+        compose.onNode(hasText("I have looked at everything above") and hasClickAction()).performClick()
+        tap("Flag")
+        waitFor("Flag with your fingerprint")
+        assertFalse(barShown())
+        tap("Do not flag")
+        compose.waitUntil(WAIT_MS) { barShown() }
+    }
+
+    /** b129: the server asks a reason for a rejection: the reason page is in the page, with no bar under it. */
+    @Test
+    fun b129_theBarIsHiddenOnTheRejectReasonPage() {
+        answers += Reply.Answer(417, "A reason is needed.", mapOf("code" to "reason_needed"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor("Why do you reject it?")
+        assertFalse(barShown())
+        tap("Do not reject")
+        compose.waitUntil(WAIT_MS) { barShown() }
+    }
+
+    /** b129: "Remind me later" on a payment's page reaches the reminders, and the list shows it under "Reminding later". */
+    @Test
+    fun b129_thePaymentPagesRemindReachesTheReminders() {
+        paymentOpens = true
+        show()
+        tapAlert(payment, About.PAYMENT)
+        waitFor("Title of the payment")
+        tap(AlertCenter.remindLabel())
+        compose.waitUntil(WAIT_MS) { reminded.isNotEmpty() }
+        assertEquals(listOf(payment), reminded.toList())
+        waitFor("Reminding later")
+        assertEquals(0, sent.size)
     }
 }

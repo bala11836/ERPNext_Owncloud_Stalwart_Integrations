@@ -25,6 +25,17 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    5. restart web and workers.
    Never put the key in the repository, a chat or a ticket.
 3. Without the key nothing is sent and nothing fails: decisions and work go by mail.
+3a. **The push queue** (P292; one small worker of its own, so a long face sync or send drain never holds up an
+   approval alert):
+   1. name the queue in the bench's `common_site_config.json`:
+      `bench set-config -g workers '{"push": {"timeout": 120}}' --parse`
+      (in the compose stack: add it to the `configurator` service's command);
+   2. start one worker for it: `bench worker --queue push` (in the compose stack: a `queue-push` service like
+      `queue-short`, with the command `bench worker --queue push`);
+   3. restart web, workers and the scheduler.
+   Until both are done pushes stay on `short`, as before, and the admin inbox shows "Phone alerts use the short
+   queue". Name the queue only together with its worker: a queue without a worker holds every alert, and the
+   watchdog then raises "Phone alerts are not going out" (critical) after 10 minutes.
 4. **Notification Service Settings** (Desk page, System Manager): keep the defaults unless the company asks
    otherwise.
 5. ERP outgoing mail (the `noreply` sender, see [mail.md](mail.md)) for the fallback and the notice mail.
@@ -32,6 +43,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    - a workflow approval rings a signed-in phone;
    - the phone shows only the sort ("Payment waiting"), never a name or an amount;
    - deciding elsewhere removes the alert;
+   - `bench doctor` lists a worker for `push`, and the admin inbox has no "Phone alerts" alert open;
    - a notice left unread is mailed once after 4 hours, between 07:00 and 21:00.
 
 ## 3. The workflow
@@ -56,8 +68,19 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 **Exceptions:**
 - **No phone:** one mail when the decision starts to wait, and no reminders.
 - **The workflow already mails its approvers:** no second mail; the record says `workflow mail`.
-- **Google or the key file fails:** this is logged without the address, and mail goes instead. Only Google's
-  `UNREGISTERED` switches a phone off; a bare 404 or a 400 never does.
+- **Google is busy or the network drops** (no answer, 429, 500, 503; P292): the phone channel tries again with
+  growing waits (10 s at first, at least 60 s after a 429, Google's `Retry-After` honoured) for up to 60 minutes; the
+  record says `phone not reached yet` and is reminded like any other. If the tries end without reaching the phone,
+  the mail goes then (or the workflow's own mail), and the record says `mail, phone not reached`; the phone is still
+  reminded every 4 hours. The tries are kept in the database (**Mobile Push Send**), so a restart loses none.
+- **Google refuses the message** (400, 401, 403, 404) **or the key file is missing:** logged without the address,
+  never tried again, and mail goes at once. Only Google's `UNREGISTERED` removes a phone; a bare 404 or a 400 never
+  does.
+- **A send job is lost** (a worker or Redis restart): the minute sweeps queue it again, once.
+- **Alerts stuck or given up:** the 5-minute watchdog raises an admin alert ("Phone alerts are not going out"):
+  check that the `push` worker and the scheduler run (`bench doctor`), then the server's outbound network to Google.
+- **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed
+  `event_id`, so the app shows it once.
 - **A removal is lost:** the phone corrects its own list from `items` in "what waits for me".
 
 ## 4. The rules
@@ -81,6 +104,11 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   now"; decision "The phone channel", P123). ~~404 or `UNREGISTERED` switches a phone off~~ (26 November 2026).
   Also (owner, 30 November 2026): only the listed fields go into a message; the daily clean-up after 90 days; the
   feature switch also closes the calls.
+- **Failed sends are tried again for an hour, by Firebase's rules; mail only after that; alerts that ask for a
+  decision live a day; pushes have their own queue, a minute sweep and a 5-minute watchdog; every alert has a fixed
+  event id** (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR"; decision
+  P292). ~~No retry; the first failure mails at once; every alert an hour; the `short` queue~~ (P123, 29 November
+  2026).
 - **Every word an alert shows is written by the app;** a signal carrying ready-made text is never sent (decision
   "Alerts in the native app", P50).
 - **The approval's full page also while the phone is in use, by the person's own switch** (the developer, 28
@@ -95,6 +123,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 | Rules and settings | `notifications/rules.py` (`Timing`, `LIMITS`, `about`, `mark`) |
 | "What waits for me" | `notifications/api.py` → `waiting` (GET) |
 | Phone channel | `erpnext_drive_integrations/mobile_push/` (`api.register_device`, `api.unregister_device`, `sender.py`, `rules.message`, daily `events.clean_up`) |
+| Retries, sweep, watchdog (P292) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `event_id`, `TTL`), DocType `Mobile Push Send`; `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
 | App side | `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
 | Tests | `tests/test_notifications.py`, `test_notification_service.py`, `test_mobile_push.py`, `test_mobile_push_behaviour.py` |
 | Upstream register | FRAPPE-29 |
@@ -102,7 +131,8 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 **Message fields** (each at most 32 characters; anything else is dropped): the kind (`approval`, `verify`,
 `returned`, `reminder`, `remove`), `needs` (`decide`, `work`, `inform`), `sound` (`ring`, `normal`, `silent`),
 `about` (`attendance`, `payment`, `purchase`, `leave`, `petty_cash`, `store`, `task`), the mark, and for a reminder
-`count` and `oldest_hours`; on a mail `read`, `what` (`mail`; ML-A1, 10 December 2026). **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
+`count` and `oldest_hours`; on a mail `read`, `what` (`mail`; ML-A1, 10 December 2026); and in every message
+`event_id` (P292), the same in every try of one alert. **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
 document type and the ID, keyed with the site's own encryption key.
 
 **Settings** (Notification Service Settings; checked on save):
@@ -117,6 +147,10 @@ document type and the ID, keyed with the site's own encryption key.
 | Keep closed records (days) | 90 | 30 to 3650 |
 | `mobile_push_fcm_key_file` (site config) | none: nothing sent | a path outside the site folder |
 | `cloud_features.notifications`, `cloud_features.mobile_push` | on | on / off |
+| `workers.push` (common_site_config, P292) | not set: pushes on `short` | set together with a `bench worker --queue push` |
+| Retries | 429, 500, 503 and network trouble; waits from 10 s (60 s after a 429), `Retry-After` honoured; given up after 60 minutes | fixed in code (Firebase's rules) |
+| Alert life | a day for approval, verify, returned, approve on phone and send wake; an hour for the rest | fixed in code |
+| Watchdog | every 5 minutes; stuck = more than 10 minutes past the next try | fixed in code |
 | Device calls | 30 an hour per person | fixed in code |
 | Device clean-up | off, or not seen for 90 days | fixed in code |
 
@@ -126,4 +160,4 @@ document type and the ID, keyed with the site's own encryption key.
   [how-we-use-the-system.md](../sop/how-we-use-the-system.md), [attendance-approval.md](../sop/attendance-approval.md).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [mail.md](mail.md), [chat.md](chat.md) (chat
   alerts go through the chat stack's own gateway).
-- Work items: P50, P103, P108, P123.
+- Work items: P50, P103, P108, P123, P292.

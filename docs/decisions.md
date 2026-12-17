@@ -4,6 +4,59 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an event id (P292, 17 December 2026)
+
+- **Status: decided (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR").**
+  S5 (proxy and worker settings) was the owner's own check on the test server: two web workers of four threads with
+  a 120 s timeout, one worker for `short,default` and one for `long`, Redis snapshots without an append-only file (a
+  restart can lose about a minute of queued jobs), no retry middleware in the proxy.
+- **Why:** on 17 December 2026 one send failed during a short network drop (`ConnectionError`). The sender never
+  tried again; the record switched to mail at once; and the hourly reminder skipped it, because it reminded only
+  records that had reached the phone. An approval alert also lived only an hour at Google, and pushes queued behind
+  face syncs and send drains on `short`, where a lost job was never run again.
+- **Decision:**
+  1. **S1, retries by Firebase's rules** ("Best practices when sending FCM messages at scale", "ErrorCode"): only
+     network trouble, timeouts and 429, 500 and 503 are tried again; 400, 401, 403 and 404 never; `UNREGISTERED`
+     still removes the phone (P158). Waits grow with a random spread (about 10 s, 30 s, 90 s, 4.5 min, 13.5 min,
+     then 20 min, each up to a quarter longer), at least 60 s after a 429, never shorter than `Retry-After`; given up
+     after 60 minutes (Error Log). The next try and the count are kept per phone in the database (`Mobile Push Send`,
+     without the push address), so a worker or Redis restart loses nothing. One worker-log line per try: kind,
+     sent / retry / failed, try number.
+  2. **S2, mail only after the hour:** a decision or work whose phone was not reached yet is marked `phone not
+     reached yet` and reminded like any other; the mail (or the workflow's own) goes when the tries end, or from the
+     hourly run 70 minutes after the first try at the latest; the record then says `mail, phone not reached` and the
+     phone is still reminded.
+  3. **S3, a day's life** at Google for `approval`, `verify`, `returned` and `approve_on_phone` (the report named
+     approval and returned; verify and approve on the phone are approvals too, and the research gives hours to a
+     day for any actionable alert); every other kind keeps an hour, `send_wake` a day.
+  4. **S4, a queue of its own:** pushes go to the `push` queue once the site names it under `workers` (with one
+     worker for it); until then `short`, because Frappe refuses an unknown queue and every save that alerts would
+     fail. That is not silent: an `info` admin alert stays open until the queue is set up. A minute sweep queues each
+     due try once (job id per send, `deduplicate`), and a second one queues again a decision or work whose first
+     send job was lost (2 to 60 minutes old, job id per record).
+  5. **S6, a watchdog** every 5 minutes: one admin alert (critical when sends are more than 10 minutes past their
+     next try, a warning when the waiting count grew over three runs or a send was given up in the last hour),
+     resolved when none holds; one Error Log entry per problem without the admin inbox. Counts only.
+  6. **The event id:** every message carries `event_id` in `data`, the same in every try of one alert (a hash of the
+     waiting record's name, else random per alert), so the app shows a repeat once. The messages stay data only, so
+     there is no `android.notification.tag`. The app's part (drop repeats) is described in custom_hr API.md; until
+     the app reads it, a repeat may ring twice.
+- **Alternatives set aside:** RQ's own `Retry` (lives in Redis, needs RQ's scheduler, lost with a restart); falling
+  back to `short` silently, or using `push` without a worker check (every alert would wait, or every save would fail);
+  retrying inside the first job with sleeps (holds the worker); mailing at the first failure (the 17 December fault).
+- **Contract:** `rules.message` is part of the app contract; the fingerprint is renewed (additive: older apps ignore
+  `event_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3`.
+- **Where:** `erpnext_drive_integrations/mobile_push/sender.py` (`queue`, `deliver`, `resend`, `sweep`, `watchdog`,
+  `pending`), `mobile_push/rules.py` (`TTL`, `message`'s `event`, `outcome`, `retry_after`, `next_try`,
+  `event_id`), DocType `Mobile Push Send`, `mobile_push/events.py` (a week's keep for sends given up),
+  `mobile_push/hooks.py` (the two cron entries); `notifications/service.py` (`_send`, `_fallback`, `reached`,
+  `not_reached`, `still_waits`, `sweep`, `remind`, `_close`), `notifications/rules.py` (`NOT_REACHED`,
+  `MAILED_INSTEAD`, `ON_PHONE`, `TRYING_MINUTES`), `notifications/hooks.py`; tests
+  `tests/test_mobile_push_behaviour.py` (`Retrying`), `tests/test_notification_service.py` (`NotReachedYet`); guide
+  `docs/guides/notifications-and-phone-alerts.md` (setup step 3a with the worker line, exceptions, rules); API.md
+  "`event_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
+  Code.
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by

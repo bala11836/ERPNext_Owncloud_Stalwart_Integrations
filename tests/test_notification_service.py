@@ -62,8 +62,10 @@ def matches(row, filters):
         have = row.get(field)
         if isinstance(want, list):
             op, value = want
-            if not {'is': lambda: have is not None, '<': lambda: have is not None and have < value,
+            if not {'is': lambda: (have is not None) == (value == 'set'),
+                    '<': lambda: have is not None and have < value,
                     '>=': lambda: have is not None and have >= value,
+                    'between': lambda: have is not None and value[0] <= have <= value[1],
                     'in': lambda: have in value}[op]():
                 return False
         elif have != want:
@@ -81,6 +83,7 @@ class Site:
         self.roles, self.readable = roles or {}, set(readable)
         self.records, self.jobs, self.pushes, self.signals, self.mails, self.notices, self.queries = {}, [], [], [], [], [], 0
         self.sequences = []  # S5: the seqs each push and removal was given, beside the tuples above
+        self.trying, self.pending, self.events = set(), set(), []  # P292: phones Google does not take now; their records
         self.locked_reads, self.during_push = 0, None  # N28: what happens while an alert is on its way
         fake.conf, fake.session.user = {}, 'actor@x'
         fake.utils = types.SimpleNamespace(now_datetime=lambda: self.now, escape_html=lambda s: s.replace('<', '&lt;'),
@@ -95,11 +98,15 @@ class Site:
         workflow_module.get_workflow_name = lambda doctype: doctype if doctype in self.workflows else None
         phone.configured = lambda: self.key
         phone.deliver, phone.send = self.push, self.signal
+        phone.queue, phone.pending = (lambda: 'short'), (lambda record: record in self.pending)
         chat.notify = self.notice
 
     # the phone channel and chat
-    def push(self, users, kind, about=None, marks=None, extra=None, seqs=None):
-        reached = [u for u in users if u in self.phones]
+    def push(self, users, kind, about=None, marks=None, extra=None, seqs=None, record=None):
+        self.events.append(record)
+        if record and any(u in self.trying for u in users):
+            self.pending.add(record)  # P292: the phone channel keeps it and tries again
+        reached = [u for u in users if u in self.phones and u not in self.trying]
         if reached:
             self.pushes.append((reached, kind, about, marks, extra))
             self.sequences.append(('push', kind, seqs))
@@ -134,7 +141,8 @@ class Site:
     def get_value(self, doctype, name, fields, as_dict=False, for_update=False):
         if doctype == RECORD:
             self.locked_reads += bool(for_update)
-            return self.records.get(name)
+            row = self.records.get(name)
+            return row.get(fields) if row and isinstance(fields, str) else row
         if doctype == 'User':
             return name['name'] if isinstance(name, dict) else 1
         if doctype == 'Field Site':
@@ -153,7 +161,7 @@ class Site:
         for name in [r.name for r in self.rows(doctype, filters)]:
             del self.records[name]
 
-    def get_all(self, doctype, filters=None, fields=None, pluck=None, distinct=False):
+    def get_all(self, doctype, filters=None, fields=None, pluck=None, distinct=False, limit=None):
         if doctype == 'Has Role':
             return sorted(u for u, own in self.roles.items() if set(own) & set(filters['role'][1]))
         rows = self.rows(doctype, filters)
@@ -176,7 +184,10 @@ class Site:
         return Doc()
 
     def enqueue(self, method, **job):
-        assert job.pop('enqueue_after_commit') is True, 'nothing goes out before the save is committed'
+        if 'job_id' in job:  # P292: the sweep's jobs, for records already committed; each once
+            assert job.pop('deduplicate') is True and job.pop('job_id') == 'notification_deliver:' + job['records'][0]
+        else:
+            assert job.pop('enqueue_after_commit') is True, 'nothing goes out before the save is committed'
         self.jobs.append((method, job))
 
     def commit(self):
@@ -608,6 +619,82 @@ class Reminders(unittest.TestCase):
         self.assertEqual(service.remind(), 0)
 
 
+class NotReachedYet(unittest.TestCase):
+    """P292 (S2 on #225): a phone Google did not take the alert for yet is tried again by the phone channel; the mail
+    goes only when those tries end, about an hour later, and the hourly reminder includes the record."""
+
+    def waiting(self):
+        site = Site(now=at(27, 9), phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},
+                    documents={'Purchase Order': {'PO-1': {'workflow_state': 'Pending'}}})
+        site.trying.add('pm@x')
+        decide(site, ['pm@x'])
+        return site, site.record('pm@x')[0]
+
+    def test_a_failed_send_is_marked_not_reached_and_not_mailed_at_once(self):
+        site, record = self.waiting()
+        self.assertEqual((record.channel, site.mails, site.pushes), (rules.NOT_REACHED, [], []))
+        self.assertEqual(site.events, [record.name], 'the tries are tied to the record')
+
+    def test_a_later_try_that_reaches_the_phone_marks_the_record(self):
+        site, record = self.waiting()
+        site.now = at(27, 9, 5)
+        service.reached(record.name)
+        self.assertEqual((record.channel, record.sent_at, site.mails), (rules.PHONE, site.now, []))
+
+    def test_the_mail_goes_when_the_tries_end_once_and_only_while_it_waits(self):
+        site, record = self.waiting()
+        service.not_reached(record.name)
+        self.assertEqual((record.channel, len(site.mails)), (rules.MAILED_INSTEAD[rules.MAIL], 1))
+        service.not_reached(record.name)
+        self.assertEqual(len(site.mails), 1, 'once')
+        site, record = self.waiting()
+        service.resolve('Purchase Order', 'PO-1', 'Approved')
+        service.not_reached(record.name)
+        self.assertEqual(site.mails, [], 'decided meanwhile: no mail')
+        self.assertEqual(site.signals[-1][1], rules.REMOVE, 'and the alert is removed, in case the first try got through')
+
+    def test_the_workflows_own_mail_is_respected_after_the_hour(self):
+        site = Site(phones={'pm@x'}, workflows={'Purchase Order': {'send_email_alert': 1}})
+        site.trying.add('pm@x')
+        decide(site, ['pm@x'])
+        record = site.record('pm@x')[0]
+        self.assertEqual(record.channel, rules.NOT_REACHED)
+        service.not_reached(record.name)
+        self.assertEqual((record.channel, site.mails), (rules.MAILED_INSTEAD[rules.OWN_MAIL], []))
+
+    def test_the_hourly_run_reminds_it_and_mails_it_after_about_an_hour_without_an_answer(self):
+        site, record = self.waiting()
+        site.trying.clear()
+        site.now = at(27, 10, 0)   # 60 minutes: the tries may still be running
+        service.remind()
+        self.assertEqual((record.channel, site.mails), (rules.NOT_REACHED, []))
+        site.now = at(27, 10, 15)  # 75 minutes and still no answer (no worker took the tries): mailed
+        service.remind()
+        self.assertEqual((record.channel, len(site.mails)), (rules.MAILED_INSTEAD[rules.MAIL], 1))
+        site.now = at(27, 13, 5)   # past the 4 hours: the phone is reminded although it was never reached
+        self.assertEqual(service.remind(), 1)
+        self.assertEqual(site.pushes[-1][1], rules.REMINDER)
+        self.assertEqual(len(site.mails), 1, 'mailed once')
+
+    def test_still_waits_says_whether_a_retry_is_still_wanted(self):
+        site, record = self.waiting()
+        self.assertTrue(service.still_waits(record.name))
+        service.resolve('Purchase Order', 'PO-1', 'Approved')
+        self.assertFalse(service.still_waits(record.name))
+
+    def test_a_record_whose_send_job_was_lost_is_queued_again_once(self):
+        site = Site(now=at(27, 9), phones={'pm@x'})
+        service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.jobs.clear()   # the job was lost with a Redis restart
+        site.now = at(27, 9, 1)
+        self.assertEqual(service.sweep(), 0, 'not before 2 minutes: the first job may still be queued')
+        site.now = at(27, 9, 3)
+        self.assertEqual(service.sweep(), 1)
+        site.commit()
+        self.assertEqual((site.record('pm@x')[0].channel, len(site.pushes)), (rules.PHONE, 1))
+        self.assertEqual(service.sweep(), 0, 'sent: not queued again')
+
+
 class Keeping(unittest.TestCase):
     def test_closed_records_go_after_ninety_days_and_waiting_ones_never(self):
         site = Site(now=at(1, 9), phones={'pm@x'})
@@ -838,6 +925,7 @@ class Surface(unittest.TestCase):
         self.assertIn(base + 'service.remind', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.mail_notices', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.purge', hooks.scheduler_events['daily'])
+        self.assertIn(base + 'service.sweep', hooks.scheduler_events['cron']['* * * * *'])  # P292
 
     def test_logs_and_the_removal_signal_carry_no_content(self):
         source = (HERE / 'service.py').read_text(encoding='utf-8')

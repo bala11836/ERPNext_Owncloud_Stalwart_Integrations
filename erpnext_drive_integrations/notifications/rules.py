@@ -184,6 +184,14 @@ def expired(now, resolved_at, t=DEFAULT):
 
 # What follows is used by the service (service.py), still without Frappe.
 PHONE, INBOX, MAIL, OWN_MAIL = 'phone', 'inbox', 'mail', 'workflow mail'
+# P292 (S2 on #225): Google did not take the alert yet and the phone channel keeps trying (mobile_push/sender.py);
+# the mail goes only when the tries end without it, about an hour later.
+NOT_REACHED = 'phone not reached yet'
+# ... and once the mail went instead: the person has a phone, so the hourly reminder still rings it (before, a record
+# mailed after one failed send was never reminded).
+MAILED_INSTEAD = {MAIL: 'mail, phone not reached', OWN_MAIL: 'workflow mail, phone not reached'}
+ON_PHONE = (PHONE, NOT_REACHED, *MAILED_INSTEAD.values())   # records reminded, and whose alert is removed at the end
+TRYING_MINUTES = 70   # a record still not reached after this long is mailed by the hourly job, tries or not
 REMOVE, REMINDER = 'remove', 'reminder'
 ATTENDANCE = 'Field Attendance Entry'
 # Why an attendance entry waits for someone, by its state (owner, 26 November 2026): to approve, to verify, or it

@@ -7,7 +7,7 @@ thinclient build.. the one with multiple desks and build.vm").
 One image. At every start thinclient-host decides (decide) whether this PC runs as today (one desk directly on the PC,
 "native") or as a host ("host"):
 
-  1. the host is switched on (host.enabled, from the copy desk 1 handed the host; on by default);
+  1. the host is switched on (host.enabled, from this PC's own signed settings as last applied; on by default);
   2. this is not a desk VM itself (tc_desk= on the kernel line) and not an install, remove, erase, reset or new-stick
      start (tc_mode=);
   3. the thin client started from this PC's own disk, installed there with "Erase this PC and install the thin client
@@ -29,6 +29,11 @@ so an update reaches every desk at once), its own small disk on TC_DESKS (TC_DAT
 approval code, private-network identity and sign-in), its own monitor, keyboard and mouse. The host shows nothing of
 its own but the agreed texts on a desk's monitor ("Desk 2 is starting…", "Desk 2 could not start. The other desks
 keep working. Restart the PC, or tell IT."); every desk shows a small "Desk 1" label in its top corner.
+
+The PC itself stays a thin client of its own (owner, 17 December 2026: "The PC joins too"): its own enrolment,
+approval, private-network node (admin SSH, tc-diag, the build VM's port) and settings. A new PC first shows its own
+first-start and approval pages on monitor 1, labelled "This PC"; an already-installed PC keeps its enrolment, node and
+vault as the host. The desks start once the host has joined.
 
 Desk N starts when its monitor is connected (desk 1 always): a desk with nothing connected takes no resources. Its
 keyboards and mice are passed to its VM only (the VM takes them whole, evdev grab; the host's own screen ignores every
@@ -92,7 +97,6 @@ READY_SECONDS = 600           # a desk that has not shown its first page by then
 WAKE_KEYS = True              # a key or button on an asleep desk's seat starts it again
 POWER_OFF_GRACE_SECONDS = 60  # every desk asleep for this long, nothing busy: the PC powers off (P251, as a desk did)
 AGENT_LINE_MAX = 65536        # one message between a desk and the host
-REPORT_MAX = 32768
 GRAB_TOGGLE = 'ctrl-scrolllock'   # QEMU's key to hand a grabbed device back (cannot be switched off); the host screen
 #                                   ignores all input anyway, so the keys only pause that desk's keyboard or mouse
 SLICE = 'thinclient-host.slice'
@@ -108,6 +112,16 @@ TEXT_STARTING = 'Desk {n} is starting…'
 TEXT_FAILED = 'Desk {n} could not start. The other desks keep working. Restart the PC, or tell IT.'
 TEXT_LABEL = 'Desk {n}'
 TEXT_SUGGEST = 'This PC can run more desks. Ask your administrator to install the thin client on it.'
+TEXT_THIS_PC = 'This PC'   # owner, 17 December 2026: the host's own first-start and approval pages carry this label
+
+# The host is a thin client of its own too (owner, 17 December 2026: "The PC joins too"): its own enrolment, approval,
+# private-network node and settings. Until it has joined, its monitor 1 shows its own first-start or approval page (the
+# kiosk, labelled "This PC") and no desk starts; then the host screen takes over and the desks start.
+ENROL_FLAG = os.environ.get('THINCLIENT_ENROL_FLAG', '/run/thinclient/enrol-needed')        # thinclient-enrol
+APPROVAL_FLAG = os.environ.get('THINCLIENT_APPROVAL_FLAG', '/run/thinclient/approval-needed')   # thinclient-tailnet
+JOINED_FILE = os.environ.get('THINCLIENT_TAILNET_IP', '/run/thinclient/tailnet-ip')          # joined at this start
+TAILNET_CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
+JOINED_MARK = 'host-joined'   # on TC_DESKS: this PC has joined its private network before (its own approval is done)
 
 GIB = 1024 ** 3
 MIB = 1024 ** 2
@@ -121,8 +135,9 @@ HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path
 # ---------- the settings ----------
 
 def settings(path):
-    """The host settings in force: the copy desk 1 handed the host (kept on TC_DESKS), each value checked again with
-    tcsettings' ranges; the defaults when there is none or it does not pass."""
+    """The host settings in force: this PC's own signed settings as last applied (the copy kept on TC_DESKS, so they
+    apply at the start before the settings arrive), each value checked again with tcsettings' ranges; the defaults
+    when there is none or it does not pass."""
     out = copy.deepcopy(tcsettings.DEFAULTS['host'])
     try:
         with open(path, encoding='utf-8') as handle:
@@ -133,7 +148,7 @@ def settings(path):
 
 
 def checked_settings(raw):
-    """raw (a desk's host.json) as complete host settings, or None when it is not a valid one."""
+    """raw (host.json) as complete host settings, or None when it is not a valid one."""
     if not isinstance(raw, dict) or set(raw) - set(tcsettings.DEFAULTS['host']):
         return None
     merged = dict(copy.deepcopy(tcsettings.DEFAULTS['host']), **raw)
@@ -142,25 +157,31 @@ def checked_settings(raw):
     return merged
 
 
-def checked_update(raw):
-    """A desk's update.json (where this PC's updates come from) as {'update_url', 'update_max_kbps'}, or None. The
-    updates themselves are checked against our own keys built into the image, whatever address they come from."""
-    if not isinstance(raw, dict) or set(raw) - {'update_url', 'update_max_kbps'}:
-        return None
-    url, kbps = raw.get('update_url'), raw.get('update_max_kbps', 0)
-    if not isinstance(url, str) or not tcsettings.plain_url(url):
-        return None
-    low, high = tcsettings.LIMITS['update_max_kbps']
-    if isinstance(kbps, bool) or not isinstance(kbps, int) or not low <= kbps <= high:
-        return None
-    return {'update_url': url, 'update_max_kbps': kbps}
+def host_ready(joined_before, enrol_flag=None, approval_flag=None, joined_file=None, tailnet_conf=None):
+    """True when the PC itself is set up as its own thin client, so the desks may start: no enrolment page and no
+    approval page is needed, and it has joined its private network (at this start, or before: joined_before), or its
+    settings give it no private network at all. False: monitor 1 shows the PC's own page (the kiosk, "This PC")."""
+    enrol_flag = enrol_flag or ENROL_FLAG
+    approval_flag = approval_flag or APPROVAL_FLAG
+    joined_file = joined_file or JOINED_FILE
+    tailnet_conf = tailnet_conf or TAILNET_CONF
+    if os.path.exists(enrol_flag) or os.path.exists(approval_flag):
+        return False
+    if os.path.exists(joined_file) or joined_before:
+        return True
+    try:
+        with open(tailnet_conf, encoding='utf-8') as handle:
+            conf = json.load(handle)
+        return isinstance(conf, dict) and not conf.get('login_server')
+    except (OSError, ValueError):
+        return False
 
 
 # ---------- the PC ----------
 
-def cmdline(path=CMDLINE):
+def cmdline(path=None):
     try:
-        with open(path, encoding='utf-8', errors='replace') as handle:
+        with open(path or CMDLINE, encoding='utf-8', errors='replace') as handle:
             return handle.read().strip()
     except OSError:
         return ''
@@ -742,8 +763,8 @@ def assign_seats(devices, desks, pins=(), previous=None):
 # ---------- the channel between a desk and the host ----------
 
 def parse_agent_line(line, desk):
-    """One message from desk N, as (kind, value) or None when it is not one the host takes. Only desk 1's settings and
-    update address are taken (the host's settings come from one place); every desk may say its first page is up."""
+    """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello) and that
+    its first page is up (ready). Nothing else: the host has its own settings and update address."""
     if len(line) > AGENT_LINE_MAX:
         return None
     try:
@@ -758,14 +779,6 @@ def parse_agent_line(line, desk):
     if kind == 'hello' and isinstance(value, dict):
         version = value.get('version')
         return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''
-    if desk != 1:
-        return None
-    if kind == 'host':
-        got = checked_settings(value)
-        return ('host', got) if got else None
-    if kind == 'update':
-        got = checked_update(value)
-        return ('update', got) if got else None
     return None
 
 
@@ -851,6 +864,21 @@ def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, output
             lines.append(f"desk {desk}: {(states or {}).get(desk, 'off')}; monitor {out or '(none)'}; "
                          f"devices: {', '.join(held) or 'none'}")
     return '\n'.join(lines)
+
+
+def slices_text(cgroup='/sys/fs/cgroup'):
+    """The priorities as the kernel holds them (cgroup v2): each VM slice's cpu.weight, io.weight and memory.low."""
+    out = []
+    names = [SLICE + '/' + DESK_SLICE.format(n) for n in range(1, DESKS_LIMIT + 1)] + [SLICE + '/' + BUILD_SLICE]
+    for name in names:
+        base = os.path.join(cgroup, name)
+        if not os.path.isdir(base):
+            continue
+        values = {k: _read(os.path.join(base, k), '?').split('\n')[0] for k in ('cpu.weight', 'io.weight',
+                                                                                  'memory.low')}
+        out.append(f"slice {name.split('/')[-1]}: cpu.weight {values['cpu.weight']}, io.weight "
+                   f"{values['io.weight']}, memory.low {values['memory.low']}")
+    return '\n'.join(out) or 'slices: none active'
 
 
 def write_json(path, value, mode=0o644):

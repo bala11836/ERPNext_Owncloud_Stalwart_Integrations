@@ -53,7 +53,7 @@ RESTART = {                # what each group of changed files needs
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
     # P287: the admins' SSH keys: the SSH server starts with the first key and stops when the last goes.
     'admin': [['systemctl', '--no-block', 'restart', 'thinclient-ssh.service']],
-    # P281: a desk VM's thinclient-desk reads the host's file every few seconds and hands it to the host: nothing restarts.
+    # P281: on a host, thinclient-host reads the file every few seconds: nothing restarts.
     'host': [],
 }
 

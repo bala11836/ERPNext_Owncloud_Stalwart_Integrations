@@ -88,9 +88,10 @@ bar {
   }
 }
 
-# P281 (owner's agreed text, 17 December 2026): inside a desk VM, a small "Desk 1" (… "Desk 4") label in the top
-# corner on every screen; hidden on a PC that is not a desk VM (thinclient-desk show-label shows it only there). It
-# floats over the page ("overlay"), takes no room and no input.
+# P281 (owner's agreed texts, 17 December 2026): inside a desk VM, a small "Desk 1" (… "Desk 4") label in the top
+# corner on every screen; on a host, "This PC" on the PC's own first-start and approval pages; hidden on a PC with one
+# desk (thinclient-desk show-label shows it only where it applies). It floats over the page ("overlay"), takes no room
+# and no input.
 bar {
   id desk
   mode invisible

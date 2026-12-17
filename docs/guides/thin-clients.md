@@ -1920,16 +1920,20 @@ Owner, 16 December 2026: two people share one PC, each with their own monitor, k
 thinclient over kvm?"; "i suggest you get everything into one build one default image"; "we'll always have 8gb min. so
 give 2 desks and a builvm by default ... 1st priority to desk-1, 2nd to desk-2 and build.vm gets least priority on
 resources"; "yes, capped by graphic ports" (up to 4 desks; the number an admin setting, default 2, range 1-4). 17
-December 2026: "i need next thinclient build.. the one with multiple desks and build.vm". The screen texts were agreed
-as a table on 17 December 2026 ("agreed, go").
+December 2026: "i need next thinclient build.. the one with multiple desks and build.vm"; the screen texts agreed as a
+table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client of its own on a host.
 
 ### Workflow
 
-- **Day one, on a PC to share:** the admin installs the thin client on the PC's own disk ("Erase this PC and install the
-  thin client only", from a stick). At its next start the PC checks itself (below). When every condition holds it
-  becomes a host: desk 1 appears on the first monitor and desk 2 on the second as soon as it is plugged in, each showing
-  the first-start page of a new thin client. Each desk is set up like any thin client: its company's server, its own
-  approval code, its own approval by the admin, its own sign-in.
+- **A new PC to share:** the admin installs the thin client on the PC's own disk ("Erase this PC and install the thin
+  client only", from a stick). At its next start the PC checks itself (below). When every condition holds it becomes a
+  host. First, monitor 1 shows the PC's own first-start page and then its approval code, labelled "This PC"; the admin
+  approves it once in "Thin clients waiting". Then the host screen takes over: desk 1 appears on monitor 1 and desk 2 on
+  monitor 2 as soon as it is plugged in, each showing the first-start page of a new thin client. Each desk is set up
+  like any thin client: its company's server, its own approval code and approval, its own sign-in.
+- **A PC already installed on its disk** (enrolled and approved before P281): after the update it keeps its own
+  enrolment, private-network node and vault as the host ("This PC"), with no new approval; desk 1 and desk 2 are new
+  thin clients, each with its own first-start page and approval.
 - **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
   ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
   the thin client on it." Nothing else changes; it runs one desk directly, as before.
@@ -1940,14 +1944,15 @@ as a table on 17 December 2026 ("agreed, go").
   it was set up before). A monitor unplugged: its desk is paused (no processor time) and carries on where it was when
   the monitor comes back.
 - **A desk that cannot start:** its monitor shows "Desk 2 could not start. The other desks keep working. Restart the
-  PC, or tell IT."; the other desks are not affected. The reason is in the support report of desk 1 ("Desks").
-- **The admin:** sets `host.*` in the thin-client settings (desk 1's settings are the host's: desk 1 hands them to the
-  host); reads the "Desks (P281)" section of desk 1's support report (the host's own report as desk 1 last heard it:
-  mode, why, each desk's state, monitor and devices); pins a keyboard, mouse or monitor to a desk with `host.seats`
-  when the default order does not fit.
-- **Updates:** the host fetches each update itself (from the update address desk 1 hands it; every update is checked
-  against our own keys) into its spare slot, as one thin client does. The new version starts at the PC's next start,
-  for every desk at once (they all run the host's slot). It is marked good only when desk 1 shows its first page.
+  PC, or tell IT."; the other desks are not affected. The reason is in the PC's own support report ("Desks (P281)").
+- **The admin:** sets `host.*` in the thin-client settings (the PC's own settings); reads the "Desks (P281)" section of
+  the PC's support report (mode and why, each desk's state, monitor and devices, the priorities as the kernel holds
+  them); reaches the host itself over SSH and tc-diag (P287) on the PC's own private-network address; pins a keyboard,
+  mouse or monitor to a desk with `host.seats` when the default order does not fit. If the PC's own approval runs out,
+  monitor 1 shows its approval page again ("This PC") until it is approved; the desks keep running behind it.
+- **Updates:** the host fetches each update itself (its own update address) into its spare slot, as one thin client
+  does. The new version starts at the PC's next start, for every desk at once (they all run the host's slot). It is
+  marked good only when desk 1 shows its first page.
 
 ### Logic
 
@@ -1959,6 +1964,12 @@ as a table on 17 December 2026 ("agreed, go").
   (per card the fewer of its ports and its CRTCs); and room for the desks' disks (TC_DESKS, 1 GiB, made once in free
   space on the same GPT disk, never another system's space). Otherwise one desk directly on the PC, as before P281,
   and the reason goes to the journal and the support report.
+- **The PC joins too** (owner, 17 December 2026): on a host the PC is a thin client of its own: its own enrolment,
+  approval, private-network node (admin SSH and tc-diag, P287; the build VM's port, P279), settings, updates and
+  support report. Until it has joined its private network (or its settings give it none), monitor 1 is the kiosk's
+  (the PC's own first-start or approval page, labelled "This PC") and no desk starts (`tchost.host_ready`). Once it has
+  joined, it never waits for that again at a later start (TC_DESKS `host-joined`), unless it needs its enrolment or
+  approval again. Nothing of the PC's identity goes into a desk.
 - **Desks:** `host.desks_max` (default 2), capped by the monitors the graphics drive at once and by 4. Desk N's
   monitor is the N-th port in port order (a built-in panel first), unless `host.seats` pins a port. Desk 1 always
   starts; desk N starts when its monitor is connected ("a desk with nothing connected takes no resources").
@@ -1966,7 +1977,8 @@ as a table on 17 December 2026 ("agreed, go").
   every desk at once), its own disk (TC_DATA and TC_VAULT on TC_DESKS: its own enrolment, approval, private-network
   node and vault), its own hardware IDs (product UUID, serials, network address) derived from a secret kept on TC_DESKS
   (root only), so its vault (bound to its IDs: a VM has no TPM) and its private-network name are its own. Inside, the
-  stick's update, good mark, boot files and install drive never run (the desk's kernel line has no `tc_slot`).
+  stick's update, good mark, boot files and install drive never run (the desk's kernel line has no `tc_slot`). The
+  desk tells the host only its version and that its first page is up.
 - **Input:** each keyboard and mouse is passed whole to one desk's VM (QEMU input-linux: the VM grabs the device; the
   host screen ignores all input). Default seats: a hub or receiver with a keyboard and a mouse is one seat and takes a
   desk first, in port order; loose keyboards and mice then fill the desks in port order, one of each per desk; a laptop's
@@ -1982,22 +1994,20 @@ as a table on 17 December 2026 ("agreed, go").
   4 GB each); a desk gives unused memory back (balloon free page reporting).
 - **Network:** each desk's VM is behind the PC (QEMU's user network, outbound only); a firewall rule keeps desks off the
   PC's own services and its private-network interface. A desk prints and reaches its company as a thin client does.
-- **The host has no network identity of its own**: it is not enrolled and not on the private network. Desk 1 hands it
-  its host settings and update address over the desk's own channel (virtio-serial); only desk 1's are taken, and each
-  value is checked again against the ranges. The host sends desk 1 its report every 4 minutes.
 - **The screens (agreed with the owner, 17 December 2026; no other text is shown):**
 
 | Situation | Text | Choices |
 |---|---|---|
 | Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
+| A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner (the place of the "Desk N" label) | as today |
 | Every desk's screens in host mode (sign-in, approval code, Desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
 | A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
 | A desk VM could not start | "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." (with its number) | none |
 | A monitor for another desk is plugged in later | that desk starts by itself and shows its first-start page | as on a new thin client |
 
 - **Limits of this version (on record):** the office desktop option (next to Windows) runs one desk; touchpads and touch
-  screens are not passed to desks; each desk's monitor goes dark through its own power setting, but the host does not
-  turn the monitor off for a desk that is only idle; one desk's sound needs sound drivers in the image and a USB sound
+  screens are not passed to desks; the host does not turn a monitor off for a desk that is only idle (the desk's own
+  power setting powers the desk off after its wait); one desk's sound needs sound drivers in the image and a USB sound
   device for the other desks; the PC's own Bluetooth goes to desk 1 only, other desks need a USB adapter on their seat;
   the restart notice after an update (P258) is not shown inside desks (the update starts at the PC's next start);
   3D graphics in a desk (virgl) is used only where the PC has a render node, and a desk that fails with it at once
@@ -2005,37 +2015,42 @@ as a table on 17 December 2026 ("agreed, go").
 
 ### Code
 
-- `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`: every rule and limit (`decide`, `desk_count`,
-  `desk_memory`, `desk_cpus`, `outputs`, `capacity`, `desk_outputs`, `input_devices`, `usb_devices`, `assign_seats`,
-  `qemu_command`, `desk_cmdline`, `desk_ids`, `sway_config`, `bar_line`, `slice_properties`, `firewall_rules`,
-  `parse_agent_line`, `report`; the agreed texts `TEXT_STARTING`, `TEXT_FAILED`, `TEXT_LABEL`, `TEXT_SUGGEST`).
-- `rootfs/usr/local/sbin/thinclient-host`: `mode` (thinclient-host-mode.service), `run` (thinclient-host.service: desks,
-  seats over QMP, bars, the channel, wake, power-off), `desk N` (thinclient-desk@N.service: the desk's disk, then QEMU),
-  `bar`, `wait-ready` (thinclient-stick-good's drop-in), `report` (the support report's "Desks" section).
-- `rootfs/usr/local/sbin/thinclient-desk` (inside a desk): `env` (thinclient-desk-env.service), `run`
-  (thinclient-desk.service), `label` and `show-label` (the kiosk's sway bar `desk`).
-- Units: `thinclient-host-mode.service`, `thinclient-host-screen.service` (sway as `tchost`), `thinclient-host.service`,
-  `thinclient-desk@.service`, `thinclient-host.slice`, `thinclient-host-desk1..4.slice`, `thinclient-host-build.slice`,
-  `thinclient-desk-env.service`, `thinclient-desk.service`, `thinclient-stick-good.service.d/p281-host.conf`; the kiosk
-  and thinclient-power run only when the PC is not a host (`ExecCondition=thinclient-host is-native`).
-- First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`); the desk label: `sway/config` bar `desk`.
+- `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`: every rule and limit (`decide`, `host_ready`,
+  `desk_count`, `desk_memory`, `desk_cpus`, `outputs`, `capacity`, `desk_outputs`, `input_devices`, `usb_devices`,
+  `assign_seats`, `qemu_command`, `desk_cmdline`, `desk_ids`, `sway_config`, `bar_line`, `slice_properties`,
+  `slices_text`, `firewall_rules`, `parse_agent_line`, `report`; the agreed texts `TEXT_STARTING`, `TEXT_FAILED`,
+  `TEXT_LABEL`, `TEXT_THIS_PC`, `TEXT_SUGGEST`).
+- `rootfs/usr/local/sbin/thinclient-host`: `mode` (thinclient-host-mode.service), `kiosk-allowed` (the kiosk's
+  condition), `screen-allowed` (the host screen's), `run` (thinclient-host.service: the PC's own page or the host
+  screen, desks, seats over QMP, bars, the desks' channel, wake, power-off, the kept settings), `desk N`
+  (thinclient-desk@N.service: the desk's disk, then QEMU), `bar`, `wait-ready` (thinclient-stick-good's drop-in),
+  `report` (the support report's "Desks" section).
+- `rootfs/usr/local/sbin/thinclient-desk`: `env` (thinclient-desk-env.service, in a desk), `run`
+  (thinclient-desk.service, in a desk), `label` and `show-label` (the kiosk's sway bar `desk`: "Desk N" in a desk,
+  "This PC" on a host's own page).
+- Units: `thinclient-host-mode.service`, `thinclient-host-screen.service` (sway as `tchost`; no [Install], started by the
+  host service), `thinclient-host.service`, `thinclient-desk@.service`, `thinclient-host.slice`,
+  `thinclient-host-desk1..4.slice`, `thinclient-host-build.slice`, `thinclient-desk-env.service`,
+  `thinclient-desk.service`, `thinclient-stick-good.service.d/p281-host.conf`; the kiosk runs where
+  `thinclient-host kiosk-allowed` says, thinclient-power only when the PC is not a host.
+- First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`).
 - Settings (signed; defaults and ranges in `tcsettings.py`; the module README lists them): `host.enabled` (true),
   `host.min_memory_gb` (8, 8-64), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
-  `host.seats` (pins, 0-32). The host keeps desk 1's copy on TC_DESKS (`host-settings.json`); the number of desks and
-  memory apply at the next start, pins within seconds.
+  `host.seats` (pins, 0-32). The host keeps a copy of its own on TC_DESKS (`host-settings.json`) for the next start;
+  the number of desks and memory apply at the next start, pins within seconds.
 - Image: `qemu-system-x86` and `qemu-system-gui` (QEMU's GTK screen) in `thinclient.py` `CORE_PACKAGES`; users `tchost`
   and `tcdesk1..4` in `customize.sh`.
-- Tests: `tests/test_thinclient_host.py`; `tests/test_thinclient_sway.py` (the desk bar).
+- Tests: `tests/test_thinclient_host.py`; `tests/test_thinclient_sway.py` (the label bar).
 
 ### Setup checklist
 
 1. Install the thin client on the PC's own disk from a stick ("Erase this PC and install the thin client only").
 2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB and two monitor ports.
-3. Start the PC; desk 1 shows the first-start page; plug in the second monitor, keyboard and mouse; desk 2 starts.
-4. Set up each desk as a thin client (server address, approval in "Thin clients waiting").
-5. In desk 1's support report, "Desks (P281)" shows `mode: host` and each desk's monitor and devices. If a keyboard is
-   on the wrong desk, pin its port with `host.seats` and publish the settings.
-6. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC's own desk is then a new
-   thin client to set up).
+3. Start the PC; monitor 1 shows "This PC" with the first-start page: set up and approve the PC itself.
+4. Desk 1 then shows its first-start page; plug in the second monitor, keyboard and mouse; desk 2 starts.
+5. Set up each desk as a thin client (server address, approval in "Thin clients waiting").
+6. In the PC's own support report, "Desks (P281)" shows `mode: host`, each desk's monitor and devices, and the slices.
+   If a keyboard is on the wrong desk, pin its port with `host.seats` and publish the settings.
+7. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC is then the one desk).
 
 Written with AI assistance (Claude Code).

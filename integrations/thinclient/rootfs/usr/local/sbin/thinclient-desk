@@ -3,12 +3,13 @@
 
   thinclient-desk env          before the kiosk (thinclient-desk-env.service): the desk's screen settings in
                                /run/thinclient/desk.env (the cursor drawn by sway; 2D drawing without the PC's 3D)
-  thinclient-desk run          thinclient-desk.service: says when the desk's first page is up, hands desk 1's host
-                               settings and update address to the host, keeps the host's report for the support report
-  thinclient-desk label        the desk label's status command (sway bar "desk"): "Desk N", the owner's agreed text
-  thinclient-desk show-label   sway runs it at start: the label is shown on a desk VM only
+  thinclient-desk run          thinclient-desk.service: tells the host the desk's version and when its first page is up
+  thinclient-desk label        the label's status command (the kiosk's sway bar "desk"), the owner's agreed texts:
+                               "Desk N" in a desk VM; "This PC" on a host while it shows its own page
+  thinclient-desk show-label   sway runs it at start: the label is shown in a desk VM and on a host's own page only
 
-Only on a desk VM (tc_desk= on the kernel line, which the host sets); the units' conditions keep it off a PC.
+env and run only in a desk VM (tc_desk= on the kernel line, which the host sets); the units' conditions keep them off
+a PC.
 Written with AI assistance (Claude Code).
 """
 import json
@@ -19,12 +20,9 @@ import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tchost  # noqa: E402
-import tcsettings  # noqa: E402
 
 PORT = os.environ.get('THINCLIENT_DESK_PORT', '/dev/virtio-ports/' + tchost.AGENT_PORT)
 ENV_FILE = os.environ.get('THINCLIENT_DESK_ENV', '/run/thinclient/desk.env')
-REPORT_FILE = os.environ.get('THINCLIENT_HOST_REPORT', '/run/thinclient/host-report.txt')
-UPDATE_CONF = '/etc/thinclient/update.json'
 READY_AFTER = 15          # seconds the kiosk has been up before the desk says its first page is up
 RESEND = 30               # the desk's news are sent again this often (the host may have restarted)
 
@@ -61,20 +59,13 @@ def kiosk_up_since():
     return int(values[1]) / 1e6
 
 
-def news(desk):
-    """What this desk tells the host: always that its first page is up (once the kiosk has run READY_AFTER seconds);
-    desk 1 also its host settings and its update address."""
+def news():
+    """What a desk tells its host: its version, and that its first page is up (the kiosk has run READY_AFTER seconds).
+    Nothing else: the host has its own settings, update address and report."""
     out = [tchost.agent_message('hello', {'version': version()})]
     since = kiosk_up_since()
     if since is not None and time.monotonic() - since >= READY_AFTER:
         out.append(tchost.agent_message('ready', True))
-    if desk == 1:
-        host = tchost.read_json(tcsettings.HOST_FILE)
-        if tchost.checked_settings(host):
-            out.append(tchost.agent_message('host', host))
-        update = tchost.checked_update(tchost.read_json(UPDATE_CONF))
-        if update:
-            out.append(tchost.agent_message('update', update))
     return out
 
 
@@ -84,25 +75,11 @@ def version():
     return value if isinstance(value, str) else ''
 
 
-def take_report(line):
-    try:
-        msg = json.loads(line)
-    except ValueError:
-        return
-    if isinstance(msg, dict) and isinstance(msg.get('report'), str):
-        text = msg['report'][:tchost.REPORT_MAX]
-        tmp = REPORT_FILE + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as handle:
-            handle.write(text + '\n')
-        os.replace(tmp, REPORT_FILE)
-
-
 def cmd_run():
     desk = desk_number()
     if not desk:
         return 0
     fd = None
-    buf = b''
     last_sent = {}
     while True:
         if fd is None:
@@ -111,7 +88,7 @@ def cmd_run():
             except OSError:
                 time.sleep(5)
                 continue
-        for msg in news(desk):
+        for msg in news():
             if last_sent.get(msg) and time.monotonic() - last_sent[msg] < RESEND:
                 continue
             try:
@@ -125,34 +102,36 @@ def cmd_run():
                 break
         if fd is not None:
             try:
-                chunk = os.read(fd, 65536)
-            except BlockingIOError:
-                chunk = None
+                os.read(fd, 65536)        # the host sends nothing; anything there is dropped
             except OSError:
-                chunk = None
-            if chunk:
-                buf += chunk
-                while b'\n' in buf:
-                    line, buf = buf.split(b'\n', 1)
-                    take_report(line.decode('utf-8', 'replace'))
-                if len(buf) > tchost.AGENT_LINE_MAX:
-                    buf = b''
+                pass
         time.sleep(3)
 
 
-def cmd_label():
+def label_text():
+    """The agreed label (owner, 17 December 2026): "Desk N" in desk VM N; "This PC" on a PC that is a host (its kiosk
+    runs only while it shows its own first-start or approval page); none on a PC with one desk."""
     desk = desk_number()
+    if desk:
+        return tchost.TEXT_LABEL.format(n=desk)
+    if (tchost.read_json(tchost.MODE_FILE, {}) or {}).get('mode') == tchost.HOST:
+        return tchost.TEXT_THIS_PC
+    return ''
+
+
+def cmd_label():
+    text = label_text()
     print(json.dumps({'version': 1}), flush=True)
     print('[', flush=True)
-    block = [] if not desk else [{'full_text': ' ' + tchost.TEXT_LABEL.format(n=desk) + ' ', 'color': '#ffffff',
-                                  'background': '#1f2937cc', 'separator': False, 'separator_block_width': 0}]
+    block = [] if not text else [{'full_text': ' ' + text + ' ', 'color': '#ffffff', 'background': '#1f2937cc',
+                                  'separator': False, 'separator_block_width': 0}]
     print(json.dumps(block) + ',', flush=True)
     while True:
         time.sleep(3600)
 
 
 def cmd_show_label():
-    if desk_number():
+    if label_text():
         subprocess.run(['swaymsg', 'bar desk mode overlay'], capture_output=True)
     return 0
 

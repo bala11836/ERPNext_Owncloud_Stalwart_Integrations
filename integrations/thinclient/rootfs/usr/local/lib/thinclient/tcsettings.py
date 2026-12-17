@@ -150,9 +150,10 @@ DEFAULTS = {
     # priority to desk-1, 2nd to desk-2 and build.vm gets least priority on resources"; "yes, capped by graphic ports":
     # up to 4 desks, the number an admin setting, default 2, range 1-4). On a PC installed on its own disk with
     # virtualization and at least min_memory_gb, the thin client becomes a small host: each desk is its own thin client
-    # in a VM, on its own monitor with its own keyboard and mouse (thinclient-host, tchost.py). Read by the host at
-    # every start from the copy desk 1 hands it (a desk VM writes the file; the host keeps it on its TC_DATA). Left out
-    # of the signed file while they hold their defaults, so images built before P281 still take the file.
+    # in a VM, on its own monitor with its own keyboard and mouse (thinclient-host, tchost.py). The PC is a thin client
+    # of its own too (owner, 17 December 2026: "The PC joins too"): these come from its own signed settings; the host
+    # keeps a copy on TC_DESKS for the next start's decision (desk VMs ignore them). Left out of the signed file while
+    # they hold their defaults, so images built before P281 still take the file.
     'host': {
         'enabled': True,             # false: one desk directly on the PC, as before P281, wherever this runs
         'min_memory_gb': 8,          # the PC's memory must be at least this (as sold: 8 GB shows as about 7.6 GiB)
@@ -940,8 +941,8 @@ def files(s, build=None):
         # P287: the admins' SSH keys (sshd reads the file at every connection); thinclient-settings restarts thinclient-ssh
         # when it changes, so the server starts with the first key and stops when the last goes.
         ADMIN_KEYS_FILE.lstrip('/'): (''.join(k + '\n' for k in s['admin']['ssh_keys']), 'admin'),
-        # P281: the host's settings. In a desk VM, thinclient-desk hands them to the host at once and whenever they
-        # change; on the PC itself nothing reads them (the host takes desk 1's copy). Nothing restarts.
+        # P281: the host's settings. On a host, thinclient-host reads them every few seconds (pins at once, the number
+        # of desks and their memory at the next start); a desk VM ignores them. Nothing restarts.
         HOST_FILE.lstrip('/'): (json.dumps(s['host'], indent=2) + '\n', 'host'),
     }
     if s['update_url']:

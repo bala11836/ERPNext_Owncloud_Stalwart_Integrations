@@ -10917,23 +10917,31 @@ check themselves in keep their existing workflows.
   private-network identity, sign-in), its own monitor, keyboard and mouse. Priorities by systemd slices: desk 1, desk 2,
   desks 3 and 4, the build VM (P279) last. Desk N starts when its monitor is connected (desk 1 always); a desk with
   nothing connected takes no resources.
+- **The PC joins too (owner, 17 December 2026):** on a host the PC stays a thin client of its own: its own enrolment,
+  approval, private-network node (admin SSH and tc-diag on the host; the build VM's start-on-demand port on the host's
+  private-network interface, as P279 designed), settings, updates and support report. A new PC first shows its own
+  first-start and approval pages on monitor 1, labelled "This PC", and the admin approves it once; then the desks
+  start, each with its own first-start page and approval. An already-installed PC keeps its enrolment, node and vault
+  as the host, with no new approval; desk 1 and desk 2 are new thin clients. Nothing of the PC's identity is moved into
+  a VM. Replaces the first draft of the same day, in which the PC had no identity of its own and desk 1 handed it its
+  settings and update address.
 - **Why:** owner, 16 December 2026: two people sharing one PC with two sets of monitor, keyboard and mouse; "can we run
   thinclient over kvm?"; "i suggest you get everything into one build one default image"; "we'll always have 8gb min.
   so give 2 desks and a builvm by default ... 1st priority to desk-1, 2nd to desk-2 and build.vm gets least priority on
   resources"; "yes, capped by graphic ports" (default 2, range 1-4). 17 December 2026: "i need next thinclient build..
   the one with multiple desks and build.vm". A single graphics chip cannot be split between seats on ordinary hardware
   (findings in P281); the VM per desk gives two PCs' separation on one.
-- **Screens (owner's table, 17 December 2026, "agreed, go"):** the first-start page on a stick that could host: "This
-  PC can run more desks. Ask your administrator to install the thin client on it."; every desk's screens as today plus
-  "Desk 1" (… "Desk 4") in the top corner; "Desk 2 is starting…"; "Desk 2 could not start. The other desks keep
-  working. Restart the PC, or tell IT."; a monitor plugged in later starts its desk, which shows its first-start page.
-  No other text.
+- **Screens (owner's table, 17 December 2026, "agreed, go"; "This PC" added with "The PC joins too"):** the first-start
+  page on a stick that could host: "This PC can run more desks. Ask your administrator to install the thin client on
+  it."; a host's own first-start and approval pages labelled "This PC"; every desk's screens as today plus "Desk 1"
+  (… "Desk 4") in the top corner; "Desk 2 is starting…"; "Desk 2 could not start. The other desks keep working.
+  Restart the PC, or tell IT."; a monitor plugged in later starts its desk, which shows its first-start page. No other
+  text.
 - **How:** the host screen is sway as an unprivileged user showing each desk's QEMU window (GTK display) full screen on
   its monitor and taking no input; each keyboard and mouse is passed whole to one desk (QEMU input-linux, added over
   QMP as devices come and go), USB Bluetooth and sound by `usb-host`; seats by hub or receiver, then first come, with
-  `host.seats` pins. Desk 1 hands the host its host settings and update address over virtio-serial (the host is not
-  enrolled and has no network identity; only desk 1's values are taken and checked again); the host updates its slot
-  itself and marks a new version good only once desk 1 shows its first page.
+  `host.seats` pins. A desk tells the host only its version and that its first page is up (virtio-serial). The host
+  updates its slot itself and marks a new version good only once desk 1 shows its first page.
 - **Defaults chosen by the agent (operational, settings):** desk memory = PC memory less 1 GB shared out, 1.5-4 GB each
   (owner's sizing: about 3-4 GB a desk); processor and disk weights 1000/400/200/100/idle; MemoryLow desk 1 whole,
   desk 2 half; desks' disks 192 MB each in a 1 GiB TC_DESKS; a desk not up after 10 minutes "could not start"; every
@@ -10943,7 +10951,9 @@ check themselves in keep their existing workflows.
   desks; no vTPM (a desk's vault is bound to its IDs, as on a PC without a TPM).
 - **Alternatives set aside:** two seats in one screen manager (lighter, weaker separation, no per-desk identity);
   splitting the graphics chip (GVT-g, SR-IOV, vGPU: unmaintained, out-of-tree or paid); a bridged network for desks
-  (needs the host's network rebuilt, does not work over Wi-Fi); SPICE or VNC viewers on the host (another layer to run).
+  (needs the host's network rebuilt, does not work over Wi-Fi); SPICE or VNC viewers on the host (another layer to
+  run); desk 1 taking over an installed PC's identity (moving a TPM-sealed vault and a node key into a VM; not needed
+  once the PC joins as itself).
 - **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`, `rootfs/usr/local/sbin/thinclient-host`,
   `thinclient-desk`, the units listed in the guide, `tcsettings.py` (`host`), `thinclient.py`, `customize.sh`,
   `thinclient-enrol`, `thinclient-support-report`, `sway/config`; tests `tests/test_thinclient_host.py`; guide

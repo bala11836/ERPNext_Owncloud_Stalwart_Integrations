@@ -6,10 +6,14 @@
                                  screen's configuration is written; started from a stick on a PC that could host,
                                  the first-start page's agreed line is switched on
   thinclient-host is-host        exit 0 when this start is a host (the host screen's and the host service's condition)
-  thinclient-host is-native      exit 0 when it is not (the kiosk's condition; also when the mode is not known)
-  thinclient-host run            the host service: starts and stops desks, passes keyboards, mice, Bluetooth and sound
-                                 to them, shows the agreed texts, keeps desk 1's settings, sends desk 1 the host's
-                                 report, powers the PC off when every desk has gone to sleep
+  thinclient-host is-native      exit 0 when it is not (thinclient-power's condition; also when the mode is not known)
+  thinclient-host kiosk-allowed  the kiosk's condition: not a host, or a host whose own enrolment or approval is not
+                                 done yet (monitor 1 then shows the PC's own page, labelled "This PC")
+  thinclient-host screen-allowed the host screen's condition: a host that has joined its private network
+  thinclient-host run            the host service: hands monitor 1 from the PC's own page to the host screen once the
+                                 PC has joined, starts and stops desks, passes keyboards, mice, Bluetooth and sound to
+                                 them, shows the agreed texts, keeps the PC's own host settings for the next start,
+                                 powers the PC off when every desk has gone to sleep
   thinclient-host desk N         thinclient-desk@N.service: desk N's own disk (made once), then QEMU
   thinclient-host desk-stop N    desk N shuts down cleanly (ACPI power button), at most 60 seconds
   thinclient-host desk-ended N   after desk N ended: a desk that failed at once with 3D graphics starts without next time
@@ -39,13 +43,11 @@ import tcown  # noqa: E402
 import tcpower  # noqa: E402
 
 RUN = tchost.RUN
-SETTINGS_KEPT = 'host-settings.json'   # on TC_DESKS: desk 1's host settings, as last handed over
-UPDATE_KEPT = 'update.json'            # on TC_DESKS: where this PC's updates come from (desk 1's enrolment)
+SETTINGS_KEPT = 'host-settings.json'   # on TC_DESKS: this PC's own host settings as last applied (for the next start)
 SECRET = 'secret'                      # on TC_DESKS, root only: the desks' IDs are derived from it
-UPDATE_CONF = '/etc/thinclient/update.json'
+HOST_FILE = '/etc/thinclient/host.json'   # this PC's own host settings (thinclient-settings, tcsettings.files)
 REPORT_FILE = os.path.join(RUN, 'report.txt')
-UPDATE_OWN = os.path.join(RUN, 'update-own')   # this image carries its own update address
-REPORT_SECONDS = 240                   # how often desk 1 gets the host's report (its support report carries it)
+REPORT_SECONDS = 240                   # how often the host's report file is written (the support report reads it)
 TICK = 2.0
 GL_FAILED = os.path.join(RUN, 'desk{}.gl-failed')
 GL_QUICK_SECONDS = 45                  # a desk that ends within this with 3D graphics: they are left out next time
@@ -171,17 +173,6 @@ def host_secret():
     return value
 
 
-def restore_update_conf():
-    """Where this PC's updates come from: the image's own address when it has one, else the one desk 1 handed over."""
-    if os.path.exists(UPDATE_CONF):
-        open(UPDATE_OWN, 'w').close()     # the image's own address: desk 1's is never put in its place
-        return
-    got = tchost.checked_update(tchost.read_json(os.path.join(tchost.DESKS_MOUNT, UPDATE_KEPT)))
-    if got:
-        tchost.write_json(UPDATE_CONF, got)
-        log('the update address desk 1 handed over is in place')
-
-
 def cmd_mode():
     os.makedirs(RUN, mode=0o755, exist_ok=True)
     for stale in (tchost.SUGGEST_FILE,):
@@ -205,7 +196,6 @@ def cmd_mode():
             part = f['desks_part'] or make_desks_partition(f)
             mount_desks(part)
             host_secret()
-            restore_update_conf()
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             mode, reason = tchost.NATIVE, f'the desks\' disks could not be prepared: {exc}'
             info.update(mode=mode, reason=reason)
@@ -214,7 +204,10 @@ def cmd_mode():
         by_desk = tchost.desk_outputs(f['outputs'], desks, cfg['seats'])
         modes = {o['name']: o['mode'] for o in f['outputs'] if o['mode']}
         info.update(desks=desks, outputs={str(k): v for k, v in by_desk.items()},
-                    desk_memory_mb=tchost.desk_memory(cfg, f['mem_mb'], desks), threads=tchost.threads())
+                    desk_memory_mb=tchost.desk_memory(cfg, f['mem_mb'], desks), threads=tchost.threads(),
+                    # the PC's own approval was done at an earlier start (its node joined): the host screen starts at
+                    # once; otherwise monitor 1 shows the PC's own page first ("This PC")
+                    joined_before=os.path.exists(os.path.join(tchost.DESKS_MOUNT, tchost.JOINED_MARK)))
         with open(tchost.SWAY_CONFIG, 'w', encoding='utf-8') as handle:
             handle.write(tchost.sway_config(by_desk, modes, test_image()))
         for desk in range(1, desks + 1):
@@ -231,6 +224,25 @@ def cmd_is(want):
     if want == tchost.NATIVE:
         return 0 if mode != tchost.HOST else 1
     return 0 if mode == want else 1
+
+
+def host_ready(info=None):
+    info = info if info is not None else mode_info()
+    return tchost.host_ready(bool(info.get('joined_before')))
+
+
+def cmd_kiosk_allowed():
+    """The kiosk runs on a PC that is not a host, and on a host until the PC itself has its enrolment and approval
+    (owner, 17 December 2026: "The PC joins too"; its page then carries the label "This PC")."""
+    info = mode_info()
+    if info.get('mode') != tchost.HOST:
+        return 0
+    return 1 if host_ready(info) else 0
+
+
+def cmd_screen_allowed():
+    info = mode_info()
+    return 0 if info.get('mode') == tchost.HOST and host_ready(info) else 1
 
 
 # ---------- one desk ----------
@@ -345,8 +357,10 @@ class Host:
         self.wake = {}            # fd -> desk
         self.all_asleep_since = None
         self.last_report = 0.0
+        self.ready_host = False
         self.screen_mark = None
         self.pids = {}            # desk -> QEMU's process id as systemd last said
+        self.hello = set()
         self.uids = {}
         for desk in range(1, tchost.DESKS_LIMIT + 1):
             try:
@@ -410,8 +424,47 @@ class Host:
                 state = read_state(desk)
                 swaymsg('bar', f'desk{desk}', 'mode', 'overlay' if tchost.bar_shown(state) else 'invisible')
 
+    # -- the PC's own enrolment and approval --
+    def host_round(self):
+        """Until the PC itself has joined its private network, monitor 1 is the kiosk's (the PC's own first-start or
+        approval page, "This PC") and no desk starts. Once it has, the host screen takes monitor 1 (it stops the kiosk:
+        Conflicts=) and the desks start. If the PC needs its own page again (its approval ran out), the host screen
+        gives way to the kiosk; the desks keep running behind it. Returns whether the desks may run."""
+        ready = host_ready(self.info)
+        if ready and os.path.exists(tchost.JOINED_FILE):
+            mark = os.path.join(tchost.DESKS_MOUNT, tchost.JOINED_MARK)
+            if not os.path.exists(mark):
+                open(mark, 'w').close()
+                log('this PC has joined its private network: the desks start from now on at once')
+        if ready != self.ready_host:
+            self.ready_host = ready
+            if ready:
+                log('this PC is set up: the host screen takes monitor 1')
+                run(['systemctl', '--no-block', 'start', 'thinclient-host-screen.service'])
+            else:
+                log("this PC needs its own page (enrolment or approval): monitor 1 shows it (\"This PC\")")
+                run(['systemctl', '--no-block', 'stop', 'thinclient-host-screen.service'])
+                run(['systemctl', '--no-block', 'start', 'thinclient-kiosk.service'])
+        self.keep_settings()
+        return ready
+
+    def keep_settings(self):
+        """This PC's own host settings, as its settings service last applied them: kept on TC_DESKS for the next start's
+        decision; pins apply at once."""
+        got = tchost.checked_settings(tchost.read_json(HOST_FILE))
+        if not got:
+            return
+        path = os.path.join(tchost.DESKS_MOUNT, SETTINGS_KEPT)
+        if tchost.read_json(path) != got:
+            tchost.write_json(path, got, 0o600)
+            log('new host settings kept (the number of desks and their memory apply at the next start)')
+        self.cfg = got
+
     # -- one round --
     def round(self):
+        if not self.host_round():
+            self.report_text_maybe()
+            return
         self.screen_restarted()
         connected = self.connected()
         for desk in range(1, self.desks + 1):
@@ -555,27 +608,17 @@ class Host:
                     sock.close()
                     continue
                 self.agents[desk] = [sock, b'']
-        if 1 in self.agents and time.monotonic() - self.last_report > REPORT_SECONDS:
+        self.report_text_maybe()
+
+    def report_text_maybe(self):
+        if time.monotonic() - self.last_report > REPORT_SECONDS:
             self.last_report = time.monotonic()
-            text = self.report_text()[:tchost.REPORT_MAX]
-            self.send(1, 'report', text)
+            self.report_text()
 
     def close_agent(self, desk):
         entry = self.agents.pop(desk, None)
         if entry:
             entry[0].close()
-
-    def send(self, desk, kind, value):
-        entry = self.agents.get(desk)
-        if not entry:
-            return
-        try:
-            entry[0].setblocking(True)
-            entry[0].settimeout(2)
-            entry[0].sendall(tchost.agent_message(kind, value))
-            entry[0].setblocking(False)
-        except OSError:
-            self.close_agent(desk)
 
     def agent_readable(self, desk):
         entry = self.agents.get(desk)
@@ -607,21 +650,9 @@ class Host:
             self.failed.discard(desk)
             self.set_state(desk, 'running')
             log(f'desk {desk}: its first page is up')
-        elif kind == 'hello':
+        elif kind == 'hello' and desk not in self.hello:
+            self.hello.add(desk)
             log(f'desk {desk}: its channel is up (version {value or "?"})')
-        elif kind == 'host':
-            path = os.path.join(tchost.DESKS_MOUNT, SETTINGS_KEPT)
-            if tchost.read_json(path) != value:
-                tchost.write_json(path, value, 0o600)
-                log('desk 1 handed over new host settings (number of desks and memory apply at the next start)')
-            self.cfg = value
-        elif kind == 'update':
-            path = os.path.join(tchost.DESKS_MOUNT, UPDATE_KEPT)
-            if tchost.read_json(path) != value:
-                tchost.write_json(path, value, 0o600)
-                log('desk 1 handed over its update address')
-            if tchost.read_json(UPDATE_CONF) != value and not os.path.exists(UPDATE_OWN):
-                tchost.write_json(UPDATE_CONF, value)
 
     # -- asleep desks: a key wakes them --
     def wake_fds(self):
@@ -680,12 +711,16 @@ class Host:
         self.all_asleep_since = None
 
     def report_text(self):
+        """The host's section of this PC's own support report (thinclient-host report reads the file)."""
         f = {'kvm': os.path.exists(tchost.KVM), 'mem_mb': self.info.get('mem_mb', 0),
              'floor_mb': self.info.get('floor_mb', 0), 'monitors': self.info.get('monitors', 0),
              'own_disk': self.info.get('own_disk', ''), 'internal': self.info.get('internal')}
         states = {d: read_state(d) for d in range(1, self.desks + 1)}
         text = tchost.report(self.info.get('mode', ''), self.info.get('reason', ''), f, self.cfg, self.desks, states,
                              self.seats, self.outputs, self.info.get('desk_memory_mb', 0))
+        text += '\nthis PC set up (own enrolment and approval): ' + ('yes' if self.ready_host else
+                                                                     'no: monitor 1 shows its own page ("This PC")')
+        text += '\n' + tchost.slices_text()
         with open(REPORT_FILE, 'w', encoding='utf-8') as handle:
             handle.write(text + '\n')
         return text
@@ -720,10 +755,6 @@ def cmd_run():
     if info.get('mode') != tchost.HOST:
         log('not a host this start')
         return 0
-    for _ in range(60):
-        if os.path.exists(os.path.join(tchost.WAYLAND_DIR, 'ready.json')):
-            break
-        time.sleep(1)
     Host().loop()
     return 0
 
@@ -750,8 +781,9 @@ def wayland():
 def cmd_wait_ready():
     """Before thinclient-stick marks a new version good on a host: desk 1 must have shown its first page (so a version
     that breaks the desks goes back to the one before after its tries). At most 10 minutes; 1 when it did not."""
-    if mode_info().get('mode') != tchost.HOST:
-        return 0
+    info = mode_info()
+    if info.get('mode') != tchost.HOST or not host_ready(info):
+        return 0       # one desk, or the PC's own page is shown: the usual good mark applies
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
         if read_state(1) == 'running':
@@ -781,6 +813,10 @@ def main(argv):
         return cmd_is(tchost.HOST)
     if cmd == 'is-native':
         return cmd_is(tchost.NATIVE)
+    if cmd == 'kiosk-allowed':
+        return cmd_kiosk_allowed()
+    if cmd == 'screen-allowed':
+        return cmd_screen_allowed()
     if cmd == 'run':
         return cmd_run()
     if cmd in ('desk', 'desk-stop', 'desk-ended') and rest and rest[0].isdigit():

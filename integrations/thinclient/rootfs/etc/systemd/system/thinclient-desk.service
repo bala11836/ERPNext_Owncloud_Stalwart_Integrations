@@ -1,6 +1,5 @@
-# Inside a desk VM only (P281): the desk's side of its channel to the host (virtio-serial). Says when the desk's first
-# page is up; desk 1 also hands the host its host settings and its update address; keeps the host's report for this
-# desk's support report.
+# Inside a desk VM only (P281): the desk's side of its channel to the host (virtio-serial). Tells the host its version and
+# when the desk's first page is up (the host then hides "Desk N is starting…"). Nothing else crosses it.
 [Unit]
 Description=Thin client desk VM: channel to the host (P281)
 ConditionKernelCommandLine=tc_desk

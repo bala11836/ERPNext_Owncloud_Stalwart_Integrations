@@ -4,9 +4,10 @@ install suggestion, the office desktop, no virtualization, too little memory, on
 disks), the desks' count, memory and processors, the monitors in port order and their capacity, the seats (hubs,
 receivers, loose devices first come, pins, devices keeping their desk, the PC's own Bluetooth on desk 1), QEMU's line
 for a desk (its system read-only, its own disk, virtio devices, its own user, no sound without sound drivers), the
-desks' identities, the host screen (no input, each desk on its monitor, the agreed texts only), the channel between a
-desk and the host (desk 1's settings only), the firewall, the priorities in the slices, the units' conditions, the
-first-start page's agreed line and the desk label. The image's own files are imported for real; the PC's sysfs,
+desks' identities, the PC's own enrolment and approval first ("The PC joins too": the kiosk with "This PC" until the
+PC has joined, then the host screen), the host screen (no input, each desk on its monitor, the agreed texts only), the
+channel between a desk and the host (its version and "ready" only), the firewall, the priorities in the slices, the
+units' conditions, the first-start page's agreed line and the labels. The image's own files are imported for real; the PC's sysfs,
 systemctl and QEMU are faked. The virtual PC check is in docs/guides/thin-clients.md (P281). Written with AI assistance
 (Claude Code)."""
 import configparser
@@ -412,6 +413,7 @@ class Screen(unittest.TestCase):
         self.assertEqual(tchost.TEXT_LABEL.format(n=1), 'Desk 1')
         self.assertEqual(tchost.TEXT_SUGGEST,
                          'This PC can run more desks. Ask your administrator to install the thin client on it.')
+        self.assertEqual(tchost.TEXT_THIS_PC, 'This PC')
 
     def test_host_screen_takes_no_input_and_puts_each_desk_on_its_monitor(self):
         text = tchost.sway_config({1: 'DP-1', 2: 'HDMI-A-1'}, {'DP-1': (2560, 1440)})
@@ -437,17 +439,15 @@ class Screen(unittest.TestCase):
 
 
 class Channel(unittest.TestCase):
-    def test_only_desk_1_hands_over_settings_and_update_address(self):
-        host = json.dumps({'host': {'desks_max': 3}})
-        self.assertEqual(tchost.parse_agent_line(host, 1)[0], 'host')
-        self.assertEqual(tchost.parse_agent_line(host, 1)[1]['desks_max'], 3)
-        self.assertIsNone(tchost.parse_agent_line(host, 2))
-        update = json.dumps({'update': {'update_url': 'https://updates.example.com/tc/', 'update_max_kbps': 0}})
-        self.assertEqual(tchost.parse_agent_line(update, 1)[0], 'update')
-        self.assertIsNone(tchost.parse_agent_line(update, 2))
-        self.assertIsNone(tchost.parse_agent_line(json.dumps({'update': {'update_url': 'http://x/'}}), 1))
-        self.assertIsNone(tchost.parse_agent_line(json.dumps({'host': {'desks_max': 9}}), 1))
-        self.assertIsNone(tchost.parse_agent_line(json.dumps({'host': {'evil': 1}}), 1))
+    def test_a_desk_hands_the_host_nothing_but_its_version_and_ready(self):
+        # The PC joins too (owner, 17 December 2026): the host has its own settings and update address; a desk's
+        # settings, update address or anything else are never taken from it.
+        for kind, value in (('host', {'desks_max': 3}), ('update', {'update_url': 'https://u.example.com/'}),
+                            ('report', 'x'), ('evil', 1)):
+            for desk in (1, 2):
+                self.assertIsNone(tchost.parse_agent_line(json.dumps({kind: value}), desk))
+        self.assertEqual(tchost.parse_agent_line(json.dumps({'hello': {'version': '20261218-x'}}), 2),
+                         ('hello', '20261218-x'))
 
     def test_every_desk_says_ready(self):
         self.assertEqual(tchost.parse_agent_line('{"ready": true}', 3), ('ready', True))
@@ -460,11 +460,21 @@ class Channel(unittest.TestCase):
         self.assertEqual(desk_cli.env_text('tc_desk=2 tc_desk_gl=0'),
                          'WLR_NO_HARDWARE_CURSORS=1\nWLR_RENDERER=pixman\n')
         self.assertEqual(desk_cli.env_text('tc_desk=2 tc_desk_gl=1'), 'WLR_NO_HARDWARE_CURSORS=1\n')
+
+    def test_labels(self):
+        old_mode, old_line = tchost.MODE_FILE, tchost.CMDLINE
         with tempfile.TemporaryDirectory() as tmp:
-            desk_cli.REPORT_FILE = os.path.join(tmp, 'report.txt')
-            desk_cli.take_report(json.dumps({'report': 'mode: host'}))
-            self.assertEqual(Path(desk_cli.REPORT_FILE).read_text(encoding='utf-8'), 'mode: host\n')
-            desk_cli.take_report('{"report": 5}')
+            try:
+                tchost.MODE_FILE = os.path.join(tmp, 'mode.json')
+                tchost.CMDLINE = os.path.join(tmp, 'cmdline')
+                write(tchost.CMDLINE, 'boot=live tc_desk=3')
+                self.assertEqual(desk_cli.label_text(), 'Desk 3')
+                write(tchost.CMDLINE, 'boot=live tc_slot=A')
+                self.assertEqual(desk_cli.label_text(), '', 'one desk on the PC: no label')
+                write(tchost.MODE_FILE, json.dumps({'mode': 'host'}))
+                self.assertEqual(desk_cli.label_text(), 'This PC', "a host's own page")
+            finally:
+                tchost.MODE_FILE, tchost.CMDLINE = old_mode, old_line
 
 
 class Priorities(unittest.TestCase):
@@ -502,21 +512,82 @@ class Priorities(unittest.TestCase):
         self.assertLess(rules.index('127.0.0.53'), rules.index('fib daddr type local'))
 
 
+class HostJoinsToo(unittest.TestCase):
+    """Owner, 17 December 2026: "The PC joins too". Until the PC itself has its enrolment and approval, monitor 1 shows
+    its own page (the kiosk, "This PC") and no desk starts."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.paths = dict(enrol_flag=os.path.join(t, 'enrol-needed'), approval_flag=os.path.join(t, 'approval-needed'),
+                          joined_file=os.path.join(t, 'tailnet-ip'), tailnet_conf=os.path.join(t, 'tailnet.json'))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ready(self, joined_before=False):
+        return tchost.host_ready(joined_before, **self.paths)
+
+    def test_a_new_pc_waits_for_its_own_approval(self):
+        self.assertFalse(self.ready())
+        write(self.paths['enrol_flag'], '')
+        self.assertFalse(self.ready(joined_before=True), 'its enrolment is needed again')
+        os.unlink(self.paths['enrol_flag'])
+        write(self.paths['approval_flag'], '')
+        self.assertFalse(self.ready(joined_before=True), 'its approval ran out')
+        os.unlink(self.paths['approval_flag'])
+        write(self.paths['joined_file'], '100.64.0.5\n')
+        self.assertTrue(self.ready())
+
+    def test_an_installed_pc_that_joined_before_starts_its_desks_at_once(self):
+        self.assertTrue(self.ready(joined_before=True))
+
+    def test_settings_without_a_private_network(self):
+        write(self.paths['tailnet_conf'], json.dumps({'login_server': ''}))
+        self.assertTrue(self.ready())
+        write(self.paths['tailnet_conf'], json.dumps({'login_server': 'https://vpn.example.com'}))
+        self.assertFalse(self.ready())
+
+    def test_kiosk_and_screen_conditions(self):
+        old = (tchost.MODE_FILE, tchost.ENROL_FLAG, tchost.APPROVAL_FLAG, tchost.JOINED_FILE, tchost.TAILNET_CONF)
+        try:
+            tchost.MODE_FILE = os.path.join(self.tmp.name, 'mode.json')
+            tchost.ENROL_FLAG, tchost.APPROVAL_FLAG = self.paths['enrol_flag'], self.paths['approval_flag']
+            tchost.JOINED_FILE, tchost.TAILNET_CONF = self.paths['joined_file'], self.paths['tailnet_conf']
+            # host_ready's defaults were bound at import: the module's own functions read the patched names
+            self.assertEqual(host_cli.cmd_kiosk_allowed(), 0, 'no mode: the kiosk runs')
+            write(tchost.MODE_FILE, json.dumps({'mode': 'native'}))
+            self.assertEqual(host_cli.cmd_kiosk_allowed(), 0)
+            self.assertEqual(host_cli.cmd_screen_allowed(), 1)
+            write(tchost.MODE_FILE, json.dumps({'mode': 'host', 'joined_before': True}))
+            self.assertEqual(host_cli.cmd_kiosk_allowed(), 1, 'a host that joined before: the host screen')
+            self.assertEqual(host_cli.cmd_screen_allowed(), 0)
+            write(tchost.MODE_FILE, json.dumps({'mode': 'host', 'joined_before': False}))
+            self.assertEqual(host_cli.cmd_kiosk_allowed(), 0, 'a new host: its own page first ("This PC")')
+            self.assertEqual(host_cli.cmd_screen_allowed(), 1)
+        finally:
+            (tchost.MODE_FILE, tchost.ENROL_FLAG, tchost.APPROVAL_FLAG, tchost.JOINED_FILE, tchost.TAILNET_CONF) = old
+
+
 class Units(unittest.TestCase):
-    def test_kiosk_and_power_only_when_not_a_host(self):
-        for name in ('thinclient-kiosk.service', 'thinclient-power.service'):
-            text = (UNITS / name).read_text(encoding='utf-8')
-            self.assertIn('ExecCondition=/usr/local/sbin/thinclient-host is-native', text, name)
-        self.assertIn('EnvironmentFile=-/run/thinclient/desk.env',
-                      (UNITS / 'thinclient-kiosk.service').read_text(encoding='utf-8'))
+    def test_kiosk_and_power_conditions(self):
+        kiosk = (UNITS / 'thinclient-kiosk.service').read_text(encoding='utf-8')
+        self.assertIn('ExecCondition=/usr/local/sbin/thinclient-host kiosk-allowed', kiosk)
+        self.assertIn('EnvironmentFile=-/run/thinclient/desk.env', kiosk)
+        self.assertIn('ExecCondition=/usr/local/sbin/thinclient-host is-native',
+                      (UNITS / 'thinclient-power.service').read_text(encoding='utf-8'))
 
     def test_mode_first_then_screen_and_host(self):
         mode = unit('thinclient-host-mode.service')
         for after in ('thinclient-kiosk.service', 'thinclient-host-screen.service', 'thinclient-host.service'):
             self.assertIn(after, mode['Unit']['Before'])
-        for name in ('thinclient-host-screen.service', 'thinclient-host.service'):
-            self.assertEqual(unit(name)['Service']['ExecCondition'], '/usr/local/sbin/thinclient-host is-host')
-        self.assertEqual(unit('thinclient-host-screen.service')['Service']['User'], 'tchost')
+        self.assertEqual(unit('thinclient-host.service')['Service']['ExecCondition'],
+                         '/usr/local/sbin/thinclient-host is-host')
+        screen = unit('thinclient-host-screen.service')
+        self.assertEqual(screen['Service']['ExecCondition'], '/usr/local/sbin/thinclient-host screen-allowed')
+        self.assertEqual(screen['Service']['User'], 'tchost')
+        self.assertIn('thinclient-kiosk.service', screen['Unit']['Conflicts'])
+        self.assertNotIn('Install', screen, 'never pulled in beside the kiosk at start: the host service starts it')
         for name in ('thinclient-desk.service', 'thinclient-desk-env.service'):
             self.assertEqual(unit(name)['Unit']['ConditionKernelCommandLine'], 'tc_desk')
 
@@ -534,10 +605,11 @@ class Units(unittest.TestCase):
 
     def test_customize_enables_and_creates_users(self):
         text = (MODULE / 'customize.sh').read_text(encoding='utf-8')
-        for needed in ('thinclient-host-mode.service', 'thinclient-host-screen.service', 'thinclient-host.service',
+        for needed in ('thinclient-host-mode.service', 'thinclient-host.service',
                        'thinclient-desk-env.service', 'thinclient-desk.service', 'tcdesk$n', ' tchost',
                        'qemu-system-x86_64'):
             self.assertIn(needed, text)
+        self.assertNotIn('enable thinclient-host-screen', text)
         self.assertIn('qemu-system-gui', tc.CORE_PACKAGES)
         self.assertIn('qemu-system-x86', tc.CORE_PACKAGES)
 
@@ -557,7 +629,7 @@ class Units(unittest.TestCase):
     def test_support_report_has_the_desks_section(self):
         text = (RFS / 'usr/local/sbin/thinclient-support-report').read_text(encoding='utf-8')
         self.assertIn("'/usr/local/sbin/thinclient-host', 'report'", text)
-        self.assertIn('HOST_REPORT', text)
+        self.assertIn("'thinclient-desk@*'", text)
 
 
 class Cli(unittest.TestCase):

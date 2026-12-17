@@ -104,9 +104,9 @@ for n in 1 2 3 4; do
   in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
     --groups "$extra" "tcdesk$n"
 done
-# The mode at every start; the host screen and the host service run only on a host, the two desk-side units only in a
-# desk VM (their conditions). The desks themselves (thinclient-desk@N) are started by the host service only.
-in_root systemctl enable thinclient-host-mode.service thinclient-host-screen.service thinclient-host.service \
+# The mode at every start; the host service runs only on a host, the two desk-side units only in a desk VM (their
+# conditions). The host screen and the desks (thinclient-desk@N) are started by the host service only.
+in_root systemctl enable thinclient-host-mode.service thinclient-host.service \
   thinclient-desk-env.service thinclient-desk.service
 
 echo "== time zone"

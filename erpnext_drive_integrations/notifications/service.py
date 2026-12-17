@@ -101,6 +101,8 @@ def deliver(records, text=None):
         if not record or record.channel or (rules.waits(record.kind) and not record.open_key):
             continue  # gone, sent already, or dealt with before it went out
         channel = _send(record)
+        if not channel and rules.waits(record.kind):
+            channel = rules.NO_MAIL  # P292: written down, so `sweep` does not queue it again every minute
         if channel:
             frappe.db.set_value(RECORD, name, {'channel': channel, 'sent_at': frappe.utils.now_datetime()},
                                 update_modified=False)

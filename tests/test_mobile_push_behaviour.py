@@ -377,18 +377,20 @@ class Retrying(unittest.TestCase):
         fake.conf['workers'] = {'push': {'timeout': 120}}
         self.assertEqual(sender.queue(), 'push', 'its own queue once the site has a worker for it')
 
-    def test_the_event_id_is_the_same_in_every_try(self):
+    def test_the_alert_id_is_the_same_in_every_try(self):
         with mock.patch.object(sender, '_service', return_value=mock.Mock(still_waits=lambda name: True)):
             self.deliver(Answer(503), kind='approval', record='REC-1')
             later(minutes=1)
             self.run_due(Answer(200, {}))
-        ids = [m['message']['data']['event_id'] for m in self.posts]
+        ids = [m['message']['data']['alert_id'] for m in self.posts]
         self.assertEqual(len(ids), 2)
         self.assertEqual(ids[0], ids[1])
-        self.assertEqual(ids[0], rules.event_id('REC-1'), 'fixed by the record: a second job for it gives the same id')
+        self.assertEqual(ids[0], rules.alert_id('REC-1'), 'fixed by the record: a second job for it gives the same id')
+        self.assertFalse(any('event_id' in m['message']['data'] for m in self.posts),
+                         'never `event_id`: the app reads a push carrying it as a chat message')
         self.assertNotIn('REC-1', json.dumps(self.posts))
         self.deliver(Answer(200, {}))
-        self.assertNotEqual(self.posts[-1]['message']['data']['event_id'], ids[0], 'another alert, another id')
+        self.assertNotEqual(self.posts[-1]['message']['data']['alert_id'], ids[0], 'another alert, another id')
 
     def test_approval_and_returned_alerts_live_a_day_others_an_hour(self):
         for kind, ttl in (('approval', '86400s'), ('returned', '86400s'), ('verify', '86400s'),

@@ -4,7 +4,7 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an event id (P292, 17 December 2026)
+### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an alert id (P292, 17 December 2026)
 
 - **Status: decided (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR").**
   S5 (proxy and worker settings) was the owner's own check on the test server: two web workers of four threads with
@@ -33,11 +33,13 @@ discussion that led to a decision is not repeated here.
      worker for it); until then `short`, because Frappe refuses an unknown queue and every save that alerts would
      fail. That is not silent: an `info` admin alert stays open until the queue is set up. A minute sweep queues each
      due try once (job id per send, `deduplicate`), and a second one queues again a decision or work whose first
-     send job was lost (2 to 60 minutes old, job id per record).
+     send job was lost (2 to 60 minutes old, job id per record); a record nothing could be sent for (no phone took it,
+     no mail address) is marked `not sent, no mail address`, so the sweep does not queue it again.
   5. **S6, a watchdog** every 5 minutes: one admin alert (critical when sends are more than 10 minutes past their
      next try, a warning when the waiting count grew over three runs or a send was given up in the last hour),
      resolved when none holds; one Error Log entry per problem without the admin inbox. Counts only.
-  6. **The event id:** every message carries `event_id` in `data`, the same in every try of one alert (a hash of the
+  6. **The alert id:** every message carries `alert_id` in `data` (the owner said "event id"; named `alert_id`
+     because the app already reads a push with `event_id` as a chat message), the same in every try of one alert (a hash of the
      waiting record's name, else random per alert), so the app shows a repeat once. The messages stay data only, so
      there is no `android.notification.tag`. The app's part (drop repeats) is described in custom_hr API.md; until
      the app reads it, a repeat may ring twice.
@@ -45,16 +47,16 @@ discussion that led to a decision is not repeated here.
   back to `short` silently, or using `push` without a worker check (every alert would wait, or every save would fail);
   retrying inside the first job with sleeps (holds the worker); mailing at the first failure (the 17 December fault).
 - **Contract:** `rules.message` is part of the app contract; the fingerprint is renewed (additive: older apps ignore
-  `event_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3`.
+  `alert_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3`.
 - **Where:** `erpnext_drive_integrations/mobile_push/sender.py` (`queue`, `deliver`, `resend`, `sweep`, `watchdog`,
   `pending`), `mobile_push/rules.py` (`TTL`, `message`'s `event`, `outcome`, `retry_after`, `next_try`,
-  `event_id`), DocType `Mobile Push Send`, `mobile_push/events.py` (a week's keep for sends given up),
+  `alert_id`), DocType `Mobile Push Send`, `mobile_push/events.py` (a week's keep for sends given up),
   `mobile_push/hooks.py` (the two cron entries); `notifications/service.py` (`_send`, `_fallback`, `reached`,
   `not_reached`, `still_waits`, `sweep`, `remind`, `_close`), `notifications/rules.py` (`NOT_REACHED`,
   `MAILED_INSTEAD`, `ON_PHONE`, `TRYING_MINUTES`), `notifications/hooks.py`; tests
   `tests/test_mobile_push_behaviour.py` (`Retrying`), `tests/test_notification_service.py` (`NotReachedYet`); guide
   `docs/guides/notifications-and-phone-alerts.md` (setup step 3a with the worker line, exceptions, rules); API.md
-  "`event_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
+  "`alert_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
   Code.
 
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)

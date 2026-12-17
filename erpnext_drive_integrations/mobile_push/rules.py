@@ -44,7 +44,7 @@ def priority(kind):
     return 'NORMAL' if kind in QUIET_KINDS else 'HIGH'
 
 
-def message(token, kind, about=None, mark=None, extra=None, seq=None, event=None):
+def message(token, kind, about=None, mark=None, extra=None, seq=None, alert=None):
     """One FCM v1 data message, high priority so a sleeping phone wakes (normal for one that shows nothing,
     `priority`). Data only: the phone writes the visible
     text from the kind and from `about` (a short code for the sort of thing: `payment`, `leave`), so no person's
@@ -54,11 +54,11 @@ def message(token, kind, about=None, mark=None, extra=None, seq=None, event=None
     notification service's own short fields (what the message needs, a count); it can never replace the fields
     above or bring in a document or a site. `seq` (S5 on #225), sent only beside a mark, is the order of this
     message among the messages for that mark, as digits: the phone ignores a `remove` whose `seq` is lower than the
-    alert it shows for the mark (a late removal of an earlier alert). `event_id` (P292) names this one alert, the
+    alert it shows for the mark (a late removal of an earlier alert). `alert_id` (P292) names this one alert, the
     same in every retry of it, so the phone shows a repeat only once."""
     data = {'v': '2', 'kind': kind}
-    if event:
-        data['event_id'] = str(event)[:EXTRA_LENGTH]
+    if alert:
+        data['alert_id'] = str(alert)[:EXTRA_LENGTH]
     for field, value in (('about', about), ('mark', mark)):
         if value:
             data[field] = str(value)
@@ -154,7 +154,7 @@ def next_try(attempt, status, after, first, now, spread):
     return deadline if now + datetime.timedelta(seconds=floor) <= deadline else None
 
 
-def event_id(*parts):
-    """A fixed event id from what names the alert (a waiting record's name), so the same alert always gets the same id;
+def alert_id(*parts):
+    """A fixed alert id (`alert_id`) from what names the alert (a waiting record's name), so the same alert always gets the same id;
     a hash, so nothing of the record leaves the server."""
     return hashlib.sha256('|'.join(str(p) for p in parts).encode()).hexdigest()[:24]

@@ -83,7 +83,7 @@ class Site:
         self.roles, self.readable = roles or {}, set(readable)
         self.records, self.jobs, self.pushes, self.signals, self.mails, self.notices, self.queries = {}, [], [], [], [], [], 0
         self.sequences = []  # S5: the seqs each push and removal was given, beside the tuples above
-        self.trying, self.pending, self.events = set(), set(), []  # P292: phones Google does not take now; their records
+        self.trying, self.pending, self.events, self.no_mail = set(), set(), [], set()  # P292: phones Google does not take now; their records
         self.locked_reads, self.during_push = 0, None  # N28: what happens while an alert is on its way
         fake.conf, fake.session.user = {}, 'actor@x'
         fake.utils = types.SimpleNamespace(now_datetime=lambda: self.now, escape_html=lambda s: s.replace('<', '&lt;'),
@@ -144,7 +144,9 @@ class Site:
             row = self.records.get(name)
             return row.get(fields) if row and isinstance(fields, str) else row
         if doctype == 'User':
-            return name['name'] if isinstance(name, dict) else 1
+            if isinstance(name, dict):
+                return None if name['name'] in self.no_mail else name['name']
+            return 1
         if doctype == 'Field Site':
             return 'Site A'
         if doctype == 'Workflow':
@@ -693,6 +695,16 @@ class NotReachedYet(unittest.TestCase):
         site.commit()
         self.assertEqual((site.record('pm@x')[0].channel, len(site.pushes)), (rules.PHONE, 1))
         self.assertEqual(service.sweep(), 0, 'sent: not queued again')
+
+    def test_a_person_without_a_phone_or_a_mail_address_is_not_queued_again_and_again(self):
+        site = Site(now=at(27, 9))
+        site.no_mail.add('pm@x')
+        decide(site, ['pm@x'])
+        record = site.record('pm@x')[0]
+        self.assertEqual((record.channel, site.mails, site.pushes), (rules.NO_MAIL, [], []))
+        site.now = at(27, 9, 3)
+        self.assertEqual(service.sweep(), 0, 'nothing could be sent: written down, so no wasted runs')
+        self.assertTrue(service.still_waits(record.name), 'it still waits in the Inbox')
 
 
 class Keeping(unittest.TestCase):

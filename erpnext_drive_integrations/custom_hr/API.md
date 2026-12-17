@@ -2646,19 +2646,22 @@ What the app does with it:
   the list.
 - `waiting` stays the list that sets the app right when a message is lost: a mark not in its `items` no longer waits.
 
-### `event_id`: one alert, shown once (P292, 17 December 2026)
+### `alert_id`: one alert, shown once (P292, 17 December 2026)
+
+The name is `alert_id`, not `event_id`: chat pushes carry `event_id`, and the app reads a push with `event_id` as a
+chat message.
 
 Since P292 the server tries a message again when Google did not take it (no network, Google busy) for up to an
 hour. If Google took a try but its answer was lost, the phone can get the same message twice. So **every message**
-(every kind, a `remove` included) carries `event_id` in `data`: up to 32 characters of hex text, the same in every
+(every kind, a `remove` included) carries `alert_id` in `data`: up to 32 characters of hex text, the same in every
 try of one alert and different for each new alert (for a waiting record it is fixed by the record, so even a second
 send job for it carries the same id). It says nothing about the thing.
 
 What the app does with it:
-- Keep the `event_id`s it has handled in the last two days (a short list is enough).
-- A message whose `event_id` is in that list is a repeat: drop it, show and ring nothing. A message without
-  `event_id` (queued before this release) is handled as before.
-- `event_id` does not replace `mark` and `seq`: a repeat is dropped first, then the rules above apply.
+- Keep the `alert_id`s it has handled in the last two days (a short list is enough).
+- A message whose `alert_id` is in that list is a repeat: drop it, show and ring nothing. A message without
+  `alert_id` (queued before this release) is handled as before.
+- `alert_id` does not replace `mark` and `seq`: a repeat is dropped first, then the rules above apply.
 
 The messages are data only (no notification block), so there is no `android.notification.tag`; the app's own
 notification id per mark keeps one banner per thing. An alert that asks for a decision (`approval`, `verify`,

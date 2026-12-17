@@ -191,6 +191,9 @@ NOT_REACHED = 'phone not reached yet'
 # mailed after one failed send was never reminded).
 MAILED_INSTEAD = {MAIL: 'mail, phone not reached', OWN_MAIL: 'workflow mail, phone not reached'}
 ON_PHONE = (PHONE, NOT_REACHED, *MAILED_INSTEAD.values())   # records reminded, and whose alert is removed at the end
+# Nothing could be sent: no phone took it and the person has no mail address. Marked, so the minute sweep does not
+# queue it again and again (it still waits in the Inbox).
+NO_MAIL = 'not sent, no mail address'
 TRYING_MINUTES = 70   # a record still not reached after this long is mailed by the hourly job, tries or not
 REMOVE, REMINDER = 'remove', 'reminder'
 ATTENDANCE = 'Field Attendance Entry'

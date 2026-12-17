@@ -19,7 +19,7 @@
     "last_answer",
     "device",
     "record",
-    "event_id",
+    "alert_id",
     "message"
   ],
   "fields": [
@@ -92,8 +92,8 @@
       "search_index": 1
     },
     {
-      "fieldname": "event_id",
-      "label": "Event ID",
+      "fieldname": "alert_id",
+      "label": "Alert ID",
       "fieldtype": "Data",
       "read_only": 1
     },

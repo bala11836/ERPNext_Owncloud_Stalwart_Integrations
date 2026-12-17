@@ -19,7 +19,7 @@ SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 TOKEN_URL = 'https://oauth2.googleapis.com/token'
 CACHE_KEY = 'mobile_push_fcm_access'
 SEND = 'Mobile Push Send'
-SEND_FIELDS = ['name', 'state', 'user', 'kind', 'attempts', 'first_try', 'next_try', 'device', 'record', 'event_id',
+SEND_FIELDS = ['name', 'state', 'user', 'kind', 'attempts', 'first_try', 'next_try', 'device', 'record', 'alert_id',
                'message']
 QUEUE = 'push'
 JOB = 'erpnext_drive_integrations.mobile_push.sender.'
@@ -121,7 +121,7 @@ def deliver(users, kind, about=None, marks=None, extra=None, seqs=None, record=N
     500, 503) gets a `Mobile Push Send` row and is tried again by `sweep` with growing waits for up to 60 minutes
     (`rules.next_try`); `pending(record)` then says so, and the caller can wait before mailing. `record` (a
     Notification Record's name) ties the tries to it: the record is marked reached when a later try is taken, and
-    the service is told when the tries end without it. Every message carries an `event_id`, the same in every try."""
+    the service is told when the tries end without it. Every message carries an `alert_id`, the same in every try."""
     devices = frappe.get_all('Mobile Device', filters={'user': ['in', users], 'enabled': 1}, fields=['name', 'user', 'token'])
     if not devices or not configured():
         return 0
@@ -133,14 +133,14 @@ def deliver(users, kind, about=None, marks=None, extra=None, seqs=None, record=N
             frappe.log_error('Mobile push not sent', f'No Google access ({type(error).__name__}, {kind}).')
             return 0
         trouble = type(error).__name__
-    event, now, accepted = rules.event_id(record) if record else uuid.uuid4().hex[:24], frappe.utils.now_datetime(), 0
+    alert, now, accepted = rules.alert_id(record) if record else uuid.uuid4().hex[:24], frappe.utils.now_datetime(), 0
     for device in devices:
         mark, seq = (marks or {}).get(device.user), (seqs or {}).get(device.user)
-        message = rules.message(device.token, kind, about, mark, extra, seq, event)['message']
+        message = rules.message(device.token, kind, about, mark, extra, seq, alert)['message']
         del message['token']  # the address is read from the phone's record at each try, never kept with the send
         answer = _try(google, device.token, message) if google else (rules.RETRY, trouble, None)
         row = dict(user=device.user, kind=kind, attempts=0, first_try=now, device=device.name, record=record,
-                   event_id=event, message=message)
+                   alert_id=alert, message=message)
         accepted += _settle(row, *answer, now=now) == rules.SENT
     return accepted
 

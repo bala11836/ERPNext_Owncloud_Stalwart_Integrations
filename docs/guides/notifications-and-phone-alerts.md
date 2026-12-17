@@ -80,7 +80,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **Alerts stuck or given up:** the 5-minute watchdog raises an admin alert ("Phone alerts are not going out"):
   check that the `push` worker and the scheduler run (`bench doctor`), then the server's outbound network to Google.
 - **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed
-  `event_id`, so the app shows it once.
+  `alert_id`, so the app shows it once.
 - **A removal is lost:** the phone corrects its own list from `items` in "what waits for me".
 
 ## 4. The rules
@@ -106,7 +106,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   feature switch also closes the calls.
 - **Failed sends are tried again for an hour, by Firebase's rules; mail only after that; alerts that ask for a
   decision live a day; pushes have their own queue, a minute sweep and a 5-minute watchdog; every alert has a fixed
-  event id** (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR"; decision
+  alert id** (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR"; decision
   P292). ~~No retry; the first failure mails at once; every alert an hour; the `short` queue~~ (P123, 29 November
   2026).
 - **Every word an alert shows is written by the app;** a signal carrying ready-made text is never sent (decision
@@ -123,7 +123,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 | Rules and settings | `notifications/rules.py` (`Timing`, `LIMITS`, `about`, `mark`) |
 | "What waits for me" | `notifications/api.py` → `waiting` (GET) |
 | Phone channel | `erpnext_drive_integrations/mobile_push/` (`api.register_device`, `api.unregister_device`, `sender.py`, `rules.message`, daily `events.clean_up`) |
-| Retries, sweep, watchdog (P292) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `event_id`, `TTL`), DocType `Mobile Push Send`; `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
+| Retries, sweep, watchdog (P292) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send`; `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
 | App side | `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
 | Tests | `tests/test_notifications.py`, `test_notification_service.py`, `test_mobile_push.py`, `test_mobile_push_behaviour.py` |
 | Upstream register | FRAPPE-29 |
@@ -132,7 +132,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 `returned`, `reminder`, `remove`), `needs` (`decide`, `work`, `inform`), `sound` (`ring`, `normal`, `silent`),
 `about` (`attendance`, `payment`, `purchase`, `leave`, `petty_cash`, `store`, `task`), the mark, and for a reminder
 `count` and `oldest_hours`; on a mail `read`, `what` (`mail`; ML-A1, 10 December 2026); and in every message
-`event_id` (P292), the same in every try of one alert. **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
+`alert_id` (P292), the same in every try of one alert. **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
 document type and the ID, keyed with the site's own encryption key.
 
 **Settings** (Notification Service Settings; checked on save):

@@ -35,7 +35,7 @@ details only after the app lock, from ERPNext, as the signed-in person.
 - `events.py`: a disabled person's phones are removed. **What sends an alert, and to whom, is decided by the
   notification service** (`../notifications/`): it uses this module to reach phones, so an event has one trigger.
 - `Mobile Push Send` (DocType, System Manager read only; P292): an alert Google has not taken yet, per phone: kind,
-  tries, first and next try, Google's last answer (a status code or the kind of network trouble), the event id and
+  tries, first and next try, Google's last answer (a status code or the kind of network trouble), the alert id and
   the data message **without the push address** (read from `Mobile Device` at each try). Deleted once Google takes
   the alert; a send given up stays a week (`events.clean_up`).
 - `sender.py`: queued after commit on the `push` queue once the site has a worker for it, `short` until then
@@ -55,8 +55,8 @@ details only after the app lock, from ERPNext, as the signed-in person.
   `pending(record)` tells the notification service a try is still running, so it waits before mailing (its
   `reached` / `not_reached` are called when the tries end). One worker-log line per try: `push <kind>
   sent|retry|failed attempt <n>`, never an address, a person or a message.
-- **`event_id` (P292):** every message carries a fixed id in `data`, the same in every try of one alert (for a
-  waiting record a hash of the record's name, `rules.event_id`; otherwise a random one per alert), so the phone
+- **`alert_id` (P292):** every message carries a fixed id in `data`, the same in every try of one alert (for a
+  waiting record a hash of the record's name, `rules.alert_id`; otherwise a random one per alert), so the phone
   shows a repeat only once (custom_hr API.md, "Phone alerts"). Data only: there is no notification block, so no
   `android.notification.tag`.
 - **`watchdog` (every 5 minutes, P292, S6):** one admin alert (or one Error Log entry without the admin inbox) while
@@ -127,7 +127,7 @@ records only, sending after commit, nothing secret in logs, the device list for 
 faked (my phone replaced, deleted for good, another person cannot remove it; Google's trouble returns 0; an
 `UNREGISTERED` answer deletes the phone's record; a bare 404 or a `NOT_FOUND` without that code
 keeps the phone; P292: what is tried again and what is not, the waits, `Retry-After`, the 60-minute cut-off, the
-next try kept in the database, the sweep's job id, the event id in every try, the alert life, the watchdog). Who is
+next try kept in the database, the sweep's job id, the alert id in every try, the alert life, the watchdog). Who is
 alerted and when: `python tests/test_notification_service.py`.
 
 ## Licenses

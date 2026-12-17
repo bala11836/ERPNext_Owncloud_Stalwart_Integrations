@@ -114,7 +114,8 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   Workflow. See `docs/sop/workflow-approvals.md`.
 - `Notification Record` (DocType, System Manager, read only): who, kind, why, about what, the state it was in,
   since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice; P292: `phone not reached yet`,
-  `mail, phone not reached`, `workflow mail, phone not reached`), reminders, when it was
+  `mail, phone not reached`, `workflow mail, phone not reached`, and `not sent, no mail address` when nothing could
+  be sent, so the minute sweep leaves it), reminders, when it was
   closed; for a notice only, its sentence (`subject`), when it was read (`read_at`) and when it was mailed
   (`mailed_at`). A decision or work holds no text.
 - `rules.py`: the decisions without Frappe (channels, one record per person and thing, reminder hours, 90 days,

@@ -194,6 +194,10 @@ ON_PHONE = (PHONE, NOT_REACHED, *MAILED_INSTEAD.values())   # records reminded, 
 # Nothing could be sent: no phone took it and the person has no mail address. Marked, so the minute sweep does not
 # queue it again and again (it still waits in the Inbox).
 NO_MAIL = 'not sent, no mail address'
+# A send job claims its record before it calls Google and writes the outcome after, so no lock is held across the
+# network. A claim older than this is a job that died midway: the record counts as unsent again.
+SENDING = 'sending'
+SENDING_STALE_MINUTES = 10
 TRYING_MINUTES = 70   # a record still not reached after this long is mailed by the hourly job, tries or not
 REMOVE, REMINDER = 'remove', 'reminder'
 ATTENDANCE = 'Field Attendance Entry'

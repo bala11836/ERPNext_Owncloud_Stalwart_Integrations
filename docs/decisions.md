@@ -35,8 +35,12 @@ discussion that led to a decision is not repeated here.
      silent: an `info` admin alert stays open until the queue is named and has a worker. A minute sweep queues each
      due try once (job id per send, `deduplicate`). Each decision or work is sent by its own job, whose job id the
      second minute sweep uses too, so a lost first job is queued again (2 to 60 minutes old) and the two never both
-     send it (the send job also locks its record); a job still waiting on a queue that is no longer the current one
-     (the push worker died) is deleted and queued again on the current queue, so it costs a minute or two. One still
+     send it. The send job claims its record (`sending`, committed) under a short lock and holds no lock while Google
+     or the mail answers, so a decision never waits on them; it writes the outcome after, and removes the alert if
+     the record was closed meanwhile (the closing reads the channel with a locking read). A claim older than 10
+     minutes (a job that died midway) counts as unsent. A job still waiting on a queue that is no longer the current
+     one (the push worker died) is deleted and queued again on the current queue, so it costs a minute or two; the
+     queue changes only after two readings of RQ's workers in a row disagree with the current choice. One still
      not sent after 60 minutes (no worker, or the job keeps failing) gets the mail and is reminded from then on, so
      nothing waits unseen; without a mail address a person with a phone stays `phone not reached yet` and is still
      reminded. A record nothing could be sent for (no phone took it, no mail address) is

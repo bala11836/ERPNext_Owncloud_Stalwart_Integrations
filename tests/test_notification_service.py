@@ -83,13 +83,15 @@ class Site:
         self.roles, self.readable = roles or {}, set(readable)
         self.records, self.jobs, self.pushes, self.signals, self.mails, self.notices, self.queries = {}, [], [], [], [], [], 0
         self.sequences = []  # S5: the seqs each push and removal was given, beside the tuples above
-        self.trying, self.pending, self.events, self.no_mail = set(), set(), [], set()  # P292: phones Google does not take now; their records
+        self.trying, self.pending, self.events, self.no_mail = set(), set(), [], set()
+        self.commits = []   # P292: how many pushes had gone out at each commit (the claim commits before sending)  # P292: phones Google does not take now; their records
         self.locked_reads, self.during_push = 0, None  # N28: what happens while an alert is on its way
         fake.conf, fake.session.user = {}, 'actor@x'
         fake.utils = types.SimpleNamespace(now_datetime=lambda: self.now, escape_html=lambda s: s.replace('<', '&lt;'),
                                            get_url_to_form=lambda d, n: f'https://erp.example/desk/{d}/{n}')
         fake.db = types.SimpleNamespace(exists=self.exists, get_value=self.get_value, set_value=self.set_value,
-                                        delete=self.delete, count=lambda doctype, filters: len(self.rows(doctype, filters)))
+                                        delete=self.delete, count=lambda doctype, filters: len(self.rows(doctype, filters)),
+                                        commit=lambda: self.commits.append(len(self.pushes)))
         fake.get_all, fake.get_doc, fake.enqueue = self.get_all, self.get_doc, self.enqueue
         fake.sendmail = lambda **mail: self.mails.append(mail)
         fake.log_error = lambda *a: None
@@ -466,7 +468,7 @@ class Decided(unittest.TestCase):
         self.assertEqual(site.signals, [(['pm@x'], 'remove', own, True)],
                          'the closing saw no channel yet and sent nothing; the sending job removes it')
         self.assertEqual(site.sequences[-1][2], site.sequences[0][2], 'with the alert\'s own sequence')
-        self.assertEqual(site.locked_reads, 2, 'locked when the job starts (P292) and read again as it is now')
+        self.assertEqual(site.locked_reads, 3, 'the claim, the close\'s read of the channel, and the job\'s re-read')
 
     def test_an_alert_whose_thing_still_waits_is_not_removed(self):
         site = Site(phones={'pm@x'})
@@ -730,14 +732,38 @@ class NotReachedYet(unittest.TestCase):
         site.now = at(27, 13, 5)
         self.assertEqual(service.remind(), 1, 'the phone is reminded from then on')
 
-    def test_the_send_job_locks_its_record_before_sending(self):
+    def test_the_send_job_claims_its_record_and_holds_no_lock_while_google_answers(self):
         site = Site(phones={'pm@x'})
-        made = service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
-        locked_before_push = []
-        site.during_push = lambda: locked_before_push.append(site.locked_reads)
+        service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        during = []
+        site.during_push = lambda: during.append((site.record('pm@x')[0].channel, list(site.commits)))
         site.commit()
-        self.assertEqual(locked_before_push, [1], 'the record was read for update before it went to the phone')
-        self.assertEqual(site.record('pm@x')[0].name, made[0])
+        self.assertEqual(during, [(rules.SENDING, [0])],
+                         'claimed and committed before the call: a decision made now does not wait on Google')
+        self.assertEqual(site.record('pm@x')[0].channel, rules.PHONE)
+
+    def test_a_close_during_the_send_still_removes_the_alert(self):
+        site = Site(phones={'pm@x'})
+        service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.during_push = lambda: service.resolve('Purchase Order', 'PO-1', 'Approved')
+        site.commit()
+        self.assertEqual([s[1] for s in site.signals], [rules.REMOVE], 'the close saw "sending"; the job removes it')
+
+    def test_a_claim_left_by_a_dead_job_counts_as_unsent(self):
+        site = Site(now=at(27, 9), phones={'pm@x'})
+        made = service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.jobs.clear()
+        site.records[made[0]].update(channel=rules.SENDING, sent_at=at(27, 9))   # the job died after claiming
+        site.now = at(27, 9, 5)
+        self.assertEqual((service.sweep(), service.unsent(1)), (0, 0), 'a fresh claim: its job may still be sending')
+        site.now = at(27, 9, 11)
+        self.assertEqual((service.sweep(), service.unsent(10)), (1, 1), 'stale: queued again and counted')
+        site.commit()
+        self.assertEqual((site.record('pm@x')[0].channel, len(site.pushes)), (rules.PHONE, 1))
+        site.records[made[0]].update(channel=rules.SENDING, sent_at=at(27, 9, 12))
+        site.now = at(27, 10, 30)
+        service.sweep()
+        self.assertEqual(site.record('pm@x')[0].channel, rules.MAILED_INSTEAD[rules.MAIL], 'past the hour: mailed')
 
     def test_unsent_without_a_mail_address_but_with_a_phone_is_still_reminded(self):
         site = Site(now=at(27, 9), phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},

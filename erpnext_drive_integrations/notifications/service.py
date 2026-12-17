@@ -104,18 +104,39 @@ def deliver(records, text=None):
     """Background job: send each new decision or work by the channel the rules give, and write on the record how it
     went. `text` is no longer used; it stays so that jobs queued before information moved to the Inbox still run."""
     for name in records:
-        # locked (P292 review): the minute sweep's job for the same record waits here and then finds it sent
-        record = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True, for_update=True)
-        if not record or record.channel or (rules.waits(record.kind) and not record.open_key):
-            continue  # gone, sent already, or dealt with before it went out
-        channel = _send(record)
+        record = _claim(name)
+        if not record:
+            continue  # gone, sent already, claimed by another job, or dealt with before it went out
+        channel = _send(record)   # Google and mail, with no lock held: a decision never waits on them
         if not channel and rules.waits(record.kind):
             channel = rules.NO_MAIL  # P292: written down, so `sweep` does not queue it again every minute
         if channel:
             frappe.db.set_value(RECORD, name, {'channel': channel, 'sent_at': frappe.utils.now_datetime()},
                                 update_modified=False)
-            if channel == rules.PHONE and rules.waits(record.kind):
+            if channel in rules.ON_PHONE and rules.waits(record.kind):
                 _remove_if_closed_meanwhile(name, record)
+
+
+def _claim(name):
+    """P292 review: take the record for this job under a short lock and commit, so the minute sweep's job for it
+    stops here and the send itself holds no lock (`resolve` would otherwise wait for Google, and could close the
+    record without seeing the alert go out). A claim older than SENDING_STALE_MINUTES is a job that died: taken
+    over. Answers the record as it was, or None."""
+    record = frappe.db.get_value(RECORD, name, FIELDS + ['sent_at'], as_dict=True, for_update=True)
+    if not record or (rules.waits(record.kind) and not record.open_key) or not _claimable(record):
+        return None
+    if rules.waits(record.kind):
+        frappe.db.set_value(RECORD, name, {'channel': rules.SENDING, 'sent_at': frappe.utils.now_datetime()},
+                            update_modified=False)
+        frappe.db.commit()   # noqa: the claim must be seen by the other job and by `resolve` before the send
+    return record
+
+
+def _claimable(record):
+    if not record.channel:
+        return True
+    stale = frappe.utils.now_datetime() - datetime.timedelta(minutes=rules.SENDING_STALE_MINUTES)
+    return record.channel == rules.SENDING and record.sent_at is not None and record.sent_at < stale
 
 
 def _remove_if_closed_meanwhile(name, record):
@@ -200,21 +221,28 @@ def sweep():
     worker takes the jobs, or the job keeps failing) gets the mail now, as for a phone not reached, and is
     reminded from then on."""
     now = frappe.utils.now_datetime()
-    names = frappe.get_all(RECORD, filters=_open(channel=['is', 'not set'], waiting_since=[
-        'between', [now - datetime.timedelta(minutes=60), now - datetime.timedelta(minutes=2)]]), pluck='name',
-        limit=200)
+    names = _unsent(['between', [now - datetime.timedelta(minutes=60), now - datetime.timedelta(minutes=2)]])
     from erpnext_drive_integrations.mobile_push import sender
     for name in names:  # a first job stranded on a queue nobody serves is moved to the current one
         sender.enqueue_once(JOB + 'deliver', _job_id(name), records=[name])
-    for name in frappe.get_all(RECORD, filters=_open(channel=['is', 'not set'], waiting_since=[
-            '<', now - datetime.timedelta(minutes=60)]), pluck='name', limit=200):
+    for name in _unsent(['<', now - datetime.timedelta(minutes=60)]):
         _mail_unsent(name)
     return len(names)
 
 
+def _unsent(waited, limit=200):
+    """Waiting decisions and works not sent yet, by `waiting_since`: no channel, or a send job's claim gone stale
+    (the job died midway)."""
+    stale = frappe.utils.now_datetime() - datetime.timedelta(minutes=rules.SENDING_STALE_MINUTES)
+    return (frappe.get_all(RECORD, filters=_open(channel=['is', 'not set'], waiting_since=waited), pluck='name',
+                           limit=limit) +
+            frappe.get_all(RECORD, filters=_open(channel=rules.SENDING, sent_at=['<', stale], waiting_since=waited),
+                           pluck='name', limit=limit))
+
+
 def _mail_unsent(name):
-    record = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True, for_update=True)
-    if not record or record.channel or not record.open_key or not rules.waits(record.kind):
+    record = frappe.db.get_value(RECORD, name, FIELDS + ['sent_at'], as_dict=True, for_update=True)
+    if not record or not _claimable(record) or not record.open_key or not rules.waits(record.kind):
         return
     channel = _fallback(record)
     if channel:
@@ -229,8 +257,7 @@ def _mail_unsent(name):
 def unsent(minutes):
     """How many decisions and works still wait without having been sent, made more than `minutes` ago (the
     watchdog's count, P292)."""
-    return frappe.db.count(RECORD, _open(channel=['is', 'not set'], waiting_since=[
-        '<', frappe.utils.now_datetime() - datetime.timedelta(minutes=minutes)]))
+    return len(_unsent(['<', frappe.utils.now_datetime() - datetime.timedelta(minutes=minutes)], limit=None))
 
 
 def _mail(record):
@@ -265,6 +292,9 @@ def _close(rows, doctype, name):
     now = frappe.utils.now_datetime()
     for row in rows:
         frappe.db.set_value(RECORD, row.name, {'resolved_at': now, 'open_key': None}, update_modified=False)
+        # P292 review: the channel as it is now (a locking read), not this request's earlier picture of it: a send
+        # job that finished meanwhile wrote it, and one still sending finds the record closed and removes the alert
+        row.channel = frappe.db.get_value(RECORD, row.name, 'channel', for_update=True)
     # P292: also a record still being tried: its first try may have reached Google with the answer lost
     phones = [row.user for row in rows if row.channel in rules.ON_PHONE]
     sender = phones and _sender()

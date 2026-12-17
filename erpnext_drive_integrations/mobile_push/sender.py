@@ -62,19 +62,37 @@ def queue():
 WORKER_KEY = 'mobile_push_queue_worker'
 
 
+def _qname(queue_type):
+    """RQ's full name of one of this bench's queues, as Frappe makes it (`generate_qname`; the bench id and the type
+    before that function existed)."""
+    from frappe.utils import background_jobs
+    make = getattr(background_jobs, 'generate_qname', None)
+    return make(queue_type) if make else f'{background_jobs.get_bench_id()}:{queue_type}'
+
+
 def _push_worker():
-    """Whether a live worker listens on the push queue (asked of RQ at most once a minute): a queue named in the
-    configuration but without a worker would hold every alert, so `short` is used then (P292 review)."""
-    seen = frappe.cache.get_value(WORKER_KEY)
-    if seen is None:
-        try:
-            from frappe.utils.background_jobs import get_bench_id, get_workers
-            mine = f'{get_bench_id()}:{QUEUE}'   # this bench's push queue, never another bench's on the same Redis
-            seen = int(any(name == mine for worker in get_workers() for name in worker.queue_names()))
-        except Exception:  # noqa: BLE001 - RQ cannot be asked: `short`, which every site has a worker for
-            seen = 0
-        frappe.cache.set_value(WORKER_KEY, seen, expires_in_sec=60)
-    return bool(seen)
+    """Whether a live worker listens on this bench's push queue: a queue named in the configuration but without a
+    worker would hold every alert, so `short` is used then (P292 review). RQ is asked at most once a minute, and the
+    choice changes only after two readings in a row disagree with it, so a worker list that flickers does not move
+    jobs back and forth."""
+    state = frappe.cache.get_value(WORKER_KEY)   # [choice, readings against it, when RQ was last asked]
+    now = time.time()
+    if state and now - state[2] < 60:
+        return bool(state[0])
+    try:
+        from frappe.utils.background_jobs import get_workers
+        mine = _qname(QUEUE)   # this bench's push queue, never another bench's on the same Redis
+        reading = int(any(name == mine for worker in get_workers() for name in worker.queue_names()))
+    except Exception:  # noqa: BLE001 - RQ cannot be asked: `short`, which every site has a worker for
+        reading = 0
+    if not state or reading == state[0]:
+        choice, against = reading, 0
+    elif state[1] + 1 >= 2:
+        choice, against = reading, 0
+    else:
+        choice, against = state[0], state[1] + 1
+    frappe.cache.set_value(WORKER_KEY, [choice, against, now], expires_in_sec=24 * 3600)
+    return bool(choice)
 
 
 def enqueue_once(method, job_id, **kwargs):
@@ -83,9 +101,9 @@ def enqueue_once(method, job_id, **kwargs):
     not until a worker for the old queue comes back. One queued or running on the current queue is left alone."""
     target = queue()
     try:
-        from frappe.utils.background_jobs import get_bench_id, get_job
+        from frappe.utils.background_jobs import get_job
         job = get_job(job_id)
-        if job and job.get_status() == 'queued' and job.origin != f'{get_bench_id()}:{target}':
+        if job and job.get_status() == 'queued' and job.origin != _qname(target):
             job.delete()
     except Exception:  # noqa: BLE001 - RQ cannot be asked: `deduplicate` below still keeps it to one job
         pass

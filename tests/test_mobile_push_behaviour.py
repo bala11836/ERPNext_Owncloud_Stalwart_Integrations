@@ -454,28 +454,47 @@ class Retrying(unittest.TestCase):
         self.assertEqual(sender.watchdog(), [])
         site.sends['PS-9']['record'] = 'REC-9'
         self.assertIn('for a decision or work', sender.watchdog()[0])
-        site.cache[sender.WORKER_KEY] = 0
+        site.cache[sender.WORKER_KEY] = [0, 0, sender.time.time()]
         fake.conf['workers'] = {'push': {}}
         sender.watchdog()
         self.assertIn('no worker listens', site.logged[-1][1])
-        site.cache[sender.WORKER_KEY] = 1
+        site.cache[sender.WORKER_KEY] = [1, 0, sender.time.time()]
         sender.watchdog()
         self.assertIsNone(site.cache.get(sender.WATCH_KEY + ':push-queue'), 'set up: resolved')
 
+    def rq(self, prefix='b7f2c9'):
+        """A fake `frappe.utils.background_jobs`: queue names made by its own `generate_qname`, never assumed."""
+        jobs = types.ModuleType('frappe.utils.background_jobs')
+        jobs.generate_qname = lambda queue_type: f'{prefix}:{queue_type}'
+        return jobs
+
     def test_a_named_push_queue_is_used_only_while_a_worker_listens_on_it(self):
         fake.conf['workers'] = {'push': {'timeout': 120}}
-        jobs = types.ModuleType('frappe.utils.background_jobs')
-        jobs.get_bench_id = lambda: 'bench'
-        listening = [['bench:short', 'bench:default', 'other-bench:push']]   # another bench's push worker
+        jobs, clock = self.rq(), [1000.0]
+        listening = [[jobs.generate_qname('short'), 'other-bench:push']]   # another bench's push worker
         asked = []
         jobs.get_workers = lambda: asked.append(1) or [mock.Mock(queue_names=lambda: listening[0])]
-        with mock.patch.dict(sys.modules, {'frappe.utils.background_jobs': jobs}):
+        with mock.patch.dict(sys.modules, {'frappe.utils.background_jobs': jobs}), \
+                mock.patch.object(sender.time, 'time', lambda: clock[0]):
             self.assertEqual(sender.queue(), 'short', 'named, but no worker: alerts would wait forever')
-            listening[0] = ['bench:push']
+            listening[0] = [jobs.generate_qname('push')]
             self.assertEqual(sender.queue(), 'short', 'RQ is asked at most once a minute')
-            site.cache.pop(sender.WORKER_KEY)
-            self.assertEqual(sender.queue(), 'push')
-        self.assertEqual(len(asked), 2)
+            clock[0] += 61
+            self.assertEqual(sender.queue(), 'short', 'one reading against the choice does not switch yet')
+            listening[0] = []
+            clock[0] += 61
+            self.assertEqual(sender.queue(), 'short', 'the worker list flickered: still short, the count starts over')
+            listening[0] = [jobs.generate_qname('push')]
+            for _ in range(2):
+                clock[0] += 61
+                sender.queue()
+            self.assertEqual(sender.queue(), 'push', 'two readings in a row: switched')
+            listening[0] = []
+            clock[0] += 61
+            self.assertEqual(sender.queue(), 'push', 'and back only after two readings in a row as well')
+            clock[0] += 61
+            self.assertEqual(sender.queue(), 'short')
+        self.assertEqual(len(asked), 7)
         site.cache.pop(sender.WORKER_KEY)
         self.assertEqual(sender.queue(), 'short', 'RQ cannot be asked: short')
 
@@ -483,27 +502,26 @@ class Retrying(unittest.TestCase):
         self.deliver(Answer(503))
         later(minutes=1)
         name = next(iter(site.sends))
-        jobs = types.ModuleType('frappe.utils.background_jobs')
-        jobs.get_bench_id = lambda: 'bench'
-        waiting = mock.Mock(origin='bench:push', get_status=lambda: 'queued')
+        jobs = self.rq()
+        waiting = mock.Mock(origin=jobs.generate_qname('push'), get_status=lambda: 'queued')
         jobs.get_job = lambda job_id: waiting if job_id == f'mobile_push_send:{name}' else None
         with mock.patch.dict(sys.modules, {'frappe.utils.background_jobs': jobs}):
             sender.sweep()                       # the push worker died: queue() is short now
             waiting.delete.assert_called_once_with()
             self.assertEqual(site.jobs[-1][1]['queue'], 'short')
             waiting.reset_mock()
-            waiting.origin = 'bench:short'       # already on the current queue: left alone
+            waiting.origin = jobs.generate_qname('short')   # already on the current queue: left alone
             sender.sweep()
             waiting.delete.assert_not_called()
             waiting.get_status = lambda: 'started'
-            waiting.origin = 'bench:push'        # running: never taken away
+            waiting.origin = jobs.generate_qname('push')    # running: never taken away
             sender.sweep()
             waiting.delete.assert_not_called()
 
     def test_the_watchdog_names_the_push_queue_whenever_it_is_listed(self):
         fake.conf['cloud_features'] = {'admin_alerts': False}
         fake.conf['workers'] = {'push': {}}
-        site.cache[sender.WORKER_KEY] = 0        # listed, but its worker is dead
+        site.cache[sender.WORKER_KEY] = [0, 0, sender.time.time()]        # listed, but its worker is dead
         with mock.patch.object(sender, '_service', return_value=mock.Mock(unsent=lambda minutes: 1)):
             self.assertIn('a worker runs for the "push" queue', sender.watchdog()[0])
 

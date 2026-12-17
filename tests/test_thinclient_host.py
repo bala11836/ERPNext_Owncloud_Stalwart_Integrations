@@ -274,10 +274,18 @@ class Seats(unittest.TestCase):
     def test_extra_devices_go_to_desk_1_and_builtin_ones_too(self):
         devs = [dev('keyboard', ''), dev('mouse', '1-1'), dev('keyboard', '1-2'), dev('keyboard', '1-3'),
                 dev('mouse', '1-4'), dev('mouse', '1-5')]
-        seats = tchost.assign_seats(devs, 2)
+        seats = tchost.assign_seats(devs, 2, builtin_seat=True)    # a laptop: its own keyboard is desk 1's
         self.assertEqual(seats[tchost.device_key(devs[0])], 1)
         self.assertEqual(seats[tchost.device_key(devs[2])], 2)
         self.assertEqual(seats[tchost.device_key(devs[3])], 1, 'every desk has a keyboard: desk 1')
+        seats = tchost.assign_seats(devs, 2)                        # a desktop: the PS/2 one does not count
+        self.assertEqual([seats[tchost.device_key(d)] for d in devs[:4]], [1, 1, 1, 2])
+
+    def test_a_pcs_own_ps2_devices_do_not_push_the_first_hub_to_desk_2(self):
+        devs = [dev('keyboard', '', 'AT Translated Set 2 keyboard'), dev('mouse', '', 'PS/2 mouse'),
+                dev('keyboard', '1-2.1'), dev('mouse', '1-2.2'), dev('keyboard', '1-3.1'), dev('mouse', '1-3.2')]
+        seats = tchost.assign_seats(devs, 2)
+        self.assertEqual([seats[tchost.device_key(d)] for d in devs], [1, 1, 1, 1, 2, 2])
 
     def test_pins_and_kept_desks_win(self):
         devs = [dev('keyboard', '1-2.1'), dev('mouse', '1-2.2'), dev('keyboard', '1-3.1'), dev('mouse', '1-3.2')]

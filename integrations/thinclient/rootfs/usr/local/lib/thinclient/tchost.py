@@ -712,14 +712,15 @@ def pinned_desk(port, pins, desks):
     return best
 
 
-def assign_seats(devices, desks, pins=(), previous=None):
+def assign_seats(devices, desks, pins=(), previous=None, builtin_seat=False):
     """{device_key: desk} for keyboards, mice, Bluetooth adapters and USB sound. In order: a pin (host.seats); the
     desk a device had (it keeps it while it stays plugged in); devices not on USB and the PC's own Bluetooth go to
     desk 1; a group (one hub, or one receiver) that already has a desk brings its other devices there; then the complete
     groups (a keyboard and a mouse on one hub or receiver), in port order, each take the first desk that has neither;
     then a loose keyboard, mouse, Bluetooth adapter or sound
     device takes the first desk without one of its kind (desk 1 counts as having the PC's own sound); anything left
-    goes to desk 1."""
+    goes to desk 1. builtin_seat: the PC has a built-in panel (a laptop), so its own keyboard and touchpad are desk 1's
+    seat; on a desktop they are not counted (many show a PS/2 keyboard that is not there)."""
     previous = previous or {}
     out = {}
     order = sorted(devices, key=lambda d: (_natural(d['usb']), d['kind'], d.get('name', '')))
@@ -734,7 +735,9 @@ def assign_seats(devices, desks, pins=(), previous=None):
             out[key] = 1
 
     def kinds_of(desk):
-        have = {d['kind'] for d in devices if out.get(device_key(d)) == desk}
+        # A desktop's own (not USB) keyboard and mouse do not count: many show a PS/2 keyboard that is not there
+        # (virtual PC, 18 December 2026: the first USB hub went to desk 2 because desk 1 seemed to have a seat).
+        have = {d['kind'] for d in devices if out.get(device_key(d)) == desk and (d['usb'] or builtin_seat)}
         if desk == 1:
             have.add('sound')
         return have
@@ -876,13 +879,15 @@ def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, output
 def slices_text(cgroup='/sys/fs/cgroup'):
     """The priorities as the kernel holds them (cgroup v2): each VM slice's cpu.weight, io.weight and memory.low."""
     out = []
-    names = [SLICE + '/' + DESK_SLICE.format(n) for n in range(1, DESKS_LIMIT + 1)] + [SLICE + '/' + BUILD_SLICE]
+    # systemd nests slices by the dashes in their names: thinclient.slice/thinclient-host.slice/thinclient-host-desk1.slice
+    parent = 'thinclient.slice/' + SLICE
+    names = [parent + '/' + DESK_SLICE.format(n) for n in range(1, DESKS_LIMIT + 1)] + [parent + '/' + BUILD_SLICE]
     for name in names:
         base = os.path.join(cgroup, name)
         if not os.path.isdir(base):
             continue
-        values = {k: _read(os.path.join(base, k), '?').split('\n')[0] for k in ('cpu.weight', 'io.weight',
-                                                                                  'memory.low')}
+        values = {k: _read(os.path.join(base, k), '?').split('\n')[0].replace('default ', '')
+                  for k in ('cpu.weight', 'io.weight', 'memory.low')}
         out.append(f"slice {name.split('/')[-1]}: cpu.weight {values['cpu.weight']}, io.weight "
                    f"{values['io.weight']}, memory.low {values['memory.low']}")
     return '\n'.join(out) or 'slices: none active'

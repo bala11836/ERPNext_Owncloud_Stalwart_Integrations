@@ -386,6 +386,7 @@ class Host:
         self.pids = {}            # desk -> QEMU's process id as systemd last said
         self.hello = set()
         self.stopping = {}        # desk -> when it said it was shutting down by itself
+        self.laptop = any(o['internal'] for o in tchost.outputs())   # a built-in panel: its own keyboard is desk 1's
         self.uids = {}
         for desk in range(1, tchost.DESKS_LIMIT + 1):
             try:
@@ -605,7 +606,7 @@ class Host:
     # -- seats --
     def pass_devices(self):
         devices = tchost.input_devices() + tchost.usb_devices()
-        seats = tchost.assign_seats(devices, self.desks, self.cfg['seats'], self.seats)
+        seats = tchost.assign_seats(devices, self.desks, self.cfg['seats'], self.seats, self.laptop)
         if seats != self.seats:
             self.seats = seats
             tchost.write_json(os.path.join(RUN, 'seats.json'), seats)

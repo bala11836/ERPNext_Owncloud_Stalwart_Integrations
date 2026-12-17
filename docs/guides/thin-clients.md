@@ -1984,7 +1984,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 - **Input:** each keyboard and mouse is passed whole to one desk's VM (QEMU input-linux: the VM grabs the device; the
   host screen ignores all input). Default seats: a hub or receiver with a keyboard and a mouse is one seat and takes a
   desk first, in port order; loose keyboards and mice then fill the desks in port order, one of each per desk; a laptop's
-  own keyboard (not USB) and anything left go to desk 1. A device keeps its desk while it stays plugged in. Touchpads
+  own keyboard (not USB) and anything left go to desk 1. A desktop's own PS/2 keyboard and mouse (often shown though
+  nothing is plugged in) go to desk 1 but do not count as its seat, so the first USB hub still goes to desk 1. A device keeps its desk while it stays plugged in. Touchpads
   and touch screens are not passed in this version.
 - **Bluetooth and sound** (phone sign-in): the PC's own Bluetooth (a fixed USB port) goes to desk 1; a USB Bluetooth
   adapter goes to the desk whose seat it is on (on its hub), else to the first desk without one. USB sound goes the

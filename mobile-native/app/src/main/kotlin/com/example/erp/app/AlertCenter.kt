@@ -303,20 +303,6 @@ object AlertCenter {
     }
 
     /**
-     * A4: true the first time this push arrives; false for a repeat of it (a server retry after a lost answer), which is
-     * then dropped. A push without a usable id ([Alerts.repeatKey]) always counts as new.
-     */
-    @Synchronized
-    fun firstArrival(context: Context, data: Map<String, String>): Boolean {
-        val key = Alerts.repeatKey(data) ?: return true
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val seen = prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
-        val after = Alerts.firstArrival(seen, key) ?: return false
-        prefs.edit(commit = true) { putString(ARRIVED, after.joinToString("\n")) }
-        return true
-    }
-
-    /**
      * A1: the background check read "what waits for me" ([listed], by mark). Something new that no shown alert stands
      * for gets one quiet entry with the count only ([Alerts.missed]); a tap opens Inbox. The list is kept for the next check.
      */
@@ -330,12 +316,21 @@ object AlertCenter {
         if (words != null && allowed(context)) NotificationManagerCompat.from(context).notify(MISSED_ID, entry(context, AlertAction.Show(Slot.DECIDE, words, Strength.QUIET)).build())
     }
 
-    /** One signal: from Google while the app is closed, or a test made on the phone. */
+    /**
+     * One signal: from Google while the app is closed, or a test made on the phone.
+     *
+     * @param once A4, a push from Google: a repeat of one already handled (a server retry after a lost answer) is
+     *   dropped ([Alerts.repeatKey]); a push is remembered only once it was handled here, so one refused (no key) or
+     *   cut short counts as new when it comes again. A push without a usable key always counts as new.
+     */
     @Synchronized
-    fun receive(context: Context, data: Map<String, String>, tell: Boolean = true) {
+    fun receive(context: Context, data: Map<String, String>, tell: Boolean = true, once: Boolean = false) {
         // A phone without its key (never made, or erased after five misses) shows nothing: there is nobody to show it to.
         if (!PhoneLock.hasKey(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = if (once) Alerts.repeatKey(data) else null
+        val arrived = key?.let { prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }
+        if (key != null && key in arrived!!) return
         val before = state(context)
         val (after, action) = Alerts.handle(data, before)
         // An alert arrived for a mark (anything but its removal): Inbox's reading under way must not take it away.
@@ -357,12 +352,17 @@ object AlertCenter {
                 manager.cancel(action.slot.id)
                 manager.cancel(ringId(action.slot))
                 RingActivity.close(action.slot)
-                if (action.slot == Slot.DECIDE) stopReminding(context) // nothing waits any more
+                if (action.slot == Slot.DECIDE) {
+                    stopReminding(context) // nothing waits any more
+                    manager.cancel(MISSED_ID) // A1: nor does the background check's count
+                }
             }
             // Over a phone in use only for an approval the phone did not know yet, or the phone's own test.
             is AlertAction.Show -> show(context, action, page = action.test || after.deciding.size > before.deciding.size || (after.several != null && after.several != before.several))
             AlertAction.Ignore -> Unit
         }
+        // A4: handled: a repeat of it is dropped from now on.
+        if (key != null) Alerts.firstArrival(arrived!!, key)?.let { after -> prefs.edit(commit = true) { putString(ARRIVED, after.joinToString("\n")) } }
         // A removal of something in Inbox: the open app reads its number again. Not for Inbox's own reading ([tell]).
         val slot = (action as? AlertAction.Remove)?.slot ?: (action as? AlertAction.Show)?.slot
         if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()
@@ -692,8 +692,7 @@ class AlertService : FirebaseMessagingService() {
         }
         // A4: a repeat of a push already handled (a server retry) is dropped. The plain entry is shown at once, from the
         // push alone: nothing is fetched before it (the regrant below runs after it, and only while the app is open).
-        if (!AlertCenter.firstArrival(this, message.data)) return
-        AlertCenter.receive(this, message.data)
+        AlertCenter.receive(this, message.data, once = true)
         // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
         // open; Account), off this thread; never for chat, mail, `read` or `remove`.
         if (message.data["kind"] in AlertCenter.REGRANT_KINDS) Account.of(this).regrantSoon()

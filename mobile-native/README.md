@@ -365,8 +365,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83.
-- **A backup for a lost approval alert** (A1, A2, A4, b127, 17 Dec 2026; `core` `Alerts.missed`, `repeatKey`; app
-  `WaitCheck`, `AlertCenter.checked`, `firstArrival`): with the app closed, the platform's job scheduler reads "what waits
+- **A backup for a lost approval alert** (A1, A2, A4, b127, 17 Dec 2026; the owner's field `alert_id`, P292; `core` `Alerts.missed`, `repeatKey`; app
+  `WaitCheck`, `AlertCenter.checked`, `receive(once)`): with the app closed, the platform's job scheduler reads "what waits
   for me" (`waiting`) with the send-only token about every 1 to 2 hours with a validated network (one missed while
   offline runs when the network is back), and once after Google threw this phone's pushes away (`onDeletedMessages`).
   Something new that no shown alert stands for and that was not in the last list read (by this check or by Inbox) gets

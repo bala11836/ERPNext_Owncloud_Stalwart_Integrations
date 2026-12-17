@@ -11,7 +11,9 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.Slot
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,6 +100,43 @@ class AlertCenterTest {
         assertEquals("no id yet: kind, mark and seq", emptyMap<Int, String?>(), shown())
         push()
         assertEquals("no id and no seq: never dropped", 2, shown().size)
+    }
+
+    private fun pushed(data: Map<String, String>) = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        .onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").setData(data).build())
+
+    /** A4 (review of a9aad8e3): a push is remembered only once handled, so one refused (no key) shows when it comes again. */
+    @Test
+    fun aRefusedPushIsNotARepeat() {
+        key(false)
+        pushed(payment + ("alert_id" to "ev-9"))
+        assertEquals(emptyMap<Int, String?>(), shown())
+        key(true)
+        pushed(payment + ("alert_id" to "ev-9"))
+        assertEquals("Payment waiting", shown()[Slot.DECIDE.id])
+    }
+
+    /** A1 (review of a9aad8e3): the last decision's removal takes the background check's count away too. */
+    @Test
+    fun theLastRemovalTakesTheMissedCountAway() {
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        assertEquals("1 waiting for you", shown()[AlertCenter.MISSED_ID])
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, decided)
+        assertEquals(null, shown()[AlertCenter.MISSED_ID])
+    }
+
+    /** Sign-out (and a lost key) forgets the pushes seen and the last list read. */
+    @Test
+    fun clearForgetsArrivalsAndTheLastList() {
+        pushed(payment + ("alert_id" to "ev-1"))
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        val prefs = app.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+        assertTrue(prefs.contains("arrived") && prefs.contains("listed"))
+        AlertCenter.clear(app)
+        assertFalse(prefs.contains("arrived") || prefs.contains("listed"))
+        pushed(payment + ("alert_id" to "ev-1"))
+        assertEquals("not a repeat after a sign-out", "Payment waiting", shown()[Slot.DECIDE.id])
     }
 
     /** S7 (BG-S9, recheck 6): a send already waiting after a wake is kept; more wakes never restart its wait. */

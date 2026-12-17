@@ -416,7 +416,9 @@ class AlertsTest {
     /** A4: one push sent twice (a server retry after a lost answer) is known by its id, else by kind, mark and seq. */
     @Test
     fun a4_aRepeatIsKnownByItsIdOrByKindMarkAndSeq() {
-        assertEquals("id:ev-1", Alerts.repeatKey(approval(1) + ("alert_id" to "ev-1")))
+        assertEquals("id:approval:ev-1", Alerts.repeatKey(approval(1) + ("alert_id" to "ev-1")))
+        assertEquals("the same id on another kind is another alert", "id:remove:ev-1", Alerts.repeatKey(signal("remove", "mark" to mark(1), "alert_id" to "ev-1")))
+        assertEquals("no kind: never a repeat", null, Alerts.repeatKey(mapOf("alert_id" to "ev-1")))
         assertEquals("approval:${mark(1)}:42", Alerts.repeatKey(approval(1) + ("seq" to "42")))
         // Never a repeat: no seq, no mark, a damaged id, a damaged seq (an alert too many, never one lost).
         assertEquals(null, Alerts.repeatKey(approval(1)))

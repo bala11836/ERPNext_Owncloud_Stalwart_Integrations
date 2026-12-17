@@ -144,7 +144,7 @@ object Alerts {
      * A4 (approval alerts under server load, 17 Dec 2026): the server's fixed id of one alert, the same in every resend
      * of it (asked of the owner; its name is ours until he names it).
      */
-    const val ALERT_ID = "alert_id"
+    const val ALERT_ID = "alert_id" // the owner's name (P292, renamed from event_id)
 
     /** A4: how many arrivals are remembered to drop a repeat; older ones may show again (an alert too many, never one lost). */
     const val SEEN_ALERTS = 200
@@ -153,13 +153,14 @@ object Alerts {
     private val KIND_TEXT = Regex("[a-z_]{1,40}")
 
     /**
-     * A4: what a repeat of one push has in common: the server's [ALERT_ID]; until the server sends it, the kind, mark and
-     * `seq` together (one waiting record's one alert). Null: never taken for a repeat (no id, a damaged one, no `seq`).
+     * A4: what a repeat of one push has in common: its kind with the server's [ALERT_ID]; until the server sends it, the
+     * kind, mark and `seq` together (one waiting record's one alert). Null: never taken for a repeat (no usable kind, a
+     * damaged id, no `seq`).
      */
     fun repeatKey(data: Map<String, String>): String? {
-        val id = data[ALERT_ID]
-        if (id != null) return id.takeIf(ALERT_ID_TEXT::matches)?.let { "id:$it" }
         val kind = data["kind"]?.takeIf(KIND_TEXT::matches) ?: return null
+        val id = data[ALERT_ID]
+        if (id != null) return id.takeIf(ALERT_ID_TEXT::matches)?.let { "id:$kind:$it" }
         val seq = seq(data) as? Seq.Of ?: return null
         return "$kind:${mark(data) ?: return null}:${seq.value}"
     }

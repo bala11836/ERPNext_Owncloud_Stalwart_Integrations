@@ -176,6 +176,23 @@ class RecordDayOnPhone(unittest.TestCase):
             a.check(setting, 'maybe')
 
 
+class HrAttendanceOnPhone(unittest.TestCase):
+    # Q4 (owner's answer on #383): HR marks and corrects days on the key phone only when the owner says yes; the phone
+    # reads it to offer "Mark a day".
+    def test_no_by_default_sent_to_the_phone_and_the_owners(self):
+        setting = a.BY_KEY['hr_attendance_on_phone']
+        self.assertEqual((setting.kind, setting.default, setting.owner_only, setting.phone),
+                         ('yes_no', 'no', True, True))
+        self.assertEqual(a.phone_values(a.resolve({}), {})['hr_attendance_on_phone'], 'no')
+        fields = json.loads((ROOT / 'erpnext_drive_integrations/custom_hr/doctype/phone_app_settings/'
+                                    'phone_app_settings.json').read_text(encoding='utf-8'))['fields']
+        [field] = [f for f in fields if f['fieldname'] == 'hr_attendance_on_phone']
+        self.assertEqual((field['default'], field['permlevel']), ('no', 1))
+        with self.assertRaises(a.SettingError) as refused:
+            a.validate({'hr_attendance_on_phone': 'yes'}, owner=False)
+        self.assertEqual(refused.exception.code, 'owner_only', 'the admin cannot turn it on')
+
+
 class PhoneAnswer(unittest.TestCase):
     def test_the_answer_is_flat_with_the_face_numbers_under_their_own_names(self):
         out = a.phone_values(a.resolve({}), FACE)

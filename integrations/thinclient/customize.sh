@@ -15,6 +15,8 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
   "$root/usr/local/sbin/thinclient-erase-install" "$root/usr/local/sbin/thinclient-reset"
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
+chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"   # P287: the admins' SSH, the bundle
+chmod 644 "$root/etc/ssh/sshd_config.d/thinclient.conf"
 # P266: "Remove Windows from this PC"; P265: the uninstaller an office desktop uses from its own start menu.
 chmod 755 "$root/usr/local/sbin/thinclient-remove-system" "$root/usr/local/share/thinclient/linux/uninstall-thinclient.sh"
 # P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
@@ -56,7 +58,9 @@ echo "== the kiosk user (no password, no shell) and a locked root"
 groups=video,render,input
 if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi
 in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$groups" kiosk
-in_root usermod --lock --shell /usr/sbin/nologin root
+# root: no password ever (locked) and no console login (no getty); its shell is bash only for the admins' SSH by key
+# (P287: with nologin, sshd accepted the admin's key and then answered "This account is currently not available").
+in_root usermod --lock --shell /bin/bash root
 mkdir -p "$root/home/kiosk/Downloads"; in_root chown kiosk:kiosk /home/kiosk/Downloads; chmod 700 "$root/home/kiosk/Downloads"
 
 echo "== the Web app (P219): its own user, no home, no shell; its services (off while the settings list no sites)"
@@ -125,6 +129,12 @@ in_root systemctl enable thinclient-stick-install.timer
 in_root systemctl enable thinclient-stick-boot.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).
 in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
+# P287: the admins' SSH, only through thinclient-ssh (private-network address, key only); Debian's own SSH service
+# never starts, and the host keys the package made at build time are removed: every PC makes its own.
+in_root systemctl disable ssh.service ssh.socket 2>/dev/null || true
+in_root systemctl mask ssh.service ssh.socket
+rm -f "$root"/etc/ssh/ssh_host_*
+in_root systemctl enable thinclient-ssh.service
 # P194: the signed settings file (at start and every few minutes).
 in_root systemctl enable thinclient-settings.service thinclient-settings-watch.service
 # P235: the Universal Client's enrolment (does nothing on an image built for one company) and its page.

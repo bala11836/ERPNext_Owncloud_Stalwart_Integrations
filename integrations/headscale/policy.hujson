@@ -35,6 +35,11 @@
     // member of the "thin client only" group only through the gate, so no other kind of node may reach it: not phones,
     // not servers, not the build machines. (Administrators reach every node, above; see the guide.)
     {"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:signin-gate:443"]},
+    // The admins' SSH into thin clients (P287; owner, 17 December 2026): only the admins' devices (tag:admin) reach a
+    // thin client's port 22; the thin client takes only the admin keys from its signed settings, by key only. Thin
+    // clients, phones and servers have no rule for it. Administrators already reach every node (the first two rules);
+    // this line keeps the port theirs if those rules are ever narrowed.
+    {"action": "accept", "src": ["tag:admin"], "dst": ["tag:thinclient:22"]},
     // The build VMs on thin clients (P279; owner, 16 December 2026: "setup strict mechanism only admin can access it"):
     // only the admin's build machines reach a thin client's build port (2222, where the thin client starts its VM and
     // passes the connection to the VM's SSH), and nothing else of a thin client. Thin clients, phones and servers never

@@ -385,6 +385,7 @@ class OtherApprovalsTest {
     fun p17_everyRefusalCodeHasItsPlainSentenceAndSpendsTheId() {
         val expected = mapOf(
             "own_document" to "This is your own document. Someone else must decide it. Nothing was decided.",
+            "raised_by_you" to "You asked for this leave for them, so someone else decides it. Nothing was decided.",
             "not_allowed" to "You may not take this action on it now. Nothing was decided.",
             "not_through_workflow" to "This can only be moved through its approval steps. Nothing was decided.",
             "own_screen" to "This is decided in its own screen, not here. Nothing was decided.",
@@ -445,7 +446,7 @@ class OtherApprovalsTest {
         assertFalse(away.contains("Sign out"))
         // Every code said later: no order to the person, and nothing of that day said as if it were now.
         for (code in listOf(
-            "own_document", "not_allowed", "not_through_workflow", "own_screen", "phone_only", "apple_pay_limit", "no_check_in", "away_today", "key_suspended",
+            "own_document", "raised_by_you", "not_allowed", "not_through_workflow", "own_screen", "phone_only", "apple_pay_limit", "no_check_in", "away_today", "key_suspended",
             "no_workflow", "not_found", "action_missing", "version_needed", "request_id_needed", "request_id_invalid", "request_id_mismatch", "request_id_used", "refused",
         )) {
             val line = OtherApprovals.resumedAnew("Approve", code)
@@ -453,6 +454,7 @@ class OtherApprovalsTest {
             assertTrue(code, line.endsWith(". Nothing was decided. Decide again."))
         }
         assertEquals("the app was out of date", OtherApprovals.refusalReason("version_needed"))
+        assertEquals("you had asked for that leave for them", OtherApprovals.refusalReason("raised_by_you"))
         assertEquals("the company system refused it", OtherApprovals.refusalReason("refused"))
     }
 

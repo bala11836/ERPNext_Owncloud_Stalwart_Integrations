@@ -156,9 +156,15 @@ DEFAULTS = {
         'cpu_percent': 50,           # the VM's processor ceiling: this share of all the PC's processor threads
         'disk_gb': 60,               # the VM's disk (TC_BUILD on the PC's own disk) must be at least this big
         'idle_stop_minutes': 10,     # no connection and no work for this long: the VM shuts down, all goes back
-        # The admin's build keys: SSH public keys (one line each: type, key, an optional comment). The VM takes only
-        # these, for its build user (no passwords, no root). None: the VM never starts.
-        'admin_keys': [],
+        # The VM's build user takes the admins' SSH keys (admin.ssh_keys, P287): one list for every admin door.
+    },
+    # P287 (owner, 17 December 2026: "you should be able to probe and see inside without waiting forever"; then "dont
+    # limit yourself. those are company owned computers and we can do whatever is needed. internal policy is what
+    # should be the limit"). The admins' SSH public keys: with at least one, the thin client runs an SSH server on its
+    # private-network address only (thinclient-ssh), root by key only, no passwords, every session in the journal.
+    # None: nothing listens. Left out of the signed file while empty, so images built before P287 still take it.
+    'admin': {
+        'ssh_keys': [],
     },
 }
 LIMITS = {
@@ -175,20 +181,22 @@ LIMITS = {
     'update.remind_hours': (1, 24),
     'builds.machines': (0, 500), 'builds.skip_machines': (0, 500), 'builds.memory_percent': (25, 75),
     'builds.cpu_percent': (10, 90), 'builds.disk_gb': (30, 200), 'builds.idle_stop_minutes': (5, 120),
-    'builds.admin_keys': (0, 10),
+    'admin.ssh_keys': (0, 10),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'builds')
+          'builds', 'admin')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 UPDATE_NOTICE_FILE = '/etc/thinclient/update-notice.json'   # P258: what thinclient-profile-ctl reads at "Later"
 BUILDS_FILE = '/etc/thinclient/builds.json'   # P279: what thinclient-buildvm reads at every start
 BUILD_MACHINE = re.compile(r'^([a-z][a-z0-9-]{0,30}-)?[0-9a-f]{6}$')   # thinclient-1a2b3c, or 1a2b3c
-# An SSH public key line: its type, the key (base64), an optional plain comment. No options (from=, command=): the VM
-# writes the lines as they are.
-SSH_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
-                     r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
+ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's AuthorizedKeysFile (thinclient-ssh)
+# P287: an admin's SSH public key line: its type, the key (base64), an optional plain comment. No options (from=,
+# command=): the lines are written as they are.
+ADMIN_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
+                       r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
+SSH_KEY = ADMIN_KEY   # P279: the build VM takes the same key lines
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -449,6 +457,7 @@ def check(raw, ignored=None):
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
     errors.extend(builds_errors(s))     # P279
+    errors.extend(admin_errors(s))     # P287
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -476,11 +485,20 @@ def builds_errors(s):
                 errors.append(f'builds.{name}: a thin client is listed twice')
     for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes'):
         _int(errors, 'builds.' + key, b[key])
-    if _list(errors, 'builds.admin_keys', b['admin_keys']):
-        for i, key in enumerate(b['admin_keys']):
-            if not isinstance(key, str) or not SSH_KEY.match(key):
-                errors.append(f'builds.admin_keys[{i}]: one SSH public key line (type, key, optional comment; no '
+    return errors
+
+
+def admin_errors(s):
+    """P287: the admins' SSH public keys: one public key line each (no options, never a private key), each once."""
+    errors, keys = [], s['admin']['ssh_keys']
+    if _list(errors, 'admin.ssh_keys', keys):
+        for i, key in enumerate(keys):
+            if not isinstance(key, str) or not ADMIN_KEY.match(key):
+                errors.append(f'admin.ssh_keys[{i}]: one SSH public key line (type, key, optional comment; no '
                               'options, never a private key)')
+        blobs = [k.split()[1] for k in keys if isinstance(k, str) and len(k.split()) > 1]
+        if len(set(blobs)) != len(blobs):
+            errors.append('admin.ssh_keys: a key is listed twice')
     return errors
 
 
@@ -908,6 +926,9 @@ def files(s, build=None):
         UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
         # P279: the build VM. thinclient-settings restarts thinclient-buildvm when this changes (it reads it at start).
         BUILDS_FILE.lstrip('/'): (json.dumps(s['builds'], indent=2) + '\n', 'builds'),
+        # P287: the admins' SSH keys (sshd reads the file at every connection); thinclient-settings restarts thinclient-ssh
+        # when it changes, so the server starts with the first key and stops when the last goes.
+        ADMIN_KEYS_FILE.lstrip('/'): (''.join(k + '\n' for k in s['admin']['ssh_keys']), 'admin'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

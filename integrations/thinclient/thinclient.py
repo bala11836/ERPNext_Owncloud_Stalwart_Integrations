@@ -162,6 +162,9 @@ DEFAULTS = {
     'update': copy.deepcopy(tcsettings.DEFAULTS['update']),
     # P279: the build VM, off by default (switch, thin clients, shares, disk size); defaults and ranges in tcsettings.
     'builds': copy.deepcopy(tcsettings.DEFAULTS['builds']),
+    # P287: the admins' SSH public keys: SSH on the private-network address only, root by key only. None: nothing
+    # listens. Defaults and checks in tcsettings.
+    'admin': copy.deepcopy(tcsettings.DEFAULTS['admin']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -181,6 +184,9 @@ CORE_PACKAGES = [
     'libtss2-esys-3.0.2-0t64', 'libtss2-rc0t64', 'libtss2-mu-4.0.1-0t64', 'libtss2-tcti-device0t64', 'libtss2-tctildr0t64',
     # P218: the stick's install mode (a GPT, an EFI partition, the firmware's boot entry) and its TC_INSTALL drive
     'gdisk', 'efibootmgr', 'dosfstools',
+    # P287 (owner, 17 December 2026: "dont limit yourself. those are company owned computers"): the admins' SSH, on the
+    # private-network address only and by key only (thinclient-ssh), and what tc-diag reads (lspci, dmidecode)
+    'openssh-server', 'pciutils', 'dmidecode',
     # P222: before new boot files go in, sbverify checks that this PC's firmware keys would start them
     'sbsigntool',
     # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
@@ -277,7 +283,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds'):
+                   'touchpad', 'power', 'update', 'builds', 'admin'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -572,6 +578,7 @@ def operational(s):
         'power': dict(s['power']),
         'update': dict(s['update']),
         'builds': copy.deepcopy(s['builds']),
+        'admin': copy.deepcopy(s['admin']),
     }
 
 
@@ -753,6 +760,10 @@ def leave_out_defaults(out):
             out['builds'] = builds
         else:
             del out['builds']
+    # The admins' SSH keys (P287, 17 December 2026): only when set, so images built before P287 (and before P222, which
+    # refuse names they do not know) still take the file.
+    if out.get('admin') == tcsettings.DEFAULTS['admin']:
+        del out['admin']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

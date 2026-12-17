@@ -446,6 +446,10 @@ class ServerHrTest {
         replies[LeaveSend.APPLY] = Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true)
         show(settings = applyOn)
         fillAndSend()
+        // The first send runs off the main thread: its busy answer is on screen before the server's answer changes
+        // (changed earlier, the first send could already be applied and no Try again would come: the CI timeout).
+        shown("This is still being carried out.")
+        assertEquals(1, calls.count { it == LeaveSend.APPLY })
         replies[LeaveSend.APPLY] = applied
         tap("Try again")
         shown(ServerHr.SENT)

@@ -118,9 +118,12 @@ def _tail(number):
 
 
 def same_human(user, employee):
-    """Whether this user is the employee themselves under any account: their linked user, another employee record
-    linked to the user with the same mail or mobile, or the user's mail address or mobile number on the employee's
-    record."""
+    """Whether this user is the employee themselves under any account, only through what HR keeps or the sign-in
+    proves: the employee's linked user; the user's login (its verified mail, the User's name) written as a mail on the
+    employee's record; or another employee record linked to the user with the same mail or mobile on both records.
+    Never the User's own editable fields (`email`, `mobile_no`): a user who copies someone's mobile into their own
+    account is not that person (#391, the coordinator after the owner's agent's recheck of 8def14db; affects P174
+    and #383)."""
     if not user or not employee:
         return False
     row = frappe.db.get_value('Employee', employee, ['user_id', 'company_email', 'personal_email', 'prefered_email',
@@ -129,16 +132,11 @@ def same_human(user, employee):
         return False
     if row.get('user_id') == user:
         return True
-    if frappe.db.exists('Employee', {'user_id': user, 'name': employee}):
-        return True
-    account = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
     mails = {str(m).strip().lower() for m in (row.get('company_email'), row.get('personal_email'),
                                               row.get('prefered_email')) if m}
-    if {str(user).lower(), str(account.get('email') or '').lower()} & mails:
+    if str(user).strip().lower() in mails:
         return True
     theirs = _tail(row.get('cell_number'))
-    if theirs and theirs == _tail(account.get('mobile_no')):
-        return True
     for other in frappe.get_all('Employee', filters={'user_id': user}, pluck='name'):
         mine = frappe.db.get_value('Employee', other, ['company_email', 'personal_email', 'cell_number'],
                                    as_dict=True) or {}

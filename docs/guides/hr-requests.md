@@ -108,8 +108,10 @@ by the phone's make only, never changed on any path (not copied: an amended requ
 it amends was, through `amended_from`), filled at migrate for older requests from
 the Activity Log line, which stays as more evidence.
 
-**The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, or
-the mail or mobile written on the Employee record). Two user accounts are never joined by their own mail or mobile
+**The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
+user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never
+through the User's own mail or mobile, also for one's own record (`work_from_home.same_human`; this changes #383's
+and P174's matching too, see [HR acting for someone](hr-writes.md)). Two user accounts are never joined by their own mail or mobile
 fields (a user edits their own mobile, and placeholder numbers are shared, so a copied number would make strangers
 one person and block an approver; owner's agent's recheck of 8def14db). An HR person with no Employee record and a
 second account cannot be told apart from another person: give every HR person an Employee record with their mail

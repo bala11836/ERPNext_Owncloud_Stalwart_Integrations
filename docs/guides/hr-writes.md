@@ -25,6 +25,14 @@ a second HR manager. The same rules hold on the computer (the Desk), so nothing 
    Allow = Employee). Found in the test round of 16 December 2026: the seed's HR users had it.
 4. The owners are named in the site config `custom_hr_owners` (their records are never changed by HR).
 5. Every employee's leave approver is set (the Employee's own, or the department's leave approvers).
+   **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
+   used by #383's own-record and owner's-record checks and P174's work from home) is matched only through what HR
+   keeps or the sign-in proves: the Employee's linked user; the user's login (its verified mail) written as a mail on
+   the Employee record; or another Employee record linked to the user with the same mail or mobile. Never the User's
+   own editable `email` or `mobile_no`: a user who copies someone's mobile into their own account is not that person
+   (no `own_record` refusal, no block). An HR person with no Employee record is matched only by their login.
+   An HR person needs an Employee record (with their mail and mobile) for their own record to be recognised under a
+   second account; HR's own mobile written on another person's record is refused only through that Employee record.
    **Changed by #391 (P283, 17 December 2026; the owner's rule that the approver on record decides):** who is a
    person's leave approver on record is now read as Frappe HR's `get_approvers` reads it, and only the person's own
    hand is skipped. (1) A leave approver the person set themselves in their own field is skipped, and their

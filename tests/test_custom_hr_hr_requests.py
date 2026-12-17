@@ -909,6 +909,19 @@ class Calls(unittest.TestCase):
         self.as_user('hr2@x')
         self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
 
+    def test_a_copied_mobile_on_ones_own_user_is_not_the_person(self):
+        # The real same_human (#391, after the recheck of 8def14db): HR joins accounts on the Employee record only.
+        self.use_real_work_from_home()
+        self.site.docs[('Employee', 'EMP-1')].update(cell_number='+91 98765 43210')
+        self.site.put(doctype='User', name='copy@x', email='copy@x', mobile_no='9876543210')
+        self.hr.append('copy@x')
+        name = self.made(COMP)['name']
+        self.as_user('copy@x')  # no own_record refusal and no block: an HR person like any other
+        self.assertIsNone(self.r.outcome(COMP, name)['why_not'])
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+        self.as_user('worker@x')  # the person's linked user still is the person
+        self.assertTrue(sys.modules['erpnext_drive_integrations.custom_hr'].work_from_home.same_human('worker@x', 'EMP-1'))
+
     def test_who_approves_is_traced_once_per_request(self):
         # Owner's agent's recheck of 8def14db, 5: an outcome asks about every candidate; the version logs are read once.
         real = self.use_real_work_from_home()

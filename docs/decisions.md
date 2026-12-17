@@ -41,7 +41,12 @@ discussion that led to a decision is not repeated here.
   merges with or after the approver-role pull request. **Changes leave (P174, #383), on the owner's rule:** a leave
   approver the person set themselves is skipped and their department's rows count (before: HR); an HR person's own
   leave goes to their department's leave approver rows (before: HR); HR decides only when nobody is on record or the
-  person had a hand in the rows. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
+  person had a hand in the rows. **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
+  used by #383's own-record and owner's-record checks and P174's work from home) is matched only through what HR
+  keeps or the sign-in proves: the Employee's linked user; the user's login (its verified mail) written as a mail on
+  the Employee record; or another Employee record linked to the user with the same mail or mobile. Never the User's
+  own editable `email` or `mobile_no`: a user who copies someone's mobile into their own account is not that person
+  (no `own_record` refusal, no block). An HR person with no Employee record is matched only by their login. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
   above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
   when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
   refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, who
@@ -159,7 +164,8 @@ discussion that led to a decision is not repeated here.
   permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
   longer verified at once (the number check compares the number on record), so the person verifies the new number.
   One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
-  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  refused `mobile_taken`, so `same_human`'s mobile match stays (between Employee records; since #391, 17 December
+  2026, never against the User's own `mobile_no`). HR marks Present, Absent, Half Day, and Work From Home
   only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
   phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
   hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
@@ -293,7 +299,8 @@ discussion that led to a decision is not repeated here.
   `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
   (`field_managed`).
 - **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
-  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  linked user, mail or mobile; since #391 only as written on Employee records or the login, never the User's own
+  fields); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
   until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
   resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
 - **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),

@@ -925,8 +925,9 @@ mechanism only admin can access it. also setup that if not under use, the vm wil
 to thinclient". The guide is `docs/guides/thin-clients.md` ("The build VM"). No screen text: everything goes to the
 journal and the support report.
 
-- **In every image:** QEMU for x86 (`qemu-system-x86`, without Recommends: no screen, sound, USB redirection or SPICE
-  modules), the users `tcbuild` (QEMU after its start) and `tcbuildproxy` (the connection proxy), and the units. Only
+- **In every image:** QEMU for x86 (`qemu-system-x86`, without Recommends; P279 adds no screen, sound, USB redirection
+  or SPICE module, and the build VM never opens a screen (`-display none`) even where P281's desks add
+  `qemu-system-gui`), the users `tcbuild` (QEMU after its start) and `tcbuildproxy` (the connection proxy), and the units. Only
   `thinclient-buildvm-check.service` and `thinclient-buildvm-fetch.timer` are enabled.
 - **The check** (at every start, and again whenever the signed `builds` or `admin` group changes): on for this thin
   client (`builds.enabled`, `builds.machines`, `builds.skip_machines`); started from this PC's own disk, never a stick

@@ -191,9 +191,9 @@ CORE_PACKAGES = [
     'sbsigntool',
     # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
     'zxing-cpp-tools',
-    # P279 (owner, 16 December 2026): the build VM, off unless the signed settings switch it on. QEMU for x86 only,
-    # without its screen, sound, USB-redirection or SPICE modules (Recommends are never installed): the VM has no
-    # screen. KVM itself is in the kernel.
+    # P279 (owner, 16 December 2026): the build VM. QEMU for x86 (Recommends are never installed); P279 itself adds no
+    # screen, sound, USB-redirection or SPICE module, and the build VM never opens a screen (-display none) even in an
+    # image that carries them for other reasons (P281's desks add qemu-system-gui). KVM itself is in the kernel.
     'qemu-system-x86',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked

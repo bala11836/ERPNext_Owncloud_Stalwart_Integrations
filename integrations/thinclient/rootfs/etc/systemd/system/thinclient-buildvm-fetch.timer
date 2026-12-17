@@ -7,6 +7,8 @@ ConditionKernelCommandLine=!tc_mode=remove
 ConditionKernelCommandLine=!tc_mode=makestick
 ConditionKernelCommandLine=!tc_mode=erase
 ConditionKernelCommandLine=!tc_mode=reset
+# P293's check mode never starts them either.
+ConditionKernelCommandLine=!tc_mode=check
 
 [Timer]
 OnBootSec=45min

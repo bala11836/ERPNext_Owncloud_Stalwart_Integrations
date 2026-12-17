@@ -507,7 +507,9 @@ class Units(unittest.TestCase):
             self.assertIn(line, fetch)
         timer = self.unit('thinclient-buildvm-fetch.timer')
         self.assertIn('OnUnitActiveSec=24h', timer)
-        self.assertIn('ConditionKernelCommandLine=!tc_mode=install', timer)
+        for unit in (timer, self.unit('thinclient-buildvm-idle.timer')):
+            for mode in ('install', 'remove', 'makestick', 'erase', 'reset', 'check'):
+                self.assertIn(f'ConditionKernelCommandLine=!tc_mode={mode}\n', unit)
         self.assertNotIn('[Install]', vm)
         self.assertIn('PartOf=thinclient-buildvm.service', self.unit('thinclient-buildvm-idle.timer'))
         proxy = self.unit('thinclient-buildvm-proxy@.service')

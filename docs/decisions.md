@@ -10883,6 +10883,14 @@ check themselves in keep their existing workflows.
      controllers with PCI IDs, class and driver, the disks, Secure Boot, BitLocker, the outcome) in
      `C:\ProgramData\ThinClient`; no new screen text. Every field of a read note is set through `Set-Field`, so a note
      without `version` (an older installer's, or the P271 clean-up's) gives the existing "already on this PC" choices.
+- **Advisories (17 December 2026, Debian security tracker and OSV, Debian 13 at snapshot 20261216T000000Z):**
+  `openssh` 1:10.0p1-7+deb13u4 has 20 open entries without a Debian fix, none rated yet (not "high" in Debian's
+  tracker): GSSAPI (CVE-2026-106553, -106555, -55654, -59998, -60000), compression (CVE-2026-106582, -106585),
+  forwarding and tunnels (CVE-2026-59999, -73283, -106586), "none" read as a file name (CVE-2026-106587), the
+  authentication delay (CVE-2026-60001), internal-sftp's arguments (CVE-2026-59997), and client-side `ssh`, `scp`,
+  `sftp` and `ssh-agent` issues (CVE-2026-106552, -106583, -59995, -59996, -60002, -73281, -73282), which the thin
+  client does not run. The server's configuration turns GSSAPI, compression, forwarding and tunnels off. `pciutils`:
+  none; `dmidecode`: none open. Re-checked at every thin-client release.
 - **Replaced the same day:** a read-only, signed-request endpoint (port 8771, an admin key's SSH signature over a
   single-use challenge, fixed sections only). Built and unit-tested first; replaced on the owner's word before any
   image carried it, for speed and full access ("dont limit yourself").

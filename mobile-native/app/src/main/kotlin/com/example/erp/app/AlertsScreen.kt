@@ -139,7 +139,7 @@ const val NO_ADDRESS = "This phone gets no alert address from Google. Alerts can
 
 /** Under the part whose button opened no settings page ([AlertsView.noPage]); any later button clears it. */
 @Composable
-private fun NoPage(view: AlertsView, part: Fix) {
+internal fun NoPage(view: AlertsView, part: Fix) {
     if (view.noPage == part) Notice(StatusKind.NONE, "This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
 }
 

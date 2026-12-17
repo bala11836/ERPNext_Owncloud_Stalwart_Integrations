@@ -909,6 +909,9 @@ class CockpitFrameTest {
         // Refused twice: the same card's button opens the phone's settings.
         alerts = alerts.copy(fix = Fix.APP_SETTING)
         waitFor(Fix.APP_SETTING.label)
+        // Its settings page did not open: where to go by hand, under the card.
+        alerts = alerts.copy(noPage = Fix.APP_SETTING)
+        waitFor("This phone did not open a settings page")
         // Allowed, but the full page over the locked screen is not (Android 14+), for a person with Inbox.
         alerts = AlertsView(fullPage = false)
         waitFor(AlertAsk.FULL_PAGE)

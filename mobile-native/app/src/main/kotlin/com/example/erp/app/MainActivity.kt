@@ -555,8 +555,9 @@ class MainActivity : FragmentActivity() {
         @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != ASK_ALERTS) return
-        // An empty answer: the question was cancelled, not refused.
-        if (grantResults.isNotEmpty() && grantResults[0] != PackageManager.PERMISSION_GRANTED) AlertCenter.noteRefused(this)
+        // An empty answer: cancelled, not refused. A refusal the phone will not ask again offers the settings at once.
+        // The question is asked only on Android 13 and newer (fixAlerts).
+        if (Build.VERSION.SDK_INT >= 33) AlertCenter.answered(this, grantResults, ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS))
         readAlerts()
     }
 

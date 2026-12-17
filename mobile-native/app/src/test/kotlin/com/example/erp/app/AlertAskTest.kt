@@ -51,12 +51,28 @@ class AlertAskTest {
         // Every other fix stays as it is.
         for (fix in Fix.entries - Fix.ALLOW) assertEquals(fix, AlertAsk.fix(fix, 35, 5))
         assertNull(AlertAsk.fix(null, 35, 5))
-        // Refusals are kept across starts of the app.
+    }
+
+    /** The phone's answer (review of 8a841633): cancelled not counted, a refusal counted, "do not ask again" at once to the settings. */
+    @Test
+    fun thePhonesAnswerIsCountedPerInstallAndADefinitiveNoOffersTheSettingsAtOnce() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val no = intArrayOf(android.content.pm.PackageManager.PERMISSION_DENIED)
         assertEquals(0, AlertCenter.refused(context))
-        AlertCenter.noteRefused(context)
-        AlertCenter.noteRefused(context)
-        assertEquals(2, AlertCenter.refused(context))
+        AlertCenter.answered(context, IntArray(0), askAgain = true)
+        assertEquals("cancelled", 0, AlertCenter.refused(context))
+        AlertCenter.answered(context, intArrayOf(android.content.pm.PackageManager.PERMISSION_GRANTED), askAgain = false)
+        assertEquals("allowed", 0, AlertCenter.refused(context))
+        AlertCenter.answered(context, no, askAgain = true)
+        assertEquals(1, AlertCenter.refused(context))
+        assertEquals(Fix.ALLOW, AlertAsk.fix(Fix.ALLOW, 35, AlertCenter.refused(context)))
+        // Kept when the alerts' store is emptied at sign-out.
+        AlertCenter.clear(context)
+        assertEquals(1, AlertCenter.refused(context))
+        // The phone will not ask again: the settings at once, also after the first refusal.
+        context.getSharedPreferences("alerts-install", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        AlertCenter.answered(context, no, askAgain = false)
+        assertEquals(Fix.APP_SETTING, AlertAsk.fix(Fix.ALLOW, 35, AlertCenter.refused(context)))
     }
 
     @Test
@@ -113,6 +129,19 @@ class AlertAskTest {
         assertTrue("another person signed in", AlertAsk.due(off, "B"))
         AlertAsk.shownFor = null
         assertTrue("a new start of the app", AlertAsk.due(off, "A"))
+        // Without Inbox: once per install, not at every start.
+        assertTrue(AlertAsk.due(off, "A", decides = false, seenOnce = false))
+        assertFalse(AlertAsk.due(off, "A", decides = false, seenOnce = true))
+        assertTrue("with Inbox every start", AlertAsk.due(off, "A", decides = true, seenOnce = true))
+    }
+
+    /** Without Inbox the page promises no ringing approval; a settings page that did not open is said under the button. */
+    @Test
+    fun withoutInboxThePageSaysYourAlertsAndAMissingPageIsSaid() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AlertAskPage(off.copy(fix = Fix.APP_SETTING, noPage = Fix.APP_SETTING), decides = false) {} } }
+        compose.onNodeWithText(AlertAsk.WHY_OTHERS).assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText(AlertAsk.WHY).fetchSemanticsNodes().size)
+        compose.onNodeWithText("This phone did not open a settings page", substring = true).also { runCatching { it.performScrollTo() } }.assertIsDisplayed()
     }
 
     private fun frame(view: AlertsView, fixes: MutableList<Fix>) = compose.setContent {

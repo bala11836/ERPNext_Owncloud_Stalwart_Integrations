@@ -109,6 +109,9 @@ data class AlertsView(
 object AlertAsk {
     const val TITLE = "Alerts on this phone"
     const val WHY = "Approvals ring on this phone, with a full page when the screen is locked. Without alerts nothing shows and nothing rings, so you miss them."
+
+    /** For a person without Inbox: no promise of a ringing approval. */
+    const val WHY_OTHERS = "Your alerts, like returned entries, tasks and chat, show on this phone. Without them nothing shows, so you may miss them."
     const val BY_HAND = "The phone does not ask again by itself. In the page that opens, switch on alerts for this app."
     const val LATER = "Not now"
 
@@ -119,7 +122,9 @@ object AlertAsk {
     @Volatile
     var shownFor: String? = null
 
-    fun due(view: AlertsView, who: String?): Boolean = !view.granted && shownFor != (who ?: "")
+    /** [decides]: the person has Inbox (each start and person); otherwise once per install ([seenOnce]). */
+    fun due(view: AlertsView, who: String?, decides: Boolean = true, seenOnce: Boolean = false): Boolean =
+        !view.granted && shownFor != (who ?: "") && (decides || !seenOnce)
 
     fun done(who: String?) {
         shownFor = who ?: ""
@@ -193,6 +198,10 @@ object AlertCenter {
     private const val REMIND_ASKED = "remind-asked"
     private const val TOKEN = "token"
     private const val REFUSED = "refused-asks"
+    private const val ASK_SEEN = "ask-seen"
+
+    /** b126: what is kept per install, never emptied by [clear]. */
+    private const val INSTALL_PREFS = "alerts-install"
     private const val PAGE_AT = "page-at"
     private const val PAGE_GAP_MS = 60_000L
     private const val OPEN_TOKEN = "open-token"
@@ -212,6 +221,12 @@ object AlertCenter {
 
     /** The phone's number for the ringing entry of a slot; the quiet entry uses the slot's own number. */
     private fun ringId(slot: Slot) = 100 + slot.id
+
+    /** b126 (review): the phone's own test has its own entries, so it never replaces a real approval's or stops its ring. */
+    internal const val TEST_ENTRY_ID = 900
+    internal const val TEST_RING_ID = 901
+    private fun entryId(alert: AlertAction.Show) = if (alert.test) TEST_ENTRY_ID else alert.slot.id
+    private fun ringId(alert: AlertAction.Show) = if (alert.test) TEST_RING_ID else ringId(alert.slot)
 
     /** Makes the kinds known to the phone. Safe to call every time the app starts. */
     fun prepare(context: Context) {
@@ -334,7 +349,7 @@ object AlertCenter {
         val manager = NotificationManagerCompat.from(context)
         val inside = inApp?.takeIf { Session.isOpen }
         if (inside != null) {
-            if (allowed(context)) manager.notify(alert.slot.id, entry(context, alert).setSilent(true).build())
+            if (allowed(context)) manager.notify(entryId(alert), entry(context, alert).setSilent(true).build())
             // Something that waits for the person themselves gets a line in the app and one short sound; a chat or a
             // mail only changes its number.
             if (alert.strength != Strength.QUIET && alert.slot.lead == Lead.INBOX) {
@@ -346,9 +361,9 @@ object AlertCenter {
         }
         if (!allowed(context)) return
         // The quiet entry first: it is what stays in the list after the ringing stops.
-        manager.notify(alert.slot.id, entry(context, alert).build())
+        manager.notify(entryId(alert), entry(context, alert).build())
         if (alert.strength != Strength.RING) return
-        manager.notify(ringId(alert.slot), ring(context, alert).build())
+        manager.notify(ringId(alert), ring(context, alert).build())
         // A locked or dark phone gets the full page from the phone itself. A phone in use gets only the banner,
         // unless the person allowed this app to open over other apps: then the same page is opened here.
         if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }
@@ -452,9 +467,9 @@ object AlertCenter {
      * its fingerprint, where the person sees the thing first; "Remind in 2 hours" (the set hours) only stops the ringing for now.
      */
     private fun ring(context: Context, alert: AlertAction.Show): NotificationCompat.Builder {
-        val id = ringId(alert.slot)
+        val id = ringId(alert)
         val page = PendingIntent.getActivity(context, id, page(context, alert), FLAGS)
-        fun tap(action: String) = PendingIntent.getBroadcast(context, id, Intent(context, AlertReceiver::class.java).setAction(action).putExtra(SLOT, alert.slot.name), FLAGS)
+        fun tap(action: String) = PendingIntent.getBroadcast(context, id, Intent(context, AlertReceiver::class.java).setAction(action).putExtra(SLOT, alert.slot.name).putExtra(TEST, alert.test), FLAGS)
         val builder = NotificationCompat.Builder(context, AlertKind.APPROVALS.id)
             .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle(alert.words)
@@ -560,6 +575,9 @@ object AlertCenter {
     /** A choice was made, or the full page closed: the ringing stops. The quiet entry stays in the list. */
     fun stopRing(context: Context, slot: Slot) = NotificationManagerCompat.from(context).cancel(ringId(slot))
 
+    /** The test's own "Stop": only the test's ring. */
+    fun stopTest(context: Context) = NotificationManagerCompat.from(context).cancel(TEST_RING_ID)
+
     private fun reminder(context: Context) =
         PendingIntent.getBroadcast(context, 400, Intent(context, AlertReceiver::class.java).setAction(ACTION_REMIND_DUE), FLAGS)
 
@@ -634,13 +652,30 @@ object AlertCenter {
     fun approvalsLoud(context: Context): Boolean =
         (NotificationManagerCompat.from(context).getNotificationChannel(AlertKind.APPROVALS.id)?.importance ?: NotificationManager.IMPORTANCE_HIGH) >= NotificationManager.IMPORTANCE_HIGH
 
-    /** b126: how often the person refused the phone's question about alerts, kept across starts. */
-    fun refused(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(REFUSED, 0)
+    /**
+     * b126: how often the person refused the phone's question about alerts, kept per install: outside the store
+     * [clear] empties at sign-out, since the phone itself keeps the refusal too.
+     */
+    fun refused(context: Context): Int = install(context).getInt(REFUSED, 0)
 
-    fun noteRefused(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit(commit = true) { putInt(REFUSED, prefs.getInt(REFUSED, 0) + 1) }
+    /**
+     * The answer to the phone's question ([results] as `onRequestPermissionsResult` gives them). Empty: cancelled, not
+     * counted. Refused: counted; [askAgain] false (`shouldShowRequestPermissionRationale`): the phone will not ask
+     * again, so the settings are offered at once.
+     */
+    fun answered(context: Context, results: IntArray, askAgain: Boolean) {
+        if (results.isEmpty() || results[0] == PackageManager.PERMISSION_GRANTED) return
+        val prefs = install(context)
+        val count = prefs.getInt(REFUSED, 0) + 1
+        prefs.edit(commit = true) { putInt(REFUSED, if (askAgain) count else maxOf(count, AlertAsk.ASKS)) }
     }
+
+    /** b126 (review): whether the own page was shown on this install (a person without Inbox sees it once per install). */
+    fun askSeen(context: Context): Boolean = install(context).getBoolean(ASK_SEEN, false)
+
+    fun noteAskSeen(context: Context) = install(context).edit(commit = true) { putBoolean(ASK_SEEN, true) }
+
+    private fun install(context: Context) = context.getSharedPreferences(INSTALL_PREFS, Context.MODE_PRIVATE)
 
     /** Why alerts cannot show right now, and what fixes it; null when they can. */
     fun blocked(context: Context): Pair<String, Fix>? {
@@ -740,7 +775,7 @@ class AlertReceiver : BroadcastReceiver() {
         val slot = Slot.entries.find { it.name == intent.getStringExtra(AlertCenter.SLOT) }
         when (intent.action) {
             AlertCenter.ACTION_SHOW -> AlertCenter.receive(context, AlertCenter.scheduled(intent))
-            AlertCenter.ACTION_STOP -> slot?.let { AlertCenter.stopRing(context, it) }
+            AlertCenter.ACTION_STOP -> if (intent.getBooleanExtra(AlertCenter.TEST, false)) AlertCenter.stopTest(context) else slot?.let { AlertCenter.stopRing(context, it) }
             AlertCenter.ACTION_REMIND -> slot?.let { AlertCenter.remindLater(context, it, asked = true) }
             AlertCenter.ACTION_REMIND_DUE -> AlertCenter.remindDue(context)
             Intent.ACTION_BOOT_COMPLETED -> AlertCenter.afterRestart(context)

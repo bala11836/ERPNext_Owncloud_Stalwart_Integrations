@@ -43,7 +43,7 @@ UNITS = ('thinclient-wifi-restore', 'thinclient-wifi', 'thinclient-vault', 'thin
          'thinclient-kiosk', 'thinclient-stick-update', 'thinclient-stick-good', 'thinclient-report',
          'thinclient-bluetooth-on@*', 'thinclient-enrol', 'thinclient-enrol-page',   # P235: the enrolment and migration
          'thinclient-power',   # P251
-         'thinclient-diagnostics')   # P287: every request for a look inside, with its source
+         'thinclient-ssh')   # P287: every admin SSH session: the key, the source, the time
 NODE = re.compile(r'^[a-z][a-z0-9-]{0,62}$')
 WAIT_SECONDS = 600            # how long one run waits for the node to join, or for a send that failed to go through
 RETRY_SECONDS = 30

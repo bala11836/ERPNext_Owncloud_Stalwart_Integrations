@@ -265,7 +265,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `power.screen_off_minutes` | `10` | 0 to 120; 0 = never (P251, in the signed file): minutes with no key, mouse or touchpad input before the monitor goes off (DPMS), on the sign-in page and in a session alike. Any input brings it back at once and the session carries on. Applied within seconds of a new signed file, without restarting the kiosk. |
 | `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
 | `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
-| `diagnostics.admin_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' `ssh-ed25519` public keys (type, key, optional comment; no options, never a private key, each once) whose signed requests the look inside answers (see "The admin's look inside"). Empty: nothing listens. A change restarts `thinclient-diagnostics` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
+| `admin.ssh_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' SSH public keys (type, key, optional comment; no options, never a private key, each once). With at least one, the thin client runs SSH on its private-network address only, root by key only (see "The admins' SSH and tc-diag"); empty: nothing listens. A change restarts `thinclient-ssh` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -873,39 +873,38 @@ is `docs/guides/thin-clients.md` ("The restart notice after an update").
   restarted). `THINCLIENT_UPDATE_REMIND_SECONDS` in `thinclient-profile-ctl`'s environment sets seconds instead, for a
   virtual PC's test only.
 
-## The admin's look inside (P287, owner, 17 December 2026)
+## The admins' SSH and tc-diag (P287, owner, 17 December 2026)
 
-"You should be able to probe and see inside without waiting forever." `thinclient-diagnostics serve`
-(`thinclient-diagnostics.service`, enabled in every image) answers an admin's request on the thin client's
-private-network address, port 8771, with a fresh support report and read-only diagnostics. Nothing listens without
-`diagnostics.admin_keys`.
+"You should be able to probe and see inside without waiting forever"; then "dont limit yourself. those are company
+owned computers and we can do whatever is needed. internal policy is what should be the limit."
 
-- **Who may ask:** the private network only (it binds the node's private-network address; an nftables rule drops the
-  port on every other interface; requests from outside 100.64.0.0/10 are refused; the network's policy has the rule
-  `group:admins, tag:admin -> tag:thinclient:8771`), and only with a request signed by an admin key: `GET /challenge`
-  gives a single-use challenge (120 s), `POST /diagnose` carries the request text (`thinclient-diagnostics 1`, the
-  node's name, the challenge, the sections, the log lines) and its SSH signature (`ssh-keygen -Y sign -n
-  thinclient-diagnostics`). The thin client checks the signature with OpenSSL's Ed25519 against the public keys in the
-  signed settings. A request for another node, a spent or old challenge, another namespace or another key is refused
-  (403). One request is answered at a time (429 otherwise).
-- **What it returns (sections):** `hardware` (make, model, board, firmware version and date, processor, memory, start
-  mode, Secure Boot, TPM; never a serial number or UUID), `report` (a fresh support report), `storage` (each disk
-  controller with its PCI ID, class and driver, and its mode: AHCI, Intel RST in RAID mode (NVMe disks remapped behind
-  it are hidden from Linux), Intel VMD with or without the `vmd` driver, NVMe, IDE; the kernel's lines about disks),
-  `disks` (`lsblk` with sizes, labels, partition types and IDs; never serials), `boot` (`efibootmgr -v`), `journal`
-  (the thin client's own services, the last 20 to 3000 lines; never iwd's), `windows` (on the PC's own disks, never a
-  USB disk: each NTFS partition mounted read-only (`ntfs3`, in the service's own mount space) for
-  `C:\ProgramData\ThinClient\install.json`, `install.json.damaged`, `install.json.removed-from-stick`,
-  `install-log.txt`, `install-checks.txt` and `install-errors.log`; the EFI partition read-only for
-  `EFI\thinclient-record\install.json`, `loader\loader.conf`, the loader entries and the EFI folders; a BitLocker
-  partition is named, not read). No screen text, no window titles, no person's files.
-- **Logged:** every request, with the source address, its private-network name, user and tags (`tailscale whois`),
-  the key's comment and the answer; the support report carries these lines.
-- **The admin's side:** `admin/thinclient-diagnose.py ADDRESS [--key KEY] [--sections ...] [--lines N] [--out FILE]`.
+- **SSH, key only, private network only:** every image carries OpenSSH's server, started only by
+  `thinclient-ssh.service` (Debian's own `ssh.service` and `ssh.socket` are masked) and only while the signed
+  settings name an admin key (`admin.ssh_keys`, written to `/etc/thinclient/admin_authorized_keys`). It listens on the
+  node's private-network address only, port 22, and an nftables rule (`inet thinclient_ssh`) drops port 22 on every
+  other interface: the office network never reaches it. `sshd_config.d/thinclient.conf`: public keys only, no
+  passwords or keyboard-interactive, `PermitRootLogin prohibit-password`, `AllowUsers root`, `LogLevel VERBOSE`. The
+  host keys are each PC's own: made at its first start and kept in its vault, else made at each start (the image
+  ships none). The private network's policy has `tag:admin -> tag:thinclient:22`.
+- **Logged:** every session is in `thinclient-ssh`'s journal (the key's fingerprint, the source address and port, the
+  time); the support report carries those lines.
+- **tc-diag:** one command for the whole bundle, as root: `tc-diag` (all sections) or `tc-diag storage,windows`;
+  `TC_DIAG_LINES=2000 tc-diag journal`. Sections: `hardware` (dmidecode's BIOS, system and board, without serials or
+  UUIDs; processor, memory, start mode, Secure Boot, TPM), `report` (a fresh support report), `storage` (each disk
+  controller with its PCI ID, class, driver and mode: AHCI, Intel RST in RAID mode (NVMe disks remapped behind it are
+  hidden from Linux), Intel VMD with or without the `vmd` driver, NVMe, IDE; `lspci -nnk` of the storage controllers;
+  the kernel's lines about disks), `disks` (`lsblk`, `blkid`), `boot` (`efibootmgr -v`), `journal` (our services and
+  the SSH sessions; never iwd's), `windows` (on the PC's own disks, never a USB disk: each NTFS partition mounted
+  read-only with `ntfs3` for `C:\ProgramData\ThinClient\install.json`, `install.json.damaged`,
+  `install.json.removed-from-stick`, `install-log.txt`, `install-checks.txt`, `install-errors.log`; the EFI partition
+  read-only for `EFI\thinclient-record\install.json`, `loader\loader.conf`, the loader entries and the EFI folders; a
+  BitLocker partition is named, not read). It runs in a mount space of its own, so nothing it mounts is seen elsewhere.
+- **From the admin's machine:** `ssh root@<the thin client's 100.x address> tc-diag > pc.txt`.
 - **The Windows installer's own notes (P287):** `install-thinclient.ps1` keeps a transcript of what it showed
   (`install-log.txt`) and a note of what it found (`install-checks.txt`: the PC's model and firmware, each disk
   controller with its PCI ID, class and driver, the disks and their bus, Secure Boot, BitLocker, and how the setup
-  ended), in `C:\ProgramData\ThinClient`. Nothing new on the screen.
+  ended), in `C:\ProgramData\ThinClient`. Nothing new on the screen. Every field of a note it reads is set through
+  `Set-Field`, so a note without `version` no longer stops it.
 - Guide: `docs/guides/thin-clients.md` (section 13); SOP: `docs/sop/thin-client-look-inside.md`.
 
 ## Build, try and roll out

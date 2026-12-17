@@ -20,9 +20,9 @@ ExecStart=/usr/local/sbin/thinclient-tailnet up
 # complete; nothing to do on any other join). A failure here (the bundle not fetched yet) restarts the join later.
 ExecStartPost=/usr/local/sbin/thinclient-enrol complete
 # P287 (17 December 2026): a report shortly after every join, so after the enrolment too, without waiting for the timer
-# (it waits for the first settings itself); and the admin's look inside (thinclient-diagnostics) on the new address.
+# (it waits for the first settings itself); and the admins' SSH (thinclient-ssh) on the new address.
 ExecStartPost=-/usr/bin/systemctl --no-block start thinclient-support-report.service
-ExecStartPost=-/usr/bin/systemctl --no-block try-restart thinclient-diagnostics.service
+ExecStartPost=-/usr/bin/systemctl --no-block try-restart thinclient-ssh.service
 Restart=on-failure
 RestartSec=30
 

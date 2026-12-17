@@ -138,13 +138,13 @@ DEFAULTS = {
     'update': {
         'remind_hours': 4,
     },
-    # P287 (owner, 17 December 2026: "you should be able to probe and see inside without waiting forever"). The admin's
-    # look inside a thin client (thinclient-diagnostics): a fresh support report and read-only diagnostics, on request,
-    # on the private-network address only, port DIAGNOSTICS_PORT. Only a request signed with one of these keys is
-    # answered: SSH public keys of type ssh-ed25519 (one line each: type, key, an optional comment; never a private
-    # key). None: nothing listens. Left out of the signed file while empty, so images built before P287 still take it.
-    'diagnostics': {
-        'admin_keys': [],
+    # P287 (owner, 17 December 2026: "you should be able to probe and see inside without waiting forever"; then "dont
+    # limit yourself. those are company owned computers and we can do whatever is needed. internal policy is what
+    # should be the limit"). The admins' SSH public keys: with at least one, the thin client runs an SSH server on its
+    # private-network address only (thinclient-ssh), root by key only, no passwords, every session in the journal.
+    # None: nothing listens. Left out of the signed file while empty, so images built before P287 still take it.
+    'admin': {
+        'ssh_keys': [],
     },
 }
 LIMITS = {
@@ -159,18 +159,19 @@ LIMITS = {
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
     'update.remind_hours': (1, 24),
-    'diagnostics.admin_keys': (0, 10),
+    'admin.ssh_keys': (0, 10),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'diagnostics')
+          'admin')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 UPDATE_NOTICE_FILE = '/etc/thinclient/update-notice.json'   # P258: what thinclient-profile-ctl reads at "Later"
-DIAGNOSTICS_FILE = '/etc/thinclient/diagnostics.json'   # P287: what thinclient-diagnostics reads at its start
-DIAGNOSTICS_PORT = 8771   # P287: the look inside, on the private-network address only
-# P287: an admin key for the look inside: ssh-ed25519, the key (base64 of 51 bytes), an optional plain comment.
-ADMIN_KEY = re.compile(r'^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}( [\w.@:+-]{1,80})?$')
+ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's AuthorizedKeysFile (thinclient-ssh)
+# P287: an admin's SSH public key line: its type, the key (base64), an optional plain comment. No options (from=,
+# command=): the lines are written as they are.
+ADMIN_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
+                       r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -401,8 +402,6 @@ def check(raw, ignored=None):
     _int(errors, 'tailnet.vnc_port', tn['vnc_port'], 'vnc_port')
     if tn['vnc_port'] in TAILNET_RESERVED_PORTS:
         errors.append('tailnet.vnc_port: not 41641')
-    if tn['vnc_port'] == DIAGNOSTICS_PORT:
-        errors.append(f'tailnet.vnc_port: not {DIAGNOSTICS_PORT} (the look inside, P287)')
     errors.extend(signin_errors(tn))
     _int(errors, 'support.consent_timeout_seconds', s['support']['consent_timeout_seconds'], 'consent_timeout_seconds')
     _int(errors, 'support.max_session_minutes', s['support']['max_session_minutes'], 'max_session_minutes')
@@ -432,7 +431,7 @@ def check(raw, ignored=None):
     for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
-    errors.extend(diagnostics_errors(s))     # P287
+    errors.extend(admin_errors(s))     # P287
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -445,17 +444,17 @@ def check(raw, ignored=None):
     return s
 
 
-def diagnostics_errors(s):
-    """P287: the admin keys for the look inside: ssh-ed25519 public key lines only, each once."""
-    errors, keys = [], s['diagnostics']['admin_keys']
-    if _list(errors, 'diagnostics.admin_keys', keys):
+def admin_errors(s):
+    """P287: the admins' SSH public keys: one public key line each (no options, never a private key), each once."""
+    errors, keys = [], s['admin']['ssh_keys']
+    if _list(errors, 'admin.ssh_keys', keys):
         for i, key in enumerate(keys):
             if not isinstance(key, str) or not ADMIN_KEY.match(key):
-                errors.append(f'diagnostics.admin_keys[{i}]: one ssh-ed25519 public key line (type, key, optional '
-                              'comment; never a private key)')
+                errors.append(f'admin.ssh_keys[{i}]: one SSH public key line (type, key, optional comment; no '
+                              'options, never a private key)')
         blobs = [k.split()[1] for k in keys if isinstance(k, str) and len(k.split()) > 1]
         if len(set(blobs)) != len(blobs):
-            errors.append('diagnostics.admin_keys: a key is listed twice')
+            errors.append('admin.ssh_keys: a key is listed twice')
     return errors
 
 
@@ -881,8 +880,9 @@ def files(s, build=None):
         POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
         # P258: the update notice's reminder. thinclient-profile-ctl reads it at every "Later": nothing restarts.
         UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
-        # P287: the look inside. thinclient-settings restarts thinclient-diagnostics when this changes.
-        DIAGNOSTICS_FILE.lstrip('/'): (json.dumps(s['diagnostics'], indent=2) + '\n', 'diagnostics'),
+        # P287: the admins' SSH keys (sshd reads the file at every connection); thinclient-settings restarts thinclient-ssh
+        # when it changes, so the server starts with the first key and stops when the last goes.
+        ADMIN_KEYS_FILE.lstrip('/'): (''.join(k + '\n' for k in s['admin']['ssh_keys']), 'admin'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

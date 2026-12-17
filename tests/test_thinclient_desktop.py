@@ -184,7 +184,7 @@ $out -join '|'
 
     def test_the_version_name_is_made_plain_where_it_is_read(self):
         install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
-        self.assertIn('$upgrade.version = Plain-Version $upgrade.version', install)
+        self.assertIn('Set-Field $upgrade version (Plain-Version $upgrade.version)', install)
         self.assertIn("$version = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)", install)
         self.assertNotRegex(install, r"version = \(Get-Content")
 
@@ -418,6 +418,51 @@ def ps_function(text, name):
 POWERSHELL = shutil.which('pwsh') or (shutil.which('powershell') if sys.platform == 'win32' else None)
 
 
+class RecordFields(unittest.TestCase):
+    """P287 (17 December 2026): on a PC whose note had "disk" but no "version" (an older install's, or the P271 clean-up's),
+    install.cmd stopped at once with "Exception setting "version": The property 'version' cannot be found on this
+    object". A field of a read record is now always set through Set-Field, which adds it when it is missing."""
+
+    def setUp(self):
+        self.install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+
+    def test_no_field_of_a_read_record_is_assigned_directly(self):
+        self.assertEqual(re.findall(r'\$(?:upgrade|r)\.[A-Za-z_]+ *= ', self.install), [])
+        self.assertIn('Set-Field $upgrade version $version', self.install)
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_records_without_version_stage_or_fast_startup_note_are_read_and_updated(self):
+        check = '\n'.join(ps_function(self.install, f) for f in ('Read-Record', 'Plain-Version', 'Set-Field')) + r"""
+$dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+New-Item -ItemType Directory $dir | Out-Null
+$out = @()
+foreach ($body in @('{"disk": 0, "partition_offset": 5}', '{"stage": "started", "disk": 0, "c_size_before": 5, "leftovers": true, "found": []}',
+                    '{"disk": 0, "version": "20261210-0f816b3", "stage": "done", "hiberboot_before": 1}')) {
+  $p = Join-Path $dir 'install.json'
+  [IO.File]::WriteAllText($p, $body)
+  $upgrade = Read-Record $p
+  Set-Field $upgrade version (Plain-Version $upgrade.version)
+  $was = if ($upgrade.stage) { $upgrade.stage } else { 'done' }
+  $shown = if ($upgrade.version) { $upgrade.version } else { 'unknown' }
+  if ($null -eq $upgrade.hiberboot_before) { $upgrade | Add-Member -Force hiberboot_before 'unset' }
+  Set-Field $upgrade partition_offset 7
+  Set-Field $upgrade version '20261217-p287'
+  $again = ($upgrade | ConvertTo-Json | ConvertFrom-Json)
+  $out += "$was,$shown,$($again.version),$($again.partition_offset),$($again.hiberboot_before)"
+}
+Remove-Item -Recurse -Force $dir
+$out -join '|'
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'check.ps1'
+            path.write_text(check, encoding='utf-8')
+            run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                                  str(path)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), 'done,unknown,20261217-p287,7,unset|started,unknown,20261217-p287,7,unset|'
+                                             'done,20261210-0f816b3,20261217-p287,7,1')
+
+
 class DamagedRecord(unittest.TestCase):
     """P271 (owner, 15 December 2026): an empty or damaged install.json from an earlier try stopped the installer with
     "ConvertFrom-Json : Invalid JSON primitive". It is now read safely, treated as an earlier setup that stopped
@@ -448,7 +493,7 @@ class DamagedRecord(unittest.TestCase):
                      "-Survey"):
             self.assertIn(text, part)
         self.assertNotIn('throw', part, 'no PowerShell error on the screen')
-        self.assertLess(self.install.index('if ($damaged) {'), self.install.index('Confirm-SecureBootUEFI'))
+        self.assertLess(self.install.index('if ($damaged) {'), self.install.index('try { $secureBoot = Confirm-SecureBootUEFI }'))
 
     def test_the_uninstaller_finds_what_was_left_when_the_record_is_damaged(self):
         self.assertIn('param([switch]$Survey)', self.uninstall)

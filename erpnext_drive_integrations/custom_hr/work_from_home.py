@@ -175,20 +175,47 @@ def approver_set_by_person(employee, department=None, field='leave_approver'):
 
 
 def approvers_on_record(employee, field='leave_approver', table='leave_approvers'):
-    """The person's approvers as Frappe HR keeps them: the Employee's own [field] (the leave approver); when none, the
-    [table] rows of their department (Department Approver). #391 also asks for Frappe HR's shift request approver
-    (`shift_request_approver`, field and department table alike: HRMS's `get_approvers`). Never the person themselves,
-    and none at all when the person set them themselves (Frappe's version log)."""
+    """The person's approvers as Frappe HR keeps them: the Employee's own [field] (the leave approver; #391 also the
+    shift request approver); when none, the [table] rows of their department and every department above it. Never
+    the person themselves, and none at all when the person set them themselves (Frappe's version log).
+
+    Who counts follows HRMS's own `get_approvers` (hrms/hr/doctype/department_approver/department_approver.py,
+    v16.60.1, the version the site runs): the Employee's field only when that user is enabled; the department rows of
+    the employee's department and its ancestors (`lft <= own lft`, `rgt >= own rgt`), disabled departments skipped,
+    only enabled users. One difference, kept on purpose (P174): HRMS lists the Employee's own approver and the
+    departments' together; here the Employee's own, when set and enabled, is the only one (the department's count
+    only when the Employee has none)."""
     row = frappe.db.get_value('Employee', employee, [field, 'department'], as_dict=True) or {}
-    found = [row.get(field)] if row.get(field) else []
+    found = _enabled([row.get(field)])
     department = None
     if not found and row.get('department'):
         department = row.get('department')
-        found = frappe.get_all('Department Approver', filters={'parent': department,
-                                                               'parentfield': table}, pluck='approver')
+        found = _enabled(frappe.get_all('Department Approver', filters={
+            'parent': ['in', _department_and_above(department) or ['']], 'parentfield': table}, pluck='approver'))
     if found and approver_set_by_person(employee, department, field):
         return []
     return sorted({u for u in found if u and u not in ('Administrator', 'Guest') and not same_human(u, employee)})
+
+
+def _department_and_above(department):
+    """The department and every department above it, disabled ones left out (HRMS's `get_approvers`)."""
+    own = frappe.db.get_value('Department', department, ['lft', 'rgt'], as_dict=True)
+    if not own:
+        return []
+    return frappe.get_all('Department', filters={'lft': ['<=', own.get('lft')], 'rgt': ['>=', own.get('rgt')],
+                                                 'disabled': 0}, pluck='name')
+
+
+def _enabled(users):
+    """The enabled users of [users] (HRMS's `get_approvers` lists enabled users only)."""
+    users = [u for u in users if u]
+    return frappe.get_all('User', filters={'name': ['in', users], 'enabled': 1}, pluck='name') if users else []
+
+
+def field_set_by(employee, field):
+    """Who made the newest change of the Employee's [field] (Frappe's version log), or None (#391: an approver who set
+    themselves never decides)."""
+    return _last_change_by('Employee', employee, _changed(field), field)
 
 
 # ---------- the leave application (doc events) ----------

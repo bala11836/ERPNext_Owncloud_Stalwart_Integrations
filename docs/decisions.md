@@ -16,8 +16,16 @@ discussion that led to a decision is not repeated here.
   Anyone else is refused `not_their_approver`, HR Managers too. **Never the maker** (`raised_by_you`); a maker who is
   the person's only approver on record may not make it (`you_are_their_approver`, as #383's leave). **Only when the
   person has no approver on record**, another HR person (HR Manager or HR User) decides, as first built. Shift
-  Assignments stay HR's. The Desk is not narrowed (section 6 unchanged). Option (b), another HR person always, was
-  the first build. (2) **The computer-side
+  Assignments stay HR's. **On every path** (the MD's rule that the app and the web work the same; Opus review of
+  c5cacc90, 17 December 2026): a request made on the phone is submitted on the Desk or REST only by the one who
+  decides it, and discarded only by the one who asked for it or an HR Manager (a withdraw) or the one who decides it
+  (a reject); section 6's rules are unchanged. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
+  above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
+  when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
+  refused. A caller neither HR nor the approver gets `not_allowed` whether or not an approver exists. **Open (owner):**
+  Frappe HR gives submit on these doctypes only to HR Manager and HR User, so an approver on record without an HR
+  role cannot decide (phone or Desk) until the owner decides how they get it. Option (b), another HR person always,
+  was the first build. (2) **The computer-side
   rules (section 6 of the guide, "the MD's rules" below): kept** for every Compensatory Leave Request and Attendance
   Request, on the Desk, bulk submit, a workflow or an import: the maker never submits, the rules of making one (a
   future day, Work From Home on a day without an approved work-from-home request, a field worker, days payroll is

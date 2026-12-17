@@ -53,7 +53,10 @@ cancelled request keeps its reason as a Comment. Nothing else to write.
 - **"You may not act for this person."** HR cannot read that record in the company system; check the person exists and
   that HR has no "own Employee only" User Permission (guide, setup checklist 1).
 - **"You asked for this, so another person decides it."** Ask their approver (or another HR person).
-- **"This person's approver on record decides this request."** Tell their approver it is waiting.
+- **"This person's approver on record decides this request."** Tell their approver it is waiting. The phone shows this
+  on the request's page before any fingerprint.
+- **Their approver has no HR role** (for example a project manager): they cannot decide it yet, on the phone or the
+  computer; tell the owner (open decision, guide section 4a).
 - **"You are this person's only approver on record..."** Ask another HR person to make the request.
 - **"Payroll for these days is done"**: the days are paid; the owner decides.
 - **"This person already has such a request for these days"**: open their requests and use that one.

@@ -98,6 +98,8 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | Nothing of that kind | Nothing waiting. | none |
 | A row | Title: {person}: {the request}. Line: {days} · Waiting for a decision | open the request |
 | A request's page | as section 4, with the note "The one who asked for it cannot decide it." | Approve with your fingerprint · Reject with your fingerprint |
+| A request's page, while who decides is read (a) | Reading. | none |
+| A request's page someone else decides (a) | the phone's sentence for `why_not` (section 8), else "Someone else decides this request." | none (no buttons) |
 | What the fingerprint is asked for | {Approve or Reject} {title}, {line}. Reason: {reason} | the phone's fingerprint sheet |
 
 ## 6. What the phone says after the signed act
@@ -135,7 +137,9 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | Decided meanwhile | This request was decided meanwhile. | `not_pending` |
 | The maker decides (a) | You made this request, so another person decides it. | `raised_by_you` |
 | One who only changed it decides (a) | You changed this request, so another person decides it. | `raised_by_you` |
-| Someone not the person's approver on record decides (a) | This person's approver on record decides this request. | `not_their_approver` |
+| Another HR person decides when an approver is on record (a) | This person's approver on record decides this request. | `not_their_approver` |
+| HR who wrote themselves in as the approver decides (a) | You set yourself as this person's approver, so another person decides this request. | `not_their_approver` |
+| Someone neither HR nor the approver decides (a) | Only HR does this. | `not_allowed` |
 | The maker is the person's only approver on record (a) | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask, or have another approver set first. | `you_are_their_approver` |
 | Withdrawn by someone who did not ask and is no HR Manager | Only the HR person who asked for this, or an HR manager, can withdraw it. You can reject it instead. | `not_allowed` |
 | Payroll done | Payroll for these days is done (a submitted salary slip covers them), so they are not changed here. Ask the owner. | `payroll_done` |
@@ -154,6 +158,7 @@ Where the server's column differs, the phone shows its own.
 | own_record | HR's own record | This is your own record. Another HR person can do this. |
 | owner_record | an owner's record | This is the owner's record. HR does not change it. |
 | raised_by_you (a) | the maker or one who changed it decides | You asked for this, so another person decides it. |
+| (no code, a waiting request's page) (a) | `you_decide` false with `not_allowed` or a code the phone has no words for | Someone else decides this request. |
 | not_their_approver (a) | not the person's approver on record | This person's approver on record decides this request. |
 | you_are_their_approver (a) | the maker is the only approver on record | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask. |
 | not_found | the employee was readable but is no longer active (a request that is missing or unreadable gets `not_allowed`, never this) | This is not found any more. Read the person again. |
@@ -182,6 +187,8 @@ sees the server's sentence from section 7.
 | The one who made a day off for holiday work or an attendance request submits it (form, list, import) | You made this request, so another person decides it. (a) | Frappe's OK |
 | ... or one who only changed it | You changed this request, so another person decides it. (a) | Frappe's OK |
 | The one it is for submits it | This request is for you, so another person submits it. | Frappe's OK |
+| A request made on the phone, submitted or discarded (a reject) on the Desk by another HR person when an approver is on record (a) | This person's approver on record decides this request. | Frappe's OK |
+| ... by someone neither HR nor the approver (a) | Only HR does this. | Frappe's OK |
 | Someone else changes what a waiting request asks for | Only the person who made this request changes what it asks for. Approve or reject it as it is. | Frappe's OK |
 | An attendance request for a future day | Days in the future cannot be asked for here. | Frappe's OK |
 | An attendance request for a field worker | This worker's attendance comes from the site's marking. Use Attendance exceptions. | Frappe's OK |

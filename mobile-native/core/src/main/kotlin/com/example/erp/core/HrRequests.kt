@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /*
  * HR's requests for other people on the key phone (Q6 on #383; MD, 13 December 2026: everything in the app). The
- * owner's API.md "HR's requests for other people" (contract 7e0228202294): HR asks, for another employee, for a day off
+ * owner's API.md "HR's requests for other people" (contract a8e3fe375f95): HR asks, for another employee, for a day off
  * for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) or a shift (Shift
  * Assignment) with `hr_request_make`, as a draft; the person's approver on record (HR for a shift or when they have
  * none; #391 option (a), decided by the owner, 16 Dec 2026) approves or rejects it (`hr_request_decide`); HR
@@ -38,6 +38,8 @@ import java.time.LocalDate
  * | HQ11 | answers               | each write's answer in words (`already` on a cancel)       | an answer without its fields: not done               |
  * | HQ12 | a closed request      | `hr_request_outcome`: Rejected, Withdrawn or Cancelled     | another state or no text: unreadable; a closed one   |
  * |      | (after the research)  | with HR's reason (the draft is kept, never deleted)        | without a reason line: Closed                        |
+ * | HQ13 | who decides a waiting | `hr_request_outcome`'s `you_decide` false: why, in words   | no `you_decide` (older server): the buttons, the     |
+ * |      | one (#391 (a))        | (`why_not`'s sentence); no buttons                         | server decides                                       |
  */
 
 /** The three kinds of request, with their words for people who are not in IT. */
@@ -57,8 +59,9 @@ enum class HrRequestState(val words: String) {
     CANCELLED("Cancelled"),
 }
 
-/** HQ12: a closed request's state and the reason HR gave (`hr_request_outcome`). */
-data class HrOutcome(val state: HrRequestState, val reason: String?)
+/** HQ12: a closed request's state and the reason HR gave (`hr_request_outcome`); HQ13: for a waiting one, [notYours]
+ * says why this person does not decide it (null: they do, or an older server did not say). */
+data class HrOutcome(val state: HrRequestState, val reason: String?, val notYours: String? = null)
 
 /** A request HR asks for: [choice] is the kind of leave (HQ3), On Duty or Work From Home (HQ4), or the shift (HQ5). */
 data class HrRequestForm(
@@ -76,8 +79,8 @@ object HrRequests {
     /** HQ2: the signed writes (SignedDecision.METHODS). */
     val CHANGES = setOf(MAKE, DECIDE, CANCEL)
 
-    /** HQ1: the contracts with these calls: `7e0228202294` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
-    val CONTRACTS = setOf("7e0228202294")
+    /** HQ1: the contracts with these calls: `a8e3fe375f95` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
+    val CONTRACTS = setOf("a8e3fe375f95")
 
     /** HQ1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -94,6 +97,7 @@ object HrRequests {
     fun whoDecides(kind: HrKind): String = if (kind == HrKind.SHIFT) "Another HR person approves or rejects it. You cannot decide your own request."
         else "Their approver on record approves or rejects it (another HR person if they have none). You cannot decide your own request."
     const val NOT_MINE = "The one who asked for it cannot decide it."
+    const val ELSE_DECIDES = "Someone else decides this request."
     const val FIELD_WORKERS = "Field workers' days come from the site's marking, so they get no on-duty or work-from-home request here."
 
     /** The kinds of leave a day off for holiday work may be (Frappe HR's compensatory kinds), read as HR (one page). */
@@ -175,7 +179,10 @@ object HrRequests {
             "closed" -> HrRequestState.CLOSED
             else -> return null
         }
-        return HrOutcome(state, fields["reason"]?.let { HrRead.plain(it) }?.trim()?.takeIf { it.isNotEmpty() && it != "None" && it != "null" })
+        // HQ13 (#391 (a)): the server says whether this person decides a waiting request, so no fingerprint is asked
+        // for a decision it then refuses.
+        val notYours = if (state == HrRequestState.WAITING && fields["you_decide"]?.lowercase() in setOf("false", "0")) refusal(fields["why_not"]) ?: ELSE_DECIDES else null
+        return HrOutcome(state, fields["reason"]?.let { HrRead.plain(it) }?.trim()?.takeIf { it.isNotEmpty() && it != "None" && it != "null" }, notYours)
     }
 
     private fun fields(kind: HrKind) = listOf("name", "employee", "employee_name", kind.first, kind.last, "docstatus", "modified", "owner") + when (kind) {

@@ -246,6 +246,9 @@ NOT_YOURS = Invalid('Only the HR person who asked for this, or an HR manager, ca
 RAISED_BY_YOU = Invalid('You made this request, so another person decides it.', 'raised_by_you')
 CHANGED_BY_YOU = Invalid('You changed this request, so another person decides it.', 'raised_by_you')
 NOT_THEIR_APPROVER = Invalid('This person\'s approver on record decides this request.', 'not_their_approver')
+SELF_APPOINTED = Invalid('You set yourself as this person\'s approver, so another person decides this request.',
+                         'not_their_approver')
+ONLY_HR = Invalid('Only HR does this.', 'not_allowed')
 YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
                             'HR person to ask, or have another approver set first.', 'you_are_their_approver')
 
@@ -257,23 +260,48 @@ APPROVER = {COMP_OFF: ('leave_approver', 'leave_approvers'),
             ATTENDANCE_REQUEST: ('shift_request_approver', 'shift_request_approver')}
 
 
+def self_appointed(doctype, employee, user):
+    """[user] is the Employee's approver of [doctype] in the field and set it there themselves, under any account
+    (Frappe's version log: `work_from_home.field_set_by`). Department Approver rows keep no versions and are not
+    traced."""
+    if doctype not in APPROVER or not user:
+        return False
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    field = APPROVER[doctype][0]
+    who = work_from_home.field_set_by(employee, field)
+    return bool(who) and same_person(user, who) and same_person(user, frappe.db.get_value(EMPLOYEE, employee, field))
+
+
 def approvers(doctype, employee):
     """The person's approvers on record for [doctype] (`work_from_home.approvers_on_record`: never the person, none
-    when they set them themselves); [] for a Shift Assignment or when none is on record."""
+    when they set them themselves), without one who set themselves (`self_appointed`); [] for a Shift Assignment or
+    when none is on record."""
     if doctype not in APPROVER:
         return []
     from erpnext_drive_integrations.custom_hr import work_from_home
-    return work_from_home.approvers_on_record(employee, *APPROVER[doctype])
+    return [one for one in work_from_home.approvers_on_record(employee, *APPROVER[doctype])
+            if not self_appointed(doctype, employee, one)]
+
+
+def not_deciding(doc, user):
+    """Why [user] does not decide [doc], or None: the approver on record decides; anyone else not HR gets `not_allowed`
+    whether or not an approver exists (nothing tells); HR gets `not_their_approver` when one is on record or when they
+    set themselves as the approver; else HR decides. The maker is refused apart, in its own words (`shaped_by`)."""
+    on_record = approvers(doc.doctype, doc.get('employee'))
+    if user in on_record:
+        return None
+    from erpnext_drive_integrations.custom_hr.access import is_hr
+    if not is_hr(user):
+        return ONLY_HR
+    if self_appointed(doc.doctype, doc.get('employee'), user):
+        return SELF_APPOINTED
+    return NOT_THEIR_APPROVER if on_record else None
 
 
 def may_decide(doc, user):
-    """The approver on record decides; HR only when the person has none (`not_their_approver`, `not_allowed`). The
-    maker is refused after this, in its own words (`shaped_by`)."""
-    on_record = approvers(doc.doctype, doc.get('employee'))
-    if not on_record:
-        require_hr()
-    elif user not in on_record:
-        stop(NOT_THEIR_APPROVER, frappe.PermissionError)
+    refusal = not_deciding(doc, user)
+    if refusal:
+        stop(refusal, frappe.PermissionError)
 
 
 def not_paid(employee, first, last, doctype=None):
@@ -449,11 +477,14 @@ def outcome(doctype, name):
     """Where a request stands, read as HR: `waiting`, `approved`, or for a closed one `rejected`, `withdrawn`,
     `cancelled` with its `reason`, from the server's own newest closing Activity Log line (`hr-phone: request <outcome>
     <name>`), never from a Comment anyone can add or edit; else `closed`."""
-    require_hr()
+    user = require_hr()
     doc = found(doctype, name)
     status = doc.get('docstatus')
     out = {'name': doc.name, 'doctype': doctype, 'docstatus': status, 'modified': str(doc.get('modified')),
            'state': {0: 'waiting', 1: 'approved'}.get(status, 'closed'), 'reason': None}
+    if status == 0:
+        why = why_not_yours(doc, user)
+        return dict(out, you_decide=why is None, why_not=why)
     if status != 2:
         return out
     for row in frappe.get_all('Activity Log', filters={'reference_doctype': doctype, 'reference_name': doc.name,
@@ -469,6 +500,18 @@ def outcome(doctype, name):
             if subject.startswith(f'{ACTIVITY}: {what}') and (subject.endswith(f' {doc.name}') or len(subject) >= 140) and found_head:
                 return dict(out, state=state, reason=content[found_head.end():])
     return out
+
+
+def why_not_yours(doc, user):
+    """A waiting request: None when [user] may decide it, else the refusal's code the decide would answer
+    (`own_record`, `owner_record`, `raised_by_you`, `not_their_approver`, `not_allowed`), so the phone never asks for a
+    fingerprint the server then refuses."""
+    if hr_writes.own(doc.get('employee'), user):
+        return 'own_record'
+    if owners_record(doc.get('employee')):
+        return 'owner_record'
+    refusal = shaped_by(doc, user) or not_deciding(doc, user)
+    return refusal.code if refusal else None
 
 
 # ---------- every path (doc events) ----------
@@ -573,6 +616,24 @@ def maker_never_submits(doc, method=None):
     refusal = shaped_by(doc, frappe.session.user)
     if refusal:
         stop(refusal, frappe.PermissionError)
+    if doc.doctype in APPROVER and made_by(doc):
+        may_decide(doc, frappe.session.user)  # #391 (a): the approver on record, on the Desk and REST too
+
+
+def decider_only_discards(doc, method=None):
+    """Compensatory Leave Request, Attendance Request made here (its Activity Log line), before discard (the Desk's
+    Discard, `frappe.client`, the phone's reject and withdraw): a withdraw by the one who asked for it or an HR Manager
+    (the phone's rule), else a reject, only by the one who decides it (`may_decide`, never one who shaped it). The
+    Desk's own requests follow Frappe. Setup work and the Administrator excepted."""
+    if _setup_work() or doc.doctype not in APPROVER or not doc.get('name') or not made_by(doc):
+        return
+    user = frappe.session.user
+    if is_maker(doc, user) or HR_MANAGER in frappe.get_roles(user):
+        return
+    refusal = shaped_by(doc, user)
+    if refusal:
+        stop(refusal, frappe.PermissionError)
+    may_decide(doc, user)
 
 
 # What Frappe itself sets at a submit, and `flags` (the document's own marks, never a field).

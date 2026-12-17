@@ -60,7 +60,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
-  with the fingerprint and a reason; the person's approver on record (HR when none, and for a shift) approves or rejects it under "Requests waiting for a decision";
+  with the fingerprint and a reason; the person's approver on record who is HR (HR when none, and for a shift) approves or rejects it under "Requests waiting for a decision" on HR's home (an approver without an HR role cannot yet: open for the owner); a waiting request HR does not decide says why, without buttons;
   the one who asked never decides it (and never submits a day off or an attendance request on the Desk either). A
   rejected request is kept, with the reason (the person reads it on their day off or attendance request; on a shift,
   only with the Employee role, else HR reads it). The one who asked, or an HR manager, withdraws a request

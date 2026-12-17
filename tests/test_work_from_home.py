@@ -150,14 +150,27 @@ class LeaveApplication(WFH):
                 return row if as_dict or isinstance(field, list) else (row or {}).get(field)
             if doctype == 'User':
                 return users.get(filters)
+            if doctype == 'Department':
+                return departments.get(filters)
             return None
         f.db.get_value = get_value
         import json
         versions = []
+        # HRMS's get_approvers (v16.60.1): the department and those above it (lft/rgt), disabled ones left out.
+        departments = {'Ops': Row(lft=2, rgt=3, disabled=0), 'All': Row(lft=1, rgt=6, disabled=0),
+                       'Old': Row(lft=1, rgt=8, disabled=1), 'Sales': Row(lft=4, rgt=5, disabled=0)}
+        rows = [('Ops', 'leave_approvers', 'pm@x'), ('Ops', 'leave_approvers', 'emp2@x'),
+                ('Ops', 'leave_approvers', 'emp@x')]
+        disabled_users = set()
 
         def get_all(doctype, filters=None, pluck=None, **k):
+            if doctype == 'Department':
+                return [n for n, d in departments.items() if d['lft'] <= filters['lft'][1]
+                        and d['rgt'] >= filters['rgt'][1] and d['disabled'] == filters['disabled']]
             if doctype == 'Department Approver':
-                return ['pm@x', 'emp2@x', 'emp@x']
+                return [a for d, t, a in rows if d in filters['parent'][1] and t == filters['parentfield']]
+            if doctype == 'User':
+                return [u for u in filters['name'][1] if u not in disabled_users]
             if doctype == 'Version':
                 field = filters['data'][1].strip('%"')
                 return [v for v in versions if f'"{field}"' in v['data']]  # the query asks for the field itself
@@ -182,6 +195,30 @@ class LeaveApplication(WFH):
                          'an approver the person set themselves is not on record, after any number of other edits')
         versions.insert(0, Row(owner='hr2@x', data=json.dumps({'changed': [['leave_approver', 'boss@x', 'boss@x']]})))
         self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'set again by someone else')
+        disabled_users.add('boss@x')
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'a disabled user is no approver (HRMS)')
+        disabled_users.clear()
+
+        # #391: Frappe HR's shift request approver, the same way (field, then the department rows of that name).
+        versions.clear()
+        employees['EMP-1']['leave_approver'] = None
+        self.assertEqual(w.approvers_on_record('EMP-1', 'shift_request_approver', 'shift_request_approver'), [],
+                         'no shift request approver on record: the leave approvers do not count')
+        rows.append(('All', 'shift_request_approver', 'lead@x'))  # a department above Ops
+        rows.append(('Old', 'shift_request_approver', 'gone@x'))  # a disabled department above
+        rows.append(('Sales', 'shift_request_approver', 'other@x'))  # not above Ops
+        self.assertEqual(w.approvers_on_record('EMP-1', 'shift_request_approver', 'shift_request_approver'),
+                         ['lead@x'], 'the department rows of that name, from the departments above too')
+        employees['EMP-1']['shift_request_approver'] = 'shiftboss@x'
+        self.assertEqual(w.approvers_on_record('EMP-1', 'shift_request_approver', 'shift_request_approver'),
+                         ['shiftboss@x'], 'the Employee\'s own shift request approver first')
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'the leave approvers are unchanged by it')
+        versions.append(Row(owner='emp@x', data=json.dumps({'changed': [['shift_request_approver', None,
+                                                                         'shiftboss@x']]})))
+        self.assertEqual(w.approvers_on_record('EMP-1', 'shift_request_approver', 'shift_request_approver'), [],
+                         'a shift request approver the person set themselves is not on record')
+        self.assertEqual(w.field_set_by('EMP-1', 'shift_request_approver'), 'emp@x')
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'], 'that change says nothing of the leave approver')
 
     def test_an_engineer_who_leads_a_team_is_a_supervisor(self):
         w = self.m.wfh

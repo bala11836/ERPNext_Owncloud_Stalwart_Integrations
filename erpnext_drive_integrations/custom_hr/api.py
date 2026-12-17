@@ -1104,7 +1104,8 @@ def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
 @frappe.whitelist(methods=['GET'])
 def hr_request_outcome(doctype, name):
     """Where a request stands, read as HR: `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
-    `closed`) with the closing `reason`, `docstatus`, `modified`. Refusals: kind_unknown, not_allowed."""
+    `closed`) with the closing `reason`, `docstatus`, `modified`; a waiting one also `you_decide` and `why_not` (the
+    refusal code a decide by the caller would get, or none). Refusals: kind_unknown, not_allowed."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     return hr_requests.outcome(doctype, name)
 
@@ -1112,8 +1113,9 @@ def hr_request_outcome(doctype, name):
 @frappe.whitelist(methods=['POST'])
 def hr_request_decide(doctype, name, decision, modified=None, reason=None, request_id=None):
     """The person's approver on record (the leave approver for a Compensatory Leave Request, the shift request approver
-    for an Attendance Request; HR when they have none, and for a Shift Assignment) approves (submits) or rejects (the
-    draft kept, discarded, the reason a Comment) a waiting request. Refusals: kind_unknown, not_allowed,
+    for an Attendance Request; HR when they have none, and for a Shift Assignment; the same on the Desk's Submit and
+    Discard) approves (submits) or rejects (the draft kept, discarded, the reason a Comment) a waiting request. A caller
+    neither HR nor the approver gets not_allowed whether or not an approver exists. Refusals: kind_unknown, not_allowed,
     not_their_approver, raised_by_you, own_record, owner_record, not_pending, decision_unknown, changed, duplicate,
     payroll_done, reason_needed, reason_too_long, refused, the signature's."""
     from erpnext_drive_integrations.custom_hr import hr_requests

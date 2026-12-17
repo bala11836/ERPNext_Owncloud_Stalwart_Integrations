@@ -72,9 +72,22 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 
 Never the one who made it. When the person has no approver on record (or set it themselves), another HR person (HR
 Manager or HR User) decides. When one is on record, another HR person is refused (`not_their_approver`), an HR Manager
-too. The approver on record needs no HR role; Frappe's own Submit permission still decides. The Desk is not narrowed:
-section 6 holds there unchanged. On the phone "Requests waiting for a decision" is on HR's home, so an approver on
-record without an HR role decides on the Desk until the phone offers them that list.
+too. Someone neither HR nor the approver gets "Only HR does this." whether or not an approver exists. An approver
+who wrote themselves into the person's record does not count and is refused. "On record" follows HRMS's own
+`get_approvers` (the departments above count too; disabled departments and users do not).
+
+The same rule holds on the computer for a request made on the phone: the Desk's Submit and Discard (hooks
+`maker_never_submits` and `decider_only_discards`, section 6). Discard is allowed to the one who asked for it or an HR
+Manager (a withdraw) and otherwise only to the one who decides it (a reject).
+
+On the phone a waiting request's page first reads who decides it (`hr_request_outcome`'s `you_decide`); HR who does
+not decide it sees why, with no buttons, so nobody is asked for a fingerprint the server then refuses.
+
+**Open (owner's decision):** Frappe HR gives only HR Manager and HR User the right to submit these two kinds of
+request. An approver on record without an HR role (for example a project manager who is someone's leave approver)
+is therefore refused by Frappe on the phone and on the Desk, and "Requests waiting for a decision" is on HR's home
+only. Until the owner decides how such approvers get that right, a request whose only approver on record has no HR
+role cannot be decided. Section 6's rules are unchanged.
 
 ## 5. In the code
 
@@ -98,7 +111,8 @@ Shifts keep the narrower rule (only a shift made on the phone):
 
 | Doctype, event | Hook | Does |
 |:--|:--|:--|
-| Compensatory Leave Request, Attendance Request, before submit | `maker_never_submits`, `submit_rules` | the maker never submits; the rules of making one hold at every submit (future day, work from home, field worker, payroll) |
+| Compensatory Leave Request, Attendance Request, before submit | `maker_never_submits`, `submit_rules` | the maker never submits; the rules of making one hold at every submit (future day, work from home, field worker, payroll); a request made on the phone is submitted only by the one who decides it (section 4a) |
+| Compensatory Leave Request, Attendance Request, before discard | `decider_only_discards` | a request made on the phone: discarded by the one who asked for it or an HR Manager (withdraw), else only by the one who decides it (section 4a) |
 | Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `owner_only_edits` | only the one who made a waiting request changes what it asks for |
 | Attendance Request, before validate | `shift_sent` | tells Frappe HR's own fill of the shift from a change |
 | Shift Assignment, before submit | `maker_never_submits` | a shift made on the phone is never submitted by its maker |

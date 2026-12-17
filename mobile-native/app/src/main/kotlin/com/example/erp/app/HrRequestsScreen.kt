@@ -169,14 +169,30 @@ internal fun RequestPage(server: ServerHrPeople, writes: ServerAdminLists, sign:
         }
         return
     }
+    // HQ13 (#391 (a)): who decides a waiting request is read first, so nobody is asked for a fingerprint the server
+    // then refuses (the person's approver on record decides; HR only when there is none).
+    var asked by remember(row) { mutableIntStateOf(0) }
+    var who by remember(row) { mutableStateOf<Part<HrOutcome>?>(null) }
+    if (decide) LaunchedEffect(row, asked) {
+        who = null
+        who = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.outcome(row) }
+    }
     RequestChange(writes, sign, row.title, method, row.name, onBack, onFresh) { submit ->
         Text(row.line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         pill(row)?.let { (kind, words) -> Status(kind, words) }
         if (decide) {
             Text(HrRequests.NOT_MINE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            HrReason(reason) { reason = it }
-            MainButton("Approve with your fingerprint", { submit(change(method, "Approve", HrRequests.decideArgs(row, true, reason), "Approve ${row.title}, ${row.line}."), Presence.reasonProblem(reason)) })
-            OutlineButton("Reject with your fingerprint", { submit(change(method, "Reject", HrRequests.decideArgs(row, false, reason), "Reject ${row.title}, ${row.line}."), Presence.reasonProblem(reason)) }, danger = true)
+            val got = who
+            when {
+                got == null -> Status(StatusKind.WAIT, "Reading.")
+                got is Part.Missing -> MissingRead(got.why, again = { asked++ })
+                got is Part.Shown && got.value.notYours != null -> Notice(StatusKind.INFO, got.value.notYours!!)
+                else -> {
+                    HrReason(reason) { reason = it }
+                    MainButton("Approve with your fingerprint", { submit(change(method, "Approve", HrRequests.decideArgs(row, true, reason), "Approve ${row.title}, ${row.line}."), Presence.reasonProblem(reason)) })
+                    OutlineButton("Reject with your fingerprint", { submit(change(method, "Reject", HrRequests.decideArgs(row, false, reason), "Reject ${row.title}, ${row.line}."), Presence.reasonProblem(reason)) }, danger = true)
+                }
+            }
         } else {
             val button = step!!.button
             if (step == HrRequests.Step.CANCEL) Notice(StatusKind.WARN, "This request was approved. Cancelling it takes back what it gave in the company system.")

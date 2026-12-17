@@ -21,12 +21,12 @@ class HrRequestsTest {
 
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
-        assertTrue(HrRequests.server("7e0228202294") && "7e0228202294" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(HrRequests.server("a8e3fe375f95") && "a8e3fe375f95" in SignIn.KNOWN_CONTRACTS)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))
         // The new contract keeps everything of the main it is built on.
-        for (served in listOf(AdminPhone.server("7e0228202294"), LeaveSend.served("7e0228202294"), BoundaryWalk.takesSeq("7e0228202294"), Zones.zonesServer("7e0228202294"))) assertTrue(served)
+        for (served in listOf(AdminPhone.server("a8e3fe375f95"), LeaveSend.served("a8e3fe375f95"), BoundaryWalk.takesSeq("a8e3fe375f95"), Zones.zonesServer("a8e3fe375f95"))) assertTrue(served)
     }
 
     @Test
@@ -163,6 +163,17 @@ class HrRequestsTest {
         assertEquals("Rejected", HrRequestState.REJECTED.words)
         assertNull(HrRequests.outcome(mapOf("state" to "deleted")))
         assertNull(HrRequests.outcome(emptyMap()))
+    }
+
+    @Test
+    fun hq13WhoDecidesAWaitingRequest() {
+        fun waiting(vararg more: Pair<String, String?>) = HrRequests.outcome(mapOf("state" to "waiting", "reason" to null) + more)!!
+        assertNull("you decide it", waiting("you_decide" to "True", "why_not" to null).notYours)
+        assertNull("an older server does not say: the buttons, the server decides", waiting().notYours)
+        assertEquals(HrRequests.NOT_THEIR_APPROVER, waiting("you_decide" to "False", "why_not" to "not_their_approver").notYours)
+        assertEquals(HrRequests.RAISED_BY_YOU, waiting("you_decide" to "false", "why_not" to "raised_by_you").notYours)
+        assertEquals(HrRequests.ELSE_DECIDES, waiting("you_decide" to "0", "why_not" to "not_allowed").notYours)
+        assertNull("only a waiting one", HrRequests.outcome(mapOf("state" to "approved", "you_decide" to "false"))!!.notYours)
         assertTrue(HrRequests.OUTCOME !in SignedDecision.METHODS) // a read, never signed
     }
 }

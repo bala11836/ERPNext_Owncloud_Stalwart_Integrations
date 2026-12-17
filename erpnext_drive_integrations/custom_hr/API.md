@@ -1282,16 +1282,23 @@ The rules of HR's work for others hold on every call:
   once; the app sends a request whose answer was lost again by itself, for `decision_resend_hours`, 24);
 - **never one's own record** under any account (`own_record`, 403: the linked user, or a record matched by mail or
   mobile, both ways), **never an owner's** (`owner_record`, 403, the site config `custom_hr_owners`);
-- **who decides** (#391, P283, option (a), decided by the owner, 16 December 2026): at the phone's decide a
+- **who decides** (#391, P283, option (a), decided by the owner, 16 December 2026): at the phone's decide, and on the
+  Desk's Submit and Discard of a request made here (`hr_requests.maker_never_submits` and
+  `hr_requests.decider_only_discards`; the MD's rule that the app and the web work the same), a
   **Compensatory Leave Request** is decided only by the person's leave approver on record, an **Attendance Request**
   only by their shift request approver on record (Frappe HR's `shift_request_approver`: Attendance Request has no
-  approver of its own in HRMS), anyone else refused `not_their_approver` (403), HR Managers too. "On record" is Frappe
-  HR's own (`get_approvers`): the Employee's field, else their department's Department Approver rows of the same
-  name (`leave_approvers`, `shift_request_approver`); never the person, and none when the person set it themselves
-  (`work_from_home.approvers_on_record`). Only when the person has none on record, HR decides (else `not_allowed`). A
-  **Shift Assignment** is always HR's. The approver on record needs no HR role, but Frappe's own Submit permission
-  still decides. A maker who is the person's only approver on record may not make it (`you_are_their_approver`,
-  403). The Desk is not narrowed: Frappe's Submit permission with the hooks below;
+  approver of its own in HRMS); another HR person is refused `not_their_approver` (403), HR Managers too; a caller
+  neither HR nor the approver gets `not_allowed` (403) whether or not an approver exists. "On record" follows HRMS's
+  own `get_approvers` (v16.60.1): the Employee's field when that user is enabled, else the Department Approver rows of
+  the same name (`leave_approvers`, `shift_request_approver`) of their department and every department above it,
+  disabled departments and users left out; never the person, and none when the person set it themselves
+  (`work_from_home.approvers_on_record`). An approver who wrote themselves into the Employee's field (its version
+  log) does not count and is refused `not_their_approver`. Only when nobody counts, HR decides. A **Shift
+  Assignment** is always HR's. The approver on record needs no HR role here, but Frappe's own permissions still
+  decide: Frappe HR gives only HR Manager and HR User submit on these two doctypes (the role Employee has none), so
+  an approver without an HR role is refused by Frappe until the owner decides how they get it (pending). A maker
+  who is the person's only approver on record may not make it (`you_are_their_approver`, 403). Discarding a request
+  made here: the one who asked for it or an HR Manager (a withdraw), else only the one who decides it (a reject);
 - **the maker never decides** (`raised_by_you`, 403): the person who made a request, under any account, neither approves
   nor rejects it. On every path (`hr_requests.maker_never_submits`, before submit: the Desk's form, the list's bulk
   Submit `submit_cancel_or_update_docs` and its background job, `frappe.client.submit`, a workflow, an import that

@@ -132,6 +132,9 @@ class Shape(unittest.TestCase):
         for doctype in (COMP, ATT):
             self.assertRegex(line[doctype], rf'"validate": (\[[^\]]*)?"{h}owner_only_edits"')
         self.assertIn(f'"before_submit": "{h}maker_never_submits"', line[SHIFT])
+        for doctype in (COMP, ATT):  # #391 (a): the approver rule on the Desk's Discard too
+            self.assertIn(f'"before_discard": "{h}decider_only_discards"', line[doctype])
+        self.assertNotIn('before_discard', line[SHIFT])
         self.assertIn(f'"validate": "{h}owner_only_edits"', line[SHIFT])
         self.assertIn(f'"before_validate": "{h}shift_sent"', line[ATT])  # before HRMS fills an empty shift
 
@@ -207,7 +210,7 @@ class Site:
         self.readable = None  # None: HR may read every Employee
         frappe.has_permission = lambda doctype, ptype, doc=None, user=None: (
             self.readable is None or doc in self.readable) if self.find(doctype, doc) else (_ for _ in ()).throw(Missing(doc))
-        self.before_submit, self.locked = [], False
+        self.before_submit, self.before_discard, self.locked = [], [], False
         frappe.flags = types.SimpleNamespace(get=lambda key: test.flags.get(key))
         frappe.session = types.SimpleNamespace(user='hr@x')
         frappe.get_doc = self.get_doc
@@ -290,6 +293,8 @@ class Site:
                 raise AssertionError('a request is never deleted: rejected and withdrawn ones are kept')
 
             def discard(self):
+                for hook in site.before_discard:
+                    hook(self)
                 self.stored(docstatus=2)
 
             def add_comment(self, comment_type, text):
@@ -325,6 +330,7 @@ class Calls(unittest.TestCase):
         self.me = ['hr@x']
         self.decided, self.wfh = [], set()
         self.on_record = {}  # (employee, Frappe HR's approver field): the approvers on record (#391, option (a))
+        self.set_by = {}  # (employee, field): who last changed it (Frappe's version log)
         self.roles = {'boss@x': ['HR Manager']}
         site.frappe.get_roles = lambda user: self.roles.get(user, ['HR User'])
 
@@ -354,7 +360,8 @@ class Calls(unittest.TestCase):
                 work_from_home=types.SimpleNamespace(
                     same_human=same_human, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None,
                     approvers_on_record=lambda e, field='leave_approver', table='leave_approvers': list(
-                        self.on_record.get((e, field), [])))),
+                        self.on_record.get((e, field), [])),
+                    field_set_by=lambda e, field: self.set_by.get((e, field)))),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
                 is_hr=lambda user: user in ('hr@x', 'hr2@x', 'hr3@x', 'hr-alt@x', 'boss@x'), require_user=lambda: self.me[0],
                 OWNERS_KEY='custom_hr_owners'),
@@ -372,6 +379,7 @@ class Calls(unittest.TestCase):
         self.r = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.r)
         site.before_submit = [self.r.maker_never_submits, self.r.submit_rules]  # as hooks.py registers them
+        site.before_discard = [self.r.decider_only_discards]
 
     def as_user(self, user):
         self.me[0] = user
@@ -515,7 +523,7 @@ class Calls(unittest.TestCase):
         comp, att = self.made(COMP)['name'], self.made(ATT)['name']
         self.as_user('pm@x')  # the leave approver, not HR
         self.assertEqual(self.refused(self.r.decide, ATT, att, 'approve', '2026-12-14 09:00:00', 'Checked it'),
-                         'not_their_approver')  # the attendance request is the shift request approver's
+                         'not_allowed')  # the shift request approver's; pm@x is no HR: nothing tells
         self.assertEqual(self.r.decide(COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
         self.as_user('lead@x')
         self.assertEqual(self.r.decide(ATT, att, 'reject', '2026-12-14 09:00:00', 'Not on duty')['decision'], 'reject')
@@ -553,6 +561,64 @@ class Calls(unittest.TestCase):
                     self.assertEqual(self.refused(self.r.decide, doctype, name, decision, '2026-12-14 09:00:00',
                                                   'Checked it'), 'not_their_approver', (user, doctype, decision))
         self.assertEqual((self.site.docs[(COMP, comp)]['docstatus'], self.site.docs[(ATT, att)]['docstatus']), (0, 0))
+
+    def test_a_caller_neither_hr_nor_the_approver_gets_the_same_answer_with_or_without_one(self):
+        comp = self.made(COMP)['name']
+        self.as_user('worker2@x')
+        none = self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it')
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}
+        some = self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it')
+        self.assertEqual((none, some), ('not_allowed', 'not_allowed'))
+
+    def test_an_hr_person_who_set_themselves_as_the_approver_is_refused_for_both_fields(self):
+        for doctype, field in ((COMP, 'leave_approver'), (ATT, 'shift_request_approver')):
+            self.setUp()
+            self.site.docs[('Employee', 'EMP-1')][field] = 'hr2@x'
+            self.on_record = {('EMP-1', field): ['hr2@x']}
+            self.set_by = {('EMP-1', field): 'hr2@x'}  # hr2@x wrote themselves into the field
+            name = self.made(doctype)['name']
+            self.as_user('hr2@x')
+            for decision in ('approve', 'reject'):
+                self.assertEqual(self.refused(self.r.decide, doctype, name, decision, '2026-12-14 09:00:00',
+                                              'Checked it'), 'not_their_approver', (doctype, decision))
+            self.as_user('hr3@x')  # nobody else on record: HR decides, never the one who set themselves
+            self.assertEqual(self.r.decide(doctype, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+
+    def test_the_desk_submit_and_discard_follow_the_approver_rule(self):
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x'], ('EMP-1', 'shift_request_approver'): ['lead@x']}
+        comp, att = self.made(COMP)['name'], self.made(ATT)['name']
+        for user, doctype, name in (('hr2@x', COMP, comp), ('hr2@x', ATT, att), ('pm@x', ATT, att)):
+            self.as_user(user)  # another HR person or the wrong approver, on the Desk's Submit
+            self.assertEqual(self.refused(self.site.get_doc(doctype, name).submit), 'not_their_approver'
+                             if user == 'hr2@x' else 'not_allowed', (user, doctype))
+        self.as_user('hr2@x')  # an HR User's Discard is a reject: refused
+        self.assertEqual(self.refused(self.site.get_doc(COMP, comp).discard), 'not_their_approver')
+        self.as_user('worker@x')  # the person it is for discards it on the Desk: refused
+        self.assertEqual(self.refused(self.site.get_doc(ATT, att).discard), 'not_allowed')
+        self.as_user('pm@x')
+        self.site.get_doc(COMP, comp).submit()
+        self.as_user('lead@x')
+        self.site.get_doc(ATT, att).discard()
+        self.assertEqual((self.site.docs[(COMP, comp)]['docstatus'], self.site.docs[(ATT, att)]['docstatus']), (1, 2))
+
+    def test_the_maker_and_an_hr_manager_still_withdraw(self):
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}
+        first, second = self.made(COMP)['name'], self.made(COMP, json.dumps(dict(
+            leave_type='Comp Off', work_from_date='2026-12-01', work_end_date='2026-12-01')))['name']
+        self.assertEqual(self.r.cancel(COMP, first, '2026-12-14 09:00:00', 'Not needed')['outcome'], 'withdrawn')
+        self.as_user('boss@x')
+        self.assertEqual(self.r.cancel(COMP, second, '2026-12-14 09:00:00', 'Not needed')['outcome'], 'withdrawn')
+
+    def test_the_outcome_says_whether_you_decide_a_waiting_request(self):
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x']}
+        comp, shift = self.made(COMP)['name'], self.made(SHIFT)['name']
+        got = self.r.outcome(COMP, comp)
+        self.assertEqual((got['state'], got['you_decide'], got['why_not']), ('waiting', False, 'raised_by_you'))
+        self.as_user('hr2@x')
+        self.assertEqual(self.r.outcome(COMP, comp)['why_not'], 'not_their_approver')
+        self.assertEqual((self.r.outcome(SHIFT, shift)['you_decide'], self.r.outcome(SHIFT, shift)['why_not']), (True, None))
+        self.r.decide(SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it')
+        self.assertNotIn('you_decide', self.r.outcome(SHIFT, shift))
 
     def test_another_hr_person_approves_once_with_the_modified_they_saw(self):
         name = self.made(SHIFT)['name']

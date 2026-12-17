@@ -25,7 +25,7 @@ def _match(row, filters):
             assert want[0] == 'in', want
             if row.get(key) not in want[1]:
                 return False
-        elif row.get(key) != want:
+        elif (row.get(key) or 0 if want == 0 else row.get(key)) != want:  # a Check column: 0 when never set
             return False
     return True
 
@@ -144,6 +144,13 @@ class ApproverRole(unittest.TestCase):
         self.assertNotIn('pm@x', [user for user, _, _ in self.site.granted()])
         self.assertEqual(self.site.granted(marked=False), [('pm@x', COMP, 'EMP-3')])  # made by someone else: kept
         self.assertEqual(self.site.rows['Activity Log'][-1]['subject'], 'approver role taken away: pm@x')
+
+    def test_the_same_row_made_by_someone_else_is_not_made_again(self):
+        self.site.rows['User Permission'].append({'name': 'UP-HR', 'user': 'pm@x', 'allow': 'Employee',
+                                                  'for_value': 'EMP-1', 'applicable_for': COMP})
+        self.a.sync()
+        self.assertNotIn(('pm@x', COMP, 'EMP-1'), self.site.granted())
+        self.assertIn(('pm@x', COMP, 'EMP-1'), self.site.granted(marked=False))
 
     def test_given_an_hr_role_the_approver_role_goes(self):
         self.a.sync()

@@ -105,9 +105,14 @@ def sync():
                                           fields=['name', 'user', 'applicable_for', 'for_value'])}
         need = {(user, doctype, employee) for user, rows in want.items() for doctype, people in rows.items()
                 for employee in people}
+        # The same row made by someone else already narrows alike (Frappe refuses a duplicate): left as it is.
+        others = {(row.get('user'), row.get('applicable_for'), row.get('for_value'))
+                  for row in frappe.get_all('User Permission', filters={'user': ['in', sorted(want) or ['']],
+                                                                        'allow': 'Employee', MARK: 0},
+                                            fields=['user', 'applicable_for', 'for_value'])}
         for key in sorted(set(have) - need):
             frappe.delete_doc('User Permission', have[key], ignore_permissions=True)
-        for user, doctype, employee in sorted(need - set(have)):
+        for user, doctype, employee in sorted(need - set(have) - others):
             frappe.get_doc({'doctype': 'User Permission', 'user': user, 'allow': 'Employee', 'for_value': employee,
                             'applicable_for': doctype, 'apply_to_all_doctypes': 0, MARK: 1}).insert(ignore_permissions=True)
         for user in sorted(holders ^ set(want)):

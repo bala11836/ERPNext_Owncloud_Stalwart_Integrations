@@ -296,7 +296,8 @@ def _close(rows, doctype, name):
         # job that finished meanwhile wrote it, and one still sending finds the record closed and removes the alert
         row.channel = frappe.db.get_value(RECORD, row.name, 'channel', for_update=True)
     # P292: also a record still being tried: its first try may have reached Google with the answer lost
-    phones = [row.user for row in rows if row.channel in rules.ON_PHONE]
+    # and one claimed by a send job (`sending`): the job may have died after Google took the alert
+    phones = [row.user for row in rows if row.channel in rules.ON_PHONE or row.channel == rules.SENDING]
     sender = phones and _sender()
     if sender:
         # Content-free: each phone gets its own mark and removes that alert. Also for the person who decided it.
@@ -350,11 +351,14 @@ def remind():
     07:00 and 21:00 by default (the site's time; Notification Service Settings). The phone gets a count and the oldest wait
     in hours, nothing else."""
     heal()
+    # P292 review: each step commits, so no record stays locked while Google answers the reminders below
+    frappe.db.commit()   # noqa: scheduled job
     now, reminded = frappe.utils.now_datetime(), 0
     # P292: a record whose tries stopped without an answer (no worker took them) is mailed after about an hour too
     for name in frappe.get_all(RECORD, filters=_open(channel=rules.NOT_REACHED, sent_at=[
             '<', now - datetime.timedelta(minutes=rules.TRYING_MINUTES)]), pluck='name'):
         not_reached(name, late=True)
+    frappe.db.commit()   # noqa: scheduled job
     sender = _sender()
     if not sender:
         return 0
@@ -369,6 +373,7 @@ def remind():
             if row.user == user:
                 frappe.db.set_value(RECORD, row.name, {'last_reminder': now, 'reminders': (row.reminders or 0) + 1},
                                     update_modified=False)
+        frappe.db.commit()   # noqa: scheduled job; before the next person's Google call
     return reminded
 
 

@@ -465,8 +465,9 @@ class Decided(unittest.TestCase):
         service.deliver(made)
         self.assertEqual(len(site.pushes), 1)
         own = {'pm@x': mark('pm@x', 'Purchase Order', 'PO-1')}
-        self.assertEqual(site.signals, [(['pm@x'], 'remove', own, True)],
-                         'the closing saw no channel yet and sent nothing; the sending job removes it')
+        self.assertEqual(site.signals, [(['pm@x'], 'remove', own, True)] * 2,
+                         'the closing saw "sending" and removes it (P292); the sending job, finding it closed, removes '
+                         'it again: the same removal twice changes nothing on the phone')
         self.assertEqual(site.sequences[-1][2], site.sequences[0][2], 'with the alert\'s own sequence')
         self.assertEqual(site.locked_reads, 3, 'the claim, the close\'s read of the channel, and the job\'s re-read')
 
@@ -747,7 +748,31 @@ class NotReachedYet(unittest.TestCase):
         service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
         site.during_push = lambda: service.resolve('Purchase Order', 'PO-1', 'Approved')
         site.commit()
-        self.assertEqual([s[1] for s in site.signals], [rules.REMOVE], 'the close saw "sending"; the job removes it')
+        self.assertEqual([s[1] for s in site.signals], [rules.REMOVE, rules.REMOVE],
+                         'the close removes a "sending" alert, and the job removes it again when it finds it closed '
+                         '(a second removal of the same mark changes nothing on the phone)')
+
+    def test_a_record_left_sending_by_a_dead_job_gets_its_removal_when_closed(self):
+        site = Site(phones={'pm@x'})
+        made = service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.jobs.clear()
+        site.records[made[0]].update(channel=rules.SENDING, sent_at=site.now)   # claimed, then the job died
+        service.resolve('Purchase Order', 'PO-1', 'Approved')
+        self.assertEqual([(s[0], s[1]) for s in site.signals], [(['pm@x'], rules.REMOVE)],
+                         'Google may have taken the alert before the job died')
+        self.assertNotIn(rules.SENDING, rules.ON_PHONE, 'a claim is never reminded')
+
+    def test_the_hourly_run_commits_before_each_call_to_google(self):
+        site = Site(now=at(27, 9), phones={'pm@x', 'dir@x'},
+                    workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},
+                    documents={'Purchase Order': {'PO-1': {'workflow_state': 'Pending'}}})
+        decide(site, ['pm@x', 'dir@x'])
+        site.commits.clear()
+        before = len(site.pushes)
+        site.now = at(27, 13, 5)
+        self.assertEqual(service.remind(), 2)
+        self.assertEqual([n - before for n in site.commits], [0, 0, 1, 2],
+                         'after the closing run, after the late mails, and after each person\'s reminder')
 
     def test_a_claim_left_by_a_dead_job_counts_as_unsent(self):
         site = Site(now=at(27, 9), phones={'pm@x'})

@@ -37,6 +37,10 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    queue". A queue that is named but has no live worker is not used either (the app asks RQ once a minute), and the
    same alert says so; if pushes still stall, the watchdog raises "Phone alerts are not going out" (critical) after
    10 minutes, and decisions not sent within 60 minutes are mailed.
+3b. **Upgrading to P292:** send jobs queued before the release carry several records each and no job id. They
+   still run: each record is claimed before it is sent, so the minute sweep cannot send one twice, and a record
+   they never reach is picked up by the sweep. Draining the `short` queue before the deploy is tidier but not
+   needed. Run `bench migrate` (it creates **Mobile Push Send**).
 4. **Notification Service Settings** (Desk page, System Manager): keep the defaults unless the company asks
    otherwise.
 5. ERP outgoing mail (the `noreply` sender, see [mail.md](mail.md)) for the fallback and the notice mail.

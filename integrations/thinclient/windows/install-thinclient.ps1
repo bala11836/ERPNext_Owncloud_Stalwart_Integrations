@@ -191,6 +191,10 @@ function Save-EspRecord($esp, $r) {
 # files go back and are checked, and the menu names the new partition at once. Each stage is in the record: a stop
 # part-way is picked up by running install.cmd again. The vault file is copied as it is, so the PC keeps its approval.
 function Save-Upgrade($r) { $r | ConvertTo-Json | Set-Content $state }
+# P287 (17 December 2026): a record read back from install.json holds only the fields its writer gave it (an older
+# installer's, or the one the P271 clean-up writes, has no "version"), and assigning a field it lacks stops the script
+# ("The property 'version' cannot be found on this object"). A field of a read record is always set with this.
+function Set-Field($obj, $name, $value) { $obj | Add-Member -Force -NotePropertyName $name -NotePropertyValue $value }
 function Grow-TcData($r) {
   $copy = Join-Path $stateDir 'regrow'
   $stage = [string]$r.stage
@@ -254,7 +258,7 @@ function Grow-TcData($r) {
     $new = Get-Partition -DiskNumber $r.disk | Where-Object { $_.Offset -eq $newOffset }
     if (-not $new) { $new = New-Partition -DiskNumber $r.disk -Offset $newOffset -Size ([int64]($growToMB - 1) * 1MB) -AssignDriveLetter }
     Format-Volume -Partition $new -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false | Out-Null
-    $r.partition_offset = $newOffset
+    Set-Field $r partition_offset $newOffset
     $r | Add-Member -Force partition_size ([int64]$new.Size)
     $r | Add-Member -Force partition_mb $growToMB
     $r | Add-Member -Force stage 'regrow-made'; Save-Upgrade $r
@@ -366,7 +370,7 @@ if ($damaged) {
   }
 } elseif (Test-Path $state) {
   $upgrade = Read-Record $state
-  $upgrade.version = Plain-Version $upgrade.version
+  Set-Field $upgrade version (Plain-Version $upgrade.version)
   $was = if ($upgrade.stage) { $upgrade.stage } else { 'done' }
   $bundleVersion = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)
   Write-Host ''
@@ -528,7 +532,7 @@ if ($upgrade) {
   $upgrade | Add-Member -Force upgraded_from $upgrade.version
   $upgrade | Add-Member -Force upgraded (Get-Date).ToString('s')
   $upgrade | Add-Member -Force data_uuid $uuid
-  $upgrade.version = $version
+  Set-Field $upgrade version $version
   $upgrade | ConvertTo-Json | Set-Content $state
   Note "upgrade done: version $version"
   Say "Done. Restart the PC: it starts version $version. If it does not start twice, it goes back to the version before by itself."

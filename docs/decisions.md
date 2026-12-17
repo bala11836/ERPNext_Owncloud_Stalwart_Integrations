@@ -4,6 +4,39 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Site entry and exit times as evidence for a missed check-in (P288, 17 December 2026)
+
+- **Decided (owner, 17 December 2026: "fence crossing is better. go!"; the owner's agent's proposal, clarification and
+  decision on #225, our post of 07:17 and their "agreed").** The owner's words: "this is not tracking ... only record
+  in and out of the fence .. only to support his missed attendance claims".
+- **What is recorded:** only the times the person's key phone entered and left the fence circle of the person's own
+  check-in sites, through the phone's own geofencing. Per event: the person, the site, entered or left, the time and
+  the accuracy. No route, no positions, no points outside the fence, no continuous tracking.
+- **Who and when:** only people who check themselves in, only on the key phone (the send-only token), only inside a
+  shift of that site with a margin (`fence_shift_margin_minutes`, 30 by default, 0 to 180). The phone and the server
+  each apply every rule. Location "Allow all the time" is asked on This phone after a page that says what is noted and
+  why; not given: nothing is noted, and the app says so.
+- **Sending:** sealed in the second safe on the phone, sent by the background sending with the send-only token, one
+  client ID per event (a resend gets the first answer). Not signed with the person's key: nobody is at the phone and
+  every key signature needs a fingerprint; authenticated like the heartbeat (the key phone's sign-in or its send-only
+  token). Kept on the phone only while the token is held.
+- **Server:** the read-only doctype Field Fence Event (System Manager read only); `fence_event` (POST); kept
+  `fence_keep_days` (45 by default, at most 90), then deleted by a daily job. HR or the person's approver on record
+  read a day's times (`fence_day`) only while an attendance request for that day is open; never the person, never as
+  a list.
+- **Missed check-in:** "I was at the site but missed my check-in" (`fence_claim`) makes a draft Attendance Request (On
+  Duty, the reason as its explanation) as the person, through Frappe HR's own path; the approver on record decides
+  on the Desk. Nothing is accepted by itself. When P283 (#391, HR requests) is merged, the claim can move to its path.
+- **Off by default:** the owner-only switch `fence_times` stays no until the owner sets version 6 of the face and
+  attendance agreement. The one plain line for version 6, for the owner and the lawyer: these entry and exit times are
+  recorded only to support a missed-attendance claim, and kept 45 days (the full paragraph is in the agreement's
+  "Proposed for version 6").
+- **Separable:** its own unit (`core/FenceTimes.kt`, the app's `fence` folder, `custom_hr/fence_rules.py` and
+  `fence_times.py`), so it can move to a separate app later (owner, 17 December 2026).
+- **Where:** guide [site entry and exit times](guides/fence-times.md) and [its texts](guides/fence-times-texts.md);
+  SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
+  `custom_hr/API.md` "Site entry and exit times"; contract `0aa3d0bca261`.
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by

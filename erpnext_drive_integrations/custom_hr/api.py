@@ -763,6 +763,38 @@ def phone_heartbeat(network=None):
     return presence.heartbeat(network)
 
 
+# P288 (owner, 17 December 2026): site fence entry and exit times as evidence for a missed check-in; see
+# fence_times.py and docs/guides/fence-times.md.
+@frappe.whitelist(methods=['POST'])
+def fence_event(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, request_id=None):
+    """The key phone entered (`kind` `entered`) or left (`left`) the fence of the person's own `site` at `at` (the
+    phone's ISO time; `clock_offset_s` as a late save; `accuracy_m` optional). No position is sent. Also under the
+    send-only token. Kept once per request ID. Answers `name`, `site`, `kind`, `at`. Refusals: fence_times_off,
+    phone_only, not_allowed, not_your_site, outside_shift, fence_invalid, time_invalid, time_future, too_old_to_save,
+    clock_invalid, request_id_needed, request_id_mismatch."""
+    from erpnext_drive_integrations.custom_hr import fence_times
+    return fence_times.record(site, kind, at, clock_offset_s, accuracy_m, request_id)
+
+
+@frappe.whitelist(methods=['POST'])
+def fence_claim(day=None, reason=None, request_id=None):
+    """"I was at the site but missed my check-in": the person's own Attendance Request (On Duty, `day`) as a draft
+    with `reason` (5 to 1,000 letters), for their approver to decide. Answers `name`, `day` and `events` (the person's
+    own fence times of that day). Refusals: fence_times_off, not_allowed, day_invalid, day_too_old, reason_needed,
+    reason_too_long, checked_in_that_day, duplicate, request_id_needed, request_id_mismatch, and Frappe HR's own."""
+    from erpnext_drive_integrations.custom_hr import fence_times
+    return fence_times.claim(day, reason, request_id)
+
+
+@frappe.whitelist(methods=['GET'])
+def fence_day(employee=None, day=None):
+    """A person's fence times of one `day` under review (their missed check-in claim still waits), for HR and their
+    shift request approver on record. Answers `employee`, `day`, `claim` and `events` (site, site_label, kind, at,
+    accuracy_m, received_at). Refusals: not_found, day_invalid, day_too_old, not_allowed, not_under_review."""
+    from erpnext_drive_integrations.custom_hr import fence_times
+    return fence_times.day(employee, day)
+
+
 # The send-only token (BG-1b; owner, 6 December 2026): see send_token.py and docs/guides/device-and-presence.md.
 @frappe.whitelist(methods=['POST'])
 def send_token_issue():

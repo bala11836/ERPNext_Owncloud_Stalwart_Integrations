@@ -751,6 +751,8 @@ class Account(
                 tellAlerts()
                 // BG-1 (N1): the send-only token, only from the open app and the phone's own sign-in.
                 user?.let { me -> if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport) }
+                // P288: the site circles of the key phone (its token), from this start answer; none: nothing is watched.
+                user?.let { me -> (door as? Door.In)?.let { d -> com.example.erp.app.fence.FenceWatch.update(app, me, d.contract, keptStart(), SettingsInUse.now, outbox.clockOffsetS) } }
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {

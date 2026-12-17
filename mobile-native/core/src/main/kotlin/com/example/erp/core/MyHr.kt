@@ -348,10 +348,10 @@ object LeaveSend {
     /**
      * LS7 (b110, Opus): the servers with the leave calls (P237): this contract, or one newer than any this app knows.
      * 14 Dec 2026: the owner's main after #359 (P237) then #364, #360, #362 (`3d64c8d6d057`, `29d3a1b6e527`, `215c6c8cbc7d`);
-     * 15 Dec 2026: #383 on that main (`ca1b57b0b8a3`, HR's writes).
+     * 15 Dec 2026: #383 on that main (`ca1b57b0b8a3`, HR's writes); 17 Dec 2026: P288 on the owner's main 462bbf62 (`0aa3d0bca261`).
      * Any older server (or one without a contract): Frappe HR's own list only, and nothing is asked for or cancelled.
      */
-    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3")
+    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "0aa3d0bca261")
 
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 

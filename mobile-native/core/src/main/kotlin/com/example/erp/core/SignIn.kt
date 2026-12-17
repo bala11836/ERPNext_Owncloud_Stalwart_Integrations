@@ -379,6 +379,9 @@ object SignIn {
         // Q13: leave days, mobile and mail, the owner's switch for marking, made offline). Replaces the unmerged
         // 56a8fce8a43e, 664b93eadcd8, 75e736c8345b, 5fc08c9617a6, 376d24e9eab2, a55aac3de641 and 6ca52315dac9 (the Opus reviews; Q5's second approver).
         "ca1b57b0b8a3",
+        // 17 Dec 2026, P288 (additive): 0aa3d0bca261, the owner's main 462bbf62 (#383 merged) with the site entry and exit
+        // times (`fence_event`, `fence_claim`, `fence_day`; core FenceTimes.CONTRACTS).
+        "0aa3d0bca261",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

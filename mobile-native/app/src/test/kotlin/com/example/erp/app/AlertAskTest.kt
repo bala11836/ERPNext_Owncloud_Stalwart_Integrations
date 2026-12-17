@@ -53,25 +53,36 @@ class AlertAskTest {
         assertNull(AlertAsk.fix(null, 35, 5))
     }
 
-    /** The phone's answer (review of 8a841633): cancelled not counted, a refusal counted, "do not ask again" at once to the settings. */
+    /**
+     * The phone's answer (reviews of 8a841633 and 1c826293), with its rationale flag read before the question and after
+     * the answer: cancelled not counted; a refusal counted; true before and false after a final no, so the settings at
+     * once; false both times (dismissed) counted but never final.
+     */
     @Test
-    fun thePhonesAnswerIsCountedPerInstallAndADefinitiveNoOffersTheSettingsAtOnce() {
+    fun thePhonesAnswerIsCountedPerInstallAndOnlyATrueFinalNoOffersTheSettingsAtOnce() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val no = intArrayOf(android.content.pm.PackageManager.PERMISSION_DENIED)
+        fun fresh() = context.getSharedPreferences("alerts-install", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         assertEquals(0, AlertCenter.refused(context))
-        AlertCenter.answered(context, IntArray(0), askAgain = true)
+        AlertCenter.answered(context, IntArray(0), before = true, after = false)
         assertEquals("cancelled", 0, AlertCenter.refused(context))
-        AlertCenter.answered(context, intArrayOf(android.content.pm.PackageManager.PERMISSION_GRANTED), askAgain = false)
+        AlertCenter.answered(context, intArrayOf(android.content.pm.PackageManager.PERMISSION_GRANTED), before = true, after = false)
         assertEquals("allowed", 0, AlertCenter.refused(context))
-        AlertCenter.answered(context, no, askAgain = true)
+        // The first refusal: false before (never asked), true after (may ask again).
+        AlertCenter.answered(context, no, before = false, after = true)
         assertEquals(1, AlertCenter.refused(context))
         assertEquals(Fix.ALLOW, AlertAsk.fix(Fix.ALLOW, 35, AlertCenter.refused(context)))
         // Kept when the alerts' store is emptied at sign-out.
         AlertCenter.clear(context)
         assertEquals(1, AlertCenter.refused(context))
-        // The phone will not ask again: the settings at once, also after the first refusal.
-        context.getSharedPreferences("alerts-install", android.content.Context.MODE_PRIVATE).edit().clear().commit()
-        AlertCenter.answered(context, no, askAgain = false)
+        // Dismissed (false before and after): counted, not final.
+        fresh()
+        AlertCenter.answered(context, no, before = false, after = false)
+        assertEquals(1, AlertCenter.refused(context))
+        assertEquals(Fix.ALLOW, AlertAsk.fix(Fix.ALLOW, 35, AlertCenter.refused(context)))
+        // True before, false after: the phone will not ask again, the settings at once.
+        fresh()
+        AlertCenter.answered(context, no, before = true, after = false)
         assertEquals(Fix.APP_SETTING, AlertAsk.fix(Fix.ALLOW, 35, AlertCenter.refused(context)))
     }
 
@@ -135,13 +146,12 @@ class AlertAskTest {
         assertTrue("with Inbox every start", AlertAsk.due(off, "A", decides = true, seenOnce = true))
     }
 
-    /** Without Inbox the page promises no ringing approval; a settings page that did not open is said under the button. */
+    /** Without Inbox the page promises no ringing approval. */
     @Test
-    fun withoutInboxThePageSaysYourAlertsAndAMissingPageIsSaid() {
-        compose.setContent { ErpTheme(Palettes.LIGHT) { AlertAskPage(off.copy(fix = Fix.APP_SETTING, noPage = Fix.APP_SETTING), decides = false) {} } }
+    fun withoutInboxThePageSaysYourAlerts() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AlertAskPage(off.copy(fix = Fix.APP_SETTING), decides = false) {} } }
         compose.onNodeWithText(AlertAsk.WHY_OTHERS).assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText(AlertAsk.WHY).fetchSemanticsNodes().size)
-        compose.onNodeWithText("This phone did not open a settings page", substring = true).also { runCatching { it.performScrollTo() } }.assertIsDisplayed()
     }
 
     private fun frame(view: AlertsView, fixes: MutableList<Fix>) = compose.setContent {

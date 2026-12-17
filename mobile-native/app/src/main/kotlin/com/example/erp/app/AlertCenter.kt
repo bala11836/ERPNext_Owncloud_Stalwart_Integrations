@@ -659,15 +659,16 @@ object AlertCenter {
     fun refused(context: Context): Int = install(context).getInt(REFUSED, 0)
 
     /**
-     * The answer to the phone's question ([results] as `onRequestPermissionsResult` gives them). Empty: cancelled, not
-     * counted. Refused: counted; [askAgain] false (`shouldShowRequestPermissionRationale`): the phone will not ask
-     * again, so the settings are offered at once.
+     * The answer to the phone's question ([results] as `onRequestPermissionsResult` gives them), with
+     * `shouldShowRequestPermissionRationale` read [before] the question and [after] the answer. Empty: cancelled, not
+     * counted. Refused: counted once. True before and false after: a final no (the phone will not ask again), so the
+     * settings are offered at once. False both times (dismissed, or refused before the question): counted, never final.
      */
-    fun answered(context: Context, results: IntArray, askAgain: Boolean) {
+    fun answered(context: Context, results: IntArray, before: Boolean, after: Boolean) {
         if (results.isEmpty() || results[0] == PackageManager.PERMISSION_GRANTED) return
         val prefs = install(context)
         val count = prefs.getInt(REFUSED, 0) + 1
-        prefs.edit(commit = true) { putInt(REFUSED, if (askAgain) count else maxOf(count, AlertAsk.ASKS)) }
+        prefs.edit(commit = true) { putInt(REFUSED, if (before && !after) maxOf(count, AlertAsk.ASKS) else count) }
     }
 
     /** b126 (review): whether the own page was shown on this install (a person without Inbox sees it once per install). */

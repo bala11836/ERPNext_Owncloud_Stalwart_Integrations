@@ -1062,7 +1062,6 @@ internal fun AlertAskPage(view: AlertsView, decides: Boolean = true, onAnswer: (
             Status(StatusKind.WARN, if (decides) AlertAsk.WHY else AlertAsk.WHY_OTHERS)
             if (fix != Fix.ALLOW) Notice(StatusKind.NONE, AlertAsk.BY_HAND)
             MainButton(fix.label, { onAnswer(true) })
-            NoPage(view, fix)
             OutlineButton(AlertAsk.LATER, { onAnswer(false) })
         }
     }

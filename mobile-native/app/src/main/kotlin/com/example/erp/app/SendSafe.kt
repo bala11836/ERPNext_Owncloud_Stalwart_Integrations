@@ -142,6 +142,8 @@ object SendSafe {
     @Synchronized
     fun wipe(context: Context) {
         SendJob.cancel(context)
+        // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
+        if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
         chip.forget()
         prefs(context).edit(commit = true) { clear() }
         dir(context).deleteRecursively()

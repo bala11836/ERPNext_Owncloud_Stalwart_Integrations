@@ -23,7 +23,7 @@ class FenceTimesTest {
     private fun site(name: String = "SITE-A", lat: Double? = 12.9, lon: Double? = 77.6, radius: Double? = 150.0, shifts: List<SiteShift> = listOf(day)) =
         CheckInSite(name, "Site A", Fence(lat, lon, radius, 50.0), shifts, null, true)
 
-    private fun plan(vararg sites: CheckInSite = arrayOf(site()), settings: AppSettings = on) = FenceTimes.plan("me@example.com", contract, settings, sites.toList(), 60)
+    private fun plan(vararg sites: CheckInSite = arrayOf(site()), settings: AppSettings = on) = FenceTimes.plan("me@example.com", contract, settings, sites.toList(), 60, true)
 
     private fun ms(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
 
@@ -36,9 +36,10 @@ class FenceTimesTest {
         assertEquals(45, plan.keepDays)
         assertEquals(60L, plan.offsetS)
         assertNull("switched off", plan(settings = AppSettings.DEFAULTS))
-        assertNull("an older server", FenceTimes.plan("me@example.com", "ca1b57b0b8a3", on, listOf(site()), 0))
-        assertNull("nobody", FenceTimes.plan(null, contract, on, listOf(site()), 0))
-        assertNull("no sites", FenceTimes.plan("me@example.com", contract, on, null, 0))
+        assertNull("an older server", FenceTimes.plan("me@example.com", "ca1b57b0b8a3", on, listOf(site()), 0, true))
+        assertNull("nobody", FenceTimes.plan(null, contract, on, listOf(site()), 0, true))
+        assertNull("no sites", FenceTimes.plan("me@example.com", contract, on, null, 0, true))
+        assertNull("the start answer says no (agreement version 6 not accepted)", FenceTimes.plan("me@example.com", contract, on, listOf(site()), 0, false))
         for (bad in listOf(site(lat = null), site(lon = null), site(radius = 0.0), site(radius = null), site(lat = 91.0), site(shifts = emptyList()),
             site(shifts = listOf(SiteShift("X", null, "late", "18:00", null))))) assertNull(bad.toString(), plan(bad))
         // Only the usable sites are watched.
@@ -66,6 +67,7 @@ class FenceTimesTest {
         assertNotNull("08:29:30 plus the 60 s difference is 08:30:30, inside the margin", kept)
         assertEquals("2026-12-17T08:29:30+05:30", kept!!.at)
         assertNull(FenceTimes.event(plan, "SITE-A", true, ms("2026-12-17T08:28:00"), zone, 18.4f, "fence-x", 1L))
+        assertNull("a made-up location", FenceTimes.event(plan, "SITE-A", true, ms("2026-12-17T12:00:00"), zone, 18.4f, "fence-x", 1L, mock = true))
         assertNull("not a watched site", FenceTimes.event(plan, "SITE-B", true, ms("2026-12-17T12:00:00"), zone, 18.4f, "fence-x", 1L))
         assertNull("the night is outside the day shift", FenceTimes.event(plan, "SITE-A", false, ms("2026-12-17T23:00:00"), zone, null, "fence-x", 1L))
     }
@@ -74,13 +76,14 @@ class FenceTimesTest {
     fun f4_exactlyWhatIsSentAndNeverAPosition() {
         val event = FenceTimes.event(plan()!!, "SITE-A", false, ms("2026-12-17T12:00:00"), zone, 18.44f, "fence-0000000000000002", 5L)!!
         assertEquals(
-            mapOf("site" to "SITE-A", "kind" to "left", "at" to "2026-12-17T12:00:00+05:30", "clock_offset_s" to "60", "accuracy_m" to "18.4", "request_id" to "fence-0000000000000002"),
+            mapOf("site" to "SITE-A", "kind" to "left", "at" to "2026-12-17T12:00:00+05:30", "clock_offset_s" to "60", "accuracy_m" to "18.4", "request_id" to "fence-0000000000000002", "mock" to "0"),
             FenceTimes.args(event),
         )
         val unknown = FenceTimes.event(plan()!!, "SITE-A", true, ms("2026-12-17T12:00:00"), zone, Float.NaN, "fence-3", 5L)!!
         assertNull(FenceTimes.args(unknown)["accuracy_m"])
         assertNull(FenceTimes.args(FenceTimes.event(plan()!!, "SITE-A", true, ms("2026-12-17T12:00:00"), zone, -1f, "fence-4", 5L)!!)["accuracy_m"])
         assertFalse(FenceTimes.args(event).keys.any { it in setOf("latitude", "longitude", "location") })
+        assertEquals("0", FenceTimes.args(event)["mock"])
     }
 
     @Test

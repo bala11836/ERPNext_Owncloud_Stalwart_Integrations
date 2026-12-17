@@ -32,6 +32,7 @@ class FenceWatchTest {
     private var stopped = 0
 
     private val start: Map<String, Any?> = mapOf(
+        "fence_times" to true,
         "check_in_sites" to listOf(
             mapOf("name" to "SITE-A", "label" to "Site A", "latitude" to 12.9, "longitude" to 77.6, "radius_m" to 150.0, "shifts" to listOf(mapOf("name" to "Day", "start" to "09:00", "end" to "18:00"))),
         ),
@@ -78,6 +79,26 @@ class FenceWatchTest {
         FenceWatch.update(app, me, FenceTimes.CONTRACTS.first(), start, AppSettings.DEFAULTS, 0)
         assertNull("switched off", FenceWatch.plan(app))
         assertEquals("the circles go", before + 1, stopped)
+    }
+
+    @Test
+    fun theStartAnswerMustSayItAppliesAndAWipeStopsTheCircles() {
+        assertTrue(SendBox.keepToken(app, SendToken("A".repeat(43), me, 1L)))
+        FenceWatch.update(app, me, FenceTimes.CONTRACTS.first(), start + ("fence_times" to false), on, 0)
+        assertNull("agreement version 6 not accepted", FenceWatch.plan(app))
+        planned()
+        val before = stopped
+        SendSafe.wipe(app)
+        assertEquals(before + 1, stopped)
+        SendSafe.chip = PlayedChip()
+        assertTrue(SendSafe.ready(app))
+    }
+
+    @Test
+    fun aMadeUpLocationIsDropped() {
+        planned()
+        assertFalse(FenceWatch.heard(app, "SITE-A", true, ms("2026-12-16T09:30:00"), 10f, mock = true))
+        assertFalse(FenceWatch.waiting(app))
     }
 
     @Test

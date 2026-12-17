@@ -44,6 +44,28 @@ def accuracy_of(value):
     return round(number, 1)
 
 
+AGREEMENT_FROM = 6  # the face and attendance agreement's first version with the entry and exit line (P288)
+
+
+def agreement_number(version):
+    """The number of an agreement version ('2026-12-6' is 6), or None when it has none."""
+    tail = str(version or '').strip().rsplit('-', 1)[-1]
+    return int(tail) if tail.isdigit() else None
+
+
+def agreement_covers(version):
+    """Whether the person accepted an agreement with the entry and exit line (version 6 or later)."""
+    number = agreement_number(version)
+    return number is not None and number >= AGREEMENT_FROM
+
+
+def mock_of(value):
+    """Whether the phone said the crossing came from a made-up location (`mock`); anything unreadable counts as made up."""
+    if value is None or value in (0, '0', 'false', False, ''):
+        return False
+    return True
+
+
 def in_shift_window(at, shifts, margin_minutes):
     """Whether `at` (the server's clock) lies within one of the site's shifts, widened by `margin_minutes` before its
     start and after its end. `shifts` are (start, end) times; a night shift ends after midnight. The shift may have

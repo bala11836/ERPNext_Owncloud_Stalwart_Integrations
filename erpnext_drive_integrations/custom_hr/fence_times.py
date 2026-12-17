@@ -61,15 +61,32 @@ def _own_employee(user):
     return employee
 
 
+def _agreement_accepted(employee):
+    """P288 (coordinator's decision, 17 December 2026): the person accepted version 6 or later (the entry and exit
+    line), on their Active Biometric Consent."""
+    versions = frappe.get_all('Biometric Consent', filters={'employee': employee, 'status': 'Active'}, pluck='agreement_version')
+    return any(rules.agreement_covers(v) for v in versions)
+
+
+def applies(user):
+    """For the start answer (`fence_times`): the owner's switch is yes, the person checks themselves in and accepted
+    agreement version 6 or later. The app records nothing otherwise; `fence_event` checks it again."""
+    if _setting('fence_times') != 'yes':
+        return False
+    employee = frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'}, 'name')
+    return bool(employee) and not frappe.db.exists('Field Worker Assignment', {'employee': employee}) \
+        and _agreement_accepted(employee)
+
+
 def _site_shifts(site):
     from erpnext_drive_integrations.custom_hr import service
     doc = frappe.get_doc('Field Site', site)
     return [(start, end) for _name, start, end in service._site_shift_times(doc)]
 
 
-def record(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, request_id=None):
-    """`fence_event`: one entry or exit of the person's own site, from their key phone. Answers `name`, `site`, `kind`
-    and `at` (the server's clock)."""
+def record(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, request_id=None, mock=None):
+    """`fence_event`: one entry or exit of the person's own site, from their key phone. Answers only `name`: the answer
+    is kept with the request ID (App Request) and must carry no time (Opus review of P288)."""
     from erpnext_drive_integrations.custom_hr import late_save, presence, request_log
     from erpnext_drive_integrations.custom_hr.access import require_user, self_sites
     user = require_user()
@@ -77,10 +94,15 @@ def record(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, 
         refuse(_('Site entry and exit times are switched off.'), 'fence_times_off', frappe.PermissionError)
     if not presence.heartbeat_authentic():
         refuse(_('Only your phone sends this.'), 'phone_only', frappe.PermissionError)
-    content = dict(site=site, kind=kind, at=at, clock_offset_s=clock_offset_s, accuracy_m=accuracy_m)
+    if rules.mock_of(mock):
+        refuse(_('The phone reported a made-up location: nothing was recorded.'), 'mock_location')
+    content = dict(site=site, kind=kind, at=at, clock_offset_s=clock_offset_s, accuracy_m=accuracy_m, mock=mock)
 
     def action():
         employee = _own_employee(user)
+        if not _agreement_accepted(employee.name):
+            refuse(_('Accept the face and attendance agreement version 6 first.'), 'agreement_needed',
+                   frappe.PermissionError)
         try:
             place = rules.site_of(site)
             word = rules.kind_of(kind)
@@ -98,7 +120,7 @@ def record(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, 
                                   request_id=request_log.clean(request_log.given(request_id))))
         doc.flags.field_service = True  # only this module writes them (ControlledDocument)
         doc.insert(ignore_permissions=True)
-        return dict(name=doc.name, site=place, kind=word, at=str(moment))
+        return dict(name=doc.name)
 
     return request_log.once('fence_event', request_id, action, content=content)
 
@@ -114,9 +136,17 @@ def _events(employee, day):
 
 
 def _open_claim(employee, day):
-    """The person's Attendance Request still waiting (a draft) that covers `day`, or None."""
-    return frappe.db.get_value(ATTENDANCE_REQUEST, {'employee': employee, 'docstatus': 0, 'from_date': ['<=', day],
-                                                    'to_date': ['>=', day]}, 'name')
+    """The person's own missed check-in claim still waiting (a draft) that covers `day`, or None. Only a request the
+    person made through `fence_claim` counts: a draft HR or anyone else made opens nothing (Opus review of P288)."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    user = frappe.db.get_value('Employee', employee, 'user_id')
+    for name in frappe.get_all(ATTENDANCE_REQUEST, filters={'employee': employee, 'docstatus': 0,
+                                                            'from_date': ['<=', day], 'to_date': ['>=', day]},
+                               pluck='name'):
+        if user and frappe.db.exists(request_log.LOG, {'method': 'fence_claim', 'user': user,
+                                                       'reference_doctype': ATTENDANCE_REQUEST, 'reference_name': name}):
+            return name
+    return None
 
 
 def approvers(employee):
@@ -171,9 +201,9 @@ def claim(day=None, reason=None, request_id=None):
     if _setting('fence_times') != 'yes':
         refuse(_('Site entry and exit times are switched off.'), 'fence_times_off', frappe.PermissionError)
     content = dict(day=day, reason=reason)
+    employee = _own_employee(user)
 
     def action():
-        employee = _own_employee(user)
         try:
             when = rules.claim_day(day, getdate(nowdate()), keep_days())
             text = rules.reason_of(reason)
@@ -189,12 +219,19 @@ def claim(day=None, reason=None, request_id=None):
         doc = frappe.get_doc(dict(doctype=ATTENDANCE_REQUEST, employee=employee.name, company=employee.company,
                                   from_date=when, to_date=when, reason=ON_DUTY, explanation=text))
         doc.insert()
-        return dict(name=doc.name, day=str(when), events=_events(employee.name, when))
+        return dict(name=doc.name, day=str(when))
 
-    return request_log.once('fence_claim', request_id, action, reference=lambda answer: answer.get('name'),
-                            reference_doctype=ATTENDANCE_REQUEST, content=content)
+    # Only the request's name and day are kept with the request ID (App Request); the day's times are read again for
+    # every answer, so none survives the keep days there (Opus review of P288).
+    answer = request_log.once('fence_claim', request_id, action, reference=lambda answer: answer.get('name'),
+                              reference_doctype=ATTENDANCE_REQUEST, content=content)
+    return dict(answer, events=_events(employee.name, answer.get('day')))
 
 
 def purge():
-    """Daily: events older than `fence_keep_days` are deleted (P288)."""
-    frappe.db.delete(DOCTYPE, {'at': ['<', rules.expired_before(now_datetime(), keep_days())]})
+    """Daily: events older than `fence_keep_days` are deleted (P288), and so are the request IDs kept for
+    `fence_event` and `fence_claim` (App Request) of that age, so no trace of a time stays longer."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    before = rules.expired_before(now_datetime(), keep_days())
+    frappe.db.delete(DOCTYPE, {'at': ['<', before]})
+    frappe.db.delete(request_log.LOG, {'method': ['in', ['fence_event', 'fence_claim']], 'creation': ['<', before]})

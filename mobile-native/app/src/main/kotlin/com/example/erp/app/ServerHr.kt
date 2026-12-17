@@ -148,7 +148,7 @@ class ServerHr(
             older = (leave as? Part.Shown)?.value?.let(LeaveSend::next),
             leaveServer = served,
             fenceServer = (reply as? Reply.Answer)?.fields?.let { f ->
-                FenceTimes.server(f["contract"]) && !ServerAttendance.nested(f["check_in_sites"]).let { it as? List<*> }.isNullOrEmpty()
+                FenceTimes.server(f["contract"]) && (f["fence_times"] == "true" || f["fence_times"] == "1") && !ServerAttendance.nested(f["check_in_sites"]).let { it as? List<*> }.isNullOrEmpty()
             } == true,
         )
     }

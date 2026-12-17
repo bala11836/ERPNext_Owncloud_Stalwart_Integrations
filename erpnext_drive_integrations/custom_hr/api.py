@@ -74,7 +74,10 @@ def bootstrap():
             no_location_face_required=bool(doc.get('poor_gps_site')),
             work_from_home_today=wfh_today,
             shifts=service.site_shifts(doc)))
+    # P288: whether this person's key phone notes site entries and exits (switch, own check-in, agreement version 6).
+    from erpnext_drive_integrations.custom_hr import fence_times
     return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
+        fence_times=fence_times.applies(user),
         hr_head=teams.is_hr_head(user),
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
         # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.
@@ -766,14 +769,14 @@ def phone_heartbeat(network=None):
 # P288 (owner, 17 December 2026): site fence entry and exit times to support a missed check-in claim; see
 # fence_times.py and docs/guides/fence-times.md.
 @frappe.whitelist(methods=['POST'])
-def fence_event(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, request_id=None):
+def fence_event(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, request_id=None, mock=None):
     """The key phone entered (`kind` `entered`) or left (`left`) the fence of the person's own `site` at `at` (the
-    phone's ISO time; `clock_offset_s` as a late save; `accuracy_m` optional). No position is sent. Also under the
-    send-only token. Kept once per request ID. Answers `name`, `site`, `kind`, `at`. Refusals: fence_times_off,
-    phone_only, not_allowed, not_your_site, outside_shift, fence_invalid, time_invalid, time_future, too_old_to_save,
-    clock_invalid, request_id_needed, request_id_mismatch."""
+    phone's ISO time; `clock_offset_s` as a late save; `accuracy_m` optional; `mock` 1 when the phone said the location
+    was made up). No position is sent. Also under the send-only token. Kept once per request ID. Answers `name` only.
+    Refusals: fence_times_off, phone_only, mock_location, not_allowed, agreement_needed, not_your_site, outside_shift,
+    fence_invalid, time_invalid, time_future, too_old_to_save, clock_invalid, request_id_needed, request_id_mismatch."""
     from erpnext_drive_integrations.custom_hr import fence_times
-    return fence_times.record(site, kind, at, clock_offset_s, accuracy_m, request_id)
+    return fence_times.record(site, kind, at, clock_offset_s, accuracy_m, request_id, mock)
 
 
 @frappe.whitelist(methods=['POST'])

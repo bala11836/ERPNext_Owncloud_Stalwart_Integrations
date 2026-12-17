@@ -15,10 +15,12 @@ the shift window. Stored per event: the person, the site, entered or left, the t
 
 ## 2. Who
 
-- **The person:** only people who check themselves in (the start answer lists their own check-in sites), only on their
-  key phone (the phone that holds the send-only token), only for sites with a fence circle and a shift.
+- **The person:** only people who check themselves in (the start answer lists their own check-in sites) and who
+  accepted version 6 or later of the face and attendance agreement (their Active Biometric Consent; the start answer's
+  `fence_times` says so, and every event is checked again, `agreement_needed`), only on their key phone (the phone that holds the send-only token), only for sites with a fence circle and a shift.
 - **The approver:** the person's shift request approver on record (the Employee's, else the department's), or HR. The
-  approver sees the times only for a day under review (an open attendance request for that day). The person never reads
+  approver sees the times only for a day under review: a draft attendance request for that day that the person made
+  themselves through "I was at the site but missed my check-in" (a draft anyone else made opens nothing). The person never reads
   them through the server, and nobody reads them in a list.
 - **The owner:** switches it on (`fence_times`, owner-only) after the agreement text is in force.
 
@@ -46,7 +48,9 @@ the shift window. Stored per event: the person, the site, entered or left, the t
    registers the circles with the phone's own geofencing (Google Play services). Without a plan, a token or the
    permission, nothing is registered.
 2. The phone reports "entered" or "left" a circle. The app keeps the site, which of the two, the phone's time and the
-   accuracy, sealed in the second safe, only inside the shift window. The reported position is never kept or sent.
+   accuracy, sealed in the second safe, only inside the shift window. The reported position is never kept or sent. A
+   crossing from a made-up location (a mock location app) is dropped on the phone; the server refuses one too
+   (`mock_location`).
 3. The background sending sends each event with the send-only token and its own client ID (`fence_event`); a resend
    gets the first answer, so nothing is recorded twice. The server checks every rule again (on, key phone, own site,
    inside the shift window) and refuses anything else.
@@ -55,7 +59,11 @@ the shift window. Stored per event: the person, the site, entered or left, the t
    `fence_claim` (online only). The server makes an Attendance Request (On Duty, the reason as its explanation) as the
    person, in draft, and answers that day's times so the person sees what the approver will see. The approver opens the
    request on the Desk, reads the times (`fence_day`) and approves or rejects. Nothing is accepted by itself.
-5. A daily job deletes times older than `fence_keep_days`.
+   Each time comes with `received_at`, when it reached the server. The approver's view shows a time that arrived long
+   after it happened as "sent N hours late" (a phone without signal, or a weaker proof); the P283 approval screen
+   (#391) shows that line when it takes over the decision.
+5. A daily job deletes times older than `fence_keep_days`, and with them the request IDs kept for `fence_event` and
+   `fence_claim` (App Request). Those keep only the record's name (and the claimed day), never a time.
 
 ## 5. Undo
 

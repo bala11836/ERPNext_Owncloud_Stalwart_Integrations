@@ -22,17 +22,19 @@ import java.time.format.DateTimeParseException
  *
  * | #   | Rule                                   | What the app does                                                    |
  * |-----|----------------------------------------|----------------------------------------------------------------------|
- * | F1  | when it records                        | the server takes it (CONTRACTS), the owner's `fence_times` is yes, a |
+ * | F1  | when it records                        | the server takes it (CONTRACTS), the owner's `fence_times` is yes,   |
+ * |     |                                        | the start answer's `fence_times` is true (agreement version 6), a    |
  * |     |                                        | person, and at least one own check-in site with a circle (latitude,  |
  * |     |                                        | longitude, a radius above 0) and a shift; otherwise no plan: nothing |
  * |     |                                        | is registered and nothing recorded                                   |
  * | F2  | the shift window                       | inside a shift of that site, `fence_shift_margin_minutes` before its |
  * |     |                                        | start and after its end; a night shift runs past midnight            |
  * | F3  | an event                               | only for a site of the plan, inside its window (on the phone's clock |
- * |     |                                        | plus the last measured difference); else nothing is kept             |
+ * |     |                                        | plus the last measured difference), never from a made-up (mock)      |
+ * |     |                                        | location; else nothing is kept                                       |
  * | F4  | what is sent                           | site, entered or left, the phone's time with its zone, the clock     |
- * |     |                                        | difference, the accuracy (none when unknown), the client ID; never a |
- * |     |                                        | position                                                             |
+ * |     |                                        | difference, the accuracy (none when unknown), the client ID, `mock`  |
+ * |     |                                        | 0 (the server refuses 1); never a position                           |
  * | F5  | an answer                              | taken: removed; refused with a code: removed (nothing to retry);     |
  * |     |                                        | no answer, busy, a gateway page without a code: kept and sent again  |
  * |     |                                        | under the same ID; the token ended: kept, nothing more now           |
@@ -52,7 +54,7 @@ object FenceTimes {
     const val CLAIM = HR + "fence_claim"
 
     /** F1: the contracts with these calls: P288's (renewed 17 Dec 2026 on the owner's main 462bbf62). */
-    val CONTRACTS = setOf("0aa3d0bca261")
+    val CONTRACTS = setOf("bc68311e6902")
 
     fun server(contract: String?): Boolean = contract != null && contract in CONTRACTS
 
@@ -94,8 +96,8 @@ object FenceTimes {
     }
 
     /** F1: the plan, or null when nothing is recorded. */
-    fun plan(user: String?, contract: String?, settings: AppSettings, sites: List<CheckInSite>?, offsetS: Long?): Plan? {
-        if (user.isNullOrEmpty() || !server(contract) || !settings.fenceTimes) return null
+    fun plan(user: String?, contract: String?, settings: AppSettings, sites: List<CheckInSite>?, offsetS: Long?, applies: Boolean): Plan? {
+        if (user.isNullOrEmpty() || !server(contract) || !settings.fenceTimes || !applies) return null
         val usable = sites.orEmpty().mapNotNull { site ->
             val lat = site.fence.latitude ?: return@mapNotNull null
             val lon = site.fence.longitude ?: return@mapNotNull null
@@ -119,8 +121,12 @@ object FenceTimes {
         return false
     }
 
-    /** F3: the event to keep, or null (not a site of the plan, or outside its shift window). [atMs]: when the phone saw it. */
-    fun event(plan: Plan, site: String, entered: Boolean, atMs: Long, zone: ZoneId, accuracyM: Float?, id: String, nowMs: Long): Event? {
+    /**
+     * F3: the event to keep, or null (not a site of the plan, outside its shift window, or [mock]: the phone said the
+     * location was made up). [atMs]: when the phone saw it.
+     */
+    fun event(plan: Plan, site: String, entered: Boolean, atMs: Long, zone: ZoneId, accuracyM: Float?, id: String, nowMs: Long, mock: Boolean = false): Event? {
+        if (mock) return null
         val watched = plan.sites.firstOrNull { it.name == site } ?: return null
         val serverTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(atMs + plan.offsetS * 1000), zone)
         if (!inShift(serverTime, watched.shifts, plan.marginMinutes)) return null
@@ -137,6 +143,8 @@ object FenceTimes {
         "clock_offset_s" to event.offsetS.toString(),
         "accuracy_m" to event.accuracyM?.let { "%.1f".format(java.util.Locale.ROOT, it) },
         "request_id" to event.id,
+        // A made-up location never becomes an event (F3); the server refuses a 1 as well.
+        "mock" to "0",
     )
 
     /** F5: what one answer means for the kept event. */

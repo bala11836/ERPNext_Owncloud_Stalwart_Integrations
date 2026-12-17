@@ -31,11 +31,17 @@ discussion that led to a decision is not repeated here.
   attendance agreement. The one plain line for version 6, for the owner and the lawyer: these entry and exit times are
   recorded only to support a missed-attendance claim, and kept 45 days (the full paragraph is in the agreement's
   "Proposed for version 6").
+- **Opus review of 17 December 2026 (decided by the coordinator):** the person must also have accepted agreement
+  version 6 or later on the server, for the start answer's plan and for every event (`agreement_needed`), besides the
+  owner's switch; a made-up (mock) location is dropped on the phone and refused on the server (`mock_location`); the
+  kept answers of `fence_event` and `fence_claim` (App Request) carry no time and go with the daily job; `fence_day`
+  opens only for a draft the person made through `fence_claim`. The person seeing their own day's times in the
+  claim's answer stays (their own data); `fence_day` stays refused for them.
 - **Separable:** its own unit (`core/FenceTimes.kt`, the app's `fence` folder, `custom_hr/fence_rules.py` and
   `fence_times.py`), so it can move to a separate app later (owner, 17 December 2026).
 - **Where:** guide [site entry and exit times](guides/fence-times.md) and [its texts](guides/fence-times-texts.md);
   SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
-  `custom_hr/API.md` "Site entry and exit times"; contract `0aa3d0bca261`.
+  `custom_hr/API.md` "Site entry and exit times"; contract `bc68311e6902`.
 
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 

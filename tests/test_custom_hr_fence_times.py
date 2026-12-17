@@ -37,6 +37,8 @@ class Missing(Exception):
 def _ok(have, op, value):
     if op == '=':
         return have == value
+    if op == 'in':
+        return have in value
     if have is None:
         return op == '!='
     return {'!=': have != value, '<': have < value, '<=': have <= value, '>=': have >= value}[op]
@@ -143,7 +145,7 @@ class Fakes:
     def __init__(self):
         self.answers, self.calls, self.from_phone, self.sites = {}, [], True, {'me@x': ['SITE-A']}
         self.request_log = types.SimpleNamespace(once=self.once, clean=lambda value: value, given=lambda value: value,
-                                                 refuse=self.refuse)
+                                                 refuse=self.refuse, LOG='App Request')
         self.presence = types.SimpleNamespace(heartbeat_authentic=lambda: self.from_phone)
         self.access = types.SimpleNamespace(require_user=lambda: frappe.session.user,
                                             self_sites=lambda user=None: self.sites.get(user, []))
@@ -152,13 +154,19 @@ class Fakes:
                                                                             ('Night', time(21), time(6))])
         self.app_settings = types.SimpleNamespace(value=lambda key: SETTINGS[key])
 
-    def once(self, method, request_id, action, content=None, **more):
+    def once(self, method, request_id, action, content=None, reference=None, reference_doctype=None, **more):
+        """As request_log.once: the answer is kept as the App Request's `outcome` (JSON), and read back on a resend."""
         key = (method, request_id)
         if key in self.answers:
-            return self.answers[key]
+            return json.loads(self.answers[key]['outcome'])
         self.calls.append(method)
-        self.answers[key] = answer = action()
-        return answer
+        answer = action()
+        row = Row(name=f'REQ-{len(self.answers) + 1}', method=method, request_id=request_id, user=frappe.session.user,
+                  outcome=json.dumps(answer, default=str), creation=NOW,
+                  reference_doctype=reference_doctype, reference_name=reference(answer) if callable(reference) else reference)
+        frappe.tables.setdefault('App Request', []).append(row)
+        self.answers[key] = row
+        return json.loads(row['outcome'])
 
     @staticmethod
     def refuse(message, code, exc=None):
@@ -211,6 +219,7 @@ class Base(unittest.TestCase):
                                      Row(name='EMP-2', user_id='worker@x', status='Active', company='Co'),
                                      Row(name='EMP-3', user_id='other@x', status='Active', company='Co')]
         frappe.tables['Field Worker Assignment'] = [Row(name='FWA-1', employee='EMP-2')]
+        frappe.tables['Biometric Consent'] = [Row(name='BC-1', employee='EMP-1', status='Active', agreement_version='2026-12-6')]
         frappe.tables['Field Site'] = [Row(name='SITE-A', site_name='Site A'), Row(name='SITE-B', site_name='Site B')]
         frappe.tables['Department Approver'] = [Row(parent='Site works', parenttype='Department',
                                                     parentfield='shift_request_approver', approver='pm@x'),
@@ -226,8 +235,12 @@ class Base(unittest.TestCase):
         raise AssertionError('not refused')
 
     def event(self, at='2026-12-17T08:45:00', kind='entered', site='SITE-A', request_id='fence-0000000000000001',
-              accuracy='18.4', offset=None):
-        return self.m.record(site, kind, at, offset, accuracy, request_id)
+              accuracy='18.4', offset=None, mock='0'):
+        return self.m.record(site, kind, at, offset, accuracy, request_id, mock)
+
+    def stored(self):
+        """Every answer kept with a request ID (App Request `outcome`), as text."""
+        return [r['outcome'] for r in frappe.tables.get('App Request', [])]
 
     def kept(self):
         return frappe.tables.get('Field Fence Event', [])
@@ -273,6 +286,14 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.code(lambda: rules.reason_of('x' * 1001)), 'reason_too_long')
         self.assertEqual(self.code(lambda: rules.reason_of(12345)), 'fence_invalid')
 
+    def test_the_agreement_version_and_mock(self):
+        self.assertEqual([rules.agreement_number(v) for v in ('2026-12-6', '2026-12-12', '2026-12-5', 'synthetic', None)],
+                         [6, 12, 5, None, None])
+        self.assertTrue(rules.agreement_covers('2026-12-6'))
+        self.assertFalse(rules.agreement_covers('2026-12-5') or rules.agreement_covers(''))
+        self.assertFalse(rules.mock_of('0') or rules.mock_of(None) or rules.mock_of(''))
+        self.assertTrue(rules.mock_of('1') and rules.mock_of('yes') and rules.mock_of(1))
+
     def test_the_claimed_day(self):
         today = date(2026, 12, 17)
         self.assertEqual(rules.claim_day('2026-12-16', today, 45), date(2026, 12, 16))
@@ -286,9 +307,13 @@ class Rules(unittest.TestCase):
 class Record(Base):
     def test_an_entry_in_the_shift_on_the_own_site_is_kept_with_no_position(self):
         answer = self.event(offset='60')
-        self.assertEqual(answer['kind'], 'Entered')
-        self.assertEqual(answer['at'], '2026-12-17 08:46:00', 'the phone time corrected by its clock difference')
+        self.assertEqual(set(answer), {'name'})
         [row] = self.kept()
+        self.assertEqual(row['at'], datetime(2026, 12, 17, 8, 46), 'the phone time corrected by its clock difference')
+        # The answer kept with the request ID (App Request, kept far longer than the events) carries no time.
+        [outcome] = self.stored()
+        self.assertEqual(set(json.loads(outcome)), {'name'})
+        self.assertNotIn('08:4', outcome)
         self.assertEqual((row['user'], row['employee'], row['site'], row['kind'], row['accuracy_m'], row['received_at'],
                           row['request_id']), ('me@x', 'EMP-1', 'SITE-A', 'Entered', 18.4, NOW, 'fence-0000000000000001'))
         self.assertFalse({'latitude', 'longitude', 'location', 'route'} & set(row), 'no position is ever kept')
@@ -317,6 +342,24 @@ class Record(Base):
         self.fakes.sites['worker@x'] = ['SITE-A']
         self.assertEqual(self.code(self.event), 'not_allowed')
         self.assertEqual(self.kept(), [])
+
+    def test_a_made_up_location_and_an_older_agreement_are_refused(self):
+        self.assertEqual(self.code(lambda: self.event(mock='1')), 'mock_location')
+        frappe.tables['Biometric Consent'][0]['agreement_version'] = '2026-12-5'
+        self.assertEqual(self.code(self.event), 'agreement_needed')
+        frappe.tables['Biometric Consent'][0].update(agreement_version='2026-12-6', status='Ended')
+        self.assertEqual(self.code(self.event), 'agreement_needed')
+        self.assertEqual(self.kept(), [])
+
+    def test_the_start_answer_says_whether_it_applies(self):
+        self.assertTrue(self.m.applies('me@x'))
+        self.assertFalse(self.m.applies('worker@x'), 'a field worker')
+        self.assertFalse(self.m.applies('nobody@x'), 'no employee')
+        frappe.tables['Biometric Consent'][0]['agreement_version'] = '2026-12-5'
+        self.assertFalse(self.m.applies('me@x'), 'agreement version 5')
+        frappe.tables['Biometric Consent'][0]['agreement_version'] = '2026-12-6'
+        SETTINGS['fence_times'] = 'no'
+        self.assertFalse(self.m.applies('me@x'), 'switched off')
 
     def test_bad_times_are_refused(self):
         self.assertEqual(self.code(lambda: self.event(at='')), 'fence_invalid')
@@ -355,6 +398,14 @@ class Keep(Base):
         self.m.purge()
         self.assertEqual([r['name'] for r in self.kept()], ['new'])
 
+    def test_the_daily_job_also_deletes_the_kept_answers_of_that_age(self):
+        frappe.tables['App Request'] = [Row(name='old-event', method='fence_event', creation=NOW - timedelta(days=46)),
+                                        Row(name='old-claim', method='fence_claim', creation=NOW - timedelta(days=46)),
+                                        Row(name='new-event', method='fence_event', creation=NOW - timedelta(days=1)),
+                                        Row(name='old-other', method='check_in', creation=NOW - timedelta(days=46))]
+        self.m.purge()
+        self.assertEqual([r['name'] for r in frappe.tables['App Request']], ['new-event', 'old-other'])
+
     def test_the_keep_days_have_a_cap(self):
         spec = importlib.util.spec_from_file_location('settings_now', HR / 'app_settings.py')
         settings = importlib.util.module_from_spec(spec)
@@ -381,6 +432,9 @@ class Read(Base):
                 received_at=datetime(2026, 12, 16, 9, 0))]
         frappe.tables['Attendance Request'] = [Row(name='AR-1', employee='EMP-1', docstatus=0,
                                                    from_date=date(2026, 12, 16), to_date=date(2026, 12, 16))]
+        # AR-1 was made through the person's own fence_claim.
+        frappe.tables['App Request'] = [Row(name='REQ-1', method='fence_claim', user='me@x',
+                                            reference_doctype='Attendance Request', reference_name='AR-1')]
 
     def read(self, user, day='2026-12-16', employee='EMP-1'):
         frappe.session.user = user
@@ -414,6 +468,14 @@ class Read(Base):
         self.assertEqual(self.code(lambda: self.read('hr@x')), 'not_under_review')
         self.assertEqual(self.code(lambda: self.read('hr@x', employee='EMP-404')), 'not_found')
 
+    def test_a_draft_someone_else_made_opens_nothing(self):
+        frappe.roles['hr@x'] = {'HR Manager'}
+        frappe.tables['App Request'] = [Row(name='REQ-2', method='fence_claim', user='hr@x',
+                                            reference_doctype='Attendance Request', reference_name='AR-1'),
+                                        Row(name='REQ-3', method='hr_attendance_request', user='me@x',
+                                            reference_doctype='Attendance Request', reference_name='AR-1')]
+        self.assertEqual(self.code(lambda: self.read('hr@x')), 'not_under_review')
+
 
 class Claim(Base):
     def claim(self, day='2026-12-16', reason='Phone battery was flat in the morning', request_id='claim-000000000001'):
@@ -433,7 +495,10 @@ class Claim(Base):
         self.assertEqual(answer['name'], request['name'])
         self.assertEqual([e['at'] for e in answer['events']], ['2026-12-16 07:52:00'])
         self.assertNotIn('07:52', request['explanation'], 'no copy of the times outlives the keep days')
-        self.assertEqual(self.claim(), answer, 'a resend gets the first answer')
+        [outcome] = self.stored()
+        self.assertEqual(set(json.loads(outcome)), {'name', 'day'}, 'the kept answer carries no time')
+        self.assertNotIn('07:52', outcome)
+        self.assertEqual(self.claim(), answer, 'a resend gets the first answer, the times read again')
         self.assertEqual(len(frappe.tables['Attendance Request']), 1)
 
     def test_refused_for_a_day_with_an_own_check_in_or_a_request(self):

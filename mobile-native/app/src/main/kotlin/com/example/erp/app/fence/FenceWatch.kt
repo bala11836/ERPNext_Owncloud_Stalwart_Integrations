@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationCompat
 import com.example.erp.app.SendBox
 import com.example.erp.app.SendJob
 import com.example.erp.app.SendSafe
@@ -70,7 +71,8 @@ object FenceWatch {
      * send-only token. Without a plan or a token for [user] nothing is watched. Blocks briefly (the safe).
      */
     fun update(context: Context, user: String, contract: String?, start: Map<String, Any?>?, settings: AppSettings, offsetS: Long?) {
-        val plan = start?.let { FenceTimes.plan(user, contract, settings, Attendance.checkInSites(it), offsetS) }
+        // `fence_times` in the start answer: the server's word that it applies to this person (agreement version 6).
+        val plan = start?.let { FenceTimes.plan(user, contract, settings, Attendance.checkInSites(it), offsetS, it["fence_times"] == true) }
         if (plan == null || SendBox.token(context)?.user != user || !SendSafe.put(context, SendSafe.FENCE_PLAN, planText(plan))) {
             // Only a phone that watched before is asked to stop (a missed one stops at its next crossing).
             if (SendSafe.has(context, SendSafe.FENCE_PLAN)) {
@@ -102,10 +104,10 @@ object FenceWatch {
     fun waiting(context: Context): Boolean = SendSafe.has(context, SendSafe.FENCE_EVENTS)
 
     /** F3: one crossing the phone reported; kept when it is one of the plan's sites inside its window. */
-    internal fun heard(context: Context, site: String, entered: Boolean, atMs: Long, accuracyM: Float?, nowMs: Long = System.currentTimeMillis()): Boolean {
+    internal fun heard(context: Context, site: String, entered: Boolean, atMs: Long, accuracyM: Float?, nowMs: Long = System.currentTimeMillis(), mock: Boolean = false): Boolean {
         val plan = plan(context) ?: run { fences.stop(context); return false }
         if (SendBox.token(context)?.user != plan.user) return false
-        val event = FenceTimes.event(plan, site, entered, atMs, ZoneId.systemDefault(), accuracyM, UUID.randomUUID().toString(), nowMs) ?: return false
+        val event = FenceTimes.event(plan, site, entered, atMs, ZoneId.systemDefault(), accuracyM, UUID.randomUUID().toString(), nowMs, mock) ?: return false
         if (!keep(context, event)) return false
         SendJob.plan(context)
         return true
@@ -274,6 +276,8 @@ class FenceReceiver : BroadcastReceiver() {
         val location = event.triggeringLocation
         val atMs = location?.time?.takeIf { it > 0 } ?: System.currentTimeMillis()
         val accuracy = location?.takeIf { it.hasAccuracy() }?.accuracy
-        for (fence in event.triggeringGeofences.orEmpty()) FenceWatch.heard(app, fence.requestId, entered, atMs, accuracy)
+        // A made-up location (a mock location app) is dropped (FenceTimes F3).
+        val mock = location != null && LocationCompat.isMock(location)
+        for (fence in event.triggeringGeofences.orEmpty()) FenceWatch.heard(app, fence.requestId, entered, atMs, accuracy, mock = mock)
     }
 }

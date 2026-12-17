@@ -398,6 +398,15 @@ object Approvals {
 
     /** R9: an entry returned before 1 Dec (old test data, the owner's 4.7); HR closes it, nothing is asked of the person. */
     const val RETURNED_HEADING = "Returned before 1 December"
+
+    /** R9 (b125): such an entry's state word on its Inbox row: information, never "Needs fix". */
+    const val RETURNED_WORD = "HR closes it"
+
+    /**
+     * b125: a row the person can act on, counted by the bar's Inbox number and the green card alike (one number per
+     * thing). An entry returned before 1 December (R9) is listed as information only.
+     */
+    fun counted(item: WaitingItem): Boolean = item.reason != RETURNED
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
     private const val REMARK_SHOWN = 60

@@ -1114,7 +1114,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   none; each kind has the phone's own switch. An alert
   decides nothing: a tap opens the app behind its fingerprint lock (asked again after 3 minutes away, by default) and shows the place. A lost key
   removes every alert, and a phone without its key shows none. The Alerts screen (under More) says whether alerts can show and what fixes it, and has
-  "Test my alerts" for every person. Signals arrive through Google's messaging library (the messaging part only;
+  "Test my alerts" for every person. **Asking for alerts (b126, seen on a Galaxy A17 with Android 16: alerts arrived,
+  nothing showed, nothing rang):** while the phone has not allowed this app's alerts (Android 13 and newer), the app's
+  own page "Allow alerts" comes first, at each start of the app and after a sign-in, saying why (approvals ring here;
+  without alerts they are missed), then the phone's question; refused twice (kept across starts), its button opens the
+  app's alert settings instead. Cockpit shows a warning with its one fix while alerts are blocked (not allowed, off,
+  or the kind "Approvals: ringing" off), and, for a person with Inbox, while the full page over the locked screen is
+  not allowed (Android 14 and newer), while the kind "Approvals: ringing" is lowered below high, and while the battery
+  is not "No restriction" (with the phone maker's first step; the button opens the closest battery page, never the
+  battery-exemption question) (A3 of the alert-delivery research). This phone has "Send me a test alert": an
+  approval-kind ring made on the phone itself, no call to the server; the state is read again at every return to the app, so a fixed warning goes by
+  itself. The Alerts screen shows the same state with the same fix. Signals arrive through Google's messaging library (the messaging part only;
   its four values are private build properties, there is no settings file and no build plug-in). **This phone
   is registered** for the signed-in person (`mobile_push.api.register_device`, one phone per person) after each
   start answer and whenever Google gives a new address, once per sign-in and address, through the Saver and the

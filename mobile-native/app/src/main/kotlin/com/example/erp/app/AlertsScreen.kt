@@ -139,7 +139,7 @@ const val NO_ADDRESS = "This phone gets no alert address from Google. Alerts can
 
 /** Under the part whose button opened no settings page ([AlertsView.noPage]); any later button clears it. */
 @Composable
-private fun NoPage(view: AlertsView, part: Fix) {
+internal fun NoPage(view: AlertsView, part: Fix) {
     if (view.noPage == part) Notice(StatusKind.NONE, "This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
 }
 
@@ -156,7 +156,8 @@ private fun ClosedApp(view: AlertsView, actions: AlertActions) {
 
 /**
  * b108: the same steps under This phone, "Background running" (#225 3g): the maker's steps and the button to the closest
- * settings page. Only shown, never asked for: the app works without it.
+ * settings page. Only shown, never asked for: the app works without it (b126, A3: Cockpit warns a person with Inbox
+ * while the battery is not "No restriction"); and "Send me a test alert", made on the phone.
  * OWNER-AGENT: whether Xiaomi, Oppo and Vivo users also get it once by itself after sign-in (#225 3g); off until he says.
  */
 @Composable
@@ -166,7 +167,13 @@ fun BackgroundRunning(view: AlertsView, actions: AlertActions) {
         view, actions,
         "Some phones stop a closed app to save battery. Then alerts come late, and unsent work waits until you open the app. Set these on this phone:",
     )
+    // b126 (A3): the phone side proved on its own: a ringing approval-kind alert made here, nothing asked of the server.
+    OutlineButton(TEST_ALERT, { actions.signal(mapOf("kind" to "test")) })
+    Text(TEST_ALERT_SAYS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 }
+
+const val TEST_ALERT = "Send me a test alert"
+const val TEST_ALERT_SAYS = "It rings in about $TEST_WAIT_SECONDS seconds as an approval does, made on this phone without the company system. Lock the phone now to see the full page."
 
 @Composable
 private fun MakerSteps(view: AlertsView, actions: AlertActions, intro: String) {

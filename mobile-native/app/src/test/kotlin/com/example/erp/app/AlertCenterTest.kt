@@ -11,8 +11,10 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.Slot
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -57,6 +59,35 @@ class AlertCenterTest {
         Session.lock()
         AlertCenter.clear(app)
         key(false)
+    }
+
+    /** b126 (review of 8a841633): the phone's own test never replaces a real approval's entries, and its Stop stops only itself. */
+    @Test
+    fun aTestAlertKeepsARealApprovalsEntriesAndItsStopIsItsOwn() {
+        AlertCenter.receive(app, payment)
+        val real = shown()
+        assertTrue("$real", real.keys.containsAll(listOf(Slot.DECIDE.id, 100 + Slot.DECIDE.id)))
+        AlertCenter.receive(app, mapOf("kind" to "test"))
+        val both = shown()
+        assertEquals(real[Slot.DECIDE.id], both[Slot.DECIDE.id])
+        assertTrue("$both", both.keys.containsAll(listOf(AlertCenter.TEST_ENTRY_ID, AlertCenter.TEST_RING_ID, 100 + Slot.DECIDE.id)))
+        // The test's Stop: its ring goes, the real approval's ring stays.
+        AlertReceiver().onReceive(app, Intent(app, AlertReceiver::class.java).setAction(AlertCenter.ACTION_STOP).putExtra(AlertCenter.SLOT, Slot.DECIDE.name).putExtra(AlertCenter.TEST, true))
+        assertFalse(AlertCenter.TEST_RING_ID in shown())
+        assertTrue(100 + Slot.DECIDE.id in shown())
+    }
+
+    /** b126 (review of 1c826293): the test's full page stops only the test's ring, never a real approval's. */
+    @Test
+    fun theTestsFullPageStopsOnlyTheTestsRing() {
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, mapOf("kind" to "test"))
+        assertTrue(shown().keys.containsAll(listOf(100 + Slot.DECIDE.id, AlertCenter.TEST_RING_ID)))
+        val page = Intent(app, RingActivity::class.java).putExtra(AlertCenter.SLOT, Slot.DECIDE.name).putExtra(AlertCenter.TEST, true).putExtra(AlertCenter.WORDS, "Test")
+        val activity = org.robolectric.Robolectric.buildActivity(RingActivity::class.java, page).setup().get()
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertFalse(AlertCenter.TEST_RING_ID in shown())
+        assertTrue("the real approval still rings", 100 + Slot.DECIDE.id in shown())
     }
 
     /** S7 (BG-S9): `send_wake` runs the sending and shows nothing; `receiver_wake` (no receiver module here) does neither. */

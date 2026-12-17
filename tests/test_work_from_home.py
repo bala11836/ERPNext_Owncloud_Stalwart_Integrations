@@ -300,6 +300,18 @@ class LeaveApplication(WFH):
         employees['EMP-1']['leave_approver'] = 'boss@x'  # the Employee's own approver: the departments say nothing
         self.assertFalse({'hr6@x', 'hr7@x'} & w.who_shaped('EMP-1'))
 
+        # Opus recheck of af305ccb: disabling the only row approver (nobody on record: HR decides) shaped it.
+        employees['EMP-1']['leave_approver'] = None
+        rows[:] = [('Ops', 'solo@x', 'admin@x')]
+        versions[:] = [('Department', 'Ops', 'admin@x', json.dumps(
+            {'added': [['leave_approvers', {'approver': 'solo@x', 'parentfield': 'leave_approvers'}]]}))]
+        versions.append(('User', 'solo@x', 'hr8@x', json.dumps({'changed': [['enabled', 1, 0]]})))
+        self.assertEqual((w.approvers_on_record('EMP-1'), w.who_shaped('EMP-1')), (['solo@x'], {'admin@x'}),
+                         'an enabled row approver: nothing more')
+        disabled.add('solo@x')  # hr8@x disabled them (or left their Employee record: ERPNext saves the User as them)
+        self.assertEqual(w.approvers_on_record('EMP-1'), [])
+        self.assertIn('hr8@x', w.who_shaped('EMP-1'), 'who disabled the only row approver')
+
     def test_an_engineer_who_leads_a_team_is_a_supervisor(self):
         w = self.m.wfh
         from erpnext_drive_integrations.custom_hr import teams

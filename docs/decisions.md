@@ -26,7 +26,9 @@ discussion that led to a decision is not repeated here.
   disabled the approver, who added, removed or changed the department rows that supply them, traced in Department's
   version history which this app switches on: `self_appointed_approver`; Opus rechecks of ec0b6161 and 11e3552b;
   Department write alone counts for nothing, ERPNext v16 gives it to HR; who disabled or moved the person's
-  department or one above it counts too, Opus recheck of 128c6612). **Known limit:** approver rows made before this
+  department or one above it counts too, Opus recheck of 128c6612; and who disabled an approver listed on those
+  rows, including through ERPNext's own disabling of a user whose Employee leaves Active, which is saved as the one
+  who changed the status, Opus recheck of af305ccb). **Known limit:** approver rows made before this
   deploy are not reliably traceable (Frappe may record a child row's creator as its department's); the owner reviews
   the existing approver rows once at deploy. A request nobody but its maker could ever
   decide is refused at the make (`no_one_else_decides`). A request

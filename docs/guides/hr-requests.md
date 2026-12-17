@@ -76,7 +76,9 @@ too. Someone neither HR nor the approver gets "Only HR does this." whether or no
 changed who approves for the person (the approver field, set, moved or cleared, or the department; who disabled the
 approver; who added, removed or changed the department rows that supply the approvers, traced in Department's history,
 which this app switches on; who disabled the person's department or one above it, or moved one under another) does
-not count and is refused (`self_appointed_approver`).
+not count and is refused (`self_appointed_approver`). So does who disabled an approver listed on the department's
+rows. ERPNext v16 also disables a person's user by itself when their Employee record leaves Active (for example
+marked Left); it saves that change as the one who changed the Employee's status, so it is traced to them.
 
 **Known limit, at deploy:** Department's history starts when this is deployed. For an approver row made before, the
 row's creator is counted, but Frappe may record a child row's creator as its department's creator, so existing rows

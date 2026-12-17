@@ -227,7 +227,8 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
       it was on), its creator (the row's `owner`; Frappe may set a child row's owner to its parent's, so rows made
       before this was deployed are not reliably traced: the owner reviews the existing approver rows once at deploy);
     - while the department's rows count: who last changed `disabled` or `parent_department` of the department or any
-      department above it, disabled ones included (disabling or moving one changes whose rows count).
+      department above it, disabled ones included (disabling or moving one changes whose rows count), and who last
+      changed `enabled` of a now disabled user listed on their approver rows.
     Department's DocPerm (ERPNext v16, erpnext/setup/doctype/department/department.json): HR User, HR Manager and
     Academics User may write it, so Department write alone says nothing; only the traced hands count."""
     import json
@@ -241,9 +242,18 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
         # Opus recheck of 128c6612: disabling a department or moving it under another changes whose rows count, so
         # whoever last changed `disabled` or `parent_department` of the department or any above it shaped it too
         # (disabled ones included: disabling one is the change).
-        for one in _department_and_above(department, disabled_too=True):
+        walk = _department_and_above(department, disabled_too=True)
+        for one in walk:
             for key in ('disabled', 'parent_department'):
                 found.add(_last_change_by('Department', one, _changed(key), key))
+        # Opus recheck of af305ccb: disabling a row's approver changes who is on record (the only one disabled: HR
+        # decides), so whoever last changed `enabled` of a disabled row approver shaped it too. ERPNext v16 also
+        # disables a User itself when its Employee leaves Active (Employee.update_user_status saves the User as the
+        # one who changed the Employee's status), so that change is traced to them the same way.
+        listed = set(frappe.get_all('Department Approver', filters={'parent': ['in', walk or ['']],
+                                                                    'parentfield': table}, pluck='approver'))
+        for one in listed - set(_enabled(sorted(listed))):
+            found.add(_last_change_by('User', one, _changed('enabled'), 'enabled'))
     added = set()
     for department in source['departments']:
         for version in frappe.get_all('Version', filters={'ref_doctype': 'Department', 'docname': department,

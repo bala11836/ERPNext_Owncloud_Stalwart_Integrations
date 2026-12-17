@@ -379,6 +379,8 @@ object SignIn {
         // Q13: leave days, mobile and mail, the owner's switch for marking, made offline). Replaces the unmerged
         // 56a8fce8a43e, 664b93eadcd8, 75e736c8345b, 5fc08c9617a6, 376d24e9eab2, a55aac3de641 and 6ca52315dac9 (the Opus reviews; Q5's second approver).
         "ca1b57b0b8a3",
+        // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
+        "04853b047267",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

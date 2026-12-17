@@ -446,6 +446,11 @@ class ServerHrTest {
         replies[LeaveSend.APPLY] = Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true)
         show(settings = applyOn)
         fillAndSend()
+        // The send runs on its own thread after the tap: wait until its in_progress answer is on the screen before the
+        // pretend server changes its reply, or a slow machine sends the first request only after the change (it is
+        // then accepted at once and "Try again" never comes; the flake of 15-18 Dec).
+        shown("This request was sent, but no answer came")
+        assertEquals(1, sent.count { it.first == LeaveSend.APPLY })
         replies[LeaveSend.APPLY] = applied
         tap("Try again")
         shown(ServerHr.SENT)

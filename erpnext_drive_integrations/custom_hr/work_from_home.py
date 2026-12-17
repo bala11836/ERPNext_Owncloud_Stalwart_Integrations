@@ -117,7 +117,7 @@ def _tail(number):
     return digits[-10:] if len(digits) >= 10 else None
 
 
-def same_human(user, employee):
+def same_human(user, employee, _depth=0):
     """Whether this user is the employee themselves under any account, only through what HR keeps or the sign-in
     proves: the employee's linked user; the user's login (its verified mail, the User's name) written as a mail on the
     employee's record; or another employee record linked to the user with the same mail or mobile on both records.
@@ -143,7 +143,20 @@ def same_human(user, employee):
         if ({str(m).strip().lower() for m in (mine.get('company_email'), mine.get('personal_email')) if m} & mails
                 or (theirs and theirs == _tail(mine.get('cell_number')))):
             return True
+        # Opus recheck of f378f0b5, 1 (refuse only): the account that linked this user's Employee record (made it with
+        # its `user_id`, or last set it) is joined with the user, so A who links a record to a second account B never
+        # lets B decide A's own requests.
+        linker = field_set_by(other, 'user_id', creator=True) if _depth < 2 else None
+        if linker and linker != user and same_human(linker, employee, _depth + 1):
+            return True
     return False
+
+
+def linkers(user):
+    """The accounts that linked [user]'s Employee records to it (`field_set_by` of `user_id`), the user left out."""
+    found = {field_set_by(one, 'user_id', creator=True)
+             for one in frappe.get_all('Employee', filters={'user_id': user}, pluck='name')}
+    return {who for who in found if who and who != user}
 
 
 def _last_change_by(doctype, name, touches, field):

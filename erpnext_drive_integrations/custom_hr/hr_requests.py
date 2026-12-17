@@ -177,6 +177,9 @@ def same_person(user, other):
     if user == other:
         return True
     from erpnext_drive_integrations.custom_hr import work_from_home
+    # Opus recheck of f378f0b5, 1: one account linked the other's Employee record (refuse only).
+    if other in work_from_home.linkers(user) or user in work_from_home.linkers(other):
+        return True
     return any(work_from_home.same_human(one, theirs) for one, two in ((user, other), (other, user))
                for theirs in frappe.get_all(EMPLOYEE, filters={'user_id': two}, pluck='name'))
 
@@ -235,8 +238,10 @@ def maker_has_employee(doc, method=None):
     excepted (the Administrator only). Before insert, not validate: an insert only (Frappe sets `creation` before both, so it tells nothing)."""
     if doc.doctype not in APPROVER or _setup_work():
         return
-    if not has_employee(frappe.session.user):
-        stop(NO_EMPLOYEE, frappe.PermissionError)
+    history_kept(doc.doctype)  # Opus recheck of f378f0b5, 3: a self-linked record is told only while it is kept
+    refusal = employee_refusal(frappe.session.user)
+    if refusal:
+        stop(refusal, frappe.PermissionError)
 
 
 def made_by(doc):
@@ -341,6 +346,8 @@ NO_ONE_ELSE = Invalid('Nobody else can decide this request yet: have an approver
 HISTORY_OFF = Invalid('Who decides this cannot be checked now: the change history of employees, users or departments '
                       'is switched off. Ask the admin to switch it on again.', 'history_off')
 NO_EMPLOYEE = Invalid('Your user has no employee record. Ask HR.', 'no_employee')
+SELF_LINKED = Invalid('Your employee record was linked to your user by you. Ask another HR person or the admin to link '
+                      'it again.', 'employee_self_linked')
 YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
                             'HR person to ask, or have another approver set first.', 'you_are_their_approver')
 
@@ -377,16 +384,21 @@ def _traced(doctype, employee):
     """(approvers on record, who shaped them) for [employee]'s [doctype], read once per request (owner's agent's
     recheck of 8def14db, 5: `why_not_yours` asks for every candidate, and each reads the version logs). Kept in
     `frappe.local`, which Frappe makes anew for every request and job; each call below starts it afresh (`_fresh`)."""
-    cache = getattr(frappe.local, TRACED, None)
-    if cache is None:
-        cache = {}
-        setattr(frappe.local, TRACED, cache)
+    cache = _cache()
     key = (employee, *APPROVER[doctype])
     if key not in cache:
         from erpnext_drive_integrations.custom_hr import work_from_home
         cache[key] = (work_from_home.approvers_on_record(employee, *APPROVER[doctype]),
                       work_from_home.who_shaped(employee, *APPROVER[doctype]))
     return cache[key]
+
+
+def _cache():
+    cache = getattr(frappe.local, TRACED, None)
+    if cache is None:
+        cache = {}
+        setattr(frappe.local, TRACED, cache)
+    return cache
 
 
 def _fresh():
@@ -401,14 +413,14 @@ def not_deciding(doc, user):
     if not _history_on(doc.doctype):
         return HISTORY_OFF
     on_record = approvers(doc.doctype, doc.get('employee'))
-    linked = doc.doctype not in APPROVER or has_employee(user)
+    linked = None if doc.doctype not in APPROVER else employee_refusal(user)
     if user in on_record:
-        return None if linked else NO_EMPLOYEE
+        return linked
     from erpnext_drive_integrations.custom_hr.access import is_hr
     if not is_hr(user):
         return ONLY_HR  # before no_employee: nothing tells anyone else more
-    if not linked:
-        return NO_EMPLOYEE
+    if linked:
+        return linked
     if self_appointed(doc.doctype, doc.get('employee'), user):
         return SELF_APPOINTED
     return NOT_THEIR_APPROVER if on_record else None
@@ -431,17 +443,28 @@ def someone_else(doctype, employee, maker):
 def has_employee(user):
     """Owner, 17 December 2026 (#391): a person makes or decides these requests only with an Employee record linked
     to their user (any status: an old record still joins, which can only refuse more); without one nobody can tell
-    whose own request it is. A record whose link to the user that very user set (made the Employee with it, or last
-    changed `user_id`: Employee's history, `work_from_home.field_set_by`) does not count (Opus review of f16f53f5, 3).
-    Only the user Administrator is exempt (owner's agent, 17 December 2026, 09:44: not the System Manager role, or a
-    second account with that role could decide its holder's own request)."""
+    whose own request it is. `employee_refusal` says why not."""
+    return employee_refusal(user) is None
+
+
+def employee_refusal(user):
+    """None, or why [user] has no Employee record that counts: `no_employee` (none linked), `employee_self_linked`
+    (every one was linked to the user by that very user: made with its `user_id`, or `user_id` last set by them,
+    Employee's history, `work_from_home.field_set_by`; Opus reviews of f16f53f5 and f378f0b5). Only the user
+    Administrator is exempt (owner's agent, 17 December 2026, 09:44: not the System Manager role). Read once per
+    request (`_traced`'s cache)."""
     if not user:
-        return False
+        return NO_EMPLOYEE
     if user == 'Administrator':
-        return True
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    return any(work_from_home.field_set_by(one, 'user_id', creator=True) != user
-               for one in frappe.get_all(EMPLOYEE, filters={'user_id': user}, pluck='name'))
+        return None
+    cache = _cache()
+    key = ('employee', user)
+    if key not in cache:
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        records = frappe.get_all(EMPLOYEE, filters={'user_id': user}, pluck='name')
+        cache[key] = (NO_EMPLOYEE if not records else None if any(
+            work_from_home.field_set_by(one, 'user_id', creator=True) != user for one in records) else SELF_LINKED)
+    return cache[key]
 
 
 def may_decide(doc, user):
@@ -553,8 +576,8 @@ def make(employee, doctype, payload, reason):
     first, last = span(doctype, values)
     not_paid(employee, first, last, doctype)
     history_kept(doctype)
-    if doctype in APPROVER and not has_employee(user):
-        stop(NO_EMPLOYEE, frappe.PermissionError)
+    if doctype in APPROVER and employee_refusal(user):
+        stop(employee_refusal(user), frappe.PermissionError)
     on_record = approvers(doctype, employee)
     if on_record and all(same_person(user, one) for one in on_record):
         stop(YOUR_OWN_APPROVAL, frappe.PermissionError)  # the maker never decides: nobody else could
@@ -698,7 +721,7 @@ def why_not_yours(doc, user):
     so the phone never asks for a fingerprint the server then refuses; `no_one_else_decides` instead when nobody at all
     could decide it (no approver on record or HR person who did not make or shape it)."""
     why = _refusal_code(doc, user)
-    if why in ('own_record', 'owner_record', HISTORY_OFF.code, NO_EMPLOYEE.code):
+    if why in ('own_record', 'owner_record', HISTORY_OFF.code, NO_EMPLOYEE.code, SELF_LINKED.code):
         return why  # Opus recheck of 128c6612: the person's own or an owner's record says so first
     if why and not any(_refusal_code(doc, one) is None for one in candidates(doc.doctype, doc.get('employee'))
                        if not same_person(user, one)):

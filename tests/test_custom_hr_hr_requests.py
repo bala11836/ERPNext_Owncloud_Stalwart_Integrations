@@ -396,7 +396,9 @@ class Calls(unittest.TestCase):
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lock_employee),
                 request_log=types.SimpleNamespace(in_progress=lambda: stop('Still being carried out.', 'in_progress')),
                 work_from_home=types.SimpleNamespace(
-                    same_human=same_human, field_set_by=lambda e, field, creator=False: (
+                    same_human=same_human, linkers=lambda user: {
+                        r.get('linked_by') for r in site.rows('Employee') if r.get('user_id') == user
+                        and r.get('linked_by') and r.get('linked_by') != user}, field_set_by=lambda e, field, creator=False: (
                         (site.find('Employee', e) or {}).get('linked_by')), history_on=lambda: self.history, approved_day=lambda e, d: 'LA-WFH' if (e, d) in self.wfh else None,
                     approvers_on_record=lambda e, field='leave_approver', table='leave_approvers': list(
                         self.on_record.get((e, field), [])),
@@ -1034,8 +1036,10 @@ class Calls(unittest.TestCase):
         self.as_user('hr2@x')
         self.assertFalse(self.r.has_employee('hr2@x'))
         self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
-                         'no_employee')
+                         'employee_self_linked')  # Opus recheck of f378f0b5, 2: told how to put it right
+        self.assertEqual(self.r.outcome(COMP, name)['why_not'], 'employee_self_linked')
         self.site.docs[('Employee', 'EMP-FAKE')]['linked_by'] = 'boss@x'  # HR linked it: it counts
+        self.r._fresh()
         self.assertTrue(self.r.has_employee('hr2@x'))
 
     def test_the_real_field_set_by_traces_a_self_made_link(self):
@@ -1045,9 +1049,36 @@ class Calls(unittest.TestCase):
         self.assertEqual(real.field_set_by('EMP-FAKE', 'user_id', creator=True), 'hr2@x')
         self.assertFalse(self.r.has_employee('hr2@x'))  # made with its own link
         self.changed_by('Employee', 'EMP-FAKE', 'boss@x', changed=[['user_id', None, 'hr2@x']])
+        self.r._fresh()  # a new request: read once per request
         self.assertTrue(self.r.has_employee('hr2@x'))  # HR set the link last
         self.changed_by('Employee', 'EMP-FAKE', 'hr2@x', changed=[['user_id', 'x@x', 'hr2@x']])
-        self.assertFalse(self.r.has_employee('hr2@x'))
+        self.assertTrue(self.r.has_employee('hr2@x'), 'cached within the request')
+        self.r._fresh()
+        self.assertEqual(self.r.employee_refusal('hr2@x').code, 'employee_self_linked')
+
+    def test_an_account_that_linked_a_second_accounts_record_is_joined_with_it(self):
+        # Opus recheck of f378f0b5, 1, through the real module: H's account hr2@x (EMP-HR2) makes Employee EMP-B linked
+        # to a second account b@x. b@x "has" an employee record, but it is H's: never decides H's request.
+        real = self.use_real_work_from_home()
+        self.site.put(doctype='Employee', name='EMP-B', company='Co', status='Active', user_id='b@x', owner='hr2@x')
+        self.hr.append('b@x')
+        self.assertEqual(real.linkers('b@x'), {'hr2@x'})
+        self.assertTrue(real.same_human('b@x', 'EMP-HR2'))
+        self.assertTrue(self.r.same_person('b@x', 'hr2@x'))
+        name = self.made(COMP, employee='EMP-HR2')['name']
+        self.as_user('b@x')
+        self.assertTrue(self.r.has_employee('b@x'))
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'own_record')
+        self.as_user('hr@x')  # someone_else at the make skips b@x: with only b@x left, nobody else could decide
+        self.hr[:] = ['hr@x', 'b@x']
+        self.assertEqual(self.refused(self.made, COMP, None, 'EMP-HR2'), 'no_one_else_decides')
+
+    def test_a_history_switched_off_stops_a_desk_insert(self):
+        # Opus recheck of f378f0b5, 3.
+        self.history = False
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.site.new(dict(doctype=ATT, employee='EMP-1')).insert), 'history_off')
 
     def test_who_approves_is_traced_once_per_request(self):
         # Owner's agent's recheck of 8def14db, 5: an outcome asks about every candidate; the version logs are read once.

@@ -16,6 +16,8 @@ the person's approver on record decides it and the reason is kept.
 
 - **HR** (HR Manager, HR User): asks, on the key phone. Every HR person needs an Employee record linked to their
   user (with their mail and mobile); without one the phone answers "Your user has no employee record. Ask HR."
+  The link must be set by another person: if the phone says "Your employee record was linked to your user by you",
+  another HR person or the admin opens the Employee record and sets "User ID" again.
 - **The person's approver on record:** approves or rejects (leave approver for a day off for holiday work, shift
   request approver for on-duty or work-from-home days). Never the one who asked.
 - **Another HR person:** approves or rejects a shift, or a request of a person with no approver on record.

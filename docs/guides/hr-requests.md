@@ -115,7 +115,14 @@ the very account that asked only (`asked_it`: the request's owner or its "Made o
 sharing a mail never lets a stranger withdraw a draft. Who has no Employee record linked to their user cannot be
 told apart, so they neither ask for nor decide these two kinds (`no_employee`, "Your user has no employee record.
 Ask HR."); only the user Administrator is exempt, never the System Manager role (owner's agent, 17 December 2026: a
-second account with that role could otherwise decide its holder's own request). An Employee record whose link to the user that very user set (made the Employee with its own `user_id`, or last changed `user_id`, in Employee's history) does not count (Opus review of f16f53f5).
+second account with that role could otherwise decide its holder's own request). **Linked by oneself**
+(`employee_self_linked`, "Your employee record was linked to your user by you. Ask another HR person or the admin to
+link it again."): another person sets the record's user again (in the Employee form, "User ID"), which writes a
+change under their name in Employee's history, and then it counts. **Joined with the one who linked it:** the account
+that linked a user's Employee record is the same person as that user for every refusal (so H's account that links a
+record to a second account never lets that account decide H's requests). **Known limit:** a link set while Employee's
+history was off has no trace (it counts as set by the record's maker); a Desk insert is refused while a history is
+off (`history_off`). An Employee record whose link to the user that very user set (made the Employee with its own `user_id`, or last changed `user_id`, in Employee's history) does not count (Opus review of f16f53f5).
 
 **The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
 user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never

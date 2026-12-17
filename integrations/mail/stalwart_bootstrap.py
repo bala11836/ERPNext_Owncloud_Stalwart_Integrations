@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native Stalwart JMAP configuration (made on v1.1, re-checked on v1.2.4) from a private operator profile.
+"""Native Stalwart JMAP configuration (made on v1.1, re-checked on v1.3.1) from a private operator profile.
 
 Keep the recovery credential and this profile on the deployment host. Test mode
 retargets OIDC, removes copied local account credentials and disables protocol
@@ -282,8 +282,9 @@ def configure(profile):
         # P18: only our own clients' sign-ins are accepted: the webmail's, and the phone app's once it has one.
         'acceptedAudiences':{name:True for name in [profile['client_id'],*profile.get('extra_client_ids',[])]},
         'opaqueTokenValidation':'none','unscopedTokens':'interoperable',
+        # Stalwart 1.3.0 removed 'trustedProvider' (P292); a directory without a tenant still reaches its issuer.
         'skipAudienceValidation':False,'allowIdTokenClaims':False,'allowInvalidCerts':False,
-        'trustedProvider':False,'lenientIssuerMatch':False,'usernameDomain':None}
+        'lenientIssuerMatch':False,'usernameDomain':None}
     try:current=client.call('x:Directory/get',{})['list']
     except NativeError as error:
         if error.kind!='forbidden' or not error.bootstrap:raise

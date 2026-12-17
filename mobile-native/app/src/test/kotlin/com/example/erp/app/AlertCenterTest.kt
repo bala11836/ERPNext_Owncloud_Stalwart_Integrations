@@ -76,6 +76,30 @@ class AlertCenterTest {
         }
     }
 
+    /** A4: a push sent twice (a server retry after a lost answer) shows once, by its id or by kind, mark and seq. */
+    @Test
+    fun aRepeatedPushShowsOnce() {
+        val service = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        fun push(vararg more: Pair<String, String>) = service.onMessageReceived(
+            com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").setData(payment + more.toMap()).build(),
+        )
+        val manager = app.getSystemService(NotificationManager::class.java)
+        push("alert_id" to "ev-1")
+        assertEquals("shown at once, from the push alone", "Payment waiting", shown()[Slot.DECIDE.id])
+        manager.cancelAll()
+        push("alert_id" to "ev-1")
+        assertEquals(emptyMap<Int, String?>(), shown())
+        push("alert_id" to "ev-2")
+        assertEquals("another alert is new", 2, shown().size)
+        manager.cancelAll()
+        push("seq" to "7")
+        manager.cancelAll()
+        push("seq" to "7")
+        assertEquals("no id yet: kind, mark and seq", emptyMap<Int, String?>(), shown())
+        push()
+        assertEquals("no id and no seq: never dropped", 2, shown().size)
+    }
+
     /** S7 (BG-S9, recheck 6): a send already waiting after a wake is kept; more wakes never restart its wait. */
     @Test
     fun wakesInARow_keepTheWaitingSend() {

@@ -143,6 +143,11 @@ object AlertCenter {
     internal const val OLD_MAIL_KIND = "mail"
     private const val FIELD = "signal:"
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    private const val ARRIVED = "arrived"
+    private const val LISTED = "listed"
+
+    /** A1: the phone's number for the quiet backup alert of the background check ([checked]). */
+    const val MISSED_ID = 300
 
     private fun kind(slot: Slot) = when (slot) {
         Slot.DECIDE -> AlertKind.APPROVALS_LIST
@@ -295,6 +300,34 @@ object AlertCenter {
         // A locked or dark phone gets the full page from the phone itself. A phone in use gets only the banner,
         // unless the person allowed this app to open over other apps: then the same page is opened here.
         if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }
+    }
+
+    /**
+     * A4: true the first time this push arrives; false for a repeat of it (a server retry after a lost answer), which is
+     * then dropped. A push without a usable id ([Alerts.repeatKey]) always counts as new.
+     */
+    @Synchronized
+    fun firstArrival(context: Context, data: Map<String, String>): Boolean {
+        val key = Alerts.repeatKey(data) ?: return true
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val seen = prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+        val after = Alerts.firstArrival(seen, key) ?: return false
+        prefs.edit(commit = true) { putString(ARRIVED, after.joinToString("\n")) }
+        return true
+    }
+
+    /**
+     * A1: the background check read "what waits for me" ([listed], by mark). Something new that no shown alert stands
+     * for gets one quiet entry with the count only ([Alerts.missed]); a tap opens Inbox. The list is kept for the next check.
+     */
+    @SuppressLint("MissingPermission") // checked by allowed()
+    @Synchronized
+    fun checked(context: Context, listed: Set<String>) {
+        if (!PhoneLock.hasKey(context)) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val words = Alerts.missed(listed, state(context), prefs.getStringSet(LISTED, emptySet()).orEmpty())
+        prefs.edit(commit = true) { putStringSet(LISTED, listed.take(Alerts.MAX_MARKS).toSet()) }
+        if (words != null && allowed(context)) NotificationManagerCompat.from(context).notify(MISSED_ID, entry(context, AlertAction.Show(Slot.DECIDE, words, Strength.QUIET)).build())
     }
 
     /** One signal: from Google while the app is closed, or a test made on the phone. */
@@ -480,6 +513,11 @@ object AlertCenter {
      */
     @Synchronized // with receive(): no alert can arrive between the check and the removal
     fun noLongerWaiting(context: Context, known: KnownAlerts) {
+        // A1: the person saw the whole list: the background check counts from it, and its backup alert has done its work.
+        known.listed?.let { listed ->
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putStringSet(LISTED, listed.take(Alerts.MAX_MARKS).toSet()) }
+            NotificationManagerCompat.from(context).cancel(MISSED_ID)
+        }
         val now = state(context)
         for (mark in known.marks) {
             if ((changedAt[mark] ?: 0L) > known.generation) continue
@@ -652,10 +690,22 @@ class AlertService : FirebaseMessagingService() {
             }
             return
         }
+        // A4: a repeat of a push already handled (a server retry) is dropped. The plain entry is shown at once, from the
+        // push alone: nothing is fetched before it (the regrant below runs after it, and only while the app is open).
+        if (!AlertCenter.firstArrival(this, message.data)) return
         AlertCenter.receive(this, message.data)
         // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
         // open; Account), off this thread; never for chat, mail, `read` or `remove`.
         if (message.data["kind"] in AlertCenter.REGRANT_KINDS) Account.of(this).regrantSoon()
+    }
+
+    /**
+     * A2: Google threw away pushes kept for this phone (too many while it was offline, or too old). Firebase's answer:
+     * read the server again. The background check runs once a network is there; an open app reads Inbox's number again.
+     */
+    override fun onDeletedMessages() {
+        WaitCheck.now(this)
+        if (Session.isOpen) AlertCenter.inAppGone?.invoke()
     }
 
     /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */

@@ -163,6 +163,13 @@
             android:directBootAware="false"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- A1, A2: reads "what waits for me" with the send-only token about every 1 to 2 hours and after Google threw
+             pushes away, and shows one quiet count when something new has no alert. Only the job scheduler binds it. -->
+        <service
+            android:name=".WaitCheck"
+            android:directBootAware="false"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The phone asks Google for a delivery address only when the app asks for one, never by itself. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <!-- MediaPipe (the face finder of the in-app camera) sends usage statistics to Google through Google's data

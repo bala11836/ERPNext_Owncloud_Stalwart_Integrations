@@ -1254,16 +1254,23 @@ def contact(employee):
     may_read(employee)
     doc = frappe.get_doc(EMPLOYEE, employee)
     doc.check_permission('read')
+    is_own, is_owners = own(doc.name, user), owners_record(doc.name)
+    linked = doc.get('user_id') or ''
+    setter, how = link_setter(doc.name)
+    # #391 (Opus review of 4e59b676, 1 and 6): what the HR Head checks before linking again, and whether they may.
     return dict({f: doc.get(f) or '' for f in CONTACT_FIELDS}, employee=doc.name,
                 employee_name=doc.get('employee_name'), modified=str(doc.get('modified')),
-                own=own(doc.name, user), owner_record=owners_record(doc.name))
+                own=is_own, owner_record=is_owners, user_id=linked, linked_by=setter or '', link_source=how or '',
+                link_counts=bool(linked) and link_counts(doc.name, linked),
+                may_relink=bool(linked) and not is_own and not is_owners and trusted_linker(user))
 
 
 # ---------- whose link of a staff record to its user counts (#391; owner, 17 December 2026, option (b)) ----------
 
 TRUSTED_ROLES = 'hr_link_trusted_roles'  # the owner's setting (app_settings): the HR Head (HR Manager) by default
 LINK_NOT_TRUSTED = Invalid('Only the HR Head or the admin links a staff record to its user.', 'not_allowed')
-NO_USER_LINKED = Invalid('This staff record has no user linked. Set its User ID first.', 'no_user_linked')
+NO_USER_LINKED = Invalid('This staff record has no user linked. Ask the admin to set this person\'s user first.',
+                        'no_user_linked')
 
 
 def trusted_linker(user):
@@ -1273,22 +1280,45 @@ def trusted_linker(user):
         return True
     if not user:
         return False
-    from erpnext_drive_integrations.custom_hr import presence
+    from erpnext_drive_integrations.custom_hr import app_settings, presence
     from erpnext_drive_integrations.custom_hr.access import holds_role
-    return any(holds_role(user, role) for role in presence.setting(TRUSTED_ROLES) or ())
+    roles = set(presence.setting(TRUSTED_ROLES) or ()) - app_settings.EVERYONE_ROLES
+    return any(holds_role(user, role) for role in sorted(roles))
+
+
+def link_setter(employee):
+    """(setter, how) of [employee]'s user link, from the Employee's history: `history`, the newest Version that
+    changed `user_id`, when it set the value the record holds now; `maker`, the record's maker when no Version
+    touches it (made with the link, or set around the history); (None, `changed`) when the newest change set another
+    value than the current one (a write around the history since); (None, None) when nothing is linked. Trust follows
+    the setter's roles now (`trusted_linker`)."""
+    row = frappe.db.get_value(EMPLOYEE, employee, ['user_id', 'owner'], as_dict=True) or {}
+    linked = row.get('user_id')
+    if not linked:
+        return None, None
+    for version in frappe.get_all('Version', filters={'ref_doctype': EMPLOYEE, 'docname': employee,
+                                                      'data': ['like', '%"user_id"%']},
+                                  fields=['owner', 'data'], order_by='creation desc'):
+        try:
+            data = json.loads(version.get('data') or '{}')
+        except ValueError:
+            continue
+        change = next((c for c in data.get('changed') or () if isinstance(c, (list, tuple)) and len(c) >= 3
+                       and c[0] == 'user_id'), None)
+        if change is not None:
+            return (version.get('owner'), 'history') if change[2] == linked else (None, 'changed')
+    return row.get('owner'), 'maker'
 
 
 def link_counts(employee, user):
-    """Whether [employee]'s link to [user] counts: its newest setter (Employee's history; the record's maker when it
-    was made with the link: `work_from_home.field_set_by`) is trusted and is not [user] (a link to oneself never
-    counts). The newest setter decides, so a trusted person setting it again (`relink`) puts an untrusted link
-    right."""
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    setter = work_from_home.field_set_by(employee, 'user_id', creator=True)
+    """Whether [employee]'s link to [user] counts: its newest setter (`link_setter`) is trusted and is not [user] (a
+    link to oneself never counts). The newest setter decides, so a trusted person setting it again (`relink`) puts an
+    untrusted link right."""
+    setter, _how = link_setter(employee)
     return bool(setter) and setter != user and trusted_linker(setter)
 
 
-def relink(employee, modified, reason):
+def relink(employee, modified, reason, user_id=None):
     """The HR Head (a trusted linker) sets a staff record's link to its user again, from the key phone: the same
     user, recorded under their name in the Employee's history (a Version changing `user_id` to itself, which is what
     `link_counts` reads), with a Comment and the Activity Log line. Never their own record or an owner's."""
@@ -1306,6 +1336,8 @@ def relink(employee, modified, reason):
     linked = doc.get('user_id')
     if not linked:
         stop(NO_USER_LINKED)
+    if str(user_id or '') != str(linked):  # the account the page showed (Opus review of 4e59b676, 2)
+        stop(Invalid('This changed meanwhile. Read it again, then decide.', 'changed'), frappe.TimestampMismatchError)
     # The Version is the record's own history (only the server writes one; HR has no create right on Version).
     frappe.get_doc({'doctype': 'Version', 'ref_doctype': EMPLOYEE, 'docname': employee, 'data': json.dumps(
         {'changed': [['user_id', linked, linked]], 'added': [], 'removed': [], 'row_changed': []})}).insert(

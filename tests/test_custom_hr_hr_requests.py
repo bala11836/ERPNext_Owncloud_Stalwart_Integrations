@@ -247,6 +247,8 @@ class Site:
     def put(self, **values):
         values.setdefault('docstatus', 0)
         values.setdefault('modified', '2026-12-10 10:00:00')
+        if values['doctype'] == 'Employee':  # made with its user link by the Administrator unless a test says otherwise
+            values.setdefault('owner', 'Administrator')
         self.docs[(values['doctype'], values['name'])] = dict(values)
 
     def rows(self, doctype):
@@ -398,6 +400,7 @@ class Calls(unittest.TestCase):
             'frappe': site.frappe,
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
+                app_settings=types.SimpleNamespace(EVERYONE_ROLES=frozenset({'All', 'Guest', 'Desk User', 'Employee'})),
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lock_employee),
                 request_log=types.SimpleNamespace(in_progress=lambda: stop('Still being carried out.', 'in_progress')),
                 work_from_home=types.SimpleNamespace(
@@ -1039,14 +1042,15 @@ class Calls(unittest.TestCase):
         # Opus review of f16f53f5, 3: hr2@x makes EMP-FAKE with user_id hr2@x; it is not an employee record for them.
         del self.site.docs[('Employee', 'EMP-HR2')]
         self.site.put(doctype='Employee', name='EMP-FAKE', company='Co', status='Active', user_id='hr2@x',
-                      owner='hr2@x', linked_by='hr2@x')
+                      owner='hr2@x')
         name = self.made(COMP)['name']
         self.as_user('hr2@x')
         self.assertFalse(self.r.has_employee('hr2@x'))
         self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
                          'link_untrusted')  # Opus recheck of f378f0b5, 2: told how to put it right
         self.assertEqual(self.r.outcome(COMP, name)['why_not'], 'link_untrusted')
-        self.site.docs[('Employee', 'EMP-FAKE')]['linked_by'] = 'boss@x'  # HR linked it: it counts
+        self.site.put(doctype='Version', name='V-FAKE', ref_doctype='Employee', docname='EMP-FAKE', owner='boss@x',
+                      data=json.dumps({'changed': [['user_id', 'hr2@x', 'hr2@x']]}))  # the HR Head linked it: it counts
         self.r._fresh()
         self.assertTrue(self.r.has_employee('hr2@x'))
 
@@ -1114,8 +1118,16 @@ class Calls(unittest.TestCase):
         for user, role in (('hr2@x', 'HR User'), ('sys@x', 'System Manager'), ('hr3@x', 'HR User')):
             self.site.put(doctype='Has Role', name=f'HR-{user}', parent=user, parenttype='User', role=role)
             self.site.put(doctype='User', name=user, enabled=1)
+        self.trusted_roles = ['HR Manager', 'Payroll Lead']  # the owner's list counts too
+        self.site.put(doctype='Has Role', name='HR-pl@x', parent='pl@x', parenttype='User', role='Payroll Lead')
+        self.site.put(doctype='User', name='pl@x', enabled=1)
+        self.changed_by('Employee', 'EMP-1', 'Administrator', changed=[['user_id', None, 'worker@x']])
         got = self.r.release_report()
-        self.assertEqual(got, {'untrusted_links': ['EMP-B'], 'without_employee': ['sys@x']})
+        self.assertEqual((got['untrusted_links'], got['without_employee']), (['EMP-B'], ['pl@x', 'sys@x']))
+        self.assertIn('EMP-B', got['maker_links'])  # linked only by being made with it: to be linked again on purpose
+        self.assertNotIn('EMP-1', got['maker_links'])  # its history shows who linked it
+        self.changed_by('Employee', 'EMP-1', 'boss@x', changed=[['user_id', 'worker@x', 'other@x']])
+        self.assertIn('EMP-1', self.r.release_report()['untrusted_links'])  # the newest change set another value
 
     def test_who_approves_is_traced_once_per_request(self):
         # Owner's agent's recheck of 8def14db, 5: an outcome asks about every candidate; the version logs are read once.

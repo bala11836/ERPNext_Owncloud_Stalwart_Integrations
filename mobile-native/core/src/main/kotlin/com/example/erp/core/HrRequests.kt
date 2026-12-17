@@ -80,7 +80,7 @@ object HrRequests {
     val CHANGES = setOf(MAKE, DECIDE, CANCEL)
 
     /** HQ1: the contracts with these calls: `fedeecfdd66f` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
-    val CONTRACTS = setOf("fedeecfdd66f", "9e8103639cde")
+    val CONTRACTS = setOf("fedeecfdd66f", "99cbeaf5e7cf")
 
     /** HQ1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

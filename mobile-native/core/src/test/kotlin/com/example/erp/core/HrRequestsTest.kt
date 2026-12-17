@@ -22,8 +22,8 @@ class HrRequestsTest {
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
         assertTrue(HrRequests.server("fedeecfdd66f") && "fedeecfdd66f" in SignIn.KNOWN_CONTRACTS)
-        assertTrue(HrRequests.server("9e8103639cde") && "9e8103639cde" in SignIn.KNOWN_CONTRACTS)  // no_employee (17 Dec)
-        for (served in listOf(AdminPhone.server("9e8103639cde"), LeaveSend.served("9e8103639cde"), BoundaryWalk.takesSeq("9e8103639cde"), Zones.zonesServer("9e8103639cde"), HrWrites.server("9e8103639cde"))) assertTrue(served)
+        assertTrue(HrRequests.server("99cbeaf5e7cf") && "99cbeaf5e7cf" in SignIn.KNOWN_CONTRACTS)  // no_employee (17 Dec)
+        for (served in listOf(AdminPhone.server("99cbeaf5e7cf"), LeaveSend.served("99cbeaf5e7cf"), BoundaryWalk.takesSeq("99cbeaf5e7cf"), Zones.zonesServer("99cbeaf5e7cf"), HrWrites.server("99cbeaf5e7cf"))) assertTrue(served)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))

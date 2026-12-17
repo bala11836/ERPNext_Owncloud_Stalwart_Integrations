@@ -463,19 +463,24 @@ def employee_refusal(user):
 
 
 def release_report():
-    """Before #391 reaches a site (the owner's release condition, 17 December 2026): the Employee records whose link
-    does not count (`hr_writes.link_counts`) and the enabled admin or HR accounts with no Employee record, by id only.
-    `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report`."""
+    """Before #391 reaches a site (the owner's release condition, 17 December 2026), by id only:
+    `untrusted_links`, the Employee records whose link does not count (`hr_writes.link_counts`); `maker_links`, those
+    whose link rests on the record's maker only (no change of `user_id` in its history), to be linked again on purpose;
+    `without_employee`, the enabled admin, HR or trusted-role accounts with no Employee record.
+    `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report`. Trust follows the
+    setter's roles now: when an HR Head leaves, the links they set show up here."""
+    from erpnext_drive_integrations.custom_hr import presence
     from erpnext_drive_integrations.custom_hr.access import ADMIN_ROLE, HR_ROLES
-    untrusted = sorted(row.get('name') for row in frappe.get_all(EMPLOYEE, filters={'user_id': ['is', 'set']},
-                                                                fields=['name', 'user_id'])
-                       if not hr_writes.link_counts(row.get('name'), row.get('user_id')))
-    holders = set(frappe.get_all('Has Role', filters={'role': ['in', sorted(HR_ROLES | {ADMIN_ROLE})],
-                                                      'parenttype': 'User'}, pluck='parent'))
+    rows = frappe.get_all(EMPLOYEE, filters={'user_id': ['is', 'set']}, fields=['name', 'user_id'])
+    untrusted = sorted(r.get('name') for r in rows if not hr_writes.link_counts(r.get('name'), r.get('user_id')))
+    maker = sorted(r.get('name') for r in rows if hr_writes.link_setter(r.get('name'))[1] == 'maker')
+    roles = HR_ROLES | {ADMIN_ROLE} | set(presence.setting(hr_writes.TRUSTED_ROLES) or ())
+    holders = set(frappe.get_all('Has Role', filters={'role': ['in', sorted(roles)], 'parenttype': 'User'},
+                                 pluck='parent'))
     enabled = set(frappe.get_all('User', filters={'name': ['in', sorted(holders) or ['']], 'enabled': 1},
                                  pluck='name')) - {'Administrator', 'Guest'}
     linked = set(frappe.get_all(EMPLOYEE, filters={'user_id': ['in', sorted(enabled) or ['']]}, pluck='user_id'))
-    return {'untrusted_links': untrusted, 'without_employee': sorted(enabled - linked)}
+    return {'untrusted_links': untrusted, 'maker_links': maker, 'without_employee': sorted(enabled - linked)}
 
 
 def may_decide(doc, user):

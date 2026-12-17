@@ -125,13 +125,15 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 
 | Situation | Exact text | Choices (buttons) |
 |:--|:--|:--|
-| On the person's page (the HR Head only) | none | Link to this user again |
+| On the person's page (only when the server answers `may_relink`: the HR Head, a linked user, not their own or an owner's record) | none | Link to this user again |
 | Page title | Link {person} to their user again | none |
 | Note | A staff record counts for HR's requests only when the HR Head or the admin linked it to its user. Check that this is {person}'s own user, then link it again. | none |
+| The link shown | Linked user: {account id} · ✓ Counts now: yes / ! Counts now: no · Linked by: {account id} (or Not known) | none |
 | Sending | none | Link again with your fingerprint |
 | Confirmation line | Link {person}'s staff record to their user again. Reason: {reason} | none |
 | Done | Link set again. Their staff record now counts for HR's requests. | none |
-| No user on the record (`no_user_linked`) | This staff record has no user linked. Set its User ID first. | none |
+| No user on the record (`no_user_linked`) | This staff record has no user linked. Ask the admin to set this person's user first. | none |
+| The account changed since the page was read (`changed`) | This changed meanwhile. Read it again, then decide. | none |
 | Not the HR Head (`not_allowed`) | Only the HR Head or the admin links a staff record to its user. | none |
 
 ## 8. Every write: the reason, the fingerprint, no signal

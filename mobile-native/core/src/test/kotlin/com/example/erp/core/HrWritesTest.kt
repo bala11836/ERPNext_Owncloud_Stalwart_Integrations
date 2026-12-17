@@ -231,13 +231,22 @@ class HrWritesTest {
 
     @Test
     fun hw19LinkAgain() {
-        val them = HrContact("HR-EMP-1", "Asha", "2026-12-17 10:00:00", mapOf(), own = false)
-        assertEquals(mapOf("employee" to "HR-EMP-1", "modified" to "2026-12-17 10:00:00", "reason" to "Link checked"), HrWrites.relinkArgs(them, "  Link checked "))
+        val link = HrLink("asha@x", counts = false, linkedBy = "hr9@x", mayRelink = true)
+        val them = HrContact("HR-EMP-1", "Asha", "2026-12-17 10:00:00", mapOf(), own = false, link = link)
+        assertEquals(mapOf("employee" to "HR-EMP-1", "modified" to "2026-12-17 10:00:00", "user_id" to "asha@x", "reason" to "Link checked"), HrWrites.relinkArgs(them, "  Link checked "))
+        assertNull(HrWrites.relinkArgs(them.copy(link = link.copy(mayRelink = false)), "Link checked"))  // the server's answer gates it
+        assertNull(HrWrites.relinkArgs(them.copy(link = null), "Link checked"))  // an older server
+        assertEquals("Counts now: no", HrWrites.linkCounts(link))
+        assertEquals("Counts now: yes", HrWrites.linkCounts(link.copy(counts = true)))
+        val read = mapOf("employee" to "HR-EMP-1", "modified" to "m", "own" to "false", "owner_record" to "false") + HrWrites.CONTACT_FIELDS.keys.associateWith { "" }
+        assertNull(HrWrites.contact(read)!!.link)
+        assertEquals(HrLink("asha@x", true, "boss@x", false), HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "true", "linked_by" to "boss@x", "may_relink" to "false"))!!.link)
+        assertNull(HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "maybe", "may_relink" to "false")))
         assertNull(HrWrites.relinkArgs(them, "no"))
         assertNull(HrWrites.relinkArgs(them.copy(own = true), "Link checked"))
         assertNull(HrWrites.relinkArgs(them.copy(ownerRecord = true), "Link checked"))
         assertEquals(true to "Link set again. Their staff record now counts for HR's requests.", HrWrites.result(HrWrites.RELINK, mapOf("employee" to "HR-EMP-1")))
-        assertEquals("This staff record has no user linked. Set its User ID first.", HrWrites.refusal("no_user_linked"))
+        assertEquals("This staff record has no user linked. Ask the admin to set this person's user first.", HrWrites.refusal("no_user_linked"))
         assertTrue(HrWrites.RELINK in HrWrites.CHANGES)
     }
 

@@ -60,10 +60,17 @@ import java.time.ZoneId
  */
 
 /** An employee's contact fields as `hr_employee_contact` reads them. [own]: the HR person's own record; [ownerRecord]: an owner's (HW15). */
-data class HrContact(val employee: String, val name: String?, val modified: String, val values: Map<String, String>, val own: Boolean, val ownerRecord: Boolean = false) {
+data class HrContact(
+    val employee: String, val name: String?, val modified: String, val values: Map<String, String>, val own: Boolean, val ownerRecord: Boolean = false,
+    /** HW19 (#391): the account the record is linked to, whether that link counts, who set it, and whether the server lets this person link it again. */
+    val link: HrLink? = null,
+) {
     /** HW12, HW15: no write is offered. */
     val closed: Boolean get() = own || ownerRecord
 }
+
+/** HW19: a staff record's link to its user as `hr_employee_contact` reads it (#391). */
+data class HrLink(val userId: String, val counts: Boolean, val linkedBy: String?, val mayRelink: Boolean)
 
 /** HW14: the leave days HR gives (a Leave Allocation): kind, period, days as typed. */
 data class HrAllocation(val type: String? = null, val from: LocalDate? = null, val to: LocalDate? = null, val days: String = "")
@@ -96,7 +103,7 @@ object HrWrites {
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13), and `fedeecfdd66f` (#391 on that main). The earlier `56a8fce8a43e`,
      * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
      */
-    val CONTRACTS = setOf("ca1b57b0b8a3", "fedeecfdd66f", "9e8103639cde")
+    val CONTRACTS = setOf("ca1b57b0b8a3", "fedeecfdd66f", "99cbeaf5e7cf")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -223,7 +230,17 @@ object HrWrites {
             false, "false", "0", 0 -> false
             else -> return null
         }
-        return HrContact(employee, name, modified, values, own, ownerRecord)
+        // HW19: an older server sends no link: nothing about it is shown and "Link to this user again" is not offered.
+        val link = fields.text("user_id")?.let { userId ->
+            HrLink(userId, flag(fields["link_counts"]) ?: return null, fields.text("linked_by"), flag(fields["may_relink"]) ?: return null)
+        }
+        return HrContact(employee, name, modified, values, own, ownerRecord, link)
+    }
+
+    private fun flag(value: Any?): Boolean? = when (value) {
+        true, "true", "1", 1 -> true
+        false, "false", "0", 0 -> false
+        else -> null
     }
 
     /** HW9: what changed, within each field's length; null when a value is too long. */
@@ -257,9 +274,14 @@ object HrWrites {
     }
 
     /** HW19: `hr_employee_relink`'s arguments, or null (one's own or the owner's record, a reason problem). */
-    fun relinkArgs(now: HrContact, reason: String): Map<String, String?>? =
-        if (now.closed || Presence.reasonProblem(reason) != null) null
-        else mapOf("employee" to now.employee, "modified" to now.modified, "reason" to reason.trim())
+    fun relinkArgs(now: HrContact, reason: String): Map<String, String?>? {
+        val link = now.link?.takeIf { it.mayRelink } ?: return null
+        if (now.closed || Presence.reasonProblem(reason) != null) return null
+        return mapOf("employee" to now.employee, "modified" to now.modified, "user_id" to link.userId, "reason" to reason.trim())
+    }
+
+    /** HW19: the link in words, for the re-link page (status as icon and words, never colour alone). */
+    fun linkCounts(link: HrLink): String = if (link.counts) "Counts now: yes" else "Counts now: no"
 
     /** HW9: `hr_employee_contact_save`'s arguments, or null. */
     fun contactArgs(now: HrContact, typed: Map<String, String>, reason: String): Map<String, String?>? {
@@ -377,7 +399,7 @@ object HrWrites {
         "status_unknown" -> "Choose Present, Absent, Half Day or Work From Home."
         "field_not_allowed" -> "Only the emergency contact, the addresses, the mobile number and the personal mail can be changed here."
         "owner_record" -> OWNER
-        "no_user_linked" -> "This staff record has no user linked. Set its User ID first."
+        "no_user_linked" -> "This staff record has no user linked. Ask the admin to set this person's user first."
         "hr_attendance_off" -> "Marking days on the phone is switched off by the owner. Mark it on the computer's Attendance screen."
         "wfh_not_approved" -> "This day has no approved work-from-home request, so it cannot be Work From Home."
         "days_invalid" -> "Give between half a day and 366 days, in whole or half days."

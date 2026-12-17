@@ -1069,7 +1069,8 @@ def hr_attendance_correct(name, status, modified=None, reason=None, request_id=N
 @frappe.whitelist(methods=['GET'])
 def hr_employee_contact(employee):
     """An employee's emergency contact, addresses, mobile and personal mail with `modified`, `own` and `owner_record`,
-    read as HR."""
+    read as HR; with the linked account `user_id`, `link_counts`, `linked_by`, `link_source` (history, maker, changed)
+    and `may_relink` (#391)."""
     return hr_writes.contact(employee)
 
 
@@ -1085,15 +1086,15 @@ def hr_employee_contact_save(employee, modified=None, values=None, reason=None, 
 
 
 @frappe.whitelist(methods=['POST'])
-def hr_employee_relink(employee, modified=None, reason=None, request_id=None):
+def hr_employee_relink(employee, modified=None, reason=None, user_id=None, request_id=None):
     """The HR Head (the owner's hr_link_trusted_roles, the HR Manager by default) sets a staff record's link to its
-    user again, so it counts for HR's requests (#391, link_untrusted). Answers employee, user_id. Refusals: not_allowed
-    (not a trusted linker), own_record, owner_record, not_found, no_user_linked, changed, reason_needed, refused, the
-    signature's."""
+    user again, so it counts for HR's requests (#391, link_untrusted); `user_id` is the account the page showed.
+    Answers employee, user_id. Refusals: not_allowed (not a trusted linker), own_record, owner_record, not_found,
+    no_user_linked, changed (another `modified` or `user_id`), reason_needed, refused, the signature's."""
     return request_log.once('hr_employee_relink', request_id,
-                            lambda: hr_writes.relink(employee, modified, reason),
+                            lambda: hr_writes.relink(employee, modified, reason, user_id),
                             employee, reference_doctype=hr_writes.EMPLOYEE,
-                            content=dict(employee=employee, modified=modified, reason=reason))
+                            content=dict(employee=employee, modified=modified, reason=reason, user_id=user_id))
 
 
 # ---------- HR's requests for other people from the key phone (Q6 on #383; custom_hr/hr_requests.py) ----------

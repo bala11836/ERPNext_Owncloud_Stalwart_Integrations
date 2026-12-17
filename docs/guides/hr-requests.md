@@ -134,7 +134,13 @@ the record's maker, if it was made with it); a Desk insert is refused while a hi
 production Employee whose user link was set by an untrusted account, and every admin or HR account with no Employee
 record. The HR Head re-links them before the release, so nobody is blocked on day one." The list, by id only:
 `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report` answers
-`untrusted_links` (Employee ids) and `without_employee` (user ids of enabled admin and HR accounts).
+`untrusted_links` (Employee ids), `maker_links` (records linked only by being made with the link, no change in their
+history: link them again on purpose) and `without_employee` (user ids of enabled admin, HR and trusted-role accounts).
+**Trust follows the setter's roles now:** when an HR Head leaves or loses the role, every link they set stops counting;
+the new HR Head links them again (the report lists them). The link page shows the account, whether the link counts
+now and who set it; the call sends that account back and is refused `changed` if the record holds another. A newest
+change that set another account than the one the record holds now (a write around the history) does not count.
+The owner's list never takes a role everyone holds (All, Guest, Desk User, Employee: `role_too_broad`).
 
 **The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
 user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never

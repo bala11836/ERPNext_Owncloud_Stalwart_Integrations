@@ -57,6 +57,16 @@ class Ranges(unittest.TestCase):
             a.check(a.BY_KEY['chat_announcement_posters'], 'HR User\nNobody', existing_roles={'HR User'})
         self.assertEqual(caught.exception.code, 'role_unknown')
 
+    def test_the_trusted_linkers_are_never_a_role_everyone_holds(self):
+        # #391 (Opus review of 4e59b676, 5): All, Guest, Desk User, Employee never trust a link.
+        setting = a.BY_KEY['hr_link_trusted_roles']
+        self.assertEqual((setting.default, setting.owner_only, setting.phone), (['HR Manager'], True, False))
+        for broad in ('All', 'Guest', 'Desk User', 'Employee'):
+            with self.assertRaises(a.SettingError) as caught:
+                a.check(setting, f'HR Manager\n{broad}', existing_roles={'HR Manager', broad})
+            self.assertEqual(caught.exception.code, 'role_too_broad')
+        self.assertEqual(a.check(setting, 'HR Manager', existing_roles={'HR Manager'}), ['HR Manager'])
+
     def test_a_release_needs_both_its_version_and_its_checksum(self):
         with self.assertRaises(a.SettingError) as caught:
             a.resolve({'latest_app_version': '1.4.0'})

@@ -225,7 +225,8 @@ def _match(row, filters):
         if isinstance(want, list):
             op, value = want
             ok = {'!=': lambda: have != value, '<': lambda: have is not None and have < value, '<=': lambda: have is not None and str(have) <= value,
-                  '>=': lambda: have is not None and str(have) >= value, 'in': lambda: have in value}[op]()
+                  '>=': lambda: have is not None and str(have) >= value, 'in': lambda: have in value,
+                  'like': lambda: value.strip('%') in str(have or '')}[op]()
             if not ok:
                 return False
         elif have != want:
@@ -433,6 +434,7 @@ class Calls(unittest.TestCase):
             'frappe': site.frappe,
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
+                app_settings=types.SimpleNamespace(EVERYONE_ROLES=frozenset({'All', 'Guest', 'Desk User', 'Employee'})),
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: site.locks.append(e)),
                 request_log=types.SimpleNamespace(native=lambda: self.native, _busy=lambda: (Clash,)),
                 work_from_home=types.SimpleNamespace(same_human=same_human, field_set_by=lambda e, f, creator=False: (
@@ -1085,27 +1087,42 @@ class Calls(unittest.TestCase):
         self.site.docs[('Employee', 'EMP-1')].update(user_id='worker@x', owner='hr9@x')
         modified = self.site.docs[('Employee', 'EMP-1')]['modified']
         self.assertFalse(self.w.link_counts('EMP-1', 'worker@x'))  # made by an HR User: not trusted
-        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked'), 'not_allowed')  # hr@x: HR User
+        read = self.w.contact('EMP-1')  # what the page shows before linking again (Opus review of 4e59b676, 1)
+        self.assertEqual((read['user_id'], read['linked_by'], read['link_source'], read['link_counts'], read['may_relink']),
+                         ('worker@x', 'hr9@x', 'maker', False, False))  # hr@x is no HR Head
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked', 'worker@x'), 'not_allowed')
         self.as_user('boss@x', 'HR Manager')
-        self.assertEqual(self.refused(self.w.relink, 'EMP-1', '2026-01-01 00:00:00', 'Link checked'), 'changed')
+        self.assertTrue(self.w.contact('EMP-1')['may_relink'])
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', '2026-01-01 00:00:00', 'Link checked', 'worker@x'), 'changed')
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked', 'someone@x'), 'changed')  # 2
         self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, ''), 'reason_needed')
-        got = self.w.relink('EMP-1', modified, 'Link checked at the office')
+        got = self.w.relink('EMP-1', modified, 'Link checked at the office', 'worker@x')
         self.assertEqual(got, {'employee': 'EMP-1', 'user_id': 'worker@x'})
         [version] = self.site.rows('Version')
         self.assertEqual((version['owner'], json.loads(version['data'])['changed']), ('boss@x', [['user_id', 'worker@x', 'worker@x']]))
         self.assertTrue(self.w.link_counts('EMP-1', 'worker@x'))
+        self.assertEqual({k: self.w.contact('EMP-1')[k] for k in ('linked_by', 'link_source', 'link_counts')},
+                         {'linked_by': 'boss@x', 'link_source': 'history', 'link_counts': True})
         self.assertIn('Link checked at the office', self.site.logs[-1]['content'])
         self.assertIn(('approve'), self.decided)
         self.site.docs[('Employee', 'EMP-2')] = dict(doctype='Employee', name='EMP-2', company='Co', status='Active',
                                                      user_id=None, modified=modified)
-        self.assertEqual(self.refused(self.w.relink, 'EMP-2', modified, 'Link checked'), 'no_user_linked')
+        self.assertEqual(self.refused(self.w.relink, 'EMP-2', modified, 'Link checked', ''), 'no_user_linked')
+        self.assertIn('Ask the admin', self.w.NO_USER_LINKED.args[0] if self.w.NO_USER_LINKED.args else str(self.w.NO_USER_LINKED))
         self.site.docs[('Employee', 'EMP-B')] = dict(doctype='Employee', name='EMP-B', company='Co', status='Active',
                                                      user_id='boss@x', modified=modified)
-        self.assertEqual(self.refused(self.w.relink, 'EMP-B', modified, 'Link checked'), 'own_record')  # never one's own
-        self.assertEqual(self.refused(self.w.relink, 'EMP-OWN', modified, 'Link checked'), 'owner_record')
+        self.assertEqual(self.refused(self.w.relink, 'EMP-B', modified, 'Link checked', 'boss@x'), 'own_record')  # never one's own
+        self.assertEqual(self.refused(self.w.relink, 'EMP-OWN', modified, 'Link checked', 'owner@x'), 'owner_record')
+        self.assertFalse(self.w.contact('EMP-B')['may_relink'])
         self.assertTrue(self.w.trusted_linker('Administrator'))
         self.settings['hr_link_trusted_roles'] = ['HR User']  # the owner's list decides
         self.assertTrue(self.w.trusted_linker('hr@x'))
+        self.roles['plain@x'] = ['Employee']
+        self.settings['hr_link_trusted_roles'] = ['Employee']  # a role everyone holds never trusts (5)
+        self.assertFalse(self.w.trusted_linker('plain@x'))
+        # 4: a change around the history since: the newest Version set another value than the record holds now
+        self.site.docs[('Employee', 'EMP-1')]['user_id'] = 'other@x'
+        self.assertEqual(self.w.link_setter('EMP-1'), (None, 'changed'))
 
     def test_q5_a_copied_mobile_never_makes_two_accounts_one_maker(self):
         # #391 (17 December 2026): the User's own mail and mobile join nobody; a copied number is not the maker.

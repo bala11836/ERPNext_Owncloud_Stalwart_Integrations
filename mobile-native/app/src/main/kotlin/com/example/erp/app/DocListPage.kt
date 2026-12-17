@@ -395,6 +395,8 @@ private fun HrJobPage(
                     RowCard(R.drawable.ic_person, "Linked user", link.userId)
                     Status(if (link.counts) StatusKind.OK else StatusKind.WARN, HrWrites.linkCounts(link))
                     RowCard(R.drawable.ic_person, "Linked by", link.linkedBy ?: "Not known")
+                    HrWrites.linkEnabled(link)?.let { Status(if (link.enabled == true) StatusKind.OK else StatusKind.WARN, it) }
+                    RowCard(R.drawable.ic_person, "Other staff records of this account", HrWrites.linkOthers(link))
                 }
                 HrReason(reason) { reason = it }
                 MainButton("Link again with your fingerprint", {

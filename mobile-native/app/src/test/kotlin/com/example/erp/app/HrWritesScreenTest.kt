@@ -80,7 +80,7 @@ class HrWritesScreenTest {
                     "employee" to args["employee"], "employee_name" to "Worker 01", "modified" to "2026-12-10 10:00:00", "own" to own.toString(), "owner_record" to ownerRecord.toString(),
                     "person_to_be_contacted" to "Parent One", "emergency_phone_number" to "", "relation" to "Mother", "current_address" to "Street 1", "permanent_address" to "",
                     "cell_number" to "9000000001", "personal_email" to "",
-                    "user_id" to "worker01@x", "link_counts" to "false", "linked_by" to "hr9@x", "may_relink" to mayRelink.toString(),
+                    "user_id" to "worker01@x", "link_counts" to "false", "linked_by" to "hr9@x", "may_relink" to mayRelink.toString(), "user_enabled" to "true",
                 ),
             )
             method != DocLists.LIST -> Reply.Answer(404)
@@ -215,6 +215,8 @@ class HrWritesScreenTest {
         shown("worker01@x")  // the account the HR Head confirms (Opus review of 4e59b676, 1)
         shown("Counts now: no")
         shown("hr9@x")
+        shown("Account: enabled")
+        shown("Other staff records of this account")
         type("Your reason", "Link checked at the office")
         tap("Link again with your fingerprint")
         shown("Link set again.")

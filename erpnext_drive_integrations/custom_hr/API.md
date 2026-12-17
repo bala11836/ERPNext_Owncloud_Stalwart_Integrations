@@ -1563,18 +1563,20 @@ copy), `amended_from`, `status`, `docstatus`.
 
 #391 (owner, 17 December 2026, option (b)). Takes `employee`, `modified`, `user_id` (the account the page showed;
 `changed` when the record now holds another), `reason`, `request_id`; a signed decision on
-the key phone. Only a trusted linker (the Administrator or a holder of the owner's `hr_link_trusted_roles`, the HR
-Manager by default) sets the staff record's link to its user again: the same `user_id`, recorded under their name in
-the Employee's history (a Version), with a Comment and the Activity Log line; then the link counts for HR's requests
-(`link_untrusted` before). Answers `employee`, `user_id`. Refusals: `not_allowed` (not a trusted linker),
-`own_record`, `owner_record`, `not_found`, `no_user_linked`, `changed`, `reason_needed`, `reason_too_long`,
-`refused`, the signature's.
+the key phone, any status. Only a trusted linker (the Administrator or an enabled account the owner named in
+`hr_link_trusted_users`) stamps the staff record's link to its user again: the two read-only stamp fields
+(`custom_user_link_stamp`, `custom_user_link_by`, which the server writes at every save that changes the User ID,
+`hr_writes.stamp_link`) take the same `user_id` and their name, with a Comment and the Activity Log line; then the link
+counts for HR's requests (`link_untrusted` before). Answers `employee`, `user_id`. Refusals: `not_allowed` (not a
+trusted linker), `own_record`, `owner_record`, `not_found`, `no_user_linked`, `changed`, `reason_needed`,
+`reason_too_long`, `refused`, the signature's.
 
 ### `hr_employee_contact` (GET) and `hr_employee_contact_save` (POST)
 
 `hr_employee_contact` takes `employee`; answers `employee`, `employee_name`, `modified`, `own`, `owner_record` (Q10:
 true for an owner's record, no write offered), and since #391 the link: `user_id`, `link_counts`, `linked_by` (its
-newest setter), `link_source` (`history`, `maker`: no change in its history, `changed`: changed around it since) and
+newest setter), `link_source` (`stamp`; `history` or `maker` for a record made before the stamp; `changed`: a stale stamp or a newer
+change; `unstamped`: made after the stamp without one), `user_enabled`, `user_other_records` and
 `may_relink` (the caller may link it again: a trusted linker, a linked user, not their own or an owner's record); and the seven
 fields HR may change from the phone:
 `person_to_be_contacted`, `emergency_phone_number`, `relation` (140 characters each), `current_address`,

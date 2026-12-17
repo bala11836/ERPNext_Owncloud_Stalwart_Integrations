@@ -242,6 +242,12 @@ class HrWritesTest {
         assertNull(HrWrites.contact(read)!!.link)
         assertEquals(HrLink("asha@x", true, "boss@x", false), HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "true", "linked_by" to "boss@x", "may_relink" to "false"))!!.link)
         assertNull(HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "maybe", "may_relink" to "false")))
+        val full = HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "false", "may_relink" to "true", "user_enabled" to "false", "user_other_records" to listOf("HR-EMP-9")))!!.link!!
+        assertEquals(false to listOf("HR-EMP-9"), full.enabled to full.otherRecords)
+        assertEquals("Account: disabled", HrWrites.linkEnabled(full))
+        assertEquals("HR-EMP-9", HrWrites.linkOthers(full))
+        assertEquals("None", HrWrites.linkOthers(link))
+        assertNull(HrWrites.linkEnabled(link))
         assertNull(HrWrites.relinkArgs(them, "no"))
         assertNull(HrWrites.relinkArgs(them.copy(own = true), "Link checked"))
         assertNull(HrWrites.relinkArgs(them.copy(ownerRecord = true), "Link checked"))

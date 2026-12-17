@@ -163,10 +163,9 @@ class Shape(unittest.TestCase):
 
     def test_no_business_document_skips_permissions(self):
         source = (HR / 'hr_writes.py').read_text(encoding='utf-8')
-        # Only the Activity Log line and the re-link's Version (#391: the Employee's own history) skip permissions.
-        self.assertEqual(source.count('ignore_permissions=True'), 2)
+        # Only the Activity Log line is written past permissions (#391's re-link checks write permission itself).
+        self.assertEqual(source.count('ignore_permissions=True'), 1)
         self.assertIn("'doctype': 'Activity Log'", source)
-        self.assertIn("{'doctype': 'Version', 'ref_doctype': EMPLOYEE", source)
 
     def test_reads_with_get_writes_with_post_once_per_request_id(self):
         source = (HR / 'api.py').read_text(encoding='utf-8')
@@ -180,7 +179,7 @@ class Shape(unittest.TestCase):
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
         employee = next(line for line in hooks.splitlines() if line.strip().startswith('"Employee":'))
         leave = next(line for line in hooks.splitlines() if line.strip().startswith('"Leave Application":'))
-        for name in ('one_number_one_person', 'tell_contact_changed'):
+        for name in ('one_number_one_person', 'tell_contact_changed', 'stamp_link'):  # #391: the server stamps the link
             self.assertRegex(employee, rf'"validate": \[[^\]]*"erpnext_drive_integrations\.custom_hr\.hr_writes\.{name}"')
         for event, name in (('validate', 'maker_never_approves'), ('before_submit', 'maker_never_approves'),
                             ('validate', 'not_their_approver')):
@@ -252,7 +251,8 @@ class Site:
         self.locks, self.set_values, self.before_submit, self.comments, self.no_write = [], [], [], [], set()
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
                                           sql=self.sql, commit=lambda: self.locks.append('commit'),
-                                          set_value=self.set_value)
+                                          set_value=self.set_value, get_default=lambda key: self.defaults.get(key))
+        self.defaults = {}
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x', 'sub': 's-1'}]}
         self.reads = []  # (doctype, locking read or not)
         frappe.get_all = lambda doctype, filters=None, fields=None, pluck=None, **more: self.reads.append(
@@ -294,9 +294,10 @@ class Site:
         self.reads.append((doctype, True))
         return [{f: r.get(f) for f in fields} for r in self.rows(doctype) if _match(r, filters)]
 
-    def set_value(self, doctype, name, field, value, update_modified=True):
-        self.set_values.append((doctype, name, field, value))
-        self.docs[(doctype, name)][field] = value
+    def set_value(self, doctype, name, field, value=None, update_modified=True):
+        for key, one in (field.items() if isinstance(field, dict) else [(field, value)]):
+            self.set_values.append((doctype, name, key, one))
+            self.docs[(doctype, name)][key] = one
 
     def rows(self, doctype):
         return [d for (t, _), d in self.docs.items() if t == doctype]
@@ -428,7 +429,7 @@ class Calls(unittest.TestCase):
             guard=lambda action: self.decided.append(action),
             decides=lambda doctype, name, field=None, protective=False: self.decided.append((doctype, name, field, protective)),
             same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current),
-            setting=lambda key: self.settings.get(key, ['HR Manager'] if key == 'hr_link_trusted_roles' else None),
+            setting=lambda key: self.settings.get(key, [] if key == 'hr_link_trusted_users' else None),
             made_offline_at=lambda: self.late)
         modules = {
             'frappe': site.frappe,
@@ -1083,46 +1084,83 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['docstatus'], 1)  # off: as before
 
     def test_391_the_hr_head_links_a_staff_record_again_from_the_phone(self):
-        # Owner, 17 December 2026, option (b): only a trusted linker (the HR Head, HR Manager by default) re-links.
-        self.site.docs[('Employee', 'EMP-1')].update(user_id='worker@x', owner='hr9@x')
+        # Owner, 17 December 2026, option (b); the owner's agent's review of 0b557e1a: named, enabled accounts only.
+        self.settings['hr_link_trusted_users'] = ['boss@x']
+        self.site.put(doctype='User', name='boss@x', enabled=1)
+        self.site.put(doctype='User', name='worker@x', enabled=1)
+        self.site.docs[('Employee', 'EMP-1')].update(user_id='worker@x', custom_user_link_stamp='worker@x',
+                                                     custom_user_link_by='hr9@x')
         modified = self.site.docs[('Employee', 'EMP-1')]['modified']
-        self.assertFalse(self.w.link_counts('EMP-1', 'worker@x'))  # made by an HR User: not trusted
-        read = self.w.contact('EMP-1')  # what the page shows before linking again (Opus review of 4e59b676, 1)
-        self.assertEqual((read['user_id'], read['linked_by'], read['link_source'], read['link_counts'], read['may_relink']),
-                         ('worker@x', 'hr9@x', 'maker', False, False))  # hr@x is no HR Head
+        self.assertFalse(self.w.link_counts('EMP-1', 'worker@x'))  # stamped by an account nobody named
+        read = self.w.contact('EMP-1')  # what the page shows before linking again
+        self.assertEqual({k: read[k] for k in ('user_id', 'linked_by', 'link_source', 'link_counts', 'user_enabled',
+                                               'user_other_records', 'may_relink')},
+                         {'user_id': 'worker@x', 'linked_by': 'hr9@x', 'link_source': 'stamp', 'link_counts': False,
+                          'user_enabled': True, 'user_other_records': [], 'may_relink': False})  # hr@x is not named
         self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked', 'worker@x'), 'not_allowed')
         self.as_user('boss@x', 'HR Manager')
         self.assertTrue(self.w.contact('EMP-1')['may_relink'])
         self.assertEqual(self.refused(self.w.relink, 'EMP-1', '2026-01-01 00:00:00', 'Link checked', 'worker@x'), 'changed')
-        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked', 'someone@x'), 'changed')  # 2
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked', 'someone@x'), 'changed')
         self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, ''), 'reason_needed')
         got = self.w.relink('EMP-1', modified, 'Link checked at the office', 'worker@x')
         self.assertEqual(got, {'employee': 'EMP-1', 'user_id': 'worker@x'})
-        [version] = self.site.rows('Version')
-        self.assertEqual((version['owner'], json.loads(version['data'])['changed']), ('boss@x', [['user_id', 'worker@x', 'worker@x']]))
+        row = self.site.docs[('Employee', 'EMP-1')]
+        self.assertEqual((row['custom_user_link_stamp'], row['custom_user_link_by']), ('worker@x', 'boss@x'))
         self.assertTrue(self.w.link_counts('EMP-1', 'worker@x'))
-        self.assertEqual({k: self.w.contact('EMP-1')[k] for k in ('linked_by', 'link_source', 'link_counts')},
-                         {'linked_by': 'boss@x', 'link_source': 'history', 'link_counts': True})
         self.assertIn('Link checked at the office', self.site.logs[-1]['content'])
-        self.assertIn(('approve'), self.decided)
+        self.assertIn('approve', self.decided)
+        # A Left record is put right too (may_relink and relink agree on status).
+        self.site.docs[('Employee', 'EMP-L')] = dict(doctype='Employee', name='EMP-L', company='Co', status='Left',
+                                                     user_id='left@x', modified=modified)
+        self.assertTrue(self.w.contact('EMP-L')['may_relink'])
+        self.assertEqual(self.w.relink('EMP-L', modified, 'Link checked', 'left@x')['user_id'], 'left@x')
         self.site.docs[('Employee', 'EMP-2')] = dict(doctype='Employee', name='EMP-2', company='Co', status='Active',
                                                      user_id=None, modified=modified)
         self.assertEqual(self.refused(self.w.relink, 'EMP-2', modified, 'Link checked', ''), 'no_user_linked')
-        self.assertIn('Ask the admin', self.w.NO_USER_LINKED.args[0] if self.w.NO_USER_LINKED.args else str(self.w.NO_USER_LINKED))
         self.site.docs[('Employee', 'EMP-B')] = dict(doctype='Employee', name='EMP-B', company='Co', status='Active',
                                                      user_id='boss@x', modified=modified)
-        self.assertEqual(self.refused(self.w.relink, 'EMP-B', modified, 'Link checked', 'boss@x'), 'own_record')  # never one's own
+        self.assertEqual(self.refused(self.w.relink, 'EMP-B', modified, 'Link checked', 'boss@x'), 'own_record')
         self.assertEqual(self.refused(self.w.relink, 'EMP-OWN', modified, 'Link checked', 'owner@x'), 'owner_record')
         self.assertFalse(self.w.contact('EMP-B')['may_relink'])
         self.assertTrue(self.w.trusted_linker('Administrator'))
-        self.settings['hr_link_trusted_roles'] = ['HR User']  # the owner's list decides
-        self.assertTrue(self.w.trusted_linker('hr@x'))
-        self.roles['plain@x'] = ['Employee']
-        self.settings['hr_link_trusted_roles'] = ['Employee']  # a role everyone holds never trusts (5)
-        self.assertFalse(self.w.trusted_linker('plain@x'))
-        # 4: a change around the history since: the newest Version set another value than the record holds now
-        self.site.docs[('Employee', 'EMP-1')]['user_id'] = 'other@x'
-        self.assertEqual(self.w.link_setter('EMP-1'), (None, 'changed'))
+        self.site.docs[('User', 'boss@x')]['enabled'] = 0  # a disabled account never counts
+        self.assertFalse(self.w.trusted_linker('boss@x'))
+        self.assertFalse(self.w.link_counts('EMP-1', 'worker@x'))
+        self.site.docs[('User', 'boss@x')]['enabled'] = 1
+        self.roles['boss@x'] = ['HR User']  # a role changes nothing: the owner names accounts
+        self.assertTrue(self.w.trusted_linker('boss@x'))
+        self.settings['hr_link_trusted_users'] = []
+        self.assertFalse(self.w.trusted_linker('boss@x'))
+
+    def test_391_the_server_stamps_every_link(self):
+        employee = self.site.new(dict(doctype='Employee', name='EMP-N', user_id='n@x', custom_user_link_stamp='fake',
+                                      custom_user_link_by='Administrator'))
+        employee.get_doc_before_save = lambda: None  # a new record: whatever was sent, the server stamps
+        self.w.stamp_link(employee)
+        self.assertEqual((employee['custom_user_link_stamp'], employee['custom_user_link_by']), ('n@x', 'hr@x'))
+        before = dict(employee)
+        employee.get_doc_before_save = lambda: before
+        employee.update(custom_user_link_stamp='n@x', custom_user_link_by='Administrator')  # a client sends a stamp
+        self.w.stamp_link(employee)
+        self.assertEqual(employee['custom_user_link_by'], 'hr@x')  # kept as stored
+        employee['user_id'] = 'm@x'
+        self.as_user('boss@x', 'HR Manager')
+        self.w.stamp_link(employee)
+        self.assertEqual((employee['custom_user_link_stamp'], employee['custom_user_link_by']), ('m@x', 'boss@x'))
+        employee['user_id'] = None
+        before = dict(employee, user_id='m@x')
+        self.w.stamp_link(employee)
+        self.assertEqual((employee['custom_user_link_stamp'], employee['custom_user_link_by']), ('', None))
+        # The record's own history (made before the stamp) is read only for records made before it.
+        self.site.defaults['hr_requests_link_stamp_since'] = '2026-12-18 00:00:00'
+        self.site.docs[('Employee', 'EMP-P')] = dict(doctype='Employee', name='EMP-P', user_id='p@x', owner='boss@x',
+                                                     creation='2026-01-01 00:00:00')
+        self.assertEqual(self.w.link_setter('EMP-P'), ('boss@x', 'maker'))
+        self.site.docs[('Employee', 'EMP-P')]['creation'] = '2026-12-19 00:00:00'
+        self.assertEqual(self.w.link_setter('EMP-P'), (None, 'unstamped'))
+        self.site.docs[('Employee', 'EMP-P')].update(custom_user_link_stamp='q@x', custom_user_link_by='boss@x')
+        self.assertEqual(self.w.link_setter('EMP-P'), (None, 'changed'))  # a stale stamp fails closed
 
     def test_q5_a_copied_mobile_never_makes_two_accounts_one_maker(self):
         # #391 (17 December 2026): the User's own mail and mobile join nobody; a copied number is not the maker.

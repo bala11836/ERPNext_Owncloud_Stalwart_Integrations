@@ -70,7 +70,11 @@ data class HrContact(
 }
 
 /** HW19: a staff record's link to its user as `hr_employee_contact` reads it (#391). */
-data class HrLink(val userId: String, val counts: Boolean, val linkedBy: String?, val mayRelink: Boolean)
+data class HrLink(
+    val userId: String, val counts: Boolean, val linkedBy: String?, val mayRelink: Boolean,
+    /** Whether the account is enabled, and its other staff records (the owner's agent's review of 0b557e1a, 5); null: an older server. */
+    val enabled: Boolean? = null, val otherRecords: List<String> = emptyList(),
+)
 
 /** HW14: the leave days HR gives (a Leave Allocation): kind, period, days as typed. */
 data class HrAllocation(val type: String? = null, val from: LocalDate? = null, val to: LocalDate? = null, val days: String = "")
@@ -103,7 +107,7 @@ object HrWrites {
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13), and `fedeecfdd66f` (#391 on that main). The earlier `56a8fce8a43e`,
      * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
      */
-    val CONTRACTS = setOf("ca1b57b0b8a3", "fedeecfdd66f", "99cbeaf5e7cf")
+    val CONTRACTS = setOf("ca1b57b0b8a3", "fedeecfdd66f", "55af09bef38d")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -232,7 +236,13 @@ object HrWrites {
         }
         // HW19: an older server sends no link: nothing about it is shown and "Link to this user again" is not offered.
         val link = fields.text("user_id")?.let { userId ->
-            HrLink(userId, flag(fields["link_counts"]) ?: return null, fields.text("linked_by"), flag(fields["may_relink"]) ?: return null)
+            val others = when (val raw = fields["user_other_records"]) {
+                null -> emptyList()
+                is List<*> -> raw.map { it as? String ?: return null }
+                else -> return null
+            }
+            HrLink(userId, flag(fields["link_counts"]) ?: return null, fields.text("linked_by"), flag(fields["may_relink"]) ?: return null,
+                fields["user_enabled"]?.let { flag(it) ?: return null }, others)
         }
         return HrContact(employee, name, modified, values, own, ownerRecord, link)
     }
@@ -282,6 +292,12 @@ object HrWrites {
 
     /** HW19: the link in words, for the re-link page (status as icon and words, never colour alone). */
     fun linkCounts(link: HrLink): String = if (link.counts) "Counts now: yes" else "Counts now: no"
+
+    /** HW19: whether the account can sign in, in words; null when the server did not say. */
+    fun linkEnabled(link: HrLink): String? = link.enabled?.let { if (it) "Account: enabled" else "Account: disabled" }
+
+    /** HW19: the account's other staff records, in words. */
+    fun linkOthers(link: HrLink): String = if (link.otherRecords.isEmpty()) "None" else link.otherRecords.joinToString(", ")
 
     /** HW9: `hr_employee_contact_save`'s arguments, or null. */
     fun contactArgs(now: HrContact, typed: Map<String, String>, reason: String): Map<String, String?>? {

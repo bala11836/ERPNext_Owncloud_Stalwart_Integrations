@@ -126,7 +126,7 @@ def restrict_people(client,tier):
 # sender's server bounces it); when the scanner cannot be reached the message is deferred with a 4xx (`tempfail`,
 # the default) or, if the administrator chose `accept`, taken unscanned. The filter is addressed by its fixed address
 # on the scanner network (CI_SCANNER_CLAMAV_ADDRESS): the mail server resolves a filter's name once, when it loads
-# its settings, and leaves the filter out if the name does not resolve then (Stalwart 1.2.4,
+# its settings, and leaves the filter out if the name does not resolve then (Stalwart 1.2.4 and 1.3.1,
 # crates/common/src/config/smtp/session.rs), which a stopped scanner would cause. Register entry MAIL-9.
 VIRUS_SCAN={'host':'172.30.252.10','port':7357,'when_down':'tempfail'}
 FILTER_PORT=7357

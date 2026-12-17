@@ -4,6 +4,49 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Stalwart 1.3.1 and Traefik 3.8.2: security upgrades in the 18 December batch (P292, 17 December 2026)
+
+- **Decision (owner, 17 December 2026: "ok"):** the mail server moves from Stalwart 1.2.4 to `v1.3.1` and Coolify's
+  proxy from Traefik 3.8.0 to `v3.8.2`, both pinned by digest, tested on the test site and released together in the
+  18 December batch.
+- **Why, Stalwart:** GHSA-m4r2-2mw2-rcfv (high: memory amplification while parsing message headers) and
+  GHSA-6v92-3hf7-wpfg (high: outbound SMTP skips certificate checks for MTA-STS domains whose TLSA records are
+  unusable) affect 1.2.4 and are fixed only in 1.3.1. 1.3.1 also closes every medium and low advisory open at 1.2.4:
+  GHSA-gxwx-4rmh-4h2r, -gc5x-8gpx-4ch5, -8ph4-gxp2-47mm, -wvr2-9rch-wjf5, -qwhw-69fg-jr4w, -whgm-9wf9-v2hh,
+  -j8q8-7gp2-3fvx, -38gc-j5wg-226f, -qx7r-2j72-4q9f, -ghcg-xp2h-7pw4 (medium) and -gm3m-m78r-xcg4, -m86w-pqvx-8hh4,
+  -9p88-m4rm-chmq, -595p-p23g-vmww (low). None is open at 1.3.1 (GitHub advisories and OSV, 17 December).
+- **Why, Traefik:** 3.8.0 is affected by four high advisories fixed in 3.8.1: GHSA-h422-c34x-hh7w (TLS options
+  shared across routers), GHSA-m3gr-xf9r-m4pm (an unreadable CA file silently turns client-certificate checks off),
+  GHSA-mr26-95m4-7g93 (WASM plugin mounts) and GHSA-wggr-xpvg-397w (Kubernetes providers). We use none of mTLS, CA
+  files, plugins or Kubernetes, so our exposure was low, but the proxy is in front of every public address.
+  - **3.8.2, not 3.8.3:** 3.8.3 was released on 17 December but has no official Docker image yet; 3.8.2 is the
+    newest image, carries the same fixes, and 3.8.3 adds no security fix. Re-checked before production.
+  - **The five "upgrade now" Traefik highs in the digest since about 6 December were false positives:**
+    GHSA-3rh5-223h-cpwr, -ccgh-9g52-6vwg, -cp28-5662-543f, -p956-6gvv-mxqp and -x5pf-cqh3-2gv8 affect only 3.8.0
+    release candidates (`>= v3.8.0-rc.1, <= v3.8.0-rc.3` and similar), and 3.8.0 itself is fixed. The watch dropped
+    the pre-release label and read the bound as 3.8.0. Fixed in `tools/upstream_watch.py` (`in_range`: a release is
+    after its own pre-releases), with tests. The four real ones were in the weekly digest only.
+- **Code change:** the mail set-up no longer sends `trustedProvider`, which 1.3.0 removed. Our directory has no
+  tenant, so it still reaches its sign-in issuer without `tenantTrustedDestinations` (1.3.1 source,
+  `TrustedDestinations::tenant_access`).
+- **Left as upstream ships it (no new setting):** the role step adds booking, poll and video permissions to the
+  built-in User and Group roles. Their public pages (`/book`, `/poll`, `/rsvp`, `/video`) are not routed to the mail
+  server (only `/jmap`, `/dav` and `/.well-known/` are, MAIL-3) and our clients do not offer them, so they stay
+  unreachable for people. Denying them in MAIL-6 is possible later if those features are ever routed.
+- **Checked:** release notes 1.3.0 and 1.3.1, Traefik 3.8.1 to 3.8.3 and the migration notes (WASM mounts, unreadable
+  CA files, post-quantum warnings, servers transport TLS options: none of them in our configuration;
+  `getUncheckedDomains`, which PROXY-6 relies on, is identical in 3.8.0 and 3.8.2); licences (Stalwart's
+  `LICENSES/` folder identical at 1.2.4 and 1.3.1, `AGPL-3.0-only OR LicenseRef-SEL`; Traefik's `LICENSE.md` MIT,
+  same blob at 3.8.0 and 3.8.2); provenance (`gh attestation verify`: Stalwart's `ci.yml` at `refs/tags/v1.3.1`);
+  same image variant as before (Debian 13 with `curl`).
+- **Gap found, not changed here:** our own copy (P124) holds the Stalwart image but not the Traefik image. The proxy
+  is a host component in the watch, so `tools/upstream_copies.py` never sees the digest in
+  `deployment/coolify-proxy.json`. The rollback image is saved on each host by hand until that is decided.
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/coolify-proxy.json`, `deployment/upstream-watch.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `tools/upstream_watch.py`, `erpnext_drive_integrations/portal/components.json`;
+  register MAIL-1, -3, -4a, -5, -6, -7, -9, PROXY-1 to -8, AUTHENTIK-15; `docs/upstream-findings.json`; guides
+  `docs/guides/mail.md` and `docs/guides/operations-release-and-promotion.md`. AI-assisted by Claude Code.
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by

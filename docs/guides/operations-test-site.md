@@ -29,7 +29,12 @@ Follow `docs/test-rebuild-runbook.md` for the commands. In order:
 6. **First ERP site:** business scheduler and queues stay off during the first bootstrap; report queues start only
    after the quarantine is verified.
 7. **Quarantine and egress:** `tools/prepare_test_profiles.py`, then `tools/test_egress.py` before any business job
-   runs (only the workspace subnet and the sign-in server on HTTPS; no test mail ports published).
+   runs (only the workspace subnet and the sign-in server on HTTPS; no test mail ports published). With
+   `test_push.enabled` in the test profile (off by default; P289, owner, 17 December 2026) it also allows HTTPS to
+   Google's two push hosts (`oauth2.googleapis.com`, `fcm.googleapis.com`), so the test ERP can ring the test phones;
+   their addresses change, so a timer runs the tool again every hour (`cloud-test-egress.timer`), and each run removes
+   its earlier staging chains. The push key itself is the site setting `mobile_push_fcm_key_file`, a file readable
+   only by the ERP's user, never in the repository.
 8. **Refresh:** install the exporter on production (`tools/export_snapshot.py`, forced SSH command and source
    address) and the worker on test (`tools/test_refresh_worker.py`); after a verified first restore, activate the
    refresh with `tools/activate_test_refresh.py`.

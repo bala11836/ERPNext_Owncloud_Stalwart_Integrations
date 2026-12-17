@@ -75,6 +75,7 @@ import javax.crypto.spec.SecretKeySpec
  * | H21 | more messages than a sign-in needs | ended as H7 |
  * | H22 | credential-list entries whose type is not "public-key" (L2) | skipped; a list of only such entries: CTAP "no credentials", ended: "no key here" |
  * | H23 | any end (L3) | the code's secret, the handshake's keys and the channel's keys filled with zeros; nothing is sealed afterwards |
+ * | H24 | a code whose kind is "mc" (make a key), or a kind other than "ga" | refused at scan time ("no new key" / "not a sign-in code"); no relay, no advert |
  */
 object Hybrid {
     /** The standard's relay number 0, run by Google (owner, 26 Nov 2026: this relay until the route is retired). */
@@ -106,10 +107,20 @@ object Hybrid {
     /** The platform's own P-256 parameters (a key made once), so no curve constant but the prime is written here. */
     internal val P256: ECParameterSpec by lazy { (newKeyPair().public as ECPublicKey).params }
 
-    /** What the computer's QR code says: its key for this sign-in, the one-time secret, and the asked kind ("ga", "mc"; informational). */
+    /** What the computer's QR code says: its key for this sign-in, the one-time secret, and the asked kind ("ga", "mc"). */
     class Qr internal constructor(val peerKey: ECPublicKey, secret: ByteArray, val requestType: String?) {
         private val bytes = secret.copyOf()
         val secret: ByteArray get() = bytes.copyOf()
+
+        /**
+         * H24 (owner's K11 review, 17 Dec 2026): why this code is refused at scan time, before any relay connection or
+         * advert, or null for a sign-in (no kind, or "ga"). "mc" asks to make a key, which this route never does.
+         */
+        val refusal: String? get() = when (requestType) {
+            null, "ga" -> null
+            "mc" -> HybridWords.NO_NEW_KEY
+            else -> HybridWords.NOT_A_CODE
+        }
 
         /** L3: called when the sign-in ends. */
         fun wipe() = bytes.fill(0)
@@ -379,13 +390,14 @@ class Noise(peerStatic: ECPublicKey, psk: ByteArray) {
         return mine + sealed
     }
 
-    fun finish(answer: ByteArray, computer: KeyPair, computerStatic: PrivateKey): Channel {
+    /** [checkAnswer] false only for the tests' attacker, who goes on with the keys it got even when the answer did not open. */
+    fun finish(answer: ByteArray, computer: KeyPair, computerStatic: PrivateKey, checkAnswer: Boolean = true): Channel {
         val theirs = answer.copyOf(65)
         mixHash(theirs)
         mixKey(theirs)
         mixKey(Hybrid.sharedSecret(computer.private, Hybrid.fromUncompressed(theirs)))
         mixKey(Hybrid.sharedSecret(computerStatic, Hybrid.fromUncompressed(theirs)))
-        gcm(Cipher.DECRYPT_MODE, answer.copyOfRange(65, answer.size))
+        if (checkAnswer) gcm(Cipher.DECRYPT_MODE, answer.copyOfRange(65, answer.size))
         val keys = expand(ByteArray(0), 2)
         return Channel(read = keys[1], write = keys[0])
     }

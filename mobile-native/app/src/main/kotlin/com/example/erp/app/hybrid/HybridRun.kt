@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.fragment.app.FragmentActivity
 import com.example.erp.app.AppKey
 import com.example.erp.app.AskFingerprint
+import com.example.erp.app.BuildConfig
 import com.example.erp.app.COMPUTER_LATER
 import com.example.erp.app.KeyOutcome
 import com.example.erp.app.PhoneLock
@@ -53,11 +54,11 @@ typealias QrReader = @Composable (onRead: (String?) -> Unit) -> Unit
  */
 object HybridRoute {
     /**
-     * Off until the live sign-in against current Chrome on the Samsung (Android 13 and 15) passes; then back to true
-     * (CLEANUP-AND-TEMPORARY.md, b66). Only the tests switch it, to check the route as it will be offered.
+     * A per-build setting (owner's K11 review, 17 Dec 2026): off in every build unless it is made with
+     * `-PerpQrRoute=on` (a test build), until the owner decides for production. Only the tests switch it besides.
      */
     @Volatile
-    var ON = false
+    var ON = BuildConfig.QR_ROUTE
         @VisibleForTesting internal set
 
     /** The QR reader: ZXing core on the app's own CameraX (MD, 5 Dec 2026; [QrScanner]). */
@@ -202,6 +203,13 @@ class HybridRun internal constructor(private val session: Session, private val s
         } catch (e: IOException) {
             Log.w(TAG, "the relay socket did not close: ${e.javaClass.simpleName}")
         }
+    }
+
+    /** Only when [begin] itself failed: nothing of this run may end later and open the gate of a newer sign-in. */
+    internal fun abandon() {
+        ended = true
+        worker.shutdownNow()
+        cut()
     }
 
     internal fun begin() {
@@ -376,12 +384,32 @@ class HybridRun internal constructor(private val session: Session, private val s
                 onState(RunState.Ended(HybridWords.NOT_A_CODE, done = false))
                 return null
             }
+            // H24: a code asking to make a key ends here, before the gate, the relay or the advert.
+            qr.refusal?.let { sentence ->
+                Log.i(TAG, "a code of another kind, refused")
+                qr.wipe()
+                onState(RunState.Ended(sentence, done = false))
+                return null
+            }
             Gate.enter(qr)?.let { sentence ->
                 onState(RunState.Ended(sentence, done = false))
                 return null
             }
-            onState(RunState.Connecting)
-            return HybridRun(Session(qr, scope, parts.now()), scope, parts, onState).also { it.begin() }
+            // Owner's K11 review: a fault while starting must not leave the gate shut until the app restarts.
+            var run: HybridRun? = null
+            try {
+                onState(RunState.Connecting)
+                run = HybridRun(Session(qr, scope, parts.now()), scope, parts, onState)
+                run.begin()
+                return run
+            } catch (e: Exception) {
+                Log.e(TAG, "a fault while starting: ${e.javaClass.simpleName}")
+                run?.abandon()
+                qr.wipe()
+                Gate.leave()
+                onState(RunState.Ended(HybridWords.FAULT, done = false))
+                return null
+            }
         }
 
         /** Why this phone cannot announce itself now, or null when it can (the screen asks the permission itself). */

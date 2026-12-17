@@ -221,6 +221,11 @@ android {
             "erpSignInHost must be empty or the sign-in host name in small letters, and nothing else"
         }
         buildConfigField("String", "SIGN_IN_HOST", "\"$signInHost\"")
+        // The own QR route ("Sign in on a computer", owner's K11 review, 17 Dec 2026): off in every build unless this
+        // build is made with -PerpQrRoute=on (a test build only, until the owner decides for production).
+        val qrRoute = providers.gradleProperty("erpQrRoute").getOrElse("off")
+        require(qrRoute == "on" || qrRoute == "off") { "erpQrRoute must be on or off" }
+        buildConfigField("boolean", "QR_ROUTE", (qrRoute == "on").toString())
         manifestPlaceholders["appLinkHost"] = linkHost
         manifestPlaceholders["appLinkPath"] = linkPath
         manifestPlaceholders["chatLinkPath"] = chatLinkPath

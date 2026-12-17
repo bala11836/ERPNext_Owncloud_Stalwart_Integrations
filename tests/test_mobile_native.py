@@ -1855,8 +1855,12 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(line, r'rpId|userHandle|e\.message|\$e|qr|text', line)
         # One switch; the reader is ZXing core on our own CameraX (MD, 5 Dec 2026): QR codes only, no photo taken or
         # saved; no other barcode library (not the trial's Play services scanner, not ML Kit, not zxing-android-embedded).
-        # Off until the live sign-in against real Chrome passes (b66, CLEANUP-AND-TEMPORARY.md); only tests switch it.
-        self.assertIn('    var ON = false\n        @VisibleForTesting internal set', app['HybridRun.kt'])
+        # A per-build setting (owner's K11 review, 17 Dec 2026): off in every build unless made with -PerpQrRoute=on.
+        self.assertIn('    var ON = BuildConfig.QR_ROUTE\n        @VisibleForTesting internal set', app['HybridRun.kt'])
+        gradle = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('providers.gradleProperty("erpQrRoute").getOrElse("off")', gradle)
+        self.assertIn('buildConfigField("boolean", "QR_ROUTE", (qrRoute == "on").toString())', gradle)
+        self.assertNotIn('QR_ROUTE", "true"', gradle)
         self.assertNotRegex('\n'.join(t for n, t in app.items()), r'HybridRoute\.ON = true|ON = true')
         self.assertIn('val reader: QrReader? = { onRead -> QrScanner(onRead) }', app['HybridRun.kt'])
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')

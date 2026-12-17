@@ -91,12 +91,17 @@ class HybridRunTest {
         private lateinit var noise: Noise
         lateinit var channel: Channel
 
-        /** The QR code, CBOR written by hand: map(2) {0: compressed point, 1: secret}. */
+        /** The QR code's asked kind (key 5), or none. */
+        var kind: String? = null
+
+        /** The QR code, CBOR written by hand: map(2) {0: compressed point, 1: secret}, map(3) with 5: [kind]. */
         val qrText: String
             get() {
                 val key = identity.public as ECPublicKey
                 val x = Hybrid.uncompressed(key).copyOfRange(1, 33)
-                val data = byteArrayOf(0xa2.toByte(), 0, 0x58, 33, if (key.w.affineY.testBit(0)) 3 else 2) + x + byteArrayOf(1, 0x50) + secret
+                val asked = kind?.let { byteArrayOf(5, (0x60 + it.length).toByte()) + it.toByteArray() } ?: ByteArray(0)
+                val data = byteArrayOf(if (kind == null) 0xa2.toByte() else 0xa3.toByte(), 0, 0x58, 33, if (key.w.affineY.testBit(0)) 3 else 2) + x +
+                    byteArrayOf(1, 0x50) + secret + asked
                 val tail = intArrayOf(0, 3, 5, 8, 10, 13, 15)
                 return "FIDO:/" + data.toList().chunked(7).joinToString("") { chunk ->
                     val n = java.nio.ByteBuffer.wrap((chunk + List(8 - chunk.size) { 0.toByte() }).toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN).long
@@ -530,6 +535,66 @@ class HybridRunTest {
             val counter = ByteBuffer.wrap(answer, at + 3 + 33, 4).int.toLong() and 0xffffffffL
             assertEquals("the first even number above the start", 2L, counter)
         }
+    }
+
+    /** Parts that count what a run touches; nothing here connects anywhere. */
+    private class Counting(clock: () -> Long = { 1_000L }) {
+        val states: MutableList<RunState> = Collections.synchronizedList(mutableListOf())
+        @Volatile
+        var relays = 0
+        @Volatile
+        var adverts = 0
+        val parts = RunParts(
+            sign = { _: GetRequest, _ -> error("no fingerprint is asked here") },
+            relay = { _, _ -> relays++; throw java.io.IOException("no relay in this test") },
+            announce = { _, _ -> adverts++; {} },
+            now = clock,
+        )
+
+        fun ended() = states.filterIsInstance<RunState.Ended>().lastOrNull()
+    }
+
+    @Test
+    fun aCodeAskingToMakeAKeyIsRefusedBeforeTheRelayOrTheAdvert() { // H24, owner's K11 review point 3
+        val counting = Counting()
+        val maker = Computer().apply { kind = "mc" }
+        assertNull(HybridRun.start(scope, maker.qrText, counting.parts) { counting.states += it })
+        val only = counting.states.single() as RunState.Ended // no "Connecting" first
+        assertEquals(HybridWords.NO_NEW_KEY, only.sentence)
+        assertFalse(only.done)
+        Thread.sleep(200)
+        assertEquals(0, counting.relays)
+        assertEquals(0, counting.adverts)
+        // The gate stayed open, and "ga" or no kind is a sign-in.
+        for (kind in listOf("ga", null)) {
+            val signIn = Counting()
+            val run = HybridRun.start(scope, Computer().apply { this.kind = kind }.qrText, signIn.parts) { signIn.states += it }
+            assertNotNull(run)
+            runs += run!!
+            assertEquals(RunState.Connecting, signIn.states.first())
+            waitFor { signIn.ended() != null } // the pretend relay refuses: the run ends and the gate opens
+        }
+    }
+
+    @Test
+    fun aFaultWhileStartingOpensTheGateAgain() { // owner's K11 review: try/finally around starting
+        val broken = Counting(clock = { error("a pretend fault while starting") })
+        assertNull(HybridRun.start(scope, Computer().qrText, broken.parts) { broken.states += it })
+        assertEquals(HybridWords.FAULT, broken.ended()!!.sentence)
+        assertFalse(broken.ended()!!.done)
+        assertEquals(0, broken.relays)
+        // The gate is open: the next sign-in starts.
+        val next = Counting()
+        val run = HybridRun.start(scope, Computer().qrText, next.parts) { next.states += it }
+        assertNotNull(run)
+        runs += run!!
+        assertEquals(RunState.Connecting, next.states.first())
+    }
+
+    @Test
+    fun theRouteIsOffUnlessTheBuildSwitchesItOn() { // owner's K11 review point 1: a per-build setting, off by default
+        assertEquals(com.example.erp.app.BuildConfig.QR_ROUTE, HybridRoute.ON)
+        assertFalse("tests run on a build without -PerpQrRoute=on", com.example.erp.app.BuildConfig.QR_ROUTE)
     }
 
     @Test

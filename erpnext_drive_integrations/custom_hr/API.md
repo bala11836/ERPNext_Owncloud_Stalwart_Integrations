@@ -1601,7 +1601,9 @@ since it was opened is not decided (`changed`, 417), and `request_id`, so a repe
 Who: only the project manager (approver) of the worker's site, as a member of its list (P159: never the admin), for every kind (`first`, `second`, `look_alike`,
 `reregistration`, `after_deletion`; owner, 1 December 2026: confirming is an approval, the project manager's job),
 never the person who registered the face nor the one who asked for the re-registration nor the worker
-(`not_allowed`). A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
+(`not_allowed`). One exception (P290, owner 17 December 2026): the **first** registration of a site's **only** project
+manager is decided by the HR Head (HR Manager), with the whole presence gate and no check-in exemption; it is listed
+for them in `face_registrations_pending`. Any other worker or kind, or a second project manager on the site: no. A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
 manager can confirm the face. Assign the worker to a site first."): nobody else decides in their place. `Confirm` puts the new templates in use, removes the old face's self-update templates and
 starts the worker's failed attempts and picks afresh; `Reject` deletes them (a look-alike with no earlier face keeps
 no record, and its consent is ended). The request of a re-registration is closed as approved or rejected. Answers

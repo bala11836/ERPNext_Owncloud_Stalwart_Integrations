@@ -585,6 +585,9 @@ class P290Deadlock(Base):
                 delattr(f.local, name)
         self.patch(fs, 'require_user', lambda: 'pm@x')
         self.patch(fs, 'may_confirm', lambda *a, **k: True)
+        self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'is_project_manager', lambda site, user: user == 'pm@x')
         self.patch(fs, 'save_doc', lambda d: self.written.append(dict(d)))
         self.patch(fs, 'changed', lambda *a, **k: None)
         self.patch(self.m.service, 'notify', lambda *a, **k: None)
@@ -855,6 +858,64 @@ class P290Alerts(Base):
                          ['first', None, None, None])
         from erpnext_drive_integrations.notifications import rules as notice_rules
         self.assertEqual(notice_rules.about('Field Face Enrolment'), 'face')
+
+
+class P290SolePm(Base):
+    """P290 (owner, 17 December 2026, on #225): the first face of a site's only project manager is decided by the HR
+    Head, with the full gate; in that one case only."""
+
+    def setUp(self):
+        super().setUp()
+        fs, f = self.m.face_service, self.frappe
+        from erpnext_drive_integrations.custom_hr import teams
+        self.approvers = ['pmonly@x']
+        self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
+        self.patch(fs, 'site_approvers', lambda site: list(self.approvers))
+        self.patch(teams, 'is_project_manager', lambda site, user: user in self.approvers)
+        users = {'EMP-PM': 'pmonly@x', 'EMP-W': 'worker@x', 'EMP-HEAD': 'head@x'}
+        f.db.get_value = lambda doctype, name, field=None, **k: users.get(name) if (doctype, field) == ('Employee', 'user_id') else None
+        f.roles = {'head@x': {'HR Manager'}, 'exec@x': {'HR User'}}
+
+    def may(self, employee, user, kind='first', registrar='hr@x'):
+        return self.m.face_service.may_confirm(employee, user, registrar, kind)
+
+    def test_the_hr_head_decides_the_sole_project_managers_first_face(self):
+        self.assertTrue(self.may('EMP-PM', 'head@x'))
+        self.assertFalse(self.may('EMP-PM', 'exec@x'), 'an HR Exec is not the HR Head')
+        self.assertFalse(self.may('EMP-PM', 'pmonly@x'), 'nobody decides their own face')
+        self.assertFalse(self.may('EMP-PM', 'head@x', registrar='head@x'), 'nor the face they registered')
+
+    def test_only_for_that_worker_and_that_kind(self):
+        self.assertFalse(self.may('EMP-W', 'head@x'), 'any other worker: the project manager decides')
+        for kind in ('second', 'reregistration', 'after_deletion', 'look_alike', 'model_change', None):
+            self.assertFalse(self.may('EMP-PM', 'head@x', kind=kind), kind)
+
+    def test_a_second_project_manager_on_the_site_removes_the_exception(self):
+        self.approvers = ['pm2@x', 'pmonly@x']
+        self.assertFalse(self.may('EMP-PM', 'head@x'))
+        self.assertTrue(self.may('EMP-PM', 'pm2@x'), 'the other project manager decides it')
+
+    def test_the_hr_head_gets_the_full_gate(self):
+        # check_in_needed: the HR Head is never exempt from the day's check-in, with or without a face of their own.
+        fs, f = self.m.face_service, self.frappe
+        f.session.user = 'head@x'
+        waiting = Row(pending_kind='first', consent=None, pending_enrolled_by='hr@x')
+        f.db.get_value = lambda doctype, name, field=None, **k: (
+            waiting if doctype == fs.ENROLMENT else ('pmonly@x' if (doctype, field) == ('Employee', 'user_id') else None))
+        from erpnext_drive_integrations.custom_hr import presence
+        self.patch(presence, 'employee_of', lambda user: 'EMP-HEAD')
+        self.assertTrue(fs.may_confirm('EMP-PM', 'head@x', 'hr@x', 'first'))
+        self.assertTrue(fs.check_in_needed('EMP-PM'))
+
+    def test_the_hr_head_is_alerted_only_in_that_case(self):
+        fs = self.m.face_service
+        told = []
+        from erpnext_drive_integrations.notifications import service as notices
+        self.patch(notices, 'notify', lambda users, *a, **k: told.append(sorted(users)))
+        self.patch(fs, 'hr_managers', lambda: ['head@x'])
+        fs.alert_confirmers('EMP-PM', 'hr@x', 'SITE-1')
+        fs.alert_confirmers('EMP-W', 'hr@x', 'SITE-1')
+        self.assertEqual(told, [['head@x'], ['pmonly@x']])
 
 
 if __name__ == '__main__':

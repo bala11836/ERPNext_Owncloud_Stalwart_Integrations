@@ -37,6 +37,12 @@ discussion that led to a decision is not repeated here.
   manager who may confirm it, never the worker or the person who registered it; it is closed on every phone when it
   is decided, the hourly reminder counts it, and the hourly check keeps it only while it still waits. On the phone
   it opens Faces to check.
+- **A site's only project manager (owner, 17 December 2026, on #225, 10:35 UTC):** nobody confirms their own face,
+  so when the worker whose first face waits is the site's only project manager, the HR Head (HR Manager) may confirm
+  or reject it, with the full gate (the day's check-in, the key phone, the signature; never the check-in exemption),
+  and is alerted for it. That one case only: any other worker or kind, or a second project manager on the site, and
+  the HR Head may not (`face_service.hr_head_decides`). A narrow exception to P159's "only the project manager
+  confirms faces"; the guide [field attendance](guides/field-attendance.md) records it.
 - **Where:** `custom_hr/presence.py` (`guard`), `custom_hr/face_service.py` (`check_in_needed`, `closest_other`,
   `registrations_list`, `alert_confirmers`), `notifications/rules.py` and `service.py` (`face`, `state_now`),
   `custom_hr/api.py`, Biometric Consent's new fields, `custom_hr/API.md`,

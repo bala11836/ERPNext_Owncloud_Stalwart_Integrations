@@ -579,6 +579,9 @@ def check_in_needed(employee):
     # nobody else whether a worker has a waiting first or look-alike registration.
     if not waiting or waiting.get('pending_kind') != FIRST or not may_confirm(employee, user, waiting.get('pending_enrolled_by'), FIRST):
         return True
+    from erpnext_drive_integrations.custom_hr import teams
+    if not teams.is_project_manager(worker_site(employee), user):
+        return True  # the HR Head deciding a sole project manager's first face: the full gate (P290)
     if look_alike_first(waiting.get('consent')):
         return True
     own = presence.employee_of(user)
@@ -650,7 +653,8 @@ def alert_confirmers(employee, user, site):
     try:
         from erpnext_drive_integrations.notifications import rules as notice_rules
         from erpnext_drive_integrations.notifications import service as notices
-        people = [u for u in site_approvers(site) if may_confirm(employee, u, user, FIRST)]
+        people = [u for u in sorted(set(site_approvers(site)) | set(hr_managers()))
+                  if may_confirm(employee, u, user, FIRST)]  # the HR Head only for a sole project manager's face
         notices.notify(people, notice_rules.DECIDE, ENROLMENT, employee, reason='approval', state=ALERT_STATE,
                        site=site)
     except Exception:  # noqa: BLE001 - the bell (tell) and the list already reach them; never fail the registration
@@ -671,13 +675,24 @@ def may_confirm(employee, user, enrolled_by, kind=None, requested_by=None):
     second, look-alike, re-registration, after a deletion; owner, 1 December 2026: confirming is an approval, the
     project manager's job), and never the person who registered the face, nor the one who asked for the
     re-registration, nor the worker. A worker without a site has no project manager: nobody decides until they are
-    assigned (`confirm_registration` refuses with `worker_has_no_site`). `kind` is kept for the callers."""
-    if user in (enrolled_by, requested_by) or frappe.db.get_value('Employee', employee, 'user_id') == user:
+    assigned (`confirm_registration` refuses with `worker_has_no_site`). One narrow exception (P290, owner 17 December
+    2026): the first face of the site's only project manager is decided by the HR Head (`hr_head_decides`)."""
+    worker_user = frappe.db.get_value('Employee', employee, 'user_id')
+    if user in (enrolled_by, requested_by) or worker_user == user:
         return False
     site = worker_site(employee)
     # The project manager of the site, as a member: not the admin, not HR (P159: fixed in the code).
     from erpnext_drive_integrations.custom_hr import teams
-    return bool(site and teams.is_project_manager(site, user))
+    return bool(site and teams.is_project_manager(site, user)) or hr_head_decides(site, worker_user, user, kind)
+
+
+def hr_head_decides(site, worker_user, user, kind):
+    """P290 (owner, 17 December 2026, on #225): a site's only project manager cannot confirm their own first face, and
+    no other project manager of the site exists to do it, so in that one case the HR Head (HR Manager) confirms or
+    rejects it, with every rule of an approval (the day's check-in, the key phone, the signature: never the P290
+    check-in exemption). Any other worker, any other kind, or a second project manager on the site: no."""
+    return bool(kind == FIRST and site and worker_user and is_hr_head(user)
+                and site_approvers(site) == [worker_user])
 
 
 def may_confirm_somewhere(employee, user, enrolled_by, requested_by=None):

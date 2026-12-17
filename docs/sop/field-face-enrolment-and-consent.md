@@ -35,9 +35,10 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
 - **A new site's first faces (P290):** a project manager whose own face is not confirmed yet confirms or rejects
   first registrations without checking in that day (nobody could check in before any face is confirmed). The key
   phone and the fingerprint are still needed. Nobody confirms their own face, so the project manager's own first
-  registration is confirmed by another project manager of their site (a site with one project manager has nobody
-  to confirm it: asked of the owner with P290). Once the project manager's own face is confirmed, they check in
-  first, as for every approval.
+  registration is confirmed by another project manager of their site. **A site with only one project manager:** the
+  HR Head confirms or rejects that project manager's first face, checked in that day, on the key phone, with the
+  fingerprint (owner, 17 December 2026; P290). Only that face: any other face stays the project manager's. Once the
+  project manager's own face is confirmed, they check in first, as for every approval.
 - **The project manager's alert (P290):** a waiting first registration rings on the phone of each project manager who
   may confirm it, like an approval ("New face waiting"), and opens Faces to check. It goes from every phone once
   someone decides it.

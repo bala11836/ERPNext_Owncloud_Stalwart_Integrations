@@ -97,8 +97,17 @@ def fake_frappe():
     def delete(doctype, filters):
         frappe.tables[doctype] = [r for r in rows(doctype) if not _match(r, filters)]
 
+    def set_value(doctype, name, values, update_modified=True):
+        find(doctype, name).update(values)
+
     frappe.db = types.SimpleNamespace(get_value=get_value, exists=lambda d, w=None: (find(d, w) or {}).get('name'),
-                                      delete=delete)
+                                      delete=delete, set_value=set_value)
+    frappe.UniqueValidationError = type('UniqueValidationError', (Exception,), {})
+
+    def throw(message, exc=Refused):
+        raise exc(message)
+
+    frappe.throw = throw
     frappe.get_all = get_all
     frappe.counter = [0]
 
@@ -534,6 +543,38 @@ class Claim(Base):
         SETTINGS['fence_times'] = 'no'
         self.assertEqual(self.code(self.claim), 'fence_times_off')
         self.assertNotIn('Attendance Request', {k for k, v in frappe.tables.items() if v})
+
+
+class EndToEnd(Base):
+    """fence_claim, then fence_day, through the real request_log.once: what App Request keeps is what opens the day."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ('handshake', 'request_log'):
+            spec = importlib.util.spec_from_file_location(f'erpnext_drive_integrations.custom_hr.{name}', HR / f'{name}.py')
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            setattr(package, name, module)
+            spec.loader.exec_module(module)
+        frappe.tables['Field Fence Event'] = [Row(employee='EMP-1', site='SITE-A', kind='Entered',
+                                                  at=datetime(2026, 12, 16, 7, 52), accuracy_m=12.0,
+                                                  received_at=datetime(2026, 12, 16, 7, 53))]
+
+    def test_the_claim_opens_exactly_its_day_and_keeps_no_time(self):
+        answer = self.m.claim('2026-12-16', 'Phone battery was flat in the morning', 'claim-e2e-0000000001')
+        [kept] = frappe.tables['App Request']
+        self.assertEqual((kept['method'], kept['user'], kept['reference_doctype'], kept['reference_name']),
+                         ('fence_claim', 'me@x', 'Attendance Request', answer['name']))
+        self.assertEqual(json.loads(kept['outcome']), {'name': answer['name'], 'day': '2026-12-16'})
+        self.assertEqual([e['at'] for e in answer['events']], ['2026-12-16 07:52:00'])
+        again = self.m.claim('2026-12-16', 'Phone battery was flat in the morning', 'claim-e2e-0000000001')
+        self.assertTrue(again.get('repeated'))
+        self.assertEqual(again['events'], answer['events'], 'the times read again for a resend')
+        frappe.session.user = 'pm@x'
+        day = self.m.day('EMP-1', '2026-12-16')
+        self.assertEqual((day['claim'], [e['at'] for e in day['events']]), (answer['name'], ['2026-12-16 07:52:00']))
+        frappe.tables['Attendance Request'][0]['to_date'] = date(2026, 12, 17)
+        self.assertEqual(self.code(lambda: self.m.day('EMP-1', '2026-12-17')), 'not_under_review')
 
 
 class Shape(unittest.TestCase):

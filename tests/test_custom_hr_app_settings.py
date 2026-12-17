@@ -65,6 +65,16 @@ class Ranges(unittest.TestCase):
         with self.assertRaises(a.SettingError):
             a.check(setting, 'two words')
         self.assertNotIn('hr_link_trusted_roles', a.BY_KEY)
+        # A name newly put on the list must be an existing, enabled account; one already on it may stay.
+        with self.assertRaises(a.SettingError) as caught:
+            a.trusted_users_problem(['head@x', 'new@x'], [], {'head@x'})
+        self.assertEqual(caught.exception.code, 'user_unknown')
+        a.trusted_users_problem(['head@x', 'left@x'], ['left@x'], {'head@x'})
+        cut = a.BY_KEY['hr_link_stamp_since']
+        self.assertEqual((cut.default, cut.owner_only, cut.phone), ('', True, False))
+        self.assertEqual(a.check(cut, '2026-12-18 09:00:00'), '2026-12-18 09:00:00')
+        with self.assertRaises(a.SettingError):
+            a.check(cut, 'yesterday')
 
     def test_a_release_needs_both_its_version_and_its_checksum(self):
         with self.assertRaises(a.SettingError) as caught:

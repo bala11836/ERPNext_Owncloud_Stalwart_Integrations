@@ -126,8 +126,10 @@ accounts, never roles**: empty by default, the owner adds the HR Head's account;
 that is **enabled** now. A write that skips the save's rules (history switched off and on, a server `db_set`, SQL)
 leaves a stale stamp, so the link does not count (fail closed). A link the person stamped on their own record never
 counts. Anyone else's link is refused with `link_untrusted` ("Your employee record's link must be set by the HR Head or
-the admin."). **Records made before the stamp** (the site default `hr_requests_link_stamp_since`, set at the migrate
-that installs it) keep their history until linked again: the newest change of User ID in their Version history, when
+the admin."). An account newly put on the list must exist and be enabled; an account on the list is renamed (or merged
+into, or another renamed onto it) only by the Administrator (`hr_writes.trusted_rename`). **Records made before the
+stamp** (the owner-only setting `hr_link_stamp_since`, set once by the migrate that installs it and never moved by a
+later migrate) keep their history until linked again: the newest change of User ID in their Version history, when
 it set today's value, else the record's maker; the release report lists them. Records made after it are never read
 from their maker.
 
@@ -137,12 +139,15 @@ again". The page shows the account, "Counts now: yes/no", "Linked by", whether t
 staff records; the HR Head checks it is the person's own, writes a reason and signs (`hr_employee_relink`). The call
 sends that account back (refused `changed` if the record holds another) and the server stamps it under the HR Head's
 name, with a Comment and the Activity Log line (only the two stamp fields are written, so no other rule of the record
-runs again). On the computer, a trusted account setting "User ID" again does the same.
+runs again). On the computer, saving the same User ID again changes nothing (the server stamps only a change of it):
+link again on the phone, or clear the User ID, save, set it again and save.
 
 **Trust follows the owner's list and the account now:** when an HR Head leaves (disabled) or is taken off the list,
-every link they stamped stops counting; the new HR Head links them again (the report lists them). **Who may hold
-those keys:** jobs, integrations and anyone working as the Administrator or with the HR Head's API key stamp trusted
-links too; only the owner's admin and the HR Head hold them. **Accepted risk (the owner's):** a trusted HR Head can
+every link they stamped stops counting; the new HR Head links them again (the report lists them). **System Managers
+are fully trusted:** they can make API keys for any account (the HR Head's too), rename accounts and change any
+record, so keep the System Manager role to the owner and the admin only. Jobs, integrations and anyone working as the
+Administrator or with the HR Head's API key stamp trusted links too; only the owner's admin and the HR Head hold
+those. **Accepted risk (the owner's):** a trusted HR Head can
 link a second account of their own to another staff record; the owner holds that trust when naming the account.
 
 **Before release (the owner's release condition, 17 December 2026):** "before #391 reaches production, we list every

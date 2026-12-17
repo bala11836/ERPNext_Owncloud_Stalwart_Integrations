@@ -235,6 +235,7 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | `hr_attendance_on_phone` (no) | HR may mark and correct an employee's day on the key phone (phone: "HR marks and corrects days on the phone") | while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app offers neither; HR marks days in its Attendance screen |
 | `leave_allocation_second_approver_days` (0) | Leave days above which a second HR manager approves an allocation | 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it |
 | `hr_link_trusted_users` (empty) | Accounts whose link of an Employee record to a user counts | empty by default: only the Administrator; name the HR Head's account; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such an account sets it again; a disabled account never counts |
+| `hr_link_stamp_since` (empty, set once at install) | Staff records made before this time keep their old link reading | set once when the link stamp was installed; records made before it are listed in the release report and linked again |
 
 For the owner: two server sentences are older than the decisions and differ from the phone's (`field_not_allowed`
 still names only the emergency contact and the addresses; `hr_attendance_off` says "Use the Attendance screen on the

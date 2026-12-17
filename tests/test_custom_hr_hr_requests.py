@@ -379,6 +379,7 @@ class Calls(unittest.TestCase):
         self.shaped = {}  # (employee, approver field): who shaped who approves (work_from_home.who_shaped)
         self.history = True  # Employee, User and Department keep their version history (work_from_home.history_on)
         self.roles = {'boss@x': ['HR Manager']}
+        self.app = {}  # the other settings (presence.setting), e.g. hr_link_stamp_since
         self.trusted = []  # the owner's hr_link_trusted_users (named accounts; empty by default: the Administrator only)
         site.frappe.get_roles = lambda user: self.roles.get(user, ['HR User'])
 
@@ -398,7 +399,7 @@ class Calls(unittest.TestCase):
             guard=lambda action: self.decided.append(action),
             decides=lambda doctype, name, field=None, protective=False: self.decided.append((doctype, name, protective)),
             same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current),
-            made_offline_at=lambda: self.offline, setting=lambda key: list(self.trusted))
+            made_offline_at=lambda: self.offline, setting=lambda key: list(self.trusted) if key == 'hr_link_trusted_users' else self.app.get(key))
         modules = {
             'frappe': site.frappe,
             'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
@@ -1126,7 +1127,7 @@ class Calls(unittest.TestCase):
         self.assertIsNone(self.r.employee_refusal('b@x'))
 
     def test_a_record_made_before_the_stamp_keeps_its_history_until_linked_again(self):
-        self.site.defaults['hr_requests_link_stamp_since'] = '2026-12-18 00:00:00'
+        self.app['hr_link_stamp_since'] = '2026-12-18 00:00:00'
         self.trust('boss@x')
         self.site.put(doctype='Employee', name='EMP-OLDLINK', company='Co', status='Active', user_id='old@x',
                       owner='boss@x', creation='2026-01-01 00:00:00')  # made by the HR Head with the link
@@ -1145,7 +1146,7 @@ class Calls(unittest.TestCase):
     def test_a_trusted_maker_whose_link_was_set_later_without_a_stamp_does_not_count(self):
         # Owner's agent's review of 0b557e1a, 1: the HR Head made the record; a link written later around validate
         # (history off, db_set, SQL) leaves no stamp: never counted.
-        self.site.defaults['hr_requests_link_stamp_since'] = '2026-12-18 00:00:00'
+        self.app['hr_link_stamp_since'] = '2026-12-18 00:00:00'
         self.trust('boss@x')
         self.site.put(doctype='Employee', name='EMP-E', company='Co', status='Active', owner='boss@x',
                       creation='2026-12-19 00:00:00')
@@ -1179,7 +1180,7 @@ class Calls(unittest.TestCase):
         self.assertIn('pm9@x', self.r.release_report()['approvers_refused'])
 
     def test_the_release_report_lists_everything_to_put_right(self):
-        self.site.defaults['hr_requests_link_stamp_since'] = '2026-12-18 00:00:00'
+        self.app['hr_link_stamp_since'] = '2026-12-18 00:00:00'
         self.trust('pl@x')
         self.linked('EMP-B', 'b@x', by='hr2@x')
         self.site.put(doctype='Employee', name='EMP-OLDLINK', company='Co', status='Active', user_id='old@x',

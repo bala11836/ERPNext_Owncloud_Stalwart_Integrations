@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
@@ -640,6 +641,20 @@ fun AppFrame(
     }
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
+    // b126: alerts not allowed: the app's own page first, once per start of the app and per person, then the phone's question.
+    var askAnswered by remember(state.signedIn) { mutableStateOf(false) }
+    if (!askAnswered && AlertAsk.due(state.alerts, state.signedIn)) {
+        AlertAskPage(state.alerts) { allow ->
+            AlertAsk.done(state.signedIn)
+            askAnswered = true
+            if (allow) alertActions.fix(state.alerts.fix ?: Fix.ALLOW)
+        }
+        return
+    }
+    // b126: Cockpit's warning while approvals cannot reach the person here (gone by itself once fixed: read at every return).
+    val alertGap = AlertAsk.gap(state.alerts, decides = Place.INBOX in places)?.let { (text, fix) ->
+        @Composable { ActionMessage(StatusKind.WARN, text, fix.label, { alertActions.fix(fix) }) }
+    }
     val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
     val barColors = barItemColors()
     NavigationSuiteScaffold(
@@ -716,7 +731,7 @@ fun AppFrame(
                         state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,
                         inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },
                         onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,
-                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
+                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null, notice = alertGap,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
                 }
@@ -1024,6 +1039,22 @@ private fun MoreScreen(
                     onForced = onForcedOutdoor,
                 )
             }
+        }
+    }
+}
+
+/** b126: the app's own page before the phone's question about alerts: why, then one button; [onAnswer] true: allow. */
+@Composable
+internal fun AlertAskPage(view: AlertsView, onAnswer: (allow: Boolean) -> Unit) {
+    BackHandler { onAnswer(false) }
+    val fix = view.fix ?: Fix.ALLOW
+    Column(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
+        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(AlertAsk.TITLE, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            Status(StatusKind.WARN, AlertAsk.WHY)
+            if (fix != Fix.ALLOW) Notice(StatusKind.NONE, AlertAsk.BY_HAND)
+            MainButton(fix.label, { onAnswer(true) })
+            OutlineButton(AlertAsk.LATER, { onAnswer(false) })
         }
     }
 }

@@ -115,6 +115,8 @@ fun TodayScreen(
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     /** b42: what failed is read again by itself (the server's Cockpit): "Try again" only once the tries slowed down. */
     auto: Boolean = false,
+    /** b126: the warning while approvals cannot reach this phone (alerts off, the full page not allowed), under the status line. */
+    notice: (@Composable () -> Unit)? = null,
 ) = CockpitType {
     val retry = !auto || Recover.slow
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
@@ -160,6 +162,7 @@ fun TodayScreen(
                     Status(kind(tone), line, style = MaterialTheme.typography.bodyMedium, weight = FontWeight.Medium)
                 }
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
+                notice?.invoke()
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
                 Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let {
                     if (retry) ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) else Notice(StatusKind.BAD, "$it ${Recovery.BY_ITSELF}")
@@ -394,6 +397,8 @@ fun ServerCockpitScreen(
     clock: () -> LocalDateTime = LocalDateTime::now,
     /** R20: a figure's own list in the app; R22: [admin] sees why a card is not shown. */
     onList: (com.example.erp.core.NumberCard) -> Unit = {}, admin: Boolean = false,
+    /** b126: see [TodayScreen]'s `notice`; shown also while the day is being read. */
+    notice: (@Composable () -> Unit)? = null,
 ) {
     // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
     var quiet by remember { mutableStateOf(figures == null) }
@@ -438,6 +443,7 @@ fun ServerCockpitScreen(
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CockpitHeader(null, now, person, onAccount, onComputer, computerNote)
                     Status(StatusKind.WAIT, "Reading your day.")
+                    notice?.invoke()
                 }
             }
         }
@@ -462,7 +468,7 @@ fun ServerCockpitScreen(
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
             figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }, onList = onList, admin = admin) } }, figuresQuiet = quiet,
-            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
+            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote, notice = notice,
         )
     }
 }

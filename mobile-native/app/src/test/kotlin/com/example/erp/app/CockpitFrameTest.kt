@@ -180,6 +180,10 @@ class CockpitFrameTest {
         }
     }
 
+    /** b126: what the frame is told about alerts, and each fix the frame asked for. */
+    private var alerts by mutableStateOf(AlertsView())
+    private val fixes = CopyOnWriteArrayList<Fix>()
+
     private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS, signInScope: com.example.erp.core.KeyScope? = AppKey.scope()) {
         forgetServerTasks()
         val attendance = ServerAttendance(reader, none, Tracer())
@@ -192,8 +196,8 @@ class CockpitFrameTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = settings,
                         attendance = attendance, inbox = if (other) otherInbox else inbox, tasks = if (other) otherTasks to "other@example.com" else tasks to ME, screens = screens,
-                        person = if (other) null else "Vasu Dev", signInScope = signInScope),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed, today = { phoneDay },
+                        person = if (other) null else "Vasu Dev", signInScope = signInScope, alerts = alerts),
+                    { _, done -> done(true, null) }, AlertActions({ fixes += it }, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed, today = { phoneDay },
                 )
             }
         }
@@ -886,6 +890,42 @@ class CockpitFrameTest {
         assertEquals(null, badge(Place.INBOX))
         for (word in listOf("1 waiting", "Waiting for fingerprint", "need you", "Needs you now", "Open Inbox", "rejected to correct")) absent(word)
         shown("Up to date.")
+    }
+
+    /**
+     * b126 (seen on a Galaxy A17, Android 16): alerts off on the phone: Cockpit warns with icon and words and one button
+     * that fixes it; once the phone allows them (read again at the return), the warning goes by itself.
+     */
+    @Test
+    fun alertsOffShowAWarningWithItsFixThatGoesOnceFixed() {
+        alerts = AlertsView(blocked = "the phone has not been allowed to show this app's alerts.", fix = Fix.ALLOW, granted = true)
+        show()
+        // The page read (it scrolls then): the button is reached and tapped.
+        waitFor("Crew Attendance")
+        waitFor("Alerts are blocked:")
+        shown("Approvals cannot ring, so you would miss them.")
+        tap(Fix.ALLOW.label)
+        assertEquals(listOf(Fix.ALLOW), fixes.toList())
+        // Refused twice: the same card's button opens the phone's settings.
+        alerts = alerts.copy(fix = Fix.APP_SETTING)
+        waitFor(Fix.APP_SETTING.label)
+        // Allowed, but the full page over the locked screen is not (Android 14+), for a person with Inbox.
+        alerts = AlertsView(fullPage = false)
+        waitFor(AlertAsk.FULL_PAGE)
+        tap(Fix.FULL_PAGE.label)
+        assertEquals(Fix.FULL_PAGE, fixes.last())
+        alerts = AlertsView()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(AlertAsk.FULL_PAGE, substring = true).fetchSemanticsNodes().isEmpty() }
+        absent("Alerts are blocked")
+    }
+
+    /** b126: the full page is asked only of who decides approvals: without Inbox no warning for it. */
+    @Test
+    fun theFullPageWarningIsOnlyForWhoHasInbox() {
+        alerts = AlertsView(fullPage = false)
+        show(screens = setOf(Screen.COCKPIT, Screen.MORE, Screen.MY_ATTENDANCE, Screen.MY_TEAM))
+        waitFor("Crew Attendance")
+        absent(AlertAsk.FULL_PAGE)
     }
 
     /** B1: nothing waits: no vault card at all; "Up to date." covers it. */

@@ -84,13 +84,69 @@ data class AlertsView(
     val registered: Boolean? = null,
     /** The phone's maker, for the steps that keep its battery rules from stopping alerts of a closed app. */
     val maker: Maker = Maker.OTHER,
-    /** Whether Android's battery optimisation leaves this app alone (`isIgnoringBatteryOptimizations`). */
-    val batteryFree: Boolean = false,
+    /**
+     * Whether Android's battery optimisation leaves this app alone (`isIgnoringBatteryOptimizations`). True until read
+     * (b126: Cockpit warns only on what the phone said).
+     */
+    val batteryFree: Boolean = true,
+    /** b126 (A3): the kind "Approvals: ringing" is still at high importance (sound and pop-up); the person may lower it. */
+    val approvalsLoud: Boolean = true,
     /** The part whose button opened none of its settings pages: the screen says, under it, where to go by hand. */
     val noPage: Fix? = null,
     /** Google gave this phone no delivery address: alerts cannot reach it (no Google Play services, or it failed). */
     val noAddress: Boolean = false,
+    /**
+     * b126: whether the phone allowed this app's alerts (Android 13 and newer ask; earlier: always). False: the app's
+     * own page asks first ([AlertAsk]), at each start of the app and after a sign-in.
+     */
+    val granted: Boolean = true,
 )
+
+/**
+ * b126 (seen on a Galaxy A17, Android 16: alerts arrived, nothing showed, nothing rang): the app's own page before the
+ * phone's question, once per start of the app and per person signed in, while alerts are not allowed.
+ */
+object AlertAsk {
+    const val TITLE = "Alerts on this phone"
+    const val WHY = "Approvals ring on this phone, with a full page when the screen is locked. Without alerts nothing shows and nothing rings, so you miss them."
+    const val BY_HAND = "The phone does not ask again by itself. In the page that opens, switch on alerts for this app."
+    const val LATER = "Not now"
+
+    /** The phone's own question is asked at most this many times; refused that often, the button opens its settings. */
+    const val ASKS = 2
+
+    /** Who the page was shown to in this start of the app; another person signed in, or a new start: shown again. */
+    @Volatile
+    var shownFor: String? = null
+
+    fun due(view: AlertsView, who: String?): Boolean = !view.granted && shownFor != (who ?: "")
+
+    fun done(who: String?) {
+        shownFor = who ?: ""
+    }
+
+    /** The fix for blocked alerts: the phone's question while it may still be asked, else the app's own alert settings. */
+    fun fix(blocked: Fix?, sdk: Int, refused: Int): Fix? = if (blocked == Fix.ALLOW && (sdk < 33 || refused >= ASKS)) Fix.APP_SETTING else blocked
+
+    /**
+     * Cockpit's warning while approvals cannot reach the person here: its words and the one fix, the first thing missing
+     * first; null: nothing missing. Alerts blocked: for everyone. For a person with Inbox ([decides], A3 of the
+     * alert-delivery research) also: the approvals kind lowered, the full page over the locked screen (Android 14+),
+     * and the battery not "No restriction", with the phone maker's first step in plain words.
+     */
+    fun gap(view: AlertsView, decides: Boolean): Pair<String, Fix>? = when {
+        view.blocked != null && view.fix != null -> "Alerts are blocked: ${view.blocked} Approvals cannot ring, so you would miss them." to view.fix
+        !decides -> null
+        !view.approvalsLoud -> QUIET to Fix.KIND_SETTING
+        !view.fullPage -> FULL_PAGE to Fix.FULL_PAGE
+        !view.batteryFree -> (listOf(BATTERY) + view.maker.steps.take(1)).joinToString(" ") to Fix.BATTERY
+        else -> null
+    }
+
+    const val QUIET = "Approvals are set to come quietly on this phone. Set \"Approvals: ringing\" to make a sound and show on the screen."
+    const val FULL_PAGE = "Approvals cannot open a full page over the locked screen. Allow it, so an approval rings in front of you."
+    const val BATTERY = "Battery saving may hold back approvals while the app is closed. Set this app's battery use to \"No restriction\"."
+}
 
 /**
  * Everything the app does with an alert on the phone. A signal comes in ([receive]), the rule in
@@ -136,6 +192,7 @@ object AlertCenter {
     private const val REMIND_AT = "remind-at"
     private const val REMIND_ASKED = "remind-asked"
     private const val TOKEN = "token"
+    private const val REFUSED = "refused-asks"
     private const val PAGE_AT = "page-at"
     private const val PAGE_GAP_MS = 60_000L
     private const val OPEN_TOKEN = "open-token"
@@ -180,7 +237,7 @@ object AlertCenter {
         noReminders(context) // a real build: a reminder alarm an older build left goes
     }
 
-    private fun allowed(context: Context) =
+    fun allowed(context: Context) =
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Opens the app itself at a place; the fingerprint is asked there before anything is shown. */
@@ -572,6 +629,18 @@ object AlertCenter {
     /** The signal a scheduled alarm carries. */
     fun scheduled(intent: Intent): Map<String, String> =
         intent.extras?.let { extras -> extras.keySet().filter { it.startsWith(FIELD) }.associate { it.removePrefix(FIELD) to extras.getString(it).orEmpty() } }.orEmpty()
+
+    /** b126 (A3): the kind "Approvals: ringing" at high importance; a phone without it yet: true (it is made at start). */
+    fun approvalsLoud(context: Context): Boolean =
+        (NotificationManagerCompat.from(context).getNotificationChannel(AlertKind.APPROVALS.id)?.importance ?: NotificationManager.IMPORTANCE_HIGH) >= NotificationManager.IMPORTANCE_HIGH
+
+    /** b126: how often the person refused the phone's question about alerts, kept across starts. */
+    fun refused(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(REFUSED, 0)
+
+    fun noteRefused(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit(commit = true) { putInt(REFUSED, prefs.getInt(REFUSED, 0) + 1) }
+    }
 
     /** Why alerts cannot show right now, and what fixes it; null when they can. */
     fun blocked(context: Context): Pair<String, Fix>? {

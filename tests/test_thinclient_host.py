@@ -94,7 +94,6 @@ class Settings(unittest.TestCase):
     def test_signed_file_takes_the_group_and_writes_host_json(self):
         s = tcsettings.check({'host': {'desks_max': 3}})
         self.assertEqual(s['host']['desks_max'], 3)
-        path, group = tcsettings.files(s)[tcsettings.HOST_FILE.lstrip('/')][::-1][0], None
         text, group = tcsettings.files(s)[tcsettings.HOST_FILE.lstrip('/')]
         self.assertEqual(json.loads(text)['desks_max'], 3)
         self.assertEqual(group, 'host')

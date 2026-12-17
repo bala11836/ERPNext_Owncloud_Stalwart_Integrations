@@ -134,7 +134,7 @@ class FacesInInboxTest {
         val headReader = Transport { method, _, _ ->
             when (method) {
                 FaceRegistration.PENDING -> Reply.Answer(200, fields = mapOf("registrations" to
-                    """[{"employee": "EMP-PM", "employee_name": "Only Manager", "site": "S1", "registered_by": "hrexec@example.com", "may_decide": true, "kind": "first", "version": "v1"}]"""))
+                    """[{"employee": "EMP-PM", "employee_name": "Only Manager", "site": "qndsirq6it", "site_label": "Site One", "registered_by": "hrexec@example.com", "may_decide": true, "kind": "first", "version": "v1"}]"""))
                 FaceQueue.PENDING -> throw AssertionError("an HR Head has no team photo queue")
                 else -> when (method.substringAfterLast('.')) {
                     "bootstrap" -> Reply.Answer(200, fields = mapOf("user" to "head@example.com", "employee" to "E9", "hr" to "true", "hr_head" to "true", "check_in_sites" to "[]", "sites" to "[]"))
@@ -157,6 +157,12 @@ class FacesInInboxTest {
         }
         waitFor("Registrations to confirm")
         waitFor("Only Manager")
+        // The site by its name, never its ID; no team photos part for someone who has none (Opus recheck).
+        waitFor("Site One")
+        absent("qndsirq6it")
+        absent("Team photos to check")
+        absent("team photos")
+        waitFor("Confirm new face registrations. Each decision needs your fingerprint.")
     }
 
     @Test

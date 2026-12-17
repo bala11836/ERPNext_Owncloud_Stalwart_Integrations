@@ -1582,7 +1582,8 @@ them. No reason text beyond the code. This is the phone's employee list, per sit
 Takes `site` (optional). Who: the project manager (approver) of the workers' sites: each sees the registrations of
 the workers of their sites, of every kind (owner, 1 December 2026: an HR manager no longer sees or decides them; a
 worker without a site is listed for nobody). Answers
-`registrations[]`: `employee`, `employee_name`, `site`, `registered_by`, `registered_at`, `look_alike` (true for
+`registrations[]`: `employee`, `employee_name`, `site` and, since P290, `site_label` (the site's name, null when it
+is gone), `registered_by`, `registered_at`, `look_alike` (true for
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
 person's own registration), and since P135 `kind` (`first` since 1 December 2026, `second`, `look_alike`,
 `reregistration`, `after_deletion`, and since P159 `model_change`: registered again after the face model changed,

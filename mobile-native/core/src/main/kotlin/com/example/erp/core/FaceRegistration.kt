@@ -99,6 +99,8 @@ data class WaitingRegistration(
     val employee: String, val employeeName: String?, val site: String?, val registeredBy: String?, val version: String?, val mayDecide: Boolean,
     val registeredAt: java.time.LocalDateTime? = null, val kind: String? = null, val replacesAFace: Boolean = false, val requestReason: String? = null,
     val registeredByShown: String? = null, val requestedByShown: String? = null,
+    /** P290: the site's name (`site_label`), for someone who is no member of it (the HR Head); never the site's ID. */
+    val siteLabel: String? = null,
 )
 
 object FaceRegistration {
@@ -285,6 +287,7 @@ object FaceRegistration {
             registeredAt = at?.let { Attendance.time(it) ?: return null }, kind = r["kind"] as? String, replacesAFace = yesNo(r["replaces_a_face"]) ?: return null,
             requestReason = (r["request_reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
             registeredByShown = Format.person(r, "registered_by") { return null }, requestedByShown = Format.person(r, "requested_by") { return null },
+            siteLabel = r["site_label"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 

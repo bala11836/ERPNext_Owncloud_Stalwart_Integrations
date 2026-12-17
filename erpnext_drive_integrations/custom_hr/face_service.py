@@ -764,6 +764,8 @@ def registrations_to_confirm(site=None):
             continue
         look_alike = bool(row.consent and frappe.db.get_value(CONSENT, row.consent, 'look_alike_of'))
         found.append({'employee': row.employee, 'employee_name': row.employee_name, 'site': row.site,
+                      # P290 (Opus recheck): the site's name, for someone who is no member of it (the HR Head).
+                      'site_label': frappe.db.get_value('Field Site', row.site, 'site_name') if row.site else None,
                       'registered_by': row.pending_enrolled_by, 'registered_at': row.pending_enrolled_at,
                       'version': str(row.pending_enrolled_at) if row.pending_enrolled_at else None,
                       'look_alike': look_alike, 'replaces_a_face': bool(row.angle_count),

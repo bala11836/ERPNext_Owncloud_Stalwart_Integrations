@@ -855,15 +855,42 @@ class P290Alerts(Base):
         self.assertIn('"Field Site": {"on_update": "erpnext_drive_integrations.custom_hr.face_service.on_site_update"}', hooks)
 
     def test_the_hourly_check_runs_a_waiting_faces_alerts_again(self):
-        ran = []
+        ran, closed = [], []
         self.patch(self.m.face_service, 'alert_confirmers', lambda employee, user=None, site=None: ran.append(employee))
+        self.patch(self.m.face_service, 'waiting_firsts', lambda site=None: ['EMP-1'])
         self.patch(self.notices, 'state_now', lambda doctype, name: 'first')
-        self.patch(self.notices, '_close', lambda rows, doctype, name: 0)
+        self.patch(self.notices, '_close', lambda rows, doctype, name: closed.append(name) or 0)
         self.frappe.get_all = lambda doctype, **k: [Row(name='R1', user='pm9@x', kind='decide', reason='approval',
                                                         reference_doctype='Field Face Enrolment', reference_name='EMP-1',
                                                         state='first')]
         self.notices.heal()
         self.assertEqual(ran, ['EMP-1'])
+        self.assertEqual(closed, [], 'a waiting face is not closed by the state check')
+
+    def test_the_hourly_check_alerts_a_waiting_face_without_any_record(self):
+        # Opus recheck: the alert was missed (or nobody could decide it when it was registered): the hourly run alerts
+        # who may decide it now, here the HR Head for a site's only project manager.
+        fs = self.m.face_service
+        self.waiting['EMP-PM'] = 'first'
+        self.patch(fs, 'waiting_firsts', lambda site=None: ['EMP-PM'])
+        self.patch(fs, 'site_approvers', lambda site: ['pmonly@x'])
+        self.patch(fs, 'hr_managers', lambda: ['head@x'])
+        self.patch(fs, 'may_confirm', lambda employee, user, enrolled_by, kind=None, requested_by=None: user == 'head@x')
+        self.frappe.get_all = lambda doctype, **k: []  # no open record of any kind
+        self.notices.heal()
+        self.assertEqual(self.told, [(['head@x'], 'decide', 'Field Face Enrolment', 'EMP-PM', 'approval', 'first')])
+
+    def test_no_face_alerts_when_custom_hr_is_off(self):
+        ran = []
+        self.patch(self.m.face_service, 'alert_confirmers', lambda employee, user=None, site=None: ran.append(employee))
+        self.patch(self.m.face_service, 'waiting_firsts', lambda site=None: ['EMP-1'])
+        self.frappe.get_all = lambda doctype, **k: []
+        self.frappe.conf = {'cloud_features': {'field': False}}
+        try:
+            self.notices.heal()
+        finally:
+            self.frappe.conf = {}
+        self.assertEqual(ran, [])
 
     def test_other_kinds_keep_the_bell_only(self):
         for kind in ('second', 'reregistration', 'after_deletion', 'model_change', None):
@@ -939,6 +966,24 @@ class P290SolePm(Base):
         self.approvers = ['pm2@x', 'pmonly@x']
         self.assertFalse(self.may('EMP-PM', 'head@x'))
         self.assertTrue(self.may('EMP-PM', 'pm2@x'), 'the other project manager decides it')
+
+    def test_the_list_gives_the_hr_head_the_sites_name(self):
+        fs, f = self.m.face_service, self.frappe
+        self.patch(fs, 'require_user', lambda: 'head@x')
+        f.get_all = lambda doctype, **k: [Row(employee='EMP-PM', employee_name='Only Manager', site='qndsirq6it',
+                                              pending_kind='first', pending_enrolled_by='hr@x', reregistration=None,
+                                              consent=None, pending_enrolled_at=None, angle_count=0)] \
+            if doctype == fs.ENROLMENT else []
+        self.patch(fs, 'worker_site', lambda employee: 'qndsirq6it')
+        self.patch(fs, 'site_approvers', lambda site: ['pmonly@x'])
+        users = {'EMP-PM': 'pmonly@x'}
+        f.db.get_value = lambda doctype, name, field=None, **k: (
+            users.get(name) if (doctype, field) == ('Employee', 'user_id')
+            else 'Site One' if (doctype, field) == ('Field Site', 'site_name') else None)
+        self.patch(self.m.service, 'person_name', lambda user: None)
+        self.patch(self.m.service, 'role_word', lambda user, site=None, cache=None: None)
+        (row,) = fs.registrations_to_confirm()['registrations']
+        self.assertEqual((row['site'], row['site_label'], row['may_decide']), ('qndsirq6it', 'Site One', True))
 
     def test_the_hr_head_gets_the_full_gate(self):
         # check_in_needed: the HR Head is never exempt from the day's check-in, with or without a face of their own.

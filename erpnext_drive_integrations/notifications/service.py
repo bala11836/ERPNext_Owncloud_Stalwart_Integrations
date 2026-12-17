@@ -225,12 +225,21 @@ def heal():
         if row.reference_doctype == rules.ATTENDANCE or row.reason == 'approval':
             things.setdefault((row.reference_doctype, row.reference_name), []).append(row)
     closed = 0
-    for (doctype, name), rows in list(things.items()):
-        if doctype == FACE_ENROLMENT and state_now(doctype, name) == 'first':
-            # P290: still waiting: the alerts follow who may decide it now (a move, a project manager joined or left).
+    # P290: every waiting first face, with an open record or none yet (an alert missed, a move, a project manager or
+    # the HR Head who may decide it now): its alerts follow who may decide it; `notify` makes no second record.
+    waiting_faces = set()
+    features = frappe.conf.get('cloud_features') or {}
+    if features.get('custom_hr', features.get('field', True)) is not False:  # as hooks.py switches custom_hr
+        try:
             from erpnext_drive_integrations.custom_hr import face_service
-            face_service.alert_confirmers(name)
-            things.pop((doctype, name))
+            waiting_faces = set(face_service.waiting_firsts())
+            for name in sorted(waiting_faces):
+                face_service.alert_confirmers(name)
+        except Exception:  # noqa: BLE001 - the face part never stops the rest of the hourly check
+            frappe.log_error(title='Notifications: the waiting faces were not checked')
+            waiting_faces = set()
+    for key in [k for k in things if k[0] == FACE_ENROLMENT and k[1] in waiting_faces]:
+        things.pop(key)
     for (doctype, name), rows in things.items():
         current = state_now(doctype, name)
         closed += _close([r for r in rows if rules.moved_on(r.state, current)], doctype, name)

@@ -96,6 +96,7 @@ DESK_CPU_WEIGHTS = {1: 1000, 2: 400, 3: 200, 4: 100}       # the slices' CPUWeig
 DESK_OOM = {1: -600, 2: -300, 3: -100, 4: 0}               # the build VM's is 1000: it is ended first
 READY_SECONDS = 600           # a desk that has not shown its first page by then "could not start"
 WAKE_KEYS = True              # a key or button on an asleep desk's seat starts it again
+STOPPING_SECONDS = 180       # a desk that said "stopping" and ended within this went to sleep; otherwise it restarts
 POWER_OFF_GRACE_SECONDS = 60  # every desk asleep for this long, nothing busy: the PC powers off (P251, as a desk did)
 AGENT_LINE_MAX = 65536        # one message between a desk and the host
 GRAB_TOGGLE = 'ctrl-scrolllock'   # QEMU's key to hand a grabbed device back (cannot be switched off); the host screen
@@ -766,8 +767,9 @@ def assign_seats(devices, desks, pins=(), previous=None):
 # ---------- the channel between a desk and the host ----------
 
 def parse_agent_line(line, desk):
-    """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello) and that
-    its first page is up (ready). Nothing else: the host has its own settings and update address."""
+    """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello), that
+    its first page is up (ready), that it is shutting down by itself (stopping). Nothing else: the host has its own
+    settings and update address."""
     if len(line) > AGENT_LINE_MAX:
         return None
     try:
@@ -779,6 +781,8 @@ def parse_agent_line(line, desk):
     kind, value = next(iter(msg.items()))
     if kind == 'ready' and value is True:
         return 'ready', True
+    if kind == 'stopping' and value is True:     # the desk is shutting down by itself (P251: idle at its sign-in page)
+        return 'stopping', True
     if kind == 'hello' and isinstance(value, dict):
         version = value.get('version')
         return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''

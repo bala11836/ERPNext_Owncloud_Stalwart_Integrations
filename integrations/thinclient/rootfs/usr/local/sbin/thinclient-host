@@ -385,6 +385,7 @@ class Host:
         self.screen_mark = None
         self.pids = {}            # desk -> QEMU's process id as systemd last said
         self.hello = set()
+        self.stopping = {}        # desk -> when it said it was shutting down by itself
         self.uids = {}
         for desk in range(1, tchost.DESKS_LIMIT + 1):
             try:
@@ -530,6 +531,14 @@ class Host:
                         log(f'desk {desk}: could not start ({result or active})')
                     self.failed.add(desk)
                     self.set_state(desk, 'failed')
+                    continue
+                if time.monotonic() - self.stopping.get(desk, -1e9) > tchost.STOPPING_SECONDS:
+                    # It ended without saying it was shutting down (its window closed with the host screen, QEMU
+                    # ended): it starts again (found on the virtual PC, 18 December 2026).
+                    log(f'desk {desk}: ended without shutting down: starting it again')
+                    self.drop_qmp(desk)
+                    self.close_agent(desk)
+                    self.start(desk)
                     continue
                 # The desk powered itself off (P251: idle at its sign-in page): asleep until a key on its seat.
                 log(f'desk {desk}: went to sleep')
@@ -702,6 +711,9 @@ class Host:
             self.failed.discard(desk)
             self.set_state(desk, 'running')
             log(f'desk {desk}: its first page is up')
+        elif kind == 'stopping':
+            self.stopping[desk] = time.monotonic()
+            log(f'desk {desk}: shutting down by itself')
         elif kind == 'hello' and desk not in self.hello:
             self.hello.add(desk)
             log(f'desk {desk}: its channel is up (version {value or "?"})')

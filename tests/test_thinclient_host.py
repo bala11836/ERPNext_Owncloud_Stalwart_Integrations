@@ -473,6 +473,7 @@ class Channel(unittest.TestCase):
 
     def test_every_desk_says_ready(self):
         self.assertEqual(tchost.parse_agent_line('{"ready": true}', 3), ('ready', True))
+        self.assertEqual(tchost.parse_agent_line('{"stopping": true}', 2), ('stopping', True))
         self.assertIsNone(tchost.parse_agent_line('{"ready": 1}', 3))
         self.assertIsNone(tchost.parse_agent_line('not json', 1))
         self.assertIsNone(tchost.parse_agent_line('x' * (tchost.AGENT_LINE_MAX + 1), 1))

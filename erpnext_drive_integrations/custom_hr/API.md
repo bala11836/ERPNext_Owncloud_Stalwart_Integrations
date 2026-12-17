@@ -1610,7 +1610,8 @@ no record, and its consent is ended). The request of a re-registration is closed
 (`no_check_in`), except for a **first** registration while the person deciding has an active employee record and no
 confirmed face of their own (a new site's project manager could otherwise confirm nobody). No exemption for a first
 registration registered as a look-alike of another employee (P125), nor for a decider whose own face was deleted as
-a wrong face or whose own first registration was rejected. The key phone, the signed
+a wrong face or a registration of whose own face (of any kind, on any of their Employee records) was rejected; only
+the person who may decide the registration is ever exempt. The key phone, the signed
 decision and the other presence rules (`phone_only`, `away_today`, `key_suspended`, `signature_*`) always apply.
 Since P290 a decided first registration records its state, the decider and the time for `face_registrations_list`.
 
@@ -1619,7 +1620,8 @@ Since P290 a decided first registration records its state, the decider and the t
 P290 (owner, 17 December 2026). Takes `start` (default 0) and `limit` (1 to 50, default 20); out of range:
 `paging_invalid`. Who: HR only (HR Manager, HR User; anyone else `not_allowed`, 403): the HR Head (HR Manager) every
 site's, an HR Exec the sites of their projects. Answers `registrations[]`, every **first** face registration made
-since P290, newest first: `employee`, `employee_name`, `site` (the worker's site when registered), `registered_at`,
+since P290, newest first: `employee`, `employee_name`, `site` (the worker's site when registered, its ID) and
+`site_label` (that site's name, null when the site is gone), `registered_at`,
 `registered_by` with `registered_by_name` and `registered_by_role_word`, `closest_other_score` (the new face's highest
 score against any other person's confirmed face, four places; null when there was none; never whose face),
 `state` (`waiting`, `confirmed`, `rejected`, or `stopped`: it waited and its consent ended, registered again or the

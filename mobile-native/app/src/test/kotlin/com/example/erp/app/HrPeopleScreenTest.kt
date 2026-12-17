@@ -164,7 +164,7 @@ class HrPeopleScreenTest {
     @Test
     fun newFaceRegistrationsAreListedForHrOnAServerWithThem() {
         val asked = CopyOnWriteArrayList<Map<String, String?>>()
-        fun row(n: Int) = """{"employee": "HR-EMP-%04d", "employee_name": "Worker %02d", "site": "Site A", "registered_at": "2026-12-17 11:43:00", "registered_by_name": "Meena", "registered_by_role_word": "HR Exec", "closest_other_score": 0.41, "state": "%s", "decided_by": null, "decided_at": null}""".format(n, n, if (n == 1) "waiting" else "rejected")
+        fun row(n: Int) = """{"employee": "HR-EMP-%04d", "employee_name": "Worker %02d", "site": "qndsirq6it", "site_label": "Site A", "registered_at": "2026-12-17 11:43:00", "registered_by_name": "Meena", "registered_by_role_word": "HR Exec", "closest_other_score": 0.41, "state": "%s", "decided_by": null, "decided_at": null}""".format(n, n, if (n == 1) "waiting" else "rejected")
         var on by mutableStateOf(false)
         val faces = ServerHrPeople(Transport { method, args, _ ->
             when (method) {
@@ -189,6 +189,7 @@ class HrPeopleScreenTest {
         waitFor("Registered by Meena (HR Exec)") // on every row
         waitFor("Closest other face: 0.4100")
         waitFor("Site: Site A")
+        absent("qndsirq6it")
         waitFor("✗ Rejected")
         assertEquals("0", asked.last()["start"])
         absent("Worker 21")

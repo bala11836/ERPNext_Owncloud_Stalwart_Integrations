@@ -8,9 +8,9 @@ import org.junit.Test
 
 /** One test per row of the path table of NewFaces (FaceRegistration.kt, N rows). */
 class NewFacesTest {
-    private val p290 = "03b507b90366"
+    private val p290 = "59aeb792f3be"
     private val base = mapOf<String, Any?>(
-        "employee" to "HR-EMP-1", "employee_name" to "Worker One", "site" to "Site A", "registered_at" to "2026-12-17 11:43:00",
+        "employee" to "HR-EMP-1", "employee_name" to "Worker One", "site" to "qndsirq6it", "site_label" to "Site A", "registered_at" to "2026-12-17 11:43:00",
         "registered_by" to "hr@example.com", "registered_by_name" to "Meena", "registered_by_role_word" to "HR Exec",
         "closest_other_score" to 0.4123, "state" to "waiting", "decided_by" to null, "decided_at" to null,
     )
@@ -42,7 +42,8 @@ class NewFacesTest {
         val then = Format.dayTime(java.time.LocalDateTime.of(2026, 12, 17, 12, 16, 6))
         assertEquals("✓ Confirmed · Site: Site A · Registered by Meena (HR Exec), $at · Decided by Ravi (Project Manager) $then · Closest other face: 0.4123", decided.line)
         assertEquals("no name: the ID", "HR-EMP-1", NewFaces.row(base + ("employee_name" to null))!!.title)
-        assertFalse("no site: no site words", NewFaces.row(base + ("site" to null))!!.line.contains("Site:"))
+        assertFalse("no site name: no site words, never the ID", NewFaces.row(base + ("site_label" to null))!!.line.contains("Site:"))
+        assertFalse("never the site's ID", NewFaces.row(base)!!.line.contains("qndsirq6it"))
         assertEquals("never a user ID", false, NewFaces.row(base - "registered_by_name")!!.line.contains("@"))
     }
 
@@ -70,7 +71,7 @@ class NewFacesTest {
         assertTrue(good.more)
         assertEquals(1, good.rows.size)
         assertFalse(NewFaces.page(emptyList<Any>(), false)!!.more)
-        for (bad in listOf(base - "employee", base + ("registered_at" to "yesterday"), base + ("decided_at" to "soon"), base + ("registered_by_name" to 4), base + ("employee_name" to 7), base + ("site" to 3))) {
+        for (bad in listOf(base - "employee", base + ("registered_at" to "yesterday"), base + ("decided_at" to "soon"), base + ("registered_by_name" to 4), base + ("employee_name" to 7), base + ("site_label" to 3))) {
             assertNull(bad.toString(), NewFaces.page(listOf(base, bad), true))
         }
         assertNull(NewFaces.page(listOf("text"), true))

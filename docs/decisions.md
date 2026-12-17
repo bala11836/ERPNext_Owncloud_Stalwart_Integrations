@@ -22,8 +22,10 @@ discussion that led to a decision is not repeated here.
 - **No exemption where cheating could hide (Opus review of P290, 17 December 2026; the MD's aim: the app prevents
   manual cheating):** a first registration that looked like another employee's face and was registered anyway with a
   reason (P125, `look_alike_of` on its consent) keeps "check in first"; so does a decider whose own face was deleted
-  as a wrong face (`wrong_face`) or whose own first registration was rejected. HR's list shows each row's site and
-  the closest score to four places.
+  as a wrong face (`wrong_face`) or a registration of whose own face, of any kind and on any of their Employee
+  records (a rehire), was rejected; every rejection is marked on its consent. Only the person who may decide the
+  registration is ever exempt, so the answer tells nobody else what waits. HR's list shows each row's site by name
+  (`site_label`) and the closest score to four places.
 - **HR's list (owner, 17 December 2026, 12:18 IST: "please include it"):** every first registration, newest first,
   for HR Manager and HR User only (`face_registrations_list`, paged): who, when, registered by whom, the new face's
   closest score against any other person's confirmed face (the number only, never whose), and the state: waiting,

@@ -675,8 +675,8 @@ def face_registrations_pending(site=None):
 
 @frappe.whitelist(methods=['GET'])
 def face_registrations_list(start=0, limit=20):
-    """P290: every first face registration, newest first, for HR (HR Manager, HR User) only; paged. Refusals:
-    not_allowed, paging_invalid."""
+    """P290: every first face registration, newest first, for HR (HR Manager, HR User) only; paged. Answers
+    `registrations[]` (each with `site` and its name `site_label`) and `more`. Refusals: not_allowed, paging_invalid."""
     from erpnext_drive_integrations.custom_hr import face_service
     return face_service.registrations_list(start, limit)
 

@@ -573,11 +573,16 @@ def check_in_needed(employee):
     registration that looked like someone else's face (`look_alike_first`) keeps it, and so does a decider whose own
     face was found wrong or whose own first registration was rejected (`own_face_refused`)."""
     from erpnext_drive_integrations.custom_hr import presence
-    waiting = frappe.db.get_value(ENROLMENT, employee, ['pending_kind', 'consent'], as_dict=True)
-    if not waiting or waiting.get('pending_kind') != FIRST or look_alike_first(waiting.get('consent')):
+    user = frappe.session.user
+    waiting = frappe.db.get_value(ENROLMENT, employee, ['pending_kind', 'consent', 'pending_enrolled_by'], as_dict=True)
+    # Second Opus recheck: only the person who may decide it is ever exempt, so the answer (`no_check_in` or not) tells
+    # nobody else whether a worker has a waiting first or look-alike registration.
+    if not waiting or waiting.get('pending_kind') != FIRST or not may_confirm(employee, user, waiting.get('pending_enrolled_by'), FIRST):
         return True
-    own = presence.employee_of(frappe.session.user)
-    return not own or has_confirmed_face(own) or own_face_refused(own)
+    if look_alike_first(waiting.get('consent')):
+        return True
+    own = presence.employee_of(user)
+    return not own or has_confirmed_face(own) or own_face_refused(user, own)
 
 
 def look_alike_first(consent):
@@ -586,12 +591,15 @@ def look_alike_first(consent):
     return bool(consent and frappe.db.get_value(CONSENT, consent, 'look_alike_of'))
 
 
-def own_face_refused(employee):
-    """The person's own face was deleted as a wrong face, or their own first registration was rejected (review of P290):
-    no exemption from the check-in for them. A rejection before P290 is known by its end reason."""
-    return bool(frappe.db.exists(CONSENT, {'employee': employee, 'end_code': 'wrong_face'})
-                or frappe.db.exists(CONSENT, {'employee': employee, 'registration_state': 'Rejected'})
-                or frappe.db.exists(CONSENT, {'employee': employee, 'end_reason': ['like', 'First registration rejected%']}))
+def own_face_refused(user, employee):
+    """The person's own face was deleted as a wrong face, or a registration of their own face was rejected, of any kind
+    (review of P290): no exemption from the check-in for them. Every Employee record of the user counts (a rehire gets
+    a new record). A decision since P290 is marked `registration_state`; one before it is known by its end reason."""
+    employees = sorted(set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name') or []) | {employee})
+    mine = {'employee': ['in', employees]}
+    return bool(frappe.db.exists(CONSENT, dict(mine, end_code='wrong_face'))
+                or frappe.db.exists(CONSENT, dict(mine, registration_state='Rejected'))
+                or frappe.db.exists(CONSENT, dict(mine, end_reason=['like', '%registration rejected%'])))
 
 
 def first_or(kind, employee):
@@ -714,7 +722,8 @@ def registrations_list(start=0, limit=20):
         if state == 'waiting' and row.status != 'Active':
             state = 'stopped'
         found.append({'employee': row.employee, 'employee_name': row.employee_name, 'site': row.registration_site,
-                      'registered_at': row.accepted_at, 'registered_by': row.recorded_by,
+                      'site_label': frappe.db.get_value('Field Site', row.registration_site, 'site_name')
+                      if row.registration_site else None, 'registered_at': row.accepted_at, 'registered_by': row.recorded_by,
                       'closest_other_score': row.closest_other_score, 'state': state,
                       'decided_by': row.decided_by, 'decided_at': row.decided_at})
     from erpnext_drive_integrations.custom_hr import service
@@ -775,7 +784,7 @@ def confirm_registration(employee, decision, reason=None, version=None):
         doc.update(dict(model_id=doc.pending_model_id, angle_count=doc.pending_angle_count, enrolled_by=registered_by,
                         enrolled_at=doc.pending_enrolled_at, templates=doc.pending_templates, **afresh()))
     doc.update(dict(NOTHING_PENDING, confirmed_by=user, confirmed_at=now_datetime(), confirmation_remarks=reason))
-    if kind == FIRST and doc.get('consent'):  # P290: HR's list of new registrations
+    if doc.get('consent'):  # P290: HR's list of new registrations, and a rejection of any kind marked (own_face_refused)
         frappe.db.set_value(CONSENT, doc.consent, {'registration_state': 'Confirmed' if decision == 'Confirm'
                                                    else 'Rejected', 'decided_by': user, 'decided_at': now_datetime()})
     removed = False

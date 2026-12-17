@@ -546,8 +546,8 @@ class P290Deadlock(Base):
         self.doc = doc
 
         def get_value(doctype, name, field=None, **k):
-            if doctype == fs.ENROLMENT and field == ['pending_kind', 'consent']:
-                return Row(pending_kind=self.kind, consent='CONSENT-1')
+            if doctype == fs.ENROLMENT and field == ['pending_kind', 'consent', 'pending_enrolled_by']:
+                return Row(pending_kind=self.kind, consent='CONSENT-1', pending_enrolled_by='hr@x')
             if doctype == fs.CONSENT and field == 'look_alike_of':
                 return self.look_alike_of
             if doctype == 'Employee' and isinstance(name, dict):
@@ -558,8 +558,11 @@ class P290Deadlock(Base):
         def matches(row, filters):
             for key, wanted in filters.items():
                 value = row.get(key)
-                if isinstance(wanted, list):  # ['like', 'First registration rejected%']
-                    if not str(value or '').startswith(wanted[1].rstrip('%')):
+                if isinstance(wanted, list) and wanted[0] == 'in':
+                    if value not in wanted[1]:
+                        return False
+                elif isinstance(wanted, list):  # ['like', '%registration rejected%']
+                    if wanted[1].strip('%') not in str(value or ''):
                         return False
                 elif value != wanted:
                     return False
@@ -643,6 +646,39 @@ class P290Deadlock(Base):
         self.own_consents = [Row(employee='EMP-PM', status='Replaced', end_reason='Enrolled again')]
         self.assertIsNone(self.decide('Confirm'), 'registered again while waiting is no refusal')
 
+    def test_a_decider_whose_own_second_registration_was_rejected_keeps_check_in_first(self):
+        # Second Opus recheck: a rejection of any kind (an after-deletion registration of a rehired project manager).
+        self.own_consents = [Row(employee='EMP-PM', status='Ended', end_reason='Second registration rejected: not him')]
+        self.assertEqual(self.decide('Confirm'), 'no_check_in')
+
+    def test_a_rehire_on_a_new_employee_record_keeps_check_in_first(self):
+        # The wrong face sits on the person's earlier Employee record (same user), not on today's.
+        self.own_consents = [Row(employee='EMP-PM-OLD', status='Ended', end_code='wrong_face')]
+        self.assertIsNone(self.decide('Confirm'), 'another person’s record counts for nothing')
+        self.written.clear()
+        self.frappe.get_all = lambda doctype, filters=None, pluck=None, **k: (
+            ['EMP-PM-OLD', 'EMP-PM'] if doctype == 'Employee' and filters == {'user_id': 'pm@x'} else [])
+        self.assertEqual(self.decide('Confirm'), 'no_check_in')
+
+    def test_every_rejection_is_marked_whatever_its_kind(self):
+        self.patch(self.m.face_service, 'delete_templates', lambda employee: True)
+        self.patch(self.m.face_service, 'end_consent', lambda *a, **k: None)
+        self.patch(self.presence, 'checked_in', lambda employee, day: True)
+        self.kind = 'after_deletion'
+        self.assertIsNone(self.decide('Reject'))
+        self.assertEqual(self.frappe.set_values[-1][:2], ('Biometric Consent', 'CONSENT-1'))
+        self.assertEqual(self.frappe.set_values[-1][2]['registration_state'], 'Rejected')
+
+    def test_a_non_decider_learns_nothing_from_the_check_in_answer(self):
+        # Second Opus recheck: someone who may not decide gets the same `no_check_in` for a first, a first look-alike
+        # and any other kind, so the answer never tells whether such a registration waits.
+        self.patch(self.m.face_service, 'may_confirm', lambda *a, **k: False)
+        for kind, look_alike in (('first', None), ('first', 'EMP-OTHER'), ('second', None)):
+            self.kind, self.look_alike_of = kind, look_alike
+            self.assertEqual(self.decide('Confirm'), 'no_check_in', (kind, look_alike))
+            self.assertTrue(self.m.face_service.check_in_needed('EMP-SUP'))
+        self.assertEqual(self.written, [])
+
     def test_a_disabled_employee_gets_no_exemption(self):
         # The real presence.employee_of: only an Active employee record counts.
         self.employees = {'pm@x': ('EMP-PM', 'Left')}
@@ -684,13 +720,13 @@ class P290HrList(Base):
         super().setUp()
         fs, f = self.m.face_service, self.frappe
         self.asked = []
-        rows = [Row(name='C3', employee='EMP-3', employee_name='Three', registration_site='SITE-1',
+        rows = [Row(name='C3', employee='EMP-3', employee_name='Three', registration_site='qndsirq6it',
                     accepted_at=datetime(2026, 12, 3), recorded_by='hr@x', closest_other_score=0.31,
                     registration_state='Waiting', status='Active'),
-                Row(name='C2', employee='EMP-2', employee_name='Two', registration_site='SITE-1',
+                Row(name='C2', employee='EMP-2', employee_name='Two', registration_site='qndsirq6it',
                     accepted_at=datetime(2026, 12, 2), recorded_by='hr@x', closest_other_score=None,
                     registration_state='Waiting', status='Replaced'),
-                Row(name='C1', employee='EMP-1', employee_name='One', registration_site='SITE-2',
+                Row(name='C1', employee='EMP-1', employee_name='One', registration_site='7f3kq0x2ab',
                     accepted_at=datetime(2026, 12, 1), recorded_by='hr@x', closest_other_score=0.12,
                     registration_state='Confirmed', status='Active', decided_by='pm@x',
                     decided_at=datetime(2026, 12, 1, 12))]
@@ -699,8 +735,10 @@ class P290HrList(Base):
             self.asked.append((doctype, filters, fields, order_by, limit_start, limit_page_length))
             return rows[limit_start:limit_start + limit_page_length]
         f.get_all = get_all
+        labels = {'qndsirq6it': 'Site A', '7f3kq0x2ab': 'Site B'}  # Field Site names are hashes; site_name is the label
+        f.db.get_value = lambda doctype, name, field=None, **k: labels.get(name) if (doctype, field) == ('Field Site', 'site_name') else None
         f.roles = {'head@x': {'HR Manager'}, 'exec@x': {'HR User'}, 'pm@x': {'Field Attendance Approver'}}
-        self.patch(fs, 'site_ids', lambda user, role=None: ['SITE-1'] if (user, role) == ('exec@x', 'HR Exec') else [])
+        self.patch(fs, 'site_ids', lambda user, role=None: ['qndsirq6it'] if (user, role) == ('exec@x', 'HR Exec') else [])
         self.patch(self.m.service, 'person_name', lambda user: {'hr@x': 'Hr Person', 'pm@x': 'Pm Person'}.get(user))
         self.patch(self.m.service, 'role_word', lambda user, site=None, cache=None: None)
 
@@ -724,6 +762,8 @@ class P290HrList(Base):
                          [('EMP-3', 'waiting'), ('EMP-2', 'stopped')])
         self.assertTrue(got['more'])
         self.assertEqual(got['registrations'][0]['registered_by_name'], 'Hr Person')
+        self.assertEqual([(r['site'], r['site_label']) for r in got['registrations']],
+                         [('qndsirq6it', 'Site A'), ('qndsirq6it', 'Site A')])
         last = self.m.face_service.registrations_list(2, 2)
         self.assertEqual([(r['state'], r['decided_by_name'], r['closest_other_score']) for r in last['registrations']],
                          [('confirmed', 'Pm Person', 0.12)])
@@ -732,7 +772,7 @@ class P290HrList(Base):
     def test_an_hr_exec_sees_their_projects_sites_only(self):
         self.as_user('exec@x')
         self.m.face_service.registrations_list()
-        self.assertEqual(self.asked[0][1], {'registration_kind': 'first', 'registration_site': ['in', ['SITE-1']]})
+        self.assertEqual(self.asked[0][1], {'registration_kind': 'first', 'registration_site': ['in', ['qndsirq6it']]})
         self.patch(self.m.face_service, 'site_ids', lambda user, role=None: [])
         self.m.face_service.registrations_list()
         self.assertEqual(self.asked[1][1]['registration_site'], ['in', ['']], 'no site: nothing')

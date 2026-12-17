@@ -360,8 +360,9 @@ object FaceRegistration {
  * |-----|---------------------------------------------------------|-----------------------------------------------------------|
  * | N1  | a server with the call: this contract, or one newer than| the list is offered; a known older contract: not offered  |
  * |     | any this app knows                                      |                                                           |
- * | N2  | a row: `employee`, `registered_at`, `state`, `site`     | the name (else the ID), the state with its mark and words,|
- * |     |                                                         | the site, who registered it and when, who decided it, when|
+ * | N2  | a row: `employee`, `registered_at`, `state`,            | the name (else the ID), the state with its mark and words,|
+ * |     | `site_label`                                            | the site's name (never its ID), who registered it and when|
+ * |     |                                                         | who decided it and when                                   |
  * | N3  | `state` waiting, confirmed, rejected, stopped; another  | each its mark and words; another word: "state not known", |
  * |     |                                                         | never guessed                                             |
  * | N4  | `closest_other_score` a number, null, or anything else  | four decimals, as the server rounds it (exact, no floating|
@@ -374,7 +375,7 @@ object NewFaces {
     const val LIST = "erpnext_drive_integrations.custom_hr.api.face_registrations_list"
 
     /** N1: the contracts with the call: P290's (17 Dec 2026, on the owner's main 462bbf62). */
-    val CONTRACTS = setOf("03b507b90366")
+    val CONTRACTS = setOf("59aeb792f3be")
 
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 
@@ -404,7 +405,8 @@ object NewFaces {
         val by = Format.person(r, "registered_by") { return null }
         val decider = Format.person(r, "decided_by") { return null }
         val name = r["employee_name"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() }
-        val site = r["site"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() }
+        // The site's name (`site_label`); its ID is a hash nobody reads, so a row without a name says no site.
+        val site = r["site_label"]?.let { it as? String ?: return null }?.trim()?.takeIf { it.isNotEmpty() }
         val decided = if (decidedAt != null) listOfNotNull("Decided", decider?.let { "by $it" }, Format.dayTime(decidedAt)).joinToString(" ") else null
         val line = listOfNotNull(
             stateWords(r["state"] as? String),

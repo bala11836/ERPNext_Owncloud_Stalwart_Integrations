@@ -58,7 +58,9 @@ echo "== the kiosk user (no password, no shell) and a locked root"
 groups=video,render,input
 if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi
 in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$groups" kiosk
-in_root usermod --lock --shell /usr/sbin/nologin root
+# root: no password ever (locked) and no console login (no getty); its shell is bash only for the admins' SSH by key
+# (P287: with nologin, sshd accepted the admin's key and then answered "This account is currently not available").
+in_root usermod --lock --shell /bin/bash root
 mkdir -p "$root/home/kiosk/Downloads"; in_root chown kiosk:kiosk /home/kiosk/Downloads; chmod 700 "$root/home/kiosk/Downloads"
 
 echo "== the Web app (P219): its own user, no home, no shell; its services (off while the settings list no sites)"

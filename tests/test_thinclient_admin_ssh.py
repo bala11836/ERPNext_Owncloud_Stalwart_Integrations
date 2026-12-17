@@ -74,7 +74,7 @@ class Image(unittest.TestCase):
 
     def test_only_our_service_runs_sshd_and_no_host_key_is_shipped(self):
         custom = (MODULE / 'customize.sh').read_text(encoding='utf-8')
-        for line in ('in_root systemctl mask ssh.service ssh.socket', 'rm -f "$root"/etc/ssh/ssh_host_*',
+        for line in ('in_root usermod --lock --shell /bin/bash root', 'in_root systemctl mask ssh.service ssh.socket', 'rm -f "$root"/etc/ssh/ssh_host_*',
                      'in_root systemctl enable thinclient-ssh.service',
                      'chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"'):
             self.assertIn(line, custom)
@@ -173,6 +173,16 @@ class Bundle(unittest.TestCase):
             self.assertNotIn('install-errors.log ---', text)
         with tempfile.TemporaryDirectory() as c:
             self.assertIn('never ran here', self.mod.read_windows(c))
+
+    def test_a_partitions_disk_is_found_in_lsblks_flat_list(self):
+        flat = {'blockdevices': [
+            {'path': '/dev/sda', 'pkname': None, 'type': 'disk', 'tran': 'sata', 'rm': False},
+            {'path': '/dev/sda1', 'pkname': '/dev/sda', 'type': 'part', 'tran': None, 'rm': False, 'fstype': 'vfat'},
+            {'path': '/dev/sdb', 'pkname': None, 'type': 'disk', 'tran': 'usb', 'rm': False},
+            {'path': '/dev/sdb1', 'pkname': '/dev/sdb', 'type': 'part', 'tran': None, 'rm': False, 'fstype': 'vfat'}]}
+        with mock.patch.object(self.mod, 'run', return_value=json.dumps(flat)):
+            parts = {p['path']: p['_disk'].get('tran') for p in self.mod.blockdevs()}
+        self.assertEqual(parts, {'/dev/sda1': 'sata', '/dev/sdb1': 'usb'})
 
     def test_windows_partitions_are_mounted_read_only_and_never_the_stick(self):
         parts = [{'path': '/dev/nvme0n1p1', 'parttype': self.mod.ESP_TYPE, 'fstype': 'vfat', '_disk': {'tran': 'nvme'}},

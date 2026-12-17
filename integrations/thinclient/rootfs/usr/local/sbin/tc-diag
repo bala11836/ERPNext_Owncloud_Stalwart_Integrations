@@ -205,20 +205,27 @@ def section_journal(lines):
 
 
 def blockdevs():
+    """Every partition, with its disk ('_disk'). lsblk prints a flat list when NAME is not asked for, so the disk is
+    found by the partition's parent (PKNAME), not by the tree (17 December 2026: the stick's EFI partition was taken
+    for the PC's own)."""
     try:
-        tree = json.loads(run(['lsblk', '-J', '-p', '-o', 'PATH,TYPE,TRAN,RM,FSTYPE,PARTTYPE,LABEL,MOUNTPOINTS']))
+        tree = json.loads(run(['lsblk', '-J', '-p', '-o',
+                               'PATH,PKNAME,TYPE,TRAN,RM,FSTYPE,PARTTYPE,LABEL,MOUNTPOINTS']))
     except ValueError:
         return []
-    out = []
+    flat = []
 
-    def walk(nodes, disk):
+    def walk(nodes):
         for n in nodes or []:
-            here = n if n.get('type') == 'disk' else disk
-            if n.get('type') == 'part':
-                n['_disk'] = disk or {}
-                out.append(n)
-            walk(n.get('children'), here)
-    walk(tree.get('blockdevices'), None)
+            flat.append(n)
+            walk(n.get('children'))
+    walk(tree.get('blockdevices'))
+    by_path = {n.get('path'): n for n in flat}
+    out = []
+    for n in flat:
+        if n.get('type') == 'part':
+            n['_disk'] = by_path.get(n.get('pkname')) or {}
+            out.append(n)
     return out
 
 
@@ -307,7 +314,8 @@ def section_windows():
     """The Windows installer's own files and the EFI partition's boot record, from partitions of the PC's own disks
     mounted read-only (never the stick this system started from: a USB disk is left out)."""
     out = []
-    parts = [p for p in blockdevs() if (p['_disk'].get('tran') or '') != 'usb' and not p['_disk'].get('rm')]
+    parts = [p for p in blockdevs() if p['_disk'] and (p['_disk'].get('tran') or '') != 'usb'
+             and not p['_disk'].get('rm')]
     work = tempfile.mkdtemp(prefix='tcdiag-mnt-')
     try:
         for p in parts:

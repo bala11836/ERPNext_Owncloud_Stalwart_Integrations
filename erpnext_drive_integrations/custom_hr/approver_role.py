@@ -157,8 +157,11 @@ def run():
         if not frappe.cache.get_value(DIRTY):
             return
         frappe.cache.delete_value(DIRTY)
-        sync()
-        frappe.db.commit()
+        try:
+            sync()
+        except Exception:
+            frappe.cache.set_value(DIRTY, 1)  # the change stays marked for the next job or the daily sync
+            raise  # Frappe's job runner commits at its end; no commit here (tests/test_request_ids.py)
 
 
 def _limited(user):
@@ -168,10 +171,11 @@ def _limited(user):
 
 
 def _people(user, doctype):
-    """The employees a limited holder may see requests of [doctype] for: their own marked rows and own Employee
-    records."""
-    rows = frappe.get_all('User Permission', filters={'user': user, 'allow': 'Employee', 'applicable_for': doctype,
-                                                      MARK: 1}, pluck='for_value')
+    """The employees a limited holder may see requests of [doctype] for: their rows on Employee for [doctype] only
+    (marked ones, and the same row someone else made, which `sync` leaves in place: Opus recheck of c7d72022, 1) and
+    own Employee records; rows for every doctype never widen it."""
+    rows = frappe.get_all('User Permission', filters={'user': user, 'allow': 'Employee', 'applicable_for': doctype},
+                          pluck='for_value')
     return set(rows) | set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name'))
 
 

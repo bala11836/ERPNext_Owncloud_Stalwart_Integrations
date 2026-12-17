@@ -43,7 +43,7 @@ class Site:
         self.after_commit, self.cache, self.roles, self.synced = [], {}, {}, 0
         f.db = types.SimpleNamespace(exists=lambda *a, **k: True, delete=self.delete, escape=lambda v: f"'{v}'",
                                      after_commit=types.SimpleNamespace(add=self.after_commit.append),
-                                     commit=lambda: None)
+                                     )
         f.cache = types.SimpleNamespace(set_value=self.cache.__setitem__, get_value=self.cache.get,
                                         delete_value=lambda key: self.cache.pop(key, None))
         f.get_roles = lambda user: self.roles.get(user, [])
@@ -158,6 +158,11 @@ class ApproverRole(unittest.TestCase):
         self.a.sync()
         self.assertNotIn(('pm@x', COMP, 'EMP-1'), self.site.granted())
         self.assertIn(('pm@x', COMP, 'EMP-1'), self.site.granted(marked=False))
+        # ... and still counts: pm@x sees and may act on EMP-1's comp-off (Opus recheck of c7d72022, 1)
+        self.site.roles = {'pm@x': ['Request Approver', 'Employee']}
+        self.assertIn("'EMP-1'", self.a.comp_off_query('pm@x'))
+        doc = types.SimpleNamespace(doctype=COMP, get={'employee': 'EMP-1'}.get)
+        self.assertTrue(self.a.has_permission(doc, 'submit', 'pm@x'))
 
     def test_given_an_hr_role_the_approver_role_goes(self):
         self.a.sync()
@@ -193,6 +198,14 @@ class ApproverRole(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.a.run()  # nothing marked: nothing done
         self.assertEqual(len(calls), 2)
+
+        def broken():
+            raise RuntimeError('busy')
+        self.a.sync = broken
+        self.site.cache[self.a.DIRTY] = 1
+        with self.assertRaises(RuntimeError):
+            self.a.run()
+        self.assertTrue(self.site.cache.get(self.a.DIRTY))  # still marked for the next run
 
     def test_a_holder_sees_only_their_marked_people_and_own_records_nothing_when_none(self):
         # Opus review of dd354e12, 1: lead2@x approves EMP-1's comp-off only and has no Employee record.

@@ -715,3 +715,39 @@ object Approvals {
         else -> Said(result.sentence, false, keepId = true)
     }
 }
+
+/**
+ * b129: one thing decided on this phone, for Inbox's "Done today": read only, in memory only (gone at sign-out and at
+ * midnight). [ok] false for a rejection, so its mark is a cross.
+ */
+data class DoneHere(val mark: String, val heading: String, val word: String, val ok: Boolean, val at: LocalDateTime) {
+    /** "Approved 10:42" */
+    val line: String get() = "$word ${Format.time(at)}"
+}
+
+object DoneToday {
+    /** The most kept: a day's decisions on one phone; the oldest go first. */
+    const val MAX = 200
+
+    /** The words of an attendance decision done. */
+    fun word(verdict: Verdict): Pair<String, Boolean> = when (verdict) {
+        Verdict.APPROVE, Verdict.HR_APPROVE -> "Approved" to true
+        Verdict.REJECT, Verdict.HR_REJECT -> "Rejected" to false
+        Verdict.VERIFY -> "Verified" to true
+        Verdict.FLAG -> "Flagged" to false
+    }
+
+    /** The words of another approval's action done (the server's action name): "Approved", "Rejected", else "Submit: done". */
+    fun word(action: String): Pair<String, Boolean> = when (action.trim().lowercase()) {
+        "approve" -> "Approved" to true
+        "reject" -> "Rejected" to false
+        else -> "${Inbox.short(action)}: done" to true
+    }
+
+    /** [kept] with [done] added (the same thing again replaces its row); only today's are kept. */
+    fun add(kept: List<DoneHere>, done: DoneHere): List<DoneHere> =
+        (kept.filter { it.mark != done.mark && it.at.toLocalDate() == done.at.toLocalDate() } + done).takeLast(MAX)
+
+    /** Today's, the newest first. */
+    fun of(kept: List<DoneHere>, now: LocalDateTime): List<DoneHere> = kept.filter { it.at.toLocalDate() == now.toLocalDate() }.sortedByDescending { it.at }
+}

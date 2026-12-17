@@ -139,7 +139,8 @@ class RingActivity : ComponentActivity() {
     private fun remind() {
         // A test is not something to be reminded of; a real build offers no reminder yet (AlertCenter.remindOffered).
         if (test || !AlertCenter.remindOffered()) return stop()
-        AlertCenter.remindLater(this, slot, asked = true)
+        // b129: one thing rang: it is reminded of on its own, and its reminder opens it; several: the list's reminder.
+        AlertCenter.remindLater(this, slot, asked = true, item = item, about = about)
         finish()
     }
 
@@ -199,7 +200,8 @@ fun RingPage(
                 } else {
                     MainButton("Open", onOpen, forward = true)
                 }
-                OutlineButton(if (test || !remind) "Stop" else Alerts.remindLabel(remindHours), onRemind)
+                // b129: a test build waits minutes and says so ("Remind in 2 minutes (test)"); a real build's words stay.
+                OutlineButton(if (test || !remind) "Stop" else AlertCenter.remindLabel(remindHours), onRemind)
             }
         }
     }

@@ -428,3 +428,62 @@ enum class Maker(val steps: List<String>) {
         }
     }
 }
+
+/**
+ * b129: "Remind me later" for one thing that rang alone: the server's mark (opaque), when it rings again (ms since 1970)
+ * and its sort (the app's own code). Kept on the phone beside the alerts' marks; it names nothing.
+ */
+data class Snooze(val mark: String, val at: Long, val about: About? = null)
+
+/**
+ * b129: the reminders of single things (one alarm each). Several things that rang together keep the list's one reminder
+ * ([Alerts.remind]). A reminder goes when its thing is decided, leaves the list, or at sign-out.
+ */
+object Snoozes {
+    /** The most things reminded of one by one; past it, the list's own reminder is used. */
+    const val MAX = 20
+
+    private val MARK = Regex("[0-9a-f]{32}")
+
+    /** Only a server mark can be reminded of on its own: the reminder opens the thing by it. */
+    fun ok(mark: String?): Boolean = mark != null && MARK.matches(mark)
+
+    /** One kept entry: "mark=at=about" (about may be empty). */
+    fun write(snooze: Snooze): String = "${snooze.mark}=${snooze.at}=${snooze.about?.code.orEmpty()}"
+
+    /**
+     * The kept entries. One that cannot be read is dropped: a reminder too few, never one for a wrong thing (the thing
+     * itself still waits in Inbox). More than [MAX]: the soonest are kept.
+     */
+    fun read(entries: Set<String>): Map<String, Snooze> = entries.mapNotNull { entry ->
+        val parts = entry.split('=')
+        val at = parts.getOrNull(1)?.takeIf { it.length <= 19 && it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toLongOrNull()
+        if (parts.size != 3 || !ok(parts[0]) || at == null || at <= 0L) null else Snooze(parts[0], at, About.of(parts[2]))
+    }.sortedBy { it.at }.take(MAX).associateBy { it.mark }
+
+    /** [kept] with [mark] set to ring at [at]; null when [mark] is no server mark, or [MAX] others are kept already. */
+    fun add(kept: Map<String, Snooze>, mark: String?, at: Long, about: About?): Map<String, Snooze>? {
+        if (mark == null || !ok(mark) || (mark !in kept && kept.size >= MAX)) return null
+        return kept + (mark to Snooze(mark, at, about))
+    }
+
+    /**
+     * The mark whose reminder a signal ends: a `remove` that took it off what waits. A late removal (a lower `seq`) leaves
+     * it waiting, so its reminder stays; a damaged `seq` ends nothing (an alert too many, never one lost).
+     */
+    fun endedBy(data: Map<String, String>, before: AlertState, after: AlertState): String? {
+        if (data["kind"] != "remove") return null
+        val mark = data["mark"]?.takeIf { ok(it) } ?: return null
+        if (mark in after.deciding) return null
+        if (mark !in before.deciding && Alerts.seq(data) is Alerts.Seq.Damaged) return null
+        return mark
+    }
+
+    /** The reminder of one thing: rings with fixed words, names nothing, and its tap opens that thing. */
+    fun due(snooze: Snooze): AlertAction.Show =
+        AlertAction.Show(Slot.DECIDE, Alerts.reminderWords(1, null), Strength.RING, item = snooze.mark, about = snooze.about)
+
+    /** Inbox's line: "Rings again at 15:40", or with the day when that is not today ("Rings again on 18 Dec 00:40"). */
+    fun ringsAgain(at: java.time.LocalDateTime, now: java.time.LocalDateTime): String =
+        if (at.toLocalDate() == now.toLocalDate()) "Rings again at ${Format.time(at)}" else "Rings again on ${Format.dayTime(at)}"
+}

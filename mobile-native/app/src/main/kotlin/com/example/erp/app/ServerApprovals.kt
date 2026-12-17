@@ -1,14 +1,7 @@
 package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,13 +13,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import com.example.erp.core.Amendment
 import com.example.erp.core.ApprovalDocument
 import com.example.erp.core.Approvals
-import com.example.erp.core.Amendment
 import com.example.erp.core.DocGot
 import com.example.erp.core.Format
 import com.example.erp.core.Inbox
@@ -186,6 +177,10 @@ internal fun ApprovalPage(
     above: @Composable () -> Unit = {},
     /** PP3: the `phone_pending` version of this item; each new one (v2, then v3) switches "I have looked" off again. */
     sentVersion: String? = null,
+    /** b129: "Remind me later" in the decision bar; null where it is not offered. */
+    onRemind: (() -> Unit)? = null,
+    /** b129: an action went through (the server's action name), for "Done today". */
+    onDone: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -248,6 +243,7 @@ internal fun ApprovalPage(
             } else {
                 if (words.done) {
                     InboxIds.forget(OtherApprovals.key(found.decision))
+                    onDone(found.decision.action)
                     onDecided()
                 }
                 said = found.decision to words
@@ -294,6 +290,7 @@ internal fun ApprovalPage(
                     step = next
                     if (!answer.keepId) InboxIds.forget(key)
                     said = decision to answer
+                    if (answer.done) onDone(action)
                     // P15: read again and asked again.
                     if (answer.lookAgain) readCount++
                     if (answer.done || answer.reread) onDecided()
@@ -314,45 +311,51 @@ internal fun ApprovalPage(
         }
     }
     if (confirm && onSignOut != null) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TopBar(onBack = back)
-            Text(Approvals.heading(row), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            val answer = said
-            if (answer != null && !answer.second.lookAgain) {
-                val (decision, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
-                if (!words.done) then(step)
-                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
-                // R15: after a decision (a Cancel too) the document stays one tap away; a cancelled one gets its corrected copy there.
-                if (words.web || words.done) document()
+    // b129: the look and the server's actions in the bar at the foot of the page, whenever they are offered.
+    val inBar = item != null && (said == null || said?.second?.lookAgain == true) && !sending && OtherApprovals.notHere(item) == null
+    val bar: (@Composable ColumnScope.() -> Unit)? = if (!inBar || item == null) null else ({
+        DecisionBar(seen, { seen = it }, trouble, onRemind) {
+            for (action in item.actions) {
+                OutlineButton("${Inbox.short(action)} with your fingerprint", { decide(OtherApprovals.decision(item, action), again = false) }, danger = Inbox.short(action).startsWith("Reject", ignoreCase = true))
+            }
+        }
+    })
+    InboxPage(bar) {
+        TopBar(onBack = back)
+        Text(Approvals.heading(row), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        val answer = said
+        if (answer != null && !answer.second.lookAgain) {
+            val (decision, words) = answer
+            if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+            if (!words.done) then(step)
+            if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
+            // R15: after a decision (a Cancel too) the document stays one tap away; a cancelled one gets its corrected copy there.
+            if (words.web || words.done) document()
+            OutlineButton("Back to the list", back)
+            return@InboxPage
+        }
+        when (val got = open) {
+            null -> Status(StatusKind.WAIT, "Reading it.")
+            is OtherOpen.Unreadable -> {
+                // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                AutoRecover(true) { readCount++ }
+                Notice(StatusKind.NONE, got.sentence)
+                QuietRetry { readCount++ }
+            }
+            is OtherOpen.Refused -> {
+                Notice(StatusKind.INFO, got.sentence)
+                then(got.next)
+                if (got.document) document()
                 OutlineButton("Back to the list", back)
-                return@Column
             }
-            when (val got = open) {
-                null -> Status(StatusKind.WAIT, "Reading it.")
-                is OtherOpen.Unreadable -> {
-                    // b42: read again by itself; the quiet "Try again" once the tries slowed down.
-                    AutoRecover(true) { readCount++ }
-                    Notice(StatusKind.NONE, got.sentence)
-                    QuietRetry { readCount++ }
-                }
-                is OtherOpen.Refused -> {
-                    Notice(StatusKind.INFO, got.sentence)
-                    then(got.next)
-                    if (got.document) document()
-                    OutlineButton("Back to the list", back)
-                }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, document, back, above)
-            }
+            is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, document, above)
         }
     }
 }
 
 @Composable
 private fun Shown(
-    item: OtherItem, now: LocalDateTime, changed: String?, next: @Composable () -> Unit, sending: Boolean, trouble: String?, seen: Boolean, onSeen: (Boolean) -> Unit,
-    onAction: (String) -> Unit, document: @Composable () -> Unit, back: () -> Unit, above: @Composable () -> Unit,
+    item: OtherItem, now: LocalDateTime, changed: String?, next: @Composable () -> Unit, sending: Boolean, document: @Composable () -> Unit, above: @Composable () -> Unit,
 ) {
     changed?.let { Notice(StatusKind.WARN, it) }
     above()
@@ -378,14 +381,10 @@ private fun Shown(
             Notice(StatusKind.INFO, why)
             document()
         }
+        // b129: the look and the actions are in the bar at the foot of the page.
         else -> {
-            trouble?.let { Notice(StatusKind.WARN, it) }
             Text("Its lines, taxes and attachments are in the whole document.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             document()
-            SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, onSeen)
-            if (seen) for (action in item.actions) {
-                OutlineButton("${Inbox.short(action)} with your fingerprint", { onAction(action) }, danger = Inbox.short(action).startsWith("Reject", ignoreCase = true))
-            }
         }
     }
 }

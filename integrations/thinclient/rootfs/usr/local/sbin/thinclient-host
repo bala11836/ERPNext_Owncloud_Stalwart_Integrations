@@ -429,9 +429,9 @@ class Host:
     # -- the PC's own enrolment and approval --
     def host_round(self):
         """Until the PC itself has joined its private network, monitor 1 is the kiosk's (the PC's own first-start or
-        approval page, "This PC") and no desk starts. Once it has, the host screen takes monitor 1 (it stops the kiosk:
-        Conflicts=) and the desks start. If the PC needs its own page again (its approval ran out), the host screen
-        gives way to the kiosk; the desks keep running behind it. Returns whether the desks may run."""
+        approval page, "This PC") and no desk starts. Once it has, the kiosk is stopped, the host screen takes monitor 1
+        and the desks start. If the PC needs its own page again (its approval ran out), the host screen gives way to the
+        kiosk (the desks' windows go with it, so they restart afterwards). Returns whether the desks may run."""
         ready = host_ready(self.info)
         if ready and os.path.exists(tchost.JOINED_FILE):
             mark = os.path.join(tchost.DESKS_MOUNT, tchost.JOINED_MARK)
@@ -440,12 +440,32 @@ class Host:
                 log('this PC has joined its private network: the desks start from now on at once')
         if ready != self.ready_host:
             self.ready_host = ready
-            if ready:
-                log('this PC is set up: the host screen takes monitor 1')
+            log('this PC is set up: the host screen takes monitor 1' if ready else
+                'this PC needs its own page (enrolment or approval): monitor 1 shows it ("This PC")')
+            if not ready:
+                # The desks' windows are on the host screen: they stop cleanly now and start again once it is back.
+                for desk in range(1, self.desks + 1):
+                    if self.want.get(desk) in ('run', 'paused', 'asleep'):
+                        run(['systemctl', '--no-block', 'stop', tchost.DESK_UNIT.format(desk)])
+                    self.want[desk] = 'off'
+                    self.drop_qmp(desk)
+                    self.close_agent(desk)
+                    self.failed.discard(desk)
+                    self.ready.discard(desk)
+                    self.started.pop(desk, None)
+                    write_state(desk, 'off')
+        # Every round, not only at a change: something else may have started or stopped either (the settings service
+        # restarts the kiosk at every settings change; its condition then keeps it off on a host that is set up).
+        screen, kiosk = units_active(['thinclient-host-screen.service']), units_active(['thinclient-kiosk.service'])
+        if ready and (kiosk or not screen):
+            if kiosk:
+                run(['systemctl', 'stop', 'thinclient-kiosk.service'])
+            if not screen:
                 run(['systemctl', '--no-block', 'start', 'thinclient-host-screen.service'])
-            else:
-                log("this PC needs its own page (enrolment or approval): monitor 1 shows it (\"This PC\")")
-                run(['systemctl', '--no-block', 'stop', 'thinclient-host-screen.service'])
+        elif not ready and (screen or not kiosk):
+            if screen:
+                run(['systemctl', 'stop', 'thinclient-host-screen.service'])
+            if not kiosk:
                 run(['systemctl', '--no-block', 'start', 'thinclient-kiosk.service'])
         self.keep_settings()
         return ready

@@ -1949,7 +1949,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   the PC's support report (mode and why, each desk's state, monitor and devices, the priorities as the kernel holds
   them); reaches the host itself over SSH and tc-diag (P287) on the PC's own private-network address; pins a keyboard,
   mouse or monitor to a desk with `host.seats` when the default order does not fit. If the PC's own approval runs out,
-  monitor 1 shows its approval page again ("This PC") until it is approved; the desks keep running behind it.
+  monitor 1 shows its approval page again ("This PC") until it is approved; the desks stop meanwhile (their windows
+  are on the host screen) and start again once it is approved.
 - **Updates:** the host fetches each update itself (its own update address) into its spare slot, as one thin client
   does. The new version starts at the PC's next start, for every desk at once (they all run the host's slot). It is
   marked good only when desk 1 shows its first page.
@@ -2011,7 +2012,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   device for the other desks; the PC's own Bluetooth goes to desk 1 only, other desks need a USB adapter on their seat;
   the restart notice after an update (P258) is not shown inside desks (the update starts at the PC's next start);
   3D graphics in a desk (virgl) is used only where the PC has a render node, and a desk that fails with it at once
-  starts without it next time.
+  starts without it next time; when the host screen itself restarts (or gives way to the PC's own page), the desks
+  restart too and their sessions end.
 
 ### Code
 

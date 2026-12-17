@@ -593,7 +593,8 @@ class Units(unittest.TestCase):
         screen = unit('thinclient-host-screen.service')
         self.assertEqual(screen['Service']['ExecCondition'], '/usr/local/sbin/thinclient-host screen-allowed')
         self.assertEqual(screen['Service']['User'], 'tchost')
-        self.assertIn('thinclient-kiosk.service', screen['Unit']['Conflicts'])
+        self.assertNotIn('thinclient-kiosk.service', screen['Unit']['Conflicts'],
+                         'a kiosk restart by the settings service must never stop the host screen')
         self.assertNotIn('Install', screen, 'never pulled in beside the kiosk at start: the host service starts it')
         for name in ('thinclient-desk.service', 'thinclient-desk-env.service'):
             self.assertEqual(unit(name)['Unit']['ConditionKernelCommandLine'], 'tc_desk')

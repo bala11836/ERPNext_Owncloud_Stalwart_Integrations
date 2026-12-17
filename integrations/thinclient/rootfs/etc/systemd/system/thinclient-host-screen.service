@@ -9,7 +9,9 @@
 Description=Thin client host screen (desk VMs on their monitors, P281)
 After=systemd-user-sessions.service systemd-logind.service dbus.socket thinclient-host-mode.service
 Wants=dbus.socket systemd-logind.service
-Conflicts=getty@tty1.service thinclient-kiosk.service
+# Not Conflicts= with the kiosk: the settings service restarts the kiosk at every settings change, and a conflict
+# would stop this screen (and every desk window with it). thinclient-host.service stops the kiosk before it starts this.
+Conflicts=getty@tty1.service
 
 [Service]
 ExecCondition=/usr/local/sbin/thinclient-host screen-allowed

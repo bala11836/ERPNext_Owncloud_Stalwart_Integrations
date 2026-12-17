@@ -287,8 +287,9 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.code(lambda: rules.reason_of(12345)), 'fence_invalid')
 
     def test_the_agreement_version_and_mock(self):
-        self.assertEqual([rules.agreement_number(v) for v in ('2026-12-6', '2026-12-12', '2026-12-5', 'synthetic', None)],
-                         [6, 12, 5, None, None])
+        self.assertEqual([rules.agreement_number(v) for v in ('2026-12-6', '2026-12-12', '2026-12-5', 'synthetic', None,
+                                                              '2026-11', '2026-11-draft-2', 'x2026-12-6', '2026-12-6b')],
+                         [6, 12, 5, None, None, None, None, None, None])
         self.assertTrue(rules.agreement_covers('2026-12-6'))
         self.assertFalse(rules.agreement_covers('2026-12-5') or rules.agreement_covers(''))
         self.assertFalse(rules.mock_of('0') or rules.mock_of(None) or rules.mock_of(''))
@@ -432,8 +433,8 @@ class Read(Base):
                 received_at=datetime(2026, 12, 16, 9, 0))]
         frappe.tables['Attendance Request'] = [Row(name='AR-1', employee='EMP-1', docstatus=0,
                                                    from_date=date(2026, 12, 16), to_date=date(2026, 12, 16))]
-        # AR-1 was made through the person's own fence_claim.
-        frappe.tables['App Request'] = [Row(name='REQ-1', method='fence_claim', user='me@x',
+        # AR-1 was made through the person's own fence_claim for 16 December.
+        frappe.tables['App Request'] = [Row(name='REQ-1', method='fence_claim', user='me@x', outcome='{"name": "AR-1", "day": "2026-12-16"}',
                                             reference_doctype='Attendance Request', reference_name='AR-1')]
 
     def read(self, user, day='2026-12-16', employee='EMP-1'):
@@ -467,6 +468,14 @@ class Read(Base):
         frappe.tables['Attendance Request'][0]['docstatus'] = 1  # decided: no longer under review
         self.assertEqual(self.code(lambda: self.read('hr@x')), 'not_under_review')
         self.assertEqual(self.code(lambda: self.read('hr@x', employee='EMP-404')), 'not_found')
+
+    def test_a_claim_widened_afterwards_opens_no_other_day(self):
+        frappe.roles['hr@x'] = {'HR Manager'}
+        frappe.tables['Attendance Request'][0]['to_date'] = date(2026, 12, 17)  # HR widened the claimed draft
+        self.assertEqual(self.code(lambda: self.read('hr@x', day='2026-12-17')), 'not_under_review')
+        self.assertEqual(self.code(lambda: self.read('hr@x')), 'not_under_review', 'no longer the one-day claim')
+        frappe.tables['Attendance Request'][0].update(from_date=date(2026, 12, 15), to_date=date(2026, 12, 15))
+        self.assertEqual(self.code(lambda: self.read('hr@x', day='2026-12-15')), 'not_under_review', 'moved to another day')
 
     def test_a_draft_someone_else_made_opens_nothing(self):
         frappe.roles['hr@x'] = {'HR Manager'}
@@ -517,6 +526,9 @@ class Claim(Base):
         self.assertEqual(self.code(lambda: self.claim(reason='abc')), 'reason_needed')
         self.assertEqual(self.code(lambda: self.claim(day='2026-12-18')), 'day_invalid')
         self.assertEqual(self.code(lambda: self.claim(day='2026-10-01')), 'day_too_old')
+        frappe.tables['Biometric Consent'][0]['agreement_version'] = '2026-12-5'
+        self.assertEqual(self.code(self.claim), 'agreement_needed')
+        frappe.tables['Biometric Consent'][0]['agreement_version'] = '2026-12-6'
         frappe.session.user = 'worker@x'
         self.assertEqual(self.code(self.claim), 'not_allowed')
         SETTINGS['fence_times'] = 'no'

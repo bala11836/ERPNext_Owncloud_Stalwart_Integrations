@@ -81,7 +81,8 @@ system)  ·  Identity document checked (recorded by the system)
 
 The owner chose site fence entry and exit times as evidence for a missed check-in on 17 December 2026 ("fence crossing
 is better. go!"). Version 6 is version 5 with one more paragraph under "Your own check-in and your app key". The owner
-approves the text and sets the version on the server (site config `custom_hr_face` -> `agreement`); the owner's switch
+approves the text and sets the version on the server (site config `custom_hr_face` -> `agreement` -> `version`, written
+YYYY-MM-N, N = the version number, for example 2026-12-6; the fence times need N of 6 or more); the owner's switch
 `fence_times` (Phone App Settings) stays no until then.
 
 > **Site entry and exit times (new in version 6).** If you check yourself in, the app on your own phone records only

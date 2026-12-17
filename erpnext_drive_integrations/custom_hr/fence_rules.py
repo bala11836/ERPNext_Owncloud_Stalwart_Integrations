@@ -7,6 +7,7 @@ left, the time and the accuracy the phone reported. Never a position, a route or
 phone sends no position at all.
 """
 import math
+import re
 from datetime import date, datetime, timedelta
 
 from erpnext_drive_integrations.custom_hr.domain import RuleError
@@ -47,10 +48,13 @@ def accuracy_of(value):
 AGREEMENT_FROM = 6  # the face and attendance agreement's first version with the entry and exit line (P288)
 
 
+VERSION_FORMAT = re.compile(r'^\d{4}-\d{2}-(\d{1,3})$')  # YYYY-MM-N, N = the version number
+
+
 def agreement_number(version):
-    """The number of an agreement version ('2026-12-6' is 6), or None when it has none."""
-    tail = str(version or '').strip().rsplit('-', 1)[-1]
-    return int(tail) if tail.isdigit() else None
+    """The number of an agreement version ('2026-12-6' is 6), or None when it is not YYYY-MM-N."""
+    found = VERSION_FORMAT.match(str(version or '').strip())
+    return int(found.group(1)) if found else None
 
 
 def agreement_covers(version):

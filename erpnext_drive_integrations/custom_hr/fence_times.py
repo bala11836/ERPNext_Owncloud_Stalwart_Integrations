@@ -23,6 +23,8 @@ Owner's decision on #225 (17 December 2026, "fence crossing is better. go!"), ag
   (today the Desk; on the phone once P283 is merged, by the approver on record); nothing is accepted by itself. No copy
   of the times goes on the request, so they still go after the keep days.
 """
+import json
+
 import frappe
 from frappe.utils import getdate, now_datetime, nowdate
 
@@ -140,12 +142,20 @@ def _open_claim(employee, day):
     person made through `fence_claim` counts: a draft HR or anyone else made opens nothing (Opus review of P288)."""
     from erpnext_drive_integrations.custom_hr import request_log
     user = frappe.db.get_value('Employee', employee, 'user_id')
+    # Only a one-day draft for exactly that day: a claim whose dates were widened afterwards opens nothing.
     for name in frappe.get_all(ATTENDANCE_REQUEST, filters={'employee': employee, 'docstatus': 0,
-                                                            'from_date': ['<=', day], 'to_date': ['>=', day]},
-                               pluck='name'):
-        if user and frappe.db.exists(request_log.LOG, {'method': 'fence_claim', 'user': user,
-                                                       'reference_doctype': ATTENDANCE_REQUEST, 'reference_name': name}):
-            return name
+                                                            'from_date': day, 'to_date': day}, pluck='name'):
+        if not user:
+            return None
+        for outcome in frappe.get_all(request_log.LOG, filters={'method': 'fence_claim', 'user': user,
+                                                                'reference_doctype': ATTENDANCE_REQUEST,
+                                                                'reference_name': name}, pluck='outcome'):
+            try:
+                claimed = json.loads(outcome or '{}').get('day')
+            except (TypeError, ValueError, AttributeError):
+                claimed = None
+            if claimed == str(day):  # the day the person claimed, as their claim's kept answer names it
+                return name
     return None
 
 
@@ -202,6 +212,8 @@ def claim(day=None, reason=None, request_id=None):
         refuse(_('Site entry and exit times are switched off.'), 'fence_times_off', frappe.PermissionError)
     content = dict(day=day, reason=reason)
     employee = _own_employee(user)
+    if not _agreement_accepted(employee.name):
+        refuse(_('Accept the face and attendance agreement version 6 first.'), 'agreement_needed', frappe.PermissionError)
 
     def action():
         try:

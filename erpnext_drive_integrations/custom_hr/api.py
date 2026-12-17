@@ -783,7 +783,7 @@ def fence_event(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=N
 def fence_claim(day=None, reason=None, request_id=None):
     """"I was at the site but missed my check-in": the person's own Attendance Request (On Duty, `day`) as a draft
     with `reason` (5 to 1,000 letters), for their approver to decide. Answers `name`, `day` and `events` (the person's
-    own fence times of that day). Refusals: fence_times_off, not_allowed, day_invalid, day_too_old, reason_needed,
+    own fence times of that day). Refusals: fence_times_off, not_allowed, agreement_needed, day_invalid, day_too_old, reason_needed,
     reason_too_long, checked_in_that_day, duplicate, request_id_needed, request_id_mismatch, and Frappe HR's own."""
     from erpnext_drive_integrations.custom_hr import fence_times
     return fence_times.claim(day, reason, request_id)

@@ -41,7 +41,7 @@ discussion that led to a decision is not repeated here.
   `fence_times.py`), so it can move to a separate app later (owner, 17 December 2026).
 - **Where:** guide [site entry and exit times](guides/fence-times.md) and [its texts](guides/fence-times-texts.md);
   SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
-  `custom_hr/API.md` "Site entry and exit times"; contract `bc68311e6902`.
+  `custom_hr/API.md` "Site entry and exit times"; contract `2cfb87c43554`.
 
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 

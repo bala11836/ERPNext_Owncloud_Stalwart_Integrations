@@ -2779,14 +2779,15 @@ decided: today HR on the Desk (Frappe's Submit), on the phone by the approver on
 is accepted by itself. No copy of the times is written on the request. Answers `name`, `day` and `events` (the
 person's own fence times of that day, as `fence_day` lists them, read again for every answer: only `name` and `day`
 are kept with the request ID). The daily job also deletes the kept request IDs of `fence_event` and `fence_claim`
-older than `fence_keep_days`. Refusals: `fence_times_off`, `not_allowed`,
+older than `fence_keep_days`. Refusals: `fence_times_off`, `not_allowed`, `agreement_needed`,
 `day_invalid`, `day_too_old`, `reason_needed`, `reason_too_long`, `checked_in_that_day` (an own check-in that day that
 was not rejected), `duplicate` (an Attendance Request for that day that is not cancelled), and Frappe HR's own.
 
 ### `fence_day` (GET): the times of a day under review
 
 `employee`, `day`. Only for a day the person claimed through `fence_claim` and whose Attendance Request still waits (a
-draft; a draft anyone else made does not count; `not_under_review` otherwise), and only to HR (HR Manager, HR User) and the person's shift request approver on record
+draft for exactly that one day, as the claim's kept answer names it; a draft anyone else made, or one whose dates were
+changed afterwards, does not count; `not_under_review` otherwise), and only to HR (HR Manager, HR User) and the person's shift request approver on record
 (the Employee's `shift_request_approver`, else their department's), never to the person themselves (`not_allowed`).
 Answers `employee`, `day`, `claim` (the Attendance Request) and `events`, oldest first: `site`, `site_label`, `kind`,
 `at`, `accuracy_m` (null: not reported) and `received_at` (an event that arrived long after its time is weaker
